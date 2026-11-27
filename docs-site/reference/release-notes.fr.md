@@ -58,6 +58,13 @@ Tous additifs.
   d'un triage en masse, depuis le backlog vers lequel renvoie la page de la règle. Les revues de règle et la
   portée solution viendront dans une mineure.
 
+### Corrigé {#corrige-100-rc4}
+
+- **Les projets autorisés d'un utilisateur se choisissent de nouveau.** Dans la fenêtre *Visibilité* de l'écran des
+  utilisateurs, et dans celle d'une équipe, la liste s'ouvrait à l'intérieur de la fenêtre, rognée en une bande où
+  rien ne se cochait ; elle s'ouvre désormais par-dessus la page. Sept autres listes déroulantes dans des fenêtres
+  (agents, clés d'API, politiques de gate, dépôts) avaient le même défaut.
+
 ## 1.0.0-rc.3 — 2 décembre 2026
 
 Ce qui suit se compare à 1.0.0-rc.2.

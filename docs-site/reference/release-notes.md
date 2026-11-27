@@ -55,6 +55,12 @@ All additive.
   settled. Issues that already exist are left to a bulk triage, from the backlog the rule's page links to.
   Rule reviews and a solution scope come in a later minor.
 
+### Fixed {#fixed-100-rc4}
+
+- **A user's authorized projects can be picked again.** In the *Visibility* dialog of the users screen, and in a
+  team's, the list opened inside the dialog and was clipped to a strip nobody could tick; it now opens over the
+  page. Seven other drop-downs in dialogs (agents, API keys, gate policies, repositories) had the same fault.
+
 ## 1.0.0-rc.3 — 2026-12-02
 
 What follows is against 1.0.0-rc.2.
