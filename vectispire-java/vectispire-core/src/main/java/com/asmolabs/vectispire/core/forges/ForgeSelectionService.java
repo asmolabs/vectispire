@@ -219,7 +219,7 @@ public class ForgeSelectionService {
                                 solution.existing().map(existing -> existing.id()).orElse(null)))
                         .toList(),
                 projects(plan), plan.credentials(), plan.defaultInterval().toDays(),
-                plan.visibilityMode().wireName(), firstScans(plan));
+                plan.schedule().intervalMinutes(), plan.visibilityMode().wireName(), firstScans(plan));
     }
 
     static List<ForgeProjectPlan> projects(Plan plan) {

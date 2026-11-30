@@ -130,6 +130,10 @@ public final class ForgeImports {
      *     default branch whatever it is called, or a tracked name; one it does not have is skipped {@code
      *     branch_absent}, one the forge did not say {@code branch_unknown}. Absent or empty: one target on the default
      *     branch, as before branches could be named
+     * @param schedule the rescan schedule of every target the import creates: {@code daily}, {@code weekly} or
+     *     {@code monthly} (thirty days) — an interval of the target's own, counted from its first scan, or from a slot
+     *     the import spreads over the interval when no first scan is asked for — or {@code default}, as absent: no
+     *     schedule of its own, the installation's default at the target's slot within it
      */
     public record ForgeImportRequest(
             Long discoveryId,
@@ -139,7 +143,8 @@ public final class ForgeImports {
             Boolean firstScan,
             Integer spacingSeconds,
             String requiredAgentLabel,
-            List<String> branches) {}
+            List<String> branches,
+            String schedule) {}
 
     /**
      * A change to the proposed mapping (decision 0037 §4): for a namespace and everything below it, or for one
@@ -229,8 +234,11 @@ public final class ForgeImports {
     /**
      * What an import would do, nothing written.
      *
-     * @param defaultIntervalDays the installation's default schedule the new targets take, having none of their
-     *     own; 0 when an administrator has set none, and then they are scanned on request only
+     * @param defaultIntervalDays the installation's default schedule, which the new targets take when the request
+     *     gives them none of their own ({@code scheduleIntervalMinutes} null); 0 when an administrator has set none,
+     *     and then such targets are scanned on request only
+     * @param scheduleIntervalMinutes the rescan interval every new target is given, in minutes — 1440, 10080 or
+     *     43200 for a daily, weekly or monthly schedule; null when they take the installation's default
      * @param visibilityMode {@code everyone} — every signed-in account sees every target — or {@code assigned}
      * @param firstScans null when no first scan was asked for
      */
@@ -244,6 +252,7 @@ public final class ForgeImports {
             List<ForgeProjectPlan> projects,
             List<ForgeHostCredential> credentials,
             long defaultIntervalDays,
+            Integer scheduleIntervalMinutes,
             String visibilityMode,
             ForgeFirstScans firstScans) {}
 

@@ -3965,6 +3965,7 @@ test.describe('documentation screenshots', () => {
             // No first scan asked for — the box is left as it opens — so none is planned: each
             // target waits for its own slot of the default schedule.
             defaultIntervalDays: 7,
+            scheduleIntervalMinutes: null,
             visibilityMode: 'assigned',
             firstScans: null
         });

@@ -58,8 +58,11 @@ import org.springframework.stereotype.Service;
  * one {@code FORGE_IMPORT_APPLIED} entry summarising the gesture, signalled {@code VECTI-SEC-035} once — a SOC wants
  * one event for one gesture, not three hundred — and only when the import created something.
  *
- * <p><b>No grant, no schedule of its own.</b> A new target is visible to administrators and to whoever holds a grant
- * on the project it is filed into (answer 5), and takes the installation's default schedule at its own slot.
+ * <p><b>No grant; the schedule the request chose.</b> A new target is visible to administrators and to whoever holds
+ * a grant on the project it is filed into (answer 5). It takes the installation's default schedule at its own slot,
+ * or — when the request says {@code daily}, {@code weekly} or {@code monthly} — an interval of its own, counted from
+ * a round the planner staggers ({@link ImportPlanner#plan}): one schedule for the whole import, never one instant for
+ * all its targets.
  */
 @Service
 public class ForgeImportService {
@@ -168,7 +171,7 @@ public class ForgeImportService {
             String provenance = origin + ", forge id " + target.repository().getForgeId()
                     + (plan.perBranch() ? ", branch " + target.changes().branch() : "")
                     + (placement.filed() ? ", into project " + placement.solution() + " / " + placement.project() : "");
-            RepositoryView repository = batch.repository(target.changes(), projectId, plan.at(), provenance);
+            RepositoryView repository = batch.repository(target.changes(), projectId, target.scheduledFrom(), provenance);
 
             ForgeImportLinkEntity link = new ForgeImportLinkEntity();
             link.setRepositoryId(repository.id());
@@ -198,9 +201,13 @@ public class ForgeImportService {
         Plan plan = applied.plan();
         Map<ImportSkip, Long> skipped = new EnumMap<>(ImportSkip.class);
         plan.skipped().forEach(repository -> skipped.merge(repository.reason(), 1L, Long::sum));
-        // 255 characters: the counts first, which the SOC's event carries; the credentials as far as they fit.
+        // 255 characters, past which the log cuts the tail: the counts first, which the SOC's event carries; the
+        // credentials as far as they fit. The schedule sits right after the targets it applies to, inside the part
+        // that always fits — at most 25 + 40 + 12 + 19 (a discovery id) + 2 + 4 + 20 + 17 = 139 characters to its end
+        // — since the skip reasons that follow it are as long as the skips are varied.
         String description = "Forge import, connection " + BoundedText.clip(plan.source().connection().getName(), 40)
                 + ", discovery " + plan.source().discoveryId() + ": " + applied.created().size() + " target(s) created, "
+                + "schedule " + plan.schedule().wireName() + ", "
                 + plan.skipped().size() + " skipped"
                 + (skipped.isEmpty() ? "" : " (" + skipped.entrySet().stream()
                         .map(entry -> entry.getValue() + " " + entry.getKey().wireName())

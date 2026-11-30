@@ -9,6 +9,7 @@ import com.asmolabs.vectispire.common.domain.forges.DiscoveryState;
 import com.asmolabs.vectispire.common.domain.forges.ForgeKind;
 import com.asmolabs.vectispire.common.domain.forges.ImportMapping;
 import com.asmolabs.vectispire.common.domain.forges.ImportMapping.Placement;
+import com.asmolabs.vectispire.common.domain.forges.ImportSchedule;
 import com.asmolabs.vectispire.common.domain.forges.ImportSkip;
 import com.asmolabs.vectispire.common.domain.targets.RepositoryUrl;
 import com.asmolabs.vectispire.common.domain.text.BoundedText;
@@ -269,6 +270,8 @@ public class ImportPlanner {
      * @param changes what the repository form is given for it
      * @param placement where it is filed
      * @param firstScanNotBefore when its first scan may start; null without one
+     * @param scheduledFrom the instant stamped as its last scheduled round, from which its schedule counts — see
+     *     {@link #scheduledFrom}
      */
     public record Target(
             ForgeRepositoryEntity repository,
@@ -276,7 +279,8 @@ public class ImportPlanner {
             ForgeCredentialView credential,
             Placement placement,
             Instant firstScanNotBefore,
-            String warning) {}
+            String warning,
+            Instant scheduledFrom) {}
 
     /** A solution the plan files into: reused when {@code existing} is present. */
     public record PlannedSolution(String name, Optional<SolutionView> existing) {}
@@ -289,6 +293,7 @@ public class ImportPlanner {
      * What an import would do.
      *
      * @param spacing between two first scans; empty when none is asked for
+     * @param schedule the rescan schedule every new target is given
      * @param perBranch the request named branches, each judged apart
      */
     public record Plan(
@@ -301,6 +306,7 @@ public class ImportPlanner {
             List<PlannedProject> projects,
             List<ForgeHostCredential> credentials,
             Optional<Duration> spacing,
+            ImportSchedule schedule,
             Duration defaultInterval,
             VisibilityMode visibilityMode,
             boolean perBranch) {
@@ -371,6 +377,7 @@ public class ImportPlanner {
         ImportMapping mapping = ImportMapping.of(request.mapping() == null ? null
                 : request.mapping().stream().map(rule -> rule == null ? null : rule.rule()).toList());
         Optional<Duration> spacing = spacing(request.firstScan(), request.spacingSeconds());
+        ImportSchedule schedule = ImportSchedule.parse(request.schedule());
         Map<String, Choice> choices = choices(request.credentials());
         List<String> branches = branches(request.branches());
 
@@ -447,7 +454,7 @@ public class ImportPlanner {
             }
             for (String branch : onto) {
                 Changes changes = new Changes(url, branch, targetName(repository, branch, !branches.isEmpty()),
-                        null, null, null, request.requiredAgentLabel(),
+                        null, schedule.intervalMinutes(), null, request.requiredAgentLabel(),
                         choice.sshKeyId() == null ? null : choice.sshKeyId().toString(), null,
                         choice.httpsTokenId() == null ? null : choice.httpsTokenId().toString(), null);
                 Optional<String> refusal = placed.refusal().or(() -> targets.refusal(changes));
@@ -459,7 +466,7 @@ public class ImportPlanner {
                     use.count++;
                 }
                 planned.add(new Target(repository, changes, credential, placed.placement(), null,
-                        warning(repository, choice)));
+                        warning(repository, choice), null));
             }
         }
 
@@ -471,10 +478,10 @@ public class ImportPlanner {
         // reaching the forge one by one, rather than one burst that a forge's abuse detection answers.
         List<Target> scheduled = new ArrayList<>(planned.size());
         for (Target target : planned) {
-            long k = scheduled.size();
+            int k = scheduled.size();
             Instant notBefore = spacing.map(gap -> at.plus(gap.multipliedBy(k))).orElse(null);
             scheduled.add(new Target(target.repository(), target.changes(), target.credential(), target.placement(),
-                    notBefore, target.warning()));
+                    notBefore, target.warning(), scheduledFrom(schedule, at, notBefore, k, planned.size())));
         }
 
         List<ForgeHostCredential> credentials = hosts.entrySet().stream()
@@ -483,8 +490,38 @@ public class ImportPlanner {
                         entry.getValue().choice.proposed(), entry.getValue().count))
                 .toList();
         return new Plan(source, at, List.copyOf(scheduled), List.copyOf(skipped), List.copyOf(refused),
-                List.copyOf(solutions), List.copyOf(projects), credentials, spacing, schedules.defaultInterval(),
+                List.copyOf(solutions), List.copyOf(projects), credentials, spacing, schedule, schedules.defaultInterval(),
                 targets.visibilityMode(), !branches.isEmpty());
+    }
+
+    /**
+     * The instant stamped on the k-th of {@code n} new targets as its last scheduled round, which its schedule counts
+     * from. Never left empty: a target never picked up is due at the scheduler's next tick, under its own interval as
+     * under the default, and a thousand imported targets would all be cloned in that minute — "no first scan" would
+     * have been a lie, and a forge's abuse detection the answer.
+     *
+     * <ul>
+     *   <li><b>The default</b>: the import's instant, as V70 stamped the estate at the upgrade. The default rule
+     *       anchors each target on a slot of its own within the interval, so the crowd comes apart by itself.
+     *   <li><b>An interval of its own, with a first scan</b>: when that scan may start. The interval then counts from
+     *       the first scan, and the rounds keep the first scans' spacing.
+     *   <li><b>An interval of its own, without one</b>: spread over the coming interval, the k-th's first round
+     *       falling at {@code (k + 1) / n} of it. An interval counts from the last round, unlike the default, so
+     *       targets stamped with one instant would come due in the same minute at every round, for ever. The stamp
+     *       is then in the past: it is the reference the schedule counts from, as the default's is — no scan ran
+     *       then, and none is claimed to have.
+     * </ul>
+     */
+    static Instant scheduledFrom(ImportSchedule schedule, Instant at, Instant firstScanNotBefore, int k, int n) {
+        Optional<Duration> interval = schedule.interval();
+        if (interval.isEmpty()) {
+            return at;
+        }
+        if (firstScanNotBefore != null) {
+            return firstScanNotBefore;
+        }
+        Duration slot = interval.get().multipliedBy(k + 1L).dividedBy(Math.max(1, n));
+        return at.minus(interval.get()).plus(slot);
     }
 
     /**

@@ -373,6 +373,28 @@
                     </div>
                 }
                 <div class="flex flex-col gap-1">
+                    <label for="import-schedule" class="text-sm font-medium">{{
+                        'forges.import.schedule_label' | translate
+                    }}</label>
+                    <select
+                        id="import-schedule"
+                        name="import-schedule"
+                        data-testid="schedule-choice"
+                        class="p-2 border rounded-md bg-surface-0 dark:bg-surface-900 border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-0 sm:w-80"
+                        [ngModelOptions]="{ standalone: true }"
+                        [(ngModel)]="schedule"
+                        (ngModelChange)="optionsChanged()"
+                        aria-describedby="schedule-hint"
+                    >
+                        @for (option of scheduleOptions; track option.value) {
+                            <option [value]="option.value">{{ option.label | translate }}</option>
+                        }
+                    </select>
+                    <small id="schedule-hint" class="text-muted-color">{{
+                        'forges.import.schedule_hint' | translate
+                    }}</small>
+                </div>
+                <div class="flex flex-col gap-1">
                     <label for="agent-label" class="text-sm font-medium"
                         >{{ 'forges.import.agent_label' | translate }}
                         <span class="text-muted-color font-normal">({{ 'common.optional' | translate }})</span></label
@@ -424,7 +446,7 @@
                         {{ 'forges.import.will_refuse' | translate: { count: plan.refused.length } }}
                     </li>
                 }
-                <li>{{ 'forges.import.schedule' | translate: { count: plan.defaultIntervalDays } }}</li>
+                <li data-testid="schedule-summary">{{ scheduleSummary() }}</li>
                 <li data-testid="first-scans-summary">
                     @if (plan.firstScans; as scans) {
                         {{

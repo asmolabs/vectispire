@@ -759,6 +759,28 @@ décision propre : elle ajoute une lecture à une connexion, pas un nouveau type
   ajoutent des commits », la liste de contournement d'un ruleset GitHub, et la protection d'une branche sur la
   Community Edition.
 
+## La planification de l'import, choisie
+
+Le §5 ne donnait à une cible importée aucune planification propre. Le 2026-11-20, le propriétaire a demandé une
+planification par import, choisie parmi des intervalles plutôt que des expressions cron ; le défaut du §5 reste ce
+qu'obtient un import qui ne choisit rien :
+
+- **`schedule`** dans la requête : `default` (ou absent), `daily`, `weekly`, `monthly` — 1 440, 10 080 et 43 200
+  minutes, un mois valant trente jours puisque la ligne stocke des minutes. Tout autre mot est refusé (400). Écrit
+  dans l'intervalle de chaque cible par la création même du formulaire : une cible modifiée ensuite est une cible
+  comme une autre. L'aperçu le dit en `scheduleIntervalMinutes`, `null` pour le défaut ; l'entrée de synthèse le
+  nomme.
+- **Pas une expression cron** : une expression pour mille cibles lance mille clonages d'une même forge à la même
+  minute, à chaque passage — la rafale que les premières analyses étalées existent pour éviter.
+- **Le passage propre de chaque cible.** Un intervalle se compte depuis le dernier passage de la cible, à la
+  différence du défaut, qui s'ancre sur un créneau par cible ; estampillées de l'instant de l'import comme le sont
+  celles du défaut, mille cibles seraient dues ensemble pour toujours. Avec premières analyses, l'estampille est la
+  première analyse de chaque cible : l'intervalle se compte depuis elle et garde son espacement ; sans, la *k*-ième
+  de *n* est estampillée pour que son premier passage tombe à (*k* + 1) / *n* de l'intervalle qui vient — une
+  estampille dans le passé, la référence dont la planification compte, comme celle de V70.
+- **Pas une création** : la comparaison de la course (`Plan.creations`) est inchangée — la même requête planifie la
+  même planification.
+
 ## Mise en œuvre, par lots
 
 | Lot | Contenu | Taille |

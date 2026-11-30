@@ -39,6 +39,9 @@ import { LatestRequest } from '../../core/latest-request';
 import {
     CLONE_CREDENTIAL_KEYS,
     DEFAULT_BRANCH_CHOICE,
+    IMPORT_INTERVAL_KEYS,
+    IMPORT_SCHEDULE_KEYS,
+    type ImportScheduleChoice,
     SKIP_REASON_KEYS,
     forgeConflict
 } from '../../shared/forge-words';
@@ -163,6 +166,12 @@ export class ForgeImportStep {
     firstScan = false;
     spacingSeconds = DEFAULT_SPACING;
     requiredAgentLabel = '';
+    /**
+     * One rescan schedule for every target the import creates. `default` is sent by name rather than left out:
+     * the server reads both alike, and a request that says it lets the preview and the import be compared whole.
+     */
+    schedule: ImportScheduleChoice = 'default';
+    readonly scheduleOptions = Object.entries(IMPORT_SCHEDULE_KEYS).map(([value, label]) => ({ value, label }));
 
     readonly spacingValid = signal(true);
 
@@ -270,6 +279,24 @@ export class ForgeImportStep {
         return (this.result()?.skipped ?? []).map((skip) => ({ skip, reason: this.skipReason(skip) }));
     });
 
+    /**
+     * The summary's schedule line, from the interval the preview planned: a day, a week or thirty days; an
+     * interval this client does not know in minutes, as sent; and with none, the installation's default — which
+     * may be none at all, a target then scanned only on request.
+     */
+    readonly scheduleSummary = computed(() => {
+        this.i18n.translations();
+        const plan = this.preview();
+        if (!plan) return '';
+        const minutes = plan.scheduleIntervalMinutes;
+        if (minutes !== null && minutes !== undefined) {
+            const key = keyFor(IMPORT_INTERVAL_KEYS, String(minutes));
+            return key ? this.i18n.t(key) : this.i18n.t('forges.import.schedule_minutes', { count: minutes });
+        }
+        if (plan.defaultIntervalDays <= 0) return this.i18n.t('forges.import.schedule_on_request');
+        return this.i18n.t('forges.import.schedule', { count: plan.defaultIntervalDays });
+    });
+
     readonly canImport = computed(
         () =>
             this.preview() !== null &&
@@ -319,6 +346,7 @@ export class ForgeImportStep {
             firstScan: this.firstScan,
             spacingSeconds: this.spacingSeconds,
             requiredAgentLabel: this.requiredAgentLabel.trim() || undefined,
+            schedule: this.schedule,
             branches: this.namedBranches()
         };
     }

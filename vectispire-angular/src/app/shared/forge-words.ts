@@ -77,6 +77,27 @@ export const UNJUDGED_KEYS: Readonly<Record<string, string>> = {
 /** What an import's branch choice may name besides the tracked names: the repository's default branch, whatever it is called. */
 export const DEFAULT_BRANCH_CHOICE = 'default';
 
+/** The rescan schedule an import gives every target it creates (`ImportSchedule`); the document types it `string`. */
+export type ImportScheduleChoice = 'default' | 'daily' | 'weekly' | 'monthly';
+
+/** The choices in the order offered, each with its label. */
+export const IMPORT_SCHEDULE_KEYS = {
+    default: 'forges.import.schedule_choice_default',
+    daily: 'forges.import.schedule_choice_daily',
+    weekly: 'forges.import.schedule_choice_weekly',
+    monthly: 'forges.import.schedule_choice_monthly'
+} as const satisfies Record<ImportScheduleChoice, string>;
+
+/**
+ * What the preview's `scheduleIntervalMinutes` says, by its value: the summary reads the interval the server
+ * planned rather than the choice sent, so a server that understood the request otherwise is seen to.
+ */
+export const IMPORT_INTERVAL_KEYS: Readonly<Record<string, string>> = {
+    '1440': 'forges.import.schedule_daily',
+    '10080': 'forges.import.schedule_weekly',
+    '43200': 'forges.import.schedule_monthly'
+};
+
 /**
  * The tracked branches a repository has besides its default one, or `null` when the forge did not say which
  * it has — unknown, never none: a repository read with none of them shows only its default branch, one never

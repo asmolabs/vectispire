@@ -426,6 +426,7 @@ class ForgeImportsRoutesTest extends ApiTestBase {
                 .isEqualTo("develop");
         assertThat(byForgeId(preview.at("/targets"), "16").at("/project").isNull()).isTrue();
         assertThat(preview.at("/defaultIntervalDays").asLong()).isEqualTo(7);
+        assertThat(preview.at("/scheduleIntervalMinutes").isNull()).as("no schedule named: the default").isTrue();
         assertThat(preview.at("/firstScans").isNull()).as("off by default").isTrue();
         assertThat(repositories.count()).isZero();
 
@@ -559,6 +560,77 @@ class ForgeImportsRoutesTest extends ApiTestBase {
     }
 
     @Test
+    @DisplayName("a weekly schedule: every new target gets 10,080 minutes of its own, its first rounds spread over the week")
+    void weeklySchedule() throws Exception {
+        Map<String, Object> body = request(List.of("11", "12", "13", "18"));
+        body.put("schedule", " Weekly ");
+
+        JsonNode preview = preview(body);
+        assertThat(preview.at("/scheduleIntervalMinutes").asInt()).isEqualTo(10_080);
+        assertThat(preview.at("/defaultIntervalDays").asLong()).as("still said, for the targets it no longer applies to")
+                .isEqualTo(7);
+
+        Instant before = Instant.now();
+        JsonNode result = importing(body);
+        Instant after = Instant.now();
+        List<RepositoryEntity> created = list(result.at("/created")).stream()
+                .map(node -> repositories.findById(node.at("/repositoryId").asLong()).orElseThrow()).toList();
+        assertThat(created).hasSize(4).allSatisfy(target -> {
+            assertThat(target.getScanIntervalMinutes()).isEqualTo(10_080);
+            assertThat(target.getScanCron()).isNull();
+            assertThat(target.isScanManualOnly()).isFalse();
+        });
+        // The k-th of four comes due at (k + 1) / 4 of the week: stamped that far before the week's end, so that four
+        // targets stamped with one instant do not come due in the same minute at every round.
+        Duration week = Duration.ofDays(7);
+        for (int k = 0; k < created.size(); k++) {
+            Duration slot = week.multipliedBy(k + 1L).dividedBy(4);
+            assertThat(created.get(k).getLastScheduledScanAt().plus(week))
+                    .isBetween(before.minusSeconds(1).plus(slot), after.plusSeconds(1).plus(slot));
+        }
+        assertThat(entries(AuditOperation.FORGE_IMPORT_APPLIED).getFirst().getDescription())
+                .contains("4 target(s) created, schedule weekly, ");
+    }
+
+    @Test
+    @DisplayName("a daily schedule with first scans: the interval counts from each target's first scan")
+    void dailyScheduleFromTheFirstScan() throws Exception {
+        Map<String, Object> body = request(List.of("11", "12", "13"));
+        body.put("schedule", "daily");
+        body.put("firstScan", true);
+        assertThat(preview(body).at("/scheduleIntervalMinutes").asInt()).isEqualTo(1_440);
+
+        JsonNode result = importing(body);
+        assertThat(result.at("/created")).hasSize(3);
+        for (JsonNode node : list(result.at("/created"))) {
+            RepositoryEntity target = repositories.findById(node.at("/repositoryId").asLong()).orElseThrow();
+            assertThat(target.getScanIntervalMinutes()).isEqualTo(1_440);
+            assertThat(target.getLastScheduledScanAt()).isEqualTo(Instant.parse(node.at("/firstScanNotBefore").asText()));
+        }
+    }
+
+    @Test
+    @DisplayName("a monthly schedule is thirty days; a schedule of no known word is refused in words, and default is the default")
+    void scheduleWords() throws Exception {
+        Map<String, Object> body = request(List.of("11"));
+        body.put("schedule", "monthly");
+        assertThat(preview(body).at("/scheduleIntervalMinutes").asInt()).isEqualTo(43_200);
+
+        body.put("schedule", "0 2 * * *");
+        assertThat(detailOf(postJson(base() + "/imports/preview", body, asAdmin()).andExpect(status().isBadRequest())
+                .andReturn())).isEqualTo("The schedule of the imported targets is one of default, daily, weekly, "
+                        + "monthly; \"0 2 * * *\" is none of them.");
+        assertThat(detailOf(postJson(base() + "/imports", body, asAdmin()).andExpect(status().isBadRequest())
+                .andReturn())).startsWith("The schedule of the imported targets");
+        assertThat(repositories.count()).isZero();
+
+        body.put("schedule", "default");
+        assertThat(preview(body).at("/scheduleIntervalMinutes").isNull()).isTrue();
+        long id = importing(body).at("/created/0/repositoryId").asLong();
+        assertThat(repositories.findById(id).orElseThrow().getScanIntervalMinutes()).isNull();
+    }
+
+    @Test
     @DisplayName("the default spacing is sixty seconds")
     void defaultSpacing() throws Exception {
         Map<String, Object> body = request(List.of("11", "12"));
@@ -632,7 +704,7 @@ class ForgeImportsRoutesTest extends ApiTestBase {
         assertThat(summary).hasSize(1);
         assertThat(summary.getFirst().getResourceId()).isEqualTo(connectionId);
         assertThat(summary.getFirst().getDescription()).contains("3 target(s) created").contains("1 solution(s) and 2 "
-                + "project(s) created").contains("no grant");
+                + "project(s) created").contains("no grant").contains("schedule default");
         assertThat(summary.getFirst().getUserId()).startsWith("admin-");
 
         assertThat(signalled("FORGE_IMPORT_APPLIED")).as("once per import, never once per target").hasSize(1);

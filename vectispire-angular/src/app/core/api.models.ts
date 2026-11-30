@@ -3656,6 +3656,8 @@ export type ForgeImportPreview = Refine<
         credentials: ForgeHostCredential[];
         firstScans: ForgeFirstScans | null;
         visibilityMode: string;
+        /** Null when the new targets take the installation's default (`defaultIntervalDays`). */
+        scheduleIntervalMinutes: number | null;
     }
 >;
 
