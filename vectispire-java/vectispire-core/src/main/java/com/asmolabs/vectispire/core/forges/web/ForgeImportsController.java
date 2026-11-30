@@ -103,13 +103,15 @@ public class ForgeImportsController {
             + "import would refuse and the form's reason; the solutions and projects reused (existingId, with the "
             + "accounts and teams a reused project is granted to) or created (no grant); the credential per host, "
             + "proposed when the request names none — the one HTTPS token bound to the host, or none; the default "
-            + "schedule in days; the visibility mode; the first scans. Body: discoveryId, forgeIds (at most 1,000), "
+            + "schedule in days, and the interval the request gives the new targets (scheduleIntervalMinutes, null "
+            + "for the default); the visibility mode; the first scans. Body: discoveryId, forgeIds (at most 1,000), "
             + "mapping (rules per namespacePath or forgeId: solution, project or noProject), credentials (host, sshKeyId "
             + "or httpsTokenId), firstScan (false), spacingSeconds (10 to 600, 60), requiredAgentLabel, branches — default "
             + "or tracked names (400 for another), one target per branch each repository has: then every branch of "
             + "every repository is judged apart, and a skip names its branch — already_imported or already_present "
             + "when a target scans it already, branch_absent when the discovery found it missing, branch_unknown when "
-            + "the forge did not say. Without branches, one target on the default branch, the repository judged whole.")
+            + "the forge did not say. Without branches, one target on the default branch, the repository judged whole. "
+            + "schedule — default (as absent), daily, weekly or monthly (30 days); 400 for another.")
     @PostMapping("/imports/preview")
     public ForgeImportPreview previewForgeImport(
             @PathVariable UUID connectionId, @RequestBody(required = false) ForgeImportRequest body) {
@@ -122,8 +124,10 @@ public class ForgeImportsController {
             + "entries, one per target, solution and project created, with where each target came from. Planned again "
             + "inside the transaction: whatever became a target since the preview is skipped, so replaying an import "
             + "creates nothing. Branch: the default branch at discovery, or with branches one target per branch named "
-            + "the repository has, each created target naming its branch; no schedule of its own, so the installation's "
-            + "default applies at each target's own slot; no grant. First scans when asked, one every spacingSeconds "
+            + "the repository has, each created target naming its branch. Schedule: by default none of its own, so "
+            + "the installation's default applies at each target's own slot; daily, weekly or monthly gives each "
+            + "target that interval, counted from its first scan, or from a round spread over the interval without "
+            + "one; no grant. First scans when asked, one every spacingSeconds "
             + "(not_before). The body is the preview's. One FORGE_IMPORT_APPLIED entry summarises the import, signalled "
             + "VECTI-SEC-035 once when it created something.")
     @PostMapping("/imports")

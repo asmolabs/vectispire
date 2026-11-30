@@ -57,7 +57,7 @@ number of targets imported through it.
    *Edit per repository*, per repository: another solution, another project, or *No project*; existing names
    are suggested. The clone credential per host — the proposal, none, an HTTPS token bound to that host or an
    SSH key. *Scan each new target once now* (off by default) and the seconds between two first scans (10 to
-   600). Then **Preview**: targets created, repositories skipped and why, repositories refused with the
+   600). The *Rescan schedule* of every new target — the installation default, daily, weekly or monthly. Then **Preview**: targets created, repositories skipped and why, repositories refused with the
    form's reason (the import is refused whole while one is), solutions and projects reused or created,
    the credential and **who will see each target** — administrators, plus the accounts and teams granted a
    reused project; a new project's targets are visible to administrators only. Any change after the preview
@@ -392,7 +392,8 @@ administrators, plus the accounts and teams granted a reused project, counted; a
 its targets are *visible to administrators only* until somebody makes one — or, when visibility is not restricted
 on your installation, every signed-in account. It lists the repositories skipped and why, those the import would
 refuse with the form's own reason, the solutions and projects reused (`existingId`) or created, the credential per
-host, the default schedule and the first scans.
+host, the default schedule, the interval the new targets get (`scheduleIntervalMinutes`, `null` when they take
+the default) and the first scans.
 
 **The import** — `POST …/imports`, the preview's body:
 
@@ -425,8 +426,14 @@ host, the default schedule and the first scans.
   is skipped `branch_absent`, one the discovery could not read `branch_unknown`: no target is made on a branch
   nobody saw. Each branch is judged on its own, so a repository already imported **gains** the branches it does
   not have a target for yet, and keeps the others. Without `branches`, the import is the one described above.
-- **Schedule**: none of its own, so the installation's default applies — and each new target takes it **at its own
-  slot in the coming week**, not all of them at the next tick.
+- **Schedule** (`schedule`: `default`, `daily`, `weekly` or `monthly` — thirty days; any other word is refused) —
+  on screen, *Rescan schedule*, one choice for the whole import: *Installation default* (chosen), *Daily*,
+  *Weekly* or *Monthly (every 30 days)*; the screen sends it by name, `default` included, and the preview's
+  summary says the interval planned. By default, none of its own, so the installation's default applies — and
+  each new target takes it **at its own slot in the coming week**, not all of them at the next tick. `daily`,
+  `weekly` or `monthly` gives every new target that interval of its own, as the repository form would: counted
+  from its first scan when `firstScan` is on, and otherwise from a round the import spreads over the coming
+  interval — never all of them in the same minute.
 - **First scan**: off by default. With `firstScan`, each new target's first scan is queued and held back so that
   they reach the forge one at a time: the *k*-th waits *k* × `spacingSeconds` (60 by default, 10 to 600). Three hundred
   repositories at the default are five hours of clones.

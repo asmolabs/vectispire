@@ -198,6 +198,7 @@ export const PREVIEW: ForgeImportPreview = asSchema('ForgeImportPreview', {
         }
     ],
     defaultIntervalDays: 7,
+    scheduleIntervalMinutes: null,
     visibilityMode: 'assigned',
     firstScans: null
 });

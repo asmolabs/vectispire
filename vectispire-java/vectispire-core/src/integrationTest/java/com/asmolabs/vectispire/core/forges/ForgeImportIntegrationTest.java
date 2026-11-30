@@ -175,7 +175,7 @@ class ForgeImportIntegrationTest {
     /** Into no project, so that the first key both imports meet is the target's own guard (V73). */
     private ForgeImportRequest request() {
         return new ForgeImportRequest(discoveryId, List.of("1", "2", "3"),
-                List.of(new ForgeMappingRule("acme", null, null, null, true)), null, null, null, null, null);
+                List.of(new ForgeMappingRule("acme", null, null, null, true)), null, null, null, null, null, null);
     }
 
     @Test

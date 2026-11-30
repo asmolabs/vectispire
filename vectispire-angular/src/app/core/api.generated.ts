@@ -1719,7 +1719,7 @@ export interface paths {
         put?: never;
         /**
          * Import forge repositories
-         * @description Creates the selected repositories as targets, in one transaction — everything or nothing — through the repository and solution forms' own gestures: the same refusals (400 naming the first repositories refused; the preview lists them all), the same audit entries, one per target, solution and project created, with where each target came from. Planned again inside the transaction: whatever became a target since the preview is skipped, so replaying an import creates nothing. Branch: the default branch at discovery, or with branches one target per branch named the repository has, each created target naming its branch; no schedule of its own, so the installation's default applies at each target's own slot; no grant. First scans when asked, one every spacingSeconds (not_before). The body is the preview's. One FORGE_IMPORT_APPLIED entry summarises the import, signalled VECTI-SEC-035 once when it created something.
+         * @description Creates the selected repositories as targets, in one transaction — everything or nothing — through the repository and solution forms' own gestures: the same refusals (400 naming the first repositories refused; the preview lists them all), the same audit entries, one per target, solution and project created, with where each target came from. Planned again inside the transaction: whatever became a target since the preview is skipped, so replaying an import creates nothing. Branch: the default branch at discovery, or with branches one target per branch named the repository has, each created target naming its branch. Schedule: by default none of its own, so the installation's default applies at each target's own slot; daily, weekly or monthly gives each target that interval, counted from its first scan, or from a round spread over the interval without one; no grant. First scans when asked, one every spacingSeconds (not_before). The body is the preview's. One FORGE_IMPORT_APPLIED entry summarises the import, signalled VECTI-SEC-035 once when it created something.
          */
         post: operations["importForgeRepositories"];
         delete?: never;
@@ -1739,7 +1739,7 @@ export interface paths {
         put?: never;
         /**
          * Preview forge import
-         * @description What importing the selected repositories would do, nothing written (409 integration-disabled for a suspended connection, as the import): the targets to create with their URL, default branch, credential, solution and project, who will see them (visibleTo) and their first scan; the repositories skipped and why (already_imported, already_present with the targets, no_default_branch, no_clone_url, duplicate_in_selection); those the import would refuse and the form's reason; the solutions and projects reused (existingId, with the accounts and teams a reused project is granted to) or created (no grant); the credential per host, proposed when the request names none — the one HTTPS token bound to the host, or none; the default schedule in days; the visibility mode; the first scans. Body: discoveryId, forgeIds (at most 1,000), mapping (rules per namespacePath or forgeId: solution, project or noProject), credentials (host, sshKeyId or httpsTokenId), firstScan (false), spacingSeconds (10 to 600, 60), requiredAgentLabel, branches — default or tracked names (400 for another), one target per branch each repository has: then every branch of every repository is judged apart, and a skip names its branch — already_imported or already_present when a target scans it already, branch_absent when the discovery found it missing, branch_unknown when the forge did not say. Without branches, one target on the default branch, the repository judged whole.
+         * @description What importing the selected repositories would do, nothing written (409 integration-disabled for a suspended connection, as the import): the targets to create with their URL, default branch, credential, solution and project, who will see them (visibleTo) and their first scan; the repositories skipped and why (already_imported, already_present with the targets, no_default_branch, no_clone_url, duplicate_in_selection); those the import would refuse and the form's reason; the solutions and projects reused (existingId, with the accounts and teams a reused project is granted to) or created (no grant); the credential per host, proposed when the request names none — the one HTTPS token bound to the host, or none; the default schedule in days, and the interval the request gives the new targets (scheduleIntervalMinutes, null for the default); the visibility mode; the first scans. Body: discoveryId, forgeIds (at most 1,000), mapping (rules per namespacePath or forgeId: solution, project or noProject), credentials (host, sshKeyId or httpsTokenId), firstScan (false), spacingSeconds (10 to 600, 60), requiredAgentLabel, branches — default or tracked names (400 for another), one target per branch each repository has: then every branch of every repository is judged apart, and a skip names its branch — already_imported or already_present when a target scans it already, branch_absent when the discovery found it missing, branch_unknown when the forge did not say. Without branches, one target on the default branch, the repository judged whole. schedule — default (as absent), daily, weekly or monthly (30 days); 400 for another.
          */
         post: operations["previewForgeImport"];
         delete?: never;
@@ -6590,6 +6590,8 @@ export interface components {
             firstScans?: components["schemas"]["ForgeFirstScans"];
             projects?: components["schemas"]["ForgeProjectPlan"][];
             refused?: components["schemas"]["ForgeRefusedImport"][];
+            /** Format: int32 */
+            scheduleIntervalMinutes?: number;
             skipped?: components["schemas"]["ForgeSkippedImport"][];
             solutions?: components["schemas"]["ForgeSolutionPlan"][];
             targets?: components["schemas"]["ForgePlannedTarget"][];
@@ -6604,6 +6606,7 @@ export interface components {
             forgeIds?: string[];
             mapping?: components["schemas"]["ForgeMappingRule"][];
             requiredAgentLabel?: string;
+            schedule?: string;
             /** Format: int32 */
             spacingSeconds?: number;
         };

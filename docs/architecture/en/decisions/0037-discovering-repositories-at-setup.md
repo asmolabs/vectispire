@@ -692,6 +692,24 @@ choices:
 - **Not read, written down**: GitLab Premium's "prevent approvals by users who add commits", a GitHub ruleset's
   bypass list, and the protection of a Community Edition branch.
 
+## The import's schedule, chosen
+
+§5 gave every imported target no schedule of its own. On 2026-11-20 the owner asked for one schedule per import,
+chosen among intervals rather than cron expressions; §5's default stays what an import gets when it chooses nothing:
+
+- **`schedule`** on the request: `default` (or absent), `daily`, `weekly`, `monthly` — 1,440, 10,080 and 43,200
+  minutes, a month being thirty days because the row stores minutes. Any other word is refused (400). Written into
+  each target's interval through the form's own creation, so a target edited afterwards is a target like any other.
+  The preview says it as `scheduleIntervalMinutes`, `null` for the default; the summary entry names it.
+- **Not a cron expression**: one expression for a thousand targets starts a thousand clones of one forge in the
+  same minute, every round — the burst the staggered first scans exist to avoid.
+- **Each target's own round.** An interval counts from the target's last round, unlike the default, which anchors on
+  a slot per target; stamped with the import's instant as the default's targets are, a thousand targets would come
+  due together for ever. With first scans, the stamp is each target's first scan, so the interval counts from it and
+  keeps the first scans' spacing; without, the *k*-th of *n* is stamped so that its first round falls at
+  (*k* + 1) / *n* of the coming interval — a stamp in the past, the reference the schedule counts from, as V70's is.
+- **Not a creation**: the race comparison (`Plan.creations`) is unchanged — the same request plans the same schedule.
+
 ## Implementation, in lots
 
 | Lot | Content | Size |

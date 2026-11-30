@@ -41,6 +41,8 @@ What follows is against 1.0.0-rc.2.
 - **The import takes `branches`** (`default` and tracked names), and its preview and result say per branch what
   was created or skipped: `ForgeImportedTarget.branch`, `ForgeSkippedImport.branch`, and the skip reasons
   `branch_absent` and `branch_unknown`.
+- **The import takes `schedule`** (`default`, `daily`, `weekly`, `monthly`), and its preview reports
+  `scheduleIntervalMinutes`, null for the installation default.
 - **The selection filters on `branches`** (any of the names); `unjudged` may count `branch`.
 - **A discovered repository carries `trackedBranches`** (null when the forge did not say), a candidate
   `importedTargets`, and the candidates page the configured `trackedBranches`.
@@ -68,6 +70,11 @@ What follows is against 1.0.0-rc.2.
 - **A repository's latest SBOM from its card.** **SBOM** on a repository's card names the scan the documents
   come from and saves its Syft SBOM or its CycloneDX document with VEX — the CLI's choice of scan, no new route.
   See [Exports](../guide/exports.md#sbom).
+
+- **A forge import chooses its targets' schedule**: the installation default, daily, weekly or monthly (every
+  30 days), one choice for the whole import. Each target counts its interval from its own first scan, or from
+  its slot spread over the first interval when none is queued, so an import's targets do not come due together.
+  See [Forge connections](../administration/forge-connections.md#selecting-and-importing).
 
 ### Fixed {#fixed-100-rc3}
 

@@ -43,6 +43,8 @@ Ce qui suit se compare à 1.0.0-rc.2.
 - **L'import accepte `branches`** (`default` et des noms suivis), et son aperçu comme son résultat disent par
   branche ce qui a été créé ou écarté : `ForgeImportedTarget.branch`, `ForgeSkippedImport.branch`, et les raisons
   `branch_absent` et `branch_unknown`.
+- **L'import accepte `schedule`** (`default`, `daily`, `weekly`, `monthly`), et son aperçu indique
+  `scheduleIntervalMinutes`, null pour le défaut de l'installation.
 - **La sélection filtre sur `branches`** (l'un ou l'autre des noms) ; `unjudged` peut compter `branch`.
 - **Un dépôt découvert porte `trackedBranches`** (null quand la forge ne l'a pas dit), un candidat
   `importedTargets`, et la page des candidats les `trackedBranches` configurées.
@@ -72,6 +74,12 @@ Ce qui suit se compare à 1.0.0-rc.2.
 - **Le dernier SBOM d'un dépôt depuis sa carte.** **SBOM** sur la carte d'un dépôt nomme l'analyse d'où
   viennent les documents et enregistre son SBOM Syft ou son document CycloneDX avec VEX — le choix d'analyse de
   la CLI, sans nouvelle route. Voir [Exports](../guide/exports.md#sbom).
+
+- **Un import de forge choisit la planification de ses cibles** : le défaut de l'installation, quotidienne,
+  hebdomadaire ou mensuelle (tous les 30 jours), un seul choix pour tout l'import. Chaque cible compte son
+  intervalle depuis sa propre première analyse, ou depuis sa place répartie sur le premier intervalle quand aucune
+  n'est demandée, pour que les cibles d'un import ne soient pas dues ensemble. Voir
+  [Connexions de forge](../administration/forge-connections.fr.md#selectionner-et-importer).
 
 ### Corrigé {#corrige-100-rc3}
 

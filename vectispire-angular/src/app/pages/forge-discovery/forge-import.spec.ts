@@ -94,7 +94,8 @@ describe('the import step', () => {
                 credentials: [],
                 firstScan: false,
                 spacingSeconds: 60,
-                requiredAgentLabel: undefined
+                requiredAgentLabel: undefined,
+                schedule: 'default'
             });
             first.flush(preview);
         }
@@ -370,6 +371,108 @@ describe('the import step', () => {
         expect(text('[data-testid="result-skipped"]')).toBe('acme/frontend/portal — Already a target');
         expect(text('[data-testid="audit-hint"]')).toContain('"Repositories imported from a forge"');
         http.expectNone({ method: 'POST', url: `${BASE}/preview` });
+    });
+
+    describe('the rescan schedule', () => {
+        const select = () => dom().querySelector<HTMLSelectElement>('[data-testid="schedule-choice"]')!;
+        const body = (request: TestRequest) => request.request.body as ForgeImportRequest;
+        const planned = (scheduleIntervalMinutes: number | null, defaultIntervalDays = 7) =>
+            asSchema('ForgeImportPreview', { ...PREVIEW, scheduleIntervalMinutes, defaultIntervalDays });
+
+        async function choose(value: string): Promise<void> {
+            select().value = value;
+            select().dispatchEvent(new Event('change'));
+            await settle();
+        }
+
+        it('offers the installation default first, chosen, and sends it by name', async () => {
+            await open();
+
+            expect(Array.from(select().options).map((option) => [option.value, option.textContent?.trim()])).toEqual([
+                ['default', 'Installation default'],
+                ['daily', 'Daily'],
+                ['weekly', 'Weekly'],
+                ['monthly', 'Monthly (every 30 days)']
+            ]);
+            expect(select().value).toBe('default');
+            expect(select().labels?.[0]?.textContent?.trim()).toBe('Rescan schedule');
+            expect(text('#schedule-hint')).toContain('spread over the coming interval');
+            // The first preview, in open(), was asked with `schedule: 'default'`.
+            expect(fixture.componentInstance.request().schedule).toBe('default');
+        });
+
+        it('asks for a fresh preview when changed, previews and imports the schedule chosen', async () => {
+            await open();
+
+            await choose('weekly');
+            expect(text('[data-testid="stale"]')).toContain('preview again');
+            expect(button('import').disabled).toBe(true);
+            await click('preview');
+            const weekly = previewRequest();
+            expect(body(weekly).schedule).toBe('weekly');
+            weekly.flush(planned(10_080));
+            await settle();
+            expect(text('[data-testid="schedule-summary"]')).toBe(
+                'Rescanned every week, each target on its own schedule.'
+            );
+
+            await click('import');
+            const imported = http.expectOne({ method: 'POST', url: BASE });
+            expect(body(imported).schedule).toBe('weekly');
+            imported.flush(RESULT);
+            await settle();
+        });
+
+        it('says the interval the preview planned for each choice, and the default when it planned none', async () => {
+            await open();
+            expect(text('[data-testid="schedule-summary"]')).toBe(
+                'No schedule of their own: the default applies, every 7 days, each target at its own slot.'
+            );
+
+            const cases: [string, number | null, number, string][] = [
+                ['daily', 1_440, 7, 'Rescanned every day, each target on its own schedule.'],
+                ['weekly', 10_080, 7, 'Rescanned every week, each target on its own schedule.'],
+                ['monthly', 43_200, 7, 'Rescanned every 30 days, each target on its own schedule.'],
+                [
+                    'default',
+                    null,
+                    1,
+                    'No schedule of their own: the default applies, every day, each target at its own slot.'
+                ],
+                [
+                    'default',
+                    null,
+                    0,
+                    'No schedule of their own, and the installation has no default: each target is scanned only on request.'
+                ],
+                // An interval this client does not know is said as sent, never as the default.
+                ['daily', 720, 7, 'Rescanned every 720 minutes, each target on its own schedule.']
+            ];
+            for (const [choice, minutes, days, sentence] of cases) {
+                await choose(choice);
+                await click('preview');
+                const request = previewRequest();
+                expect(body(request).schedule).toBe(choice);
+                request.flush(planned(minutes, days));
+                await settle();
+                expect(text('[data-testid="schedule-summary"]')).toBe(sentence);
+            }
+        });
+
+        it('words the choice and the summary in the reader language', async () => {
+            await open();
+            await choose('monthly');
+            await click('preview');
+            previewRequest().flush(planned(43_200));
+            await settle();
+
+            useFrench();
+            await settle();
+            expect(select().selectedOptions[0].textContent?.trim()).toBe('Chaque mois (tous les 30 jours)');
+            expect(text('[data-testid="schedule-summary"]')).toBe(
+                'Réanalysées tous les 30 jours, chaque cible selon son propre calendrier.'
+            );
+        });
     });
 
     describe('the branches to scan', () => {

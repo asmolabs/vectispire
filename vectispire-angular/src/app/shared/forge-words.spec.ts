@@ -1,10 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { caPemProblem, expiryState, forgeConflict, isCloudAddress } from './forge-words';
+import { missingFromBundles } from '../core/testing/bundles';
+import {
+    IMPORT_INTERVAL_KEYS,
+    IMPORT_SCHEDULE_KEYS,
+    caPemProblem,
+    expiryState,
+    forgeConflict,
+    isCloudAddress
+} from './forge-words';
 
 const CERT = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----';
 
 /** The readings the forge screens share: a pasted CA's shape, a cloud address, an expiry, a 409's cause. */
 describe('the forge words', () => {
+    it("spells an import's schedule, chosen and planned, in both languages", () => {
+        expect(
+            missingFromBundles([...Object.values(IMPORT_SCHEDULE_KEYS), ...Object.values(IMPORT_INTERVAL_KEYS)])
+        ).toEqual([]);
+        // The intervals `ImportSchedule` gives, in minutes: a day, a week, thirty days.
+        expect(Object.keys(IMPORT_INTERVAL_KEYS)).toEqual(['1440', '10080', '43200']);
+    });
+
     it("reads a pasted CA's shape, and leaves the rest to the server", () => {
         expect(caPemProblem('')).toBeNull();
         expect(caPemProblem(CERT)).toBeNull();

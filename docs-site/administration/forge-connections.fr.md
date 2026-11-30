@@ -61,7 +61,7 @@ validité, l'état de chiffrement, la dernière découverte et le nombre de cibl
    noms ou, en cochant *Modifier dépôt par dépôt*, par dépôt : une autre solution, un autre projet, ou
    *Aucun projet* ; les noms existants sont suggérés. L'identifiant de clonage par hôte — la proposition,
    aucun, un jeton HTTPS lié à cet hôte ou une clé SSH. *Analyser chaque nouvelle cible une fois maintenant*
-   (désactivé par défaut) et les secondes entre deux premières analyses (10 à 600). Puis **Aperçu** : cibles
+   (désactivé par défaut) et les secondes entre deux premières analyses (10 à 600). Le *Calendrier des réanalyses* de chaque nouvelle cible — le défaut de l'installation, quotidienne, hebdomadaire ou mensuelle. Puis **Aperçu** : cibles
    créées, dépôts ignorés et pourquoi, dépôts refusés avec la raison du formulaire (l'import est refusé en
    entier tant qu'il y en a un), solutions et projets réutilisés ou créés, l'identifiant et **qui verra
    chaque cible** — les administrateurs, plus les comptes et équipes ayant accès à un projet réutilisé ; les
@@ -411,7 +411,8 @@ un nouveau projet n'a encore aucun droit, ses cibles sont donc *visibles des seu
 quelqu'un en accorde un — ou, quand la visibilité n'est pas restreinte sur votre installation, de chaque compte
 connecté. Il liste les dépôts écartés et pourquoi, ceux que l'import refuserait avec la raison du formulaire, les
 solutions et projets réutilisés (`existingId`) ou créés, l'identifiant de clonage par hôte, la planification par
-défaut et les premiers scans.
+défaut, l'intervalle donné aux nouvelles cibles (`scheduleIntervalMinutes`, `null` quand elles prennent le défaut) et
+les premiers scans.
 
 **L'import** — `POST …/imports`, le corps de l'aperçu :
 
@@ -444,8 +445,15 @@ défaut et les premiers scans.
   découverte n'a pas pu lire `branch_unknown` : aucune cible n'est créée sur une branche que personne n'a vue.
   Chaque branche est jugée à part, si bien qu'un dépôt déjà importé **gagne** les branches qui n'ont pas encore de
   cible, et garde les autres. Sans `branches`, l'import est celui décrit plus haut.
-- **Planification** : aucune qui lui soit propre, la planification par défaut de l'installation s'applique donc — et
-  chaque nouvelle cible la prend **à son propre créneau dans la semaine qui vient**, pas toutes au tic suivant.
+- **Planification** (`schedule` : `default`, `daily`, `weekly` ou `monthly` — trente jours ; tout autre mot est
+  refusé) — à l'écran, *Calendrier des réanalyses*, un seul choix pour tout l'import : *Défaut de l'installation*
+  (choisi), *Chaque jour*, *Chaque semaine* ou *Chaque mois (tous les 30 jours)* ; l'écran l'envoie par son nom,
+  `default` compris, et le résumé de l'aperçu dit l'intervalle prévu. Par défaut, aucune qui lui soit propre, la
+  planification par défaut de l'installation s'applique donc — et chaque nouvelle cible la prend **à son propre
+  créneau dans la semaine qui vient**, pas toutes au tic suivant. `daily`, `weekly` ou `monthly` donne à chaque
+  nouvelle cible cet intervalle en propre, comme le ferait le formulaire du dépôt : compté depuis son premier scan
+  quand `firstScan` est actif, et sinon depuis un passage que l'import étale sur l'intervalle qui vient — jamais
+  toutes à la même minute.
 - **Premier scan** : désactivé par défaut. Avec `firstScan`, le premier scan de chaque nouvelle cible est mis en file
   et retenu pour qu'ils atteignent la forge un par un : le *k*-ième attend *k* × `spacingSeconds` (60 par défaut, de 10
   à 600). Trois cents dépôts au défaut font cinq heures de clonages.
