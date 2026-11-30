@@ -379,7 +379,9 @@ and removes its own download directory, which is the failed update above. Mutati
   Desktop, Engine 29's default) the save of a multi-architecture index wants the *host's* variant: on an arm64 host it
   failed (`content digest … not found`) when only the amd64 variant was there, and **silently exported the arm64
   variant** when it was — the image's other architecture audited in place of the one production deploys. The
-  comparison above still pins Alpine by its amd64 manifest; it may move to the index now.
+  comparison above pinned Alpine by its amd64 manifest meanwhile; it pins the index since 2026-11-27, exported for
+  `linux/amd64` on an arm64 host (Docker Desktop, containerd store): the amd64 configuration (`a24bb4013296…`), and
+  the same 83 and 158 findings and fingerprints on both agents (one run on the real database, snapshot of that day).
 
 **A corrupted published generation is replaced** — fixed 2026-11-27 on both agents (branch
 `fix/agent-corrupted-matcher-db`), where it had been kept. `db check` asks the publisher and never reads the copy;
@@ -412,6 +414,10 @@ database by `real_matcher.rs::a_corrupted_published_copy_is_replaced_by_a_downlo
 reads. **The save names the platform too** (`GET /images/get?names=…&platform=…`, a JSON-encoded OCI platform, API
 1.48), made by hand over hyper since bollard 0.19's save takes none — as the Java agent makes it by hand over
 docker-java's transport. Unversioned, as bollard's own requests reach the daemon, so a daemon from 1.48 on honours it.
+**With no deadline**, as docker-java's transport sets none: the daemon on the graphdriver store writes every layer to a
+directory of its own before the archive's first byte, so a large image is silent for minutes. Until 2026-11-27 the save
+kept the 120 s the other daemon calls have, which failed such an image on this agent and not on Java's — and bounded
+only the answer's head, never the archive's body, so it guarded no hang the Java agent is exposed to.
 
 **And the archive is checked whatever the daemon** (`crates/container/src/image_archive.rs`, `ImagePlatform` and
 `ImageArchive` on the Java side): every configuration its `manifest.json` names must be of the platform asked for,
