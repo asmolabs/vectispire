@@ -140,6 +140,19 @@ public enum Role {
     }
 
     /**
+     * May take what leaves the platform as a signed statement of a target's state — a project's export (decision
+     * 0035, answer 4) and a scan's evidence bundle (decision 0049 §4): a write account, or an auditor, who reads a
+     * project's whole state already, and an export is reading. The platform governor, who acts on nothing a
+     * project holds, is the one role left out.
+     *
+     * <p>One rule for both, here, so that the two cannot drift: an auditor refused one and served the other would be
+     * a role decided twice.
+     */
+    public boolean takesExports() {
+        return canCauseEffects || this == AUDITOR;
+    }
+
+    /**
      * Has a say in a four-eyes decision: approves a triage, or administers accounts and so approves another
      * administrator's account request.
      *

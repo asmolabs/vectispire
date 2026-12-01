@@ -172,6 +172,29 @@ describe('the fixture checker', () => {
     });
 
     /** A fixture pointing at a schema nobody publishes is a fixture nobody can check. */
+    // `ToolProvenance.details` is a `Map<String, Object>`, published as `additionalProperties: {}`.
+    it('accepts any value where the document declares a value of any shape', () => {
+        const run = asSchema('ToolProvenance', {
+            tool: 'grype',
+            imageRef: 'anchore/grype:v0.87.0',
+            imageDigest: null,
+            toolVersion: null,
+            startedAt: '2026-11-30T09:15:02Z',
+            endedAt: '2026-11-30T09:15:14Z',
+            exitCode: 0,
+            details: { database: { built: '2026-11-29T01:23:45Z' }, databaseGeneration: 'g1', files: 4, tags: ['a'] },
+            rawKept: false,
+            rawSha256: null,
+            rawBytes: null,
+            rawAbsentReason: null
+        });
+
+        expect(run.details['databaseGeneration']).toBe('g1');
+        // The shape around it is still checked.
+        // @ts-expect-error a word where the document says integer, which is the point of the case
+        expect(() => asSchema('ToolProvenance', { ...run, exitCode: 'zero' })).toThrow(/exitCode/);
+    });
+
     it('refuses a schema name the document does not have', () => {
         // @ts-expect-error the name is not one of the document's schemas, and the type says so too
         expect(() => asSchema('NotAThing', {})).toThrow(/no schema called "NotAThing"/);

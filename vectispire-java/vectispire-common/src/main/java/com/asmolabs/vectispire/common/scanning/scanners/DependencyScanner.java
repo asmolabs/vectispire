@@ -118,6 +118,8 @@ public final class DependencyScanner {
         String label = "syft (SBOM of image " + reference + ")";
         Path archive = workspace.root().resolve(IMAGE_ARCHIVE_FILENAME);
 
+        // The digest the pull resolved goes to whoever records the scan's evidence — the executor in front of
+        // this one (`EvidenceRecorder`); the inventory needs only the archive.
         runner.exportImage(reference, platform, archive);
         try {
             ContainerRunner.ContainerResult result = runner.run(ContainerRun.of(

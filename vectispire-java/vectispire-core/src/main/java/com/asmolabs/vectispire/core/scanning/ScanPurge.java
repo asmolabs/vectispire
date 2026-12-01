@@ -1,6 +1,7 @@
 package com.asmolabs.vectispire.core.scanning;
 
 import com.asmolabs.vectispire.core.scanning.persistence.FindingRepository;
+import com.asmolabs.vectispire.core.scanning.persistence.ScanEvidenceRepository;
 import com.asmolabs.vectispire.core.scanning.persistence.ScanRepository;
 import com.asmolabs.vectispire.core.targets.OrphanedTargetRows;
 import com.asmolabs.vectispire.core.targets.TargetPurge;
@@ -30,11 +31,13 @@ class ScanPurge {
     private final PurgedScans purgedScans;
     private final ScanRepository scans;
     private final FindingRepository findings;
+    private final ScanEvidenceRepository evidence;
 
-    ScanPurge(PurgedScans purgedScans, ScanRepository scans, FindingRepository findings) {
+    ScanPurge(PurgedScans purgedScans, ScanRepository scans, FindingRepository findings, ScanEvidenceRepository evidence) {
         this.purgedScans = purgedScans;
         this.scans = scans;
         this.findings = findings;
+        this.evidence = evidence;
     }
 
     @EventListener
@@ -42,6 +45,9 @@ class ScanPurge {
     @Transactional(propagation = Propagation.MANDATORY)
     public void purgeFindings(TargetPurge purge) {
         purgedScans.inBatches(purge, findings::deleteByScanIdIn);
+        // A scan's evidence is a child of the scan like its findings, deleted in the same phase; the key cascades
+        // too (V105), and deleting here keeps the order the purge states rather than leaving it to the schema.
+        purgedScans.inBatches(purge, evidence::deleteByScanIdIn);
     }
 
     @EventListener

@@ -26,9 +26,12 @@ What follows is against 1.0.0-rc.2.
 
 ### Before you upgrade {#before-you-upgrade-100-rc3}
 
-- **Two migrations.** V103 adds three nullable columns to `t_forge_repository`, the branch reading of each
+- **Three migrations.** V103 adds three nullable columns to `t_forge_repository`, the branch reading of each
   discovered repository; V104 drops the unique key that allowed one import link per forge repository, so that a
-  repository can be imported on several branches. Neither rewrites a row.
+  repository can be imported on several branches; V105 creates `t_scan_evidence` and adds three columns to `t_scan`
+  (`scanned_commit`, `scanned_image_digest`, `evidence_reported`, the last `false` on existing rows). None rewrites a row.
+- **Upgrade the agents after the control plane, as always.** An rc.2 agent is still served and reports no
+  provenance: its scans say so, and their evidence bundle carries the SBOM alone.
 - **A change review naming no branch now reads the branch the target scans**, and the forge's default branch only
   for a target that names none. A target added by hand is cloned on `main` when no branch was typed, so its
   reading moves to `main` too — what is scanned.
@@ -70,6 +73,13 @@ What follows is against 1.0.0-rc.2.
 - **A repository's latest SBOM from its card.** **SBOM** on a repository's card names the scan the documents
   come from and saves its Syft SBOM or its CycloneDX document with VEX — the CLI's choice of scan, no new route.
   See [Exports](../guide/exports.md#sbom).
+- **Each scan keeps how it was made, and what its scanners said.** A **Provenance** card on the scan's page
+  names each scanner's image digest, version, start, end and exit code, Grype's database, Semgrep's rule set,
+  the Gitleaks configuration and the commit scanned; **Download evidence** saves a zip signed by the platform's
+  key with the raw JSON of Syft, Grype, Semgrep, Gitleaks and Checkov — secret values removed on the agent
+  before they leave it. For write accounts and auditors; audited and sent to the SIEM as `VECTI-SEC-041`. See
+  [Scan evidence](../guide/exports.md#scan-evidence) and
+  [decision 0049](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/en/decisions/0049-each-scan-keeps-its-evidence.md).
 
 - **A forge import chooses its targets' schedule**: the installation default, daily, weekly or monthly (every
   30 days), one choice for the whole import. Each target counts its interval from its own first scan, or from

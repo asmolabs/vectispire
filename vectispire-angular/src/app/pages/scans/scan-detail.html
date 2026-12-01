@@ -90,6 +90,17 @@
                 (onClick)="downloadSbom(detail.scan.id)"
             />
         }
+        <!-- How the scan was made and what its scanners said, signed (decision 0049): for the export roles only. -->
+        <p-button
+            id="download-scan-evidence"
+            [label]="'scans.download_evidence' | translate"
+            icon="pi pi-download"
+            severity="secondary"
+            size="small"
+            [loading]="evidenceBusy()"
+            [disabled]="!takesEvidence()"
+            (onClick)="downloadEvidence(detail.scan.id)"
+        />
         <p-button
             [label]="'scans.download_attestation' | translate"
             icon="pi pi-verified"
@@ -115,6 +126,16 @@
             (onClick)="downloadCycloneDx(detail.scan.id)"
         />
     </div>
+    @if (!takesEvidence()) {
+        <p class="text-sm mt-0 mb-4" data-testid="evidence-not-allowed">
+            {{ 'scans.evidence_not_allowed' | translate }}
+        </p>
+    }
+    @if (evidenceError(); as message) {
+        <p-message severity="error" [closable]="false" styleClass="mb-4 w-full" data-testid="evidence-error">{{
+            message
+        }}</p-message>
+    }
 
     <!--
         **Which built-in steps looked (decision 0032).** A clean list of findings reads as "nothing
@@ -166,6 +187,8 @@
             }
         </p-card>
     }
+
+    <app-scan-provenance [scanId]="detail.scan.id" />
 
     <!--
         **Each plugin's end, in one of its states (decision 0017).** Not applicable and absent both

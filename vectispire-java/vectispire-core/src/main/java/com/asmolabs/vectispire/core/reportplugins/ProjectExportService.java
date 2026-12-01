@@ -365,7 +365,7 @@ public class ProjectExportService {
     /** Whether {@code account}'s role may take a project's export: {@link #requireMayExport}'s rule, as a question. */
     static boolean mayExport(UserView account) {
         Optional<Role> role = Optional.ofNullable(account).flatMap(user -> Role.of(user.role()));
-        return role.isPresent() && (role.get().canCauseEffects() || role.get() == Role.AUDITOR);
+        return role.isPresent() && role.get().takesExports();
     }
 
     /**

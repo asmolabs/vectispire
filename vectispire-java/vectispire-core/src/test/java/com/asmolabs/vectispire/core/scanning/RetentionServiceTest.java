@@ -33,7 +33,8 @@ class RetentionServiceTest {
     void wire() {
         scans = mock(ScanRepository.class);
         settings = mock(SettingsService.class);
-        retention = new RetentionService(scans, settings, Clock.fixed(NOW, ZoneOffset.UTC));
+        retention = new RetentionService(scans, mock(com.asmolabs.vectispire.core.scanning.persistence.ScanEvidenceRepository.class), settings,
+                Clock.fixed(NOW, ZoneOffset.UTC));
 
         when(settings.asInt(Setting.RETENTION_KEEP_PER_TARGET)).thenReturn(2);
         when(settings.asInt(Setting.RETENTION_MAX_AGE_DAYS)).thenReturn(90);

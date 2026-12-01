@@ -294,4 +294,20 @@ class ScanPodsTest {
         assertThat(ScanPods.labelValue("((()))")).isEqualTo("scan");
         assertThat(ScanPods.labelValue("x".repeat(100))).hasSize(63);
     }
+
+    @Test
+    void theScannersImageIsReadFromItsStatus() throws Exception {
+        JsonNode pod = JSON.readTree("""
+                {"status": {"containerStatuses": [
+                  {"name": "holder", "imageID": "docker.io/library/busybox@sha256:%s"},
+                  {"name": "%s", "imageID": "docker.io/anchore/grype@sha256:%s"}]}}"""
+                .formatted("a".repeat(64), ScanPods.SCANNER, "b".repeat(64)));
+
+        assertThat(ScanPods.scannerImageId(pod)).contains("docker.io/anchore/grype@sha256:" + "b".repeat(64));
+        assertThat(ContainerRunner.ResolvedImage.digestOfImageId(ScanPods.scannerImageId(pod).orElseThrow()))
+                .contains("sha256:" + "b".repeat(64));
+        assertThat(ScanPods.scannerImageId(JSON.readTree("{\"status\": {}}"))).isEmpty();
+        assertThat(ContainerRunner.ResolvedImage.digestOfImageId("sha256:" + "c".repeat(64)))
+                .as("a bare local id is no registry digest").isEmpty();
+    }
 }

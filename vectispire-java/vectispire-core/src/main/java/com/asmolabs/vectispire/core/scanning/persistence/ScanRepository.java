@@ -381,6 +381,7 @@ public interface ScanRepository extends JpaRepository<ScanEntity, Long> {
     @Query("""
             select s.id, s.repoId, s.containerId, s.createdAt from ScanEntity s
              where s.hasSbom = true or s.cves is not null
+                or exists (select e.id from ScanEvidenceEntity e where e.scanId = s.id and e.rawAbsentReason is null)
              order by s.createdAt desc, s.id desc""")
     List<Object[]> findPayloadBearing();
 
@@ -391,7 +392,10 @@ public interface ScanRepository extends JpaRepository<ScanEntity, Long> {
     @Query("select s.id from ScanEntity s where s.hasSbom = true and s.id < :before order by s.id desc")
     List<Long> findIdsWithSbomBefore(@Param("before") long before, Limit limit);
 
-    @Query("select count(s.id) from ScanEntity s where s.hasSbom = true or s.cves is not null")
+    @Query("""
+            select count(s.id) from ScanEntity s
+             where s.hasSbom = true or s.cves is not null
+                or exists (select e.id from ScanEvidenceEntity e where e.scanId = s.id and e.rawAbsentReason is null)""")
     long countPayloadBearing();
 
     /**

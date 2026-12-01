@@ -23,6 +23,7 @@ import com.asmolabs.vectispire.core.access.AgentView;
 import com.asmolabs.vectispire.core.audit.AuditLogService;
 import com.asmolabs.vectispire.core.crypto.EncryptionService;
 import com.asmolabs.vectispire.core.scanning.internal.PlatformMetrics;
+import com.asmolabs.vectispire.core.scanning.internal.ScanEvidenceStore;
 import com.asmolabs.vectispire.core.scanning.internal.ScanQueue;
 import com.asmolabs.vectispire.core.scanning.persistence.ScanEntity;
 import com.asmolabs.vectispire.core.settings.SettingsService;
@@ -79,6 +80,7 @@ public class ScanDispatcher {
     private final CloneCredentials credentials;
     private final GitHostAllowlist allowedHosts;
     private final ScanIngestor ingestor;
+    private final ScanEvidenceStore evidence;
     private final EncryptionService encryption;
     private final SettingsService settings;
     private final ScanRuleSets ruleSets;
@@ -134,6 +136,7 @@ public class ScanDispatcher {
             TargetCatalog targets,
             CloneCredentials credentials,
             ScanIngestor ingestor,
+            ScanEvidenceStore evidence,
             EncryptionService encryption,
             SettingsService settings,
             ScanRuleSets ruleSets,
@@ -151,6 +154,7 @@ public class ScanDispatcher {
         this.targets = targets;
         this.credentials = credentials;
         this.ingestor = ingestor;
+        this.evidence = evidence;
         this.encryption = encryption;
         this.settings = settings;
         this.ruleSets = ruleSets;
@@ -806,6 +810,10 @@ public class ScanDispatcher {
         // the project's type is: the column describes this scan's tree, and a newest completed scan
         // carrying an older scan's languages would claim a count nobody made of it.
         scan.setDetectedLanguages(DetectedLanguages.write(artifacts.languages()));
+        // How the scan was made (decision 0049), in the same transaction as what it found: a result whose
+        // findings committed without its evidence would be one an auditor cannot trace. Absent from an agent
+        // older than the record, and then said so on the scan rather than written as empty records.
+        evidence.record(scan, artifacts.evidence());
         scan.setClaimedBy(null);
         scan.setClaimedAt(null);
         scan.setLeaseExpiresAt(null);

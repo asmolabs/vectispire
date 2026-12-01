@@ -225,6 +225,7 @@ export interface SchemaModels {
     SbomDiffReport: Models.SbomDiffReport;
     Scan: Models.HistoryScan;
     ScanDetail: Models.ScanDetail;
+    ScanProvenance: Models.ScanProvenance;
     ScanSummary: Models.ScanSummary;
     ScheduleInForce: Models.ScheduleInForce;
     ScopeCompliance: Models.ScopeCompliance;
@@ -268,6 +269,7 @@ export interface SchemaModels {
     ThresholdForm: Models.ChecklistThreshold;
     TicketCaState: Models.TicketCaState;
     TicketTokenState: Models.TicketTokenState;
+    ToolProvenance: Models.ToolProvenance;
     TopImpactPackage: Models.TopImpactPackage;
     TrendPoint: Models.TrendPoint;
     Trends: Models.Trends;

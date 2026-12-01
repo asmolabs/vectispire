@@ -67,6 +67,57 @@ terminé n'a pas de SBOM, la fenêtre dit que les documents viennent d'un scan p
 des cinq derniers scans terminés n'en a, ou que le dépôt n'a aucun scan terminé, elle le dit et ne
 propose rien.
 
+## Preuves d'un scan {#scan-evidence}
+
+Comment un scan a été fait, et ce que ses scanners ont réellement dit — pour un auditeur qui demande la
+preuve que Syft, Grype, Semgrep et Gitleaks ont été exécutés correctement, plutôt qu'une description de
+la façon dont ils le seraient ([décision 0049](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/fr/decisions/0049-each-scan-keeps-its-evidence.md)). **Télécharger les preuves** sur la page d'un
+scan l'enregistre avec votre session ; un pipeline demande `GET /api/v1/scans/{id}/evidence` avec une
+clé d'intégration portant la portée `export`.
+
+```bash
+curl -H "X-API-Key: $KEY" -o evidence.zip https://vectispire.example.org/api/v1/scans/42/evidence
+unzip evidence.zip -d evidence && cd evidence
+cosign verify-blob --key public-key.pub --signature evidence.json.sig evidence.json
+```
+
+`VERIFY.txt`, dans le zip, reprend ces commandes, et celle qui vérifie chaque fichier brut contre le
+SHA-256 que le `evidence.json` signé liste pour lui : une seule signature les couvre tous.
+
+**Ce qu'il contient** :
+
+- `evidence.json` — le scan, sa cible, le commit cloné (ou l'empreinte d'image tirée), et pour chaque
+  scanner qui a tourné : la référence d'image et l'empreinte résolue par le moteur d'exécution, la version
+  de l'outil, son début, sa fin et son code de sortie, et ce qu'il a lu — la base de Grype (date de
+  construction, schéma, somme de contrôle), le jeu de règles de Semgrep et l'empreinte des règles qu'il a
+  reçues, l'empreinte de la configuration de Gitleaks. Un champ que l'outil ou le moteur n'a pas rapporté
+  vaut `null`, jamais deviné. Un scanner qui n'a pas tourné n'a pas d'entrée ;
+- `raw/syft.json`, `raw/grype.json`, `raw/semgrep.json`, `raw/gitleaks.redacted.json`, `raw/checkov.json`
+  — le JSON de chaque scanner, pour ceux qui ont tourné : celui de Syft et de Grype tel qu'imprimé, les autres
+  lus, caviardés (ci-dessous) et réécrits ;
+- `evidence.json.sig` et `VERIFY.txt`.
+
+**Ce qu'il ne contient jamais : la valeur d'un secret.** Le rapport de Gitleaks est réduit sur
+l'exécutant, avant de quitter l'agent, aux champs qui situent un constat — règle, description, fichier,
+lignes et colonnes, entropie, étiquettes, empreinte — et tout autre champ est retiré, y compris un champ
+qu'une version ultérieure de Gitleaks ajouterait. Aucune empreinte de la valeur n'est gardée non plus.
+La sortie de Semgrep perd les lignes de source qu'elle cite (`extra.lines` et l'`abstract_content` de
+chaque métavariable, la trace de flot de données, les correctifs proposés, et les empreintes calculées sur le
+code apparié), puisque ses règles comprennent des détecteurs de secrets ; celle de Checkov perd ses blocs de
+code. `evidence.json` liste les champs retirés, et une sortie qui ne peut être lue pour être caviardée n'est
+pas gardée du tout.
+
+**Borné, jamais tronqué** : la sortie d'un scanner au-delà de 16 Mio compressés n'est pas gardée ;
+`evidence.json` garde son SHA-256 et sa taille et le dit. **La rétention** retire les fichiers bruts avec
+le SBOM du scan ([Maintenance](../administration/maintenance.md)) ; la provenance reste, et
+`evidence.json` dit quand les fichiers ont été retirés. Un scan fait par un agent antérieur à 1.0.0-rc.3
+n'a pas de provenance, et le dit.
+
+**Qui peut le prendre** : un compte qui peut agir (pas le gouverneur de plateforme) ou un auditeur, sur un
+scan dont il voit la cible. Toute autre personne s'entend dire que le scan n'existe pas (404). Chaque
+téléchargement est audité (`SCAN_EVIDENCE_EXPORTED`) et envoyé au SIEM comme `VECTI-SEC-041`. La
+provenance seule — sans fichier brut — est montrée sur la page du scan à quiconque voit le scan.
+
 ## Des documents écrits pour des gens
 
 Deux rapports PDF, écrits pour être lus plutôt qu'analysés par une machine :

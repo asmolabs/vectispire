@@ -3913,6 +3913,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/scans/{id}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download scan evidence
+         * @description A zip, for an auditor who asks how the scan was made rather than what it found (decision 0049): evidence.json — the scan, its target, the commit cloned or the image digest pulled, each scanner's provenance as the provenance route gives it, and the SHA-256 and size of every other file in the zip (files); evidence.json.sig — its detached signature by the platform's key, to check with cosign verify-blob --key against /api/v1/crypto/public-key.pub, one signature covering every file; raw/syft.json (the scan's SBOM), raw/grype.json, raw/semgrep.json, raw/gitleaks.redacted.json and raw/checkov.json for the scanners whose output is kept; VERIFY.txt with the cosign and sha256sum commands. No secret value: Gitleaks' report is reduced on the executor to the fields that locate a finding, Semgrep's loses the source it quotes, and evidence.json lists what was removed. An output over 16 MiB compressed, or removed by retention, is absent and its record says why — never cut short. A scan whose executor reported no evidence still downloads, its evidence.json saying so. Always an attachment. For write accounts and auditors who see the scan's target; accepts an integration key with the export scope. 404 "Scan not found." for a scan absent or outside the caller's visibility; 403 for the platform governor. Audited SCAN_EVIDENCE_EXPORTED, signalled VECTI-SEC-041.
+         */
+        get: operations["evidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scans/{id}/provenance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Scan provenance
+         * @description How the scan was made (decision 0049), as the executor that ran it recorded it: the commit the clone checked out (scannedCommit) or, for an image, the digest the pull resolved (imageDigest), and for each scanner that ran — syft, grype, gitleaks, semgrep, checkov — the image it was configured to start (imageRef), the digest the runtime resolved, the tool's version, startedAt, endedAt and exitCode (null when the run was stopped before it exited), its details (grype: database and databaseGeneration; semgrep: rulesHash, ruleTreeSha256, ruleTreeFiles; gitleaks: configSha256; redactedFields wherever a redaction removed something), and whether its raw output is kept, with its SHA-256 and size, or rawAbsentReason. No raw output. A field the executor did not report is null, never guessed; a scanner that did not run has no entry. reported is false for a scan whose executor reported no evidence — one from before this record, or an agent older than it — and tools is then empty because nothing was recorded, not because nothing ran. Accepts an integration key with the read scope. 404 "Scan not found." for a scan absent or outside the caller's visibility.
+         */
+        get: operations["provenance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/scans/{id}/sbom": {
         parameters: {
             query?: never;
@@ -8570,6 +8610,7 @@ export interface components {
             dependencies?: components["schemas"]["DependencyFinding"][];
             /** Format: duration */
             duration?: string;
+            evidence?: components["schemas"]["ScanEvidence"];
             failures?: components["schemas"]["Failure"][];
             iac?: components["schemas"]["IacFinding"][];
             languages?: string[];
@@ -8591,6 +8632,24 @@ export interface components {
             projectVersion?: string;
             scan?: components["schemas"]["ScanSummary"];
             subPath?: string;
+        };
+        ScanEvidence: {
+            imageDigest?: string;
+            scannedCommit?: string;
+            tools?: components["schemas"]["ToolRun"][];
+        };
+        ScanProvenance: {
+            branch?: string;
+            imageDigest?: string;
+            reported: boolean;
+            /** Format: int64 */
+            scanId: number;
+            scannedCommit?: string;
+            /** Format: int64 */
+            targetId?: number;
+            targetKind?: string;
+            targetName?: string;
+            tools?: components["schemas"]["ToolProvenance"][];
         };
         ScanSummary: {
             /** Format: int32 */
@@ -9328,6 +9387,45 @@ export interface components {
             name?: string;
             vendor?: string;
             version?: string;
+        };
+        ToolProvenance: {
+            details?: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            endedAt?: string;
+            /** Format: int32 */
+            exitCode?: number;
+            imageDigest?: string;
+            imageRef?: string;
+            rawAbsentReason?: string;
+            /** Format: int64 */
+            rawBytes?: number;
+            rawKept: boolean;
+            rawSha256?: string;
+            /** Format: date-time */
+            startedAt?: string;
+            tool?: string;
+            toolVersion?: string;
+        };
+        ToolRun: {
+            details?: components["schemas"]["JsonNode"];
+            /** Format: date-time */
+            endedAt?: string;
+            /** Format: int32 */
+            exitCode?: number;
+            imageDigest?: string;
+            imageRef?: string;
+            /** Format: byte */
+            raw?: string;
+            rawAbsentReason?: string;
+            /** Format: int64 */
+            rawBytes?: number;
+            rawSha256?: string;
+            /** Format: date-time */
+            startedAt?: string;
+            tool?: string;
+            toolVersion?: string;
         };
         TopImpactPackage: {
             /** Format: int32 */
@@ -15589,6 +15687,52 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ScanDetail"];
+                };
+            };
+        };
+    };
+    evidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scan ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The evidence bundle, application/zip */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
+                };
+            };
+        };
+    };
+    provenance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scan ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ScanProvenance"];
                 };
             };
         };

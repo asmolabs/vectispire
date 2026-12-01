@@ -250,6 +250,14 @@ public enum SecurityEventType {
      */
     INTEGRATION_TOKEN_RESTORED("VECTI-SEC-040", "Integration token working again", 2, Outcome.SUCCESS),
 
+    /**
+     * A scan's signed evidence bundle left the platform (decision 0049 §4): each scanner's provenance and raw
+     * output — the list of every file holding a detected secret, the values removed — downloaded by an account or
+     * an integration key. At the project export's severity, which carries the same kind of state; the provenance
+     * alone, read on the scan's page, is not an event.
+     */
+    SCAN_EVIDENCE_EXPORTED("VECTI-SEC-041", "Scan evidence left the platform", 4, Outcome.SUCCESS),
+
     /** The connection test. Sent whatever the severity filter says, since it tests the filter's destination. */
     PING_TEST("VECTI-SEC-999", "SIEM connector health check", 1, Outcome.SUCCESS);
 
@@ -380,6 +388,7 @@ public enum SecurityEventType {
             case SARIF_IMPORT_REFUSED -> Optional.of(SARIF_IMPORT_REFUSED);
             case REPORT_IMPORT_REFUSED -> Optional.of(REPORT_IMPORT_REFUSED);
             case PROJECT_EXPORTED -> Optional.of(PROJECT_EXPORTED);
+            case SCAN_EVIDENCE_EXPORTED -> Optional.of(SCAN_EVIDENCE_EXPORTED);
             case REPORT_REFUSED -> Optional.of(REPORT_PLUGIN_REFUSED);
             case FORGE_CONNECTION_REFUSED -> Optional.of(FORGE_CONNECTION_REFUSED);
             case TRIAGE_CONTRADICTED_BY_TRACKER -> Optional.of(TRACKER_CONTRADICTS_TRIAGE);

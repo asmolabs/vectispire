@@ -146,6 +146,21 @@ public class ScanEntity {
     @Column(name = "not_before")
     private Instant notBefore;
 
+    /** The commit the clone checked out, as the executor reported it (decision 0049); null when it did not. */
+    @Column(name = "scanned_commit", length = 64)
+    private String scannedCommit;
+
+    /** The registry digest the pull resolved an image target to, as the executor reported it; null when it did not. */
+    @Column(name = "scanned_image_digest", length = 128)
+    private String scannedImageDigest;
+
+    /**
+     * Whether the executor reported evidence of the scan at all — false for an agent older than decision 0049, and
+     * for every scan from before it: "not reported", which is not a scan whose scanners all ran unrecorded.
+     */
+    @Column(name = "evidence_reported", nullable = false)
+    private boolean evidenceReported;
+
     public Long getId() {
         return id;
     }
@@ -368,6 +383,30 @@ public class ScanEntity {
 
     public void setAttempts(int attempts) {
         this.attempts = attempts;
+    }
+
+    public String getScannedCommit() {
+        return scannedCommit;
+    }
+
+    public void setScannedCommit(String scannedCommit) {
+        this.scannedCommit = scannedCommit;
+    }
+
+    public String getScannedImageDigest() {
+        return scannedImageDigest;
+    }
+
+    public void setScannedImageDigest(String scannedImageDigest) {
+        this.scannedImageDigest = scannedImageDigest;
+    }
+
+    public boolean isEvidenceReported() {
+        return evidenceReported;
+    }
+
+    public void setEvidenceReported(boolean evidenceReported) {
+        this.evidenceReported = evidenceReported;
     }
 
     public Instant getNotBefore() {

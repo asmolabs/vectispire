@@ -1,0 +1,180 @@
+<!--
+    **Said, never left blank.** A value the executor did not report reads "not reported": an empty cell
+    is taken for an empty value, and a value filled in from the configuration would say what Vectispire
+    would run rather than what it ran (decision 0049).
+-->
+<ng-template #notReported>
+    <span class="text-muted-color italic" data-testid="not-reported">{{
+        'scans.provenance.not_reported' | translate
+    }}</span>
+</ng-template>
+
+<!-- A digest is truncated on screen and whole in the text, so that hovering shows it and copying takes it all. -->
+<ng-template #digest let-value>
+    <span class="font-mono inline-block max-w-[16ch] truncate align-bottom" [title]="value">{{ value }}</span>
+</ng-template>
+
+<!--
+    Each label ends in a space inside its span: Angular drops whitespace between two elements, and the
+    page — and a screen reader — read "Commit cloned:3f9c…" without it.
+-->
+<p-card styleClass="mb-4" data-testid="scan-provenance">
+    <ng-template #title>{{ 'scans.provenance.title' | translate }}</ng-template>
+    @if (failure(); as message) {
+        <!-- A failed read is an error, never the old-agent sentence: the screen could not ask, the executor did not refuse to say. -->
+        <p-message severity="error" [closable]="false" styleClass="w-full" data-testid="provenance-error">{{
+            message
+        }}</p-message>
+    } @else if (provenance(); as provenance) {
+        @if (!provenance.reported) {
+            <!-- Absent, not empty: the executor said nothing, which is no claim that nothing ran. -->
+            <p class="text-sm m-0" data-testid="provenance-unreported">
+                {{ 'scans.provenance.unreported' | translate }}
+            </p>
+        } @else {
+            <p class="text-muted-color text-sm mt-0">{{ 'scans.provenance.explain' | translate }}</p>
+            <p class="text-sm mt-0 mb-3" data-testid="provenance-subject">
+                <!-- Two branches rather than a ternary over the keys, which the i18n check cannot read. -->
+                @if (provenance.targetKind === 'container') {
+                    <span class="font-medium">{{ 'scans.provenance.image_digest' | translate }} </span>
+                } @else {
+                    <span class="font-medium">{{ 'scans.provenance.commit' | translate }} </span>
+                }
+                @if (subject(); as subject) {
+                    <span class="font-mono break-all">{{ subject }}</span>
+                } @else {
+                    <ng-container [ngTemplateOutlet]="notReported" />
+                }
+            </p>
+            @if (rows().length === 0) {
+                <p class="text-sm m-0" data-testid="provenance-no-tools">
+                    {{ 'scans.provenance.no_tools' | translate }}
+                </p>
+            } @else {
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm border-collapse">
+                        <thead>
+                            <tr class="text-left text-muted-color">
+                                <th class="py-1 pr-3 font-medium">{{ 'scans.provenance.col_tool' | translate }}</th>
+                                <th class="py-1 pr-3 font-medium">{{ 'scans.provenance.col_image' | translate }}</th>
+                                <th class="py-1 pr-3 font-medium">
+                                    {{ 'scans.provenance.col_version' | translate }}
+                                </th>
+                                <th class="py-1 pr-3 font-medium">{{ 'scans.provenance.col_run' | translate }}</th>
+                                <th class="py-1 pr-3 font-medium">{{ 'scans.provenance.col_exit' | translate }}</th>
+                                <th class="py-1 pr-3 font-medium">{{ 'scans.provenance.col_read' | translate }}</th>
+                                <th class="py-1 font-medium">{{ 'scans.provenance.col_raw' | translate }}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @for (row of rows(); track $index) {
+                                <tr
+                                    class="align-top border-t"
+                                    style="border-color: var(--surface-border)"
+                                    data-testid="provenance-tool"
+                                    [attr.data-tool]="row.tool"
+                                >
+                                    <td class="py-2 pr-3 font-mono font-medium">{{ row.tool }}</td>
+                                    <td class="py-2 pr-3" data-testid="provenance-image">
+                                        <div class="font-mono break-all">{{ row.imageRef }}</div>
+                                        <div class="text-xs" data-testid="provenance-image-digest">
+                                            @if (row.imageDigest) {
+                                                <ng-container
+                                                    [ngTemplateOutlet]="digest"
+                                                    [ngTemplateOutletContext]="{ $implicit: row.imageDigest }"
+                                                />
+                                            } @else {
+                                                <ng-container [ngTemplateOutlet]="notReported" />
+                                            }
+                                        </div>
+                                    </td>
+                                    <td class="py-2 pr-3" data-testid="provenance-version">
+                                        @if (row.toolVersion) {
+                                            <span class="font-mono">{{ row.toolVersion }}</span>
+                                        } @else {
+                                            <ng-container [ngTemplateOutlet]="notReported" />
+                                        }
+                                    </td>
+                                    <td class="py-2 pr-3 whitespace-nowrap" data-testid="provenance-run">
+                                        <div>{{ row.startedAt | date: 'dd/MM/yyyy HH:mm:ss' }}</div>
+                                        <div>{{ row.endedAt | date: 'dd/MM/yyyy HH:mm:ss' }}</div>
+                                        @if (row.seconds !== null) {
+                                            <div class="text-muted-color">{{ row.seconds | localNumber }} s</div>
+                                        }
+                                    </td>
+                                    <td class="py-2 pr-3" data-testid="provenance-exit">
+                                        @if (row.exitCode !== null) {
+                                            <span class="font-mono">{{ row.exitCode }}</span>
+                                        } @else {
+                                            <!-- Null is a run stopped before it exited: a timeout, a kill — never a success. -->
+                                            <span class="text-orange-600 dark:text-orange-400">{{
+                                                'scans.provenance.exit_stopped' | translate
+                                            }}</span>
+                                        }
+                                    </td>
+                                    <td class="py-2 pr-3" data-testid="provenance-details">
+                                        @for (detail of row.details; track detail.label) {
+                                            <div>
+                                                <span class="text-muted-color">{{ detail.label }} </span>
+                                                @if (detail.value === null) {
+                                                    <ng-container [ngTemplateOutlet]="notReported" />
+                                                } @else if (detail.digest) {
+                                                    <ng-container
+                                                        [ngTemplateOutlet]="digest"
+                                                        [ngTemplateOutletContext]="{ $implicit: detail.value }"
+                                                    />
+                                                } @else {
+                                                    <span>{{ detail.value }}</span>
+                                                }
+                                            </div>
+                                        } @empty {
+                                            <span class="text-muted-color">—</span>
+                                        }
+                                    </td>
+                                    <td class="py-2" data-testid="provenance-raw" [attr.data-kept]="row.rawKept">
+                                        @if (row.rawKept) {
+                                            <p-tag
+                                                severity="success"
+                                                icon="pi pi-check-circle"
+                                                [value]="'scans.provenance.raw_kept' | translate"
+                                            />
+                                        } @else {
+                                            <p-tag
+                                                severity="secondary"
+                                                icon="pi pi-minus-circle"
+                                                [value]="'scans.provenance.raw_not_kept' | translate"
+                                            />
+                                            <div class="mt-1" data-testid="provenance-raw-reason">
+                                                @if (row.rawAbsentReason) {
+                                                    {{ row.rawAbsentReason }}
+                                                } @else {
+                                                    <ng-container [ngTemplateOutlet]="notReported" />
+                                                }
+                                            </div>
+                                        }
+                                        @if (row.size !== null) {
+                                            <div class="mt-1 text-muted-color">{{ row.size }}</div>
+                                        }
+                                        @if (row.rawSha256) {
+                                            <div class="text-xs">
+                                                <span class="text-muted-color"
+                                                    >{{ 'scans.provenance.sha256' | translate }}
+                                                </span>
+                                                <ng-container
+                                                    [ngTemplateOutlet]="digest"
+                                                    [ngTemplateOutletContext]="{ $implicit: row.rawSha256 }"
+                                                />
+                                            </div>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        }
+    } @else {
+        <p class="text-muted-color text-sm m-0">{{ 'common.loading' | translate }}</p>
+    }
+</p-card>

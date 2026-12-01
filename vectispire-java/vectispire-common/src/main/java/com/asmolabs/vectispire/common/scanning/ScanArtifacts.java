@@ -51,7 +51,12 @@ public record ScanArtifacts(
         // not govern durations. On the record, the two ends of the protocol cannot disagree
         // whatever their mappers say. Reading stays lenient: a number from an older agent is still
         // accepted as seconds.
-        @JsonFormat(shape = JsonFormat.Shape.STRING) Duration duration) {
+        @JsonFormat(shape = JsonFormat.Shape.STRING) Duration duration,
+        // **How the scan was made** — the commit, each scanner's image, version, times, exit code and output
+        // (decision 0049). Optional on the wire: an agent older than the record omits it, and is served all the
+        // same (decision 0043 §2). Absent says "the executor reported none", which a bundle states as such —
+        // never an evidence with no tool, which would say every scanner ran unrecorded.
+        Optional<ScanEvidence> evidence) {
 
     /**
      * Every way a document can say "not produced" reads as absent.
@@ -80,6 +85,7 @@ public record ScanArtifacts(
                 .map(ScanArtifacts::withoutMissingFindings)
                 .toList();
         failures = failures == null ? List.of() : failures;
+        evidence = evidence == null ? Optional.empty() : evidence;
     }
 
     /**
@@ -126,6 +132,7 @@ public record ScanArtifacts(
         private List<ApiContract> apiContracts;
         private final List<PluginStep> plugins = new ArrayList<>();
         private final List<Failure> failures = new ArrayList<>();
+        private ScanEvidence evidence;
 
         public Builder sbom(JsonNode value) { this.sbom = value; return this; }
         public Builder project(ProjectManifest.Project value) { this.project = value; return this; }
@@ -141,6 +148,7 @@ public record ScanArtifacts(
         public Builder apiEndpoints(List<ApiEndpoint> value) { this.apiEndpoints = value; return this; }
         public Builder apiContracts(List<ApiContract> value) { this.apiContracts = value; return this; }
         public Builder plugin(PluginStep value) { this.plugins.add(value); return this; }
+        public Builder evidence(ScanEvidence value) { this.evidence = value; return this; }
 
         public Builder failed(String step, String reason) {
             failures.add(new Failure(step, reason));
@@ -160,7 +168,8 @@ public record ScanArtifacts(
                     Optional.ofNullable(apiContracts),
                     List.copyOf(plugins),
                     List.copyOf(failures),
-                    duration);
+                    duration,
+                    Optional.ofNullable(evidence));
         }
     }
 }

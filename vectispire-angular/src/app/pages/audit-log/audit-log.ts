@@ -104,6 +104,7 @@ const OPERATION_KEYS: Record<string, string> = {
     CHECKLIST_REOPENED: 'audit_log.operations.checklist_reopened',
     CHECKLIST_EXPORTED: 'audit_log.operations.checklist_exported',
     PROJECT_EXPORTED: 'audit_log.operations.project_exported',
+    SCAN_EVIDENCE_EXPORTED: 'audit_log.operations.scan_evidence_exported',
     REPORT_PLUGIN_REGISTERED: 'audit_log.operations.report_plugin_registered',
     REPORT_PLUGIN_UPDATED: 'audit_log.operations.report_plugin_updated',
     REPORT_PLUGIN_APPROVED: 'audit_log.operations.report_plugin_approved',

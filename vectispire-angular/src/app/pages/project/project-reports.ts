@@ -106,7 +106,7 @@ export class ProjectReports {
 
     readonly managesActivations = this.session.isSecurityLead;
     /** `canCauseEffects` or the auditor — decision 0035's answer 4; the platform governor is neither. */
-    readonly mayRequest = computed(() => this.session.canCauseEffects() || this.session.role() === 'AUDITOR');
+    readonly mayRequest = this.session.takesExports;
 
     readonly shortDigest = shortDigest;
     readonly verifyDoc = computed(() => VERIFY_DOC[this.i18n.currentLang() === 'fr' ? 'fr' : 'en']);

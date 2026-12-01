@@ -21,6 +21,8 @@ import type { FindingTypeOption } from '../../shared/finding-types';
 import { TranslatePipe } from '../../core/i18n/translate.pipe';
 import { SeverityLabelPipe, severityTone } from '@/app/shared/severity';
 import { LocalNumberPipe } from '@/app/core/i18n/local-number.pipe';
+import { SessionStore } from '../../core/session.store';
+import { ScanProvenanceCard } from './scan-provenance';
 
 /**
  * Why a plugin's report was refused, through literal keys (decision 0019): the tag used to build
@@ -54,7 +56,8 @@ export type Examination =
         TranslatePipe,
         RuleCoverageBanner,
         SeverityLabelPipe,
-        LocalNumberPipe
+        LocalNumberPipe,
+        ScanProvenanceCard
     ],
     changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './scan-detail.html'
@@ -63,6 +66,7 @@ export class ScanDetailPage {
     private readonly scanDocuments = inject(ScanDocuments);
     private readonly scansApi = inject(ScansApi);
     private readonly i18n = inject(I18nService);
+    private readonly session = inject(SessionStore);
 
     /**
      * The detail's request. Following a link from one scan to another keeps this screen and only
@@ -74,6 +78,15 @@ export class ScanDetailPage {
     readonly id = input.required<string>();
     readonly scan = signal<ScanDetail | null>(null);
     readonly error = signal<string | null>(null);
+
+    /**
+     * Who takes a scan's evidence bundle (decision 0049 §4): the roles that take a project's export, by
+     * the same rule. The platform governor sees the button disabled with the reason, as on the project's
+     * export, rather than collecting a 403 or going looking for a permission.
+     */
+    readonly takesEvidence = this.session.takesExports;
+    readonly evidenceBusy = signal(false);
+    readonly evidenceError = signal<string | null>(null);
 
     /**
      * What the page shows of the scan, worked out per scan or language rather than by a method per
@@ -168,6 +181,32 @@ export class ScanDetailPage {
         this.download('cyclonedx', id);
     }
 
+    /**
+     * The scan's signed evidence bundle. Unlike the documents above, a refusal is said: the bundle is
+     * the one a reader may be refused while seeing the scan (403 for the governor), and a click that
+     * silently produced nothing would read as a broken button.
+     */
+    downloadEvidence(id: number): void {
+        this.evidenceBusy.set(true);
+        this.evidenceError.set(null);
+        this.scanDocuments.save('evidence', id).subscribe({
+            next: () => this.evidenceBusy.set(false),
+            error: (response: unknown) => {
+                this.evidenceBusy.set(false);
+                const status = (response as { status?: number } | null)?.status;
+                this.evidenceError.set(
+                    this.i18n.t(
+                        status === 404
+                            ? 'scans.error_evidence_not_found'
+                            : status === 403
+                              ? 'scans.error_evidence_refused'
+                              : 'scans.error_evidence'
+                    )
+                );
+            }
+        });
+    }
+
     private download(kind: ScanDocument, id: number): void {
         this.scanDocuments.save(kind, id).subscribe();
     }
@@ -191,6 +230,7 @@ export class ScanDetailPage {
         // address until the answer came — or for good, if the new one failed beside its error.
         this.scan.set(null);
         this.error.set(null);
+        this.evidenceError.set(null);
         this.detailRequest.run(this.scansApi.scan(id), {
             next: (detail) => this.scan.set(detail),
             // A 404 keeps the screen's own sentence — "no such scan" is the whole answer, and a

@@ -324,7 +324,7 @@ public final class KubernetesExecutor implements ContainerExecutor {
      * built. A failure, so the image's inventory is absent — never an empty one.
      */
     @Override
-    public void exportImage(String reference, String platform, Path destination) {
+    public Optional<String> exportImage(String reference, String platform, Path destination) {
         throw ScannerFailureException.of("image export", "Image targets are not scanned by the Kubernetes executor yet: "
                 + "the copy step of decision 0045 §8 is not built. " + reference + " was not examined.");
     }
@@ -410,7 +410,7 @@ public final class KubernetesExecutor implements ContainerExecutor {
                     request.network(), request.asRoot(), request.timeout(), request.user(), request.output(), request.login(),
                     request.entrypoint()), gated);
             return new ContainerResult(credentials.get().redact(result.stdout()), credentials.get().redact(result.stderr()),
-                    result.exitCode(), result.output());
+                    result.exitCode(), result.output(), result.image());
         } catch (ScannerFailureException failed) {
             // A registry quoting what it was sent must not carry it to the scan's failures.
             String redacted = credentials.get().redact(failed.getMessage());
@@ -480,7 +480,8 @@ public final class KubernetesExecutor implements ContainerExecutor {
             }
             exec(pod, ScanPods.RECEIVE, List.of("touch", ScanPods.RECEIVED), SMALL, label);
 
-            JsonNode terminated = awaitScanner(pod, timeout, label);
+            ScannerEnd ended = awaitScanner(pod, timeout, label);
+            JsonNode terminated = ended.terminated();
             if (ScanPods.killed(terminated)) {
                 String limit = "(its limit is " + settings.limits().memory() / (1024 * 1024) + " MiB)";
                 throw ScannerFailureException.of(label, "OOMKilled".equals(terminated.path("reason").asText())
@@ -523,7 +524,10 @@ public final class KubernetesExecutor implements ContainerExecutor {
                     copyBack(pod, i, Path.of(mount.source()), ScanPods.ceiling(mount, settings.limits()), label);
                 }
             }
-            return new ContainerResult(stdout, stderr, exitCode, collected);
+            // The image as the kubelet started it (decision 0049 §1): no inspect reaches a node's runtime from
+            // here, and no label either — a tool that does not print its version has none on this executor.
+            return new ContainerResult(stdout, stderr, exitCode, collected, Optional.of(new ContainerRunner.ResolvedImage(
+                    ContainerRunner.ResolvedImage.digestOfImageId(ended.imageId().orElse(null)), Optional.empty())));
         } catch (KubernetesException failed) {
             throw ScannerFailureException.of(label, "Kubernetes failed it: " + failed.getMessage());
         } finally {
@@ -699,14 +703,17 @@ public final class KubernetesExecutor implements ContainerExecutor {
                 + settings.startTimeout().toSeconds() + "s (" + (last == null ? "never read" : ScanPods.pending(last)) + ").");
     }
 
-    private JsonNode awaitScanner(String pod, Duration timeout, String label) {
+    /** The scanner's end as the pod's status says it, and the image identifier the runtime started it from. */
+    private record ScannerEnd(JsonNode terminated, Optional<String> imageId) {}
+
+    private ScannerEnd awaitScanner(String pod, Duration timeout, String label) {
         long deadline = System.nanoTime() + timeout.toNanos();
         while (System.nanoTime() < deadline) {
             JsonNode state = api.pod(settings.namespace(), pod).orElseThrow(() -> ScannerFailureException.of(label,
                     "Its pod was deleted while the scanner ran."));
             Optional<JsonNode> terminated = ScanPods.scannerTerminated(state);
             if (terminated.isPresent()) {
-                return terminated.get();
+                return new ScannerEnd(terminated.get(), ScanPods.scannerImageId(state));
             }
             Optional<String> failure = ScanPods.failure(state);
             if (failure.isPresent()) {

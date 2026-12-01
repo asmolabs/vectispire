@@ -81,7 +81,7 @@ class MigrationsTest {
                         "t_report_plugin", "t_report_plugin_manifest", "t_report_plugin_activation",
                         "t_forge_connection", "t_report_run", "t_report_export", "t_forge_discovery",
                         "t_forge_repository", "t_report_document", "t_forge_import_link", "t_forge_review_reading",
-                        "t_integration", "t_account_administration", "t_account_request");
+                        "t_integration", "t_account_administration", "t_account_request", "t_scan_evidence");
     }
 
     @Test
@@ -107,7 +107,7 @@ class MigrationsTest {
                         "t_ai_review_result", "t_user_target", "t_issue_triage_event", "t_component",
                         "t_team_member", "t_team_target", "t_team_webhook", "t_issue_ticket",
                         "t_mfa_challenge", "t_gate_verdict", "t_project",
-                        "t_account_administration", "t_account_request")) {
+                        "t_account_administration", "t_account_request", "t_scan_evidence")) {
                     try (ResultSet rows = connection.getMetaData().getImportedKeys(connection.getCatalog(), null, table)) {
                         while (rows.next()) {
                             references.add(table + "." + rows.getString("FKCOLUMN_NAME")
@@ -146,8 +146,9 @@ class MigrationsTest {
                         "t_account_administration.account_id -> t_user",
                         "t_account_administration.administrator_id -> t_user",
                         "t_account_request.account_id -> t_user",
-                        "t_account_request.requested_by_id -> t_user")
-                .hasSize(31)
+                        "t_account_request.requested_by_id -> t_user",
+                        "t_scan_evidence.scan_id -> t_scan")
+                .hasSize(32)
                 .doesNotHaveDuplicates();
     }
 

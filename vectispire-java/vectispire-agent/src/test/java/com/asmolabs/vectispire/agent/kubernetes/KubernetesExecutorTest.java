@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.asmolabs.vectispire.common.scanning.BundledRules;
 import com.asmolabs.vectispire.common.scanning.ContainerRun;
 import com.asmolabs.vectispire.common.scanning.ContainerRunner.CollectedOutput;
+import com.asmolabs.vectispire.common.scanning.ContainerRunner;
 import com.asmolabs.vectispire.common.scanning.ContainerRunner.ContainerResult;
 import com.asmolabs.vectispire.common.scanning.ContainerRunner.OutputFile;
 import com.asmolabs.vectispire.common.scanning.RulePlacement;
@@ -71,6 +72,9 @@ class KubernetesExecutorTest {
         assertThat(result.stdout()).hasSize(300_000).matches("a+");
         assertThat(result.stderr()).isEqualTo("warned\n");
         assertThat(result.exitCode()).isEqualTo(3);
+        assertThat(result.image().flatMap(ContainerRunner.ResolvedImage::digest))
+                .as("the image the kubelet started, from the pod's imageID (decision 0049 §1)")
+                .hasValueSatisfying(digest -> assertThat(digest).matches("sha256:[0-9a-f]{64}"));
     }
 
     @Test

@@ -241,7 +241,13 @@ public final class GitClone {
         }
     }
 
-    public static void clone(Request request) {
+    /**
+     * Clones {@code request}'s branch into its directory, or fails saying why.
+     *
+     * @return the commit checked out — what the scan examined, recorded in its evidence (decision 0049 §1) — or
+     *     empty when the clone could not say, which no scan of a tree it did write is failed for
+     */
+    public static Optional<String> clone(Request request) {
         Optional<String> refused = RepositoryUrl.validate(request.url());
         if (refused.isPresent()) {
             throw new CloneFailureException(Kind.URL_REFUSED, "Repository URL refused: " + refused.get(), "");
@@ -271,7 +277,7 @@ public final class GitClone {
         // connection time, and an unreadable key would then be indistinguishable from a refused
         // one — sending the operator to the provider's settings for a key that never parsed.
         Iterable<KeyPair> keys = request.hasKey() ? loadKey(request.privateKey()) : List.of();
-        fetch(request, keys);
+        return fetch(request, keys);
     }
 
     /**
@@ -281,7 +287,7 @@ public final class GitClone {
      * {@link #clone} refuses, through the same connection wiring this method installs rather than
      * through a copy of it.
      */
-    static void fetch(Request request, Iterable<KeyPair> keys) {
+    static Optional<String> fetch(Request request, Iterable<KeyPair> keys) {
         // The last HTTP status the forge answered, read off the connection: JGit turns a 401 and a 403
         // into a transport failure whose only trace of either is its English text.
         AtomicInteger lastStatus = new AtomicInteger();
@@ -297,8 +303,9 @@ public final class GitClone {
                 .setCredentialsProvider(request.hasToken() ? new HostBoundCredentials(request.https()) : null)
                 .call()) {
             // The handle is closed at once: the scanners read the working tree on disk, and
-            // holding the repository open would keep its packfiles mapped for nothing.
-            repository.getRepository().getDirectory();
+            // holding the repository open would keep its packfiles mapped for nothing. The one
+            // thing read from it first is the commit it checked out.
+            return head(repository);
         } catch (CloneFailureException alreadyDiagnosed) {
             // Rethrown untouched. The generic handler below would replace a message that names
             // the actual problem with "the clone failed", which is the failure mode this whole
@@ -320,6 +327,22 @@ public final class GitClone {
                     diagnosis.kind(),
                     diagnosis.sentence(),
                     rootMessage(failure).replace(request.url(), RepositoryUrl.redact(request.url())));
+        }
+    }
+
+    /**
+     * The commit {@code HEAD} names in a fresh clone, as its full hexadecimal id.
+     *
+     * <p><b>Empty rather than a failure when it cannot be read.</b> The tree is on disk and the scanners can read
+     * it; failing the scan for want of its commit id would trade every finding for one line of provenance.
+     * Absent is what the evidence then says (decision 0007), never a guessed or a branch name.
+     */
+    static Optional<String> head(Git repository) {
+        try {
+            org.eclipse.jgit.lib.ObjectId head = repository.getRepository().resolve(org.eclipse.jgit.lib.Constants.HEAD);
+            return Optional.ofNullable(head).map(org.eclipse.jgit.lib.ObjectId::name);
+        } catch (IOException | RuntimeException unreadable) {
+            return Optional.empty();
         }
     }
 

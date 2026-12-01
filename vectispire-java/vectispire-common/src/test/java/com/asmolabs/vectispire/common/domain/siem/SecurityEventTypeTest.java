@@ -61,6 +61,7 @@ class SecurityEventTypeTest {
         expected.put("INTEGRATION_TOKEN_EXPIRING", "VECTI-SEC-038");
         expected.put("INTEGRATION_TOKEN_STOPPED", "VECTI-SEC-039");
         expected.put("INTEGRATION_TOKEN_RESTORED", "VECTI-SEC-040");
+        expected.put("SCAN_EVIDENCE_EXPORTED", "VECTI-SEC-041");
         expected.put("PING_TEST", "VECTI-SEC-999");
 
         Map<String, String> actual = Arrays.stream(SecurityEventType.values())
@@ -106,6 +107,15 @@ class SecurityEventTypeTest {
         assertThat(SecurityEventType.INTEGRATION_TOKEN_STOPPED.cefSeverity()).isEqualTo(7);
         assertThat(SecurityEventType.INTEGRATION_TOKEN_RESTORED.cefSeverity()).isEqualTo(2);
         assertThat(SecurityEventType.INTEGRATION_TOKEN_STOPPED.outcome()).isEqualTo(SecurityEventType.Outcome.FAILURE);
+    }
+
+    @Test
+    @DisplayName("041 is a scan's evidence bundle leaving, signalled by its operation alone (decision 0049 §4)")
+    void scanEvidenceIsFortyOne() {
+        assertThat(SecurityEventType.signalledBy(AuditOperation.SCAN_EVIDENCE_EXPORTED))
+                .contains(SecurityEventType.SCAN_EVIDENCE_EXPORTED);
+        assertThat(SecurityEventType.SCAN_EVIDENCE_EXPORTED.cefSeverity()).isEqualTo(4);
+        assertThat(SecurityEventType.SCAN_EVIDENCE_EXPORTED.outcome()).isEqualTo(SecurityEventType.Outcome.SUCCESS);
     }
 
     @Test

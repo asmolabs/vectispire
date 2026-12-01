@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.dockerjava.api.DockerClient;
 import com.github.dockerjava.api.async.ResultCallback;
 import com.github.dockerjava.api.command.CreateContainerResponse;
+import com.github.dockerjava.api.command.InspectImageResponse;
 import com.github.dockerjava.api.command.WaitContainerResultCallback;
 import com.github.dockerjava.api.model.AccessMode;
 import com.github.dockerjava.api.model.AuthConfig;
@@ -295,7 +296,7 @@ public final class ContainerRunner implements ContainerExecutor {
      * to specify it again.
      */
     @Override
-    public void exportImage(String reference, String platform, Path destination) {
+    public Optional<String> exportImage(String reference, String platform, Path destination) {
         try {
             docker.pullImageCmd(reference)
                     .withPlatform(platform)
@@ -310,6 +311,14 @@ public final class ContainerRunner implements ContainerExecutor {
             Files.copy(archive, destination);
         } catch (IOException e) {
             throw new IllegalStateException("could not export " + reference, e);
+        }
+        // What the pull resolved the reference to — the scan's own evidence of which image it inventoried
+        // (decision 0049 §1). Asked after the export, and failing quietly: the inventory is taken, and an
+        // unanswered inspect costs the scan its digest, never its findings.
+        try {
+            return ResolvedImage.digestOf(reference, docker.inspectImageCmd(reference).exec().getRepoDigests());
+        } catch (RuntimeException unanswered) {
+            return Optional.empty();
         }
     }
 
@@ -429,7 +438,9 @@ public final class ContainerRunner implements ContainerExecutor {
             // root's, and a tool that is not root could not write its report.
             throw new IllegalArgumentException("A bounded output needs the user it belongs to.");
         }
-        ensureImagePresent(request.image(), request.label());
+        // The image as the daemon holds it, for the scan's evidence (decision 0049 §1): what a tag or an
+        // override resolved to on this host, not what the configuration named.
+        ResolvedImage resolved = ResolvedImage.of(request.image(), ensureImagePresent(request.image(), request.label()));
 
         String holder = null;
         String container = null;
@@ -489,7 +500,7 @@ public final class ContainerRunner implements ContainerExecutor {
                     : Optional.of(collect(holder, bounded, request.label()));
             AuthConfig sent = credentials.orElse(null);
             return new ContainerResult(PullCredentials.redact(output.stdout(), sent),
-                    PullCredentials.redact(output.stderr(), sent), exitCode, collected);
+                    PullCredentials.redact(output.stderr(), sent), exitCode, collected, Optional.of(resolved));
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new ScannerFailureException(request.label(), "Interrupted while reading the scanner's output.");
@@ -641,10 +652,9 @@ public final class ContainerRunner implements ContainerExecutor {
      * <p>Inspect first, pull only when absent: pulling on every run would add a registry round
      * trip to every scan for an image that changes when somebody edits a pinned digest.
      */
-    private void ensureImagePresent(String image, String label) {
+    private InspectImageResponse ensureImagePresent(String image, String label) {
         try {
-            docker.inspectImageCmd(image).exec();
-            return;
+            return docker.inspectImageCmd(image).exec();
         } catch (com.github.dockerjava.api.exception.NotFoundException absent) {
             // Expected on a fresh host; fall through to the pull.
         }
@@ -660,6 +670,13 @@ public final class ContainerRunner implements ContainerExecutor {
                     "The scanner image " + image + " is not on this host and could not be fetched: "
                             + failure.getMessage() + " Pre-pull it, or point the corresponding image setting at a "
                             + "registry this machine can reach.");
+        }
+        // Inspected again once pulled, for its digest — and only then: the image now on the host is the
+        // one the run will start, which is what the evidence has to name.
+        try {
+            return docker.inspectImageCmd(image).exec();
+        } catch (RuntimeException unanswered) {
+            return null;
         }
     }
 
@@ -683,15 +700,116 @@ public final class ContainerRunner implements ContainerExecutor {
         }
     }
 
-    /** @param output what a bounded output held, for a run that had one — see {@link ContainerRun#withBoundedOutput} */
-    public record ContainerResult(String stdout, String stderr, int exitCode, Optional<CollectedOutput> output) {
+    /**
+     * @param output what a bounded output held, for a run that had one — see {@link ContainerRun#withBoundedOutput}
+     * @param image the image the runtime started, as it said — absent when it said nothing (a fake, an
+     *     executor that cannot ask)
+     */
+    public record ContainerResult(
+            String stdout, String stderr, int exitCode, Optional<CollectedOutput> output, Optional<ResolvedImage> image) {
 
         public ContainerResult {
             output = output == null ? Optional.empty() : output;
+            image = image == null ? Optional.empty() : image;
+        }
+
+        public ContainerResult(String stdout, String stderr, int exitCode, Optional<CollectedOutput> output) {
+            this(stdout, stderr, exitCode, output, Optional.empty());
         }
 
         public ContainerResult(String stdout, String stderr, int exitCode) {
-            this(stdout, stderr, exitCode, Optional.empty());
+            this(stdout, stderr, exitCode, Optional.empty(), Optional.empty());
+        }
+    }
+
+    /**
+     * What the runtime said of the image it started (decision 0049 §1).
+     *
+     * @param digest the registry digest, {@code sha256:…} — from the image's {@code RepoDigests} on Docker, the
+     *     pod's {@code imageID} on Kubernetes. Absent when the runtime gave none: an image built locally and
+     *     never pushed has no registry digest, and its local id is not one an auditor can look up
+     * @param labelVersion the image's {@code org.opencontainers.image.version} label, for a tool that does not
+     *     print its own version
+     */
+    public record ResolvedImage(Optional<String> digest, Optional<String> labelVersion) {
+
+        /** The label OCI images carry their version under. */
+        public static final String VERSION_LABEL = "org.opencontainers.image.version";
+
+        public ResolvedImage {
+            digest = digest == null ? Optional.empty() : digest.filter(value -> !value.isBlank());
+            labelVersion = labelVersion == null ? Optional.empty() : labelVersion.filter(value -> !value.isBlank());
+        }
+
+        static ResolvedImage of(String reference, InspectImageResponse inspected) {
+            if (inspected == null) {
+                return new ResolvedImage(Optional.empty(), Optional.empty());
+            }
+            Map<String, String> labels = inspected.getConfig() == null ? null : inspected.getConfig().getLabels();
+            return new ResolvedImage(
+                    digestOf(reference, inspected.getRepoDigests()),
+                    Optional.ofNullable(labels == null ? null : labels.get(VERSION_LABEL)));
+        }
+
+        /**
+         * The digest among {@code repoDigests} that belongs to {@code reference}'s repository; failing that, the
+         * one digest every entry agrees on; failing that, absent.
+         *
+         * <p><b>Never the first of several that disagree.</b> An image tagged into two repositories carries one
+         * entry per repository, and those are the same manifest under two names as a rule — but a guess that
+         * happens to be right is not evidence, and absent is an honest answer.
+         */
+        public static Optional<String> digestOf(String reference, List<String> repoDigests) {
+            if (repoDigests == null || repoDigests.isEmpty()) {
+                return Optional.empty();
+            }
+            String repository = repositoryOf(reference);
+            List<String> digests = new java.util.ArrayList<>();
+            for (String entry : repoDigests) {
+                int at = entry == null ? -1 : entry.lastIndexOf('@');
+                if (at <= 0) {
+                    continue;
+                }
+                String digest = entry.substring(at + 1);
+                if (repositoryOf(entry.substring(0, at)).equals(repository)) {
+                    return Optional.of(digest);
+                }
+                digests.add(digest);
+            }
+            return digests.stream().distinct().count() == 1 ? Optional.of(digests.getFirst()) : Optional.empty();
+        }
+
+        /**
+         * The digest in a runtime's image identifier — {@code docker.io/anchore/syft@sha256:…}, or {@code
+         * docker-pullable://…@sha256:…} on an older kubelet — or absent when it names no registry digest: a bare
+         * {@code sha256:…} there is the image's local configuration id, which no registry serves.
+         */
+        public static Optional<String> digestOfImageId(String imageId) {
+            if (imageId == null) {
+                return Optional.empty();
+            }
+            int at = imageId.lastIndexOf('@');
+            return at < 0 ? Optional.empty() : Optional.of(imageId.substring(at + 1)).filter(d -> d.contains(":"));
+        }
+
+        /** The repository a reference names, without its tag or digest and without Docker Hub's implied prefixes. */
+        static String repositoryOf(String reference) {
+            String name = reference.strip();
+            int at = name.indexOf('@');
+            if (at >= 0) {
+                name = name.substring(0, at);
+            }
+            int slash = name.lastIndexOf('/');
+            int colon = name.lastIndexOf(':');
+            if (colon > slash) {
+                name = name.substring(0, colon);
+            }
+            for (String implied : List.of("docker.io/", "index.docker.io/", "registry-1.docker.io/")) {
+                if (name.startsWith(implied)) {
+                    name = name.substring(implied.length());
+                }
+            }
+            return name.startsWith("library/") ? name.substring("library/".length()) : name;
         }
     }
 

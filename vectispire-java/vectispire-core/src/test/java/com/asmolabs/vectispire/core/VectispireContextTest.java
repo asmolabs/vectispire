@@ -114,6 +114,9 @@ public abstract class VectispireContextTest {
             "t_epss_score",
             "t_finding",
             "t_issue",
+            // A scan's evidence (V105): its key cascades from the scan, listed all the same so that the order
+            // here does not lean on it.
+            "t_scan_evidence",
             "t_scan",
             "t_gate_policy",
             // Each verdict names a repository or a container, and goes with it through a cascade — but both

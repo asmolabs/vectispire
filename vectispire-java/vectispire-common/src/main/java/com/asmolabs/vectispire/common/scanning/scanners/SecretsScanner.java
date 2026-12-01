@@ -20,6 +20,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 /**
  * The search for hardcoded secrets.
@@ -42,10 +43,21 @@ public final class SecretsScanner {
 
     private final ContainerExecutor runner;
     private final String image;
+    private final Consumer<String> report;
 
     public SecretsScanner(ContainerExecutor runner, String image) {
+        this(runner, image, ignored -> {});
+    }
+
+    /**
+     * @param report handed the report's text as read back, before it is parsed and deleted — the scan's evidence
+     *     recorder, which redacts it at once ({@code EvidenceRecorder#gitleaksReport}). The text holds every secret
+     *     in the clear: whatever receives it keeps none of it.
+     */
+    public SecretsScanner(ContainerExecutor runner, String image, Consumer<String> report) {
         this.runner = runner;
         this.image = image;
+        this.report = report;
     }
 
     /**
@@ -122,6 +134,7 @@ public final class SecretsScanner {
         Path reportPath = workspace.root().resolve(REPORT_FILENAME);
         try {
             String content = readBounded(reportPath, runner.outputBytes());
+            report.accept(content);
             return Optional.of(read(content).orElseThrow(() -> ScannerFailureException.of(LABEL,
                     "gitleaks exited 0, and its report is not the JSON array of findings it writes — empty, "
                             + "truncated or of another shape; it is not read as a tree without secrets.")));
