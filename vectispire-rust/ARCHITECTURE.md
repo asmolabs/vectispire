@@ -1,0 +1,152 @@
+# Vectispire in Rust — architecture
+
+A rewrite, not a translation. The Java control plane in [`vectispire-java/`](../vectispire-java/)
+is the **specification**: its HTTP contract (`vectispire-angular/openapi.json`, 256 paths, 322
+operations), its schema (the Flyway migrations, read in place) and the calculations that decide
+(fingerprint, gate, audit chain, sealing) are reproduced exactly. How they are reached is not:
+where Java needed ArchUnit, Spring Modulith and a reviewer's memory, this tree uses the crate
+graph and the type system, so that a violation fails to compile instead of failing review.
+
+## Six crates, and what each may not do
+
+```
+vectispire-domain   pure: no I/O, no async, no SQL, no HTTP. Builds for wasm32.
+   ▲   ▲   ▲
+   │   │   └──────────── vectispire-ui      (Dioxus 0.7, wasm32) — domain only
+   │   │
+   │   vectispire-crypto  keys, AEAD, password hashing, tokens — domain only
+   │      ▲      ▲
+   │      │      └────── vectispire-agent   (binary) — domain + crypto, NEVER storage
+   │      │
+vectispire-storage        the only crate that speaks SQL (sqlx: MySQL and PostgreSQL)
+   ▲
+vectispire-server         axum: HTTP, authentication, authorization, serves the UI
+```
+
+| Java rule | Enforced here by |
+|---|---|
+| `AgentIsolationTest`: the agent cannot reach the database | `vectispire-agent` has no path to `vectispire-storage` or `sqlx` in its `Cargo.toml`. It does not compile. |
+| `ArchitectureTest`: only `persistence` speaks SQL | `sqlx` is a dependency of `vectispire-storage` alone. |
+| The domain depends on no framework | `vectispire-domain` depends on `serde`, `chrono`, `sha2`, `hmac`, `hex`, `thiserror` and nothing else; the UI builds it for wasm32, which a framework dependency would break. |
+| `controllersHoldNoPersistenceApi` | Handlers receive storage *repositories* (typed functions), never a pool or a query string. |
+| Services answer `…View` records | The wire types live in `vectispire_domain::api` — **one** definition for the server and the UI, where Java and TypeScript had two kept in step by a generator. |
+| `timeIsReadFromAClock` | The domain takes `DateTime<Utc>` as a parameter; the server reads time through `Clock` in `AppState`. |
+| `RouteAuthorizationTest` / route markers | A handler names its requirement as an extractor type (`Caller<Admin>`, `Caller<GovernanceReader>`…). A handler with no `Caller` is anonymous **and must be listed** in `routes::ANONYMOUS`, checked by a test. |
+
+## Modules in Java → modules in Rust
+
+The twenty-eight Java modules become modules (not crates) inside the six crates: a crate is a
+compile-time boundary worth its build cost only where it carries a security or portability
+property (the agent's isolation, the domain's purity, SQL in one place). Inside a crate, Rust's
+privacy (`pub(crate)`, private modules) does what Modulith's `allowedDependencies` did.
+
+| Java module | domain | storage | server | status |
+|---|---|---|---|---|
+| schema (Flyway) | — | `migrate` | start-up | **done, both engines**: history and schema identical to Flyway 12.4.0's on MySQL and on PostgreSQL (`tests/database.rs`), a Flyway-migrated database opens unchanged, and Flyway validates what this migrator wrote |
+| access — sign-in, sessions, password change, roles, visibility | `role`, `session`, `visibility` | `users`, `sessions`, `visibility`, `settings` | `auth`, `routes::auth` | **partial**: password sign-in, `me`, sign-out, password change (sessions closed, API keys revoked), bootstrap account, visibility by grants, teams and projects. Missing: MFA (an MFA account is refused, fail closed), SSO/OIDC, SCIM, API keys, agent keys, accounts and teams administration, the database-backed throttle |
+| audit | `audit` (chain) | `audit` (locked append) | `routes::audit` | **done but the mirror**: append under the chain lock, list, operation types, verify. No file mirror yet (`mirrored: false`) |
+| crypto | — | — | `vectispire-crypto` | **done for what is stored**: SecretCipher v2 (opens what the JVM sealed), EncryptionKey, Argon2id, session tokens. Missing: agent sealing envelope, result signatures, cosign |
+| gate | `gate` (evaluate, harden, resolve) | — | — | **domain done**, storage and routes to do |
+| issues | `issue` (fingerprint, severities, triage) | — | — | **fingerprint done** (JVM vectors), backlog to do |
+| targets | `target` | `targets` (repository list) | `routes::repositories` | **list only**, narrowed by visibility; creation, edition, deletion to do |
+| agents | `agent` (contract) | — | — | **agent**: configuration, `hello` with the contract; claims nothing (no scanner yet) |
+| scanning, checklists, compliance, forges, inventory, reportplugins, plugins, posture, threatintel, tickets, platform, exports, rules, notifications, siem, outbound, settings (routes), outbox, ai, reporting, maintenance | — | — | — | **to do** |
+| interface | — | — | serves `VECTISPIRE_UI_DIR` | **shell**: sign-in, password change, repositories, audit log, menu by role, English and French. Checked by `dioxus-ssr` renders; the browser build is not yet run here |
+
+The schema is **not** copied: `vectispire-storage/build.rs` embeds the Flyway migrations from
+`vectispire-java/…/db/migration/{common,mysql,postgresql}` and the migrator writes `flyway_schema_history`
+with Flyway's own CRC32 checksum. A database migrated by Java opens under Rust and the other way
+round, which is what lets the two run side by side during the switch and the upgrade drill replay
+against either.
+
+## Two engines: MySQL and PostgreSQL
+
+The Java control plane ships MySQL only and keeps PostgreSQL's code untested (decision 0043 §3).
+**This tree runs both, and tests both**, with the same suites against a real server of each and
+against Flyway's own result on each. That goes beyond what 0043 §3 promises for 1.0: the decision
+is the product's, and amending it — or not — is for its decider; nothing here assumes it was.
+
+**The servers the suites run on**, each with its `flyway_oracle` migrated by the real Flyway 12.4.0:
+
+| Engine | Image | Port (local) | Status |
+|---|---|---|---|
+| MySQL 9.4 | `mysql:9.4.0@sha256:135bc87c…` (the image `ci.yml` pins) | 3317 | green |
+| PostgreSQL 17.6 | `postgres:17.6-alpine` (the version `Engine.java` names) | 5437 | green |
+| PostgreSQL 19.0 | `postgres:19.0-alpine@sha256:cac45fb4…` | 5438 | green — Flyway 12.4.0 warns it was verified up to PostgreSQL 18, and applies and validates all 100 migrations |
+
+MySQL 8.4 LTS, the oldest version 0043 §3 promises, is not run here yet.
+
+How one source serves two engines (`vectispire-storage/src/lib.rs`):
+
+- **A query is written once**, with `?` and backticks; `Engine::sql` spells it `$1…` and `"…"` for
+  PostgreSQL. String literals are left alone.
+- **`on!(db, |pool, engine| …)`** runs the same body on whichever pool the database holds; the body
+  is type-checked once per engine, so a value one driver cannot bind fails the build (PostgreSQL has
+  no unsigned integers: limits and offsets are `i64`).
+- **Rows are `#[derive(FromRow)]` structs**, generic over both drivers. A boolean column is read as
+  `Engine::flag(col)` — `(col <> 0)` on MySQL, `col::int::int8` on PostgreSQL — and decoded as `i64`.
+- **The real differences are written out, once per engine, with their reason**: the upsert
+  (`on duplicate key update` / `on conflict … do update`), the inserted id (`last_insert_id` /
+  `returning id`), the migration lock (`get_lock` / `pg_advisory_lock`), the first account's lock
+  (`count(*) for update` / `lock table`), the script splitter (`DELIMITER` and `#` / dollar quotes),
+  and a failed migration (recorded as failed on MySQL, whose DDL commits as it goes; rolled back
+  whole on PostgreSQL, whose DDL is transactional — Flyway's behaviour on each).
+- **A behaviour the engines answer differently stays different, as on the Java side**: a sign-in
+  name is compared by the column — MySQL's collation folds case and accents, PostgreSQL compares
+  exactly, and its unique key lets `Alice` and `alice` be two accounts. The throttle folds case on
+  both, so `BOB` still counts against `bob`.
+
+## OWASP, as a design constraint
+
+**The requirement-by-requirement register** — every ASVS 5.0 level 1 and 2 requirement, its status and
+the test that proves it — is generated by `security/asvs/register.py`:
+[English](../docs/architecture/security/en/ASVS_RUST.en.md) ·
+[français](../docs/architecture/security/fr/ASVS_RUST.fr.md). The table below is the design view; the
+register is the evidence.
+
+The rewrite is held to **OWASP ASVS 5.0, level 2** and the **Top 10 (2025)**. Each control below
+is carried by a mechanism, never by a convention, and the column on the right names it.
+
+| OWASP | Control | Mechanism |
+|---|---|---|
+| A01 Broken access control · ASVS V8 | Every route states its requirement; a refusal is audited | `Caller<R>` extractor (`ACCESS_DENIED` recorded); `routes::ANONYMOUS` listed, `tests/http.rs` calls every route anonymously |
+| A01 · V8.2 | A target outside the caller's estate is **404, never 403** | `Visibility` resolved per request; `ApiError::not_found` is the only refusal for a target |
+| A01 · V8.3 | Deny by default | the router's fallback is a 404 problem; no wildcard route |
+| A02 Security misconfiguration · V13/V14 | Headers on every response, the page included | `headers::security_headers`: Java's CSP plus `'wasm-unsafe-eval'` (the interface is WebAssembly; `eval` stays refused) and with `base-uri 'none'` where Java has `'self'` (ASVS V3.4.3), `frame-ancestors 'none'`, `Permissions-Policy`, nosniff, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, COOP/COEP/CORP, `Cache-Control: no-store` on the API. **No HSTS, as in Java**: the TLS proxy of a public deployment sets it — an internal plain-HTTP origin must stay reachable |
+| A02 · V13.4 | No stack trace, no SQL error to the client | `ApiError` maps every internal error to a 500 problem with code `unexpected-failure`; the cause goes to the log with a request id |
+| A04 Cryptographic failures · V11 | Secrets at rest under AEAD bound to their row | `SecretCipher` (AES-256-GCM, `v2:`), `Context` constructible only by named constructors |
+| A04 · V11.4 | Passwords hashed with a memory-hard KDF | Argon2id m=19 MiB t=2 p=1 (OWASP's own parameters), rehash on sign-in when weaker |
+| A04 · V11.5 | Keys never printed | `EncryptionKey` has a redacting `Debug`, is `ZeroizeOnDrop`, compared in constant time |
+| A05 Injection · V1/V2 | No string-built SQL | `sqlx` bound parameters only; storage exposes typed functions, no `&str` query argument crosses the crate |
+| A05 · V5 | Bounded input | request body limit layer (1 MiB default), `ListWindow` (limit ≤ 500), length checks on every text field before it reaches the database |
+| A06 Insecure design | Absent is not empty | `Option<Vec<_>>` for analyzer results (decision 0007); a failed step is never an empty list |
+| A07 Authentication failures · V6/V7 | Session tokens: 256 bits, stored hashed, idle and absolute expiry, an expired row deleted | `crypto::token`, `domain::session::SessionPolicy` (12 h / 60 min), `auth::Caller` |
+| A07 · V6.3 | Throttling | Java's ceilings (5 per account from a client, 50 per account, 20 per client, 15 minutes), `Retry-After` + `retryAfterSeconds`. **Per process for now**: one instance until the windows move to `t_rate_window` |
+| A07 · V6.4 | A second factor is never bypassed | an MFA account's password sign-in is refused (503) until TOTP is ported — fail closed |
+| A07 · V6.2 | Uniform failure | unknown user and wrong password take the same Argon2 time (a dummy hash is verified) and the same answer |
+| A07 · V7.4 | Sign-out is real | the session row is deleted; a password change closes the others |
+| A08 Integrity failures · V16 | Tamper-evident audit | hash chain, one writer at a time under `t_audit_chain_head`'s row lock, tested with concurrent writers on MySQL and PostgreSQL. **No mirror yet**: a deletion of the newest entries is invisible to the chain |
+| A09 Logging failures · V16 | Security events logged, secrets never | `tracing` with structured fields; tokens, passwords and keys have no `Display` |
+| A10 SSRF · V12 (ASVS 4) | Outbound requests pinned to a validated address | the outbound guard (to port: `PinnedHttpSender`) — **not yet in this tree** |
+| Memory safety | — | `unsafe_code = "forbid"` in every crate; `overflow-checks = true` in release |
+| Supply chain · A03 | Pinned, audited dependencies | `Cargo.lock` committed; `cargo deny`/`cargo audit` to be added to CI with the port's jobs |
+
+## Building
+
+```bash
+cargo build --workspace
+cargo test  --workspace                                   # pure tests, no database
+# the same suites on each engine — they fail, never skip, without a URL; the migration tests also
+# read `flyway_oracle`, a database the real Flyway migrated on that server (see tests/database.rs)
+for URL in mysql://root:…@127.0.0.1:3317/vectispire_test postgres://postgres:…@127.0.0.1:5437/vectispire_test; do
+  VECTISPIRE_TEST_DB_URL=$URL cargo test -p vectispire-storage -p vectispire-server --features vectispire-server/db-tests
+done
+cargo clippy --workspace --all-targets -- -D warnings
+
+# the server — `jdbc:mysql://…` or `jdbc:postgresql://…`, as for the Java control plane
+VECTISPIRE_DB_URL=jdbc:mysql://127.0.0.1:3317/vectispire VECTISPIRE_DB_USER=root VECTISPIRE_DB_PASSWORD=… \
+  VECTISPIRE_BOOTSTRAP_USERNAME=admin VECTISPIRE_BOOTSTRAP_PASSWORD=… cargo run -p vectispire-server
+
+# the interface (needs the wasm32 target and the Dioxus CLI)
+cd crates/vectispire-ui && dx build --release --features web
+```

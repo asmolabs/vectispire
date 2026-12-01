@@ -1,0 +1,158 @@
+//! Rows the test suites need and the product has no function for yet — compiled only with the
+//! `db-tests` feature, never into a binary. **The one place a caller hands SQL to this crate**:
+//! a suite needs to tamper with a row, count one, or file a repository before the targets module
+//! creates them, and doing it here keeps `sqlx` out of the other crates' tests.
+
+use crate::{Database, Engine, Pool, Result, on};
+use chrono::{DateTime, Utc};
+
+/// Creates a database next to the one `url` names, empty, and connects to it.
+pub async fn fresh_database(url: &str, name: &str) -> Result<Database> {
+    let admin = Database::connect(url, 1).await?;
+    let drop = match admin.engine() {
+        Engine::MySql => format!("drop database if exists `{name}`"),
+        // Connections a previous run left open would otherwise refuse the drop.
+        Engine::Postgres => format!("drop database if exists \"{name}\" with (force)"),
+    };
+    let create = match admin.engine() {
+        Engine::MySql => format!("create database `{name}`"),
+        Engine::Postgres => format!("create database \"{name}\""),
+    };
+    execute(&admin, &drop).await?;
+    execute(&admin, &create).await?;
+    Database::connect(&sibling(url, name), 4).await
+}
+
+/// `url` with its database replaced.
+#[must_use]
+pub fn sibling(url: &str, database: &str) -> String {
+    let base = url.rsplit_once('/').map_or(url, |(base, _)| base);
+    format!("{base}/{database}")
+}
+
+/// A statement written with `?` and backticks, spelled for the engine, no parameters.
+pub async fn execute(db: &Database, sql: &str) -> Result<u64> {
+    on!(db, |pool, engine| Ok(sqlx::raw_sql(&engine.sql(sql))
+        .execute(pool)
+        .await?
+        .rows_affected()))
+}
+
+/// A single integer — a count, a flag.
+pub async fn scalar(db: &Database, sql: &str) -> Result<i64> {
+    on!(db, |pool, engine| Ok(sqlx::query_scalar(&engine.sql(sql))
+        .fetch_one(pool)
+        .await?))
+}
+
+/// The first two text columns of every row.
+pub async fn pairs(db: &Database, sql: &str) -> Result<Vec<(String, String)>> {
+    on!(db, |pool, engine| Ok(sqlx::query_as(&engine.sql(sql))
+        .fetch_all(pool)
+        .await?))
+}
+
+/// One text column of every row.
+pub async fn texts(db: &Database, sql: &str) -> Result<Vec<String>> {
+    on!(db, |pool, engine| Ok(sqlx::query_scalar(&engine.sql(sql))
+        .fetch_all(pool)
+        .await?))
+}
+
+/// An insert's generated id: `returning id` on PostgreSQL, `last_insert_id` on MySQL.
+async fn insert_id(db: &Database, sql: &str, binds: &[&str]) -> Result<i64> {
+    match db.pool() {
+        Pool::MySql(pool) => {
+            let mut query = sqlx::query(sql);
+            for value in binds {
+                query = query.bind(*value);
+            }
+            let done = query.execute(pool).await?;
+            Ok(i64::try_from(done.last_insert_id()).unwrap_or(i64::MAX))
+        }
+        Pool::Postgres(pool) => {
+            let text = format!("{} returning id", Engine::Postgres.sql(sql));
+            let mut query = sqlx::query_scalar(&text);
+            for value in binds {
+                query = query.bind(*value);
+            }
+            Ok(query.fetch_one(pool).await?)
+        }
+    }
+}
+
+pub async fn repository(db: &Database, url: &str, name: &str) -> Result<i64> {
+    insert_id(
+        db,
+        "insert into t_repository (url, branch, name) values (?, 'main', ?)",
+        &[url, name],
+    )
+    .await
+}
+
+pub async fn team(db: &Database, name: &str, now: DateTime<Utc>) -> Result<i64> {
+    match db.pool() {
+        Pool::MySql(pool) => {
+            let done = sqlx::query("insert into t_team (name, created_at) values (?, ?)")
+                .bind(name)
+                .bind(now)
+                .execute(pool)
+                .await?;
+            Ok(i64::try_from(done.last_insert_id()).unwrap_or(i64::MAX))
+        }
+        Pool::Postgres(pool) => Ok(sqlx::query_scalar(
+            "insert into t_team (name, created_at) values ($1, $2) returning id",
+        )
+        .bind(name)
+        .bind(now)
+        .fetch_one(pool)
+        .await?),
+    }
+}
+
+/// A target granted to an account (`team: None`) or to a team.
+pub async fn grant(
+    db: &Database,
+    user: Option<i64>,
+    team: Option<i64>,
+    kind: &str,
+    target: i64,
+) -> Result<()> {
+    on!(db, |pool, engine| {
+        match (user, team) {
+            (Some(user), _) => {
+                sqlx::query(&engine.sql(
+                    "insert into t_user_target (user_id, target_kind, target_id) values (?, ?, ?)",
+                ))
+                .bind(user)
+                .bind(kind)
+                .bind(target)
+                .execute(pool)
+                .await?;
+            }
+            (None, Some(team)) => {
+                sqlx::query(&engine.sql(
+                    "insert into t_team_target (team_id, target_kind, target_id) values (?, ?, ?)",
+                ))
+                .bind(team)
+                .bind(kind)
+                .bind(target)
+                .execute(pool)
+                .await?;
+            }
+            (None, None) => {}
+        }
+        Ok(())
+    })
+}
+
+pub async fn member(db: &Database, team: i64, user: i64) -> Result<()> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql("insert into t_team_member (team_id, user_id) values (?, ?)"))
+            .bind(team)
+            .bind(user)
+            .execute(pool)
+            .await?;
+        Ok(())
+    })
+}

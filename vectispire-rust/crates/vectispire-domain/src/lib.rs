@@ -1,0 +1,27 @@
+//! What both halves of Vectispire must agree on, and nothing else.
+//!
+//! **Pure by construction.** No I/O, no async runtime, no SQL, no HTTP: the control plane, the
+//! agent and the browser (through wasm32) all build this crate, so a dependency on any of those
+//! would either fail the wasm build or drag a database driver into the agent. The moment is
+//! always a parameter — nothing here reads a clock.
+//!
+//! The calculations are the Java ones, to the byte. Each module says which class it reproduces;
+//! a divergence is not a style difference but two answers to "is this the same issue".
+
+#[macro_use]
+mod wire;
+
+pub mod agent;
+pub mod api;
+pub mod audit;
+pub mod digest;
+pub mod gate;
+pub mod issue;
+pub mod paging;
+pub mod problem;
+pub mod role;
+pub mod scan;
+pub mod session;
+pub mod target;
+pub mod text;
+pub mod visibility;

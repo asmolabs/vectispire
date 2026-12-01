@@ -1,0 +1,126 @@
+//! Every refusal as an RFC 9457 problem carrying its `code` (decision 0043 §6).
+//!
+//! **Nothing internal reaches the client** (ASVS 13.4): a storage failure is a 500 that quotes a
+//! correlation id, and the cause goes to the log under that id.
+
+use axum::Json;
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use vectispire_domain::problem::{Problem, ProblemCode};
+
+#[derive(Debug)]
+pub struct ApiError {
+    pub status: StatusCode,
+    pub code: String,
+    pub detail: String,
+    pub retry_after_seconds: Option<u64>,
+    pub correlation_id: Option<String>,
+}
+
+impl ApiError {
+    #[must_use]
+    pub fn new(status: StatusCode, code: ProblemCode, detail: impl Into<String>) -> Self {
+        Self {
+            status,
+            code: code.wire_name().to_owned(),
+            detail: detail.into(),
+            retry_after_seconds: None,
+            correlation_id: None,
+        }
+    }
+
+    #[must_use]
+    pub fn bad_request(detail: impl Into<String>) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, ProblemCode::InvalidRequest, detail)
+    }
+
+    #[must_use]
+    pub fn unauthorized(detail: impl Into<String>) -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            ProblemCode::AuthenticationRequired,
+            detail,
+        )
+    }
+
+    #[must_use]
+    pub fn forbidden(detail: impl Into<String>) -> Self {
+        Self::new(StatusCode::FORBIDDEN, ProblemCode::Forbidden, detail)
+    }
+
+    /// The one refusal a route naming a target answers when the caller may not see it: a 403
+    /// would confirm the thing exists.
+    #[must_use]
+    pub fn not_found(detail: impl Into<String>) -> Self {
+        Self::new(StatusCode::NOT_FOUND, ProblemCode::NotFound, detail)
+    }
+
+    #[must_use]
+    pub fn throttled(code: ProblemCode, seconds: u64) -> Self {
+        let seconds = seconds.max(1);
+        Self {
+            retry_after_seconds: Some(seconds),
+            ..Self::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                code,
+                format!("Too many attempts. Try again in {seconds}s."),
+            )
+        }
+    }
+
+    /// An unexpected failure: logged with its cause, answered with a reference only.
+    #[must_use]
+    pub fn internal(cause: &dyn std::fmt::Display) -> Self {
+        let reference = uuid::Uuid::new_v4().to_string();
+        tracing::error!(correlation_id = %reference, error = %cause, "unexpected failure");
+        Self {
+            correlation_id: Some(reference.clone()),
+            ..Self::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                ProblemCode::UnexpectedFailure,
+                format!("An unexpected error occurred. Reference: {reference}."),
+            )
+        }
+    }
+}
+
+impl From<vectispire_storage::StorageError> for ApiError {
+    fn from(error: vectispire_storage::StorageError) -> Self {
+        Self::internal(&error)
+    }
+}
+
+impl From<vectispire_domain::paging::InvalidWindow> for ApiError {
+    fn from(error: vectispire_domain::paging::InvalidWindow) -> Self {
+        Self::bad_request(error.to_string())
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let problem = Problem {
+            kind: "about:blank".to_owned(),
+            title: self.status.canonical_reason().unwrap_or("Error").to_owned(),
+            status: self.status.as_u16(),
+            detail: Some(self.detail),
+            instance: None,
+            code: Some(self.code),
+            retry_after_seconds: self.retry_after_seconds,
+            correlation_id: self.correlation_id,
+        };
+        let mut response = (self.status, Json(problem)).into_response();
+        let headers = response.headers_mut();
+        headers.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/problem+json"),
+        );
+        if let Some(seconds) = self.retry_after_seconds {
+            let value = HeaderValue::from(seconds);
+            headers.insert(header::RETRY_AFTER, value.clone());
+            headers.insert("x-rate-limit-retry-after-seconds", value);
+        }
+        response
+    }
+}
+
+pub type ApiResult<T> = Result<T, ApiError>;

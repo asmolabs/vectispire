@@ -1,0 +1,339 @@
+//! The audit log (`t_audit_log`) and its chain — Java's `AuditLogService` and its query service.
+//!
+//! **One writer at a time, across instances.** Each append takes `t_audit_chain_head`'s single row
+//! `for update` before reading the head, so two instances never chain onto the same predecessor,
+//! and dates the entry after that head, so the chain order is the timestamp order whatever the
+//! clocks of the instances say. Same statements on both engines.
+
+use crate::{Database, Result, StorageError, is_lock_failure, on};
+use chrono::{DateTime, TimeDelta, Utc};
+use sqlx::QueryBuilder;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::time::Duration;
+use uuid::Uuid;
+use vectispire_domain::audit::{AuditOperation, Entry, VerifiableEntry, compute_entry_hash};
+use vectispire_domain::text::{java_strip, truncate_utf16};
+
+const TEXT_COLUMN: usize = 255;
+const ADDRESS_COLUMN: usize = 64;
+/// Java's back-off on a lock timeout or a deadlock.
+const LOCK_BACKOFF_MS: [u64; 5] = [50, 100, 200, 400, 800];
+
+/// What is recorded.
+#[derive(Debug, Clone)]
+pub struct Record {
+    pub operation: AuditOperation,
+    /// Stored as Java stores `String.valueOf(resourceId)` — an absent id is the text `"null"`.
+    pub resource_id: Option<String>,
+    pub description: String,
+    pub user_id: Option<String>,
+    pub ip_address: Option<String>,
+    pub user_agent: Option<String>,
+}
+
+impl Record {
+    #[must_use]
+    pub fn new(
+        operation: AuditOperation,
+        resource_id: impl Into<String>,
+        description: impl Into<String>,
+    ) -> Self {
+        Self {
+            operation,
+            resource_id: Some(resource_id.into()),
+            description: description.into(),
+            user_id: None,
+            ip_address: None,
+            user_agent: None,
+        }
+    }
+
+    #[must_use]
+    pub fn by(mut self, user_id: impl Into<String>) -> Self {
+        self.user_id = Some(user_id.into());
+        self
+    }
+
+    #[must_use]
+    pub fn from_client(mut self, ip_address: Option<String>, user_agent: Option<String>) -> Self {
+        self.ip_address = ip_address;
+        self.user_agent = user_agent;
+        self
+    }
+}
+
+/// The writer. One per process: it holds the last instant it issued, so two entries of one
+/// process never share a millisecond.
+#[derive(Debug)]
+pub struct AuditWriter {
+    last_issued_ms: AtomicI64,
+}
+
+impl Default for AuditWriter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct Head {
+    entry_hash: Option<String>,
+    timestamp: DateTime<Utc>,
+}
+
+impl AuditWriter {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            last_issued_ms: AtomicI64::new(i64::MIN),
+        }
+    }
+
+    /// Records and never fails the caller: an audit entry that cannot be written is logged at
+    /// error level, because the action it describes has already happened. A log that stops
+    /// recording silently is worse than one that stops loudly.
+    pub async fn record(&self, db: &Database, record: Record, now: DateTime<Utc>) {
+        if let Err(failure) = self.append(db, &record, now).await {
+            tracing::error!(operation = %record.operation, error = %failure, "audit entry could not be written");
+        }
+    }
+
+    /// Appends, retrying on a lock timeout or a deadlock; the entry's id.
+    pub async fn append(&self, db: &Database, record: &Record, now: DateTime<Utc>) -> Result<Uuid> {
+        let mut attempt = 0;
+        loop {
+            match self.write(db, record, now).await {
+                Err(StorageError::Database(error))
+                    if is_lock_failure(&error) && attempt < LOCK_BACKOFF_MS.len() =>
+                {
+                    tokio::time::sleep(Duration::from_millis(LOCK_BACKOFF_MS[attempt])).await;
+                    attempt += 1;
+                }
+                outcome => return outcome,
+            }
+        }
+    }
+
+    async fn write(&self, db: &Database, record: &Record, now: DateTime<Utc>) -> Result<Uuid> {
+        let candidate = self.monotonic(now);
+        let id = Uuid::new_v4();
+        on!(db, |pool, engine| {
+            let mut transaction = pool.begin().await?;
+            let locked: Option<i32> =
+                sqlx::query_scalar("select id from t_audit_chain_head where id = 1 for update")
+                    .fetch_optional(&mut *transaction)
+                    .await?;
+            if locked.is_none() {
+                return Err(StorageError::Corrupt(
+                    "t_audit_chain_head has lost its row: audit entries are not written without the chain's lock".to_owned(),
+                ));
+            }
+            let head = sqlx::query_as::<_, Head>(&engine.sql(
+                "select entry_hash, `timestamp` from t_audit_log order by `timestamp` desc, id desc limit 1",
+            ))
+            .fetch_optional(&mut *transaction)
+            .await?;
+            let (entry, hash) = chained(record, head, candidate);
+            sqlx::query(&engine.sql(
+                "insert into t_audit_log (id, description, operation_type, resource_id, `timestamp`, user_id, ip_address,
+                                          user_agent, previous_hash, entry_hash)
+                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            ))
+            .bind(id.to_string())
+            .bind(&entry.description)
+            .bind(&entry.operation_type)
+            .bind(&entry.resource_id)
+            .bind(entry.timestamp)
+            .bind(&entry.user_id)
+            .bind(&entry.ip_address)
+            .bind(&entry.user_agent)
+            .bind(&entry.previous_hash)
+            .bind(&hash)
+            .execute(&mut *transaction)
+            .await?;
+            transaction.commit().await?;
+            Ok(id)
+        })
+    }
+
+    /// Milliseconds, strictly increasing within this process.
+    fn monotonic(&self, now: DateTime<Utc>) -> DateTime<Utc> {
+        let candidate = now.timestamp_millis();
+        let mut previous = self.last_issued_ms.load(Ordering::SeqCst);
+        let issued = loop {
+            let next = if candidate > previous {
+                candidate
+            } else {
+                previous.saturating_add(1)
+            };
+            match self.last_issued_ms.compare_exchange_weak(
+                previous,
+                next,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            ) {
+                Ok(_) => break next,
+                Err(actual) => previous = actual,
+            }
+        };
+        DateTime::from_timestamp_millis(issued).unwrap_or(now)
+    }
+}
+
+/// The entry as stored — truncated to its columns, dated after the head — and its hash.
+fn chained(record: &Record, head: Option<Head>, candidate: DateTime<Utc>) -> (Entry, String) {
+    let (previous_hash, timestamp) = match head {
+        Some(head) if candidate <= head.timestamp => {
+            (head.entry_hash, head.timestamp + TimeDelta::milliseconds(1))
+        }
+        Some(head) => (head.entry_hash, candidate),
+        None => (None, candidate),
+    };
+    let entry = Entry {
+        previous_hash,
+        timestamp: Some(timestamp),
+        operation_type: record.operation.wire_name().to_owned(),
+        resource_id: Some(
+            truncate_utf16(record.resource_id.as_deref().unwrap_or("null"), TEXT_COLUMN).to_owned(),
+        ),
+        user_id: record
+            .user_id
+            .as_deref()
+            .map(|v| truncate_utf16(v, TEXT_COLUMN).to_owned()),
+        ip_address: blank_to_none(record.ip_address.as_deref())
+            .map(|v| truncate_utf16(v, ADDRESS_COLUMN).to_owned()),
+        user_agent: blank_to_none(record.user_agent.as_deref())
+            .map(|v| truncate_utf16(v, TEXT_COLUMN).to_owned()),
+        description: Some(truncate_utf16(&record.description, TEXT_COLUMN).to_owned()),
+    };
+    let hash = compute_entry_hash(&entry);
+    (entry, hash)
+}
+
+fn blank_to_none(value: Option<&str>) -> Option<&str> {
+    value.filter(|v| !java_strip(v).is_empty())
+}
+
+/// A stored entry.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct StoredEntry {
+    pub id: String,
+    pub timestamp: DateTime<Utc>,
+    pub operation_type: String,
+    pub resource_id: String,
+    pub description: String,
+    pub user_id: Option<String>,
+    pub ip_address: Option<String>,
+    pub user_agent: Option<String>,
+    pub previous_hash: Option<String>,
+    pub entry_hash: Option<String>,
+}
+
+impl StoredEntry {
+    /// The id as the UUID Java writes; a malformed one is a corrupt row.
+    pub fn uuid(&self) -> Result<Uuid> {
+        Uuid::parse_str(self.id.trim())
+            .map_err(|_| StorageError::Corrupt(format!("audit entry id {:?}", self.id)))
+    }
+
+    #[must_use]
+    pub fn verifiable(&self) -> VerifiableEntry {
+        VerifiableEntry {
+            id: self.id.trim().to_owned(),
+            entry_hash: self.entry_hash.clone(),
+            entry: Entry {
+                previous_hash: self.previous_hash.clone(),
+                timestamp: Some(self.timestamp),
+                operation_type: self.operation_type.clone(),
+                resource_id: Some(self.resource_id.clone()),
+                user_id: self.user_id.clone(),
+                ip_address: self.ip_address.clone(),
+                user_agent: self.user_agent.clone(),
+                description: Some(self.description.clone()),
+            },
+        }
+    }
+}
+
+const COLUMNS: &str = "id, `timestamp`, operation_type, resource_id, description, user_id, ip_address, user_agent, previous_hash, entry_hash";
+
+/// The list's filters, already bounded by the caller.
+#[derive(Debug, Clone, Default)]
+pub struct Filter {
+    pub operation_type: Option<String>,
+    pub user_id: Option<String>,
+    /// Matched as Java matches it: lower-cased, inside `%…%`, against the description and the
+    /// resource id.
+    pub search: Option<String>,
+}
+
+fn conditions<'a, DB: sqlx::Database>(query: &mut QueryBuilder<'a, DB>, filter: &'a Filter)
+where
+    String: sqlx::Encode<'a, DB> + sqlx::Type<DB>,
+    &'a String: sqlx::Encode<'a, DB> + sqlx::Type<DB>,
+{
+    query.push(" where 1 = 1");
+    if let Some(operation) = &filter.operation_type {
+        query.push(" and operation_type = ").push_bind(operation);
+    }
+    if let Some(user) = &filter.user_id {
+        query.push(" and user_id = ").push_bind(user);
+    }
+    if let Some(search) = &filter.search {
+        let pattern = format!("%{}%", search.to_lowercase());
+        query
+            .push(" and (lower(description) like ")
+            .push_bind(pattern.clone());
+        query
+            .push(" or lower(resource_id) like ")
+            .push_bind(pattern)
+            .push(")");
+    }
+}
+
+/// One page, newest first, and the total.
+pub async fn page(
+    db: &Database,
+    filter: &Filter,
+    limit: u32,
+    offset: u32,
+) -> Result<(Vec<StoredEntry>, u64)> {
+    // Spring's `PageRequest.of(offset / size, size)`: the page containing the offset.
+    let first = i64::from((offset / limit.max(1)) * limit);
+    let (items, total) = on!(db, |pool, engine| {
+        let mut count = QueryBuilder::new("select count(*) from t_audit_log");
+        conditions(&mut count, filter);
+        let total: i64 = count.build_query_scalar().fetch_one(pool).await?;
+
+        let mut rows =
+            QueryBuilder::new(format!("select {} from t_audit_log", engine.sql(COLUMNS)));
+        conditions(&mut rows, filter);
+        rows.push(engine.sql(" order by `timestamp` desc, id desc limit "))
+            .push_bind(i64::from(limit))
+            .push(" offset ")
+            .push_bind(first);
+        let items: Vec<StoredEntry> = rows.build_query_as().fetch_all(pool).await?;
+        (items, total)
+    });
+    Ok((items, u64::try_from(total).unwrap_or(0)))
+}
+
+/// The whole log in chain order, for the verification.
+pub async fn all_in_chain_order(db: &Database) -> Result<Vec<StoredEntry>> {
+    on!(db, |pool, engine| {
+        let sql = format!("select {COLUMNS} from t_audit_log order by `timestamp` asc, id asc");
+        Ok(sqlx::query_as::<_, StoredEntry>(&engine.sql(&sql))
+            .fetch_all(pool)
+            .await?)
+    })
+}
+
+pub async fn operation_types(db: &Database) -> Result<Vec<String>> {
+    on!(db, |pool, _engine| {
+        Ok(sqlx::query_scalar(
+            "select distinct operation_type from t_audit_log order by operation_type asc",
+        )
+        .fetch_all(pool)
+        .await?)
+    })
+}

@@ -1,0 +1,248 @@
+//! Encryption at rest — Java's `SecretCipher`: AES-256-GCM, `v2:base64(nonce ‖ ciphertext ‖ tag)`.
+//!
+//! **The associated data binds a ciphertext to its row.** Without it, whoever can write to the
+//! database copies key A's ciphertext into row B, it decrypts cleanly, and repository A is cloned
+//! with B's key — silently. The context is therefore a type built only by the constructors below:
+//! a context string assembled at a call site is how two spellings of one place come about, and a
+//! value sealed under one is unreadable under the other.
+
+use crate::key::EncryptionKey;
+use aes_gcm::aead::{Aead, KeyInit, Payload};
+use aes_gcm::{Aes256Gcm, Nonce};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use std::fmt;
+
+/// The marker every ciphertext carries; public so a caller can ask "was this ever encrypted"
+/// without attempting a decryption — a lost key and a never-encrypted value both fail to open,
+/// and call for opposite handling.
+pub const FORMAT_PREFIX: &str = "v2:";
+const NONCE_BYTES: usize = 12;
+const TAG_BYTES: usize = 16;
+
+/// Where a secret lives. Each constructor is the one definition of its place.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Context(String);
+
+impl Context {
+    #[must_use]
+    pub fn ssh_private_key(key_id: &str) -> Self {
+        Self(format!("ssh_key:{key_id}:private_key"))
+    }
+
+    /// The row's id, not its host (decision 0022): nothing edits a token's host, so binding it
+    /// would close nothing a hand on the database does not open anyway.
+    #[must_use]
+    pub fn git_token(token_id: &str) -> Self {
+        Self(format!("git_token:{token_id}:token"))
+    }
+
+    #[must_use]
+    pub fn forge_connection(connection_id: &str) -> Self {
+        Self(format!("forge_connection:{connection_id}:token"))
+    }
+
+    #[must_use]
+    pub fn totp_secret(user_id: i64) -> Self {
+        Self(format!("user:totp_secret:{user_id}"))
+    }
+
+    #[must_use]
+    pub fn mfa_backup_codes(user_id: i64) -> Self {
+        Self(format!("user:backup_codes:{user_id}"))
+    }
+
+    #[must_use]
+    pub fn siem_auth_header() -> Self {
+        Self("siem_config:auth_header".to_owned())
+    }
+
+    #[must_use]
+    pub fn ticket_token() -> Self {
+        Self("setting:ticket_token".to_owned())
+    }
+
+    #[must_use]
+    pub fn ticket_webhook_secret() -> Self {
+        Self("setting:ticket_webhook_secret".to_owned())
+    }
+
+    #[must_use]
+    pub fn notification_webhook_secret() -> Self {
+        Self("setting:notification_webhook_secret".to_owned())
+    }
+
+    #[must_use]
+    pub fn openai_key() -> Self {
+        Self("ai_review_openai_key".to_owned())
+    }
+
+    #[must_use]
+    pub fn document_signing_key() -> Self {
+        Self("internal:document_signing_key".to_owned())
+    }
+
+    #[must_use]
+    pub fn document_signing_keys() -> Self {
+        Self("internal:document_signing_keys".to_owned())
+    }
+}
+
+impl fmt::Debug for Context {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Context({})", self.0)
+    }
+}
+
+/// Seals `plain` for `context`. An empty value stays empty, as in Java: there is nothing to
+/// protect, and a column that held `""` must keep meaning "not set".
+pub fn seal(
+    key: &EncryptionKey,
+    plain: &str,
+    context: &Context,
+) -> Result<String, rand_core::Error> {
+    if plain.is_empty() {
+        return Ok(String::new());
+    }
+    let mut nonce = [0_u8; NONCE_BYTES];
+    crate::token::fill_random(&mut nonce)?;
+    let cipher = Aes256Gcm::new(key.material().into());
+    let sealed = cipher
+        .encrypt(
+            Nonce::from_slice(&nonce),
+            Payload {
+                msg: plain.as_bytes(),
+                aad: context.0.as_bytes(),
+            },
+        )
+        .unwrap_or_else(|_| unreachable!("GCM encryption of a bounded message cannot fail"));
+    let mut combined = Vec::with_capacity(NONCE_BYTES + sealed.len());
+    combined.extend_from_slice(&nonce);
+    combined.extend_from_slice(&sealed);
+    Ok(format!("{FORMAT_PREFIX}{}", STANDARD.encode(combined)))
+}
+
+/// `None` when this key does not open this value — **never an error**. During a rotation failing
+/// with one key is the ordinary path; and a wrong key, a wrong context and an altered value look
+/// alike on purpose, since telling them apart tells an attacker which one they got right.
+#[must_use]
+pub fn open(key: &EncryptionKey, sealed: &str, context: &Context) -> Option<String> {
+    let combined = STANDARD.decode(sealed.strip_prefix(FORMAT_PREFIX)?).ok()?;
+    if combined.len() < NONCE_BYTES + TAG_BYTES {
+        return None;
+    }
+    let (nonce, body) = combined.split_at(NONCE_BYTES);
+    let cipher = Aes256Gcm::new(key.material().into());
+    let plain = cipher
+        .decrypt(
+            Nonce::from_slice(nonce),
+            Payload {
+                msg: body,
+                aad: context.0.as_bytes(),
+            },
+        )
+        .ok()?;
+    String::from_utf8(plain).ok()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SecretState {
+    Current,
+    PreviousKey,
+    Unreadable,
+}
+
+/// The plain text and which key opened it. `Debug` hides the text.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Decrypted {
+    pub plain: String,
+    pub state: SecretState,
+}
+
+impl fmt::Debug for Decrypted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Decrypted")
+            .field("plain", &"<redacted>")
+            .field("state", &self.state)
+            .finish()
+    }
+}
+
+/// Tries the keys in order, current first, so a rotated value never declares itself old.
+/// There is **no fallback without associated data**: it would be one more way of accepting a
+/// relocated ciphertext.
+#[must_use]
+pub fn open_with_any(keys: &[EncryptionKey], sealed: &str, context: &Context) -> Decrypted {
+    keys.iter()
+        .enumerate()
+        .find_map(|(index, key)| {
+            open(key, sealed, context).map(|plain| Decrypted {
+                plain,
+                state: if index == 0 {
+                    SecretState::Current
+                } else {
+                    SecretState::PreviousKey
+                },
+            })
+        })
+        .unwrap_or(Decrypted {
+            plain: String::new(),
+            state: SecretState::Unreadable,
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(seed: u8) -> EncryptionKey {
+        EncryptionKey::derive(&STANDARD.encode([seed; 32])).expect("key")
+    }
+
+    #[test]
+    fn a_ciphertext_moved_to_another_row_does_not_open() {
+        let sealed = seal(&key(1), "secret", &Context::git_token("a")).expect("seal");
+        assert!(sealed.starts_with(FORMAT_PREFIX));
+        assert_eq!(
+            open(&key(1), &sealed, &Context::git_token("a")).as_deref(),
+            Some("secret")
+        );
+        assert_eq!(open(&key(1), &sealed, &Context::git_token("b")), None);
+        assert_eq!(open(&key(2), &sealed, &Context::git_token("a")), None);
+    }
+
+    #[test]
+    fn rotation_reports_which_key_opened() {
+        let context = Context::ticket_token();
+        let sealed = seal(&key(1), "t", &context).expect("seal");
+        assert_eq!(
+            open_with_any(&[key(2), key(1)], &sealed, &context).state,
+            SecretState::PreviousKey
+        );
+        assert_eq!(
+            open_with_any(&[key(1)], &sealed, &context).state,
+            SecretState::Current
+        );
+        assert_eq!(
+            open_with_any(&[key(3)], &sealed, &context).state,
+            SecretState::Unreadable
+        );
+        assert_eq!(
+            open_with_any(&[key(1)], "plain", &context).state,
+            SecretState::Unreadable
+        );
+    }
+
+    /// Sealed by the JVM's AES-GCM (`parity/Golden.java`): key all ones, nonce zero, context
+    /// `git_token:a:token`. Opening it proves the layout and the associated data agree, not
+    /// merely that this side round-trips with itself.
+    #[test]
+    fn opens_what_the_jvm_sealed() {
+        let sealed = "v2:AAAAAAAAAAAAAAAAzFD7rhBPfe7xLYhuknA7swA47XC+Fw==";
+        assert_eq!(
+            open(&key(1), sealed, &Context::git_token("a")).as_deref(),
+            Some("secret")
+        );
+        assert_eq!(open(&key(1), sealed, &Context::git_token("b")), None);
+    }
+}

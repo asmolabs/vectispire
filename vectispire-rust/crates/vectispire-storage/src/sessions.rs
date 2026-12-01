@@ -1,0 +1,98 @@
+//! Sessions (`t_session`). The key is the token's SHA-256: the table holds no usable token.
+
+use crate::{Database, Result, on};
+use chrono::{DateTime, Utc};
+
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct Session {
+    pub token_hash: String,
+    pub user_id: i64,
+    pub created_at: DateTime<Utc>,
+    pub last_seen_at: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
+}
+
+/// What a new session records about where it came from.
+#[derive(Debug, Clone, Copy)]
+pub struct Origin<'a> {
+    pub user_agent: Option<&'a str>,
+    pub ip_address: Option<&'a str>,
+}
+
+pub async fn insert(db: &Database, session: &Session, origin: Origin<'_>) -> Result<()> {
+    use vectispire_domain::text::truncate_utf16;
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql(
+            "insert into t_session (token_hash, user_id, created_at, last_seen_at, expires_at, user_agent, ip_address)
+             values (?, ?, ?, ?, ?, ?, ?)",
+        ))
+        .bind(&session.token_hash)
+        .bind(session.user_id)
+        .bind(session.created_at)
+        .bind(session.last_seen_at)
+        .bind(session.expires_at)
+        .bind(origin.user_agent.map(|v| truncate_utf16(v, 255)))
+        .bind(origin.ip_address.map(|v| truncate_utf16(v, 64)))
+        .execute(pool)
+        .await?;
+        Ok(())
+    })
+}
+
+pub async fn find(db: &Database, token_hash: &str) -> Result<Option<Session>> {
+    on!(db, |pool, engine| {
+        Ok(sqlx::query_as::<_, Session>(&engine.sql(
+            "select token_hash, user_id, created_at, last_seen_at, expires_at from t_session where token_hash = ?",
+        ))
+        .bind(token_hash)
+        .fetch_optional(pool)
+        .await?)
+    })
+}
+
+pub async fn touch(db: &Database, token_hash: &str, now: DateTime<Utc>) -> Result<()> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql("update t_session set last_seen_at = ? where token_hash = ?"))
+            .bind(now)
+            .bind(token_hash)
+            .execute(pool)
+            .await?;
+        Ok(())
+    })
+}
+
+/// Signing out deletes the row: a tab left open elsewhere is signed out too.
+pub async fn delete(db: &Database, token_hash: &str) -> Result<()> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql("delete from t_session where token_hash = ?"))
+            .bind(token_hash)
+            .execute(pool)
+            .await?;
+        Ok(())
+    })
+}
+
+/// Every session of the account but `keep`. Two statements rather than `? is null or …`: an
+/// untyped null parameter is a type error on PostgreSQL.
+pub async fn delete_others(db: &Database, user_id: i64, keep: Option<&str>) -> Result<u64> {
+    on!(db, |pool, engine| {
+        let done = match keep {
+            Some(kept) => {
+                sqlx::query(
+                    &engine.sql("delete from t_session where user_id = ? and token_hash <> ?"),
+                )
+                .bind(user_id)
+                .bind(kept)
+                .execute(pool)
+                .await?
+            }
+            None => {
+                sqlx::query(&engine.sql("delete from t_session where user_id = ?"))
+                    .bind(user_id)
+                    .execute(pool)
+                    .await?
+            }
+        };
+        Ok(done.rows_affected())
+    })
+}

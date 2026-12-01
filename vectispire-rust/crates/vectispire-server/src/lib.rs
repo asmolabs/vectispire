@@ -1,0 +1,17 @@
+//! The control plane: the HTTP API, who may call what, and the interface's files.
+//!
+//! No SQL here — `vectispire-storage` is the only crate that depends on `sqlx`. Every handler names
+//! its requirement as a [`auth::Caller`] type parameter, or is listed in
+//! [`routes::ANONYMOUS`]; a test compares the router with that list.
+
+pub mod auth;
+pub mod clock;
+pub mod config;
+pub mod error;
+pub mod headers;
+pub mod routes;
+pub mod state;
+pub mod throttle;
+
+pub use routes::router;
+pub use state::AppState;

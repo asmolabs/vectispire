@@ -1,0 +1,225 @@
+//! The only crate that speaks SQL.
+//!
+//! Every query of the control plane is a typed function here; nothing else in the workspace
+//! depends on `sqlx`, so a handler writing SQL does not compile — the rule Java held with
+//! ArchUnit. Every value is a bound parameter: there is no function taking a query string
+//! (`fixtures`, compiled for the test suites only, is the one exception, and says so).
+//!
+//! **Two engines, one source.** MySQL and PostgreSQL run the same functions: a query is written
+//! once, with `?` and backticks, and [`Engine::sql`] spells it for the engine; rows are read
+//! through `#[derive(FromRow)]` structs, generic over both. Where the engines really differ — an
+//! upsert, a lock, the id of an inserted row, how a script is split — the difference is written
+//! out, once per engine, next to the reason. The schema is Flyway's ([`migrate`]) on both: a
+//! database migrated by the Java control plane opens here unchanged, and the reverse.
+
+pub mod audit;
+#[cfg(feature = "db-tests")]
+pub mod fixtures;
+pub mod migrate;
+pub mod sessions;
+pub mod settings;
+pub mod targets;
+pub mod users;
+pub mod visibility;
+
+use sqlx::mysql::{MySqlConnectOptions, MySqlPool, MySqlPoolOptions};
+use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
+use std::borrow::Cow;
+use std::str::FromStr as _;
+use std::time::Duration;
+
+#[derive(Debug, thiserror::Error)]
+pub enum StorageError {
+    #[error("database: {0}")]
+    Database(#[from] sqlx::Error),
+    #[error("migration: {0}")]
+    Migration(String),
+    /// A row the schema says cannot be there — an unknown role, a malformed id. Reported, never
+    /// coerced: a coerced role is an authorization decision nobody made.
+    #[error("corrupt row: {0}")]
+    Corrupt(String),
+    #[error("unsupported database URL: {0}")]
+    UnsupportedUrl(String),
+}
+
+pub type Result<T, E = StorageError> = std::result::Result<T, E>;
+
+/// The engine a database runs on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Engine {
+    MySql,
+    Postgres,
+}
+
+impl Engine {
+    /// The name Flyway's `{vendor}` resolves to — the migrations' directory.
+    #[must_use]
+    pub const fn vendor(self) -> &'static str {
+        match self {
+            Self::MySql => "mysql",
+            Self::Postgres => "postgresql",
+        }
+    }
+
+    /// A query written for MySQL — `?` placeholders, backtick-quoted identifiers — spelled for
+    /// this engine: `$1, $2…` and double quotes on PostgreSQL. String literals are left alone.
+    #[must_use]
+    pub fn sql(self, text: &str) -> Cow<'_, str> {
+        if self == Self::MySql || !text.contains(['?', '`']) {
+            return Cow::Borrowed(text);
+        }
+        let mut out = String::with_capacity(text.len() + 8);
+        let (mut parameter, mut in_literal) = (0, false);
+        for c in text.chars() {
+            match c {
+                '\'' => {
+                    in_literal = !in_literal;
+                    out.push(c);
+                }
+                '?' if !in_literal => {
+                    parameter += 1;
+                    out.push('$');
+                    out.push_str(&parameter.to_string());
+                }
+                '`' if !in_literal => out.push('"'),
+                other => out.push(other),
+            }
+        }
+        Cow::Owned(out)
+    }
+
+    /// A boolean column read as an integer, 0 or 1, on either engine: MySQL's `bit(1)` and
+    /// `tinyint(1)` decode differently depending on the protocol, PostgreSQL's `boolean` does not
+    /// compare to an integer at all. Decoded as `i64` and converted by [`flag`].
+    #[must_use]
+    pub fn flag(self, column: &str) -> String {
+        match self {
+            Self::MySql => format!("({column} <> 0)"),
+            Self::Postgres => format!("({column})::int::int8"),
+        }
+    }
+}
+
+/// A pool on one of the two engines.
+#[derive(Debug, Clone)]
+pub enum Pool {
+    MySql(MySqlPool),
+    Postgres(PgPool),
+}
+
+/// Runs the same code on whichever pool the database holds: `on!(db, |pool, engine| …)`. The body
+/// is type-checked once per engine, so a query that one driver cannot bind fails the build.
+macro_rules! on {
+    ($db:expr, |$pool:ident, $engine:ident| $body:expr) => {
+        match $db.pool() {
+            $crate::Pool::MySql($pool) => {
+                let $engine = $crate::Engine::MySql;
+                $body
+            }
+            $crate::Pool::Postgres($pool) => {
+                let $engine = $crate::Engine::Postgres;
+                $body
+            }
+        }
+    };
+}
+pub(crate) use on;
+
+/// The connection pool, and the repositories built on it.
+#[derive(Debug, Clone)]
+pub struct Database {
+    pool: Pool,
+}
+
+impl Database {
+    /// Connects to `mysql://…` or `postgres://…` (also `postgresql://…`).
+    ///
+    /// The session time zone is UTC on both: MySQL's `datetime(6)` holds no zone and the Java side
+    /// writes UTC, so a server configured for local time must not shift what is read.
+    pub async fn connect(url: &str, max_connections: u32) -> Result<Self> {
+        let acquire = Duration::from_secs(10);
+        let pool = if url.starts_with("mysql://") {
+            let options = MySqlConnectOptions::from_str(url)?.timezone(Some("+00:00".to_owned()));
+            Pool::MySql(
+                MySqlPoolOptions::new()
+                    .max_connections(max_connections)
+                    .acquire_timeout(acquire)
+                    .connect_with(options)
+                    .await?,
+            )
+        } else if url.starts_with("postgres://") || url.starts_with("postgresql://") {
+            let options = PgConnectOptions::from_str(url)?.options([("TimeZone", "UTC")]);
+            Pool::Postgres(
+                PgPoolOptions::new()
+                    .max_connections(max_connections)
+                    .acquire_timeout(acquire)
+                    .connect_with(options)
+                    .await?,
+            )
+        } else {
+            // The scheme only: the rest of the URL may hold a password.
+            return Err(StorageError::UnsupportedUrl(
+                url.split("://").next().unwrap_or_default().to_owned(),
+            ));
+        };
+        Ok(Self { pool })
+    }
+
+    #[must_use]
+    pub const fn pool(&self) -> &Pool {
+        &self.pool
+    }
+
+    #[must_use]
+    pub const fn engine(&self) -> Engine {
+        match self.pool {
+            Pool::MySql(_) => Engine::MySql,
+            Pool::Postgres(_) => Engine::Postgres,
+        }
+    }
+
+    /// Whether the database answers — the readiness probe.
+    pub async fn ping(&self) -> Result<()> {
+        on!(self, |pool, _engine| sqlx::query("select 1")
+            .execute(pool)
+            .await
+            .map(drop))?;
+        Ok(())
+    }
+}
+
+/// See [`Engine::flag`].
+pub(crate) const fn flag(value: i64) -> bool {
+    value != 0
+}
+
+/// Whether a failure is a lock wait or a deadlock — worth retrying — on either engine.
+pub(crate) fn is_lock_failure(error: &sqlx::Error) -> bool {
+    const MYSQL_LOCK_WAIT_TIMEOUT: u16 = 1205;
+    const MYSQL_DEADLOCK: u16 = 1213;
+    let Some(database) = error.as_database_error() else {
+        return false;
+    };
+    if let Some(mysql) = database.try_downcast_ref::<sqlx::mysql::MySqlDatabaseError>() {
+        return matches!(mysql.number(), MYSQL_LOCK_WAIT_TIMEOUT | MYSQL_DEADLOCK);
+    }
+    // PostgreSQL: deadlock_detected, lock_not_available, serialization_failure.
+    database
+        .code()
+        .is_some_and(|code| matches!(code.as_ref(), "40P01" | "55P03" | "40001"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mysql_text_is_spelled_for_postgres() {
+        let text = "select `key`, value from t where a = ? and b = '?`' and c = ?";
+        assert_eq!(Engine::MySql.sql(text), text);
+        assert_eq!(
+            Engine::Postgres.sql(text),
+            "select \"key\", value from t where a = $1 and b = '?`' and c = $2"
+        );
+    }
+}

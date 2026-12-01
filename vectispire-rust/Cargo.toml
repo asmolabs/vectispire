@@ -1,0 +1,79 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/vectispire-domain",
+    "crates/vectispire-crypto",
+    "crates/vectispire-storage",
+    "crates/vectispire-server",
+    "crates/vectispire-agent",
+    "crates/vectispire-ui",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.99"
+license = "Apache-2.0"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+mem_forget = "deny"
+
+[workspace.dependencies]
+vectispire-domain = { path = "crates/vectispire-domain" }
+vectispire-crypto = { path = "crates/vectispire-crypto" }
+vectispire-storage = { path = "crates/vectispire-storage" }
+vectispire-ui = { path = "crates/vectispire-ui" }
+vectispire-server = { path = "crates/vectispire-server" }
+
+aes-gcm = "0.10"
+argon2 = "0.5"
+async-trait = "0.1"
+axum = { version = "0.8", features = ["json", "macros"] }
+base64 = "0.22"
+bytes = "1"
+chrono = { version = "0.4", default-features = false, features = ["serde", "std", "clock"] }
+crc32fast = "1"
+dioxus = { version = "0.7.10", default-features = false, features = ["macro", "html", "signals", "hooks", "router"] }
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+hex = "0.4"
+hkdf = "0.12"
+hmac = "0.12"
+http = "1"
+rand_core = { version = "0.6", features = ["getrandom"] }
+scrypt = { version = "0.11", default-features = false }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "mysql", "postgres", "chrono", "uuid", "macros"] }
+subtle = "2"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["fs", "trace", "set-header", "limit", "timeout", "request-id", "util"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["fmt", "json", "env-filter"] }
+unicode-normalization = "0.1"
+uuid = { version = "1", features = ["v4", "v7", "serde"] }
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+zeroize = { version = "1", features = ["derive"] }
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+opt-level = "s"
+strip = "symbols"
+overflow-checks = true

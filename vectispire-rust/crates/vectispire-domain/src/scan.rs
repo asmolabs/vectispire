@@ -1,0 +1,25 @@
+//! A scan's lifecycle.
+
+use crate::text::java_trim;
+
+wire_enum! {
+    pub enum ScanStatus {
+        Pending => "pending",
+        Scanning => "scanning",
+        Completed => "completed",
+        Failed => "failed",
+    }
+}
+
+impl ScanStatus {
+    #[must_use]
+    pub const fn is_in_flight(self) -> bool {
+        matches!(self, Self::Pending | Self::Scanning)
+    }
+
+    /// Java's `fromWireName`: trimmed and case-folded.
+    #[must_use]
+    pub fn lenient(value: &str) -> Option<Self> {
+        Self::from_wire(&java_trim(value).to_lowercase())
+    }
+}

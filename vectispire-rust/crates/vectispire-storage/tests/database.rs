@@ -1,0 +1,439 @@
+//! The storage against a real server — `VECTISPIRE_TEST_DB_URL`, `mysql://…` or `postgres://…`,
+//! naming a database this suite may create siblings of (`vectispire_rust_<test>`). The same tests
+//! run on both engines; the quality gate runs them on each.
+//!
+//! **No skip.** Without the URL every test fails: a suite that skips itself reports green without
+//! having checked anything.
+//!
+//! The migration tests compare against `flyway_oracle`, a database on the same server migrated by
+//! the real Flyway 12.4.0 (the version Spring Boot ships to the Java control plane) with the
+//! engine's placeholders — `MigrationDialect`'s:
+//!
+//! ```text
+//! docker run --rm --network container:<server> -v <java>/db/migration:/m:ro flyway/flyway:12.4.0 \
+//!   -url=jdbc:<mysql|postgresql>://127.0.0.1:<port>/flyway_oracle -user=… -password=… \
+//!   -locations=filesystem:/m/common,filesystem:/m/<mysql|postgresql> -placeholders.ts=… … migrate
+//! ```
+//!
+//! MySQL: `ts=datetime(6) id='bigint auto_increment primary key' bool=bit(1) true=b'1' false=b'0'
+//! text=longtext double=double bytes=longblob`. PostgreSQL: `ts='timestamp with time zone'
+//! id='bigint generated always as identity primary key' bool=boolean true=true false=false text=text
+//! double='double precision' bytes=bytea`.
+
+// Test code outside `#[test]` functions, which the workspace lint does not recognise as such: a
+// failed setup must stop the test loudly, which is what `expect` does.
+#![allow(clippy::expect_used)]
+
+use chrono::{TimeDelta, TimeZone, Utc};
+use std::sync::Arc;
+use vectispire_domain::audit::{AuditOperation, verify_chain};
+use vectispire_domain::role::Role;
+use vectispire_domain::target::{RepositoryId, ScanTarget};
+use vectispire_domain::visibility::Visibility;
+use vectispire_storage::fixtures::{self, sibling};
+use vectispire_storage::{
+    Database, Engine, audit, migrate, sessions, settings, targets, users, visibility,
+};
+
+fn server_url() -> String {
+    std::env::var("VECTISPIRE_TEST_DB_URL")
+        .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one")
+}
+
+async fn fresh(name: &str) -> Database {
+    fixtures::fresh_database(&server_url(), &format!("vectispire_rust_{name}"))
+        .await
+        .expect("a fresh database")
+}
+
+async fn migrated(name: &str) -> Database {
+    let db = fresh(name).await;
+    migrate::migrate(&db).await.expect("migrations apply");
+    db
+}
+
+async fn oracle() -> Database {
+    Database::connect(&sibling(&server_url(), "flyway_oracle"), 2)
+        .await
+        .expect("flyway_oracle exists — see the module doc")
+}
+
+/// An expression as text, on either engine.
+fn text(engine: Engine, expression: &str) -> String {
+    match engine {
+        // MySQL answers some of these as VARBINARY; `char` is its text.
+        Engine::MySql => format!("cast({expression} as char)"),
+        Engine::Postgres => format!("({expression})::text"),
+    }
+}
+
+#[tokio::test]
+async fn the_history_is_the_one_flyway_writes() {
+    let db = fresh("history").await;
+    let report = migrate::migrate(&db).await.expect("migrations apply");
+    assert_eq!(report.applied.len(), 100);
+
+    let history = |db: Database| async move {
+        let line = text(
+            db.engine(),
+            "concat_ws(' ', installed_rank, version, description, type, script, checksum, success)",
+        );
+        fixtures::texts(
+            &db,
+            &format!("select {line} from flyway_schema_history order by installed_rank"),
+        )
+        .await
+        .expect("history")
+    };
+    let ours = history(db.clone()).await;
+    assert_eq!(ours.len(), 100);
+    assert_eq!(ours, history(oracle().await).await);
+
+    // A second start applies nothing.
+    assert_eq!(
+        migrate::migrate(&db).await.expect("idempotent").applied,
+        Vec::<u32>::new()
+    );
+}
+
+/// Every column, index and constraint, one text line each, read from inside the database:
+/// PostgreSQL's catalogue describes the database it is connected to only.
+async fn describe(db: &Database) -> Vec<Vec<String>> {
+    let queries: Vec<String> = match db.engine() {
+        Engine::MySql => vec![
+            format!(
+                "select {} from information_schema.columns where table_schema = database() and table_name <> 'flyway_schema_history'
+                 order by table_name, ordinal_position",
+                text(Engine::MySql, "concat_ws(' ', table_name, column_name, ordinal_position, column_type, is_nullable, coalesce(column_default, '<null>'), extra)")
+            ),
+            format!(
+                "select {} from information_schema.statistics where table_schema = database() and table_name <> 'flyway_schema_history'
+                 order by table_name, index_name, seq_in_index",
+                text(Engine::MySql, "concat_ws(' ', table_name, index_name, seq_in_index, coalesce(column_name, '<expr>'), non_unique)")
+            ),
+            format!(
+                "select {} from information_schema.key_column_usage where table_schema = database() and table_name <> 'flyway_schema_history'
+                 order by table_name, constraint_name, ordinal_position",
+                text(Engine::MySql, "concat_ws(' ', table_name, constraint_name, column_name, coalesce(referenced_table_name, ''), coalesce(referenced_column_name, ''))")
+            ),
+        ],
+        Engine::Postgres => vec![
+            "select concat_ws(' ', table_name, column_name, ordinal_position, data_type, character_maximum_length, numeric_precision,
+                    is_nullable, coalesce(column_default, '<null>'), is_identity, identity_generation)
+               from information_schema.columns where table_schema = current_schema() and table_name <> 'flyway_schema_history'
+              order by table_name, ordinal_position"
+                .to_owned(),
+            "select concat_ws(' ', tablename, indexname, indexdef) from pg_indexes
+              where schemaname = current_schema() and tablename <> 'flyway_schema_history' order by tablename, indexname"
+                .to_owned(),
+            "select concat_ws(' ', conrelid::regclass::text, conname, pg_get_constraintdef(oid)) from pg_constraint
+              where connamespace = current_schema()::regnamespace and conrelid::regclass::text <> 'flyway_schema_history'
+              order by 1"
+                .to_owned(),
+        ],
+    };
+    let mut out = Vec::new();
+    for query in queries {
+        out.push(fixtures::texts(db, &query).await.expect("describe"));
+    }
+    out
+}
+
+#[tokio::test]
+async fn the_schema_is_the_one_flyway_builds() {
+    let db = migrated("schema").await;
+    let (ours, theirs) = (describe(&db).await, describe(&oracle().await).await);
+    assert!(
+        ours[0].len() > 500,
+        "the schema is not empty: {} columns",
+        ours[0].len()
+    );
+    assert_eq!(ours[0], theirs[0], "columns");
+    assert_eq!(ours[1], theirs[1], "indexes");
+    assert_eq!(ours[2], theirs[2], "constraints");
+}
+
+#[tokio::test]
+async fn a_database_flyway_migrated_opens_unchanged() {
+    let report = migrate::migrate(&oracle().await).await.expect("validates");
+    assert!(report.applied.is_empty() && report.future.is_empty());
+}
+
+#[tokio::test]
+async fn a_changed_migration_is_refused() {
+    let db = migrated("changed").await;
+    fixtures::execute(
+        &db,
+        "update flyway_schema_history set checksum = checksum + 1 where version = '7'",
+    )
+    .await
+    .expect("tamper");
+    let refusal = migrate::migrate(&db).await.expect_err("refused");
+    assert!(refusal.to_string().contains("V7__"), "{refusal}");
+}
+
+#[tokio::test]
+async fn the_audit_chain_holds_under_concurrent_writers() {
+    let db = migrated("audit").await;
+    // Two writers, as two instances would be, with clocks thirty seconds apart, on tasks of their own.
+    let writers = [
+        Arc::new(audit::AuditWriter::new()),
+        Arc::new(audit::AuditWriter::new()),
+    ];
+    let now = Utc
+        .with_ymd_and_hms(2026, 6, 1, 12, 0, 0)
+        .single()
+        .expect("instant");
+    let mut tasks = tokio::task::JoinSet::new();
+    for i in 0..20_usize {
+        let (db, writer) = (db.clone(), writers[i % 2].clone());
+        let at = if i % 2 == 0 {
+            now
+        } else {
+            now - TimeDelta::seconds(30)
+        };
+        tasks.spawn(async move {
+            let record = audit::Record::new(
+                AuditOperation::SettingUpdated,
+                i.to_string(),
+                format!("entry {i} — é😀"),
+            )
+            .by("tester");
+            writer.append(&db, &record, at).await
+        });
+    }
+    while let Some(outcome) = tasks.join_next().await {
+        outcome.expect("task").expect("appended");
+    }
+    let entries = audit::all_in_chain_order(&db).await.expect("read");
+    assert_eq!(entries.len(), 20);
+    let verifiable: Vec<_> = entries.iter().map(audit::StoredEntry::verifiable).collect();
+    assert_eq!(verify_chain(&verifiable).broken, None);
+    // One chain, no fork: every entry but the first points at its predecessor.
+    for pair in entries.windows(2) {
+        assert_eq!(pair[1].previous_hash, pair[0].entry_hash);
+        assert!(pair[1].timestamp > pair[0].timestamp);
+    }
+
+    // Deleting an entry in the middle is caught.
+    fixtures::execute(
+        &db,
+        &format!("delete from t_audit_log where id = '{}'", entries[7].id),
+    )
+    .await
+    .expect("delete");
+    let after: Vec<_> = audit::all_in_chain_order(&db)
+        .await
+        .expect("read")
+        .iter()
+        .map(audit::StoredEntry::verifiable)
+        .collect();
+    assert!(verify_chain(&after).broken.is_some());
+}
+
+#[tokio::test]
+async fn users_sessions_and_settings() {
+    let db = migrated("access").await;
+    let now = Utc
+        .with_ymd_and_hms(2026, 6, 1, 12, 0, 0)
+        .single()
+        .expect("instant");
+    let id = users::insert(
+        &db,
+        "Alice",
+        Some("Alice A."),
+        Role::User,
+        "$argon2id$x",
+        true,
+        now,
+    )
+    .await
+    .expect("insert");
+    let found = users::find_by_username(&db, "Alice")
+        .await
+        .expect("query")
+        .expect("found");
+    assert_eq!(
+        (
+            found.id,
+            found.role,
+            found.active,
+            found.must_change_password,
+            found.mfa_enabled
+        ),
+        (id, Role::User, true, true, false)
+    );
+    // The column's comparison, as on the Java side: MySQL's collation folds case, PostgreSQL does not.
+    let folded = users::find_by_username(&db, "alice")
+        .await
+        .expect("query")
+        .map(|a| a.id);
+    match db.engine() {
+        Engine::MySql => assert_eq!(folded, Some(id)),
+        Engine::Postgres => assert_eq!(folded, None),
+    }
+
+    let session = sessions::Session {
+        token_hash: "h".repeat(64),
+        user_id: id,
+        created_at: now,
+        last_seen_at: now,
+        expires_at: now + TimeDelta::hours(12),
+    };
+    sessions::insert(
+        &db,
+        &session,
+        sessions::Origin {
+            user_agent: Some("ua"),
+            ip_address: Some("10.0.0.1"),
+        },
+    )
+    .await
+    .expect("session");
+    assert_eq!(
+        sessions::find(&db, &session.token_hash)
+            .await
+            .expect("find"),
+        Some(session.clone())
+    );
+    assert_eq!(
+        sessions::delete_others(&db, id, Some(&session.token_hash))
+            .await
+            .expect("others"),
+        0
+    );
+    assert_eq!(
+        sessions::delete_others(&db, id, None).await.expect("all"),
+        1
+    );
+
+    // Absent is the default; cleared is empty.
+    assert_eq!(
+        settings::get(&db, "target_visibility").await.expect("get"),
+        None
+    );
+    settings::put(&db, "target_visibility", "")
+        .await
+        .expect("put");
+    assert_eq!(
+        settings::get(&db, "target_visibility")
+            .await
+            .expect("get")
+            .as_deref(),
+        Some("")
+    );
+    settings::put(&db, "target_visibility", "assigned")
+        .await
+        .expect("upsert");
+    assert_eq!(
+        settings::get(&db, "target_visibility")
+            .await
+            .expect("get")
+            .as_deref(),
+        Some("assigned")
+    );
+
+    // The first account is created once, and seeds the partitioned mode — only on an empty table.
+    let empty = migrated("bootstrap").await;
+    assert!(
+        users::create_first(&empty, "admin", "$argon2id$x", now)
+            .await
+            .expect("first")
+    );
+    assert!(
+        !users::create_first(&empty, "admin2", "$argon2id$x", now)
+            .await
+            .expect("second")
+    );
+    assert_eq!(
+        settings::get(&empty, "target_visibility")
+            .await
+            .expect("get")
+            .as_deref(),
+        Some("assigned")
+    );
+}
+
+#[tokio::test]
+async fn visibility_follows_grants_teams_and_projects() {
+    let db = migrated("visibility").await;
+    let now = Utc
+        .with_ymd_and_hms(2026, 6, 1, 12, 0, 0)
+        .single()
+        .expect("instant");
+    let user = users::insert(&db, "bob", None, Role::User, "x", false, now)
+        .await
+        .expect("user");
+    let mut repositories = Vec::new();
+    for i in 0..4 {
+        repositories.push(
+            fixtures::repository(
+                &db,
+                &format!("https://git.example/r{i}.git"),
+                &format!("r{i}"),
+            )
+            .await
+            .expect("repository"),
+        );
+    }
+
+    // No row: `everyone`, the upgrade's default.
+    assert_eq!(
+        visibility::allowance(&db, user, Role::User)
+            .await
+            .expect("allowance")
+            .visibility,
+        Visibility::Everything
+    );
+
+    settings::put(&db, "target_visibility", "assigned")
+        .await
+        .expect("partition");
+    let nothing = visibility::allowance(&db, user, Role::User)
+        .await
+        .expect("allowance");
+    assert!(
+        nothing.visibility.is_empty(),
+        "an account in no team, with no grant and no project, sees nothing"
+    );
+    assert!(
+        targets::list_repositories(&db, &nothing.visibility, None)
+            .await
+            .expect("list")
+            .is_empty()
+    );
+    assert_eq!(
+        visibility::allowance(&db, user, Role::Auditor)
+            .await
+            .expect("auditor")
+            .visibility,
+        Visibility::Everything
+    );
+
+    fixtures::grant(&db, Some(user), None, "repository", repositories[0])
+        .await
+        .expect("grant");
+    let team = fixtures::team(&db, "t", now).await.expect("team");
+    fixtures::member(&db, team, user).await.expect("member");
+    fixtures::grant(&db, None, Some(team), "repository", repositories[2])
+        .await
+        .expect("team grant");
+
+    let some = visibility::allowance(&db, user, Role::User)
+        .await
+        .expect("allowance")
+        .visibility;
+    assert!(some.permits(ScanTarget::Repository(RepositoryId(repositories[0]))));
+    assert!(
+        some.permits(ScanTarget::Repository(RepositoryId(repositories[2]))),
+        "through the team"
+    );
+    assert!(!some.permits(ScanTarget::Repository(RepositoryId(repositories[1]))));
+    let listed: Vec<i64> = targets::list_repositories(&db, &some, None)
+        .await
+        .expect("list")
+        .iter()
+        .map(|r| r.id)
+        .collect();
+    assert_eq!(listed, vec![repositories[0], repositories[2]]);
+}

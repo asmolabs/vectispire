@@ -1,0 +1,207 @@
+//! The wire types of the HTTP contract, shared by the server and the interface.
+//!
+//! **One definition.** Java and TypeScript each had theirs, kept in step by a generator from
+//! `openapi.json`; a renamed field touched no front-end file and was found by the nightly. Here
+//! the interface compiles against the very structs the server serialises, so a rename fails the
+//! interface's build. Field names follow the contract — mixed `camelCase` and `snake_case` where
+//! the Java records mixed them — because existing clients (pipelines, the CLI) read them.
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+pub use crate::problem::Problem;
+
+// ---- access -------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LoginRequest {
+    #[serde(default)]
+    pub username: Option<String>,
+    #[serde(default)]
+    pub password: Option<String>,
+    #[serde(default)]
+    pub mfa_code: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserSummary {
+    pub username: String,
+    #[serde(default)]
+    pub display_name: Option<String>,
+    pub role: String,
+    pub must_change_password: bool,
+    pub mfa_enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LoginResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+    #[serde(rename = "expiresAt", default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<UserSummary>,
+    pub mfa_required: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mfa_token: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ChangePasswordRequest {
+    #[serde(default)]
+    pub current_password: Option<String>,
+    #[serde(default)]
+    pub new_password: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PasswordChanged {
+    pub must_change_password: bool,
+    /// So the screen can say which pipelines are about to answer 401.
+    pub revoked_api_keys: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignInMethods {
+    pub password: bool,
+    pub configured: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gitlab_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brand_name: Option<String>,
+}
+
+// ---- audit --------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditEntryView {
+    pub id: uuid::Uuid,
+    pub timestamp: DateTime<Utc>,
+    pub operation_type: String,
+    pub resource_id: String,
+    pub description: String,
+    pub user_id: Option<String>,
+    pub ip_address: Option<String>,
+    pub user_agent: Option<String>,
+    pub previous_hash: Option<String>,
+    pub entry_hash: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Page<T> {
+    pub items: Vec<T>,
+    pub total: u64,
+    pub limit: u32,
+    pub offset: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditVerification {
+    pub intact: bool,
+    pub broken: Option<String>,
+    pub total: u64,
+    pub verified: u64,
+    pub unverifiable: u32,
+    pub mirrored: bool,
+    pub missing_from_mirror: u32,
+    pub missing_from_table: u32,
+    pub checked_at: DateTime<Utc>,
+}
+
+// ---- targets ------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LastScan {
+    pub id: i64,
+    pub status: String,
+    pub created_at: DateTime<Utc>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepositorySummary {
+    pub id: i64,
+    pub name: String,
+    pub display_name: Option<String>,
+    pub url: String,
+    pub branch: Option<String>,
+    pub sub_path: Option<String>,
+    pub tier: Option<String>,
+    pub project_id: Option<i64>,
+    pub project_name: Option<String>,
+    pub open_issues: u64,
+    pub scan_manual_only: bool,
+    pub scan_cron: Option<String>,
+    pub scan_interval_minutes: Option<i32>,
+    pub required_agent_label: Option<String>,
+    pub last_scan: Option<LastScan>,
+}
+
+// ---- gate ---------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GateRequest {
+    pub repository_id: Option<i64>,
+    pub container_id: Option<i64>,
+    pub fail_on_severity: Option<String>,
+    pub fail_on_kev: Option<bool>,
+    pub fixable_only: Option<bool>,
+    pub include_triaged: Option<bool>,
+    pub include_ai_review: Option<bool>,
+    pub include_plugins: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppliedPolicy {
+    pub fail_on_severity: Option<String>,
+    pub fail_on_kev: bool,
+    pub fixable_only: bool,
+    pub include_triaged: bool,
+    pub include_ai_review: bool,
+    pub include_plugins: bool,
+    pub fail_on_uncovered_languages: bool,
+    pub source: String,
+    pub version: Option<i32>,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ViolationView {
+    pub rule: String,
+    pub issue_id: Option<i64>,
+    pub identifier: Option<String>,
+    pub severity: Option<String>,
+    #[serde(rename = "package")]
+    pub package_name: Option<String>,
+    pub fix_versions: Option<String>,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GateResponse {
+    pub passed: bool,
+    pub violations: Vec<ViolationView>,
+    pub evaluated: u64,
+    pub counts_by_severity: BTreeMap<String, u64>,
+    pub ignored_relaxations: Vec<String>,
+    pub policy: AppliedPolicy,
+}
+
+// ---- health -------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Health {
+    pub status: String,
+}

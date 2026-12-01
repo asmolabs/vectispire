@@ -1,0 +1,85 @@
+//! The application shell: the routes, the session, the language, the menu.
+
+use crate::api::Api;
+use crate::i18n::{Lang, Text};
+use crate::pages::{AuditLog, ChangePassword, Dashboard, Login, NotFound, Repositories};
+use crate::session::{Session, SessionSignal, use_session};
+use dioxus::prelude::*;
+
+#[derive(Clone, Debug, PartialEq, Routable)]
+#[rustfmt::skip]
+pub enum Route {
+    #[layout(Shell)]
+        #[route("/")]
+        Dashboard {},
+        #[route("/repositories")]
+        Repositories {},
+        #[route("/audit-log")]
+        AuditLog {},
+    #[end_layout]
+    #[route("/:..segments")]
+    NotFound { segments: Vec<String> },
+}
+
+#[component]
+pub fn App() -> Element {
+    use_context_provider::<SessionSignal>(|| Signal::new(None::<Session>));
+    use_context_provider(|| Signal::new(Lang::default()));
+    use_context_provider(Api::default);
+    rsx! { Router::<Route> {} }
+}
+
+#[must_use]
+pub fn use_lang() -> Signal<Lang> {
+    use_context::<Signal<Lang>>()
+}
+
+/// Every screen behind it needs a session; signed out, it is the sign-in. Owing a password
+/// change, it is the change and nothing else — the server refuses the rest anyway, and a menu of
+/// screens that all answer 403 is no use to anyone.
+#[component]
+fn Shell() -> Element {
+    let session = use_session();
+    let mut lang = use_lang();
+    let api = use_context::<Api>();
+    let current = session.read().clone();
+    let Some(signed_in) = current else {
+        return rsx! { Login {} };
+    };
+    if signed_in.user.must_change_password {
+        return rsx! { ChangePassword {} };
+    }
+    let l = lang();
+    let token = signed_in.token.clone();
+    let sign_out = move |_| {
+        let api = api.clone();
+        let token = token.clone();
+        let mut session = session;
+        spawn(async move {
+            // Signed out locally whatever the server answers: the token is forgotten either way.
+            let _ = api.logout(&token).await;
+            session.set(None);
+        });
+    };
+    rsx! {
+        div { class: "layout",
+            nav { class: "menu", aria_label: "Menu",
+                Link { to: Route::Dashboard {}, {Text::MenuDashboard.get(l)} }
+                Link { to: Route::Repositories {}, {Text::MenuRepositories.get(l)} }
+                if signed_in.can_read_governance() {
+                    Link { to: Route::AuditLog {}, {Text::MenuAuditLog.get(l)} }
+                }
+                span { class: "spacer" }
+                button {
+                    r#type: "button",
+                    aria_label: Text::TopbarLanguage.get(l),
+                    onclick: move |_| lang.set(if l == Lang::En { Lang::Fr } else { Lang::En }),
+                    if l == Lang::En { "FR" } else { "EN" }
+                }
+                span { class: "user", "{signed_in.user.username}" }
+                button { r#type: "button", onclick: sign_out, {Text::TopbarSignOut.get(l)} }
+            }
+            main { Outlet::<Route> {} }
+        }
+    }
+}
