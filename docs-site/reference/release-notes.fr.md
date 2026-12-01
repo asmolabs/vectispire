@@ -81,11 +81,6 @@ Ce qui suit se compare à 1.0.0-rc.2.
   n'est demandée, pour que les cibles d'un import ne soient pas dues ensemble. Voir
   [Connexions de forge](../administration/forge-connections.fr.md#selectionner-et-importer).
 
-- **Le dernier SBOM d'un dépôt depuis sa carte.** **SBOM** sur une carte de **Dépôts Git** nomme le scan dont
-  viennent les documents — le dernier scan terminé qui porte un SBOM, comme le choisit
-  `vectispire-cli.sh sbom --repo-id` — et télécharge son SBOM Syft ou son document CycloneDX avec VEX. Aucune
-  route n'a été ajoutée. Voir [Exports](../guide/exports.fr.md#sbom).
-
 ### Corrigé {#corrige-100-rc3}
 
 - **L'en-tête affiche le nom de l'instance avec sa casse** : `CloudSecElection`, et non plus `CLOUDSECELECTION`.
