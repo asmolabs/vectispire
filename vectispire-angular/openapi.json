@@ -1352,6 +1352,13 @@
       },
       "CataloguePreview" : {
         "properties" : {
+          "auditRules" : {
+            "additionalProperties" : {
+              "format" : "int32",
+              "type" : "integer"
+            },
+            "type" : "object"
+          },
           "categories" : {
             "additionalProperties" : {
               "format" : "int32",
@@ -1382,6 +1389,13 @@
           "licence_sha256" : {
             "type" : "string"
           },
+          "lowConfidenceRules" : {
+            "additionalProperties" : {
+              "format" : "int32",
+              "type" : "integer"
+            },
+            "type" : "object"
+          },
           "upstream" : {
             "type" : "string"
           }
@@ -1394,7 +1408,13 @@
           "commit" : {
             "type" : "string"
           },
+          "includeAuditRules" : {
+            "type" : "boolean"
+          },
           "includeGitleaksDuplicates" : {
+            "type" : "boolean"
+          },
+          "includeLowConfidenceRules" : {
             "type" : "boolean"
           },
           "languages" : {

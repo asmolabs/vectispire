@@ -46,7 +46,10 @@ describe('the catalogue preview', () => {
             licence_sha256: 'abc123',
             languages: { generic: 257, java: 412, python: 388 },
             categories,
-            gitleaksDuplicates: 202
+            gitleaksDuplicates: 202,
+            // No figure for python: a language the map does not name counts nothing.
+            auditRules: { generic: 3, java: 41 },
+            lowConfidenceRules: { java: 17, generic: 0 }
         });
 
     beforeEach(async () => {
@@ -186,6 +189,101 @@ describe('the catalogue preview', () => {
             fixture.componentInstance.choose('generic', true);
 
             expect(fetchAs()).toMatchObject({ includeGitleaksDuplicates: false });
+        });
+    });
+
+    /**
+     * **The rules their authors mark as weak are left out unless ticked** — `subcategory: audit`,
+     * which points at a construct to review, and `confidence: LOW`, whose match is often wrong. Each
+     * imported is a source of false positives and a rule id that enters fingerprints. The note counts
+     * them over the languages chosen — the catalogue's whole figure would announce rules nobody is
+     * importing — and is absent when that count is nothing. Asserted through the DOM and the request.
+     */
+    describe('the audit and low-confidence rules', () => {
+        const page = () => fixture.nativeElement as HTMLElement;
+        const auditNote = () => page().querySelector('[data-testid="audit-rules"]');
+        const lowNote = () => page().querySelector('[data-testid="low-confidence-rules"]');
+
+        function fetchAs(): Record<string, unknown> {
+            fixture.componentInstance.fetchCatalogue();
+            const request = http.expectOne('/api/v1/rule-sets/catalogue');
+            const body = request.request.body as Record<string, unknown>;
+            request.flush(asSchema('Uploaded', { id: 7, ruleCount: 600, fileCount: 600 }));
+            http.expectOne('/api/v1/rule-sets').flush(asSchema('RuleSetListing', { ruleSets: [] }));
+            return body;
+        }
+
+        function choose(...languages: string[]): void {
+            for (const language of languages) fixture.componentInstance.choose(language, true);
+            fixture.detectChanges();
+        }
+
+        it('are counted over the chosen languages only, and not said at zero', () => {
+            readCatalogue({});
+            expect(auditNote()).toBeNull();
+            expect(lowNote()).toBeNull();
+
+            // python declares neither, generic only audit rules — its LOW figure is zero.
+            choose('python');
+            expect(auditNote()).toBeNull();
+            expect(lowNote()).toBeNull();
+
+            choose('generic');
+            expect(fixture.componentInstance.catalogueView()!.auditChosen).toBe(3);
+            expect(auditNote()).not.toBeNull();
+            expect(lowNote()).toBeNull();
+
+            choose('java');
+            expect(fixture.componentInstance.catalogueView()!.auditChosen).toBe(44);
+            expect(fixture.componentInstance.catalogueView()!.lowConfidenceChosen).toBe(17);
+            expect(auditNote()!.textContent).toContain('rule_sets.audit_rules_note');
+            expect(lowNote()!.textContent).toContain('rule_sets.low_confidence_rules_note');
+
+            fixture.componentInstance.choose('java', false);
+            fixture.detectChanges();
+            expect(lowNote()).toBeNull();
+        });
+
+        it('say the sum for the chosen languages in words', () => {
+            useEnglish();
+            readCatalogue({});
+            choose('generic', 'java');
+
+            expect(auditNote()!.textContent).toContain('44 audit rules among the chosen languages are left out');
+            expect(lowNote()!.textContent).toContain('17 low-confidence rules among the chosen languages');
+        });
+
+        it('are left out by default', () => {
+            readCatalogue({});
+            choose('java');
+
+            expect(fetchAs()).toMatchObject({ includeAuditRules: false, includeLowConfidenceRules: false });
+        });
+
+        it('come in, each on its own, when its box is ticked', async () => {
+            readCatalogue({});
+            choose('java');
+            (auditNote()!.querySelector('input[type="checkbox"]') as HTMLInputElement).click();
+            fixture.detectChanges();
+            await fixture.whenStable();
+            expect(fetchAs()).toMatchObject({ includeAuditRules: true, includeLowConfidenceRules: false });
+
+            readCatalogue({});
+            choose('java');
+            (lowNote()!.querySelector('input[type="checkbox"]') as HTMLInputElement).click();
+            fixture.detectChanges();
+            await fixture.whenStable();
+            expect(fetchAs()).toMatchObject({ includeAuditRules: false, includeLowConfidenceRules: true });
+        });
+
+        it('are left out again when the catalogue is read anew', () => {
+            readCatalogue({});
+            fixture.componentInstance.includeAuditRules = true;
+            fixture.componentInstance.includeLowConfidenceRules = true;
+            readCatalogue({});
+            choose('java');
+
+            expect(fetchAs()).toMatchObject({ includeAuditRules: false, includeLowConfidenceRules: false });
         });
     });
 });

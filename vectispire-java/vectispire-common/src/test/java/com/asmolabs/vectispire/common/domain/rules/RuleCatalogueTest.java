@@ -385,4 +385,118 @@ class RuleCatalogueTest {
                     .hasMessageContaining("cobol");
         }
     }
+
+    /**
+     * <b>The audit and the low-confidence rules are left out unless asked for.</b> An auditor called the
+     * SAST findings mostly noise, and the catalogue says the same of these rules in its own metadata.
+     */
+    @Nested
+    @DisplayName("the audit and low-confidence rules")
+    class ConfidenceFilters {
+
+        private static final String MIXED = "rules:\n"
+                + "- id: confirmed\n  metadata:\n    subcategory:\n    - vuln\n    confidence: HIGH\n"
+                + "- id: to-review\n  metadata:\n    subcategory:\n    - audit\n    confidence: MEDIUM\n"
+                + "- id: often-wrong\n  metadata:\n    subcategory:\n    - vuln\n    confidence: LOW\n"
+                + "- id: undeclared\n  pattern: x\n";
+
+        private static final String LOW_PORT = "rules:\n- id: generic-api-key\n  metadata:\n    confidence: LOW\n";
+
+        private static final List<RuleCatalogue.Entry> ARCHIVE = List.of(
+                new RuleCatalogue.Entry("LICENSE", "L"),
+                new RuleCatalogue.Entry("python/flask/mixed.yaml", MIXED),
+                new RuleCatalogue.Entry("python/django/audit.yaml",
+                        "rules:\n- id: only-audit\n  metadata:\n    subcategory: [audit]\n"),
+                new RuleCatalogue.Entry("java/spring/rce.yaml", RULE),
+                new RuleCatalogue.Entry(RuleCatalogue.GITLEAKS_PORTS + "generic-api-key.yaml", LOW_PORT));
+
+        private final RuleCatalogue.Contents contents = RuleCatalogue.describe(ARCHIVE, "L");
+
+        private List<String> idsOf(List<RuleSet.UploadedFile> files) {
+            return files.stream()
+                    .flatMap(file -> CatalogueRules.rulesOf(file.content()).orElseThrow().stream())
+                    .map(CatalogueRules.Rule::id)
+                    .toList();
+        }
+
+        @Test
+        @DisplayName("by default: filtered rule by rule, a file left empty dropped, unknown metadata kept")
+        void theDefaults() {
+            List<RuleSet.UploadedFile> files = RuleCatalogue.select(contents, Set.of("python", "java"));
+
+            assertThat(files).extracting(RuleSet.UploadedFile::name)
+                    .containsExactly("java/spring/rce.yaml", "python/flask/mixed.yaml");
+            assertThat(idsOf(files)).containsExactly("a.rule", "confirmed", "undeclared");
+            // The filters at their defaults are what the shorter overloads mean.
+            assertThat(RuleCatalogue.select(contents, Set.of("python", "java"), RuleCatalogue.Filters.DEFAULTS))
+                    .isEqualTo(files);
+            assertThat(RuleCatalogue.select(contents, Set.of("python", "java"), false)).isEqualTo(files);
+        }
+
+        @Test
+        @DisplayName("a file whose rules all pass is the upstream's text, byte for byte")
+        void untouchedFilesUnchanged() {
+            RuleSet.UploadedFile java = RuleCatalogue.select(contents, Set.of("java")).getFirst();
+
+            assertThat(java.content()).isSameAs(RULE);
+        }
+
+        @Test
+        @DisplayName("each opt-in brings back its own rules, and only those")
+        void theOptIns() {
+            assertThat(idsOf(RuleCatalogue.select(contents, Set.of("python"), new RuleCatalogue.Filters(false, true, false))))
+                    .containsExactly("only-audit", "confirmed", "to-review", "undeclared");
+            assertThat(idsOf(RuleCatalogue.select(contents, Set.of("python"), new RuleCatalogue.Filters(false, false, true))))
+                    .containsExactly("confirmed", "often-wrong", "undeclared");
+            List<RuleSet.UploadedFile> everything =
+                    RuleCatalogue.select(contents, Set.of("python"), new RuleCatalogue.Filters(false, true, true));
+            assertThat(idsOf(everything)).containsExactly("only-audit", "confirmed", "to-review", "often-wrong", "undeclared");
+            assertThat(everything.get(1).content()).isSameAs(MIXED);
+        }
+
+        /**
+         * Every port of gitleaks' rules in the upstream declares {@code confidence: LOW}. Filtered like the
+         * rest, the gitleaks opt-in would bring back nothing, and say nothing about it.
+         */
+        @Test
+        @DisplayName("the gitleaks duplicates, once asked for, come whole: the confidence filter does not cancel the opt-in")
+        void gitleaksOptInIsNotFilteredAway() {
+            List<RuleSet.UploadedFile> files =
+                    RuleCatalogue.select(contents, Set.of("generic"), new RuleCatalogue.Filters(true, false, false));
+
+            assertThat(idsOf(files)).containsExactly("generic-api-key");
+        }
+
+        @Test
+        @DisplayName("are counted by rule and by language, the gitleaks duplicates apart")
+        void counted() {
+            assertThat(contents.auditRules()).containsExactly(java.util.Map.entry("python", 2));
+            assertThat(contents.lowConfidenceRules()).containsExactly(java.util.Map.entry("python", 1));
+            assertThat(RuleCatalogue.auditRulesIn(contents, Set.of("python", "java"))).isEqualTo(2);
+            assertThat(RuleCatalogue.lowConfidenceRulesIn(contents, Set.of("java"))).isZero();
+        }
+
+        @Test
+        @DisplayName("a language holding only filtered rules is refused in words, not stored empty")
+        void nothingLeftIsRefused() {
+            RuleCatalogue.Contents onlyAudit = RuleCatalogue.describe(List.of(ARCHIVE.get(2)), "L");
+
+            assertThatThrownBy(() -> RuleCatalogue.select(onlyAudit, Set.of("python")))
+                    .isInstanceOf(com.asmolabs.vectispire.common.domain.errors.InvalidInputException.class)
+                    .hasMessageContaining("include the gitleaks duplicates, the audit rules or the low-confidence rules");
+        }
+
+        @Test
+        @DisplayName("the set's name says which of them it holds")
+        void theNameSaysSo() {
+            String commit = "f1d2b562b414783763fd02a6ed2736eaed622efa";
+
+            assertThat(RuleCatalogue.nameFor(commit, Set.of("python"), false, true, false))
+                    .isEqualTo("opengrep/opengrep-rules@f1d2b562b414 (python) with audit rules");
+            assertThat(RuleCatalogue.nameFor(commit, Set.of("generic"), true, true, true)).isEqualTo(
+                    "opengrep/opengrep-rules@f1d2b562b414 (generic) with gitleaks duplicates, audit rules, low-confidence rules");
+            assertThat(RuleCatalogue.nameFor(commit, Set.of("python"), false, false, false))
+                    .isEqualTo("opengrep/opengrep-rules@f1d2b562b414 (python)");
+        }
+    }
 }
