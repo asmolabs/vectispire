@@ -76,6 +76,11 @@ What follows is against 1.0.0-rc.2.
   its slot spread over the first interval when none is queued, so an import's targets do not come due together.
   See [Forge connections](../administration/forge-connections.md#selecting-and-importing).
 
+- **A repository's latest SBOM from its card.** **SBOM** on a card in **Repositories** names the scan the
+  documents come from — the newest completed scan that has an SBOM, as `vectispire-cli.sh sbom --repo-id` picks
+  it — and downloads its Syft SBOM or its CycloneDX document with VEX. No route was added. See
+  [Exports](../guide/exports.md#sbom).
+
 ### Fixed {#fixed-100-rc3}
 
 - **The header shows the instance's name with its own case**: `CloudSecElection`, no longer `CLOUDSECELECTION`.
