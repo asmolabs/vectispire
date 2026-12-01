@@ -1272,6 +1272,13 @@ export type CataloguePreview = Refine<
          * apart.
          */
         categories: Record<string, number>;
+        /**
+         * Language to the number of rules — not files — that declare `metadata.subcategory: audit`,
+         * and that declare `metadata.confidence: LOW`. Both left out unless asked for; a rule that is
+         * both counts in both, and a rule already left out as a gitleaks duplicate in neither.
+         */
+        auditRules: Record<string, number>;
+        lowConfidenceRules: Record<string, number>;
     }
 >;
 

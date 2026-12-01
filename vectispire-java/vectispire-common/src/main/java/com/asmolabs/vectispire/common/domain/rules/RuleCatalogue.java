@@ -206,13 +206,49 @@ public final class RuleCatalogue {
      *     step — under {@link #GITLEAKS_PORTS} or among {@link #GITLEAKS_COVERED_SECURITY_RULES} — and
      *     are left out of an import unless it asks for them: counted so the screen can say what the
      *     default leaves behind rather than import fewer files than it shows
+     * @param auditRules by language, how many <b>rules</b> — not files: a file may hold several —
+     *     declare {@code metadata.subcategory: audit}, and are left out unless the import asks for them.
+     *     By language because the screen states what the operator's own choice leaves out, and a
+     *     catalogue-wide figure would claim a thousand rules gone from a Python-only import
+     * @param lowConfidenceRules by language, how many rules declare {@code metadata.confidence: LOW},
+     *     left out the same way. A rule may be both, and is then counted in both. Neither count includes
+     *     the gitleaks duplicates, which the default leaves out whole and an opt-in brings in whole
      */
     public record Contents(
             Map<String, Integer> languages,
             Map<String, Integer> categories,
             String licence,
             List<Entry> entries,
-            int gitleaksDuplicates) {}
+            int gitleaksDuplicates,
+            Map<String, Integer> auditRules,
+            Map<String, Integer> lowConfidenceRules) {}
+
+    /**
+     * What an import leaves out, and what the operator asked to bring back.
+     *
+     * <p><b>The defaults leave out the {@code audit} and the low-confidence rules</b>, which is the
+     * catalogue's own word for them: an {@code audit} rule points at a construct somebody should look
+     * at — a call to {@code exec}, a deserialiser, a template rendered without escaping — not at a flaw
+     * it has confirmed, and {@code LOW} is its author saying the match is often wrong. At the commit
+     * this was written against they were 1,059 of 2,007 rules, and they were what an auditor reading
+     * the findings called noise. A rule that declares neither is <b>kept</b>: unknown is not low.
+     *
+     * @param includeGitleaksDuplicates brings {@link #GITLEAKS_PORTS} and {@link
+     *     #GITLEAKS_COVERED_SECURITY_RULES} in <b>whole</b>, exempt from the two filters below: every
+     *     one of those ports declares {@code confidence: LOW}, so the confidence filter would otherwise
+     *     cancel the opt-in without saying so
+     * @param includeAuditRules keeps rules whose {@code metadata.subcategory} names {@code audit}
+     * @param includeLowConfidenceRules keeps rules whose {@code metadata.confidence} is {@code LOW}
+     */
+    public record Filters(
+            boolean includeGitleaksDuplicates, boolean includeAuditRules, boolean includeLowConfidenceRules) {
+
+        public static final Filters DEFAULTS = new Filters(false, false, false);
+
+        boolean keeps(CatalogueRules.Rule rule) {
+            return (includeAuditRules || !rule.isAudit()) && (includeLowConfidenceRules || !rule.isLowConfidence());
+        }
+    }
 
     /**
      * Refuses anything that is not a full commit SHA.
@@ -239,17 +275,30 @@ public final class RuleCatalogue {
     public static Contents describe(List<Entry> entries, String licence) {
         Map<String, Integer> byLanguage = new TreeMap<>();
         Map<String, Integer> byCategory = new TreeMap<>();
+        Map<String, Integer> audit = new TreeMap<>();
+        Map<String, Integer> lowConfidence = new TreeMap<>();
         int gitleaksDuplicates = 0;
         for (Entry entry : entries) {
             if (!isRule(entry)) {
                 continue;
             }
-            if (isGitleaksDuplicate(entry)) {
+            boolean duplicate = isGitleaksDuplicate(entry);
+            if (duplicate) {
                 gitleaksDuplicates++;
             }
             String language = topLevelOf(entry.path());
             if (language != null) {
                 byLanguage.merge(language, 1, Integer::sum);
+                if (!duplicate) {
+                    for (CatalogueRules.Rule rule : CatalogueRules.rulesOf(entry.content()).orElse(List.of())) {
+                        if (rule.isAudit()) {
+                            audit.merge(language, 1, Integer::sum);
+                        }
+                        if (rule.isLowConfidence()) {
+                            lowConfidence.merge(language, 1, Integer::sum);
+                        }
+                    }
+                }
             }
             // A rule may declare several; each counts for what it covers. Placed as a finding of it would
             // be — by its 2021 category, or by its CWE when it declares none — so the preview counts the
@@ -258,7 +307,7 @@ public final class RuleCatalogue {
                 byCategory.merge(category, 1, Integer::sum);
             }
         }
-        return new Contents(byLanguage, byCategory, licence, entries, gitleaksDuplicates);
+        return new Contents(byLanguage, byCategory, licence, entries, gitleaksDuplicates, audit, lowConfidence);
     }
 
     /**
@@ -269,11 +318,11 @@ public final class RuleCatalogue {
      * and the rule id enters an issue's fingerprint. Losing the upstream path here would be
      * invisible today and would resolve every SAST finding the day it changed.
      *
-     * <p>Without {@link #GITLEAKS_PORTS} and {@link #GITLEAKS_COVERED_SECURITY_RULES}, which only
-     * {@link #select(Contents, Set, boolean)} brings in.
+     * <p>With the {@linkplain Filters#DEFAULTS default filters}: without the gitleaks duplicates, the
+     * {@code audit} rules and the low-confidence ones.
      */
     public static List<RuleSet.UploadedFile> select(Contents contents, Set<String> languages) {
-        return select(contents, languages, false);
+        return select(contents, languages, Filters.DEFAULTS);
     }
 
     /**
@@ -285,6 +334,17 @@ public final class RuleCatalogue {
      */
     public static List<RuleSet.UploadedFile> select(
             Contents contents, Set<String> languages, boolean includeGitleaksDuplicates) {
+        return select(contents, languages, new Filters(includeGitleaksDuplicates, false, false));
+    }
+
+    /**
+     * The rule files for the chosen languages, each holding only the rules the filters keep.
+     *
+     * <p><b>Filtered per rule, not per file</b> ({@link CatalogueRules}): a file is written back with
+     * the rules that pass, a file left with none is dropped, and a file whose rules all pass is the
+     * upstream's text unchanged. Its path — and every kept rule's id — stays what it was.
+     */
+    public static List<RuleSet.UploadedFile> select(Contents contents, Set<String> languages, Filters filters) {
         if (languages == null || languages.isEmpty()) {
             throw new InvalidInputException("Choose at least one language: a rule set with no rules resolves the backlog.");
         }
@@ -301,15 +361,20 @@ public final class RuleCatalogue {
                 // language, and `Set.of(…).contains(null)` throws rather than answering false.
                 .filter(entry -> topLevelOf(entry.path()) != null)
                 .filter(entry -> languages.contains(topLevelOf(entry.path())))
-                .filter(entry -> includeGitleaksDuplicates || !isGitleaksDuplicate(entry))
+                .filter(entry -> filters.includeGitleaksDuplicates() || !isGitleaksDuplicate(entry))
                 .sorted(Comparator.comparing(Entry::path))
-                .map(entry -> new RuleSet.UploadedFile(entry.path(), entry.content()))
+                .flatMap(entry -> (isGitleaksDuplicate(entry)
+                                ? java.util.Optional.of(entry.content())
+                                : CatalogueRules.keep(entry.content(), filters::keeps))
+                        .map(content -> new RuleSet.UploadedFile(entry.path(), content))
+                        .stream())
                 .toList();
         // Said here, in these words: a language holding nothing but those rules would otherwise
         // reach the store as "No file was uploaded", which names the wrong gesture.
         if (selected.isEmpty()) {
-            throw new InvalidInputException("These languages hold only rules that duplicate gitleaks, which the "
-                    + "secrets step already runs. Choose another language, or include the gitleaks duplicates.");
+            throw new InvalidInputException("These languages hold no rule once the rules that duplicate gitleaks, "
+                    + "the audit rules and the low-confidence rules are left out. Choose another language, or "
+                    + "include the gitleaks duplicates, the audit rules or the low-confidence rules.");
         }
         return selected;
     }
@@ -320,6 +385,16 @@ public final class RuleCatalogue {
                 .filter(RuleCatalogue::isRule)
                 .filter(RuleCatalogue::isGitleaksDuplicate)
                 .anyMatch(entry -> languages.contains(topLevelOf(entry.path())));
+    }
+
+    /** How many rules of the chosen languages declare {@code subcategory: audit} — what that filter leaves out. */
+    public static int auditRulesIn(Contents contents, Set<String> languages) {
+        return languages.stream().mapToInt(language -> contents.auditRules().getOrDefault(language, 0)).sum();
+    }
+
+    /** How many rules of the chosen languages declare {@code confidence: LOW} — what that filter leaves out. */
+    public static int lowConfidenceRulesIn(Contents contents, Set<String> languages) {
+        return languages.stream().mapToInt(language -> contents.lowConfidenceRules().getOrDefault(language, 0)).sum();
     }
 
     /** Carries the short commit, so a set's origin is legible in a list a year later. */
@@ -333,7 +408,29 @@ public final class RuleCatalogue {
      * exception to the default, which is what a reader of the list needs to see.
      */
     public static String nameFor(String commit, Set<String> languages, boolean holdsGitleaksDuplicates) {
-        return nameFor(commit, languages) + (holdsGitleaksDuplicates ? " with gitleaks duplicates" : "");
+        return nameFor(commit, languages, holdsGitleaksDuplicates, false, false);
+    }
+
+    /**
+     * Marked with each exception to the defaults the set holds, so that a set carrying the audit or
+     * the low-confidence rules says so in the list where an operator chooses what to activate. A set
+     * named without a mark was imported with the defaults; the audit entry of the import states which
+     * filters left what out, with the counts.
+     */
+    public static String nameFor(
+            String commit, Set<String> languages,
+            boolean holdsGitleaksDuplicates, boolean holdsAuditRules, boolean holdsLowConfidenceRules) {
+        List<String> held = new java.util.ArrayList<>();
+        if (holdsGitleaksDuplicates) {
+            held.add("gitleaks duplicates");
+        }
+        if (holdsAuditRules) {
+            held.add("audit rules");
+        }
+        if (holdsLowConfidenceRules) {
+            held.add("low-confidence rules");
+        }
+        return nameFor(commit, languages) + (held.isEmpty() ? "" : " with " + String.join(", ", held));
     }
 
     private static boolean isRule(Entry entry) {

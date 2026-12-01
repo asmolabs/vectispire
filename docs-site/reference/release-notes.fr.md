@@ -33,6 +33,10 @@ Ce qui suit se compare à 1.0.0-rc.2.
 - **Une revue des changements qui ne nomme pas de branche lit désormais la branche que la cible analyse**, et la
   branche par défaut de la forge seulement pour une cible qui n'en nomme aucune. Une cible ajoutée à la main est
   clonée sur `main` quand aucune branche n'a été saisie : sa lecture passe aussi sur `main` — ce qui est analysé.
+- **Un import depuis le catalogue de règles amont laisse désormais de côté ses règles `audit` et de confiance
+  `LOW`**, règle par règle. Un jeu déjà stocké ne change pas ; le prochain import est plus petit, et son activation
+  est gardée par le nombre d'issues ouvertes que ses règles manquantes fermeraient. Cochez les nouvelles cases pour
+  les garder.
 
 ### Changements visibles par une intégration {#changements-visibles-par-une-integration-100-rc3}
 
@@ -42,6 +46,9 @@ Ce qui suit se compare à 1.0.0-rc.2.
 - **La sélection filtre sur `branches`** (l'un ou l'autre des noms) ; `unjudged` peut compter `branch`.
 - **Un dépôt découvert porte `trackedBranches`** (null quand la forge ne l'a pas dit), un candidat
   `importedTargets`, et la page des candidats les `trackedBranches` configurées.
+- **`POST /api/v1/rule-sets/catalogue` accepte `includeAuditRules` et `includeLowConfidenceRules`**, `false` en
+  leur absence, et l'aperçu répond `auditRules` et `lowConfidenceRules`, des règles comptées par langage
+  ([jeux de règles](../administration/rule-sets.md#depuis-le-catalogue-amont)).
 - **Une ligne de checklist porte `profiles`**, les profils que nomme sa cellule de contact, par les clés de la route
   des contacts (`PO`, `ARCH` ; aucun pour `AUTO`), et **un contact porte `mine`**, si le compte qui lui est lié
   est celui de l'appelant.
@@ -53,6 +60,11 @@ Ce qui suit se compare à 1.0.0-rc.2.
   montre et filtre dessus, et l'import crée une cible sur chaque branche choisie — `acme/api` et
   `acme/api (develop)`, chacune avec ses propres constats. Voir
   [Connexions de forge](../administration/forge-connections.fr.md#selectionner-et-importer).
+- **Moins de faux positifs venant du catalogue de règles.** Ses règles `audit` signalent une construction à
+  examiner plutôt qu'une faille confirmée, et ses règles de confiance `LOW` une correspondance que leurs auteurs
+  disent souvent fausse : 1 059 de ses 2 007 règles à `f1d2b562b414`. L'import les laisse de côté par défaut, en
+  coupant un fichier à ses règles et en gardant les autres, sans renommer aucune règle ; une règle qui ne déclare ni
+  l'un ni l'autre est gardée. Voir [Jeux de règles](../administration/rule-sets.md#depuis-le-catalogue-amont).
 - **Les lignes d'une checklist se filtrent selon à qui elles sont demandées.** Choisissez un ou plusieurs
   profils de la colonne de contact — *PO*, *BA*, *Arch* — ou **Mes lignes**, les profils liés à votre compte
   dans la carte Contacts, et cochez **À remplir seulement**. L'en-tête et la soumission pèsent toujours toutes

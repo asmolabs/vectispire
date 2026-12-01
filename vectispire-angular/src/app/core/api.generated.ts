@@ -5318,6 +5318,9 @@ export interface components {
             settings?: components["schemas"]["SettingView"][];
         };
         CataloguePreview: {
+            auditRules?: {
+                [key: string]: number;
+            };
             categories?: {
                 [key: string]: number;
             };
@@ -5330,11 +5333,16 @@ export interface components {
             licence?: string;
             licenceName?: string;
             licence_sha256?: string;
+            lowConfidenceRules?: {
+                [key: string]: number;
+            };
             upstream?: string;
         };
         CatalogueRequest: {
             commit?: string;
+            includeAuditRules?: boolean;
             includeGitleaksDuplicates?: boolean;
+            includeLowConfidenceRules?: boolean;
             languages?: string[];
             licence_sha256?: string;
         };

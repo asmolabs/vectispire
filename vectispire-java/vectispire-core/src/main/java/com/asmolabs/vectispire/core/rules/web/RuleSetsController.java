@@ -94,6 +94,11 @@ public class RuleSetsController {
      *     the secrets step — the upstream's ports of gitleaks' rules ({@code generic/secrets/gitleaks/})
      *     and the files of {@code generic/secrets/security/} a default rule of gitleaks already covers —
      *     which an import leaves out unless {@code includeGitleaksDuplicates} asks for them
+     * @param auditRules by language, how many <b>rules</b> (not files) declare {@code
+     *     metadata.subcategory: audit} — a construct to review, not a confirmed flaw — which an import
+     *     leaves out unless {@code includeAuditRules} asks for them. The gitleaks duplicates are not counted
+     * @param lowConfidenceRules by language, how many rules declare {@code metadata.confidence: LOW}, left
+     *     out unless {@code includeLowConfidenceRules} asks for them. A rule both audit and low counts in both
      */
     public record CataloguePreview(
             String upstream,
@@ -103,7 +108,9 @@ public class RuleSetsController {
             @JsonProperty("licence_sha256") String licenceSha256,
             Map<String, Integer> languages,
             Map<String, Integer> categories,
-            int gitleaksDuplicates) {}
+            int gitleaksDuplicates,
+            Map<String, Integer> auditRules,
+            Map<String, Integer> lowConfidenceRules) {}
 
     /**
      * @param includeGitleaksDuplicates {@code true} to import {@code generic/secrets/gitleaks/} and the
@@ -111,12 +118,18 @@ public class RuleSetsController {
      *     Absent or {@code false} leaves those rules out: they look for what the secrets step already
      *     looks for, and each finding would come back as a SAST twin of the secret that stays open
      *     once the secret is triaged
+     * @param includeAuditRules {@code true} to keep the rules whose {@code metadata.subcategory} names
+     *     {@code audit}. Absent or {@code false} leaves them out, rule by rule: a file keeps its other rules
+     * @param includeLowConfidenceRules {@code true} to keep the rules whose {@code metadata.confidence} is
+     *     {@code LOW}. Absent or {@code false} leaves them out. A rule that declares no confidence is kept
      */
     public record CatalogueRequest(
             String commit,
             List<String> languages,
             @JsonProperty("licence_sha256") String licenceSha256,
-            Boolean includeGitleaksDuplicates) {}
+            Boolean includeGitleaksDuplicates,
+            Boolean includeAuditRules,
+            Boolean includeLowConfidenceRules) {}
 
     @GetMapping
     public RuleSetListing list() {
@@ -186,7 +199,9 @@ public class RuleSetsController {
                 preview.licenceSha256(),
                 preview.languages(),
                 preview.categories(),
-                preview.gitleaksDuplicates());
+                preview.gitleaksDuplicates(),
+                preview.auditRules(),
+                preview.lowConfidenceRules());
     }
 
     /**
@@ -211,7 +226,11 @@ public class RuleSetsController {
             HttpServletRequest request) {
 
         RuleSetView stored = administration.importCatalogue(
-                body.commit(), body.languages(), body.licenceSha256(), body.includeGitleaksDuplicates(),
+                body.commit(), body.languages(), body.licenceSha256(),
+                new RuleCatalogue.Filters(
+                        Boolean.TRUE.equals(body.includeGitleaksDuplicates()),
+                        Boolean.TRUE.equals(body.includeAuditRules()),
+                        Boolean.TRUE.equals(body.includeLowConfidenceRules())),
                 RequestActors.of(principal, request));
         return new Uploaded(
                 stored.id(), stored.contentHash(), stored.ruleCount(), stored.fileCount());

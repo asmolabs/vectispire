@@ -63,6 +63,36 @@ For a script: `POST /api/v1/rule-sets/catalogue` takes `includeGitleaksDuplicate
 absent), and the preview's `gitleaksDuplicates` is the count it concerns, both groups together. A set
 holding them is named `… with gitleaks duplicates`.
 
+**The audit and low-confidence rules are left out by default too.** Each rule of the catalogue may say,
+in its own metadata, how far to trust it: `subcategory` names `vuln` for a flaw the rule confirms and
+`audit` for a construct somebody should look at — a call to `exec`, a deserialiser, a template rendered
+without escaping — and `confidence` is `HIGH`, `MEDIUM` or `LOW`, `LOW` being the author's word for a
+match that is often wrong. Those two kinds are where most of the false positives come from. At commit
+`f1d2b562b414`, 805 of the catalogue's 2,007 rules were `audit` and 957 were `LOW`, 1,059 of them one or
+the other.
+
+The import reads that metadata **rule by rule, not file by file**. A file holding several rules is
+written back with only those that pass, a file left with none is dropped, and a file whose rules all pass
+is stored as the upstream wrote it. No rule is renamed: its id is part of every issue it finds. A rule
+that declares no `confidence` or no `subcategory` is **kept** — unknown is not low.
+
+Once you have chosen your languages, the screen says how many audit and how many low-confidence rules
+those languages hold, and **Include the audit rules** and **Include the low-confidence rules** each bring
+their own back, for a team that wants every lead and will triage the noise. A set holding them is named
+`… with audit rules`, `… with low-confidence rules`, or both; the import's audit-log entry says, for each
+filter, how many rules it left out or brought in. The gitleaks duplicates, when you ask for them, come
+whole: every one of the ported rules declares `confidence: LOW`, and the confidence filter would otherwise
+undo the box you ticked.
+
+A set imported before this release holds the audit and low-confidence rules until you import again.
+Activating the filtered set is then guarded like any other: the open issues of the rules it no longer
+carries are counted, by rule, and the activation goes ahead only once you accept that number.
+
+For a script: `POST /api/v1/rule-sets/catalogue` takes `includeAuditRules` and
+`includeLowConfidenceRules` (`false` when absent), and the preview's `auditRules` and
+`lowConfidenceRules` count, by language, the **rules** — not the files — each leaves out. A rule that is
+both counts in both, and neither count includes the gitleaks duplicates.
+
 ## OWASP categories {#owasp-categories}
 
 A rule places its findings in the [OWASP grid](../guide/risk-analysis.md#attack-surface-and-owasp)

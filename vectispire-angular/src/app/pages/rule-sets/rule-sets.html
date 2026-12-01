@@ -159,6 +159,45 @@
                 }
 
                 <!--
+                    The rules their own authors mark as weak — subcategory audit, confidence LOW — left
+                    out unless ticked: each one brought in is a source of false positives. Counted over
+                    the chosen languages, and said only when that count is not zero.
+                -->
+                @if (preview.auditChosen > 0) {
+                    <div class="flex flex-col gap-2 mb-4 max-w-3xl" data-testid="audit-rules">
+                        <small class="text-muted-color">
+                            {{ 'rule_sets.audit_rules_note' | translate: { count: preview.auditChosen } }}
+                        </small>
+                        <div class="flex items-center gap-2">
+                            <p-checkbox inputId="include-audit-rules" [binary]="true" [(ngModel)]="includeAuditRules" />
+                            <label for="include-audit-rules" class="cursor-pointer text-sm">
+                                {{ 'rule_sets.audit_rules_include' | translate }}
+                            </label>
+                        </div>
+                    </div>
+                }
+                @if (preview.lowConfidenceChosen > 0) {
+                    <div class="flex flex-col gap-2 mb-4 max-w-3xl" data-testid="low-confidence-rules">
+                        <small class="text-muted-color">
+                            {{
+                                'rule_sets.low_confidence_rules_note'
+                                    | translate: { count: preview.lowConfidenceChosen }
+                            }}
+                        </small>
+                        <div class="flex items-center gap-2">
+                            <p-checkbox
+                                inputId="include-low-confidence-rules"
+                                [binary]="true"
+                                [(ngModel)]="includeLowConfidenceRules"
+                            />
+                            <label for="include-low-confidence-rules" class="cursor-pointer text-sm">
+                                {{ 'rule_sets.low_confidence_rules_include' | translate }}
+                            </label>
+                        </div>
+                    </div>
+                }
+
+                <!--
                     What this catalogue covers of the Top 10, before importing it. A grey square on
                     the OWASP grid says either "no scanner here looks there" or "the rules that look
                     were never imported" — and nothing settled it without importing first. Rendered

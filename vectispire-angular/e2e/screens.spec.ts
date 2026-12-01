@@ -4440,7 +4440,9 @@ test.describe('documentation screenshots', () => {
             licence_sha256: '5e8f2a1c7b3d9e04f6a2c8b1d5e9f3a7c0b4d8e2f6a1c5b9d3e7f0a4c8b2d6e1',
             languages: { generic: 84, java: 312, javascript: 268, python: 297, typescript: 154, yaml: 61 },
             categories: { A01: 58, A02: 41, A03: 233, A05: 66, A06: 12, A07: 29, A08: 17, A10: 9 },
-            gitleaksDuplicates: 38
+            gitleaksDuplicates: 38,
+            auditRules: { generic: 2, java: 47, javascript: 31, python: 39, typescript: 12 },
+            lowConfidenceRules: { java: 18, javascript: 22, python: 15, typescript: 6 }
         });
         await enterApp(page, locale);
         await openScreen(page, '/rule-sets');

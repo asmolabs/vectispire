@@ -32,6 +32,9 @@ What follows is against 1.0.0-rc.2.
 - **A change review naming no branch now reads the branch the target scans**, and the forge's default branch only
   for a target that names none. A target added by hand is cloned on `main` when no branch was typed, so its
   reading moves to `main` too — what is scanned.
+- **An import from the upstream rule catalogue now leaves out its `audit` and `LOW`-confidence rules**, rule by
+  rule. A set already stored is unchanged; the next import is smaller, and activating it is guarded by the count of
+  the open issues its missing rules would close. Tick the new boxes to keep them.
 
 ### Changes an integration can see {#changes-an-integration-can-see-100-rc3}
 
@@ -41,6 +44,9 @@ What follows is against 1.0.0-rc.2.
 - **The selection filters on `branches`** (any of the names); `unjudged` may count `branch`.
 - **A discovered repository carries `trackedBranches`** (null when the forge did not say), a candidate
   `importedTargets`, and the candidates page the configured `trackedBranches`.
+- **`POST /api/v1/rule-sets/catalogue` takes `includeAuditRules` and `includeLowConfidenceRules`**, `false` when
+  absent, and the preview answers `auditRules` and `lowConfidenceRules`, rules counted by language
+  ([rule sets](../administration/rule-sets.md#from-the-upstream-catalogue)).
 - **A checklist line carries `profiles`**, the profiles its contact cell names by the contacts route's keys (`PO`,
   `ARCH`; none for `AUTO`), and **a contact carries `mine`**, whether its linked account is the caller's.
 
@@ -50,6 +56,11 @@ What follows is against 1.0.0-rc.2.
   repository has (`VECTISPIRE_FORGES_DISCOVERY_TRACKEDBRANCHES` names others), the selection shows and filters
   them, and the import makes a target on each branch chosen — `acme/api` and `acme/api (develop)`, each with its
   own findings. See [Forge connections](../administration/forge-connections.md#selecting-and-importing).
+- **Fewer false positives from the rule catalogue.** Its `audit` rules flag a construct to review rather than a
+  confirmed flaw, and its `LOW`-confidence rules a match their authors call often wrong: 1,059 of its 2,007 rules at
+  `f1d2b562b414`. The import leaves them out by default, cutting a file at its rules and keeping the others, with
+  no rule renamed; a rule that declares neither is kept. See
+  [Rule sets](../administration/rule-sets.md#from-the-upstream-catalogue).
 - **A checklist's lines filter by whom they are asked of.** Choose one or more profiles of the contact column —
   *PO*, *BA*, *Arch* — or **My lines**, the profiles linked to your account on the Contacts card, and tick
   **Still to fill in only**. The header and the submission still weigh every line. See

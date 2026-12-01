@@ -68,6 +68,38 @@ Pour un script : `POST /api/v1/rule-sets/catalogue` accepte `includeGitleaksDupl
 absence), et le `gitleaksDuplicates` de l'aperçu est le nombre concerné, les deux groupes ensemble. Un
 jeu qui les contient est nommé `… with gitleaks duplicates`.
 
+**Les règles d'audit et de faible confiance sont elles aussi laissées de côté par défaut.** Chaque règle
+du catalogue peut dire, dans ses propres métadonnées, quel crédit lui accorder : `subcategory` vaut `vuln`
+pour une faille que la règle confirme et `audit` pour une construction à examiner — un appel à `exec`, un
+désérialiseur, un gabarit rendu sans échappement — et `confidence` vaut `HIGH`, `MEDIUM` ou `LOW`, `LOW`
+étant la façon dont l'auteur signale une correspondance souvent fausse. C'est de ces deux sortes que
+viennent la plupart des faux positifs. Au commit `f1d2b562b414`, 805 des 2 007 règles du catalogue
+étaient `audit` et 957 étaient `LOW`, 1 059 étant l'un ou l'autre.
+
+L'import lit ces métadonnées **règle par règle, pas fichier par fichier**. Un fichier qui contient
+plusieurs règles est réécrit avec celles qui passent seulement, un fichier qui n'en garde aucune est
+écarté, et un fichier dont toutes les règles passent est stocké tel que l'amont l'a écrit. Aucune règle
+n'est renommée : son identifiant fait partie de chaque issue qu'elle trouve. Une règle qui ne déclare ni
+`confidence` ni `subcategory` est **gardée** — inconnu ne veut pas dire faible.
+
+Une fois les langages choisis, l'écran dit combien de règles d'audit et combien de règles de faible
+confiance ces langages contiennent, et **Inclure les règles d'audit** et **Inclure les règles à faible
+confiance** font chacune revenir les leurs, pour une équipe qui veut toutes les pistes et triera le
+bruit. Un jeu qui les contient est nommé `… with audit rules`, `… with low-confidence rules`, ou les deux ;
+l'entrée du journal d'audit de l'import dit, pour chaque filtre, combien de règles il a laissées de côté
+ou fait entrer. Les doublons de gitleaks, quand vous les demandez, entrent entiers : chacune des règles
+portées déclare `confidence: LOW`, et le filtre de confiance déferait sinon la case que vous avez cochée.
+
+Un jeu importé avant cette version contient les règles d'audit et de faible confiance jusqu'au prochain
+import. Activer le jeu filtré est alors gardé comme toute activation : les issues ouvertes des règles
+qu'il ne porte plus sont comptées, règle par règle, et l'activation n'aboutit qu'une fois ce nombre
+accepté.
+
+Pour un script : `POST /api/v1/rule-sets/catalogue` accepte `includeAuditRules` et
+`includeLowConfidenceRules` (`false` en leur absence), et les `auditRules` et `lowConfidenceRules` de
+l'aperçu comptent, par langage, les **règles** — pas les fichiers — que chacun laisse de côté. Une règle
+qui est les deux compte dans les deux, et aucun des deux comptes n'inclut les doublons de gitleaks.
+
 ## Catégories OWASP {#owasp-categories}
 
 Une règle place ses constats dans la [grille OWASP](../guide/risk-analysis.md#surface-dattaque-et-owasp)

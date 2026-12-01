@@ -82,13 +82,13 @@ public class RuleSetAdministrationService {
      * agree to, and who agreed" has an answer a year from now. The languages are sorted, so the
      * same selection always reads the same in the log.
      *
-     * @param includeGitleaksDuplicates whether {@link RuleCatalogue#GITLEAKS_PORTS} and {@link
-     *     RuleCatalogue#GITLEAKS_COVERED_SECURITY_RULES} come too; {@code null} is the default, which
-     *     leaves them out — they duplicate the secrets step, and their twins outlive the secret's
-     *     triage. The entry says which, when the languages hold any
+     * @param filters what is left out: by default the gitleaks duplicates — they duplicate the
+     *     secrets step, and their twins outlive the secret's triage — the {@code audit} rules and the
+     *     low-confidence ones. The entry says, for each filter the languages reach, whether it left its
+     *     rules out and how many
      */
     public RuleSetView importCatalogue(
-            String commit, List<String> requestedLanguages, String licenceSha256, Boolean includeGitleaksDuplicates,
+            String commit, List<String> requestedLanguages, String licenceSha256, RuleCatalogue.Filters filters,
             RequestActor actor) {
 
         RuleCatalogue.requireCommit(commit);
@@ -110,13 +110,19 @@ public class RuleSetAdministrationService {
         }
 
         Set<String> languages = requestedLanguages == null ? Set.of() : Set.copyOf(requestedLanguages);
-        boolean withDuplicates = Boolean.TRUE.equals(includeGitleaksDuplicates);
-        List<UploadedFile> files = RuleCatalogue.select(fetched.contents(), languages, withDuplicates);
+        boolean withDuplicates = filters.includeGitleaksDuplicates();
+        List<UploadedFile> files = RuleCatalogue.select(fetched.contents(), languages, filters);
         boolean duplicatesReached = RuleCatalogue.reachesGitleaksDuplicates(fetched.contents(), languages);
+        int auditRules = RuleCatalogue.auditRulesIn(fetched.contents(), languages);
+        int lowConfidenceRules = RuleCatalogue.lowConfidenceRulesIn(fetched.contents(), languages);
 
         SemgrepRuleSetEntity stored = ruleSets.store(
                 files,
-                RuleCatalogue.nameFor(fetched.commit(), languages, withDuplicates && duplicatesReached),
+                RuleCatalogue.nameFor(
+                        fetched.commit(), languages,
+                        withDuplicates && duplicatesReached,
+                        filters.includeAuditRules() && auditRules > 0,
+                        filters.includeLowConfidenceRules() && lowConfidenceRules > 0),
                 actor.username());
 
         SortedSet<String> sorted = new TreeSet<>(languages);
@@ -126,12 +132,18 @@ public class RuleSetAdministrationService {
         String duplicates = !duplicatesReached ? ""
                 : withDuplicates ? " gitleaks duplicates included on request."
                 : " gitleaks duplicates left out.";
+        String auditFilter = auditRules == 0 ? ""
+                : filters.includeAuditRules() ? " " + auditRules + " audit rules included on request."
+                : " " + auditRules + " audit rules left out.";
+        String lowConfidence = lowConfidenceRules == 0 ? ""
+                : filters.includeLowConfidenceRules() ? " " + lowConfidenceRules + " low-confidence rules included on request."
+                : " " + lowConfidenceRules + " low-confidence rules left out.";
         audit.record(actor.entry(
                 AuditOperation.RULE_SET_UPLOADED,
                 String.valueOf(stored.getId()),
                 "Fetched " + RuleCatalogue.UPSTREAM + " at commit " + fetched.commit() + ": " + stored.getRuleCount()
                         + " rules. Licence " + RuleCatalogue.LICENCE + " accepted, sha256 " + fetched.licenceSha256()
-                        + "." + duplicates + " Languages: " + String.join(", ", sorted) + "."));
+                        + "." + duplicates + auditFilter + lowConfidence + " Languages: " + String.join(", ", sorted) + "."));
         return RuleSetView.of(stored);
     }
 

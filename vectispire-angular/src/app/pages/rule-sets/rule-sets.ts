@@ -102,6 +102,14 @@ export class RuleSets {
      * once the secret is triaged — so the default is to leave them out, and the screen says so.
      */
     includeGitleaksDuplicates = false;
+    /**
+     * The opt-ins to the rules their own authors mark as weak: `subcategory: audit`, which points at
+     * a construct to review rather than a confirmed flaw, and `confidence: LOW`, whose match the
+     * authors rate as often wrong. Off unless ticked — each one brought in is a source of issues
+     * somebody triages as false positives, and a rule id that enters fingerprints for good.
+     */
+    includeAuditRules = false;
+    includeLowConfidenceRules = false;
 
     /**
      * The catalogue as the panel shows it: its commit shortened, each language with whether it is
@@ -121,7 +129,11 @@ export class RuleSets {
                 chosen: chosen.has(name)
             })),
             categoryRows: categoriesOf(preview),
-            genericChosen: chosen.has('generic')
+            genericChosen: chosen.has('generic'),
+            // Summed over the chosen languages only: a count for the whole catalogue would announce
+            // rules the operator is not importing anyway.
+            auditChosen: sumOver(preview.auditRules, chosen),
+            lowConfidenceChosen: sumOver(preview.lowConfidenceRules, chosen)
         };
     });
 
@@ -142,6 +154,8 @@ export class RuleSets {
         // from a previous tag would carry an agreement to terms nobody has read.
         this.licenceAccepted = false;
         this.includeGitleaksDuplicates = false;
+        this.includeAuditRules = false;
+        this.includeLowConfidenceRules = false;
         this.catalogue.set(null);
         this.chosen.set(new Set());
 
@@ -169,7 +183,9 @@ export class RuleSets {
                 preview.commit,
                 [...this.chosen()],
                 preview.licence_sha256,
-                this.includeGitleaksDuplicates
+                this.includeGitleaksDuplicates,
+                this.includeAuditRules,
+                this.includeLowConfidenceRules
             )
             .subscribe({
                 next: (stored) => {
@@ -385,4 +401,11 @@ function categoriesOf(preview: CataloguePreview): { id: string; count: number }[
     return Object.entries(preview.categories)
         .map(([id, count]) => ({ id, count }))
         .sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/** A per-language count summed over the languages chosen; a language the map does not name counts 0. */
+function sumOver(byLanguage: Record<string, number>, chosen: ReadonlySet<string>): number {
+    let total = 0;
+    for (const language of chosen) total += byLanguage[language] ?? 0;
+    return total;
 }

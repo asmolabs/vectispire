@@ -47,7 +47,7 @@ class RuleCatalogueImportRoutesTest extends ApiTestBase {
 
     private static final String COMMIT = "f1d2b562b414783763fd02a6ed2736eaed622efa";
 
-    /** One per class: the preview is kept ten minutes, so every test must see the same archive. */
+    /** One per class, so that the issues and sets of another class's run are never this one's. */
     private static final String RUN = UUID.randomUUID().toString().substring(0, 8);
 
     private static final String PORT_RULE = "generic-api-key-" + RUN;
@@ -82,6 +82,9 @@ class RuleCatalogueImportRoutesTest extends ApiTestBase {
     @BeforeEach
     void aFixedArchive() {
         doReturn(FETCHED).when(fetcher).fetch();
+        // The preview is kept ten minutes in a bean every class of this context shares: another class's
+        // archive would answer this one's preview.
+        org.springframework.test.util.ReflectionTestUtils.setField(fetcher, "preview", null);
     }
 
     @Test

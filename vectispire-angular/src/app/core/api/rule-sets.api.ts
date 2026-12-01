@@ -23,16 +23,29 @@ export class RuleSetsApi {
 
     /**
      * Fetches the chosen languages. The digest is echoed back from the preview: it is what binds
-     * the acceptance to a licence rather than to a button. `includeGitleaksDuplicates` is sent as
-     * chosen, `false` by default: the server leaves `generic/secrets/gitleaks/` and the rules of
-     * `generic/secrets/security/` that gitleaks already covers out unless it is `true`.
+     * the acceptance to a licence rather than to a button. The three opt-ins are always sent as
+     * chosen, `false` by default, and the server leaves each class of rule out unless its flag is
+     * `true`: `includeGitleaksDuplicates`, `generic/secrets/gitleaks/` and the rules of
+     * `generic/secrets/security/` that gitleaks already covers; `includeAuditRules`, the rules that
+     * declare `metadata.subcategory: audit`; `includeLowConfidenceRules`, those that declare
+     * `metadata.confidence: LOW`. The filter is per rule, not per file, and a rule that declares
+     * neither is kept.
      */
-    fetchRuleCatalogue(commit: string, languages: string[], licenceSha256: string, includeGitleaksDuplicates = false) {
+    fetchRuleCatalogue(
+        commit: string,
+        languages: string[],
+        licenceSha256: string,
+        includeGitleaksDuplicates = false,
+        includeAuditRules = false,
+        includeLowConfidenceRules = false
+    ) {
         return this.http.post<{ id: number; ruleCount: number; fileCount: number }>('/api/v1/rule-sets/catalogue', {
             commit,
             languages,
             licence_sha256: licenceSha256,
-            includeGitleaksDuplicates
+            includeGitleaksDuplicates,
+            includeAuditRules,
+            includeLowConfidenceRules
         });
     }
 
