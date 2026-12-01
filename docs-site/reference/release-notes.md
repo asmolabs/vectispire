@@ -20,7 +20,7 @@ reason in `ci/openapi/accepted-breaks.txt`. The rule covers the interface's own
 calls: they use the same API. Before 1.0 a minor may still break, and says so under *Before you
 upgrade*.
 
-## 1.0.0-rc.3 — 2026-11-13
+## 1.0.0-rc.3 — 2026-12-01
 
 What follows is against 1.0.0-rc.2.
 
@@ -54,6 +54,9 @@ What follows is against 1.0.0-rc.2.
   *PO*, *BA*, *Arch* — or **My lines**, the profiles linked to your account on the Contacts card, and tick
   **Still to fill in only**. The header and the submission still weigh every line. See
   [Security checklists](../guide/security-checklists.md#filtering-the-lines).
+- **A repository's latest SBOM from its card.** **SBOM** on a repository's card names the scan the documents
+  come from and saves its Syft SBOM or its CycloneDX document with VEX — the CLI's choice of scan, no new route.
+  See [Exports](../guide/exports.md#sbom).
 
 ### Fixed {#fixed-100-rc3}
 
