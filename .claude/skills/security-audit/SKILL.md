@@ -33,6 +33,10 @@ of the agent definition:
    audit chain, randomness, XSS sinks and token storage, headers, Dockerfiles, compose topology,
    workflow permissions.
 
+For `vectispire-rust/`, tell each agent to also read `.claude/skills/owasp-asvs/SKILL.md` and to
+report, for its area, which ASVS lines hold (mechanism and test) and which are open — the rewrite is
+held to ASVS 5.0 level 2, and an open line is a finding even where the Java side is sound.
+
 Continue other work while they run; do not predict their results.
 
 ## 3. Verify

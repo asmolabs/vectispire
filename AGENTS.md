@@ -112,16 +112,19 @@ required checks `rust-changes`, `rust`, `rust-replay` and `rust-image` restored 
 
 ## Agents and skills
 
-Three agents and two skills live in [`.claude/`](.claude/), tracked with the code so the rules they
+Four agents and four skills live in [`.claude/`](.claude/), tracked with the code so the rules they
 carry move with it:
 
 | | Use it for |
 |---|---|
 | [`jvm-porter`](.claude/agents/jvm-porter.md) | any change to the control plane or the agent in `vectispire-java/` |
 | [`angular-frontend`](.claude/agents/angular-frontend.md) | any change to `vectispire-angular/` — screens, API clients, tests, Playwright |
+| [`rust-rewriter`](.claude/agents/rust-rewriter.md) | any change to the idiomatic Rust rewrite in `vectispire-rust/` — six crates, MySQL and PostgreSQL, the Dioxus 0.7 interface, parity with Java, OWASP ASVS level 2 |
 | [`security-reviewer`](.claude/agents/security-reviewer.md) | a read-only review of one security area or of a diff |
 | [`quality-gate`](.claude/skills/quality-gate/SKILL.md) | the checks a change passes before it is committed and pushed, and the develop → CI → main flow |
 | [`security-audit`](.claude/skills/security-audit/SKILL.md) | a four-area review in parallel, verified and deduplicated into one ranked report |
+| [`rust-port-module`](.claude/skills/rust-port-module/SKILL.md) | rewriting one Java module or Angular screen in `vectispire-rust/`, end to end |
+| [`owasp-asvs`](.claude/skills/owasp-asvs/SKILL.md) | the OWASP ASVS / Top 10 checklist a change to `vectispire-rust/` passes, each control with its mechanism and test |
 
 Each carries the defects already made here, so that the next change does not make them again. When a
 new class of defect is found, add it to the agent or skill that should have caught it.
