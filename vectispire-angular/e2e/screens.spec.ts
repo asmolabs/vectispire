@@ -3493,6 +3493,11 @@ test.describe('documentation screenshots', () => {
             evidence: [],
             edition: 0,
             problems: ['unanswered'],
+            // The server's split of the cell, by the card's keys: what the lines' filter offers.
+            profiles: contact
+                .split('/')
+                .map((part) => part.trim().toUpperCase())
+                .filter((key) => key && key !== 'AUTO'),
             ...extra
         });
         const answered = (itemId: number, extra: Record<string, unknown> = {}) => ({
@@ -3557,23 +3562,41 @@ test.describe('documentation screenshots', () => {
             revision: 1,
             draft: true,
             profiles: [
-                { profile: 'PO', label: 'PO', openLines: 2, accountId: 21, accountName: 'Julien Faure', warning: null },
+                {
+                    profile: 'PO',
+                    label: 'PO',
+                    openLines: 2,
+                    accountId: 21,
+                    accountName: 'Julien Faure',
+                    warning: null,
+                    mine: false
+                },
                 {
                     profile: 'BA',
                     label: 'BA',
                     openLines: 2,
                     accountId: 22,
                     accountName: 'Léa Dumont',
-                    warning: 'no_email'
+                    warning: 'no_email',
+                    mine: false
                 },
-                { profile: 'ARCH', label: 'Arch', openLines: 1, accountId: null, accountName: null, warning: null },
+                {
+                    profile: 'ARCH',
+                    label: 'Arch',
+                    openLines: 1,
+                    accountId: null,
+                    accountName: null,
+                    warning: null,
+                    mine: false
+                },
                 {
                     profile: 'SII',
                     label: 'SII',
                     openLines: 1,
                     accountId: 23,
                     accountName: 'Nadia Benali',
-                    warning: null
+                    warning: null,
+                    mine: false
                 }
             ]
         });

@@ -21,7 +21,7 @@ figure avec sa raison dans `ci/openapi/accepted-breaks.txt`. La règle
 couvre les appels de l'interface elle-même : ils passent par la même API. Avant la 1.0, une mineure peut
 encore rompre, et le dit sous *Avant la mise à jour*.
 
-## 1.0.0-rc.3 — non publiée
+## 1.0.0-rc.3 — 1er décembre 2026
 
 Ce qui suit se compare à 1.0.0-rc.2.
 
@@ -49,6 +49,9 @@ Ce qui suit se compare à 1.0.0-rc.2.
 - **`POST /api/v1/rule-sets/catalogue` accepte `includeAuditRules` et `includeLowConfidenceRules`**, `false` en
   leur absence, et l'aperçu répond `auditRules` et `lowConfidenceRules`, des règles comptées par langage
   ([jeux de règles](../administration/rule-sets.md#depuis-le-catalogue-amont)).
+- **Une ligne de checklist porte `profiles`**, les profils que nomme sa cellule de contact, par les clés de la route
+  des contacts (`PO`, `ARCH` ; aucun pour `AUTO`), et **un contact porte `mine`**, si le compte qui lui est lié
+  est celui de l'appelant.
 
 ### Nouveautés {#nouveautes-100-rc3}
 
@@ -62,10 +65,21 @@ Ce qui suit se compare à 1.0.0-rc.2.
   disent souvent fausse : 1 059 de ses 2 007 règles à `f1d2b562b414`. L'import les laisse de côté par défaut, en
   coupant un fichier à ses règles et en gardant les autres, sans renommer aucune règle ; une règle qui ne déclare ni
   l'un ni l'autre est gardée. Voir [Jeux de règles](../administration/rule-sets.md#depuis-le-catalogue-amont).
+- **Les lignes d'une checklist se filtrent selon à qui elles sont demandées.** Choisissez un ou plusieurs
+  profils de la colonne de contact — *PO*, *BA*, *Arch* — ou **Mes lignes**, les profils liés à votre compte
+  dans la carte Contacts, et cochez **À remplir seulement**. L'en-tête et la soumission pèsent toujours toutes
+  les lignes. Voir [Checklists de sécurité](../guide/security-checklists.md#filtrer-les-lignes).
+- **Le dernier SBOM d'un dépôt depuis sa carte.** **SBOM** sur la carte d'un dépôt nomme l'analyse d'où
+  viennent les documents et enregistre son SBOM Syft ou son document CycloneDX avec VEX — le choix d'analyse de
+  la CLI, sans nouvelle route. Voir [Exports](../guide/exports.md#sbom).
 
 ### Corrigé {#corrige-100-rc3}
 
 - **L'en-tête affiche le nom de l'instance avec sa casse** : `CloudSecElection`, et non plus `CLOUDSECELECTION`.
+- **Une ligne de checklist répondue automatiquement ne se lit plus *Déclaré, non mesuré* quand sa mesure
+  périme.** Le badge est daté (*Automatique — mesuré par Vectispire le …, sans données depuis*) et la mesure se
+  lit *Mesuré auparavant, sans données aujourd’hui*. Les libellés de la ligne gardent leur espace : *Réponse : Non*,
+  *Preuves : aucune jointe*, et *Mesurée par* devant sa règle.
 
 ## 1.0.0-rc.2 — 12 novembre 2026
 

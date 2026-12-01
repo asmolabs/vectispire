@@ -20,7 +20,7 @@ reason in `ci/openapi/accepted-breaks.txt`. The rule covers the interface's own
 calls: they use the same API. Before 1.0 a minor may still break, and says so under *Before you
 upgrade*.
 
-## 1.0.0-rc.3 — unreleased
+## 1.0.0-rc.3 — 2026-12-01
 
 What follows is against 1.0.0-rc.2.
 
@@ -47,6 +47,8 @@ What follows is against 1.0.0-rc.2.
 - **`POST /api/v1/rule-sets/catalogue` takes `includeAuditRules` and `includeLowConfidenceRules`**, `false` when
   absent, and the preview answers `auditRules` and `lowConfidenceRules`, rules counted by language
   ([rule sets](../administration/rule-sets.md#from-the-upstream-catalogue)).
+- **A checklist line carries `profiles`**, the profiles its contact cell names by the contacts route's keys (`PO`,
+  `ARCH`; none for `AUTO`), and **a contact carries `mine`**, whether its linked account is the caller's.
 
 ### New {#new-100-rc3}
 
@@ -59,10 +61,21 @@ What follows is against 1.0.0-rc.2.
   `f1d2b562b414`. The import leaves them out by default, cutting a file at its rules and keeping the others, with
   no rule renamed; a rule that declares neither is kept. See
   [Rule sets](../administration/rule-sets.md#from-the-upstream-catalogue).
+- **A checklist's lines filter by whom they are asked of.** Choose one or more profiles of the contact column —
+  *PO*, *BA*, *Arch* — or **My lines**, the profiles linked to your account on the Contacts card, and tick
+  **Still to fill in only**. The header and the submission still weigh every line. See
+  [Security checklists](../guide/security-checklists.md#filtering-the-lines).
+- **A repository's latest SBOM from its card.** **SBOM** on a repository's card names the scan the documents
+  come from and saves its Syft SBOM or its CycloneDX document with VEX — the CLI's choice of scan, no new route.
+  See [Exports](../guide/exports.md#sbom).
 
 ### Fixed {#fixed-100-rc3}
 
 - **The header shows the instance's name with its own case**: `CloudSecElection`, no longer `CLOUDSECELECTION`.
+- **A checklist line answered automatically no longer reads *Declared, not measured* once its measurement
+  lapses.** The badge is dated (*Automatic — measured by Vectispire on …, no data since*) and the measurement
+  reads *Measured before, no data now*. The line's labels keep their space: *Answer: No*, *Evidence: none
+  attached*, and *Measured by* before its rule.
 
 ## 1.0.0-rc.2 — 2026-11-12
 
