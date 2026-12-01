@@ -21,7 +21,7 @@ figure avec sa raison dans `ci/openapi/accepted-breaks.txt`. La règle
 couvre les appels de l'interface elle-même : ils passent par la même API. Avant la 1.0, une mineure peut
 encore rompre, et le dit sous *Avant la mise à jour*.
 
-## 1.0.0-rc.3 — 13 novembre 2026
+## 1.0.0-rc.3 — 1er décembre 2026
 
 Ce qui suit se compare à 1.0.0-rc.2.
 
@@ -57,6 +57,9 @@ Ce qui suit se compare à 1.0.0-rc.2.
   profils de la colonne de contact — *PO*, *BA*, *Arch* — ou **Mes lignes**, les profils liés à votre compte
   dans la carte Contacts, et cochez **À remplir seulement**. L'en-tête et la soumission pèsent toujours toutes
   les lignes. Voir [Checklists de sécurité](../guide/security-checklists.md#filtrer-les-lignes).
+- **Le dernier SBOM d'un dépôt depuis sa carte.** **SBOM** sur la carte d'un dépôt nomme l'analyse d'où
+  viennent les documents et enregistre son SBOM Syft ou son document CycloneDX avec VEX — le choix d'analyse de
+  la CLI, sans nouvelle route. Voir [Exports](../guide/exports.md#sbom).
 
 ### Corrigé {#corrige-100-rc3}
 
