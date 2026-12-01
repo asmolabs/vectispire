@@ -1215,6 +1215,49 @@ export type ScanDetail = Refine<
     }
 >;
 
+/**
+ * One scanner run of a scan, as its executor recorded it (decision 0049 §1). Every field the tool or
+ * the runtime may leave unsaid is claimed nullable here, because the screen must say "not reported"
+ * for it rather than leave a blank a reader takes for a value. `exitCode` null is a run stopped
+ * before it exited — a timeout, a kill — never a success.
+ */
+export type ToolProvenance = Refine<
+    Schema<'ToolProvenance'>,
+    {
+        /** `syft`, `grype`, `gitleaks`, `semgrep` or `checkov` today; a newer one is shown as sent. */
+        tool: string;
+        imageRef: string;
+        imageDigest: string | null;
+        toolVersion: string | null;
+        startedAt: string;
+        endedAt: string;
+        exitCode: number | null;
+        /** What else the run depended on — Grype's `database`, Semgrep's `rulesHash`… — each key optional. */
+        details: Record<string, unknown>;
+        rawSha256: string | null;
+        rawBytes: number | null;
+        rawAbsentReason: string | null;
+    }
+>;
+
+/**
+ * `GET /api/v1/scans/{id}/provenance`. **`reported: false` is not "no scanner ran"**: the executor —
+ * an agent older than 1.0.0-rc.3, or a scan from before the record existed — said nothing, and
+ * `tools` is empty for that reason only (decision 0007's absent, not empty).
+ */
+export type ScanProvenance = Refine<
+    Schema<'ScanProvenance'>,
+    {
+        targetKind: 'repository' | 'container';
+        targetId: number | null;
+        targetName: string;
+        branch: string | null;
+        scannedCommit: string | null;
+        imageDigest: string | null;
+        tools: ToolProvenance[];
+    }
+>;
+
 export type SettingDefinition = Refine<
     Schema<'SettingView'>,
     {

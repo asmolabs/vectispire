@@ -322,6 +322,19 @@ final class ScanPods {
         return Optional.empty();
     }
 
+    /**
+     * The image the runtime started the scanner from, as the pod's status names it ({@code imageID}) — what a
+     * tag or a mirror resolved to on the node (decision 0049 §1). Empty when the status names none.
+     */
+    static Optional<String> scannerImageId(JsonNode pod) {
+        for (JsonNode container : pod.path("status").path("containerStatuses")) {
+            if (SCANNER.equals(container.path("name").asText()) && container.path("imageID").isTextual()) {
+                return Optional.of(container.path("imageID").asText()).filter(id -> !id.isBlank());
+            }
+        }
+        return Optional.empty();
+    }
+
     /** The exit code of a process ended by {@code SIGKILL}: 128 plus the signal's number. */
     static final int KILLED = 128 + 9;
 

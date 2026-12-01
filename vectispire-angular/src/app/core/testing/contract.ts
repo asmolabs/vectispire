@@ -304,6 +304,11 @@ function against(declared: JsonSchema, value: unknown, path: string): string[] {
     if (value === null || value === undefined) {
         return [];
     }
+    // `{}` is JSON Schema for "any value": a Java `Map<String, Object>` (a scan tool's `details`) or a
+    // `JsonNode`. Read as an object with no properties, it refused every string, number and key inside.
+    if (Object.keys(declared).length === 0) {
+        return [];
+    }
 
     switch (schema.type) {
         case 'array':

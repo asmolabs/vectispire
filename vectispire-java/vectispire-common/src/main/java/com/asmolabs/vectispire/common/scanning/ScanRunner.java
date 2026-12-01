@@ -37,10 +37,9 @@ public final class ScanRunner {
     private static final Logger log = LoggerFactory.getLogger(ScanRunner.class);
 
     private final ContainerExecutor containers;
-    private final DependencyScanner dependencies;
-    private final SecretsScanner secrets;
-    private final IacScanner iac;
-    private final SastScanner sast;
+    private final ScannerImages images;
+    /** Shared by every scan of this executor, and by nothing it records: see {@link VulnerabilityDatabase}. */
+    private final VulnerabilityDatabase database;
     private final RulePlacement rules;
     private final RulePlacement.RuleSetProvider ruleSets;
     private final PluginSteps plugins;
@@ -98,11 +97,8 @@ public final class ScanRunner {
             Path vulnerabilityDatabase) {
         this.plugins = new PluginSteps(new PluginScanner(containers, pluginSettings), plugins);
         this.containers = containers;
-        this.dependencies = new DependencyScanner(
-                containers, images, new VulnerabilityDatabase(containers, images.grype(), vulnerabilityDatabase));
-        this.secrets = new SecretsScanner(containers, images.gitleaks());
-        this.iac = new IacScanner(containers, images.checkov());
-        this.sast = new SastScanner(containers, images.semgrep());
+        this.images = images;
+        this.database = new VulnerabilityDatabase(containers, images.grype(), vulnerabilityDatabase);
         this.rules = new RulePlacement(bundledRules);
         this.ruleSets = ruleSets;
         this.hostKeys = hostKeys;
@@ -132,15 +128,31 @@ public final class ScanRunner {
         };
     }
 
+    /**
+     * The scanners of one scan, each starting its runs on that scan's {@link EvidenceRecorder} — made per scan
+     * because the recorder is: two scans of one executor must not write into each other's evidence.
+     */
+    private record Scanners(DependencyScanner dependencies, SecretsScanner secrets, IacScanner iac, SastScanner sast) {}
+
+    private Scanners scanners(EvidenceRecorder recorder) {
+        return new Scanners(
+                new DependencyScanner(recorder, images, database),
+                new SecretsScanner(recorder, images.gitleaks(), recorder::gitleaksReport),
+                new IacScanner(recorder, images.checkov()),
+                new SastScanner(recorder, images.semgrep()));
+    }
+
     private ScanArtifacts runRepository(ScanTask task, ScanTask.Target.Repository repository, Instant started) {
         return Workspace.withWorkspace(workspace -> {
             // Blocking: with no tree there is nothing to analyse, and carrying on would produce
             // empty lists that resolve the whole backlog.
-            GitClone.clone(new GitClone.Request(
+            Optional<String> commit = GitClone.clone(new GitClone.Request(
                     repository.url(), repository.branch(), workspace.source(),
                     repository.privateKey(), Duration.ofMinutes(5), hostKeys, withoutKey, repository.https()));
 
-            return analyse(task, repository, workspace, started);
+            EvidenceRecorder recorder = new EvidenceRecorder(containers, clock);
+            recorder.scannedCommit(commit);
+            return analyse(task, repository, workspace, started, recorder);
         });
     }
 
@@ -149,7 +161,14 @@ public final class ScanRunner {
      * the scanners find there is exercised without a clone.
      */
     ScanArtifacts analyse(ScanTask task, ScanTask.Target.Repository repository, Workspace workspace, Instant started) {
+        return analyse(task, repository, workspace, started, new EvidenceRecorder(containers, clock));
+    }
+
+    /** {@link #analyse}, recording its runs on {@code recorder} — which knows the commit the clone checked out. */
+    ScanArtifacts analyse(ScanTask task, ScanTask.Target.Repository repository, Workspace workspace, Instant started,
+            EvidenceRecorder recorder) {
         ScanArtifacts.Builder artifacts = ScanArtifacts.builder();
+        Scanners scanners = scanners(recorder);
 
         // **Before anything reads the tree.** checkov, gitleaks and semgrep each read a file of their
         // own from the tree they analyse, and that file is the target's: it silenced the findings it
@@ -194,11 +213,11 @@ public final class ScanRunner {
         if (task.runs(ScanTask.Step.DEPENDENCIES)) {
             step(artifacts, "dependencies", () -> {
                 JsonNode sbom = ran(
-                        dependencies.sbomOfDirectory(workspace, subPath),
+                        scanners.dependencies().sbomOfDirectory(workspace, subPath),
                         "the inventory of the tree's dependencies could not be taken.");
                 artifacts.sbom(sbom);
                 artifacts.dependencies(ran(
-                        dependencies.matchSbom(workspace, sbom.toString()),
+                        scanners.dependencies().matchSbom(workspace, sbom.toString()),
                         "the inventory was taken but could not be matched against known vulnerabilities."));
             });
         }
@@ -208,6 +227,10 @@ public final class ScanRunner {
         // analysed tree, and copying it only for the source analyser left the first one
         // reading the target's own.
         rules.placeBundled(workspace);
+        // The configuration the secrets scanner is handed, as placed: what an override of the bundled
+        // file would change, recorded with the run (decision 0049 §1).
+        EvidenceRecorder.fileDigest(workspace.rules().resolve("gitleaks").resolve("gitleaks.toml"))
+                .ifPresent(sha256 -> recorder.detail(EvidenceTool.GITLEAKS, "configSha256", sha256));
 
         if (task.runs(ScanTask.Step.SECRETS)) {
             step(artifacts, "secrets", () -> {
@@ -226,13 +249,13 @@ public final class ScanRunner {
                 // seam that existed accepted only gitleaks-compatible images, which the
                 // primary image override already covers.
                 artifacts.secrets(ran(
-                        secrets.scan(workspace, subPath),
+                        scanners.secrets().scan(workspace, subPath),
                         "the search for hardcoded secrets did not complete."));
             });
         }
         if (task.runs(ScanTask.Step.IAC)) {
             step(artifacts, "IaC", () -> artifacts.iac(ran(
-                    iac.scan(workspace, subPath),
+                    scanners.iac().scan(workspace, subPath),
                     "the infrastructure manifest check did not complete.")));
         }
         if (task.runs(ScanTask.Step.SAST)) {
@@ -244,8 +267,9 @@ public final class ScanRunner {
                 // clean, shorter list.
                 rules.placeRuleSet(
                         workspace, task.rulesHash(), ruleSets, RulePlacement.environmentDirectory().orElse(null));
+                recordRules(task, workspace, recorder);
                 artifacts.sast(ran(
-                        sast.scan(workspace, subPath),
+                        scanners.sast().scan(workspace, subPath),
                         "the source analysis did not run, or covered too few files to be worth reading."));
             });
         }
@@ -253,7 +277,26 @@ public final class ScanRunner {
         // Last, and each on its own: see runPlugins.
         runPlugins(task, workspace, scanRoot, census, artifacts);
 
+        artifacts.evidence(recorder.evidence());
         return artifacts.build(Duration.between(started, clock.instant()));
+    }
+
+    /**
+     * The rule set the analyser is about to read: the task's own hash of its uploaded set, and the digest of
+     * the whole tree as placed — bundled rules, uploaded set and operator directory alike, which no hash the
+     * control plane holds describes. A tree that cannot be read for its digest leaves it absent; the analysis
+     * itself is not this method's to fail.
+     */
+    private static void recordRules(ScanTask task, Workspace workspace, EvidenceRecorder recorder) {
+        recorder.detail(EvidenceTool.SEMGREP, "rulesHash", task.rulesHash());
+        try {
+            EvidenceRecorder.treeDigest(workspace.rules().resolve("semgrep")).ifPresent(tree -> {
+                recorder.detail(EvidenceTool.SEMGREP, "ruleTreeSha256", tree.sha256());
+                recorder.detail(EvidenceTool.SEMGREP, "ruleTreeFiles", tree.files());
+            });
+        } catch (RuntimeException unreadable) {
+            log.warn("The placed rule tree could not be read for its digest; the scan's evidence leaves it absent.");
+        }
     }
 
     /**
@@ -270,6 +313,8 @@ public final class ScanRunner {
      */
     private ScanArtifacts runImage(ScanTask task, ScanTask.Target.Image image, Instant started) {
         ScanArtifacts.Builder artifacts = ScanArtifacts.builder();
+        EvidenceRecorder recorder = new EvidenceRecorder(containers, clock);
+        DependencyScanner dependencies = scanners(recorder).dependencies();
 
         // **A workspace, now.** None was needed while the cataloguer read the image from the
         // registry with the Docker socket mounted; that mount was precisely the problem. The
@@ -288,6 +333,7 @@ public final class ScanRunner {
             return null;
         });
 
+        artifacts.evidence(recorder.evidence());
         return artifacts.build(Duration.between(started, clock.instant()));
     }
 

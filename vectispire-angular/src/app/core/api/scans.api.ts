@@ -6,6 +6,7 @@ import {
     InventoryResults,
     HistoryRepository,
     ScanDetail,
+    ScanProvenance,
     ScanSummary,
     SbomDiffReport
 } from '../api.models';
@@ -26,6 +27,14 @@ export class ScansApi {
 
     scan(id: number): Observable<ScanDetail> {
         return this.http.get<ScanDetail>(`/api/v1/scans/${id}`);
+    }
+
+    /**
+     * How the scan was made (decision 0049): each scanner's image, digest, version, run and what it read.
+     * Anybody who sees the scan reads it; the raw outputs stay behind the evidence download.
+     */
+    provenance(id: number): Observable<ScanProvenance> {
+        return this.http.get<ScanProvenance>(`/api/v1/scans/${id}/provenance`);
     }
 
     searchComponents(name: string, version: string): Observable<InventoryResults> {

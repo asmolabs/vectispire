@@ -63,6 +63,40 @@ class AgentResultWireTest {
     }
 
     @Test
+    @DisplayName("a scan's evidence arrives with its instants, its base64 output and its absences (decision 0049)")
+    void evidenceSurvivesTheWire() throws Exception {
+        ScanArtifacts read = json.readValue("""
+                {"failures":[],"duration":"PT1S","evidence":{"scannedCommit":"%s","imageDigest":null,"tools":[
+                  {"tool":"grype","imageRef":"anchore/grype:v0.87.0","imageDigest":"sha256:%s","toolVersion":"0.87.0",
+                   "startedAt":"2026-12-01T10:00:00.123456Z","endedAt":"2026-12-01T10:00:09Z","exitCode":0,
+                   "details":{"databaseGeneration":"g"},"raw":"H4sIAAECAw==","rawSha256":"%s","rawBytes":42,
+                   "rawAbsentReason":null},
+                  {"tool":"checkov","imageRef":"bridgecrew/checkov","startedAt":"2026-12-01T10:00:10Z",
+                   "endedAt":"2026-12-01T10:15:10Z","exitCode":null,"rawAbsentReason":"The run did not complete."}]}}
+                """.formatted("a".repeat(40), "b".repeat(64), "c".repeat(64)), ScanArtifacts.class);
+
+        var evidence = read.evidence().orElseThrow();
+        assertThat(evidence.scannedCommit()).contains("a".repeat(40));
+        assertThat(evidence.imageDigest()).isEmpty();
+        var grype = evidence.tools().get(0);
+        assertThat(grype.startedAt()).isEqualTo(java.time.Instant.parse("2026-12-01T10:00:00.123456Z"));
+        assertThat(grype.raw()).hasValueSatisfying(bytes -> assertThat(bytes).containsExactly(31, -117, 8, 0, 1, 2, 3));
+        assertThat(grype.details().path("databaseGeneration").asText()).isEqualTo("g");
+        var checkov = evidence.tools().get(1);
+        assertThat(checkov.exitCode()).isEmpty();
+        assertThat(checkov.raw()).isEmpty();
+        assertThat(checkov.details().isObject()).isTrue();
+    }
+
+    @Test
+    @DisplayName("an agent older than the evidence sends none, and its result reads as \"not reported\" (decision 0043 §2)")
+    void anOlderAgentReportsNoEvidence() throws Exception {
+        assertThat(json.readValue(AGENT_BODY, ScanArtifacts.class).evidence()).isEmpty();
+        assertThat(json.readValue("{\"failures\":[],\"duration\":\"PT1S\",\"evidence\":null}", ScanArtifacts.class)
+                .evidence()).isEmpty();
+    }
+
+    @Test
     @DisplayName("a field an older agent leaves out reads as \"did not look\", never as a null that breaks ingestion")
     void aMissingFieldIsAbsent() throws Exception {
         ScanArtifacts read = json.readValue("{\"dependencies\":[],\"failures\":[],\"duration\":\"PT1S\"}",

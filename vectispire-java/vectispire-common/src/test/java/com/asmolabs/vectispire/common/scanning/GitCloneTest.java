@@ -179,4 +179,20 @@ class GitCloneTest {
                 .extracting(Class::getSimpleName)
                 .containsExactlyInAnyOrder("AcceptNew", "TrustEveryHost");
     }
+
+    @Test
+    @DisplayName("the commit a clone checked out is read from its HEAD, whole — what the scan's evidence names")
+    void theCheckedOutCommit(@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
+        try (org.eclipse.jgit.api.Git repository = org.eclipse.jgit.api.Git.init().setDirectory(directory.toFile())
+                .setInitialBranch("main").call()) {
+            assertThat(GitClone.head(repository)).as("no commit yet: absent, never a guess").isEmpty();
+            java.nio.file.Files.writeString(directory.resolve("a.txt"), "a");
+            repository.add().addFilepattern("a.txt").call();
+            org.eclipse.jgit.revwalk.RevCommit commit = repository.commit().setMessage("first").setSign(false)
+                    .setAuthor("t", "t@example.invalid").setCommitter("t", "t@example.invalid").call();
+
+            assertThat(GitClone.head(repository)).contains(commit.getName());
+            assertThat(commit.getName()).matches("[0-9a-f]{40}");
+        }
+    }
 }

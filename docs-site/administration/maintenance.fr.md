@@ -75,8 +75,10 @@ démarrer sans clé — un démarrage qui se poursuivrait silencieusement sans c
 
 ## Rétention et purge
 
-Les scans s'accumulent : constats normalisés, plus le SBOM brut et la sortie du moteur de
-rapprochement, conservés pour l'audit. La rétention se configure sous [Réglages](settings.md).
+Les scans s'accumulent : constats normalisés, plus le SBOM brut et la sortie brute de chaque scanner,
+conservés pour l'audit ([preuves d'un scan](../guide/exports.md#scan-evidence)). La purge retire les
+sorties brutes avec le SBOM ; la provenance de chaque scanner — empreinte d'image, version, base, règles,
+heures — est gardée aussi longtemps que le scan. La rétention se configure sous [Réglages](settings.md).
 
 Deux choses à mettre en balance :
 

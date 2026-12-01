@@ -1,13 +1,15 @@
-import { provideHttpClient, withXhr } from '@angular/common/http';
+import { HttpHeaders, provideHttpClient, withXhr } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PLUGIN_REFUSAL_KEYS, ScanDetailPage } from './scan-detail';
 import { missingFromBundles } from '@/app/core/testing/bundles';
 import { I18nService } from '@/app/core/i18n/i18n.service';
 import { asSchema, newerServerWord } from '@/app/core/testing/contract';
 import { useEnglish, useFrench } from '@/app/core/testing/english';
+import { SessionStore } from '@/app/core/session.store';
+import { sessionUser } from '@/app/core/testing/session.fixtures';
 
 /**
  * One scan's detail, against the shape the server actually sends.
@@ -562,6 +564,114 @@ describe('the scan detail', () => {
         await load();
 
         expect((fixture.nativeElement as HTMLElement).textContent).not.toContain('Code analysis covers');
+    });
+
+    /**
+     * **The evidence bundle is for the roles that take the export** (decision 0049 §4), by the one rule
+     * both screens read. The platform governor sees the button disabled with the reason, as on the
+     * project's export, rather than a button that answers 403. Read from the DOM: the button's state and
+     * the sentence beside it are what a reader meets.
+     */
+    describe('the evidence download', () => {
+        let saved: { name: string }[];
+
+        beforeEach(() => {
+            saved = [];
+            // happy-dom's anchor click navigates the window; what was saved, and under what name, is the point.
+            vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+                saved.push({ name: this.download });
+            });
+            vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test/1');
+            vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+        });
+
+        afterEach(() => vi.restoreAllMocks());
+
+        const evidenceButton = () =>
+            (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('#download-scan-evidence button');
+        const notAllowed = () =>
+            (fixture.nativeElement as HTMLElement).querySelector('[data-testid="evidence-not-allowed"]');
+
+        async function as(role: string): Promise<void> {
+            useEnglish();
+            TestBed.inject(SessionStore).open('token', sessionUser(role));
+            await load();
+        }
+
+        for (const role of ['USER', 'SECURITY_CHAMPION', 'CISO', 'ADMIN', 'AUDITOR']) {
+            it(`offers it to ${role}, beside the SBOM`, async () => {
+                await as(role);
+
+                expect(evidenceButton()?.disabled).toBe(false);
+                expect(evidenceButton()?.textContent).toContain('Download evidence');
+                expect(notAllowed()).toBeNull();
+            });
+        }
+
+        it('shows the platform governor the button disabled, with the reason', async () => {
+            await as('SUPERUSER');
+
+            expect(evidenceButton()?.disabled).toBe(true);
+            expect(notAllowed()?.textContent).toContain('The platform governor acts on nothing');
+            // Disabled, not hidden: a click asks nothing of the server.
+            evidenceButton()?.click();
+            http.expectNone('/api/v1/scans/34/evidence');
+        });
+
+        it('saves the bundle under the name the server gives it, through the authenticated client', async () => {
+            await as('AUDITOR');
+
+            evidenceButton()!.click();
+            const request = http.expectOne({ method: 'GET', url: '/api/v1/scans/34/evidence' });
+            expect(request.request.responseType).toBe('blob');
+            request.flush(new Blob(['PK']), {
+                headers: new HttpHeaders({
+                    'Content-Disposition': 'attachment; filename="vectispire-scan-34-evidence.zip"'
+                })
+            });
+            fixture.detectChanges();
+
+            expect(saved).toEqual([{ name: 'vectispire-scan-34-evidence.zip' }]);
+            expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="evidence-error"]')).toBeNull();
+        });
+
+        it('says a refusal and an absence in words, rather than saving nothing in silence', async () => {
+            await as('USER');
+            const error = () =>
+                (fixture.nativeElement as HTMLElement).querySelector('[data-testid="evidence-error"]')?.textContent;
+
+            evidenceButton()!.click();
+            http.expectOne('/api/v1/scans/34/evidence').flush(new Blob(['{}']), {
+                status: 403,
+                statusText: 'Forbidden'
+            });
+            fixture.detectChanges();
+            expect(error()).toContain("may not take a scan's evidence");
+
+            evidenceButton()!.click();
+            http.expectOne('/api/v1/scans/34/evidence').flush(new Blob(['{}']), {
+                status: 404,
+                statusText: 'Not Found'
+            });
+            fixture.detectChanges();
+            expect(error()).toContain('no longer there');
+
+            evidenceButton()!.click();
+            http.expectOne('/api/v1/scans/34/evidence').flush(new Blob(['{}']), {
+                status: 500,
+                statusText: 'Internal Server Error'
+            });
+            fixture.detectChanges();
+            expect(error()).toContain('could not be downloaded');
+            expect(saved).toEqual([]);
+        });
+    });
+
+    it('shows the provenance card for the scan on screen, which asks for that scan', async () => {
+        await load();
+
+        expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="scan-provenance"]')).not.toBeNull();
+        http.expectOne('/api/v1/scans/34/provenance');
     });
 
     /**

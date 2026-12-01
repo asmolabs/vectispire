@@ -4,10 +4,13 @@ import com.asmolabs.vectispire.common.domain.retention.RetentionPolicy.Candidate
 import com.asmolabs.vectispire.common.domain.retention.RetentionPolicy;
 import com.asmolabs.vectispire.common.domain.settings.Setting;
 import com.asmolabs.vectispire.common.domain.targets.ScanTarget;
+import com.asmolabs.vectispire.core.scanning.persistence.ScanEvidenceRepository;
 import com.asmolabs.vectispire.core.scanning.persistence.ScanRepository;
 import com.asmolabs.vectispire.core.settings.SettingsService;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,11 +44,13 @@ public class RetentionService {
     private static final int BATCH_SIZE = 500;
 
     private final ScanRepository scans;
+    private final ScanEvidenceRepository evidence;
     private final SettingsService settings;
     private final Clock clock;
 
-    public RetentionService(ScanRepository scans, SettingsService settings, Clock clock) {
+    public RetentionService(ScanRepository scans, ScanEvidenceRepository evidence, SettingsService settings, Clock clock) {
         this.scans = scans;
+        this.evidence = evidence;
         this.settings = settings;
         this.clock = clock;
     }
@@ -76,10 +81,15 @@ public class RetentionService {
     }
 
     /**
-     * Drops the raw payloads of every prunable scan.
+     * Drops the raw payloads of every prunable scan: its SBOM and CVE list, and each scanner's output kept as
+     * its evidence (decision 0049 §5).
      *
      * <p>Written by a bulk update rather than by {@code save}: rehydrating each entity to set
      * two nulls on it would read back the very blocks we want to stop touching.
+     *
+     * <p><b>The evidence's provenance stays</b> — a few hundred bytes per tool, which answers "which version ran on
+     * that day" long after the payloads are gone — and each record whose output goes says when, so that a bundle
+     * downloaded afterwards states why a file is missing rather than leaving it to be guessed.
      */
     @Transactional
     public int prune() {
@@ -88,8 +98,11 @@ public class RetentionService {
             return 0;
         }
 
+        String removed = "Removed by retention on " + LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC) + ".";
         for (int index = 0; index < ids.size(); index += BATCH_SIZE) {
-            scans.dropPayloads(ids.subList(index, Math.min(index + BATCH_SIZE, ids.size())));
+            List<Long> batch = ids.subList(index, Math.min(index + BATCH_SIZE, ids.size()));
+            scans.dropPayloads(batch);
+            evidence.dropRaw(batch, removed);
         }
 
         RetentionPolicy policy = policy();

@@ -7,17 +7,27 @@ import com.asmolabs.vectispire.core.access.VisibilityService;
 import com.asmolabs.vectispire.core.access.web.security.AcceptsApiKey;
 import com.asmolabs.vectispire.core.access.web.security.RequiresAccount;
 import com.asmolabs.vectispire.core.access.web.security.VectispirePrincipal;
+import com.asmolabs.vectispire.core.access.web.security.RequestActors;
+import com.asmolabs.vectispire.core.scanning.ScanEvidenceDownload;
+import com.asmolabs.vectispire.core.scanning.ScanEvidenceService;
 import com.asmolabs.vectispire.core.scanning.ScanFindingView;
+import com.asmolabs.vectispire.core.scanning.ScanProvenance;
 import com.asmolabs.vectispire.core.scanning.ScanQueryService;
 import com.asmolabs.vectispire.core.scanning.ScanView;
 import com.asmolabs.vectispire.core.targets.TargetNaming;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.core.io.Resource;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -43,11 +53,15 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiresAccount
 public class ScansController {
 
+    private static final MediaType ZIP = MediaType.parseMediaType("application/zip");
+
     private final ScanQueryService scans;
+    private final ScanEvidenceService evidence;
     private final VisibilityService visibility;
 
-    public ScansController(ScanQueryService scans, VisibilityService visibility) {
+    public ScansController(ScanQueryService scans, ScanEvidenceService evidence, VisibilityService visibility) {
         this.scans = scans;
+        this.evidence = evidence;
         this.visibility = visibility;
     }
 
@@ -202,6 +216,70 @@ public class ScansController {
                                 .toString())
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(document);
+    }
+
+    /**
+     * How the scan was made: the provenance alone — no output, no signature — for the scan's page (decision 0049 §4).
+     * Anybody who sees the scan: it carries digests, versions and times, nothing a reader of its findings does not
+     * already rely on.
+     */
+    @Operation(summary = "Scan provenance", description = "How the scan was made (decision 0049), as the executor "
+            + "that ran it recorded it: the commit the clone checked out (scannedCommit) or, for an image, the digest "
+            + "the pull resolved (imageDigest), and for each scanner that ran — syft, grype, gitleaks, semgrep, "
+            + "checkov — the image it was configured to start (imageRef), the digest the runtime resolved, the tool's "
+            + "version, startedAt, endedAt and exitCode (null when the run was stopped before it exited), its details "
+            + "(grype: database and databaseGeneration; semgrep: rulesHash, ruleTreeSha256, ruleTreeFiles; gitleaks: "
+            + "configSha256; redactedFields wherever a redaction removed something), and whether its raw output is "
+            + "kept, with its SHA-256 and size, or rawAbsentReason. No raw output. A field the executor did not report "
+            + "is null, never guessed; a scanner that did not run has no entry. reported is false for a scan whose "
+            + "executor reported no evidence — one from before this record, or an agent older than it — and tools is "
+            + "then empty because nothing was recorded, not because nothing ran. Accepts an integration key with the "
+            + "read scope. 404 \"Scan not found.\" for a scan absent or outside the caller's visibility.")
+    @AcceptsApiKey(ApiKeyScope.READ)
+    @GetMapping("/{id}/provenance")
+    public ScanProvenance provenance(
+            @AuthenticationPrincipal VectispirePrincipal principal,
+            @Parameter(description = "Scan ID", required = true) @PathVariable long id) {
+        return evidence.provenance(id, allowed(principal));
+    }
+
+    /**
+     * The scan's signed evidence bundle (decision 0049 §4). {@code @RequiresAccount} from the class rather than a
+     * narrower marker: the auditor takes one too, and the one role left out — the platform governor — is refused
+     * by the service, after the scan, so that the refusal says nothing of whether it exists.
+     */
+    @Operation(summary = "Download scan evidence", description = "A zip, for an auditor who asks how the scan was "
+            + "made rather than what it found (decision 0049): evidence.json — the scan, its target, the commit "
+            + "cloned or the image digest pulled, each scanner's provenance as the provenance route gives it, and the "
+            + "SHA-256 and size of every other file in the zip (files); evidence.json.sig — its detached signature "
+            + "by the platform's key, to check with cosign verify-blob --key against /api/v1/crypto/public-key.pub, "
+            + "one signature covering every file; raw/syft.json (the scan's SBOM), raw/grype.json, raw/semgrep.json, "
+            + "raw/gitleaks.redacted.json and raw/checkov.json for the scanners whose output is kept; VERIFY.txt with "
+            + "the cosign and sha256sum commands. No secret value: Gitleaks' report is reduced on the executor to "
+            + "the fields that locate a finding, Semgrep's loses the source it quotes, and evidence.json lists what "
+            + "was removed. An output over 16 MiB compressed, or removed by retention, is absent and its record "
+            + "says why — never cut short. A scan whose executor reported no evidence still downloads, its "
+            + "evidence.json saying so. Always an attachment. For write accounts and auditors who see the scan's "
+            + "target; accepts an integration key with the export scope. 404 \"Scan not found.\" for a scan absent "
+            + "or outside the caller's visibility; 403 for the platform governor. Audited SCAN_EVIDENCE_EXPORTED, "
+            + "signalled VECTI-SEC-041.")
+    @ApiResponse(responseCode = "200", description = "The evidence bundle, application/zip",
+            content = @Content(mediaType = "application/zip", schema = @Schema(type = "string", format = "binary")))
+    @AcceptsApiKey(ApiKeyScope.EXPORT)
+    @GetMapping(value = "/{id}/evidence", produces = "application/zip")
+    public ResponseEntity<Resource> evidence(
+            @AuthenticationPrincipal VectispirePrincipal principal,
+            @Parameter(description = "Scan ID", required = true) @PathVariable long id,
+            HttpServletRequest request) throws IOException {
+        ScanEvidenceDownload bundle = evidence.evidence(id, principal.requireUser(), allowed(principal),
+                RequestActors.of(principal, request));
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename(bundle.fileName(), StandardCharsets.UTF_8).build().toString())
+                .header("X-Content-Type-Options", "nosniff")
+                .contentType(ZIP)
+                .contentLength(bundle.size())
+                .body(new InputStreamResource(bundle.open()));
     }
 
     private Visibility allowed(VectispirePrincipal principal) {

@@ -66,8 +66,11 @@ public interface ContainerExecutor {
      * Writes {@code reference}, for {@code platform}, to {@code destination} as an archive the cataloguer
      * reads offline. The platform is mandatory: without it a registry answers with the executor's own
      * architecture, and the inventory is of a variant nobody asked to audit.
+     *
+     * @return the registry digest the pull resolved {@code reference} to, or empty when the runtime did not say —
+     *     the scan's evidence of which image it inventoried (decision 0049 §1)
      */
-    void exportImage(String reference, String platform, Path destination);
+    Optional<String> exportImage(String reference, String platform, Path destination);
 
     /** Runs one request in the closed shape and returns what it wrote, or fails naming the step. */
     ContainerRunner.ContainerResult run(ContainerRun request);

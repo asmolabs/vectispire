@@ -148,6 +148,35 @@ class AgentWireFormatTest {
      * transport and never saw it.
      */
     @Test
+    @DisplayName("a scan's evidence leaves with its instants as ISO-8601 text and its output as base64 (decision 0049)")
+    void evidenceOnTheWire() throws Exception {
+        byte[] gzip = {31, -117, 8, 0, 1, 2, 3};
+        com.asmolabs.vectispire.common.scanning.ScanEvidence evidence = new com.asmolabs.vectispire.common.scanning.ScanEvidence(
+                java.util.Optional.of("a".repeat(40)), java.util.Optional.empty(), java.util.List.of(
+                        new com.asmolabs.vectispire.common.scanning.ScanEvidence.ToolRun("grype", "anchore/grype:v0.87.0",
+                                java.util.Optional.of("sha256:" + "b".repeat(64)), java.util.Optional.of("0.87.0"),
+                                java.time.Instant.parse("2026-12-01T10:00:00.123456Z"),
+                                java.time.Instant.parse("2026-12-01T10:00:09Z"), java.util.Optional.of(0),
+                                json.readTree("{\"databaseGeneration\":\"g\"}"), java.util.Optional.of(gzip),
+                                java.util.Optional.of("c".repeat(64)), java.util.Optional.of(42L), java.util.Optional.empty())));
+
+        JsonNode written = json.readTree(json.writeValueAsString(
+                ScanArtifacts.builder().evidence(evidence).build(Duration.ofSeconds(1))));
+
+        JsonNode run = written.at("/evidence/tools/0");
+        assertThat(written.at("/evidence/scannedCommit").asText()).isEqualTo("a".repeat(40));
+        assertThat(written.at("/evidence/imageDigest").isNull()).isTrue();
+        assertThat(run.path("startedAt").asText()).isEqualTo("2026-12-01T10:00:00.123456Z");
+        assertThat(run.path("raw").isTextual()).as("base64 text, not an array of numbers").isTrue();
+        assertThat(java.util.Base64.getDecoder().decode(run.path("raw").asText())).isEqualTo(gzip);
+        assertThat(run.path("rawAbsentReason").isNull()).isTrue();
+        assertThat(run.path("exitCode").asInt()).isZero();
+        assertThat(json.readValue(json.writeValueAsString(evidence),
+                com.asmolabs.vectispire.common.scanning.ScanEvidence.class).tools().getFirst().raw())
+                .hasValueSatisfying(bytes -> assertThat(bytes).isEqualTo(gzip));
+    }
+
+    @Test
     @DisplayName("a result is written at all, with \"found nothing\" as [] and \"did not look\" as null")
     void absentAndEmptyAreWrittenApart() throws Exception {
         JsonNode written = json.readTree(json.writeValueAsString(

@@ -86,6 +86,12 @@ export class SessionStore {
     readonly canCauseEffects = computed(() => EFFECT_CAUSING_ROLES.includes(this.role()));
     /** They can change a rule of the platform, and not merely a setting. */
     readonly governsPlatform = computed(() => PLATFORM_GOVERNOR_ROLES.includes(this.role()));
+    /**
+     * They may take what leaves the platform signed — a project's export (decision 0035) and a scan's
+     * evidence bundle (decision 0049): a write account or an auditor. Mirrors `Role.takesExports()`, one rule
+     * for both screens so that an auditor is not served one and refused the other.
+     */
+    readonly takesExports = computed(() => this.canCauseEffects() || this.role() === 'AUDITOR');
     readonly isCiso = computed(() => this.role() === 'CISO');
     /** The account must change its password before reaching anything else. */
     readonly mustChangePassword = computed(() => this.user()?.mustChangePassword ?? false);

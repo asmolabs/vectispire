@@ -443,6 +443,13 @@ public enum AuditOperation {
     PROJECT_EXPORTED,
 
     /**
+     * A scan's evidence bundle — each scanner's provenance and raw output, secret values removed on the executor,
+     * one signed manifest (decision 0049 §4) — left the platform: downloaded by an account or an integration key.
+     * The entry names the scan, its target, the tools whose output it carried, and the manifest's SHA-256.
+     */
+    SCAN_EVIDENCE_EXPORTED,
+
+    /**
      * The platform governor registered a report plugin (decision 0035 §4): the entry names the manifest's
      * digest, its image, its export major, its output and its signer, and whether it serves at once
      * (four-eyes off) or waits for a second person's approval.

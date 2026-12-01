@@ -27,9 +27,13 @@ Ce qui suit se compare à 1.0.0-rc.2.
 
 ### Avant la mise à jour {#avant-la-mise-a-jour-100-rc3}
 
-- **Deux migrations.** V103 ajoute trois colonnes facultatives à `t_forge_repository`, la lecture des branches de
+- **Trois migrations.** V103 ajoute trois colonnes facultatives à `t_forge_repository`, la lecture des branches de
   chaque dépôt découvert ; V104 retire la clé unique qui ne permettait qu'un lien d'import par dépôt de la forge,
-  pour qu'un dépôt puisse être importé sur plusieurs branches. Aucune ne réécrit de ligne.
+  pour qu'un dépôt puisse être importé sur plusieurs branches ; V105 crée `t_scan_evidence` et ajoute trois colonnes à
+  `t_scan` (`scanned_commit`, `scanned_image_digest`, `evidence_reported`, cette dernière à `false` sur les lignes
+  existantes). Aucune ne réécrit de ligne.
+- **Mettez à jour les agents après le plan de contrôle, comme toujours.** Un agent rc.2 reste servi et ne rapporte
+  aucune provenance : ses scans le disent, et leur paquet de preuves ne porte que le SBOM.
 - **Une revue des changements qui ne nomme pas de branche lit désormais la branche que la cible analyse**, et la
   branche par défaut de la forge seulement pour une cible qui n'en nomme aucune. Une cible ajoutée à la main est
   clonée sur `main` quand aucune branche n'a été saisie : sa lecture passe aussi sur `main` — ce qui est analysé.
@@ -74,6 +78,14 @@ Ce qui suit se compare à 1.0.0-rc.2.
 - **Le dernier SBOM d'un dépôt depuis sa carte.** **SBOM** sur la carte d'un dépôt nomme l'analyse d'où
   viennent les documents et enregistre son SBOM Syft ou son document CycloneDX avec VEX — le choix d'analyse de
   la CLI, sans nouvelle route. Voir [Exports](../guide/exports.md#sbom).
+- **Chaque scan garde comment il a été fait, et ce que ses scanners ont dit.** Une carte **Provenance** sur la
+  page du scan nomme l'empreinte d'image, la version, le début, la fin et le code de sortie de chaque scanner, la
+  base de Grype, le jeu de règles de Semgrep, la configuration de Gitleaks et le commit analysé ; **Télécharger les
+  preuves** enregistre un zip signé par la clé de la plateforme avec le JSON brut de Syft, Grype, Semgrep,
+  Gitleaks et Checkov — valeurs des secrets retirées sur l'agent avant qu'elles n'en sortent. Pour les comptes en
+  écriture et les auditeurs ; audité et envoyé au SIEM comme `VECTI-SEC-041`. Voir
+  [Preuves d'un scan](../guide/exports.md#scan-evidence) et
+  [la décision 0049](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/fr/decisions/0049-each-scan-keeps-its-evidence.md).
 
 - **Un import de forge choisit la planification de ses cibles** : le défaut de l'installation, quotidienne,
   hebdomadaire ou mensuelle (tous les 30 jours), un seul choix pour tout l'import. Chaque cible compte son

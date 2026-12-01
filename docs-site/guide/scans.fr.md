@@ -68,10 +68,18 @@ les dernières analyses de la vue d'ensemble montrent le nombre d'issues.
 
 ![Les occurrences de ce scan : le même jeton sur deux lignes et la même règle sur trois, une ligne chacune.](../assets/screens/fr/scan-detail-occurrences.png)
 
-Les sorties brutes sont conservées à côté des constats normalisés — le SBOM tel que le
-catalogueur l'a produit, et la sortie brute du moteur de rapprochement — à fin d'audit. C'est
-ce que vous remettez à quelqu'un qui veut re-dériver vos conclusions plutôt que les prendre
-pour argent comptant.
+**Comment le scan a été fait.** Une carte **Provenance** liste, pour chaque scanner qui a tourné —
+Syft, Grype, Gitleaks, Semgrep, Checkov — l'image lancée et l'empreinte résolue par le moteur
+d'exécution, la version de l'outil, son début, sa fin et son code de sortie, et ce qu'il a lu : la base de
+vulnérabilités de Grype et sa date de construction, le jeu de règles de Semgrep, la configuration de
+Gitleaks. Elle nomme aussi le commit cloné, ou pour une image l'empreinte tirée. Un scanner qui n'a pas
+tourné n'a pas de ligne, et un scan fait par un agent antérieur à 1.0.0-rc.3 dit que rien n'a été
+rapporté plutôt que de montrer des lignes vides.
+
+Les sorties brutes sont conservées à côté des constats normalisés — le SBOM tel que le catalogueur l'a
+produit, et le JSON de Grype, Semgrep, Gitleaks et Checkov — et sortent ensemble dans le
+[paquet de preuves](exports.md#scan-evidence) signé du scan. C'est ce que vous remettez à quelqu'un qui
+veut re-dériver vos conclusions plutôt que les prendre pour argent comptant.
 
 Une carte **Ce que ce scan a examiné** dit quelles étapes intégrées ont regardé l'arbre :
 vulnérabilités, secrets, IaC, analyse du code (sécurité et qualité ensemble), fin de vie, licences.

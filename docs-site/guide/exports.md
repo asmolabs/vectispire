@@ -63,6 +63,52 @@ completed scan has no SBOM, the dialog says the documents come from an older one
 five newest completed scans has one, or the repository has no completed scan, it says so and offers
 nothing.
 
+## Scan evidence {#scan-evidence}
+
+How one scan was made, and what its scanners actually said — for an auditor who asks for proof that
+Syft, Grype, Semgrep and Gitleaks were run correctly, rather than a description of how they would be
+([decision 0049](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/en/decisions/0049-each-scan-keeps-its-evidence.md)). **Download evidence** on a scan's page saves it with your session; a pipeline
+asks `GET /api/v1/scans/{id}/evidence` with an integration key holding the `export` scope.
+
+```bash
+curl -H "X-API-Key: $KEY" -o evidence.zip https://vectispire.example.org/api/v1/scans/42/evidence
+unzip evidence.zip -d evidence && cd evidence
+cosign verify-blob --key public-key.pub --signature evidence.json.sig evidence.json
+```
+
+`VERIFY.txt` in the zip repeats these commands, and the one that checks every raw file against the
+SHA-256 the signed `evidence.json` lists for it: one signature covers them all.
+
+**What it holds**:
+
+- `evidence.json` — the scan, its target, the commit cloned (or the image digest pulled), and for each
+  scanner that ran: the image reference and the digest the runtime resolved, the tool's version, start,
+  end and exit code, and what it read — Grype's database (build date, schema, checksum), Semgrep's rule
+  set and the digest of the rules it was given, the digest of the Gitleaks configuration. A field the tool
+  or the runtime did not report is `null`, never guessed. A scanner that did not run has no entry;
+- `raw/syft.json`, `raw/grype.json`, `raw/semgrep.json`, `raw/gitleaks.redacted.json`, `raw/checkov.json`
+  — each scanner's JSON, for those that ran: Syft's and Grype's as they printed it, the others parsed,
+  redacted (below) and written again;
+- `evidence.json.sig` and `VERIFY.txt`.
+
+**What it never holds: a secret's value.** Gitleaks' report is cut down on the executor, before it leaves
+the agent, to the fields that locate a finding — rule, description, file, lines and columns, entropy,
+tags, fingerprint — and every other field is removed, a field a later Gitleaks adds included. No hash of
+the value is kept either. Semgrep's output loses the source lines it quotes (`extra.lines` and each
+metavariable's `abstract_content`, the data-flow trace, the suggested fixes, and the digests computed over
+matched code), since its rules include secret detectors; Checkov's loses its code blocks. `evidence.json`
+lists the fields removed, and an output that cannot be read to be redacted is not kept at all.
+
+**Bounded, never cut short**: a scanner's output above 16 MiB compressed is not kept; `evidence.json`
+keeps its SHA-256 and size and says so. **Retention** removes the raw files with the scan's SBOM
+([Maintenance](../administration/maintenance.md)); the provenance stays, and `evidence.json` says when
+the files were removed. A scan made by an agent older than 1.0.0-rc.3 has no provenance, and says so.
+
+**Who may take one**: an account that may act (not the platform governor) or an auditor, on a scan whose
+target they see. Anybody else is told the scan does not exist (404). Each download is audited
+(`SCAN_EVIDENCE_EXPORTED`) and sent to the SIEM as `VECTI-SEC-041`. The provenance alone — no raw file —
+is shown on the scan's page to anybody who sees the scan.
+
 ## Documents written for people
 
 Two PDF reports, written to be read rather than parsed:

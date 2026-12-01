@@ -4,7 +4,7 @@ import { DocumentsApi } from '../core/api/documents.api';
 import { saveDocument } from '../core/download';
 
 /** The documents a scan is served as, each by its own route. */
-export type ScanDocument = 'sbom' | 'attestation' | 'csaf' | 'cyclonedx';
+export type ScanDocument = 'sbom' | 'attestation' | 'csaf' | 'cyclonedx' | 'evidence';
 
 /**
  * Where each scan document is served and the name it is saved under when the server names none.
@@ -24,6 +24,9 @@ export function scanDocument(kind: ScanDocument, id: number): { path: string; fi
                 path: `/api/v1/cyclonedx/scans/${id}/cyclonedx-vex.json`,
                 filename: `vectispire-scan-${id}.cyclonedx-vex.json`
             };
+        case 'evidence':
+            // The signed bundle of decision 0049: the name the server gives it in its Content-Disposition.
+            return { path: `/api/v1/scans/${id}/evidence`, filename: `vectispire-scan-${id}-evidence.zip` };
     }
 }
 

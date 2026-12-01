@@ -119,7 +119,7 @@ class ScanDispatcherTest {
                 queue,
                 new TargetCatalog(repositories, containers),
                 new CloneCredentials(gitTokens, sshKeys),
-                mock(ScanIngestor.class),
+                mock(ScanIngestor.class), mock(com.asmolabs.vectispire.core.scanning.internal.ScanEvidenceStore.class),
                 new EncryptionService(new EncryptionProperties(Optional.of(ENCRYPTION_KEY), List.of())),
                 settings,
                 ruleSets,
@@ -471,7 +471,7 @@ class ScanDispatcherTest {
         when(runner.executorExportsImages()).thenReturn(true);
         ScanDispatcher local = new ScanDispatcher(
                 queue, new TargetCatalog(repositories, containers), new CloneCredentials(gitTokens, sshKeys),
-                mock(ScanIngestor.class),
+                mock(ScanIngestor.class), mock(com.asmolabs.vectispire.core.scanning.internal.ScanEvidenceStore.class),
                 new EncryptionService(new EncryptionProperties(Optional.of(ENCRYPTION_KEY), List.of())),
                 settings, ruleSets, plugins, envelopes,
                 AMD64,
@@ -509,7 +509,7 @@ class ScanDispatcherTest {
 
         new ScanDispatcher(
                         queue, new TargetCatalog(repositories, containers), new CloneCredentials(gitTokens, sshKeys),
-                        mock(ScanIngestor.class),
+                        mock(ScanIngestor.class), mock(com.asmolabs.vectispire.core.scanning.internal.ScanEvidenceStore.class),
                         new EncryptionService(new EncryptionProperties(Optional.of(ENCRYPTION_KEY), List.of())),
                         settings, ruleSets, plugins, envelopes,
                         AMD64,
@@ -573,7 +573,7 @@ class ScanDispatcherTest {
         ScanRunner runner = mock(ScanRunner.class);
 
         new ScanDispatcher(
-                        queue, new TargetCatalog(repositories, containers), new CloneCredentials(gitTokens, sshKeys), mock(ScanIngestor.class),
+                        queue, new TargetCatalog(repositories, containers), new CloneCredentials(gitTokens, sshKeys), mock(ScanIngestor.class), mock(com.asmolabs.vectispire.core.scanning.internal.ScanEvidenceStore.class),
                         new EncryptionService(new EncryptionProperties(Optional.of(ENCRYPTION_KEY), List.of())),
                         settings, ruleSets, plugins, envelopes,
                         AMD64,
@@ -612,6 +612,7 @@ class ScanDispatcherTest {
 
         new ScanDispatcher(
                         queue, new TargetCatalog(repositories, containers), new CloneCredentials(gitTokens, sshKeys), ingestor,
+                        mock(com.asmolabs.vectispire.core.scanning.internal.ScanEvidenceStore.class),
                         new EncryptionService(new EncryptionProperties(Optional.of(ENCRYPTION_KEY), List.of())),
                         settings, ruleSets, plugins, envelopes,
                         AMD64,
@@ -627,6 +628,50 @@ class ScanDispatcherTest {
         order.verify(ingestor).prepare(any(), any());
         order.verify(manager).getTransaction(any());
         order.verify(ingestor).ingest(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("a scan's evidence is written with its results, in their transaction (decision 0049)")
+    void evidenceIsWrittenWithTheResults() {
+        ScanEntity scan = repositoryScan();
+        queueHolds(scan);
+        when(queue.renewLease(anyLong(), anyString())).thenReturn(true);
+        when(queue.holdForWrite(anyLong(), anyString())).thenReturn(true);
+        when(queue.lease()).thenReturn(Duration.ofMinutes(20));
+        when(queue.byId(scan.getId())).thenReturn(Optional.of(scan));
+        when(queue.countHeld(anyString())).thenReturn(0L);
+        when(queue.reclaimLapsedLeases()).thenReturn(new ScanQueue.Reclaimed(List.of(), List.of()));
+        ScanIngestor ingestor = mock(ScanIngestor.class);
+        when(ingestor.prepare(any(), any())).thenReturn(new ScanIngestor.Prepared(Optional.empty(), Optional.empty(), java.time.Instant.EPOCH));
+        when(ingestor.ingest(any(), any(), any())).thenReturn(new ScanIngestor.Reconciliation(0, 0, 0, 0, List.of()));
+        com.asmolabs.vectispire.common.scanning.ScanEvidence evidence = new com.asmolabs.vectispire.common.scanning.ScanEvidence(
+                Optional.of("a".repeat(40)), Optional.empty(), List.of());
+        ScanRunner runner = mock(ScanRunner.class);
+        when(runner.run(any())).thenReturn(ScanArtifacts.builder().secrets(List.of()).evidence(evidence)
+                .build(Duration.ofSeconds(1)));
+        PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
+        when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        com.asmolabs.vectispire.core.scanning.internal.ScanEvidenceStore store =
+                mock(com.asmolabs.vectispire.core.scanning.internal.ScanEvidenceStore.class);
+
+        new ScanDispatcher(
+                        queue, new TargetCatalog(repositories, containers), new CloneCredentials(gitTokens, sshKeys), ingestor,
+                        store,
+                        new EncryptionService(new EncryptionProperties(Optional.of(ENCRYPTION_KEY), List.of())),
+                        settings, ruleSets, plugins, envelopes,
+                        AMD64,
+                        Optional.of(runner),
+                        mock(AuditLogService.class),
+                        mock(PlatformMetrics.class),
+                        new TransactionTemplate(manager),
+                        com.asmolabs.vectispire.common.domain.targets.GitHostAllowlist.parse(""),
+                        List.of(), java.time.Clock.systemUTC())
+                .dispatch("worker-1", 1, List.of());
+
+        InOrder order = inOrder(manager, store, queue);
+        order.verify(manager).getTransaction(any());
+        order.verify(store).record(scan, Optional.of(evidence));
+        order.verify(queue).save(scan);
     }
 
     /** Runs one scan through the dispatcher with a stubbed runner, and returns the row written. */
@@ -664,6 +709,7 @@ class ScanDispatcherTest {
 
         new ScanDispatcher(
                         queue, new TargetCatalog(repositories, containers), new CloneCredentials(gitTokens, sshKeys), ingestor,
+                        mock(com.asmolabs.vectispire.core.scanning.internal.ScanEvidenceStore.class),
                         new EncryptionService(new EncryptionProperties(Optional.of(ENCRYPTION_KEY), List.of())),
                         settings, ruleSets, plugins, envelopes,
                         AMD64,
@@ -792,7 +838,7 @@ class ScanDispatcherTest {
         PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
         when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         ScanDispatcher restricted = new ScanDispatcher(
-                queue, new TargetCatalog(repositories, containers), new CloneCredentials(gitTokens, sshKeys), mock(ScanIngestor.class),
+                queue, new TargetCatalog(repositories, containers), new CloneCredentials(gitTokens, sshKeys), mock(ScanIngestor.class), mock(com.asmolabs.vectispire.core.scanning.internal.ScanEvidenceStore.class),
                 new EncryptionService(new EncryptionProperties(Optional.of(ENCRYPTION_KEY), List.of())),
                 settings, ruleSets, plugins, envelopes, AMD64,
                 Optional.empty(), mock(AuditLogService.class), mock(PlatformMetrics.class),

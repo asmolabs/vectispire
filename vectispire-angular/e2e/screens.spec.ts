@@ -4146,6 +4146,54 @@ test.describe('documentation screenshots', () => {
                 })
             ]
         });
+        // **How the scan was made** (decision 0049): one row per scanner, each with what it read. The
+        // digests are invented, shaped as the runtime writes them.
+        const digest = (seed: string) => `sha256:${seed.repeat(64).slice(0, 64)}`;
+        const run = (tool: string, image: string, version: string, from: string, to: string, changes = {}) => ({
+            tool,
+            imageRef: image,
+            imageDigest: digest(tool.slice(0, 2)),
+            toolVersion: version,
+            startedAt: `2026-09-17T21:${from}Z`,
+            endedAt: `2026-09-17T21:${to}Z`,
+            exitCode: 0,
+            details: {},
+            rawKept: true,
+            rawSha256: digest(tool.slice(-2)).slice(7),
+            rawBytes: 48_213,
+            rawAbsentReason: null,
+            ...changes
+        });
+        await stub(page, '**/api/v1/scans/34/provenance', {
+            scanId: 34,
+            targetKind: 'repository',
+            targetId: 5,
+            targetName: 'helios-portal',
+            branch: 'main',
+            scannedCommit: '9b2e41c07a5d3f8e16c2b0a94d7e5f3c1a8b6d20',
+            imageDigest: null,
+            reported: true,
+            tools: [
+                run('syft', 'anchore/syft:v1.18.1', '1.18.1', '04:02', '04:19'),
+                run('grype', 'anchore/grype:v0.86.1', '0.86.1', '04:19', '04:41', {
+                    details: {
+                        database: { built: '2026-09-17T01:31:12Z', schemaVersion: 'v5.1.3' },
+                        databaseGeneration: 'grype-db-2026-09-17'
+                    }
+                }),
+                run('gitleaks', 'zricethezav/gitleaks:v8.21.2', '8.21.2', '04:41', '04:44', {
+                    exitCode: 1,
+                    details: { configSha256: digest('c4').slice(7), redactedFields: ['Line', 'Match', 'Secret'] }
+                }),
+                run('semgrep', 'semgrep/semgrep:1.97.0', '1.97.0', '04:44', '05:31', {
+                    details: {
+                        rulesHash: digest('5e').slice(7, 23),
+                        ruleTreeSha256: digest('7f').slice(7),
+                        ruleTreeFiles: 412
+                    }
+                })
+            ]
+        });
         await enterApp(page, locale);
         await openScreen(page, '/dashboard');
         // Through the dashboard's recent scans, the way a reader arrives at one scan.
@@ -4154,6 +4202,11 @@ test.describe('documentation screenshots', () => {
 
         await expect(page.getByTestId('scan-issues-count')).toHaveText('7', { timeout: 15_000 });
         await expect(page.getByTestId('scan-occurrences-count')).toContainText('10');
+        const provenance = page.getByTestId('scan-provenance');
+        await expect(provenance.getByTestId('provenance-tool')).toHaveCount(4);
+        await expect(provenance.getByTestId('provenance-subject')).toContainText('9b2e41c07a5d');
+        await expect(provenance.locator('[data-tool="grype"]')).toContainText('v5.1.3');
+        await expect(page.locator('#download-scan-evidence button')).toBeEnabled();
         await shoot(page, 'scan-detail', locale);
 
         // **The list beneath, one row per occurrence**, which is where seven issues become ten

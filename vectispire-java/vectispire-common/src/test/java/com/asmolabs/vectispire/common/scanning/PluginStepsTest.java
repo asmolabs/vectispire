@@ -719,7 +719,7 @@ class PluginStepsTest {
     @DisplayName("a produced step whose findings did not arrive is absent, never empty")
     void missingFindingsAreAbsent() {
         ScanArtifacts artifacts = new ScanArtifacts(null, null, null, null, null, null, null, null, null,
-                List.of(new PluginStep.Produced("a", DIGEST, "t", null, null)), null, Duration.ZERO);
+                List.of(new PluginStep.Produced("a", DIGEST, "t", null, null)), null, Duration.ZERO, null);
 
         assertThat(artifacts.plugins()).singleElement().isInstanceOf(PluginStep.Absent.class);
     }
