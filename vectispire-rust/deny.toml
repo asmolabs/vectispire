@@ -53,16 +53,17 @@ multiple-versions = "deny"
 skip = [
     { crate = "base64@0.22", reason = "bollard 0.19 still asks for 0.22; hyper-util has moved to 0.23" },
     { crate = "syn@2", reason = "curve25519-dalek-derive and the serde/tokio/tracing derives are on syn 2; displaydoc and the ICU crates on 3" },
-    # RustCrypto's two generations. The agent's cryptography and the SSH stack (ed25519-dalek 2, the elliptic
-    # curves 0.13, aes-gcm 0.10, ssh-key 0.6) are on the 0.10 traits; sqlx 0.9's MySQL and PostgreSQL
+    # RustCrypto's two generations. The agent's cryptography and the SSH stack (the elliptic curves 0.13,
+    # aes-gcm 0.10, ssh-key 0.6) are on the 0.10 traits — ed25519-dalek 3 moved to signature 3 —; sqlx 0.9's MySQL and PostgreSQL
     # authentication (the control plane's database crates only) is on the 0.11 traits. They cannot be merged
     # until the curve and AEAD crates are released on the new ones; the older half is listed, so that a third
     # generation, or a duplicate of any other crate, still fails.
-    { crate = "digest@0.10", reason = "RustCrypto 0.10 traits: ed25519-dalek 2, elliptic-curve 0.13, aes-gcm 0.10" },
+    { crate = "signature@2", reason = "the SSH stack's ecdsa 0.16 (ssh-key 0.6); ed25519-dalek 3 is on signature 3" },
+    { crate = "digest@0.10", reason = "RustCrypto 0.10 traits: elliptic-curve 0.13, aes-gcm 0.10, hkdf 0.12" },
     { crate = "block-buffer@0.10", reason = "digest 0.10's" },
     { crate = "crypto-common@0.1", reason = "digest 0.10's" },
     { crate = "cpufeatures@0.2", reason = "the 0.10 generation's (aes, sha2, poly1305, curve25519-dalek)" },
-    { crate = "sha2@0.10", reason = "ed25519-dalek 2, the elliptic curves and ssh-key 0.6" },
+    { crate = "sha2@0.10", reason = "the workspace's own sha2 (hkdf 0.12), the elliptic curves and ssh-key 0.6; ed25519-dalek 3 is on sha2 0.11" },
     { crate = "sha1@0.10", reason = "the SSH stack's, beside sqlx 0.9's sha1 0.11" },
     { crate = "hmac@0.12", reason = "hkdf 0.12 (vectispire-crypto), rfc6979 0.4 and vectispire-git" },
     { crate = "hkdf@0.12", reason = "vectispire-crypto's key derivation, on the 0.10 traits" },

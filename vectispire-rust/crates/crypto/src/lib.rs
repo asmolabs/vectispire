@@ -314,7 +314,11 @@ impl std::fmt::Debug for SealingKeyPair {
 impl SealingKeyPair {
     /// A fresh pair from the operating system's randomness.
     pub fn generate() -> SealingKeyPair {
-        SealingKeyPair::from_secret(x25519_dalek::StaticSecret::random_from_rng(rand_core::OsRng))
+        // The 32 bytes drawn here rather than by x25519-dalek's `random_from_rng`, whose `rand_core` (0.10 from
+        // x25519-dalek 3) is not the one the workspace links: what it did was this fill, the clamping comes later.
+        let mut secret = [0u8; 32];
+        rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut secret);
+        SealingKeyPair::from_secret_bytes(secret)
     }
 
     /// The pair of a known secret — for the reference set, where the secret is a label's digest.

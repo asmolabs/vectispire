@@ -285,8 +285,9 @@ version = "0.4.6"
 criteria = "safe-to-deploy"
 
 [[exemptions.curve25519-dalek]]
-version = "4.1.3"
+version = "5.1.0"
 criteria = "safe-to-deploy"
+notes = "dalek 3 (curve25519-dalek 5.1.0 fixes RUSTSEC-2026-0620), the agent's signatures and sealed secrets in vectispire-crypto; no imported set audits this release yet. Byte-compatibility with Java held by crates/crypto's reference-set tests."
 
 [[exemptions.curve25519-dalek-derive]]
 version = "0.1.1"
@@ -367,12 +368,14 @@ version = "0.16.9"
 criteria = "safe-to-deploy"
 
 [[exemptions.ed25519]]
-version = "2.2.3"
+version = "3.0.0"
 criteria = "safe-to-deploy"
+notes = "dalek 3 (curve25519-dalek 5.1.0 fixes RUSTSEC-2026-0620), the agent's signatures and sealed secrets in vectispire-crypto; no imported set audits this release yet. Byte-compatibility with Java held by crates/crypto's reference-set tests."
 
 [[exemptions.ed25519-dalek]]
-version = "2.2.0"
+version = "3.0.0"
 criteria = "safe-to-deploy"
+notes = "dalek 3 (curve25519-dalek 5.1.0 fixes RUSTSEC-2026-0620), the agent's signatures and sealed secrets in vectispire-crypto; no imported set audits this release yet. Byte-compatibility with Java held by crates/crypto's reference-set tests."
 
 [[exemptions.either]]
 version = "1.19.0"
@@ -409,6 +412,11 @@ criteria = "safe-to-deploy"
 [[exemptions.ff]]
 version = "0.13.1"
 criteria = "safe-to-deploy"
+
+[[exemptions.fiat-crypto]]
+version = "0.3.0"
+criteria = "safe-to-deploy"
+notes = "curve25519-dalek 5.1.0's formally verified field arithmetic (the 0.2.9 it replaces was audited by an imported set); no imported set audits 0.3.0 yet."
 
 [[exemptions.find-msvc-tools]]
 version = "0.1.14"
@@ -1132,6 +1140,11 @@ criteria = "safe-to-deploy"
 version = "1.4.8"
 criteria = "safe-to-deploy"
 
+[[exemptions.signature]]
+version = "3.0.0"
+criteria = "safe-to-deploy"
+notes = "ed25519 3 / ed25519-dalek 3's traits, beside signature 2.2.0 under the SSH stack's ecdsa; no imported set audits 3.0.0 yet."
+
 [[exemptions.slab]]
 version = "0.4.12"
 criteria = "safe-to-deploy"
@@ -1520,8 +1533,9 @@ version = "0.6.4"
 criteria = "safe-to-deploy"
 
 [[exemptions.x25519-dalek]]
-version = "2.0.1"
+version = "3.0.0"
 criteria = "safe-to-deploy"
+notes = "dalek 3 (curve25519-dalek 5.1.0 fixes RUSTSEC-2026-0620), the agent's signatures and sealed secrets in vectispire-crypto; no imported set audits this release yet. Byte-compatibility with Java held by crates/crypto's reference-set tests."
 
 [[exemptions.yoke]]
 version = "0.8.3"
