@@ -11,6 +11,13 @@ privilège — chacune associée au contrôle qui y répond.
 - **[STRIDE threat model (English)](en/STRIDE_THREAT_MODEL.en.md)**
 - **[Modélisation des menaces STRIDE (Français)](fr/STRIDE_THREAT_MODEL.fr.md)**
 
+The Rust rewrite (`vectispire-rust/`) is assessed requirement by requirement against OWASP ASVS 5.0,
+level 2 — generated, with each control's proof. La réécriture Rust est évaluée exigence par exigence
+selon l'OWASP ASVS 5.0, niveau 2 — registre généré, avec la preuve de chaque contrôle.
+
+- **[OWASP ASVS register — Rust (English)](en/ASVS_RUST.en.md)**
+- **[Registre OWASP ASVS — Rust (Français)](fr/ASVS_RUST.fr.md)**
+
 The narrative summary is [03 — Security](../en/03-security.md) ·
 [03 — Sécurité](../fr/03-security.md): that page gives the shape of the problem, these give the
 enumeration.
