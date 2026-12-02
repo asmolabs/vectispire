@@ -34,6 +34,64 @@ public class Golden {
         // RepositoryUrl.displayName(null, url): redact, drop .git and trailing slashes, last two segments.
         for (String u : new String[]{"https://github.com/org/project.git","https://token@host/project","ssh://git@host:2222/team/sub/repo.git/","git@host:team/subgroup/project","https://user:pw@gitlab.example/a/b/","plain"})
             System.out.println("SHORT_NAME " + u + " " + shortName(u));
+        // ResultAttestation: Ed25519 (deterministic) over sha256(context NUL scanId NUL sha256(body)), seed all 7s.
+        byte[] seed = new byte[32]; java.util.Arrays.fill(seed, (byte) 7);
+        var priv = java.security.KeyFactory.getInstance("Ed25519").generatePrivate(
+                new java.security.spec.EdECPrivateKeySpec(java.security.spec.NamedParameterSpec.ED25519, seed));
+        for (String ctx : new String[]{"vectispire:agent-result:v1", "vectispire:agent-failure:v1"}) {
+            var signer = java.security.Signature.getInstance("Ed25519");
+            signer.initSign(priv);
+            signer.update(attestationMessage(ctx, 42L, "{\"attempt\":1}".getBytes(StandardCharsets.UTF_8)));
+            System.out.println("ATTESTATION " + ctx + " " + Base64.getEncoder().encodeToString(signer.sign()));
+        }
+        // FailureReason.scrub, with its own patterns.
+        String[] reasons = {
+            "clone failed: https://oauth2:ghp_abcdefghij@github.com/org/repo.git returned 401",
+            "auth Bearer eyJhbGciOi.payload.sig rejected; password=hunter2xyz; api-key: K-123456",
+            "key -----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY----- leaked",
+            "ssh://git@host/repo and ssh://user:pw@host/repo and sealed:v2:QUJD==",
+            "line1\n\tline2\u0001  end   ",
+            "the secret S3cr3tValue appears here",
+            "x".repeat(1200)
+        };
+        for (String r : reasons) System.out.println("SCRUB " + r.length() + " " + scrub(r, java.util.List.of("S3cr3tValue")));
+    }
+    static byte[] attestationMessage(String ctx, long scanId, byte[] body) throws Exception {
+        var md = MessageDigest.getInstance("SHA-256");
+        byte[] bodyHash = MessageDigest.getInstance("SHA-256").digest(body);
+        md.update(ctx.getBytes(StandardCharsets.UTF_8)); md.update((byte) 0);
+        md.update(Long.toString(scanId).getBytes(StandardCharsets.UTF_8)); md.update((byte) 0);
+        md.update(bodyHash);
+        return md.digest();
+    }
+    static final java.util.regex.Pattern PEM_BLOCK = java.util.regex.Pattern.compile(
+            "-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(-----END [A-Z0-9 ]*PRIVATE KEY-----|\\z)", java.util.regex.Pattern.DOTALL);
+    static final java.util.regex.Pattern UI = java.util.regex.Pattern.compile("(?i)\\b([a-z][a-z0-9+.-]*://)([^\\s/@]+)@");
+    static final java.util.regex.Pattern SEALED = java.util.regex.Pattern.compile("sealed:v[0-9]+:[A-Za-z0-9+/=]+");
+    static final java.util.regex.Pattern BEARER = java.util.regex.Pattern.compile("(?i)\\b(bearer\\s+)[A-Za-z0-9._~+/=-]+");
+    static final java.util.regex.Pattern ASSIGNMENT = java.util.regex.Pattern.compile(
+            "(?i)\\b(token|password|passwd|secret|api[_-]?key|private[_-]?key)(\\s*[=:]\\s*)[^\\s,;&\"']+");
+    static String scrub(String raw, java.util.List<String> secrets) {
+        if (raw == null || raw.isBlank()) return "";
+        String text = raw;
+        for (String secret : secrets) {
+            String trimmed = secret.trim();
+            String result = trimmed.length() >= 6 ? text.replace(trimmed, "***") : text;
+            for (String line : trimmed.split("\\R")) { String part = line.trim(); if (part.length() >= 6 && !part.startsWith("-----")) result = result.replace(part, "***"); }
+            text = result;
+        }
+        text = PEM_BLOCK.matcher(text).replaceAll("[private key removed]");
+        text = SEALED.matcher(text).replaceAll("sealed:***");
+        text = BEARER.matcher(text).replaceAll("$1***");
+        text = ASSIGNMENT.matcher(text).replaceAll("$1$2***");
+        java.util.regex.Matcher m = UI.matcher(text); StringBuilder out = new StringBuilder();
+        while (m.find()) { boolean ssh = m.group(1).equalsIgnoreCase("ssh://") && !m.group(2).contains(":");
+            m.appendReplacement(out, java.util.regex.Matcher.quoteReplacement(ssh ? m.group() : m.group(1) + "***@")); }
+        m.appendTail(out); text = out.toString();
+        text = text.replaceAll("[\\p{Cntrl}\\u2028\\u2029]+", " ").replaceAll(" {2,}", " ").trim();
+        if (text.length() <= 1000) return text;
+        int end = 999; if (Character.isHighSurrogate(text.charAt(end - 1))) end--;
+        return text.substring(0, end) + "…";
     }
     static final java.util.regex.Pattern USER_INFO = java.util.regex.Pattern.compile("^([A-Za-z][A-Za-z0-9+.-]*://)([^/]*)@");
     static String redact(String url) {

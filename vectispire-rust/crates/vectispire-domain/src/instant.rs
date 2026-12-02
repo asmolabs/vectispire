@@ -84,6 +84,12 @@ impl Instant {
             .map_or(self, Self)
     }
 
+    /// Down to the second — how a message a person reads quotes an instant.
+    #[must_use]
+    pub fn truncated_to_seconds(self) -> Self {
+        self.0.replace_nanosecond(0).map_or(self, Self)
+    }
+
     /// The value a driver binds.
     #[must_use]
     pub const fn offset_date_time(self) -> OffsetDateTime {

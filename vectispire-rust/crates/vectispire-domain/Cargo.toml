@@ -11,13 +11,13 @@ publish.workspace = true
 time.workspace = true
 hex.workspace = true
 hmac.workspace = true
+regex.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 uuid = { workspace = true, features = ["serde"] }
 
-[dev-dependencies]
-serde_json.workspace = true
 
 [lints]
 workspace = true

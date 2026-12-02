@@ -1,5 +1,6 @@
 //! The router: every route, its requirement carried by its handler's `Caller<R>`.
 
+mod agent;
 mod audit;
 mod auth;
 mod gate;
@@ -36,6 +37,19 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
         )
         .route("/api/v1/audit-log/verify", get(audit::verify))
         .route("/api/v1/repositories", get(repositories::list))
+        .route("/api/v1/agent/hello", post(agent::hello))
+        .route(
+            "/api/v1/agent/executors",
+            axum::routing::put(agent::report_executors),
+        )
+        .route(
+            "/api/v1/agent/jobs/{scan_id}/heartbeat",
+            post(agent::heartbeat),
+        )
+        .route(
+            "/api/v1/agent/jobs/{scan_id}/failure",
+            post(agent::report_failure),
+        )
         .route("/api/v1/gate", post(gate::evaluate))
         .route("/api/v1/gate/policies", get(gate::policies))
         .route(

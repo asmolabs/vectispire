@@ -1,0 +1,273 @@
+//! `/api/v1/agent/*` — the agent protocol. **An external contract**: an agent of the previous
+//! release keeps working against this, so every path, body, status and sentence is Java's.
+
+use crate::agent_auth::AgentCaller;
+use crate::error::{ApiError, ApiResult};
+use crate::extract::Body;
+use crate::state::AppState;
+use axum::Json;
+use axum::body::Bytes;
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use vectispire_crypto::attestation::{self, Report};
+use vectispire_domain::agent::{self, Executors, concurrency};
+use vectispire_domain::api::{
+    ExecutorsReport, FailureReportRequest, FailureReportResponse, HelloRequest, HelloResponse,
+};
+use vectispire_domain::audit::AuditOperation;
+use vectispire_domain::failure::{self, FailureKind};
+use vectispire_domain::instant::Duration;
+use vectispire_domain::problem::ProblemCode;
+use vectispire_domain::queue::Abandoned;
+use vectispire_domain::scan::ScanStatus;
+use vectispire_domain::text::java_trim;
+use vectispire_storage::agents::{self, Announcement};
+use vectispire_storage::audit::Record;
+use vectispire_storage::queue;
+
+/// A sign of life is written at most this often.
+const SEEN_GRANULARITY: Duration = Duration::seconds(15);
+
+fn conflict(detail: impl Into<String>) -> ApiError {
+    ApiError::new(StatusCode::CONFLICT, ProblemCode::Conflict, detail)
+}
+
+/// Java's `text`: trimmed, and empty is absent.
+fn text(value: Option<&str>) -> Option<&str> {
+    value.map(java_trim).filter(|v| !v.is_empty())
+}
+
+fn executors(listed: Option<Vec<Option<vectispire_domain::agent::Executor>>>) -> Option<Executors> {
+    listed.map(|list| Executors(list.into_iter().flatten().collect()).bounded())
+}
+
+/// The scan id of a path, as Java's `@PathVariable long` reads it.
+fn scan_id(raw: &str) -> ApiResult<i64> {
+    raw.parse().map_err(|_| {
+        ApiError::bad_request(format!(
+            "Invalid scan id: \"{}\".",
+            raw.chars().take(32).collect::<String>()
+        ))
+    })
+}
+
+async fn heard_from(state: &AppState, caller: &AgentCaller) -> ApiResult<()> {
+    let now = state.clock.now();
+    let stale_before = now - SEEN_GRANULARITY;
+    if caller
+        .agent
+        .last_seen_at
+        .is_none_or(|seen| seen < stale_before)
+    {
+        agents::record_seen(&state.db, caller.agent.id, now, stale_before).await?;
+    }
+    Ok(())
+}
+
+/// `POST /api/v1/agent/hello`: the contract checked, the agent's description recorded.
+pub async fn hello(
+    State(state): State<AppState>,
+    caller: AgentCaller,
+    Body(body): Body<HelloRequest>,
+) -> ApiResult<Json<HelloResponse>> {
+    let announced = body.contract_version.as_deref().unwrap_or("");
+    if !agent::is_compatible(announced) {
+        // 409 and not 400: the request is well formed, the two sides disagree about the protocol,
+        // and the fix is a deployment.
+        let shown = if announced.is_empty() {
+            "unknown"
+        } else {
+            announced
+        };
+        return Err(conflict(format!(
+            "This agent speaks contract \"{shown}\" and Vectispire serves contract {}. {}",
+            agent::served(),
+            agent::remedy(announced)
+        )));
+    }
+    let contract = java_trim(announced);
+    // Clipped to the columns, never refused: a refusal would drop the heartbeat over a display field.
+    let executors = executors(body.executors).map(|e| e.to_stored());
+    let said = Announcement {
+        hostname: text(body.hostname.as_deref()),
+        platform: text(body.platform.as_deref()),
+        version: text(body.version.as_deref()),
+        scanner_engine: text(body.scanner_engine.as_deref()),
+        capabilities: text(body.capabilities.as_deref()),
+        contract_version: contract,
+        executors: executors.as_deref(),
+    };
+    agents::record_heartbeat(&state.db, caller.agent.id, state.clock.now(), &said).await?;
+    let agent = caller.agent;
+    Ok(Json(HelloResponse {
+        id: agent.id.0,
+        name: agent.name,
+        contract_version: contract.to_owned(),
+        max_concurrent: concurrency::effective(agent.max_concurrent),
+        credentials_mode: agent.credentials_mode,
+    }))
+}
+
+/// `PUT /api/v1/agent/executors`: what the agent can run now — the next claim follows it.
+pub async fn report_executors(
+    State(state): State<AppState>,
+    caller: AgentCaller,
+    Body(body): Body<ExecutorsReport>,
+) -> ApiResult<StatusCode> {
+    let executors = executors(body.executors)
+        .ok_or_else(|| ApiError::bad_request("An executors report needs an \"executors\" list."))?;
+    agents::record_executors(
+        &state.db,
+        caller.agent.id,
+        &executors.to_stored(),
+        state.clock.now(),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/v1/agent/jobs/{scanId}/heartbeat`: the lease renewed, or 409 — the agent must give up
+/// rather than hand back a result that would overwrite its successor's.
+pub async fn heartbeat(
+    State(state): State<AppState>,
+    caller: AgentCaller,
+    Path(raw): Path<String>,
+) -> ApiResult<StatusCode> {
+    let scan = scan_id(&raw)?;
+    heard_from(&state, &caller).await?;
+    let until = state.clock.now() + state.queue.lease;
+    if !queue::renew_lease(&state.db, scan, &caller.worker(), until).await? {
+        return Err(conflict(
+            "This scan is no longer yours: its lease was taken over.",
+        ));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/v1/agent/jobs/{scanId}/failure`: the agent could not run the attempt. Signed when the
+/// agent's key is pinned; the scan goes back in the queue or fails, and the report is audited.
+pub async fn report_failure(
+    State(state): State<AppState>,
+    caller: AgentCaller,
+    Path(raw): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> ApiResult<Json<FailureReportResponse>> {
+    let scan = scan_id(&raw)?;
+    let agent = &caller.agent;
+    let record = |operation, description: String| {
+        Record::new(operation, scan.to_string(), description)
+            .by(agent.name.clone())
+            .from_client(
+                Some(caller.client.address.clone()),
+                caller.client.user_agent.clone(),
+            )
+    };
+
+    let signature = headers
+        .get(attestation::HEADER)
+        .and_then(|v| v.to_str().ok());
+    if let Some(pinned) = &agent.signing_public_key
+        && !attestation::verify(Report::Failure, pinned, scan, &body, signature)
+    {
+        let how = if signature.is_none_or(|s| s.trim().is_empty()) {
+            "Failure report submitted with no attestation"
+        } else {
+            "Failure report submitted with an attestation that does not verify"
+        };
+        state
+            .audit(record(
+                AuditOperation::AgentResultRefused,
+                format!("{how} by agent \"{}\", whose signing key is pinned. The scan was left as it was.", agent.name),
+            ))
+            .await;
+        return Err(ApiError::forbidden(format!(
+            "This agent's reports must be signed: the {} header is absent or does not verify against the key pinned for \"{}\".",
+            attestation::HEADER,
+            agent.name
+        )));
+    }
+
+    let report: FailureReportRequest = serde_json::from_slice(&body).unwrap_or_default();
+    let Some(attempt) = report.attempt.filter(|a| *a >= 1) else {
+        return Err(ApiError::bad_request(
+            "A failure report needs a JSON body naming the attempt, from 1.",
+        ));
+    };
+    // A sign of life: the agent is up, it simply could not run this one.
+    heard_from(&state, &caller).await?;
+    let reason = failure::scrub(report.reason.as_deref().unwrap_or(""), &[]);
+    let kind = FailureKind::reported(report.kind.as_deref());
+    let not_yours = || {
+        conflict(
+            "This scan is not yours at that attempt: the report was already applied, or the lease was taken over.",
+        )
+    };
+
+    let worker = caller.worker();
+    if queue::held_attempt(&state.db, scan, &worker).await? != Some(attempt) {
+        return Err(not_yours());
+    }
+    let now = state.clock.now();
+    let done = Abandoned {
+        next: state.queue.after_failure(attempt, kind, now),
+        attempt,
+        max_attempts: state.queue.max_attempts,
+    };
+    let to = if done.retried() {
+        ScanStatus::Pending
+    } else {
+        ScanStatus::Failed
+    };
+    let place = format!("on agent \"{}\"", agent.name);
+    let error = done.sentence(
+        &place,
+        if reason.is_empty() {
+            "the agent gave no reason."
+        } else {
+            &reason
+        },
+    );
+    if !queue::release_attempt(
+        &state.db,
+        scan,
+        &worker,
+        attempt,
+        to,
+        &error,
+        done.not_before(),
+    )
+    .await?
+    {
+        return Err(not_yours());
+    }
+
+    let attested = if agent.signing_public_key.is_some() {
+        ", attestation verified"
+    } else {
+        " (not attested)"
+    };
+    let next = match done.not_before() {
+        Some(at) => format!(
+            "; back in the queue, not before {}.",
+            at.truncated_to_seconds()
+        ),
+        None => "; the scan failed.".to_owned(),
+    };
+    state
+        .audit(record(
+            AuditOperation::AgentScanFailed,
+            format!(
+                "Agent \"{}\" reported it could not run attempt {} of {} of the scan, a {} failure{attested}{next}",
+                agent.name, done.attempt, done.max_attempts, kind
+            ),
+        ))
+        .await;
+    Ok(Json(FailureReportResponse {
+        retried: done.retried(),
+        attempt: done.attempt,
+        max_attempts: done.max_attempts,
+        permanent: done.permanent(),
+        retry_at: done.not_before(),
+    }))
+}

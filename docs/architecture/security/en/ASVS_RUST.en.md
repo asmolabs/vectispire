@@ -28,14 +28,14 @@ This document records how the requirements of the OWASP Application Security Ver
 | V8 Authorization | 4 | 2 | 0 | 0 | 1 | 7 |
 | V9 Self-contained Tokens | 0 | 0 | 0 | 0 | 7 | 7 |
 | V10 OAuth and OIDC | 0 | 0 | 29 | 0 | 0 | 29 |
-| V11 Cryptography | 12 | 1 | 0 | 0 | 1 | 14 |
+| V11 Cryptography | 13 | 1 | 0 | 0 | 0 | 14 |
 | V12 Secure Communication | 1 | 3 | 0 | 4 | 1 | 9 |
-| V13 Configuration | 8 | 3 | 2 | 0 | 0 | 13 |
+| V13 Configuration | 9 | 2 | 2 | 0 | 0 | 13 |
 | V14 Data Protection | 8 | 1 | 0 | 0 | 0 | 9 |
 | V15 Secure Coding and Architecture | 8 | 3 | 1 | 0 | 1 | 13 |
 | V16 Security Logging and Error Handling | 13 | 2 | 1 | 0 | 0 | 16 |
 | V17 WebRTC | 0 | 0 | 0 | 0 | 7 | 7 |
-| **Total** | **116** | **21** | **51** | **5** | **60** | **253** |
+| **Total** | **118** | **20** | **51** | **5** | **59** | **253** |
 
 ## Open items
 
@@ -75,7 +75,6 @@ Every requirement not implemented, level 1 first: what an assessor reads first, 
 | V12.3.1 | 2 | 🟡 Partial | The agent speaks HTTPS through rustls, with certificate validation and no redirect; plain HTTP is allowed and logged as a warning. The database connection uses TLS when the URL asks for it, not by default. |
 | V12.3.3 | 2 | 🟡 Partial | See V12.3.1. |
 | V12.3.4 | 2 | 🟡 Partial | A private CA for the agent's link (Java's `VECTISPIRE_TLS_CA_BUNDLE`) is not ported. |
-| V13.2.1 | 2 | 🟡 Partial | The agent authenticates with its key as a bearer; the control plane's agent routes are not ported yet. |
 | V13.2.2 | 2 | 🟡 Partial | The database account is the operator's; nothing in this build requires more than the schema's own privileges, but no document states the minimum grants. |
 | V13.2.4 | 2 | ❌ To do | See V1.3.6: the outbound allowlist comes with the outbound guard. |
 | V13.2.5 | 2 | ❌ To do | See V1.3.6. |
@@ -83,7 +82,7 @@ Every requirement not implemented, level 1 first: what an assessor reads first, 
 | V14.2.4 | 2 | 🟡 Partial | Encryption, integrity and logging are in place; retention (Java's maintenance purges) is not ported. |
 | V15.1.2 | 2 | 🟡 Partial | `Cargo.lock` pins every dependency; no SBOM is produced for the Rust binaries yet (`cargo cyclonedx` to add to CI). |
 | V15.3.4 | 2 | 🟡 Partial | The peer address is used and `X-Forwarded-For` ignored, which is safe but, behind a proxy, makes every client one address for the throttle. Trusted proxies are to port. |
-| V16.3.3 | 2 | 🟡 Partial | The events of the ported routes are audited; the Java SIEM signals (`SecurityEventType`) are not ported. |
+| V16.3.3 | 2 | 🟡 Partial | The events of the ported routes are audited — an agent's failure report `AGENT_SCAN_FAILED`, a report refused for its attestation `AGENT_RESULT_REFUSED`; the Java SIEM signals (`SecurityEventType`) are not ported. |
 | V16.4.2 | 2 | 🟡 Partial | The audit log is a hash chain whose verification detects an edit or a deletion inside it; a deletion of the newest entries is invisible to the chain until the mirror is ported. |
 | V16.4.3 | 2 | ❌ To do | No transmission to a separate system yet: the audit mirror and the SIEM export are not ported (process logs can be collected from standard output). |
 
@@ -102,7 +101,7 @@ Several ASVS requirements ask not for a control but for a document: this one. Ea
 | Second factor (TOTP, backup codes) | not ported — an account that has one is **refused** at sign-in (503) | same |
 | OIDC single sign-on | not ported — `GET /api/v1/auth/methods` answers `configured: false` | — |
 | Integration API keys | not ported — no route accepts them | — |
-| Agent keys | not ported on the control plane | — |
+| Agent keys → `/api/v1/agent/*` | **in service** — an integration key with the `agent` scope, belonging to an enabled agent, as `Authorization: Bearer` or `X-API-Key`; looked up by its 12-character prefix, verified by Argon2id, refused when expired; every refusal one 401 sentence, a disabled agent named | `crates/vectispire-server/src/agent_auth.rs` |
 | SCIM (provisioning) | not ported | — |
 
 No other pathway exists: the only routes reachable without a session are listed in `ANONYMOUS`
@@ -337,7 +336,7 @@ mirror and the SIEM export are not ported.
 |---|---|---|---|---|---|
 | V6.1.1 | 1 | Verify that application documentation defines how controls such as rate limiting, anti-automation, and adaptive response, are used to defend against attacks such as credential stuffing and password brute force. The documentation must make clear how these controls are configured and prevent malicious account lockout. | ✅ Implemented | Documented in this register's annex, "Limits and anti-automation". | review |
 | V6.1.2 | 2 | Verify that a list of context-specific words is documented in order to prevent their use in passwords. The list could include permutations of organization names, product names, system identifiers, project codenames, department or role names, and similar. | ❌ To do | No list of context-specific words. | review |
-| V6.1.3 | 2 | Verify that, if the application includes multiple authentication pathways, these are all documented together with the security controls and authentication strength which must be consistently enforced across them. | ✅ Implemented | One pathway today, documented in the annex "Authentication pathways": password sign-in. Single sign-on, MFA, API keys, agent keys and SCIM are listed there as not ported. | review |
+| V6.1.3 | 2 | Verify that, if the application includes multiple authentication pathways, these are all documented together with the security controls and authentication strength which must be consistently enforced across them. | ✅ Implemented | Two pathways today, documented in the annex "Authentication pathways": password sign-in, and the agent key on the agent protocol. Single sign-on, MFA, integration API keys and SCIM are listed there as not ported. | review |
 | V6.2.1 | 1 | Verify that user set passwords are at least 8 characters in length although a minimum of 15 characters is strongly recommended. | ✅ Implemented | At least 12 characters, counted as Java counts them (UTF-16 units). | `crates/vectispire-server/tests/http.rs (sign_in_then_the_password_change_gate)` |
 | V6.2.2 | 1 | Verify that users can change their password. | ✅ Implemented | `POST /api/v1/auth/change-password`, and its screen. | `crates/vectispire-server/tests/http.rs (sign_in_then_the_password_change_gate)` |
 | V6.2.3 | 1 | Verify that password change functionality requires the user's current and new password. | ✅ Implemented | The current password is required and verified (401 when wrong, throttled, audited). | `crates/vectispire-server/tests/http.rs (sign_in_then_the_password_change_gate)` |
@@ -469,7 +468,7 @@ mirror and the SIEM export are not ported.
 | V11.4.3 | 2 | Verify that hash functions used in digital signatures, as part of data authentication or data integrity are collision resistant and have appropriate bit-lengths. If collision resistance is required, the output length must be at least 256 bits. If only resistance to second pre-image attacks is required, the output length must be at least 128 bits. | ✅ Implemented | The audit chain and fingerprints use SHA-256. | `crates/vectispire-domain/tests/java_parity.rs` |
 | V11.4.4 | 2 | Verify that the application uses approved key derivation functions with key stretching parameters when deriving secret keys from passwords. The parameters in use must balance security and performance to prevent brute-force attacks from compromising the resulting cryptographic key. | ✅ Implemented | A passphrase key is stretched with scrypt (N=2¹⁵, r=8, p=1) after NFKC normalisation; a passphrase under 20 characters or a template placeholder stops the start. | `crates/vectispire-crypto/src/key.rs (placeholders_and_short_passphrases_are_refused_as_current, a_passphrase_is_stretched_deterministically), crates/vectispire-server/src/config.rs (tests::a_placeholder_key_stops_the_start)` |
 | V11.5.1 | 2 | Verify that all random numbers and strings which are intended to be non-guessable must be generated using a cryptographically secure pseudo-random number generator (CSPRNG) and have at least 128 bits of entropy. Note that UUIDs do not respect this condition. | ✅ Implemented | Every secret value comes from `OsRng`. | `crates/vectispire-crypto/src/token.rs` |
-| V11.6.1 | 2 | Verify that only approved cryptographic algorithms and modes of operation are used for key generation and seeding, and digital signature generation and verification. Key generation algorithms must not generate insecure keys vulnerable to known attacks, for example, RSA keys which are vulnerable to Fermat factorization. | ➖ Not applicable | No asymmetric key is generated yet (the agent's sealing and signing keys are not ported). | review |
+| V11.6.1 | 2 | Verify that only approved cryptographic algorithms and modes of operation are used for key generation and seeding, and digital signature generation and verification. Key generation algorithms must not generate insecure keys vulnerable to known attacks, for example, RSA keys which are vulnerable to Fermat factorization. | ✅ Implemented | Ed25519 only (`ed25519-dalek` 3 over `curve25519-dalek` 5.1), for the agent's report attestation: the control plane verifies a pinned agent's reports (the signing side is in the same module, not yet used by the Rust agent); the signed message is domain-separated per report kind and bound to the scan. No RSA, no ECDSA. | `crates/vectispire-crypto/src/attestation.rs, crates/vectispire-server/tests/http.rs (a_pinned_agent_s_failure_report_must_be_signed)` |
 
 ### V12 — Secure Communication
 
@@ -490,7 +489,7 @@ mirror and the SIEM export are not ported.
 | Requirement | L | ASVS requirement (official text) | Status | Implementation | Proof |
 |---|---|---|---|---|---|
 | V13.1.1 | 2 | Verify that all communication needs for the application are documented. This must include external services which the application relies upon and cases where an end user might be able to provide an external location to which the application will then connect. | ✅ Implemented | The annex "Communications". | review |
-| V13.2.1 | 2 | Verify that communications between backend application components that don't support the application's standard user session mechanism, including APIs, middleware, and data layers, are authenticated. Authentication must use individual service accounts, short-term tokens, or certificate-based authentication and not unchanging credentials such as passwords, API keys, or shared accounts with privileged access. | 🟡 Partial | The agent authenticates with its key as a bearer; the control plane's agent routes are not ported yet. | review |
+| V13.2.1 | 2 | Verify that communications between backend application components that don't support the application's standard user session mechanism, including APIs, middleware, and data layers, are authenticated. Authentication must use individual service accounts, short-term tokens, or certificate-based authentication and not unchanging credentials such as passwords, API keys, or shared accounts with privileged access. | ✅ Implemented | The agent authenticates to the control plane with its own integration key (scope `agent`, Argon2id, expiry, a disabled agent refused); a session or a key without the scope opens no agent route. A pinned agent's reports are also signed (Ed25519). | `crates/vectispire-server/tests/http.rs (the_agent_protocol_answers_only_an_enabled_agent, a_pinned_agent_s_failure_report_must_be_signed)` |
 | V13.2.2 | 2 | Verify that communications between backend application components, including local or operating system services, APIs, middleware, and data layers, are performed with accounts assigned the least necessary privileges. | 🟡 Partial | The database account is the operator's; nothing in this build requires more than the schema's own privileges, but no document states the minimum grants. | review |
 | V13.2.3 | 2 | Verify that if a credential has to be used for service authentication, the credential being used by the consumer is not a default credential (e.g., root/root or admin/admin). | ✅ Implemented | No default credential: the database password, the encryption key and the first account all come from the operator. | review |
 | V13.2.4 | 2 | Verify that an allowlist is used to define the external resources or systems with which the application is permitted to communicate (e.g., for outbound requests, data loads, or file access). This allowlist can be implemented at the application layer, web server, firewall, or a combination of different layers. | ❌ To do | See V1.3.6: the outbound allowlist comes with the outbound guard. | review |
@@ -547,7 +546,7 @@ mirror and the SIEM export are not ported.
 | V16.2.5 | 2 | Verify that when logging sensitive data, the application enforces logging based on the data's protection level. For example, it may not be allowed to log certain data, such as credentials or payment details. Other data, such as session tokens, may only be logged by being hashed or masked, either in full or partially. | ✅ Implemented | Keys, tokens, decrypted values and the configuration's secrets have a redacting `Debug` and no `Display`; the start-up log shows the key count, not the keys. | `crates/vectispire-crypto/src/key.rs (tests::a_generated_key_is_used_as_is)` |
 | V16.3.1 | 2 | Verify that all authentication operations are logged, including successful and unsuccessful attempts. Additional metadata, such as the type of authentication or factors used, should also be collected. | ✅ Implemented | `LOGIN_SUCCESS`, `LOGIN_FAILURE`, `LOGIN_BLOCKED`, `PASSWORD_CHANGED` are audited with address and user agent. | `crates/vectispire-server/tests/http.rs (failures_are_uniform_throttled_and_audited)` |
 | V16.3.2 | 2 | Verify that failed authorization attempts are logged. For L3, this must include logging all authorization decisions, including logging when sensitive data is accessed (without logging the sensitive data itself). | ✅ Implemented | A role refusal is audited `ACCESS_DENIED` with the path and the account. | `crates/vectispire-server/tests/http.rs (a_role_marker_is_not_authorization)` |
-| V16.3.3 | 2 | Verify that the application logs the security events that are defined in the documentation and also logs attempts to bypass the security controls, such as input validation, business logic, and anti-automation. | 🟡 Partial | The events of the ported routes are audited; the Java SIEM signals (`SecurityEventType`) are not ported. | review |
+| V16.3.3 | 2 | Verify that the application logs the security events that are defined in the documentation and also logs attempts to bypass the security controls, such as input validation, business logic, and anti-automation. | 🟡 Partial | The events of the ported routes are audited — an agent's failure report `AGENT_SCAN_FAILED`, a report refused for its attestation `AGENT_RESULT_REFUSED`; the Java SIEM signals (`SecurityEventType`) are not ported. | review |
 | V16.3.4 | 2 | Verify that the application logs unexpected errors and security control failures such as backend TLS failures. | ✅ Implemented | An unexpected failure is logged at error level with a correlation id, which the 500 problem quotes. | `crates/vectispire-server/src/error.rs` |
 | V16.4.1 | 2 | Verify that all logging components appropriately encode data to prevent log injection. | ✅ Implemented | Process logs are JSON, so a value cannot forge a line; audit values are bound parameters. | review |
 | V16.4.2 | 2 | Verify that logs are protected from unauthorized access and cannot be modified. | 🟡 Partial | The audit log is a hash chain whose verification detects an edit or a deletion inside it; a deletion of the newest entries is invisible to the chain until the mirror is ported. | `crates/vectispire-storage/tests/database.rs (the_audit_chain_holds_under_concurrent_writers)` |

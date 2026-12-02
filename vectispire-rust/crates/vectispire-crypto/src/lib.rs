@@ -5,6 +5,7 @@
 //! plane opens here and the other way round, a password hashed there verifies here — because
 //! the two run against the same database during the switch.
 
+pub mod attestation;
 mod cipher;
 mod key;
 mod password;

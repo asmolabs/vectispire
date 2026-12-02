@@ -24,6 +24,7 @@ pub struct Inner {
     pub clock: Clock,
     pub keys: Vec<EncryptionKey>,
     pub sessions: SessionPolicy,
+    pub queue: vectispire_domain::queue::Policy,
     pub throttle: LoginThrottle,
     /// Argon2 holds 19 MiB a derivation: a burst of sign-ins without a bound is a way to exhaust
     /// the process's memory.
@@ -57,6 +58,7 @@ impl AppState {
             clock,
             keys,
             sessions: SessionPolicy::default(),
+            queue: vectispire_domain::queue::Policy::default(),
             throttle: LoginThrottle::default(),
             derivations: Semaphore::new(CONCURRENT_DERIVATIONS),
             stand_in_hash: vectispire_crypto::hash_password(

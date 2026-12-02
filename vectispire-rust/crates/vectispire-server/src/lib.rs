@@ -4,6 +4,7 @@
 //! its requirement as a [`auth::Caller`] type parameter, or is listed in
 //! [`routes::ANONYMOUS`]; a test compares the router with that list.
 
+pub mod agent_auth;
 pub mod auth;
 pub mod clock;
 pub mod config;

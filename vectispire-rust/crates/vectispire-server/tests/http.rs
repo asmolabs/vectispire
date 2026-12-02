@@ -954,3 +954,617 @@ async fn gate_inputs_and_refusals() {
         (StatusCode::SERVICE_UNAVAILABLE, Some("unavailable"))
     );
 }
+
+// ---- The agent protocol: an external contract, Java's answers. ----
+
+const NOT_AN_AGENT: &str = "API key absent, invalid, or without the \"agent\" scope.";
+const AGENT: &str = "6f1c1a52-6a0e-4a35-9a43-0d3c2b1a0001";
+/// The seed of 32 sevens — the one the JVM signed the attestation vectors with.
+const SEED: &str = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=";
+
+impl App {
+    /// A request with any headers and a raw body — the agent signs bytes, not a JSON value.
+    async fn send(
+        &self,
+        method: Method,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: &[u8],
+    ) -> (StatusCode, Value) {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::USER_AGENT, "agent-test");
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        if !body.is_empty() {
+            request = request.header(header::CONTENT_TYPE, "application/json");
+        }
+        let response = self
+            .router
+            .clone()
+            .oneshot(request.body(Body::from(body.to_vec())).expect("request"))
+            .await
+            .expect("response");
+        let status = response.status();
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    /// An integration key carrying `scopes`; the key itself, as it was shown once.
+    async fn integration_key(&self, id: &str, scopes: &str, expires_at: Option<Instant>) -> String {
+        let key = format!("zsk_{}", id.replace('-', "").repeat(2));
+        let hash = vectispire_crypto::hash_password_with(&key, 64, 1, 1).expect("hash");
+        fixtures::api_key(
+            &self.db,
+            id,
+            &key[..12],
+            &hash,
+            scopes,
+            expires_at,
+            self.clock.now(),
+        )
+        .await
+        .expect("key");
+        key
+    }
+
+    /// An enabled agent with its key; the key.
+    async fn agent(&self, id: &str, name: &str, signing_public_key: Option<&str>) -> String {
+        let key_id = format!("{}k", &id[..35]);
+        let key = self.integration_key(&key_id, "agent", None).await;
+        let agent = fixtures::AgentFixture {
+            id,
+            name,
+            key_id: &key_id,
+            enabled: true,
+            max_concurrent: Some(4),
+            signing_public_key,
+        };
+        fixtures::agent(&self.db, &agent, self.clock.now())
+            .await
+            .expect("agent");
+        key
+    }
+
+    async fn held_scan(&self, worker: &str, attempts: i32) -> i64 {
+        let repository = fixtures::repository(
+            &self.db,
+            &format!("https://git.example/held/{worker}/{attempts}.git"),
+            "held",
+        )
+        .await
+        .expect("repository");
+        let lease = self.clock.now() + Duration::minutes(5);
+        fixtures::claimed_scan(
+            &self.db,
+            repository,
+            worker,
+            attempts,
+            lease,
+            self.clock.now(),
+        )
+        .await
+        .expect("scan")
+    }
+}
+
+fn bearer(key: &str) -> String {
+    format!("Bearer {key}")
+}
+
+#[tokio::test]
+async fn the_agent_protocol_answers_only_an_enabled_agent() {
+    let app = App::new("agent_auth").await;
+    let key = app.agent(AGENT, "edge-1", None).await;
+    let hello = json!({"contract_version": "1"}).to_string();
+    let hello = hello.as_bytes();
+    let refused = |(status, problem): (StatusCode, Value)| {
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{problem}");
+        assert_eq!(problem["code"], "authentication-required");
+        problem["detail"].as_str().unwrap_or_default().to_owned()
+    };
+
+    // Nothing, a session, a key without the scope, an unknown key, an expired key: one sentence.
+    assert_eq!(
+        refused(
+            app.send(Method::POST, "/api/v1/agent/hello", &[], hello)
+                .await
+        ),
+        NOT_AN_AGENT
+    );
+    app.account("operator", Role::Superuser, false).await;
+    let session = app.token("operator").await;
+    assert_eq!(
+        refused(
+            app.send(
+                Method::POST,
+                "/api/v1/agent/hello",
+                &[("authorization", &bearer(&session))],
+                hello
+            )
+            .await
+        ),
+        NOT_AN_AGENT
+    );
+    let ci = app
+        .integration_key(
+            "6f1c1a52-6a0e-4a35-9a43-0d3c2b1a00c1",
+            "read,scan,export",
+            None,
+        )
+        .await;
+    assert_eq!(
+        refused(
+            app.send(
+                Method::POST,
+                "/api/v1/agent/hello",
+                &[("authorization", &bearer(&ci))],
+                hello
+            )
+            .await
+        ),
+        NOT_AN_AGENT
+    );
+    // An agent's own key, issued without the scope.
+    let unscoped_id = "6f1c1a52-6a0e-4a35-9a43-0d3c2b1a00a1";
+    let unscoped = app.integration_key(unscoped_id, "read,scan", None).await;
+    let agent = fixtures::AgentFixture {
+        id: "6f1c1a52-6a0e-4a35-9a43-0d3c2b1a00a2",
+        name: "unscoped",
+        key_id: unscoped_id,
+        enabled: true,
+        max_concurrent: None,
+        signing_public_key: None,
+    };
+    fixtures::agent(&app.db, &agent, app.clock.now())
+        .await
+        .expect("agent");
+    assert_eq!(
+        refused(
+            app.send(
+                Method::POST,
+                "/api/v1/agent/hello",
+                &[("authorization", &bearer(&unscoped))],
+                hello
+            )
+            .await
+        ),
+        NOT_AN_AGENT
+    );
+    let forged = format!("{}{}", &key[..12], "x".repeat(40));
+    assert_eq!(
+        refused(
+            app.send(
+                Method::POST,
+                "/api/v1/agent/hello",
+                &[("authorization", &bearer(&forged))],
+                hello
+            )
+            .await
+        ),
+        NOT_AN_AGENT
+    );
+    let expired_id = "6f1c1a52-6a0e-4a35-9a43-0d3c2b1a00e1";
+    let expired = app
+        .integration_key(expired_id, "agent", Some(app.clock.now()))
+        .await;
+    let agent = fixtures::AgentFixture {
+        id: "6f1c1a52-6a0e-4a35-9a43-0d3c2b1a00e2",
+        name: "expired",
+        key_id: expired_id,
+        enabled: true,
+        max_concurrent: None,
+        signing_public_key: None,
+    };
+    fixtures::agent(&app.db, &agent, app.clock.now())
+        .await
+        .expect("agent");
+    assert_eq!(
+        refused(
+            app.send(
+                Method::POST,
+                "/api/v1/agent/hello",
+                &[("authorization", &bearer(&expired))],
+                hello
+            )
+            .await
+        ),
+        NOT_AN_AGENT
+    );
+
+    // A disabled agent is named: its operator has something to fix.
+    let disabled_id = "6f1c1a52-6a0e-4a35-9a43-0d3c2b1a00d1";
+    let disabled = app.integration_key(disabled_id, "agent", None).await;
+    let agent = fixtures::AgentFixture {
+        id: "6f1c1a52-6a0e-4a35-9a43-0d3c2b1a00d2",
+        name: "retired",
+        enabled: false,
+        key_id: disabled_id,
+        max_concurrent: None,
+        signing_public_key: None,
+    };
+    fixtures::agent(&app.db, &agent, app.clock.now())
+        .await
+        .expect("agent");
+    assert_eq!(
+        refused(
+            app.send(
+                Method::POST,
+                "/api/v1/agent/hello",
+                &[("authorization", &bearer(&disabled))],
+                hello
+            )
+            .await
+        ),
+        "Agent \"retired\" is disabled."
+    );
+
+    // Every agent route, not only hello.
+    for (method, path) in [
+        (Method::PUT, "/api/v1/agent/executors"),
+        (Method::POST, "/api/v1/agent/jobs/1/heartbeat"),
+        (Method::POST, "/api/v1/agent/jobs/1/failure"),
+    ] {
+        assert_eq!(
+            refused(app.send(method, path, &[], b"{}").await),
+            NOT_AN_AGENT,
+            "{path}"
+        );
+    }
+
+    // The X-API-Key alias, and the key's use recorded.
+    let (status, body) = app
+        .send(
+            Method::POST,
+            "/api/v1/agent/hello",
+            &[("x-api-key", &key)],
+            hello,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let used = format!(
+        "select count(*) from t_api_key where id = '{}k' and last_used_at is not null",
+        &AGENT[..35]
+    );
+    assert_eq!(fixtures::scalar(&app.db, &used).await.expect("count"), 1);
+}
+
+#[tokio::test]
+async fn hello_checks_the_contract_and_records_what_the_agent_says() {
+    let app = App::new("agent_hello").await;
+    let key = app.agent(AGENT, "edge-1", None).await;
+    let auth = bearer(&key);
+    let headers = [("authorization", auth.as_str())];
+
+    for (announced, shown) in [(json!("0"), "0"), (Value::Null, "unknown")] {
+        let body = json!({"contract_version": announced}).to_string();
+        let (status, problem) = app
+            .send(
+                Method::POST,
+                "/api/v1/agent/hello",
+                &headers,
+                body.as_bytes(),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        let detail = problem["detail"].as_str().expect("detail");
+        assert!(
+            detail.starts_with(&format!(
+                "This agent speaks contract \"{shown}\" and Vectispire serves contract "
+            )),
+            "{detail}"
+        );
+    }
+
+    let body = json!({
+        "contract_version": " 1 ",
+        "hostname": "  runner-7  ",
+        "platform": "   ",
+        "version": "0.12.0",
+        "executors": [
+            {"kind": "docker", "available": true, "targets": ["repository", null, "container"], "detail": null},
+            null
+        ]
+    })
+    .to_string();
+    let (status, hello) = app
+        .send(
+            Method::POST,
+            "/api/v1/agent/hello",
+            &headers,
+            body.as_bytes(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{hello}");
+    assert_eq!(
+        hello,
+        json!({"id": AGENT, "name": "edge-1", "contractVersion": "1", "maxConcurrent": 4, "credentialsMode": "sealed"})
+    );
+    let said = fixtures::pairs(
+        &app.db,
+        &format!("select hostname, contract_version from t_agent where id = '{AGENT}'"),
+    )
+    .await
+    .expect("agent");
+    assert_eq!(said, [("runner-7".to_owned(), "1".to_owned())]);
+    // A blank field is absent, not an empty string.
+    let blank = format!(
+        "select count(*) from t_agent where id = '{AGENT}' and platform is null and last_seen_at is not null"
+    );
+    assert_eq!(fixtures::scalar(&app.db, &blank).await.expect("count"), 1);
+    let executors = fixtures::texts(
+        &app.db,
+        &format!("select executors from t_agent where id = '{AGENT}'"),
+    )
+    .await
+    .expect("executors");
+    assert_eq!(
+        executors,
+        [
+            r#"[{"kind":"docker","available":true,"targets":["repository","container"],"detail":null}]"#
+        ]
+    );
+
+    // The executors report: a list, or a 400.
+    let (status, problem) = app
+        .send(Method::PUT, "/api/v1/agent/executors", &headers, b"{}")
+        .await;
+    assert_eq!(
+        (status, problem["detail"].as_str()),
+        (
+            StatusCode::BAD_REQUEST,
+            Some("An executors report needs an \"executors\" list.")
+        )
+    );
+    let report = json!({"executors": [{"kind": "kubernetes", "available": false, "targets": [], "detail": "no service account"}]}).to_string();
+    let (status, _) = app
+        .send(
+            Method::PUT,
+            "/api/v1/agent/executors",
+            &headers,
+            report.as_bytes(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let executors = fixtures::texts(
+        &app.db,
+        &format!("select executors from t_agent where id = '{AGENT}'"),
+    )
+    .await
+    .expect("executors");
+    assert_eq!(
+        executors,
+        [r#"[{"kind":"kubernetes","available":false,"targets":[],"detail":"no service account"}]"#]
+    );
+}
+
+#[tokio::test]
+async fn a_heartbeat_renews_only_the_holder_s_lease() {
+    let app = App::new("agent_heartbeat").await;
+    let key = app.agent(AGENT, "edge-1", None).await;
+    let auth = bearer(&key);
+    let headers = [("authorization", auth.as_str())];
+    let mine = app.held_scan(AGENT, 1).await;
+    let theirs = app.held_scan("another-worker", 1).await;
+
+    let (status, _) = app
+        .send(
+            Method::POST,
+            &format!("/api/v1/agent/jobs/{mine}/heartbeat"),
+            &headers,
+            b"",
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, problem) = app
+        .send(
+            Method::POST,
+            &format!("/api/v1/agent/jobs/{theirs}/heartbeat"),
+            &headers,
+            b"",
+        )
+        .await;
+    assert_eq!(
+        (status, problem["detail"].as_str()),
+        (
+            StatusCode::CONFLICT,
+            Some("This scan is no longer yours: its lease was taken over.")
+        )
+    );
+    let (status, _) = app
+        .send(
+            Method::POST,
+            "/api/v1/agent/jobs/abc/heartbeat",
+            &headers,
+            b"",
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    // The lease moved past the five minutes the fixture gave it: twenty from now.
+    let renewed = format!(
+        "select count(*) from t_scan where id = {mine} and lease_expires_at > (select lease_expires_at from t_scan where id = {theirs})"
+    );
+    assert_eq!(fixtures::scalar(&app.db, &renewed).await.expect("count"), 1);
+}
+
+#[tokio::test]
+async fn a_failure_report_releases_the_attempt_once_and_audits_it() {
+    let app = App::new("agent_failure").await;
+    let key = app.agent(AGENT, "edge-1", None).await;
+    let auth = bearer(&key);
+    let headers = [("authorization", auth.as_str())];
+    let scan = app.held_scan(AGENT, 1).await;
+    let path = format!("/api/v1/agent/jobs/{scan}/failure");
+
+    for unreadable in [
+        &b"not json"[..],
+        br#"{"attempt": 0}"#,
+        br#"{"reason": "x"}"#,
+    ] {
+        let (status, problem) = app.send(Method::POST, &path, &headers, unreadable).await;
+        assert_eq!(
+            (status, problem["detail"].as_str()),
+            (
+                StatusCode::BAD_REQUEST,
+                Some("A failure report needs a JSON body naming the attempt, from 1.")
+            )
+        );
+    }
+
+    let report = br#"{"attempt": 1, "reason": "clone failed: https://oauth2:ghp_abc@github.com/o/r.git", "kind": "transient"}"#;
+    let (status, outcome) = app.send(Method::POST, &path, &headers, report).await;
+    assert_eq!(status, StatusCode::OK, "{outcome}");
+    assert_eq!(
+        outcome,
+        json!({"retried": true, "attempt": 1, "maxAttempts": 3, "permanent": false, "retryAt": "2026-06-01T12:01:00Z"})
+    );
+    let stored = fixtures::pairs(
+        &app.db,
+        &format!("select status, error from t_scan where id = {scan} and claimed_by is null"),
+    )
+    .await
+    .expect("scan");
+    assert_eq!(
+        stored,
+        [(
+            "pending".to_owned(),
+            "Attempt 1 of 3 could not run on agent \"edge-1\"; the scan is back in the queue, not before 2026-06-01T12:01:00Z: \
+             clone failed: https://***@github.com/o/r.git"
+                .to_owned()
+        )]
+    );
+    assert_eq!(
+        app.audited("AGENT_SCAN_FAILED").await,
+        [(
+            scan.to_string(),
+            "Agent \"edge-1\" reported it could not run attempt 1 of 3 of the scan, a transient failure (not attested); \
+             back in the queue, not before 2026-06-01T12:01:00Z."
+                .to_owned()
+        )]
+    );
+
+    // Applied once: the same report again, or a report for a scan the agent does not hold.
+    let (status, problem) = app.send(Method::POST, &path, &headers, report).await;
+    assert_eq!(
+        (status, problem["detail"].as_str()),
+        (
+            StatusCode::CONFLICT,
+            Some(
+                "This scan is not yours at that attempt: the report was already applied, or the lease was taken over."
+            )
+        )
+    );
+
+    // The last attempt fails the scan.
+    let last = app.held_scan(AGENT, 3).await;
+    let (status, outcome) = app
+        .send(
+            Method::POST,
+            &format!("/api/v1/agent/jobs/{last}/failure"),
+            &headers,
+            br#"{"attempt": 3}"#,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{outcome}");
+    assert_eq!(
+        outcome,
+        json!({"retried": false, "attempt": 3, "maxAttempts": 3, "permanent": false, "retryAt": null})
+    );
+    let error = fixtures::texts(
+        &app.db,
+        &format!("select error from t_scan where id = {last} and status = 'failed'"),
+    )
+    .await
+    .expect("scan");
+    assert_eq!(
+        error,
+        [
+            "Attempt 3 of 3 could not run on agent \"edge-1\", and it was the last: the agent gave no reason."
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_pinned_agent_s_failure_report_must_be_signed() {
+    let app = App::new("agent_signed").await;
+    let pinned = vectispire_crypto::attestation::public_key(SEED).expect("public key");
+    let key = app.agent(AGENT, "edge-1", Some(&pinned)).await;
+    let auth = bearer(&key);
+    let scan = app.held_scan(AGENT, 1).await;
+    let path = format!("/api/v1/agent/jobs/{scan}/failure");
+    let report = br#"{"attempt": 1, "kind": "permanent", "reason": "no such image"}"#;
+    let header = vectispire_crypto::attestation::HEADER;
+    let refusal = "This agent's reports must be signed: the X-Vectispire-Agent-Signature header is absent or does not verify against the key pinned for \"edge-1\".";
+
+    let (status, problem) = app
+        .send(Method::POST, &path, &[("authorization", &auth)], report)
+        .await;
+    assert_eq!(
+        (status, problem["detail"].as_str()),
+        (StatusCode::FORBIDDEN, Some(refusal))
+    );
+    assert_eq!(problem["code"], "forbidden");
+    // Signed for another scan, or as a result rather than a failure: the same refusal.
+    use vectispire_crypto::attestation::{Report, sign};
+    for wrong in [
+        sign(Report::Failure, SEED, scan + 1, report),
+        sign(Report::Result, SEED, scan, report),
+    ] {
+        let wrong = wrong.expect("signature");
+        let (status, _) = app
+            .send(
+                Method::POST,
+                &path,
+                &[("authorization", &auth), (header, &wrong)],
+                report,
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+    let refused = app.audited("AGENT_RESULT_REFUSED").await;
+    assert_eq!(refused.len(), 3);
+    assert_eq!(
+        refused[0].1,
+        "Failure report submitted with no attestation by agent \"edge-1\", whose signing key is pinned. The scan was left as it was."
+    );
+    assert!(
+        refused[1]
+            .1
+            .starts_with("Failure report submitted with an attestation that does not verify")
+    );
+    let untouched =
+        format!("select count(*) from t_scan where id = {scan} and status = 'scanning'");
+    assert_eq!(
+        fixtures::scalar(&app.db, &untouched).await.expect("count"),
+        1
+    );
+
+    let signature = sign(Report::Failure, SEED, scan, report).expect("signature");
+    let (status, outcome) = app
+        .send(
+            Method::POST,
+            &path,
+            &[("authorization", &auth), (header, &signature)],
+            report,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{outcome}");
+    assert_eq!(
+        outcome,
+        json!({"retried": false, "attempt": 1, "maxAttempts": 3, "permanent": true, "retryAt": null})
+    );
+    assert_eq!(
+        app.audited("AGENT_SCAN_FAILED").await[0].1,
+        "Agent \"edge-1\" reported it could not run attempt 1 of 3 of the scan, a permanent failure, attestation verified; the scan failed."
+    );
+}

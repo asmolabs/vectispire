@@ -209,3 +209,84 @@ pub async fn scan(db: &Database, repository: i64, status: &str, now: Instant) ->
         Ok(())
     })
 }
+
+/// An integration key, as the key administration issues it: `prefix` is the key's first twelve
+/// characters, `hash` its Argon2id.
+pub async fn api_key(
+    db: &Database,
+    id: &str,
+    prefix: &str,
+    hash: &str,
+    scopes: &str,
+    expires_at: Option<Instant>,
+    now: Instant,
+) -> Result<()> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql("insert into t_api_key (id, name, key_hash, prefix, created_at, scopes, expires_at) values (?, ?, ?, ?, ?, ?, ?)"))
+            .bind(id)
+            .bind(format!("key {id}"))
+            .bind(hash)
+            .bind(prefix)
+            .bind(now.offset_date_time())
+            .bind(scopes)
+            .bind(expires_at.map(Instant::offset_date_time))
+            .execute(pool)
+            .await?;
+        Ok(())
+    })
+}
+
+/// An agent registered with an integration key, optionally with its signing key pinned.
+#[derive(Debug, Clone, Copy)]
+pub struct AgentFixture<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    pub key_id: &'a str,
+    pub enabled: bool,
+    pub max_concurrent: Option<i32>,
+    pub signing_public_key: Option<&'a str>,
+}
+
+pub async fn agent(db: &Database, agent: &AgentFixture<'_>, now: Instant) -> Result<()> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql(
+            "insert into t_agent (id, name, kind, credentials_mode, enabled, max_concurrent, api_key_id, signing_public_key, created_at)
+             values (?, ?, 'remote', 'sealed', ?, ?, ?, ?, ?)",
+        ))
+        .bind(agent.id)
+        .bind(agent.name)
+        .bind(agent.enabled)
+        .bind(agent.max_concurrent)
+        .bind(agent.key_id)
+        .bind(agent.signing_public_key)
+        .bind(now.offset_date_time())
+        .execute(pool)
+        .await?;
+        Ok(())
+    })
+}
+
+/// A scan a worker holds at an attempt, its lease running until `lease_until`; its id.
+pub async fn claimed_scan(
+    db: &Database,
+    repository: i64,
+    worker: &str,
+    attempts: i32,
+    lease_until: Instant,
+    now: Instant,
+) -> Result<i64> {
+    scan(db, repository, "scanning", now).await?;
+    let id = scalar(db, "select max(id) from t_scan").await?;
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql("update t_scan set claimed_by = ?, claimed_at = ?, lease_expires_at = ?, attempts = ? where id = ?"))
+            .bind(worker)
+            .bind(now.offset_date_time())
+            .bind(lease_until.offset_date_time())
+            .bind(attempts)
+            .bind(id)
+            .execute(pool)
+            .await?;
+        Ok::<_, crate::StorageError>(())
+    })?;
+    Ok(id)
+}

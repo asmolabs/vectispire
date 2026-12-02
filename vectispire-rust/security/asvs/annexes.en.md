@@ -13,7 +13,7 @@ Several ASVS requirements ask not for a control but for a document: this one. Ea
 | Second factor (TOTP, backup codes) | not ported — an account that has one is **refused** at sign-in (503) | same |
 | OIDC single sign-on | not ported — `GET /api/v1/auth/methods` answers `configured: false` | — |
 | Integration API keys | not ported — no route accepts them | — |
-| Agent keys | not ported on the control plane | — |
+| Agent keys → `/api/v1/agent/*` | **in service** — an integration key with the `agent` scope, belonging to an enabled agent, as `Authorization: Bearer` or `X-API-Key`; looked up by its 12-character prefix, verified by Argon2id, refused when expired; every refusal one 401 sentence, a disabled agent named | `crates/vectispire-server/src/agent_auth.rs` |
 | SCIM (provisioning) | not ported | — |
 
 No other pathway exists: the only routes reachable without a session are listed in `ANONYMOUS`

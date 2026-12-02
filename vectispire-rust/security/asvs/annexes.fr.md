@@ -13,7 +13,7 @@ décrit ce que fait **cette version** du code ; ce qui n'est pas porté est dit 
 | Second facteur (TOTP, codes de secours) | non porté — un compte qui en a un est **refusé** à la connexion (503) | idem |
 | Authentification unique OIDC | non portée — `GET /api/v1/auth/methods` répond `configured: false` | — |
 | Clés d'API d'intégration | non portées — aucune route ne les accepte | — |
-| Clés d'agent | non portées côté plan de contrôle | — |
+| Clés d'agent → `/api/v1/agent/*` | **en service** — une clé d'intégration de portée `agent`, appartenant à un agent actif, en `Authorization: Bearer` ou `X-API-Key` ; cherchée par son préfixe de 12 caractères, vérifiée par Argon2id, refusée une fois expirée ; tout refus est une même phrase 401, un agent désactivé est nommé | `crates/vectispire-server/src/agent_auth.rs` |
 | SCIM (provisionnement) | non porté | — |
 
 Aucun autre parcours n'existe : les seules routes atteignables sans session sont listées dans

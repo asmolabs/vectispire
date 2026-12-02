@@ -242,6 +242,72 @@ pub struct PolicyRequest {
     pub note: Option<String>,
 }
 
+// ---- agent protocol (an external contract: the previous agent reads and writes these) -----
+
+use crate::agent::Executor;
+
+/// `POST /api/v1/agent/hello`. Snake case, as the agent has always sent it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct HelloRequest {
+    #[serde(default)]
+    pub contract_version: Option<String>,
+    /// Ignored by a current control plane, which believes only the signed announcement; still sent
+    /// for an older one.
+    #[serde(default)]
+    pub sealing_public_key: Option<String>,
+    #[serde(default)]
+    pub hostname: Option<String>,
+    #[serde(default)]
+    pub platform: Option<String>,
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub scanner_engine: Option<String>,
+    #[serde(default)]
+    pub capabilities: Option<String>,
+    /// Absent from an older agent, which then claims as it always did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub executors: Option<Vec<Option<Executor>>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HelloResponse {
+    pub id: uuid::Uuid,
+    pub name: String,
+    pub contract_version: String,
+    pub max_concurrent: i32,
+    pub credentials_mode: String,
+}
+
+/// `PUT /api/v1/agent/executors`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ExecutorsReport {
+    #[serde(default)]
+    pub executors: Option<Vec<Option<Executor>>>,
+}
+
+/// `POST /api/v1/agent/jobs/{scanId}/failure`, the body the signature covers.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FailureReportRequest {
+    #[serde(default)]
+    pub attempt: Option<i32>,
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub kind: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FailureReportResponse {
+    pub retried: bool,
+    pub attempt: i32,
+    pub max_attempts: i32,
+    pub permanent: bool,
+    pub retry_at: Option<Instant>,
+}
+
 // ---- health -------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

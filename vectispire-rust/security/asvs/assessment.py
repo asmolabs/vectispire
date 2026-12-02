@@ -203,8 +203,8 @@ RULES = {
     "V6.1.1": rule("done", "Documented in this register's annex, \"Limits and anti-automation\".", "Documenté dans l'annexe de ce registre, « Limites et anti-automatisation »."),
     "V6.1.2": rule("todo", "No list of context-specific words.", "Aucune liste de mots propres au contexte."),
     "V6.1.3": rule("done",
-        "One pathway today, documented in the annex \"Authentication pathways\": password sign-in. Single sign-on, MFA, API keys, agent keys and SCIM are listed there as not ported.",
-        "Un seul parcours aujourd'hui, documenté dans l'annexe « Parcours d'authentification » : la connexion par mot de passe. L'authentification unique, le MFA, les clés d'API, les clés d'agent et SCIM y sont listés comme non portés."),
+        "Two pathways today, documented in the annex \"Authentication pathways\": password sign-in, and the agent key on the agent protocol. Single sign-on, MFA, integration API keys and SCIM are listed there as not ported.",
+        "Deux parcours aujourd'hui, documentés dans l'annexe « Parcours d'authentification » : la connexion par mot de passe, et la clé d'agent sur le protocole des agents. L'authentification unique, le MFA, les clés d'API d'intégration et SCIM y sont listés comme non portés."),
     "V6.2.1": rule("done", "At least 12 characters, counted as Java counts them (UTF-16 units).", "Au moins 12 caractères, comptés comme en Java (unités UTF-16).", f"{HTTP} (sign_in_then_the_password_change_gate)"),
     "V6.2.2": rule("done", "`POST /api/v1/auth/change-password`, and its screen.", "`POST /api/v1/auth/change-password`, et son écran.", f"{HTTP} (sign_in_then_the_password_change_gate)"),
     "V6.2.3": rule("done", "The current password is required and verified (401 when wrong, throttled, audited).", "Le mot de passe actuel est exigé et vérifié (401 s'il est faux, limité, audité).", f"{HTTP} (sign_in_then_the_password_change_gate)"),
@@ -305,7 +305,10 @@ RULES = {
     "V11.4.3": rule("done", "The audit chain and fingerprints use SHA-256.", "La chaîne d'audit et les empreintes utilisent SHA-256.", f"{DOM}/tests/java_parity.rs"),
     "V11.4.4": rule("done", "A passphrase key is stretched with scrypt (N=2¹⁵, r=8, p=1) after NFKC normalisation; a passphrase under 20 characters or a template placeholder stops the start.", "Une clé en phrase de passe est étirée par scrypt (N=2¹⁵, r=8, p=1) après normalisation NFKC ; une phrase de moins de 20 caractères ou un texte de gabarit arrête le démarrage.", f"{CRY}/src/key.rs (placeholders_and_short_passphrases_are_refused_as_current, a_passphrase_is_stretched_deterministically), {SRV}/src/config.rs (tests::a_placeholder_key_stops_the_start)"),
     "V11.5.1": rule("done", "Every secret value comes from `OsRng`.", "Chaque valeur secrète provient d'`OsRng`.", f"{CRY}/src/token.rs"),
-    "V11.6.1": rule("na", "No asymmetric key is generated yet (the agent's sealing and signing keys are not ported).", "Aucune clé asymétrique n'est encore générée (les clés de scellement et de signature de l'agent ne sont pas portées)."),
+    "V11.6.1": rule("done",
+        "Ed25519 only (`ed25519-dalek` 3 over `curve25519-dalek` 5.1), for the agent's report attestation: the control plane verifies a pinned agent's reports (the signing side is in the same module, not yet used by the Rust agent); the signed message is domain-separated per report kind and bound to the scan. No RSA, no ECDSA.",
+        "Ed25519 uniquement (`ed25519-dalek` 3 sur `curve25519-dalek` 5.1), pour l'attestation des rapports de l'agent : le plan de contrôle vérifie les rapports d'un agent épinglé (la signature est dans le même module, pas encore utilisée par l'agent Rust) ; le message signé est séparé par type de rapport et lié au scan. Ni RSA, ni ECDSA.",
+        f"{CRY}/src/attestation.rs, {HTTP} (a_pinned_agent_s_failure_report_must_be_signed)"),
 
     # ------------------------------------------------------------------ V12 Secure Communication
     "V12.1": rule("deviation",
@@ -323,7 +326,10 @@ RULES = {
 
     # ------------------------------------------------------------------ V13 Configuration
     "V13.1.1": rule("done", "The annex \"Communications\".", "L'annexe « Communications »."),
-    "V13.2.1": rule("partial", "The agent authenticates with its key as a bearer; the control plane's agent routes are not ported yet.", "L'agent s'authentifie par sa clé en jeton porteur ; les routes agents du plan de contrôle ne sont pas encore portées."),
+    "V13.2.1": rule("done",
+        "The agent authenticates to the control plane with its own integration key (scope `agent`, Argon2id, expiry, a disabled agent refused); a session or a key without the scope opens no agent route. A pinned agent's reports are also signed (Ed25519).",
+        "L'agent s'authentifie auprès du plan de contrôle par sa propre clé d'intégration (portée `agent`, Argon2id, expiration, agent désactivé refusé) ; ni une session ni une clé sans la portée n'ouvrent une route d'agent. Les rapports d'un agent dont la clé est épinglée sont en outre signés (Ed25519).",
+        f"{HTTP} (the_agent_protocol_answers_only_an_enabled_agent, a_pinned_agent_s_failure_report_must_be_signed)"),
     "V13.2.2": rule("partial", "The database account is the operator's; nothing in this build requires more than the schema's own privileges, but no document states the minimum grants.", "Le compte de base est celui de l'opérateur ; rien dans cette version n'exige plus que les privilèges du schéma, mais aucun document n'énonce les droits minimaux."),
     "V13.2.3": rule("done", "No default credential: the database password, the encryption key and the first account all come from the operator.", "Aucun identifiant par défaut : le mot de passe de la base, la clé de chiffrement et le premier compte viennent tous de l'opérateur."),
     "V13.2.4": rule("todo", "See V1.3.6: the outbound allowlist comes with the outbound guard.", "Voir V1.3.6 : la liste blanche sortante vient avec la garde sortante."),
@@ -374,7 +380,7 @@ RULES = {
     "V16.2.5": rule("done", "Keys, tokens, decrypted values and the configuration's secrets have a redacting `Debug` and no `Display`; the start-up log shows the key count, not the keys.", "Clés, jetons, valeurs déchiffrées et secrets de configuration ont un `Debug` masqué et pas de `Display` ; le journal de démarrage montre le nombre de clés, pas les clés.", f"{CRY}/src/key.rs (tests::a_generated_key_is_used_as_is)"),
     "V16.3.1": rule("done", "`LOGIN_SUCCESS`, `LOGIN_FAILURE`, `LOGIN_BLOCKED`, `PASSWORD_CHANGED` are audited with address and user agent.", "`LOGIN_SUCCESS`, `LOGIN_FAILURE`, `LOGIN_BLOCKED`, `PASSWORD_CHANGED` sont audités avec adresse et agent utilisateur.", f"{HTTP} (failures_are_uniform_throttled_and_audited)"),
     "V16.3.2": rule("done", "A role refusal is audited `ACCESS_DENIED` with the path and the account.", "Un refus de rôle est audité `ACCESS_DENIED` avec le chemin et le compte.", f"{HTTP} (a_role_marker_is_not_authorization)"),
-    "V16.3.3": rule("partial", "The events of the ported routes are audited; the Java SIEM signals (`SecurityEventType`) are not ported.", "Les événements des routes portées sont audités ; les signaux SIEM de Java (`SecurityEventType`) ne sont pas portés."),
+    "V16.3.3": rule("partial", "The events of the ported routes are audited — an agent's failure report `AGENT_SCAN_FAILED`, a report refused for its attestation `AGENT_RESULT_REFUSED`; the Java SIEM signals (`SecurityEventType`) are not ported.", "Les événements des routes portées sont audités — le rapport d'échec d'un agent `AGENT_SCAN_FAILED`, un rapport refusé pour son attestation `AGENT_RESULT_REFUSED` ; les signaux SIEM de Java (`SecurityEventType`) ne sont pas portés."),
     "V16.3.4": rule("done", "An unexpected failure is logged at error level with a correlation id, which the 500 problem quotes.", "Un échec inattendu est journalisé en erreur avec un identifiant de corrélation, que le problème 500 cite.", f"{SRV}/src/error.rs"),
     "V16.4.1": rule("done", "Process logs are JSON, so a value cannot forge a line; audit values are bound parameters.", "Les journaux du processus sont en JSON, une valeur ne peut donc pas forger de ligne ; les valeurs d'audit sont des paramètres liés."),
     "V16.4.2": rule("partial", "The audit log is a hash chain whose verification detects an edit or a deletion inside it; a deletion of the newest entries is invisible to the chain until the mirror is ported.", "Le journal d'audit est une chaîne d'empreintes dont la vérification détecte une modification ou une suppression en son sein ; une suppression des entrées les plus récentes reste invisible tant que le miroir n'est pas porté.", f"{DB} (the_audit_chain_holds_under_concurrent_writers)"),

@@ -581,3 +581,75 @@ async fn gate_policies_version_and_the_backlog_reads_as_the_gate_reads_it() {
         Some("org/app")
     );
 }
+
+/// The queue's writes repeat their condition: between the agent's report being read and applied, the
+/// lease may lapse and the scan be taken again — by another worker, or by this one at the next attempt.
+#[tokio::test]
+async fn a_released_attempt_is_the_one_still_held() {
+    let db = migrated("queue_release").await;
+    let now = Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant");
+    let repository = fixtures::repository(&db, "https://git.example/q.git", "q")
+        .await
+        .expect("repository");
+    let scan = fixtures::claimed_scan(
+        &db,
+        repository,
+        "worker-a",
+        2,
+        now + Duration::minutes(5),
+        now,
+    )
+    .await
+    .expect("scan");
+    let failed = vectispire_domain::scan::ScanStatus::Failed;
+
+    assert!(
+        !vectispire_storage::queue::renew_lease(&db, scan, "worker-b", now)
+            .await
+            .expect("renew")
+    );
+    assert_eq!(
+        vectispire_storage::queue::held_attempt(&db, scan, "worker-b")
+            .await
+            .expect("held"),
+        None
+    );
+    assert_eq!(
+        vectispire_storage::queue::held_attempt(&db, scan, "worker-a")
+            .await
+            .expect("held"),
+        Some(2)
+    );
+    // A report for the first attempt, arriving while the second runs, changes nothing.
+    assert!(
+        !vectispire_storage::queue::release_attempt(&db, scan, "worker-a", 1, failed, "late", None)
+            .await
+            .expect("release")
+    );
+    assert!(
+        !vectispire_storage::queue::release_attempt(
+            &db, scan, "worker-b", 2, failed, "not mine", None
+        )
+        .await
+        .expect("release")
+    );
+    assert!(
+        vectispire_storage::queue::release_attempt(&db, scan, "worker-a", 2, failed, "now", None)
+            .await
+            .expect("release")
+    );
+    assert!(
+        !vectispire_storage::queue::release_attempt(
+            &db, scan, "worker-a", 2, failed, "twice", None
+        )
+        .await
+        .expect("release")
+    );
+    let stored = fixtures::pairs(
+        &db,
+        &format!("select status, error from t_scan where id = {scan} and claimed_by is null"),
+    )
+    .await
+    .expect("scan");
+    assert_eq!(stored, [("failed".to_owned(), "now".to_owned())]);
+}

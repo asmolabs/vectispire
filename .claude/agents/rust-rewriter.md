@@ -158,6 +158,12 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   **Never use a container you did not start**: the machine runs other projects' databases.
 - **A wiring that is not exercised is not wired**: start the binary and call the route.
 - Every test that pins a guard is mutation-checked: break the guard, see the test fail, restore.
+  **A refusal must fail on the guard it names, and on nothing else**: the first agent-scope test used a
+  key that belonged to no agent, so it was refused for that reason and the scope check could be
+  deleted with the suite green. Make the fixture satisfy every other condition.
+- A guard a read makes before a conditional write (`held_attempt`, then `release_attempt … and
+  attempts = ?`) cannot be reached through HTTP; the write's own condition is the one that holds in a
+  race, and it gets its storage test.
 - Report what ran and what did not, and update `ARCHITECTURE.md`'s module table in the same change.
 
 When a new class of defect is found, add it here or to the skill that should have caught it.

@@ -93,6 +93,13 @@ impl<S: Send + Sync> FromRequestParts<S> for Client {
     }
 }
 
+impl Client {
+    #[must_use]
+    pub fn from_parts(parts: &Parts) -> Self {
+        client_of(parts)
+    }
+}
+
 fn client_of(parts: &Parts) -> Client {
     Client {
         address: parts
