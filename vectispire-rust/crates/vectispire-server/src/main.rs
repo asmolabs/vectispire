@@ -28,7 +28,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!(applied = report.applied.len(), "schema up to date");
 
     let clock = Clock::System;
-    let state = AppState::new(db.clone(), clock.clone(), config.keys)?;
+    let state = AppState::with_scanning(db.clone(), clock.clone(), config.keys, config.scanning)?;
     if let Some((username, password)) = &config.bootstrap {
         bootstrap(&state, username, password).await?;
     }

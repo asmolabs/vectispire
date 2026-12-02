@@ -25,6 +25,7 @@ pub struct Inner {
     pub keys: Vec<EncryptionKey>,
     pub sessions: SessionPolicy,
     pub queue: vectispire_domain::queue::Policy,
+    pub scanning: Scanning,
     pub throttle: LoginThrottle,
     /// Argon2 holds 19 MiB a derivation: a burst of sign-ins without a bound is a way to exhaust
     /// the process's memory.
@@ -46,11 +47,28 @@ impl std::ops::Deref for AppState {
     }
 }
 
+/// What the control plane decides about every scan, whoever runs it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Scanning {
+    /// The variant of an image to pull (`linux/amd64`…), `VECTISPIRE_IMAGE_SCAN_PLATFORM`: a decision
+    /// about what runs in production, not about the machine that scans. `None`: the registry's default.
+    pub image_platform: Option<String>,
+}
+
 impl AppState {
     pub fn new(
         db: Database,
         clock: Clock,
         keys: Vec<EncryptionKey>,
+    ) -> Result<Self, vectispire_crypto::PasswordError> {
+        Self::with_scanning(db, clock, keys, Scanning::default())
+    }
+
+    pub fn with_scanning(
+        db: Database,
+        clock: Clock,
+        keys: Vec<EncryptionKey>,
+        scanning: Scanning,
     ) -> Result<Self, vectispire_crypto::PasswordError> {
         Ok(Self(Arc::new(Inner {
             db,
@@ -59,6 +77,7 @@ impl AppState {
             keys,
             sessions: SessionPolicy::default(),
             queue: vectispire_domain::queue::Policy::default(),
+            scanning,
             throttle: LoginThrottle::default(),
             derivations: Semaphore::new(CONCURRENT_DERIVATIONS),
             stand_in_hash: vectispire_crypto::hash_password(

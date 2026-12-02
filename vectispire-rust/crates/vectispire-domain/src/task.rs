@@ -1,0 +1,191 @@
+//! What an agent is handed when it claims a scan — Java's `ScanDispatcher.AgentTask` and `ScanTask`.
+//! **An external contract**: the agent of the previous release reads this JSON, so the field names,
+//! the `kind` tag, the steps' upper-case spellings and every `null` are Jackson's.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+/// One claimed scan, at the attempt the claim counted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentTask {
+    pub scan_id: i64,
+    pub attempt: i32,
+    pub task: ScanTask,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanTask {
+    pub target: Target,
+    /// Set by the control plane, never looked up by the executor: two agents scanning one target
+    /// run the same rules. `None` when no rule set is active.
+    pub rules_hash: Option<String>,
+    /// In declaration order, as Java's `EnumSet` writes them — whatever order they were added in.
+    pub steps: BTreeSet<Step>,
+    pub plugins: Vec<PluginRef>,
+}
+
+/// Declaration order is the wire order (`Ord` is derived from it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Step {
+    Dependencies,
+    Secrets,
+    Iac,
+    Sast,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Target {
+    Repository(RepositoryTarget),
+    Image(ImageTarget),
+}
+
+/// `Debug` leaves the credentials out: a task is logged more easily than it is read.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepositoryTarget {
+    pub url: String,
+    pub branch: String,
+    /// `""` for the whole tree, never absent.
+    pub sub_path: String,
+    /// Sealed for the agent's verified key, or absent: never in the clear (decision 0031).
+    pub private_key: Option<String>,
+    pub https: Option<HttpsCredential>,
+}
+
+impl std::fmt::Debug for RepositoryTarget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RepositoryTarget")
+            .field("url", &crate::target::redact_url(&self.url))
+            .field("branch", &self.branch)
+            .field("sub_path", &self.sub_path)
+            .field("private_key", &self.private_key.as_ref().map(|_| "***"))
+            .field("https", &self.https.as_ref().map(|h| &h.host))
+            .finish()
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HttpsCredential {
+    pub host: String,
+    pub username: String,
+    pub token: String,
+}
+
+impl std::fmt::Debug for HttpsCredential {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HttpsCredential")
+            .field("host", &self.host)
+            .field("username", &self.username)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageTarget {
+    pub reference: ImageReference,
+    /// The variant to pull (`linux/amd64`…): the control plane's choice — what runs in production —
+    /// not the scanning machine's.
+    pub platform: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageReference {
+    pub registry: Option<String>,
+    pub image_name: String,
+    pub tag: String,
+}
+
+/// A report plugin the scan runs, by id and manifest digest.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginRef {
+    pub id: String,
+    pub digest: String,
+    pub runs_unsigned: bool,
+}
+
+impl ScanTask {
+    /// An image is pulled from a registry, so its task carries no credential and no rules: its one
+    /// step is the dependencies.
+    #[must_use]
+    pub fn image(reference: ImageReference, platform: Option<String>) -> Self {
+        Self {
+            target: Target::Image(ImageTarget {
+                reference,
+                platform,
+            }),
+            rules_hash: None,
+            steps: BTreeSet::from([Step::Dependencies]),
+            plugins: Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn an_image_task_is_written_as_jackson_writes_it() {
+        let task = AgentTask {
+            scan_id: 7,
+            attempt: 1,
+            task: ScanTask::image(
+                ImageReference {
+                    registry: None,
+                    image_name: "team/api".into(),
+                    tag: "1.0".into(),
+                },
+                None,
+            ),
+        };
+        assert_eq!(
+            serde_json::to_value(&task).unwrap(),
+            json!({"scanId": 7, "attempt": 1, "task": {
+                "target": {"kind": "image", "reference": {"registry": null, "imageName": "team/api", "tag": "1.0"}, "platform": null},
+                "rulesHash": null, "steps": ["DEPENDENCIES"], "plugins": []}})
+        );
+    }
+
+    #[test]
+    fn steps_go_out_in_declaration_order_and_credentials_stay_out_of_debug() {
+        let target = RepositoryTarget {
+            url: "https://user:tok@git.example/a.git".into(),
+            branch: "main".into(),
+            sub_path: String::new(),
+            private_key: Some("-----BEGIN".into()),
+            https: None,
+        };
+        let task = ScanTask {
+            target: Target::Repository(target.clone()),
+            rules_hash: Some("abc".into()),
+            steps: [Step::Sast, Step::Iac, Step::Dependencies, Step::Secrets]
+                .into_iter()
+                .collect(),
+            plugins: vec![PluginRef {
+                id: "p".into(),
+                digest: "d".into(),
+                runs_unsigned: false,
+            }],
+        };
+        let written = serde_json::to_value(&task).unwrap();
+        assert_eq!(
+            written["steps"],
+            json!(["DEPENDENCIES", "SECRETS", "IAC", "SAST"])
+        );
+        assert_eq!(written["target"]["kind"], "repository");
+        assert_eq!(written["target"]["subPath"], "");
+        assert_eq!(written["plugins"][0]["runsUnsigned"], false);
+        let shown = format!("{target:?}");
+        assert!(
+            !shown.contains("tok") && !shown.contains("BEGIN"),
+            "{shown}"
+        );
+    }
+}

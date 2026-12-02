@@ -2,13 +2,15 @@
 //! release keeps working against this, so every path, body, status and sentence is Java's.
 
 use crate::agent_auth::AgentCaller;
+use crate::dispatch;
 use crate::error::{ApiError, ApiResult};
-use crate::extract::Body;
+use crate::extract::{Body, Params};
 use crate::state::AppState;
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
 use vectispire_crypto::attestation::{self, Report};
 use vectispire_domain::agent::{self, Executors, concurrency};
 use vectispire_domain::api::{
@@ -270,4 +272,51 @@ pub async fn report_failure(
         permanent: done.permanent(),
         retry_at: done.not_before(),
     }))
+}
+
+/// Every answer of a poll names the limit the claim was held to, the 204 above all: an agent that
+/// polls only when it has room learns a lowered limit from the answer that hands it nothing.
+const MAX_CONCURRENT_HEADER: &str = "x-vectispire-max-concurrent";
+/// Unbounded waiting would hold a connection for ever, proxies included.
+const MAX_WAIT_SECONDS: i32 = 30;
+/// The queue is asked again at this rate: faster costs queries, slower makes work wait.
+const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
+
+#[derive(Debug, serde::Deserialize)]
+pub struct PollQuery {
+    #[serde(default)]
+    wait: i32,
+}
+
+/// `GET /api/v1/agent/jobs?wait=…`: a task (200), or 204 once the wait — at most thirty seconds —
+/// ran out. The wait costs a timer, not a thread; an agent that hangs up stops it.
+pub async fn claim_job(
+    State(state): State<AppState>,
+    caller: AgentCaller,
+    Params(query): Params<PollQuery>,
+) -> ApiResult<Response> {
+    let limit = HeaderValue::from(concurrency::effective(caller.agent.max_concurrent));
+    let deadline = tokio::time::Instant::now()
+        + std::time::Duration::from_secs(
+            query.wait.clamp(0, MAX_WAIT_SECONDS).unsigned_abs().into(),
+        );
+    // Once per poll: the re-checks are this same request, and an agent that polls is alive whether
+    // or not the queue has anything for it.
+    heard_from(&state, &caller).await?;
+    loop {
+        if let Some(claimed) = dispatch::claim(&state, &caller).await? {
+            let mut response = Json(&claimed.task).into_response();
+            response.headers_mut().insert(MAX_CONCURRENT_HEADER, limit);
+            claimed.delivered();
+            return Ok(response);
+        }
+        // As Java's scheduler does: re-checked every interval, answered at the first check past
+        // the deadline — so a wait of one second is about a second, never an instant answer.
+        if tokio::time::Instant::now() >= deadline {
+            let mut response = StatusCode::NO_CONTENT.into_response();
+            response.headers_mut().insert(MAX_CONCURRENT_HEADER, limit);
+            return Ok(response);
+        }
+        tokio::time::sleep(POLL_INTERVAL).await;
+    }
 }

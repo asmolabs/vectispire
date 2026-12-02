@@ -9,6 +9,9 @@ pub struct Policy {
     /// How long a claim holds before it lapses unless renewed.
     pub lease: Duration,
     pub max_attempts: i32,
+    /// How many times a claim reads the queue again after losing every candidate to another
+    /// claimant. Exists for MySQL's REPEATABLE READ, where a contended queue loses races in a row.
+    pub claim_attempts: u32,
     /// The wait before the n-th retry; the last repeats.
     pub retry_delays: Vec<Duration>,
 }
@@ -18,6 +21,7 @@ impl Default for Policy {
         Self {
             lease: Duration::minutes(20),
             max_attempts: 3,
+            claim_attempts: 12,
             retry_delays: vec![
                 Duration::minutes(1),
                 Duration::minutes(5),

@@ -6,6 +6,7 @@
 //! raises [`OLDEST_SERVED`] and deletes it. Never both in one release.
 
 use crate::text::java_trim;
+use std::collections::BTreeSet;
 
 pub const CURRENT: u32 = 1;
 pub const OLDEST_SERVED: u32 = 1;
@@ -177,6 +178,47 @@ impl Executors {
     pub fn to_stored(&self) -> String {
         serde_json::to_string(&self.0).unwrap_or_else(|_| "[]".to_owned())
     }
+}
+
+impl Executors {
+    /// The stored column read back — Java's `WorkerExecutors.read`. Unreadable reads as absent, and
+    /// the agent then claims as before: only the control plane writes the column, so an unreadable
+    /// value is a row edited by hand, and keeping an agent from every scan over it would be worse.
+    #[must_use]
+    pub fn read(stored: Option<&str>) -> Option<Self> {
+        let stored = stored.filter(|s| !s.trim().is_empty())?;
+        serde_json::from_str::<Vec<Executor>>(stored).ok().map(Self)
+    }
+
+    /// What an agent may be handed: every kind of target when it never said (an agent older than
+    /// the announcement claims as it always did, decision 0043 §2), else what its available
+    /// executors run. Empty claims nothing.
+    #[must_use]
+    pub fn claimable(announced: Option<&Self>) -> BTreeSet<ExecutorTarget> {
+        match announced {
+            None => [ExecutorTarget::Repository, ExecutorTarget::Container].into(),
+            Some(executors) => executors
+                .0
+                .iter()
+                .filter(|e| e.available)
+                .flat_map(Executor::known_targets)
+                .collect(),
+        }
+    }
+}
+
+/// An agent's labels, as Java's `AgentLabels.parse` reads them: split on commas, trimmed, lower
+/// case, blanks dropped — "Production" typed on one screen and "production" on another must meet,
+/// or a scan waits for ever for an agent that is right there.
+#[must_use]
+pub fn labels(raw: Option<&str>) -> Vec<String> {
+    raw.map(|raw| {
+        raw.split(',')
+            .map(|label| crate::text::java_trim(label).to_lowercase())
+            .filter(|label| !label.is_empty())
+            .collect()
+    })
+    .unwrap_or_default()
 }
 
 impl Executor {

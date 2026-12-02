@@ -1568,3 +1568,320 @@ async fn a_pinned_agent_s_failure_report_must_be_signed() {
         "Agent \"edge-1\" reported it could not run attempt 1 of 3 of the scan, a permanent failure, attestation verified; the scan failed."
     );
 }
+
+// ---- The claim: GET /api/v1/agent/jobs. ----
+
+impl App {
+    async fn poll(&self, key: &str, wait: &str) -> (StatusCode, Option<String>, Value) {
+        let request = Request::builder()
+            .method(Method::GET)
+            .uri(format!("/api/v1/agent/jobs?wait={wait}"))
+            .header(header::AUTHORIZATION, bearer(key))
+            .body(Body::empty())
+            .expect("request");
+        let response = self
+            .router
+            .clone()
+            .oneshot(request)
+            .await
+            .expect("response");
+        let status = response.status();
+        let limit = response
+            .headers()
+            .get("x-vectispire-max-concurrent")
+            .map(|v| v.to_str().expect("ascii").to_owned());
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        (
+            status,
+            limit,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    async fn image_scan(&self, image: &str, minutes_ago: i64, label: Option<&str>) -> i64 {
+        let container = fixtures::container(&self.db, image, "1.0")
+            .await
+            .expect("container");
+        let scan = fixtures::PendingScan {
+            repository: None,
+            container: Some(container),
+            required_label: label,
+            created_at: self.clock.now() - Duration::minutes(minutes_ago),
+            not_before: None,
+        };
+        fixtures::pending_scan(&self.db, &scan).await.expect("scan")
+    }
+
+    async fn status_of(&self, scan: i64) -> String {
+        fixtures::texts(
+            &self.db,
+            &format!("select status from t_scan where id = {scan}"),
+        )
+        .await
+        .expect("status")
+        .remove(0)
+    }
+}
+
+#[tokio::test]
+async fn a_claim_hands_an_image_task_within_the_agent_s_limit() {
+    let app = App::new("agent_claim").await;
+    let key = app.agent(AGENT, "edge-1", None).await;
+    fixtures::execute(
+        &app.db,
+        &format!("update t_agent set max_concurrent = 1 where id = '{AGENT}'"),
+    )
+    .await
+    .expect("limit");
+    let first = app.image_scan("team/api", 10, None).await;
+    let second = app.image_scan("team/web", 5, None).await;
+
+    let (status, limit, task) = app.poll(&key, "0").await;
+    assert_eq!(
+        (status, limit.as_deref()),
+        (StatusCode::OK, Some("1")),
+        "{task}"
+    );
+    assert_eq!(
+        task,
+        json!({"scanId": first, "attempt": 1, "task": {
+            "target": {"kind": "image", "reference": {"registry": null, "imageName": "team/api", "tag": "1.0"}, "platform": null},
+            "rulesHash": null, "steps": ["DEPENDENCIES"], "plugins": []}})
+    );
+    let held = format!(
+        "select count(*) from t_scan where id = {first} and status = 'scanning' and claimed_by = '{AGENT}' and attempts = 1 and lease_expires_at is not null"
+    );
+    assert_eq!(fixtures::scalar(&app.db, &held).await.expect("held"), 1);
+
+    // Work is waiting and the agent is at its limit: nothing, and the limit said.
+    let (status, limit, _) = app.poll(&key, "0").await;
+    assert_eq!(
+        (status, limit.as_deref()),
+        (StatusCode::NO_CONTENT, Some("1"))
+    );
+    assert_eq!(app.status_of(second).await, "pending");
+
+    // A lease the agent stopped renewing holds no slot.
+    fixtures::execute(
+        &app.db,
+        &format!("update t_scan set lease_expires_at = '2026-06-01 11:00:00' where id = {first}"),
+    )
+    .await
+    .expect("lapse");
+    let (status, _, task) = app.poll(&key, "0").await;
+    assert_eq!(
+        (status, task["scanId"].as_i64()),
+        (StatusCode::OK, Some(second))
+    );
+
+    // A raised limit is the next claim's.
+    fixtures::execute(
+        &app.db,
+        &format!("update t_agent set max_concurrent = 2 where id = '{AGENT}'"),
+    )
+    .await
+    .expect("limit");
+    let third = app.image_scan("team/db", 1, None).await;
+    let (status, limit, task) = app.poll(&key, "0").await;
+    assert_eq!(
+        (status, limit.as_deref(), task["scanId"].as_i64()),
+        (StatusCode::OK, Some("2"), Some(third))
+    );
+    // Two live leases under a limit of two: full again.
+    app.image_scan("team/cache", 0, None).await;
+    assert_eq!(app.poll(&key, "0").await.0, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn a_claim_follows_labels_executors_delays_and_leaves_repositories_queued() {
+    let app = App::new("agent_claim_select").await;
+    let key = app.agent(AGENT, "edge-1", None).await;
+    let now = app.clock.now();
+    // Oldest of all, and not handed out by this build: it waits, its attempts unspent.
+    let repository = fixtures::repository(&app.db, "https://git.example/a.git", "a")
+        .await
+        .expect("repository");
+    let queued = fixtures::PendingScan {
+        repository: Some(repository),
+        container: None,
+        required_label: None,
+        created_at: now - Duration::minutes(60),
+        not_before: None,
+    };
+    let source = fixtures::pending_scan(&app.db, &queued)
+        .await
+        .expect("scan");
+    let gpu = app.image_scan("team/gpu", 50, Some("gpu")).await;
+    let container = fixtures::container(&app.db, "team/later", "1.0")
+        .await
+        .expect("container");
+    let later = fixtures::PendingScan {
+        repository: None,
+        container: Some(container),
+        required_label: None,
+        created_at: now - Duration::minutes(40),
+        not_before: Some(now + Duration::minutes(1)),
+    };
+    let delayed = fixtures::pending_scan(&app.db, &later).await.expect("scan");
+
+    assert_eq!(app.poll(&key, "0").await.0, StatusCode::NO_CONTENT);
+    let untouched = format!(
+        "select count(*) from t_scan where id in ({source}, {gpu}, {delayed}) and status = 'pending' and attempts = 0"
+    );
+    assert_eq!(
+        fixtures::scalar(&app.db, &untouched).await.expect("count"),
+        3
+    );
+
+    let auth = bearer(&key);
+    let able = json!({"executors": [{"kind": "docker", "available": true, "targets": ["container", "repository"]}]});
+    let unable = json!({"executors": [{"kind": "docker", "available": false, "targets": ["container"]}, {"kind": "git", "available": true, "targets": ["repository"]}]});
+
+    // Carrying other labels: the labelled scan is not this agent's.
+    app.send(
+        Method::PUT,
+        "/api/v1/agent/executors",
+        &[("authorization", &auth)],
+        able.to_string().as_bytes(),
+    )
+    .await;
+    fixtures::execute(
+        &app.db,
+        &format!("update t_agent set labels = 'arm, other' where id = '{AGENT}'"),
+    )
+    .await
+    .expect("labels");
+    assert_eq!(app.poll(&key, "0").await.0, StatusCode::NO_CONTENT);
+
+    // The right label — matched whatever its case and spaces — but no available executor runs an
+    // image: nothing, and no 412 — the executor is down, not the key.
+    fixtures::execute(
+        &app.db,
+        &format!("update t_agent set labels = ' GPU , other' where id = '{AGENT}'"),
+    )
+    .await
+    .expect("labels");
+    app.send(
+        Method::PUT,
+        "/api/v1/agent/executors",
+        &[("authorization", &auth)],
+        unable.to_string().as_bytes(),
+    )
+    .await;
+    assert_eq!(app.poll(&key, "0").await.0, StatusCode::NO_CONTENT);
+
+    // Able to: the labelled scan.
+    app.send(
+        Method::PUT,
+        "/api/v1/agent/executors",
+        &[("authorization", &auth)],
+        able.to_string().as_bytes(),
+    )
+    .await;
+    let (status, _, task) = app.poll(&key, "0").await;
+    assert_eq!(
+        (status, task["scanId"].as_i64()),
+        (StatusCode::OK, Some(gpu)),
+        "{task}"
+    );
+    assert_eq!(app.status_of(source).await, "pending");
+    assert_eq!(app.status_of(delayed).await, "pending");
+
+    // A delayed scan ahead in the queue does not hide a due one behind it.
+    fixtures::execute(
+        &app.db,
+        &format!("update t_agent set max_concurrent = 4 where id = '{AGENT}'"),
+    )
+    .await
+    .expect("limit");
+    let due = app.image_scan("team/due", 30, None).await;
+    let (status, _, task) = app.poll(&key, "0").await;
+    assert_eq!(
+        (status, task["scanId"].as_i64()),
+        (StatusCode::OK, Some(due)),
+        "{task}"
+    );
+    assert_eq!(app.status_of(delayed).await, "pending");
+}
+
+#[tokio::test]
+async fn a_scan_whose_target_is_gone_fails_at_the_claim_and_a_wait_is_honoured() {
+    let app = App::new("agent_claim_wait").await;
+    let key = app.agent(AGENT, "edge-1", None).await;
+    let broken = fixtures::PendingScan {
+        repository: None,
+        container: None,
+        required_label: None,
+        created_at: app.clock.now(),
+        not_before: None,
+    };
+    let broken = fixtures::pending_scan(&app.db, &broken)
+        .await
+        .expect("scan");
+
+    assert_eq!(app.poll(&key, "0").await.0, StatusCode::NO_CONTENT);
+    let stored = fixtures::pairs(
+        &app.db,
+        &format!("select status, error from t_scan where id = {broken}"),
+    )
+    .await
+    .expect("scan");
+    assert_eq!(
+        stored,
+        [(
+            "failed".to_owned(),
+            format!(
+                "Attempt 1 of 3 could not run for agent \"edge-1\", and another attempt would meet the same refusal: Scan {broken} names neither a repository nor a container."
+            )
+        )]
+    );
+
+    let (status, _, problem) = app.poll(&key, "soon").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{problem}");
+
+    // A scan queued while the agent waits is handed to it before the wait runs out.
+    let db = app.db.clone();
+    let now = app.clock.now();
+    let queue = tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(1_200)).await;
+        let container = fixtures::container(&db, "team/late", "2.0")
+            .await
+            .expect("container");
+        let scan = fixtures::PendingScan {
+            repository: None,
+            container: Some(container),
+            required_label: None,
+            created_at: now,
+            not_before: None,
+        };
+        fixtures::pending_scan(&db, &scan).await.expect("scan")
+    });
+    let started = std::time::Instant::now();
+    let (status, _, task) = app.poll(&key, "5").await;
+    let late = queue.await.expect("queued");
+    assert_eq!(
+        (status, task["scanId"].as_i64()),
+        (StatusCode::OK, Some(late)),
+        "{task}"
+    );
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+
+    // Nothing to take: the answer comes when the wait has run out, not before.
+    let started = std::time::Instant::now();
+    let (status, _, _) = app.poll(&key, "1").await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(
+        started.elapsed() >= std::time::Duration::from_secs(1),
+        "{:?}",
+        started.elapsed()
+    );
+    // Past thirty seconds a wait is held to thirty; a negative one is none.
+    let started = std::time::Instant::now();
+    assert_eq!(app.poll(&key, "-5").await.0, StatusCode::NO_CONTENT);
+    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+}

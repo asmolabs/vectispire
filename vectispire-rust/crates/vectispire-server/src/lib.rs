@@ -8,6 +8,7 @@ pub mod agent_auth;
 pub mod auth;
 pub mod clock;
 pub mod config;
+pub mod dispatch;
 pub mod error;
 pub mod extract;
 pub mod headers;

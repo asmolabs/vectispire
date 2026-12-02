@@ -27,6 +27,7 @@ pub struct Config {
     pub bootstrap: Option<(String, String)>,
     /// The built interface (`dx build`), served with the API on one origin.
     pub ui_dir: Option<PathBuf>,
+    pub scanning: crate::state::Scanning,
 }
 
 impl std::fmt::Debug for Config {
@@ -125,6 +126,11 @@ impl Config {
             ui_dir: env("VECTISPIRE_UI_DIR")
                 .filter(|d| !d.is_empty())
                 .map(PathBuf::from),
+            scanning: crate::state::Scanning {
+                image_platform: env("VECTISPIRE_IMAGE_SCAN_PLATFORM")
+                    .map(|p| p.trim().to_owned())
+                    .filter(|p| !p.is_empty()),
+            },
         })
     }
 }

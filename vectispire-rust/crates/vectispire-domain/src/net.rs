@@ -1,0 +1,391 @@
+//! Address classification, decided on the bytes and never on the text — Java's `IpAddresses` and
+//! `LinkLocalHosts.isLinkLocalLiteral` (no resolution here: the domain does no I/O, and the name
+//! a URL carries is resolved and checked again where the clone runs).
+//!
+//! An earlier Java guard compared string prefixes, and a URL parser normalizes an IPv6 address
+//! before anyone reads it: `::ffff:127.0.0.1` comes back as `::ffff:7f00:1`, which the pattern
+//! matching never saw. So a literal is first read into its bytes, **the way the JDK reads it**
+//! (`InetAddress.ofLiteral`), and only the bytes are classified.
+//!
+//! **Which strings count as a literal is a contract, not a detail.** Rust's `Ipv4Addr::from_str`
+//! refuses `2852039166` and `169.254.43518`; the JDK reads both as `169.254.169.254`, and the
+//! repository URL rules refuse them on that reading. A parser that disagreed would accept, in
+//! Rust, a URL Java refuses — so [`parse_literal`] is the JDK's algorithm, proven by values the
+//! JVM computed (`tests/java_parity.rs`).
+
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+/// The first twelve bytes of an IPv6 that wraps an IPv4.
+const V4_MAPPED: [u8; 12] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff];
+/// `64:ff9b::/96`, the NAT64 translation prefix: the last four bytes are the IPv4.
+const NAT64: [u8; 12] = [0, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0];
+/// `64:ff9b:1::/48`, NAT64 for local use (RFC 8215): the last four bytes again.
+const NAT64_LOCAL: [u8; 6] = [0, 0x64, 0xff, 0x9b, 0, 1];
+/// `2002::/16`, 6to4: bytes two to five are the IPv4 the tunnel ends at.
+const SIX_TO_FOUR: [u8; 2] = [0x20, 0x02];
+/// `2001:0::/32`, Teredo: the client's IPv4 is the last four bytes, each inverted.
+const TEREDO: [u8; 4] = [0x20, 0x01, 0, 0];
+/// AWS's metadata service on an IPv6-only instance, `fd00:ec2::254`, inside unique local.
+const AWS_METADATA_V6: Ipv6Addr = Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254);
+
+/// The metadata services outside the link-local range: Alibaba Cloud (inside carrier-grade NAT),
+/// Oracle Cloud's legacy endpoint, and Azure's WireServer — a public address.
+const METADATA_V4: [Ipv4Addr; 3] = [
+    Ipv4Addr::new(100, 100, 100, 200),
+    Ipv4Addr::new(192, 0, 0, 192),
+    Ipv4Addr::new(168, 63, 129, 16),
+];
+
+/// True when `host` is an address literal in the link-local range, or a cloud metadata address —
+/// Java's `LinkLocalHosts.isLinkLocalLiteral`. One pair of brackets is removed first, as a URL's
+/// host carries them around an IPv6 address. A name is not a literal and answers `false`: what it
+/// resolves to is checked where the clone runs.
+#[must_use]
+pub fn is_link_local_literal(host: &str) -> bool {
+    let unbracketed = host
+        .strip_prefix('[')
+        .and_then(|inner| inner.strip_suffix(']'))
+        .unwrap_or(host);
+    parse_literal(unbracketed).is_some_and(|address| is_link_local(address) || is_metadata(address))
+}
+
+/// `169.254.0.0/16` and `fe80::/10`, however an IPv6 wraps the IPv4 — where the instance
+/// metadata lives.
+#[must_use]
+pub fn is_link_local(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(v4) => is_link_local_v4(v4),
+        IpAddr::V6(v6) => match embedded_v4(v6) {
+            Some(v4) => is_link_local_v4(v4),
+            None => {
+                let [first, second, ..] = v6.octets();
+                first == 0xfe && second & 0xc0 == 0x80
+            }
+        },
+    }
+}
+
+/// The metadata services that do not live in the link-local range, in IPv4 as in IPv6. Each sits
+/// in a range an internal policy accepts, so being private is no refusal there.
+#[must_use]
+pub fn is_metadata(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(v4) => METADATA_V4.contains(&v4),
+        IpAddr::V6(v6) => match embedded_v4(v6) {
+            Some(v4) => METADATA_V4.contains(&v4),
+            None => v6 == AWS_METADATA_V6,
+        },
+    }
+}
+
+fn is_link_local_v4(address: Ipv4Addr) -> bool {
+    let [first, second, ..] = address.octets();
+    first == 169 && second == 254
+}
+
+/// The IPv4 an IPv6 carries, if there is one. Every wrapping is one more spelling of the same
+/// destination, and missing one is enough to reopen the bypass: `::ffff:a.b.c.d`, NAT64 (public
+/// and local-use), 6to4, Teredo (inverted), and the obsolete `::a.b.c.d` — but not `::` and `::1`,
+/// the unspecified address and loopback.
+fn embedded_v4(address: Ipv6Addr) -> Option<Ipv4Addr> {
+    let bytes = address.octets();
+    let last = Ipv4Addr::new(bytes[12], bytes[13], bytes[14], bytes[15]);
+    if bytes[..12] == V4_MAPPED || bytes[..12] == NAT64 || bytes.starts_with(&NAT64_LOCAL) {
+        return Some(last);
+    }
+    if bytes.starts_with(&SIX_TO_FOUR) {
+        return Some(Ipv4Addr::new(bytes[2], bytes[3], bytes[4], bytes[5]));
+    }
+    if bytes.starts_with(&TEREDO) {
+        return Some(Ipv4Addr::from(!u32::from(last)));
+    }
+    if bytes[..12].iter().all(|&b| b == 0) && u32::from(last) > 1 {
+        return Some(last);
+    }
+    None
+}
+
+/// An address literal read as the JDK reads it (`InetAddress.ofLiteral`), or `None` for a name.
+///
+/// IPv4 first (`Inet4Address.ofLiteral`): one to four **decimal** parts, the last filling the
+/// remaining bytes (`169.254.43518`, `2852039166`), at most fifteen characters, leading zeros read
+/// as decimal. Then IPv6 (`Inet6Address.ofLiteral`): one pair of brackets removed, `::` and a
+/// dotted IPv4 tail accepted, and an IPv4-mapped address answered as the IPv4 it maps.
+///
+/// **One difference, unreachable from a URL.** A zone (`fe80::1%eth0`) names a network interface;
+/// the JDK accepts it only if this machine has one by that name, so its answer depends on the host
+/// it runs on. Here the address part decides, whatever the zone — the refusal does not depend on the
+/// machine. No URL reaches this with a `%`: the URL rules refuse one in the authority, and the host
+/// name pattern refuses it in an allowlist entry.
+#[must_use]
+pub fn parse_literal(text: &str) -> Option<IpAddr> {
+    if text.is_empty() {
+        return None;
+    }
+    parse_v4(text)
+        .map(IpAddr::V4)
+        .or_else(|| parse_v6_literal(text))
+}
+
+/// `IPAddressUtil.textToNumericFormatV4`, with `jdk.net.allowAmbiguousIPAddressLiterals` unset (the
+/// default): ASCII decimal digits only.
+fn parse_v4(text: &str) -> Option<Ipv4Addr> {
+    // Java measures `String.length()`; any non-ASCII character fails the digit test anyway.
+    if text.is_empty() || text.chars().count() > 15 {
+        return None;
+    }
+    let mut bytes = [0_u8; 4];
+    let mut filled = 0;
+    let mut value: u64 = 0;
+    let mut new_part = true;
+    for c in text.chars() {
+        if c == '.' {
+            if new_part || value > 0xff || filled == 3 {
+                return None;
+            }
+            bytes[filled] = u8::try_from(value).ok()?;
+            filled += 1;
+            value = 0;
+            new_part = true;
+        } else {
+            value = value * 10 + u64::from(c.to_digit(10)?);
+            new_part = false;
+        }
+    }
+    // The last part fills every byte left: 32 bits alone, 24 after one part, 16 after two, 8 after three.
+    let width = (4 - filled) * 8;
+    if new_part || value >= 1_u64 << width {
+        return None;
+    }
+    let tail = value.to_be_bytes();
+    bytes[filled..].copy_from_slice(&tail[8 - (4 - filled)..]);
+    Some(Ipv4Addr::from(bytes))
+}
+
+/// `Inet6Address.ofLiteral` → `parseAddressString(text, true)`.
+fn parse_v6_literal(text: &str) -> Option<IpAddr> {
+    let chars: Vec<char> = text.chars().collect();
+    let unbracketed: &[char] = match chars.as_slice() {
+        ['[', inner @ .., ']'] if chars.len() > 2 => inner,
+        all => all,
+    };
+    let (address, zone) = match unbracketed.iter().position(|&c| c == '%') {
+        Some(percent) => (&unbracketed[..percent], Some(&unbracketed[percent + 1..])),
+        None => (unbracketed, None),
+    };
+    // `textToNumericFormatV6` refuses a `%` with nothing after it, and needs two characters at least
+    // (the zone included: it measures the whole string).
+    if unbracketed.len() < 2 || zone.is_some_and(<[char]>::is_empty) {
+        return None;
+    }
+    match parse_v6(address)? {
+        // An IPv4-mapped address with a zone is refused by the JDK.
+        IpAddr::V4(_) if zone.is_some() => None,
+        parsed => Some(parsed),
+    }
+}
+
+/// `IPAddressUtil.textToNumericFormatV6` (Solaris's `inet_pton`) on the address part, an
+/// IPv4-mapped result answered as the IPv4.
+fn parse_v6(chars: &[char]) -> Option<IpAddr> {
+    let mut bytes = [0_u8; 16];
+    let mut filled = 0;
+    let mut compressed_at: Option<usize> = None;
+    let mut index = 0;
+    // A leading `::` needs the second colon to be read now, or the first would close an empty group.
+    if chars.first() == Some(&':') {
+        index += 1;
+        if chars.get(index) != Some(&':') {
+            return None;
+        }
+    }
+    let mut token_start = index;
+    let mut saw_digit = false;
+    let mut value: u32 = 0;
+    while index < chars.len() {
+        let c = chars[index];
+        index += 1;
+        // `char::to_digit` reads ASCII digits only, as the JDK does with ambiguous literals refused.
+        if let Some(digit) = c.to_digit(16) {
+            value = (value << 4) | digit;
+            if value > 0xffff {
+                return None;
+            }
+            saw_digit = true;
+            continue;
+        }
+        if c == ':' {
+            token_start = index;
+            if !saw_digit {
+                if compressed_at.is_some() {
+                    return None;
+                }
+                compressed_at = Some(filled);
+                continue;
+            } else if index == chars.len() {
+                return None;
+            }
+            if filled + 2 > 16 {
+                return None;
+            }
+            bytes[filled..filled + 2].copy_from_slice(&u16::try_from(value).ok()?.to_be_bytes());
+            filled += 2;
+            saw_digit = false;
+            value = 0;
+            continue;
+        }
+        if c == '.' && filled + 4 <= 16 {
+            let tail: String = chars[token_start..].iter().collect();
+            if tail.matches('.').count() != 3 {
+                return None;
+            }
+            bytes[filled..filled + 4].copy_from_slice(&parse_v4(&tail)?.octets());
+            filled += 4;
+            saw_digit = false;
+            break;
+        }
+        return None;
+    }
+    if saw_digit {
+        if filled + 2 > 16 {
+            return None;
+        }
+        bytes[filled..filled + 2].copy_from_slice(&u16::try_from(value).ok()?.to_be_bytes());
+        filled += 2;
+    }
+    if let Some(at) = compressed_at {
+        if filled == 16 {
+            return None;
+        }
+        // Move the groups written after `::` to the end, zeros in between.
+        let moved = filled - at;
+        bytes.copy_within(at..filled, 16 - moved);
+        bytes[at..16 - moved].fill(0);
+        filled = 16;
+    }
+    if filled != 16 {
+        return None;
+    }
+    let address = Ipv6Addr::from(bytes);
+    if bytes[..12] == V4_MAPPED {
+        return Some(IpAddr::V4(Ipv4Addr::new(
+            bytes[12], bytes[13], bytes[14], bytes[15],
+        )));
+    }
+    Some(IpAddr::V6(address))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn literal(text: &str) -> IpAddr {
+        parse_literal(text).unwrap_or_else(|| panic!("{text} is a literal"))
+    }
+
+    /// `OutboundUrlGuardTest.refusesLinkLocalEverySpelling` and the tunnelled forms.
+    #[test]
+    fn link_local_in_every_spelling() {
+        for address in [
+            "169.254.169.254",
+            "::ffff:169.254.169.254",
+            "::ffff:a9fe:a9fe",
+            "64:ff9b::169.254.169.254",
+            "::169.254.169.254",
+            "fe80::1",
+            "febf::1",
+            "2002:a9fe:a9fe::1",
+            "64:ff9b:1::a9fe:a9fe",
+            "2001:0:1:2::5601:5601",
+        ] {
+            assert!(is_link_local(literal(address)), "{address}");
+            assert!(is_link_local_literal(address), "{address}");
+        }
+        assert!(is_link_local_literal("[fe80::1]"));
+        assert!(!is_link_local(literal("fec0::1")));
+    }
+
+    /// `OutboundUrlGuardTest.refusesMetadataOutsideLinkLocal`.
+    #[test]
+    fn metadata_outside_link_local() {
+        for address in [
+            "100.100.100.200",
+            "::ffff:100.100.100.200",
+            "fd00:ec2::254",
+            "192.0.0.192",
+            "168.63.129.16",
+        ] {
+            assert!(is_metadata(literal(address)), "{address}");
+            assert!(!is_link_local(literal(address)), "{address}");
+            assert!(is_link_local_literal(address), "{address}");
+        }
+        assert!(!is_metadata(literal("fd00:ec2::255")));
+        assert!(!is_link_local_literal("10.0.0.5"));
+        assert!(!is_link_local_literal("2002:0808:0808::1"));
+    }
+
+    #[test]
+    fn the_jdk_reads_short_ipv4_forms() {
+        assert_eq!(literal("2852039166"), literal("169.254.169.254"));
+        assert_eq!(literal("169.254.43518"), literal("169.254.169.254"));
+        assert_eq!(literal("169.16689662"), literal("169.254.169.254"));
+        assert_eq!(
+            literal("010.0.0.1"),
+            literal("10.0.0.1"),
+            "leading zeros are decimal"
+        );
+        assert_eq!(
+            parse_literal("0169.254.169.254"),
+            None,
+            "sixteen characters"
+        );
+        assert_eq!(parse_literal("169.254.169.254."), None);
+        assert_eq!(parse_literal("0x7f.0.0.1"), None);
+        assert_eq!(parse_literal("256.0.0.1"), None);
+        assert_eq!(parse_literal("1.2.3.4.5"), None);
+        assert_eq!(parse_literal("4294967296"), None);
+        assert_eq!(parse_literal("١٢٧.0.0.1"), None, "ASCII digits only");
+        assert_eq!(parse_literal("github.com"), None);
+        assert_eq!(parse_literal(""), None);
+    }
+
+    #[test]
+    fn ipv6_forms() {
+        assert_eq!(literal("::1"), IpAddr::V6(Ipv6Addr::LOCALHOST));
+        assert_eq!(literal("::"), IpAddr::V6(Ipv6Addr::UNSPECIFIED));
+        assert_eq!(literal("[::1]"), IpAddr::V6(Ipv6Addr::LOCALHOST));
+        assert_eq!(
+            literal("::ffff:10.0.0.1"),
+            IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)),
+            "mapped is the IPv4"
+        );
+        assert_eq!(
+            literal("1:2:3:4:5:6:7:8"),
+            IpAddr::V6(Ipv6Addr::new(1, 2, 3, 4, 5, 6, 7, 8))
+        );
+        assert_eq!(
+            literal("1::8"),
+            IpAddr::V6(Ipv6Addr::new(1, 0, 0, 0, 0, 0, 0, 8))
+        );
+        for refused in [
+            ":1",
+            "1:2:3:4:5:6:7:8:9",
+            "1::2::3",
+            "1:2:3:4:5:6:7::8",
+            "12345::",
+            "1:",
+            "::1.2.3",
+            "::ffff:1.2.3.4%1",
+            "fe80::1%",
+            "[]",
+            "g::1",
+        ] {
+            assert_eq!(parse_literal(refused), None, "{refused}");
+        }
+        assert_eq!(
+            literal("fe80::1%1"),
+            literal("fe80::1"),
+            "a numeric zone is the address"
+        );
+    }
+}

@@ -1,0 +1,228 @@
+# Tableau de bord — Vectispire en Rust
+
+Le suivi de la réécriture Rust (`vectispire-rust/`). **Les sections marquées « généré » sont lues dans le
+code** par `scripts/dashboard.py` — ne les modifiez pas à la main, elles seraient réécrites. Les autres
+sections s'écrivent à la main.
+
+```bash
+python3 vectispire-rust/scripts/dashboard.py            # met à jour les chiffres
+python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit courant à l'évolution
+```
+
+## En bref _(généré)_
+
+<!-- generated:overview -->
+État au 02/12/2026, `8087a8381` sur `rust-2` + 27 fichier(s) non commités.
+
+| Indicateur | Valeur | Progression |
+|---|---|---|
+| Routes Java servies par Rust | 19 / 322 | █░░░░░░░░░░░░░░░░░░░ 6 % |
+| Contrats externes (agent, CI/CD, entrants) | 8 / 67 | ██░░░░░░░░░░░░░░░░░░ 12 % |
+| Exigences ASVS niveau 2 implémentées | 118 / 194 applicables | ████████████░░░░░░░░ 61 % |
+| Exigences ASVS partielles / à faire | 20 / 51 | |
+| Tests (déclarés) | 133 | |
+| Lignes de Rust (`src/`) | 14387 | |
+<!-- /generated:overview -->
+
+## Décisions en attente
+
+| Posée le | Question | Pour qui | Contexte |
+|---|---|---|---|
+| 02/12/2026 | Durcir l'acceptation des URL de dépôt côté Java, Rust suivant ? `https://0169.254.169.254/x` et `git@169.254.169.254.:a/b` passent (lus comme des noms, rattrapés par le DNS au clone), `https://github.com:99999/a` passe avec le port 99999. | équipe Java | Reproduit à l'identique en Rust : c'est un contrat. |
+| 01/12/2026 | Amender la décision 0043 §3 : PostgreSQL est testé et supporté par Rust (17.6, 19.0), hors 1.0 côté Java. | produit | Écart noté dans `ARCHITECTURE.md`. |
+| 02/12/2026 | MySQL 8.4 LTS : l'ajouter à la campagne Rust (seul 9.4 tourne aujourd'hui) ? | produit | La campagne Java tourne 8.4 et 9.x. |
+
+## Prochaines étapes
+
+1. **Garde sortante** (SSRF) : les points réservés — démon Docker, base, API Kubernetes — et la garde de chaque appel sortant.
+2. **Tâches de dépôt** à la réclamation : règles d'URL rejouées, liste d'hôtes autorisés, jeu de règles actif et langages SAST, plugins, annonce de la clé de scellement (`POST /agent/sealing-key`), identifiants scellés, réponse 412.
+3. **Réception des résultats** (`POST /agent/jobs/{id}/result`) : attestation, ingestion, empreintes, backlog.
+4. Reprise des baux expirés (tâche de maintenance), administration des agents.
+5. L'agent Rust : types `HelloRequest`/`HelloResponse` du domaine, signature de ses rapports, exécution.
+6. Le reste de l'API CI/CD (43 routes), puis les écrans Dioxus.
+
+## Points d'attention
+
+- **Rien n'est poussé** : la branche `rust-2` n'existe qu'en local, le workflow `.github/workflows/rust.yml` n'a jamais tourné.
+- **Les scans de dépôt ne sont pas remis aux agents** (échec sûr) : ils restent en file tant que l'étape 2 n'est pas faite.
+- **Le build navigateur (wasm32, `dx`) n'a jamais tourné** : la chaîne d'outils locale n'a pas la cible ; l'interface n'est vérifiée que par rendu `dioxus-ssr`.
+- **RUSTSEC-2023-0071** (`rsa`, via `sqlx-mysql`) ignoré avec sa raison dans `deny.toml` : aucune clé RSA n'est utilisée.
+- Les suites base de données tournent sur les conteneurs `vectispire-rust-test-*` uniquement — jamais sur un autre conteneur de la machine.
+
+## Contrats externes _(généré)_
+
+Ce qu'un autre programme appelle — l'agent de la version précédente, les pipelines CI/CD, les
+intégrations — et qui doit répondre exactement comme Java.
+
+<!-- generated:contracts -->
+| Famille | Servies | Progression |
+|---|---|---|
+| Protocole agent | 5 / 9 | ███████████░░░░░░░░░ 56 % |
+| API CI/CD et intégrations | 2 / 43 | █░░░░░░░░░░░░░░░░░░░ 5 % |
+| Intégrations entrantes | 1 / 15 | █░░░░░░░░░░░░░░░░░░░ 7 % |
+
+<details><summary>Le détail, route par route</summary>
+
+**Protocole agent**
+
+- ✅ `PUT /api/v1/agent/executors`
+- ✅ `POST /api/v1/agent/hello`
+- ✅ `GET /api/v1/agent/jobs`
+- ✅ `POST /api/v1/agent/jobs/{}/failure`
+- ✅ `POST /api/v1/agent/jobs/{}/heartbeat`
+- ⬜ `POST /api/v1/agent/jobs/{}/result`
+- ⬜ `GET /api/v1/agent/plugins/{}/{}`
+- ⬜ `GET /api/v1/agent/rules/{}`
+- ⬜ `POST /api/v1/agent/sealing-key`
+
+**API CI/CD et intégrations**
+
+- ✅ `POST /api/v1/gate`
+- ⬜ `GET /api/v1/gate/verdicts`
+- ⬜ `POST /api/v1/repositories/{}/scan`
+- ⬜ `POST /api/v1/containers/{}/scan`
+- ⬜ `GET /api/v1/scans`
+- ⬜ `GET /api/v1/scans/{}`
+- ⬜ `GET /api/v1/scans/{}/sbom`
+- ✅ `GET /api/v1/repositories`
+- ⬜ `GET /api/v1/containers`
+- ⬜ `GET /api/v1/solutions`
+- ⬜ `GET /api/v1/solutions/{}/compliance`
+- ⬜ `GET /api/v1/projects/{}`
+- ⬜ `GET /api/v1/projects/{}/compliance`
+- ⬜ `GET /api/v1/projects/{}/components`
+- ⬜ `GET /api/v1/projects/{}/export`
+- ⬜ `GET /api/v1/projects/{}/checklists/{}/document`
+- ⬜ `GET /api/v1/schemas/project-export/{}`
+- ⬜ `GET /api/v1/issues`
+- ⬜ `GET /api/v1/issues/{}`
+- ⬜ `GET /api/v1/repositories/{}/sarif-imports`
+- ⬜ `POST /api/v1/repositories/{}/sarif-imports`
+- ⬜ `GET /api/v1/repositories/{}/build-sbom-imports`
+- ⬜ `POST /api/v1/repositories/{}/build-sbom-imports`
+- ⬜ `GET /api/v1/repositories/{}/coverage-imports`
+- ⬜ `POST /api/v1/repositories/{}/coverage-imports`
+- ⬜ `GET /api/v1/repositories/{}/test-report-imports`
+- ⬜ `POST /api/v1/repositories/{}/test-report-imports`
+- ⬜ `GET /api/v1/targets/{}/{}/issues.sarif`
+- ⬜ `GET /api/v1/targets/{}/{}/issues.csv`
+- ⬜ `GET /api/v1/targets/{}/{}/issues.csaf.json`
+- ⬜ `GET /api/v1/targets/{}/{}/vex`
+- ⬜ `GET /api/v1/targets/{}/{}/posture.pdf`
+- ⬜ `GET /api/v1/csaf/aggregate.json`
+- ⬜ `GET /api/v1/csaf/scans/{}/csaf.json`
+- ⬜ `GET /api/v1/cyclonedx/aggregate.json`
+- ⬜ `GET /api/v1/cyclonedx/projects/{}/cyclonedx-vex.json`
+- ⬜ `GET /api/v1/cyclonedx/scans/{}/cyclonedx-vex.json`
+- ⬜ `GET /api/v1/vex/aggregate.json`
+- ⬜ `GET /api/v1/vex/scans/{}/openvex.json`
+- ⬜ `GET /api/v1/compliance/summary`
+- ⬜ `GET /api/v1/compliance/frameworks/{}`
+- ⬜ `GET /api/v1/compliance/export.pdf`
+- ⬜ `GET /api/v1/compliance/evidence-bundle.zip`
+
+**Intégrations entrantes**
+
+- ⬜ `GET /scim/v2/Users`
+- ⬜ `POST /scim/v2/Users`
+- ⬜ `GET /scim/v2/Users/{}`
+- ⬜ `PUT /scim/v2/Users/{}`
+- ⬜ `PATCH /scim/v2/Users/{}`
+- ⬜ `DELETE /scim/v2/Users/{}`
+- ⬜ `GET /scim/v2/Groups`
+- ⬜ `POST /scim/v2/Groups`
+- ⬜ `GET /scim/v2/Groups/{}`
+- ⬜ `PUT /scim/v2/Groups/{}`
+- ⬜ `PATCH /scim/v2/Groups/{}`
+- ⬜ `DELETE /scim/v2/Groups/{}`
+- ⬜ `POST /api/v1/tickets/webhook/{}`
+- ⬜ `GET /api/v1/scorecards/badges/{}.svg`
+- ✅ `GET /actuator/health`
+
+</details>
+<!-- /generated:contracts -->
+
+## Modules _(généré)_
+
+<!-- generated:modules -->
+| Module Java | État | Détail |
+|---|---|---|
+| schema (Flyway) | ✅ done, both engines | history and schema identical to Flyway 12.4.0's on MySQL and on PostgreSQL (`tests/database.rs`), a Flyway-migrated database opens unchanged, and Flyway validates what this migrator wrote |
+| access — sign-in, sessions, password change, roles, visibility | 🟡 partial | password sign-in, `me`, sign-out, password change (sessions closed, API keys revoked), bootstrap account, visibility by grants, teams and projects. Agent keys: see agents. Missing: MFA (an MFA account is refused, fail closed), SSO/OIDC, SCIM, integration API keys, accounts and teams administration, the database-backed throttle |
+| audit | ✅ done but the mirror | append under the chain lock, list, operation types, verify. No file mirror yet (`mirrored: false`) |
+| crypto | ✅ done for what is stored | SecretCipher v2 (opens what the JVM sealed), EncryptionKey, Argon2id, session tokens, the agent report attestation (Ed25519, JVM-signed vectors). Missing: agent sealing envelope, cosign |
+| gate | 🟡 verdict and policies done | `POST /gate` (recorded), `GET/PUT/DELETE /gate/policies…`, on both engines. Missing: the verdict register's list (`GET /gate/verdicts`), the security overview, the SIEM event of a refusal, and the coverage rule (a stored policy asking for it answers 503, fail closed) |
+| issues | 🟡 fingerprint done | (JVM vectors), backlog to do |
+| targets | 🟡 list only | , narrowed by visibility; the URL rules done with JVM values (90 URLs, 15 allow-lists). Creation, edition, deletion to do |
+| agents | 🟡 protocol, part one, server side | agent authentication by integration key (`Authorization: Bearer` or `X-API-Key`, scope `agent`, Argon2id, expiry, disabled agent named), `POST /agent/hello`, `PUT /agent/executors`, `POST /agent/jobs/{id}/heartbeat`, `POST /agent/jobs/{id}/failure` (Ed25519 attestation when the key is pinned, scrubbed reason, retry or fail, audited) — Java's answers, on both engines. `GET /agent/jobs` (long-poll up to 30 s, one re-check a second, the limit in `X-Vectispire-Max-Concurrent`, labels, announced executors, the delay before a retry, the take within the limit behind the agent's row lock, an undelivered scan put back) — **image scans only**. Missing: repository tasks (URL rules again, host allow-list and reserved endpoints, rule set, plugins, sealed credentials and the 412), result ingestion, the lapsed-lease sweep, agents administration. The agent binary: configuration, `hello`; claims nothing yet |
+| scanning, checklists, compliance, forges, inventory, reportplugins, plugins, posture, threatintel, tickets, platform, exports, rules, notifications, siem, outbound, settings (routes), outbox, ai, reporting, maintenance | ⬜ to do |  |
+| interface | 🟡 shell | sign-in, password change, repositories, audit log, gate policies (read), menu by role, English and French. Checked by `dioxus-ssr` renders; the browser build is not yet run here |
+
+_Lu dans le tableau des modules d'`ARCHITECTURE.md`: c'est là qu'un état se met à jour._
+<!-- /generated:modules -->
+
+## OWASP ASVS 5.0 niveau 2 _(généré)_
+
+Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_RUST.fr.md).
+
+<!-- generated:asvs -->
+| Chapitre | ✅ | 🟡 | ❌ | ⚠️ | ➖ | Implémenté (sur l'applicable) |
+|---|---|---|---|---|---|---|
+| V1 Encoding and Sanitization | 13 | 0 | 1 | 0 | 13 | █████████░ 93 % |
+| V2 Validation and Business Logic | 8 | 2 | 1 | 0 | 0 | ███████░░░ 73 % |
+| V3 Web Frontend Security | 11 | 0 | 0 | 1 | 7 | █████████░ 92 % |
+| V4 API and Web Service | 2 | 1 | 0 | 0 | 7 | ███████░░░ 67 % |
+| V5 File Handling | 1 | 0 | 0 | 0 | 8 | ██████████ 100 % |
+| V6 Authentication | 15 | 2 | 14 | 0 | 4 | █████░░░░░ 48 % |
+| V7 Session Management | 12 | 1 | 2 | 0 | 3 | ████████░░ 80 % |
+| V8 Authorization | 4 | 2 | 0 | 0 | 1 | ███████░░░ 67 % |
+| V9 Self-contained Tokens | 0 | 0 | 0 | 0 | 7 | — |
+| V10 OAuth and OIDC | 0 | 0 | 29 | 0 | 0 | ░░░░░░░░░░ 0 % |
+| V11 Cryptography | 13 | 1 | 0 | 0 | 0 | █████████░ 93 % |
+| V12 Secure Communication | 1 | 3 | 0 | 4 | 1 | █░░░░░░░░░ 12 % |
+| V13 Configuration | 9 | 2 | 2 | 0 | 0 | ███████░░░ 69 % |
+| V14 Data Protection | 8 | 1 | 0 | 0 | 0 | █████████░ 89 % |
+| V15 Secure Coding and Architecture | 8 | 3 | 1 | 0 | 1 | ███████░░░ 67 % |
+| V16 Security Logging and Error Handling | 13 | 2 | 1 | 0 | 0 | ████████░░ 81 % |
+| V17 WebRTC | 0 | 0 | 0 | 0 | 7 | — |
+| Total | 118 | 20 | 51 | 5 | 59 | ██████░░░░ 61 % |
+<!-- /generated:asvs -->
+
+## Tests et taille _(généré)_
+
+<!-- generated:tests -->
+| Crate | Tests | Lignes (`src/`) |
+|---|---|---|
+| `agent` | 5 | 285 |
+| `crypto` | 12 | 820 |
+| `domain` | 72 | 6099 |
+| `server` | 21 | 2618 |
+| `storage` | 19 | 3310 |
+| `ui` | 4 | 1255 |
+
+_Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
+<!-- /generated:tests -->
+
+## Évolution _(généré)_
+
+Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précédent entre parenthèses.
+
+<!-- generated:history -->
+| Date | Commit | Routes | Contrats ext. | ASVS ✅ / 🟡 / ❌ | Tests | Lignes |
+|---|---|---|---|---|---|---|
+| 2026-12-02 | `8087a8381+` | 19 | 8 | 118 / 20 / 51 | 133 | 14387 |
+<!-- /generated:history -->
+
+## Commits _(généré)_
+
+<!-- generated:commits -->
+| Date | Commit | Sujet |
+|---|---|---|
+| 2026-12-02 | `8087a8381` | feat(rust): the agent protocol, server side — authentication, hello, executors, heartbeat, failure |
+| 2026-12-02 | `f4ad34bc8` | refactor(rust): Rust first, identical to Java only on external contracts |
+| 2026-12-02 | `23b303d57` | feat(rust): the gate — verdicts recorded, policies versioned, on both engines |
+| 2026-12-01 | `4844133cf` | chore(agents): the rust-rewriter agent and the rust-port-module and owasp-asvs skills |
+| 2026-12-01 | `c49ae09b3` | docs(security): the Rust rewrite's OWASP ASVS 5.0 register, in English and French |
+| 2026-12-01 | `52defdace` | feat(rust): an idiomatic rewrite in six crates, on MySQL and PostgreSQL |
+| 2026-11-09 | `bb5cb76c1` | Vectispire 1.0.0-rc.1 |
+<!-- /generated:commits -->

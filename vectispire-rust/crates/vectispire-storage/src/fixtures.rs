@@ -290,3 +290,41 @@ pub async fn claimed_scan(
     })?;
     Ok(id)
 }
+
+/// An image to scan; its id.
+pub async fn container(db: &Database, image_name: &str, tag: &str) -> Result<i64> {
+    insert_id(
+        db,
+        "insert into t_container (image_name, tag) values (?, ?)",
+        &[image_name, tag],
+    )
+    .await
+}
+
+/// A scan waiting in the queue, of a repository, an image or — to test a broken row — neither.
+#[derive(Debug, Clone, Copy)]
+pub struct PendingScan<'a> {
+    pub repository: Option<i64>,
+    pub container: Option<i64>,
+    pub required_label: Option<&'a str>,
+    pub created_at: Instant,
+    pub not_before: Option<Instant>,
+}
+
+pub async fn pending_scan(db: &Database, scan: &PendingScan<'_>) -> Result<i64> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql(
+            "insert into t_scan (repo_id, container_id, branch, status, required_agent_label, created_at, not_before)
+             values (?, ?, '', 'pending', ?, ?, ?)",
+        ))
+        .bind(scan.repository)
+        .bind(scan.container)
+        .bind(scan.required_label)
+        .bind(scan.created_at.offset_date_time())
+        .bind(scan.not_before.map(Instant::offset_date_time))
+        .execute(pool)
+        .await?;
+        Ok::<_, crate::StorageError>(())
+    })?;
+    scalar(db, "select max(id) from t_scan").await
+}

@@ -74,9 +74,12 @@ scripts/test-databases.sh mysql                      # each server: starts it, m
 scripts/test-databases.sh postgres17
 scripts/test-databases.sh postgres19
 python3 security/asvs/register.py --check
+python3 scripts/dashboard.py --record                # DASHBOARD.md and status/history.csv, in the same commit
 ```
 
-The same steps as `.github/workflows/rust.yml`. The database script starts containers of its own
+The same steps as `.github/workflows/rust.yml`, and one CI does not run: the dashboard's reading of the
+commit, marked `<parent>+`. Its hand-written sections (decisions waiting, next steps, points of
+attention) are updated with the change that settles or raises one — a figure is never typed there. The database script starts containers of its own
 (`vectispire-rust-test-*`) and never another one on the machine; the suites fail without a server, and
 that is not a flake. `cargo deny check` refuses an advisory, a licence or a source the project has not
 accepted, and `sqlx` anywhere but in `vectispire-storage`: an accepted advisory is an `ignore` entry

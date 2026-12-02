@@ -1,7 +1,7 @@
 //! Agents (`t_agent`) and the integration keys they authenticate with (`t_api_key`).
 
 use crate::{Database, Result, StorageError, flag, on};
-use vectispire_domain::agent::AgentId;
+use vectispire_domain::agent::{self, AgentId, Executors};
 use vectispire_domain::instant::Instant;
 use vectispire_domain::text::truncate_utf16;
 
@@ -16,6 +16,10 @@ pub struct Agent {
     /// The Ed25519 key an administrator pinned: when set, every report must be signed with it.
     pub signing_public_key: Option<String>,
     pub last_seen_at: Option<Instant>,
+    /// Normalized: what a scan's required label is compared with.
+    pub labels: Vec<String>,
+    /// What it last said it can run; `None` when it never said, or the column is unreadable.
+    pub executors: Option<Executors>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -27,6 +31,8 @@ struct AgentRow {
     credentials_mode: String,
     signing_public_key: Option<String>,
     last_seen_at: Option<time::OffsetDateTime>,
+    labels: Option<String>,
+    executors: Option<String>,
 }
 
 impl TryFrom<AgentRow> for Agent {
@@ -44,6 +50,8 @@ impl TryFrom<AgentRow> for Agent {
             credentials_mode: row.credentials_mode,
             signing_public_key: row.signing_public_key.filter(|k| !k.trim().is_empty()),
             last_seen_at: row.last_seen_at.map(Instant::from),
+            labels: agent::labels(row.labels.as_deref()),
+            executors: Executors::read(row.executors.as_deref()),
         })
     }
 }
@@ -117,7 +125,7 @@ pub async fn mark_key_used(db: &Database, key_id: &str, at: Instant) -> Result<(
 pub async fn agent_for_key(db: &Database, key_id: &str) -> Result<Option<Agent>> {
     let row: Option<AgentRow> = on!(db, |pool, engine| {
         let sql = format!(
-            "select id, name, {} as enabled, max_concurrent, credentials_mode, signing_public_key, last_seen_at
+            "select id, name, {} as enabled, max_concurrent, credentials_mode, signing_public_key, last_seen_at, labels, executors
                from t_agent where api_key_id = ?",
             engine.flag("enabled")
         );

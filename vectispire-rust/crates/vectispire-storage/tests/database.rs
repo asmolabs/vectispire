@@ -653,3 +653,93 @@ async fn a_released_attempt_is_the_one_still_held() {
     .expect("scan");
     assert_eq!(stored, [("failed".to_owned(), "now".to_owned())]);
 }
+
+/// Two polls of one agent — two processes sharing its key, two control planes — race behind the
+/// agent's row: under a limit of one, one takes and the other is told it is full, whatever rows they
+/// read. And one scan offered to two agents goes to one of them.
+#[tokio::test]
+async fn the_claim_holds_the_limit_and_hands_a_scan_once_under_concurrent_polls() {
+    let db = migrated("queue_claim_race").await;
+    let now = Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant");
+    let mut agents = Vec::new();
+    for n in 1..=2 {
+        let id = format!("00000000-0000-4000-8000-00000000000{n}");
+        let key = format!("00000000-0000-4000-8000-0000000000k{n}");
+        fixtures::api_key(&db, &key, "zsk_abcdefgh", "hash", "agent", None, now)
+            .await
+            .expect("key");
+        let agent = fixtures::AgentFixture {
+            id: &id,
+            name: "racer",
+            key_id: &key,
+            enabled: true,
+            max_concurrent: Some(1),
+            signing_public_key: None,
+        };
+        fixtures::agent(&db, &agent, now).await.expect("agent");
+        agents.push(vectispire_domain::agent::AgentId(id.parse().expect("uuid")));
+    }
+    let mut scans = Vec::new();
+    for n in 0..8 {
+        let container = fixtures::container(&db, &format!("img/{n}"), "1")
+            .await
+            .expect("container");
+        let scan = fixtures::PendingScan {
+            repository: None,
+            container: Some(container),
+            required_label: None,
+            created_at: now,
+            not_before: None,
+        };
+        scans.push(fixtures::pending_scan(&db, &scan).await.expect("scan"));
+    }
+    let lease = now + Duration::minutes(20);
+
+    // Eight polls of the first agent, each reading a different candidate.
+    let polls = scans.iter().map(|&scan| {
+        let db = db.clone();
+        let agent = agents[0];
+        tokio::spawn(async move {
+            vectispire_storage::queue::take_within_limit(&db, agent, 1, &[scan], now, lease).await
+        })
+    });
+    let taken = futures_taken(polls).await;
+    assert_eq!(taken, 1, "an agent with a limit of one holds one scan");
+    assert_eq!(
+        vectispire_storage::queue::count_held(&db, &agents[0].to_string(), now)
+            .await
+            .expect("held"),
+        1
+    );
+
+    // One scan, both agents (the second has room): taken once.
+    let contested = *scans.last().expect("scan");
+    let race = (0..2).flat_map(|_| agents.clone()).map(|agent| {
+        let db = db.clone();
+        tokio::spawn(async move {
+            vectispire_storage::queue::take_within_limit(&db, agent, 4, &[contested], now, lease)
+                .await
+        })
+    });
+    let _ = futures_taken(race).await;
+    let holders = fixtures::scalar(&db, &format!("select count(*) from t_scan where id = {contested} and status = 'scanning' and attempts = 1")).await.expect("count");
+    assert_eq!(holders, 1);
+}
+
+async fn futures_taken(
+    handles: impl Iterator<
+        Item = tokio::task::JoinHandle<
+            vectispire_storage::Result<vectispire_storage::queue::Taken>,
+        >,
+    >,
+) -> usize {
+    let mut taken = 0;
+    for handle in handles {
+        if let vectispire_storage::queue::Taken::Scan { .. } =
+            handle.await.expect("join").expect("take")
+        {
+            taken += 1;
+        }
+    }
+    taken
+}
