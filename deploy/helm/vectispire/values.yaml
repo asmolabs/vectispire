@@ -11,10 +11,10 @@
 
 image:
   repository: ghcr.io/asmolabs/vectispire
-  tag: "1.0.0-rc.2"
+  tag: "1.0.0-rc.3"
   # **By digest.** A tag can be moved; what was reviewed and what runs are then two images. The chart
   # refuses to render without one. `docker buildx imagetools inspect ghcr.io/asmolabs/vectispire:<tag>`.
-  digest: "sha256:1058a81a5d01426e202f041245879fbbd2a2a6fad71a3d58af92c145cf2194c2"
+  digest: "sha256:923b275ec557f36b34fd49e1efa4e27c6dcadd9e70fb611f95e77b1b519513e8"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -226,8 +226,8 @@ agents:
 
   image:
     repository: ghcr.io/asmolabs/vectispire-agent
-    tag: "1.0.0-rc.2"
-    digest: "sha256:d108ed52404eda90dcbae2eabda5f0cb9df764405ddd8df1f94c555f7c4f9e1d"
+    tag: "1.0.0-rc.3"
+    digest: "sha256:72f2cb4055d21f2fb84813f21a67dd6825ef410da35c06fc0519087329947bff"
     pullPolicy: IfNotPresent
 
   # **Required, and https://.** The control plane as the agent reaches it — through the Ingress. The agent
