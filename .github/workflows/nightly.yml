@@ -153,6 +153,9 @@ jobs:
           --health-timeout 5s
           --health-retries 30
     env:
+      # The Gradle home `setup-java` caches, named for the reason the `jvm` job gives: inside a job
+      # container Gradle would write to `/root/.gradle` and the cache would save nothing.
+      GRADLE_USER_HOME: /github/home/.gradle
       VECTISPIRE_DB_URL: jdbc:mysql://mysql:3306/vectispire
       VECTISPIRE_DB_USER: vectispire
       VECTISPIRE_DB_PASSWORD: vectispire-ci

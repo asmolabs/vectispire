@@ -737,17 +737,29 @@ jobs:
           --health-timeout 5s
           --health-retries 30
     env:
+      # **The Gradle home is named, because a job container has two.** The runner sets `HOME=/github/home`,
+      # which is where the cache step's `~` points, while Gradle takes Java's `user.home` from the
+      # password file — `/root` — so every run downloaded into a directory nobody saved ("Path
+      # Validation Error … no cache is being saved" at the end of each run, and no `gradle-` key was
+      # ever written). Each run fetched the whole build from Maven Central from GitHub's shared
+      # addresses, which Central answers with 429 Too Many Requests.
+      GRADLE_USER_HOME: /github/home/.gradle
       VECTISPIRE_TEST_DB_URL: jdbc:mysql://mysql:3306
       VECTISPIRE_TEST_DB_USER: root
       VECTISPIRE_TEST_DB_PASSWORD: vectispire-ci
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Keyed on everything that changes what Gradle resolves — the catalogue, the build scripts, the
+      # wrapper's version (which picks `buildSrc`'s Kotlin) and the verification metadata — and not on
+      # the catalogue alone. A key is written once and never updated, so a new one starts from the
+      # closest older cache rather than from nothing.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ hashFiles('vectispire-java/gradle/libs.versions.toml') }}
+          key: gradle-${{ hashFiles('vectispire-java/gradle/libs.versions.toml', 'vectispire-java/**/*.gradle.kts', 'vectispire-java/gradle/wrapper/gradle-wrapper.properties', 'vectispire-java/gradle/verification-metadata.xml') }}
+          restore-keys: gradle-
       # **Every artifact the build resolves is checked against `gradle/verification-metadata.xml`**
       # — a signature by a trusted key, or the sha256 recorded for an unsigned one — and a missing
       # entry fails the build. A restored cache does not skip it: Gradle checks the cached files on
@@ -991,6 +1003,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+          # Without it this job resolved the whole build from Maven Central on every push and was
+          # one of the jobs its 429s failed.
+          cache: gradle
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ui
@@ -1259,6 +1274,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+          # Without it this job resolved the whole build from Maven Central on every push and was
+          # one of the jobs its 429s failed.
+          cache: gradle
       - name: build the control plane image with Jib
         run: cd vectispire-java && ./gradlew :vectispire-core:jibDockerBuild -x test
       - name: the previous release's agent, by digest, verified with cosign
@@ -1486,6 +1504,9 @@ jobs:
           --health-timeout 5s
           --health-retries 30
     env:
+      # The Gradle home `setup-java` caches, named for the reason the `jvm` job gives: inside a job
+      # container Gradle would write to `/root/.gradle` and the cache would save nothing.
+      GRADLE_USER_HOME: /github/home/.gradle
       VECTISPIRE_DB_URL: jdbc:mysql://mysql:3306/vectispire
       VECTISPIRE_DB_USER: vectispire
       VECTISPIRE_DB_PASSWORD: vectispire-ci

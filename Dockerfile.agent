@@ -14,7 +14,10 @@ FROM eclipse-temurin:25-jdk-alpine@sha256:425f0b733cb23843bd78dbe5552513976d0cf1
 
 WORKDIR /src
 COPY vectispire-java/gradle/ gradle/
-COPY vectispire-java/gradlew vectispire-java/settings.gradle.kts vectispire-java/build.gradle.kts ./
+# `gradle.properties` too, though it carries the version and moves this layer with each release: its
+# retry settings are what carry this warm-up through Maven Central's 429s, and the warm-up was the
+# step that failed without them.
+COPY vectispire-java/gradlew vectispire-java/settings.gradle.kts vectispire-java/build.gradle.kts vectispire-java/gradle.properties ./
 COPY vectispire-java/buildSrc/ buildSrc/
 # Gradle refuses to configure a project whose directory is missing; the list comes from the
 # settings, as in `Dockerfile`, so that a new module cannot break this image either.
