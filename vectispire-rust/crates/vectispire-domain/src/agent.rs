@@ -99,6 +99,29 @@ pub mod concurrency {
 }
 
 wire_enum! {
+    /// Whether an agent is handed a repository's own credential (`delegated`) or clones with its
+    /// machine's (`local`).
+    pub enum CredentialsMode {
+        Local => "local",
+        Delegated => "delegated",
+    }
+}
+
+impl CredentialsMode {
+    /// An unreadable mode reads as `local` — never `delegated`: the safe reading of "I do not know
+    /// what this agent is allowed" is "not the deployment key".
+    #[must_use]
+    pub fn read(stored: &str) -> Self {
+        Self::from_wire(stored).unwrap_or(Self::Local)
+    }
+
+    #[must_use]
+    pub const fn delivers_credentials(self) -> bool {
+        matches!(self, Self::Delegated)
+    }
+}
+
+wire_enum! {
     /// What an executor can scan.
     pub enum ExecutorTarget {
         Repository => "repository",

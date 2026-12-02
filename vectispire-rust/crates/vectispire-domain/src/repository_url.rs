@@ -17,7 +17,7 @@
 //! Two forms are accepted and nothing else: a URL whose scheme is `https`, `ssh` or `git`, or the
 //! short SCP form `git@host:path` everyone copies out of GitHub.
 
-mod java_uri;
+pub(crate) mod java_uri;
 
 use crate::net::is_link_local_literal;
 use crate::text::{java_strip, java_trim};

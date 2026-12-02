@@ -317,3 +317,24 @@ pub async fn image(db: &Database, container_id: i64) -> Result<Option<ImageRefer
         tag: r.tag,
     }))
 }
+
+/// Puts this worker's scan back **and refunds the attempt its claim counted** — only for a claim that
+/// could never have been honoured and cannot repeat: a credential withheld because the repository
+/// gained its key between the selection and the delivery. The next selection leaves it out, so the
+/// refund is paid once; anywhere else a refund lets a scan circulate for ever.
+pub async fn requeue_refunded(db: &Database, scan_id: i64, worker: &str) -> Result<bool> {
+    on!(db, |pool, engine| {
+        let done = sqlx::query(&engine.sql(
+            "update t_scan set status = ?, error = null, claimed_by = null, claimed_at = null, lease_expires_at = null,
+                               not_before = null, attempts = case when attempts > 0 then attempts - 1 else 0 end
+              where id = ? and status = ? and claimed_by = ?",
+        ))
+        .bind(ScanStatus::Pending.wire_name())
+        .bind(scan_id)
+        .bind(ScanStatus::Scanning.wire_name())
+        .bind(worker)
+        .execute(pool)
+        .await?;
+        Ok(done.rows_affected() > 0)
+    })
+}

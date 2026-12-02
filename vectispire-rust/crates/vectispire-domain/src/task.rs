@@ -71,7 +71,8 @@ impl std::fmt::Debug for RepositoryTarget {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HttpsCredential {
     pub host: String,
-    pub username: String,
+    /// `None` when the forge wants none, which is not the empty name.
+    pub username: Option<String>,
     pub token: String,
 }
 

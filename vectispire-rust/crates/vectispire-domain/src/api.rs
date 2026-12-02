@@ -314,3 +314,15 @@ pub struct FailureReportResponse {
 pub struct Health {
     pub status: String,
 }
+
+/// `POST /api/v1/agent/sealing-key`: the agent's X25519 key (base64 SPKI), when it made it (epoch
+/// milliseconds) and the signature of its pinned key over both.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SealingKeyRequest {
+    #[serde(default)]
+    pub public_key: Option<String>,
+    #[serde(default)]
+    pub generation: Option<i64>,
+    #[serde(default)]
+    pub signature: Option<String>,
+}

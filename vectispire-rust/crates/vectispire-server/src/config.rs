@@ -6,14 +6,30 @@
 //! The environment is the wrong place for a secret — any client of the Docker socket proxy reads
 //! it through `inspect` — so the shipped compose hands them over as files.
 
+use crate::outbound::OutboundSettings;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use vectispire_crypto::EncryptionKey;
+use vectispire_domain::git_hosts::GitHostAllowlist;
+use vectispire_domain::outbound::{self, Unreadable};
+use vectispire_domain::text::is_java_whitespace;
 
-#[derive(Debug, thiserror::Error)]
+#[derive(thiserror::Error)]
 pub enum ConfigError {
     #[error("{name}: {reason}")]
     Invalid { name: &'static str, reason: String },
+    /// Where the daemon, the database or the cluster's API is cannot be read: Java's sentence, which
+    /// names the variable itself (and never repeats a datasource URL, which may carry a password).
+    #[error(transparent)]
+    Reserved(#[from] Unreadable),
+}
+
+/// The sentence, not the structure: `main` returns this error, and Rust prints a returned error with
+/// `Debug` — the operator would read `Reserved(DockerHostForm { value: … })` where Java's reason is due.
+impl std::fmt::Debug for ConfigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(self, f)
+    }
 }
 
 /// What the process needs to start.
@@ -28,6 +44,9 @@ pub struct Config {
     /// The built interface (`dx build`), served with the API on one origin.
     pub ui_dir: Option<PathBuf>,
     pub scanning: crate::state::Scanning,
+    /// Vectispire's own endpoints, refused to every outbound door, and the hosts repositories may be
+    /// cloned from.
+    pub outbound: OutboundSettings,
 }
 
 impl std::fmt::Debug for Config {
@@ -38,6 +57,7 @@ impl std::fmt::Debug for Config {
             .field("keys", &self.keys.len())
             .field("bootstrap", &self.bootstrap.as_ref().map(|(user, _)| user))
             .field("ui_dir", &self.ui_dir)
+            .field("outbound", &self.outbound)
             .finish_non_exhaustive()
     }
 }
@@ -76,14 +96,16 @@ impl Config {
             .transpose()?
             .unwrap_or(3180);
 
+        let configured_database = env("VECTISPIRE_DB_URL")
+            .unwrap_or_else(|| "jdbc:mysql://localhost:3306/vectispire".to_owned());
         let database_url = database_url(
-            &env("VECTISPIRE_DB_URL")
-                .unwrap_or_else(|| "jdbc:mysql://localhost:3306/vectispire".to_owned()),
+            &configured_database,
             env("VECTISPIRE_DB_USER").as_deref().unwrap_or("vectispire"),
             secret("VECTISPIRE_DB_PASSWORD")
                 .as_deref()
                 .unwrap_or_default(),
         )?;
+        let outbound = outbound_settings(env, &configured_database)?;
 
         let mut keys = Vec::new();
         if let Some(current) = secret("ENCRYPTION_KEY").filter(|k| !k.trim().is_empty()) {
@@ -131,7 +153,58 @@ impl Config {
                     .map(|p| p.trim().to_owned())
                     .filter(|p| !p.is_empty()),
             },
+            outbound,
         })
+    }
+}
+
+/// Java's `OutboundGuardConfiguration`: the daemon (`VECTISPIRE_DOCKER_HOST`, else `DOCKER_HOST`, as
+/// `ContainerRunner.resolveDockerHost` reads it — a socket found on disk reserves nothing, so the search
+/// for one is not repeated), the database, then the cluster's API service, in that order; and the host
+/// list. **An address that cannot be read stops the start**: a reservation that can vanish in silence
+/// is not one.
+fn outbound_settings(
+    env: &dyn Fn(&str) -> Option<String>,
+    database: &str,
+) -> Result<OutboundSettings, ConfigError> {
+    let set = |name: &str| env(name).filter(|v| !v.chars().all(is_java_whitespace));
+    let docker = set("VECTISPIRE_DOCKER_HOST")
+        .or_else(|| set("DOCKER_HOST"))
+        .unwrap_or_default();
+    let mut reserved = outbound::of_docker_host(&docker)?;
+    reserved.extend(outbound::of_datasource(&jdbc_form(database))?);
+    reserved.extend(outbound::of_kubernetes_service(
+        env("KUBERNETES_SERVICE_HOST").as_deref(),
+        env("KUBERNETES_SERVICE_PORT").as_deref(),
+    )?);
+    let git_hosts = GitHostAllowlist::parse(
+        env("VECTISPIRE_GIT_ALLOWED_HOSTS")
+            .as_deref()
+            .unwrap_or_default(),
+    )
+    .map_err(|e| ConfigError::Invalid {
+        name: "VECTISPIRE_GIT_ALLOWED_HOSTS",
+        reason: e.to_string(),
+    })?;
+    Ok(OutboundSettings {
+        reserved,
+        git_hosts,
+    })
+}
+
+/// The database URL as a JDBC one, for its reservations: this control plane also takes sqlx's
+/// `mysql://` and `postgres://` forms, which Java's datasource never sees and would refuse.
+fn jdbc_form(url: &str) -> String {
+    let trimmed = url.trim_start();
+    if let Some(rest) = trimmed.strip_prefix("mysql://") {
+        format!("jdbc:mysql://{rest}")
+    } else if let Some(rest) = trimmed
+        .strip_prefix("postgres://")
+        .or_else(|| trimmed.strip_prefix("postgresql://"))
+    {
+        format!("jdbc:postgresql://{rest}")
+    } else {
+        url.to_owned()
     }
 }
 
@@ -236,5 +309,126 @@ mod tests {
             })
         ));
         assert!(config(&[("VECTISPIRE_DB_URL", "jdbc:sqlite:/var/lib/v.db")], &[]).is_err());
+    }
+
+    fn reserved(c: &Config) -> Vec<String> {
+        c.outbound
+            .reserved
+            .iter()
+            .map(|e| match &e.host {
+                outbound::ReservedHost::Named(host) => format!("{host}:{} {}", e.port, e.what),
+                outbound::ReservedHost::Every => format!("*:{} {}", e.port, e.what),
+            })
+            .collect()
+    }
+
+    /// `OutboundGuardConfiguration.outboundUrlGuard`: the daemon, the database, the cluster, in order.
+    #[test]
+    fn the_reserved_endpoints_are_read_from_the_deployment() {
+        let c = config(
+            &[
+                (
+                    "VECTISPIRE_DB_URL",
+                    "jdbc:mysql://db-a,db-b:3307/vectispire",
+                ),
+                ("DOCKER_HOST", "tcp://docker-proxy:2375"),
+                ("KUBERNETES_SERVICE_HOST", "10.96.0.1"),
+                ("KUBERNETES_SERVICE_PORT", "443"),
+                (
+                    "VECTISPIRE_GIT_ALLOWED_HOSTS",
+                    "gitlab.corp.example, *.forge.example",
+                ),
+            ],
+            &[],
+        )
+        .expect("valid");
+        assert_eq!(
+            reserved(&c),
+            [
+                "docker-proxy:2375 the Docker daemon",
+                "db-a:3306 the database",
+                "db-a:33060 the database",
+                "db-b:3307 the database",
+                "db-b:33060 the database",
+                "10.96.0.1:443 the Kubernetes API",
+                "*:6443 the Kubernetes API server",
+                "*:10250 the kubelet",
+            ]
+        );
+        assert!(c.outbound.git_hosts.restricts());
+
+        let defaults = config(&[], &[]).expect("valid");
+        assert_eq!(
+            reserved(&defaults),
+            [
+                "localhost:3306 the database",
+                "localhost:33060 the database"
+            ],
+            "the default database, no daemon over the network, no cluster"
+        );
+        assert!(!defaults.outbound.git_hosts.restricts());
+    }
+
+    #[test]
+    fn the_daemon_vectispire_is_told_of_wins() {
+        let c = config(
+            &[
+                ("VECTISPIRE_DOCKER_HOST", "tcp://socket-proxy:2375"),
+                ("DOCKER_HOST", "ssh://ignored"),
+                ("VECTISPIRE_DB_URL", "postgres://u:p@pg:5433/v"),
+            ],
+            &[],
+        )
+        .expect("valid");
+        assert_eq!(
+            reserved(&c),
+            [
+                "socket-proxy:2375 the Docker daemon",
+                "pg:5433 the database"
+            ],
+            "sqlx's form is read as its JDBC one"
+        );
+    }
+
+    /// `OutboundGuardWiringTest.anUnreadableAddressIsRefused` and the Kubernetes port: Java's sentence,
+    /// and no start. (`jdbc:mysql+srv` is refused before, as a URL this control plane cannot connect to;
+    /// the domain's tests hold its sentence.)
+    #[test]
+    fn an_unreadable_address_stops_the_start() {
+        for (vars, sentence) in [
+            (
+                &[("DOCKER_HOST", "ssh://admin@docker-host")][..],
+                "DOCKER_HOST \"ssh://admin@docker-host\" is not a form Vectispire can read the daemon's address from (unix://, npipe://, tcp://, http:// or https://), so it cannot keep settings from sending requests to the daemon. Correct it, or unset it to use the socket.",
+            ),
+            (
+                &[("VECTISPIRE_DB_URL", "jdbc:mysql://user:secret@db:0/v")],
+                "The datasource URL cannot be read for the hosts it connects to — \"0\" is not a port. Vectispire refuses to start rather than let settings send requests to its own infrastructure.",
+            ),
+            (
+                &[
+                    ("KUBERNETES_SERVICE_HOST", "127.0.0.9"),
+                    ("KUBERNETES_SERVICE_PORT", "https"),
+                ],
+                "KUBERNETES_SERVICE_HOST 127.0.0.9 cannot be read for the hosts it connects to — \"https\" is not a port. Vectispire refuses to start rather than let settings send requests to its own infrastructure.",
+            ),
+        ] {
+            match config(vars, &[]) {
+                Err(error @ ConfigError::Reserved(_)) => assert_eq!(error.to_string(), sentence),
+                other => panic!("{vars:?}: {other:?}"),
+            }
+        }
+        assert!(matches!(
+            config(
+                &[(
+                    "VECTISPIRE_GIT_ALLOWED_HOSTS",
+                    "ok.example, 169.254.169.254"
+                )],
+                &[]
+            ),
+            Err(ConfigError::Invalid {
+                name: "VECTISPIRE_GIT_ALLOWED_HOSTS",
+                ..
+            })
+        ));
     }
 }

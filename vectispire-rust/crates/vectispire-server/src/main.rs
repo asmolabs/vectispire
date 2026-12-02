@@ -1,9 +1,11 @@
 //! `vectispire` — the control plane.
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 use vectispire_domain::account::Username;
 use vectispire_server::clock::Clock;
 use vectispire_server::config::Config;
+use vectispire_server::outbound::{Outbound, SystemResolver};
 use vectispire_server::{AppState, router};
 use vectispire_storage::{Database, migrate, users};
 
@@ -16,7 +18,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .json()
         .init();
 
-    let config = Config::from_env()?;
+    let config = Config::from_env().inspect_err(|error| {
+        tracing::error!(%error, "the configuration stops the start");
+    })?;
     tracing::info!(?config, "starting");
     if config.keys.is_empty() {
         tracing::warn!("ENCRYPTION_KEY is not set: no secret can be stored or read");
@@ -28,7 +32,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!(applied = report.applied.len(), "schema up to date");
 
     let clock = Clock::System;
-    let state = AppState::with_scanning(db.clone(), clock.clone(), config.keys, config.scanning)?;
+    let outbound = Outbound::new(config.outbound, Arc::new(SystemResolver));
+    tracing::info!(
+        reserved = outbound.guard.reserved().len(),
+        restricted = outbound.git_hosts.restricts(),
+        "outbound guard ready"
+    );
+    let state = AppState::configured(
+        db.clone(),
+        clock.clone(),
+        config.keys,
+        config.scanning,
+        outbound,
+    )?;
     if let Some((username, password)) = &config.bootstrap {
         bootstrap(&state, username, password).await?;
     }

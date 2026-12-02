@@ -22,6 +22,7 @@ pub mod queue;
 pub mod sessions;
 pub mod settings;
 pub mod targets;
+pub mod tasks;
 pub mod users;
 pub mod visibility;
 

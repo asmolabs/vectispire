@@ -2,6 +2,7 @@
 
 use crate::clock::Clock;
 use crate::error::ApiError;
+use crate::outbound::{GitHosts, Outbound, OutboundGuard};
 use crate::throttle::LoginThrottle;
 use axum::http::StatusCode;
 use std::sync::Arc;
@@ -27,6 +28,12 @@ pub struct Inner {
     pub queue: vectispire_domain::queue::Policy,
     pub scanning: Scanning,
     pub throttle: LoginThrottle,
+    /// Every outbound destination is checked by it: the policy on private addresses, the metadata
+    /// ranges, and Vectispire's own endpoints (the daemon, the database, the cluster's API).
+    pub outbound: OutboundGuard,
+    /// The hosts repositories may be cloned from, with the guard's reserved endpoints refused whatever
+    /// it lists — asked before every repository task is handed out.
+    pub git_hosts: GitHosts,
     /// Argon2 holds 19 MiB a derivation: a burst of sign-ins without a bound is a way to exhaust
     /// the process's memory.
     derivations: Semaphore,
@@ -64,11 +71,23 @@ impl AppState {
         Self::with_scanning(db, clock, keys, Scanning::default())
     }
 
+    /// No reserved endpoint and no host list ([`Outbound::unrestricted`]): for tests. A deployment's
+    /// state is built by [`Self::configured`] from its [`crate::config::Config`].
     pub fn with_scanning(
         db: Database,
         clock: Clock,
         keys: Vec<EncryptionKey>,
         scanning: Scanning,
+    ) -> Result<Self, vectispire_crypto::PasswordError> {
+        Self::configured(db, clock, keys, scanning, Outbound::unrestricted())
+    }
+
+    pub fn configured(
+        db: Database,
+        clock: Clock,
+        keys: Vec<EncryptionKey>,
+        scanning: Scanning,
+        outbound: Outbound,
     ) -> Result<Self, vectispire_crypto::PasswordError> {
         Ok(Self(Arc::new(Inner {
             db,
@@ -79,6 +98,8 @@ impl AppState {
             queue: vectispire_domain::queue::Policy::default(),
             scanning,
             throttle: LoginThrottle::default(),
+            outbound: outbound.guard,
+            git_hosts: outbound.git_hosts,
             derivations: Semaphore::new(CONCURRENT_DERIVATIONS),
             stand_in_hash: vectispire_crypto::hash_password(
                 "stand-in: no account has this password",

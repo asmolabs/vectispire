@@ -78,6 +78,82 @@ pub fn is_metadata(address: IpAddr) -> bool {
     }
 }
 
+/// `0.0.0.0/8` and `::`, however wrapped: no host, but a connection to them reaches this machine on
+/// Linux, as loopback would — and it walked past a reservation written `localhost`, which resolves to
+/// `127.0.0.1` and never to `0.0.0.0`. Nothing legitimate is addressed that way.
+#[must_use]
+pub fn is_unspecified(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(v4) => v4.octets()[0] == 0,
+        IpAddr::V6(v6) => embedded_v4(v6).map_or(v6.is_unspecified(), |v4| v4.octets()[0] == 0),
+    }
+}
+
+/// `127.0.0.0/8` and `::1`, however wrapped: one machine, whichever of its addresses is written.
+#[must_use]
+pub fn is_loopback(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(v4) => v4.octets()[0] == 127,
+        IpAddr::V6(v6) => {
+            embedded_v4(v6).map_or(v6 == Ipv6Addr::LOCALHOST, |v4| v4.octets()[0] == 127)
+        }
+    }
+}
+
+/// Whether the address is routable on the public Internet — Java's `IpAddresses.isGlobal`, written
+/// out rather than taken from `Ipv4Addr`'s predicates: every range omitted from a list like this is
+/// an internal destination a public webhook can reach. An IPv6 carrying an IPv4 is decided by the
+/// IPv4.
+#[must_use]
+pub fn is_global(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(v4) => is_global_v4(v4),
+        IpAddr::V6(v6) => embedded_v4(v6).map_or_else(|| is_global_v6(v6), is_global_v4),
+    }
+}
+
+fn is_global_v4(address: Ipv4Addr) -> bool {
+    match address.octets() {
+        [0 | 10 | 127, ..] => false,
+        [100, 64..=127, ..] => false, // carrier-grade NAT, 100.64.0.0/10
+        [169, 254, ..] | [172, 16..=31, ..] | [192, 168, ..] => false,
+        [192, 0, ..] => false,       // 192.0.0.0/24 and 192.0.2.0/24
+        [198, 18 | 19, ..] => false, // benchmarking
+        [198, 51, ..] | [203, 0, ..] => false,
+        [first, ..] => first < 224, // multicast and reserved above
+    }
+}
+
+fn is_global_v6(address: Ipv6Addr) -> bool {
+    let [first, second, third, fourth, ..] = address.octets();
+    !(address.is_unspecified()
+        || address == Ipv6Addr::LOCALHOST
+        || first & 0xfe == 0xfc // fc00::/7, unique local
+        || (first == 0xfe && second & 0xc0 == 0x80) // fe80::/10
+        || (first == 0xfe && second & 0xc0 == 0xc0) // fec0::/10, site-local
+        || [first, second, third, fourth] == [0x20, 0x01, 0x0d, 0xb8] // 2001:db8::/32, documentation
+        || first == 0xff) // multicast
+}
+
+/// An address written as Java's `InetAddress.getHostAddress()` writes it — the text the guard's
+/// refusals carry: an IPv4-mapped address as the IPv4, an IPv6 as eight groups in lower-case hex
+/// without leading zeros and **without `::` compression** (`fe80:0:0:0:0:0:0:1`, where Rust's
+/// `Display` writes `fe80::1`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct HostAddress(pub IpAddr);
+
+impl std::fmt::Display for HostAddress {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0.to_canonical() {
+            IpAddr::V4(v4) => write!(f, "{v4}"),
+            IpAddr::V6(v6) => {
+                let [a, b, c, d, e, g, h, i] = v6.segments();
+                write!(f, "{a:x}:{b:x}:{c:x}:{d:x}:{e:x}:{g:x}:{h:x}:{i:x}")
+            }
+        }
+    }
+}
+
 fn is_link_local_v4(address: Ipv4Addr) -> bool {
     let [first, second, ..] = address.octets();
     first == 169 && second == 254
@@ -322,6 +398,86 @@ mod tests {
         assert!(!is_metadata(literal("fd00:ec2::255")));
         assert!(!is_link_local_literal("10.0.0.5"));
         assert!(!is_link_local_literal("2002:0808:0808::1"));
+    }
+
+    /// `OutboundUrlGuardTest.refusesTheUnspecifiedAddress`.
+    #[test]
+    fn unspecified_in_every_spelling() {
+        for address in ["0.0.0.0", "0.1.2.3", "::", "::ffff:0.0.0.0", "::0.1.2.3"] {
+            assert!(is_unspecified(literal(address)), "{address}");
+        }
+        for address in ["::1", "1.0.0.0", "::ffff:1.2.3.4"] {
+            assert!(!is_unspecified(literal(address)), "{address}");
+        }
+    }
+
+    /// `OutboundUrlGuardTest.loopbackIsOneMachineForAReservation`'s spellings.
+    #[test]
+    fn loopback_in_every_spelling() {
+        for address in [
+            "127.0.0.1",
+            "127.0.0.2",
+            "127.255.0.1",
+            "::1",
+            "::ffff:127.0.0.9",
+            "2002:7f00:1::",
+        ] {
+            assert!(is_loopback(literal(address)), "{address}");
+        }
+        for address in ["::", "128.0.0.1", "::2", "fe80::1"] {
+            assert!(!is_loopback(literal(address)), "{address}");
+        }
+    }
+
+    /// `OutboundUrlGuardTest.PublicOnly` and `TunnelledForms`.
+    #[test]
+    fn what_is_public() {
+        for address in [
+            "127.0.0.1",
+            "10.0.0.1",
+            "172.16.0.1",
+            "192.168.1.1",
+            "100.64.0.1",
+            "198.18.0.1",
+            "::1",
+            "fc00::1",
+            "::ffff:127.0.0.1",
+            "2002:7f00:1::",
+            "2002:a00:1::",
+            "fec0::1",
+            "2001:db8::1",
+            "2001:0:1:2::80ff:fffe",
+            "224.0.0.1",
+            "ff02::1",
+            "::",
+            "192.0.2.1",
+            "203.0.113.5",
+        ] {
+            assert!(!is_global(literal(address)), "{address}");
+        }
+        for address in [
+            "93.184.216.34",
+            "2002:0808:0808::1",
+            "2606:4700::1111",
+            "172.32.0.1",
+            "100.128.0.1",
+        ] {
+            assert!(is_global(literal(address)), "{address}");
+        }
+    }
+
+    #[test]
+    fn addresses_are_written_as_the_jdk_writes_them() {
+        let text = |address: &str| HostAddress(literal(address)).to_string();
+        assert_eq!(text("169.254.169.254"), "169.254.169.254");
+        assert_eq!(text("fe80::1"), "fe80:0:0:0:0:0:0:1");
+        assert_eq!(text("::"), "0:0:0:0:0:0:0:0");
+        assert_eq!(text("::169.254.169.254"), "0:0:0:0:0:0:a9fe:a9fe");
+        assert_eq!(
+            HostAddress(IpAddr::V6(Ipv4Addr::new(10, 0, 0, 1).to_ipv6_mapped())).to_string(),
+            "10.0.0.1",
+            "a mapped address from a resolver is the IPv4"
+        );
     }
 
     #[test]

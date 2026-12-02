@@ -12,6 +12,7 @@ pub mod dispatch;
 pub mod error;
 pub mod extract;
 pub mod headers;
+pub mod outbound;
 pub mod routes;
 pub mod state;
 pub mod throttle;

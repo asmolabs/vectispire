@@ -40,6 +40,10 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
         .route("/api/v1/agent/hello", post(agent::hello))
         .route("/api/v1/agent/jobs", get(agent::claim_job))
         .route(
+            "/api/v1/agent/sealing-key",
+            post(agent::announce_sealing_key),
+        )
+        .route(
             "/api/v1/agent/executors",
             axum::routing::put(agent::report_executors),
         )

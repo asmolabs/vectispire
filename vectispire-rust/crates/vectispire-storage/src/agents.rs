@@ -20,6 +20,8 @@ pub struct Agent {
     pub labels: Vec<String>,
     /// What it last said it can run; `None` when it never said, or the column is unreadable.
     pub executors: Option<Executors>,
+    /// The X25519 key the agent announced and its pinned key vouched for: what credentials are sealed for.
+    pub sealing_public_key: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -33,6 +35,7 @@ struct AgentRow {
     last_seen_at: Option<time::OffsetDateTime>,
     labels: Option<String>,
     executors: Option<String>,
+    sealing_public_key: Option<String>,
 }
 
 impl TryFrom<AgentRow> for Agent {
@@ -52,6 +55,7 @@ impl TryFrom<AgentRow> for Agent {
             last_seen_at: row.last_seen_at.map(Instant::from),
             labels: agent::labels(row.labels.as_deref()),
             executors: Executors::read(row.executors.as_deref()),
+            sealing_public_key: row.sealing_public_key.filter(|k| !k.trim().is_empty()),
         })
     }
 }
@@ -125,7 +129,7 @@ pub async fn mark_key_used(db: &Database, key_id: &str, at: Instant) -> Result<(
 pub async fn agent_for_key(db: &Database, key_id: &str) -> Result<Option<Agent>> {
     let row: Option<AgentRow> = on!(db, |pool, engine| {
         let sql = format!(
-            "select id, name, {} as enabled, max_concurrent, credentials_mode, signing_public_key, last_seen_at, labels, executors
+            "select id, name, {} as enabled, max_concurrent, credentials_mode, signing_public_key, last_seen_at, labels, executors, sealing_public_key
                from t_agent where api_key_id = ?",
             engine.flag("enabled")
         );
@@ -218,5 +222,35 @@ pub async fn record_seen(
             .execute(pool)
             .await?;
         Ok(())
+    })
+}
+
+/// Takes a sealing key the agent's pinned key vouched for, **unless an equal or newer generation is
+/// already held** — a replayed announcement cannot bring back a key whose private half may have
+/// leaked. The same key at the same generation is accepted again: an agent repeating itself is not
+/// refused for being consistent. `false` when refused (or the agent is gone).
+pub async fn accept_sealing_key(
+    db: &Database,
+    id: AgentId,
+    key: &str,
+    generation: i64,
+) -> Result<bool> {
+    on!(db, |pool, engine| {
+        let done = sqlx::query(&engine.sql(
+            "update t_agent set sealing_public_key = ?, sealing_key_generation = ?
+              where id = ?
+                and (sealing_key_generation is null
+                     or sealing_key_generation < ?
+                     or (sealing_key_generation = ? and sealing_public_key = ?))",
+        ))
+        .bind(key)
+        .bind(generation)
+        .bind(id.to_string())
+        .bind(generation)
+        .bind(generation)
+        .bind(key)
+        .execute(pool)
+        .await?;
+        Ok(done.rows_affected() > 0)
     })
 }

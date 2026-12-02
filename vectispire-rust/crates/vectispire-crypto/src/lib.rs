@@ -9,6 +9,7 @@ pub mod attestation;
 mod cipher;
 mod key;
 mod password;
+pub mod sealing;
 mod token;
 
 pub use cipher::{Context, Decrypted, FORMAT_PREFIX, SecretState, open, open_with_any, seal};

@@ -81,6 +81,17 @@ pub struct GitHostAllowlist<R = NoReservedEndpoints> {
     reserved: R,
 }
 
+/// The empty list — the setting left blank: every host but the reserved endpoints, once
+/// [`GitHostAllowlist::refusing`] names them.
+impl Default for GitHostAllowlist {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+            reserved: NoReservedEndpoints,
+        }
+    }
+}
+
 impl GitHostAllowlist {
     /// The comma-separated setting; blank is the empty list, which restricts nothing. Each entry is
     /// trimmed, lower-cased and read as [`HostName::parse`] reads a host, `*.` kept as a suffix

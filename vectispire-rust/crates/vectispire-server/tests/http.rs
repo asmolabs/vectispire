@@ -21,6 +21,12 @@ use vectispire_storage::{Database, fixtures, migrate, settings, users};
 
 const PASSWORD: &str = "a long enough passphrase";
 
+/// The installation's encryption key in these tests: 32 bytes of 3, in base64.
+fn test_key() -> vectispire_crypto::EncryptionKey {
+    vectispire_crypto::EncryptionKey::derive("AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=")
+        .expect("key")
+}
+
 struct App {
     router: Router,
     db: Database,
@@ -29,6 +35,10 @@ struct App {
 
 impl App {
     async fn new(name: &str) -> Self {
+        Self::with_outbound(name, vectispire_server::outbound::Outbound::unrestricted()).await
+    }
+
+    async fn with_outbound(name: &str, outbound: vectispire_server::outbound::Outbound) -> Self {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL")
             .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
         let db = fixtures::fresh_database(&url, &format!("vectispire_rust_http_{name}"))
@@ -36,7 +46,14 @@ impl App {
             .expect("a fresh database");
         migrate::migrate(&db).await.expect("migrate");
         let clock = Clock::fixed(Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant"));
-        let state = AppState::new(db.clone(), clock.clone(), Vec::new()).expect("state");
+        let state = AppState::configured(
+            db.clone(),
+            clock.clone(),
+            vec![test_key()],
+            Default::default(),
+            outbound,
+        )
+        .expect("state");
         let router =
             router(state, None).layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
         Self { router, db, clock }
@@ -1698,18 +1715,18 @@ async fn a_claim_hands_an_image_task_within_the_agent_s_limit() {
 }
 
 #[tokio::test]
-async fn a_claim_follows_labels_executors_delays_and_leaves_repositories_queued() {
+async fn a_claim_follows_labels_executors_and_delays() {
     let app = App::new("agent_claim_select").await;
     let key = app.agent(AGENT, "edge-1", None).await;
     let now = app.clock.now();
-    // Oldest of all, and not handed out by this build: it waits, its attempts unspent.
+    // Oldest of all, and for an agent labelled `nobody`: it waits, its attempts unspent.
     let repository = fixtures::repository(&app.db, "https://git.example/a.git", "a")
         .await
         .expect("repository");
     let queued = fixtures::PendingScan {
         repository: Some(repository),
         container: None,
-        required_label: None,
+        required_label: Some("nobody"),
         created_at: now - Duration::minutes(60),
         not_before: None,
     };
@@ -1884,4 +1901,585 @@ async fn a_scan_whose_target_is_gone_fails_at_the_claim_and_a_wait_is_honoured()
     let started = std::time::Instant::now();
     assert_eq!(app.poll(&key, "-5").await.0, StatusCode::NO_CONTENT);
     assert!(started.elapsed() < std::time::Duration::from_secs(1));
+}
+
+// ---- The sealing key: POST /api/v1/agent/sealing-key. ----
+
+/// From `java parity/Sealing.java`: an X25519 key, a generation, and the pinned key's (seed 32 × 7)
+/// signatures over them for AGENT — the current statement and the one an older agent signed.
+const SEALING_KEY: &str = "MCowBQYDK2VuAyEAV9tLNZ8jrl4Ubk4lEgVnBHIlBjSMFQwUdT0Mkz0E1CE=";
+const SEALING_GENERATION: i64 = 1_767_225_600_000;
+const SIGNED_BY_AN_OLDER_AGENT: &str =
+    "0GrL+yZK/z3fwcR/6UrwBCioTNSGkPlV9c79rx/KwERf5P4+gVesqGlGch50Sa46rw5dO6y81XBTjN9cgvv3DQ==";
+
+#[tokio::test]
+async fn a_sealing_key_is_believed_only_signed_by_the_pinned_key_and_never_older() {
+    use vectispire_crypto::sealing::{KeyPair, sign_announcement};
+    let app = App::new("agent_sealing_key").await;
+    let agent_id = vectispire_domain::agent::AgentId(AGENT.parse().expect("uuid"));
+    let announce = |key: &str, generation: i64, signature: Option<&str>| {
+        json!({"public_key": key, "generation": generation, "signature": signature}).to_string()
+    };
+    let signed = |key: &str, generation: i64| {
+        sign_announcement(SEED, agent_id, generation, key).expect("signature")
+    };
+
+    // No pinned key: nothing to verify against, so nothing is believed — the administrator's fix.
+    let unpinned = app
+        .agent("6f1c1a52-6a0e-4a35-9a43-0d3c2b1a0f01", "unpinned", None)
+        .await;
+    let auth = bearer(&unpinned);
+    let (status, problem) = app
+        .send(
+            Method::POST,
+            "/api/v1/agent/sealing-key",
+            &[("authorization", &auth)],
+            announce(SEALING_KEY, 5, Some("x")).as_bytes(),
+        )
+        .await;
+    assert_eq!(
+        (status, problem["code"].as_str()),
+        (StatusCode::PRECONDITION_FAILED, Some("precondition-failed")),
+        "{problem}"
+    );
+    assert!(
+        problem["detail"]
+            .as_str()
+            .expect("detail")
+            .starts_with("No signing key is pinned for agent \"unpinned\"")
+    );
+
+    let pinned = vectispire_crypto::attestation::public_key(SEED).expect("public key");
+    let key = app.agent(AGENT, "edge-1", Some(&pinned)).await;
+    let auth = bearer(&key);
+    let post = |body: String| {
+        let auth = auth.clone();
+        let app = &app;
+        async move {
+            app.send(
+                Method::POST,
+                "/api/v1/agent/sealing-key",
+                &[("authorization", &auth)],
+                body.as_bytes(),
+            )
+            .await
+        }
+    };
+
+    for unreadable in [
+        announce("not a key", 5, Some("x")),
+        announce(SEALING_KEY, 0, Some("x")),
+        json!({"generation": 5}).to_string(),
+    ] {
+        let (status, problem) = post(unreadable).await;
+        assert_eq!(
+            (status, problem["detail"].as_str()),
+            (
+                StatusCode::BAD_REQUEST,
+                Some(
+                    "A sealing key announcement needs an X25519 public key, a positive generation and a signature."
+                )
+            )
+        );
+    }
+
+    // Not signed by the pinned key, or signed by an agent from before bound envelopes: refused, audited, named.
+    let stranger = KeyPair::generate();
+    let forged = sign_announcement(
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        agent_id,
+        5,
+        stranger.public_key(),
+    )
+    .expect("signature");
+    let (status, problem) = post(announce(stranger.public_key(), 5, Some(&forged))).await;
+    assert_eq!(
+        (status, problem["detail"].as_str()),
+        (
+            StatusCode::FORBIDDEN,
+            Some(
+                "The sealing key's signature does not verify against the signing key pinned for \"edge-1\". No credential will be sealed for it."
+            )
+        )
+    );
+    assert_eq!(
+        post(announce(
+            SEALING_KEY,
+            SEALING_GENERATION,
+            Some(SIGNED_BY_AN_OLDER_AGENT)
+        ))
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    let refused = app.audited("AGENT_SEALING_KEY_REFUSED").await;
+    assert_eq!(refused.len(), 2);
+    assert_eq!(refused[0].0, AGENT);
+    assert_eq!(
+        refused[0].1,
+        "Sealing key refused for agent \"edge-1\": its signature does not verify against the pinned signing key. No credential is sealed for it."
+    );
+    assert!(
+        refused[1]
+            .1
+            .contains("signed by an agent older than this control plane"),
+        "{}",
+        refused[1].1
+    );
+    let held =
+        format!("select count(*) from t_agent where id = '{AGENT}' and sealing_public_key is null");
+    assert_eq!(fixtures::scalar(&app.db, &held).await.expect("count"), 1);
+
+    // Signed: accepted and audited once; the same announcement again is not refused for being consistent.
+    let (status, problem) = post(announce(
+        SEALING_KEY,
+        SEALING_GENERATION,
+        Some(&signed(SEALING_KEY, SEALING_GENERATION)),
+    ))
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{problem}");
+    assert_eq!(
+        post(announce(
+            SEALING_KEY,
+            SEALING_GENERATION,
+            Some(&signed(SEALING_KEY, SEALING_GENERATION))
+        ))
+        .await
+        .0,
+        StatusCode::NO_CONTENT
+    );
+    let accepted = app.audited("AGENT_SEALING_KEY_ACCEPTED").await;
+    assert_eq!(
+        accepted,
+        [(
+            AGENT.to_owned(),
+            format!(
+                "Sealing key accepted for agent \"edge-1\", signed with its pinned key (generation {SEALING_GENERATION}). Credentials delegated to it are sealed for this key."
+            )
+        )]
+    );
+    let stored = fixtures::texts(
+        &app.db,
+        &format!("select sealing_public_key from t_agent where id = '{AGENT}'"),
+    )
+    .await
+    .expect("key");
+    assert_eq!(stored, [SEALING_KEY]);
+
+    // An older generation — a replay, a clock put back — cannot bring a key back, even signed.
+    let older = KeyPair::generate();
+    let (status, problem) = post(announce(
+        older.public_key(),
+        SEALING_GENERATION - 1,
+        Some(&signed(older.public_key(), SEALING_GENERATION - 1)),
+    ))
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+    assert_eq!(app.audited("AGENT_SEALING_KEY_REFUSED").await.len(), 3);
+    // A newer one rotates it.
+    let newer = KeyPair::generate();
+    assert_eq!(
+        post(announce(
+            newer.public_key(),
+            SEALING_GENERATION + 1,
+            Some(&signed(newer.public_key(), SEALING_GENERATION + 1))
+        ))
+        .await
+        .0,
+        StatusCode::NO_CONTENT
+    );
+    let stored = fixtures::texts(
+        &app.db,
+        &format!("select sealing_public_key from t_agent where id = '{AGENT}'"),
+    )
+    .await
+    .expect("key");
+    assert_eq!(stored, [newer.public_key()]);
+}
+
+// ---- Repository tasks: the credential sealed for the verified key, or withheld. ----
+
+const DEPLOY_KEY: &str = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjE=\n-----END OPENSSH PRIVATE KEY-----\n";
+
+impl App {
+    /// A repository with a pending scan queued `minutes_ago`; its id and the scan's.
+    async fn repository_scan(&self, url: &str, minutes_ago: i64) -> (i64, i64) {
+        let repository = fixtures::repository(&self.db, url, "repo")
+            .await
+            .expect("repository");
+        let scan = fixtures::PendingScan {
+            repository: Some(repository),
+            container: None,
+            required_label: None,
+            created_at: self.clock.now() - Duration::minutes(minutes_ago),
+            not_before: None,
+        };
+        (
+            repository,
+            fixtures::pending_scan(&self.db, &scan).await.expect("scan"),
+        )
+    }
+
+    /// An SSH key encrypted at rest under `key`, attached to the repository.
+    async fn deployment_key(
+        &self,
+        repository: i64,
+        id: &str,
+        key: &vectispire_crypto::EncryptionKey,
+    ) {
+        let sealed = vectispire_crypto::seal(
+            key,
+            DEPLOY_KEY,
+            &vectispire_crypto::Context::ssh_private_key(id),
+        )
+        .expect("seal");
+        fixtures::execute(&self.db, &format!("insert into t_ssh_key (id, name, private_key, created_at) values ('{id}', 'deploy', '{sealed}', '2026-06-01 12:00:00')"))
+            .await
+            .expect("key");
+        fixtures::execute(
+            &self.db,
+            &format!("update t_repository set ssh_key_id = '{id}' where id = {repository}"),
+        )
+        .await
+        .expect("attach");
+    }
+
+    async fn announce_sealing_key(&self, key: &str, sealing: &vectispire_crypto::sealing::KeyPair) {
+        let agent = vectispire_domain::agent::AgentId(AGENT.parse().expect("uuid"));
+        let signature =
+            vectispire_crypto::sealing::sign_announcement(SEED, agent, 5, sealing.public_key())
+                .expect("signature");
+        let body =
+            json!({"public_key": sealing.public_key(), "generation": 5, "signature": signature})
+                .to_string();
+        let (status, problem) = self
+            .send(
+                Method::POST,
+                "/api/v1/agent/sealing-key",
+                &[("authorization", &bearer(key))],
+                body.as_bytes(),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{problem}");
+    }
+
+    async fn delegated_agent(&self) -> String {
+        let pinned = vectispire_crypto::attestation::public_key(SEED).expect("public key");
+        let key = self.agent(AGENT, "edge-1", Some(&pinned)).await;
+        fixtures::execute(&self.db, &format!("update t_agent set credentials_mode = 'delegated', max_concurrent = 8 where id = '{AGENT}'")).await.expect("mode");
+        key
+    }
+}
+
+#[tokio::test]
+async fn a_delegated_agent_is_handed_a_credential_only_sealed_for_its_verified_key() {
+    use vectispire_crypto::sealing::{Context, KeyPair};
+    let app = App::new("agent_claim_sealed").await;
+    let key = app.delegated_agent().await;
+    let (keyed, keyed_scan) = app
+        .repository_scan("git@git.example:team/api.git", 30)
+        .await;
+    app.deployment_key(keyed, "5d2c1a52-6a0e-4a35-9a43-0d3c2b1a0001", &test_key())
+        .await;
+    let (_, keyless_scan) = app
+        .repository_scan("https://git.example/team/web.git", 20)
+        .await;
+
+    // The keyed scan is older, and skipped: this agent cannot be handed its key.
+    let (status, _, task) = app.poll(&key, "0").await;
+    assert_eq!(
+        (status, task["scanId"].as_i64()),
+        (StatusCode::OK, Some(keyless_scan)),
+        "{task}"
+    );
+    assert_eq!(task["task"]["target"]["privateKey"], Value::Null);
+    // Only it is left: 412, naming the step that is missing, and the scan untouched.
+    let (status, _, problem) = app.poll(&key, "0").await;
+    assert_eq!(
+        (status, problem["code"].as_str()),
+        (StatusCode::PRECONDITION_FAILED, Some("credential-withheld")),
+        "{problem}"
+    );
+    assert!(problem["detail"].as_str().expect("detail").ends_with("it has announced none that verified. An agent announces one at start; one older than this version cannot, and must be updated."));
+    let untouched = format!(
+        "select count(*) from t_scan where id = {keyed_scan} and status = 'pending' and attempts = 0"
+    );
+    assert_eq!(
+        fixtures::scalar(&app.db, &untouched).await.expect("count"),
+        1
+    );
+
+    // Its sealing key announced and verified; the rules, SAST and a plugin in place.
+    let sealing = KeyPair::generate();
+    app.announce_sealing_key(&key, &sealing).await;
+    fixtures::execute(
+        &app.db,
+        "insert into t_setting (`key`, value) values ('sast_enabled', 'true')",
+    )
+    .await
+    .expect("sast");
+    fixtures::execute(
+        &app.db,
+        r#"insert into t_semgrep_rule_set (name, files, content_hash, rule_count, file_count, size_bytes, is_active, uploaded_at)
+           values ('team rules', '[{"path":"rule-0001.yaml","originalName":"java/sqli.yaml","content":"rules: []"}]', 'abc123', 1, 1, 9, true, '2026-06-01 12:00:00')"#,
+    )
+    .await
+    .expect("rules");
+    fixtures::execute(
+        &app.db,
+        "insert into t_solution (name, created_at) values ('estate', '2026-06-01 12:00:00')",
+    )
+    .await
+    .expect("solution");
+    let solution = fixtures::scalar(&app.db, "select max(id) from t_solution")
+        .await
+        .expect("solution");
+    fixtures::execute(&app.db, &format!("insert into t_project (solution_id, name, created_at) values ({solution}, 'api', '2026-06-01 12:00:00')")).await.expect("project");
+    let project = fixtures::scalar(&app.db, "select max(id) from t_project")
+        .await
+        .expect("project");
+    fixtures::execute(&app.db, &format!("update t_repository set project_id = {project}, sub_path = 'services/api' where id = {keyed}")).await.expect("file");
+    fixtures::execute(&app.db, "insert into t_plugin (id, name, manifest_digest, enabled, created_at, created_by, updated_at, updated_by) values ('licences', 'Licences', 'd1g3st', true, '2026-06-01 12:00:00', 'admin', '2026-06-01 12:00:00', 'admin')").await.expect("plugin");
+    fixtures::execute(&app.db, &format!("insert into t_plugin_activation (plugin_id, project_id, activated_at, activated_by) values ('licences', {project}, '2026-06-01 12:00:00', 'admin')")).await.expect("activation");
+
+    let (status, _, claimed) = app.poll(&key, "0").await;
+    assert_eq!(
+        (status, claimed["scanId"].as_i64()),
+        (StatusCode::OK, Some(keyed_scan)),
+        "{claimed}"
+    );
+    let task = &claimed["task"];
+    let target = &task["target"];
+    assert_eq!(
+        (
+            target["kind"].as_str(),
+            target["url"].as_str(),
+            target["branch"].as_str(),
+            target["subPath"].as_str(),
+            &target["https"]
+        ),
+        (
+            Some("repository"),
+            Some("git@git.example:team/api.git"),
+            Some("main"),
+            Some("services/api"),
+            &Value::Null
+        )
+    );
+    let envelope = target["privateKey"].as_str().expect("sealed key");
+    assert!(
+        envelope.starts_with("sealed:v2:"),
+        "never in the clear: {envelope}"
+    );
+    assert_eq!(
+        sealing
+            .open(envelope, &Context::deployment_key())
+            .as_deref(),
+        Some(DEPLOY_KEY)
+    );
+    assert_eq!(
+        (&task["rulesHash"], &task["steps"], &task["plugins"]),
+        (
+            &json!("abc123"),
+            &json!(["DEPENDENCIES", "SECRETS", "IAC", "SAST"]),
+            &json!([{"id": "licences", "digest": "d1g3st", "runsUnsigned": false}])
+        )
+    );
+    let languages = fixtures::texts(
+        &app.db,
+        &format!("select sast_languages from t_scan where id = {keyed_scan}"),
+    )
+    .await
+    .expect("languages");
+    assert_eq!(languages, ["java,python"]);
+    assert_eq!(
+        app.audited("AGENT_CREDENTIAL_SENT").await,
+        [(
+            keyed_scan.to_string(),
+            format!(
+                "Deployment key delegated to agent \"edge-1\" for scan {keyed_scan}, sealed for the agent's verified sealing key."
+            )
+        )]
+    );
+}
+
+#[tokio::test]
+async fn a_repository_task_is_refused_for_good_when_its_url_or_credential_cannot_be_used() {
+    use vectispire_crypto::sealing::{Context, KeyPair};
+    let app = App::new("agent_claim_refused").await;
+    let key = app.delegated_agent().await;
+    let sealing = KeyPair::generate();
+    app.announce_sealing_key(&key, &sealing).await;
+    let (_, file_scan) = app.repository_scan("file:///etc/passwd", 40).await;
+    let (lost, lost_scan) = app
+        .repository_scan("https://git.example/team/lost.git", 30)
+        .await;
+    let elsewhere =
+        vectispire_crypto::EncryptionKey::derive("BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=")
+            .expect("key");
+    app.deployment_key(lost, "5d2c1a52-6a0e-4a35-9a43-0d3c2b1a0002", &elsewhere)
+        .await;
+    let (tokened, tokened_scan) = app
+        .repository_scan("https://gitlab.example.org/team/api.git", 20)
+        .await;
+    let token = vectispire_crypto::seal(
+        &test_key(),
+        "glpat-secret",
+        &vectispire_crypto::Context::git_token("t1"),
+    )
+    .expect("seal");
+    fixtures::execute(&app.db, &format!("insert into t_git_token (id, name, host, username, token, created_at) values ('t1', 'ci', 'gitlab.example.org', 'oauth2', '{token}', '2026-06-01 12:00:00')")).await.expect("token");
+    fixtures::execute(
+        &app.db,
+        &format!("update t_repository set https_token_id = 't1' where id = {tokened}"),
+    )
+    .await
+    .expect("attach");
+
+    // The refused scans fail for good at the claim, each with its reason; a poll that took one and
+    // could not hand it out answers nothing for that check, as Java's does — the next takes the next.
+    assert_eq!(app.poll(&key, "0").await.0, StatusCode::NO_CONTENT);
+    assert_eq!(app.poll(&key, "0").await.0, StatusCode::NO_CONTENT);
+    let (status, _, claimed) = app.poll(&key, "0").await;
+    assert_eq!(
+        (status, claimed["scanId"].as_i64()),
+        (StatusCode::OK, Some(tokened_scan)),
+        "{claimed}"
+    );
+    let errors = fixtures::pairs(
+        &app.db,
+        &format!(
+            "select status, error from t_scan where id in ({file_scan}, {lost_scan}) order by id"
+        ),
+    )
+    .await
+    .expect("scans");
+    let refusal = "Attempt 1 of 3 could not run for agent \"edge-1\", and another attempt would meet the same refusal: ";
+    assert_eq!(
+        errors,
+        [
+            (
+                "failed".to_owned(),
+                format!(
+                    "{refusal}Repository URL refused: Scheme \"file\" is not allowed. Expected https, ssh or git."
+                )
+            ),
+            (
+                "failed".to_owned(),
+                format!(
+                    "{refusal}The SSH key \"deploy\" cannot be decrypted by any configured encryption key."
+                )
+            ),
+        ]
+    );
+    // The token sealed under its host and user name: a rewritten host does not open it.
+    let https = &claimed["task"]["target"]["https"];
+    assert_eq!(
+        (https["host"].as_str(), https["username"].as_str()),
+        (Some("gitlab.example.org"), Some("oauth2"))
+    );
+    let envelope = https["token"].as_str().expect("sealed token");
+    assert_eq!(
+        sealing
+            .open(
+                envelope,
+                &Context::https_token("gitlab.example.org", Some("oauth2"))
+            )
+            .as_deref(),
+        Some("glpat-secret")
+    );
+    assert_eq!(
+        sealing.open(
+            envelope,
+            &Context::https_token("evil.example", Some("oauth2"))
+        ),
+        None
+    );
+}
+
+#[tokio::test]
+async fn a_local_agent_clones_with_its_own_access_and_is_handed_no_credential() {
+    let app = App::new("agent_claim_local").await;
+    let key = app.agent(AGENT, "edge-1", None).await;
+    fixtures::execute(
+        &app.db,
+        &format!("update t_agent set credentials_mode = 'local' where id = '{AGENT}'"),
+    )
+    .await
+    .expect("mode");
+    let (keyed, scan) = app
+        .repository_scan("ssh://git@git.example:2222/team/api.git", 10)
+        .await;
+    // Unreadable here, and never read: one does not decrypt a secret one will not send.
+    let elsewhere =
+        vectispire_crypto::EncryptionKey::derive("BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=")
+            .expect("key");
+    app.deployment_key(keyed, "5d2c1a52-6a0e-4a35-9a43-0d3c2b1a0003", &elsewhere)
+        .await;
+    let (status, _, claimed) = app.poll(&key, "0").await;
+    assert_eq!(
+        (status, claimed["scanId"].as_i64()),
+        (StatusCode::OK, Some(scan)),
+        "{claimed}"
+    );
+    assert_eq!(
+        (
+            &claimed["task"]["target"]["privateKey"],
+            &claimed["task"]["target"]["https"]
+        ),
+        (&Value::Null, &Value::Null)
+    );
+    assert!(app.audited("AGENT_CREDENTIAL_SENT").await.is_empty());
+}
+
+#[tokio::test]
+async fn a_clone_the_outbound_guard_refuses_fails_at_the_claim() {
+    use vectispire_domain::git_hosts::GitHostAllowlist;
+    use vectispire_server::outbound::{Outbound, OutboundSettings};
+    let settings = OutboundSettings {
+        reserved: vectispire_domain::outbound::of_datasource(
+            "jdbc:mysql://db.internal:3306/vectispire",
+        )
+        .expect("reserved"),
+        git_hosts: GitHostAllowlist::parse("git.example, db.internal").expect("hosts"),
+    };
+    let outbound = Outbound::new(
+        settings,
+        std::sync::Arc::new(vectispire_domain::outbound::NoResolution),
+    );
+    let app = App::with_outbound("agent_claim_guard", outbound).await;
+    let key = app.agent(AGENT, "edge-1", None).await;
+    // Listed by the operator, and still the database: refused whatever the list says.
+    let (_, database) = app
+        .repository_scan("https://db.internal:3306/x.git", 30)
+        .await;
+    // Not listed, and a credential in the URL that the refusal must not repeat.
+    let (_, unlisted) = app
+        .repository_scan("https://user:s3cret@github.com/a/b.git", 20)
+        .await;
+    let (_, listed) = app
+        .repository_scan("https://git.example/team/api.git", 10)
+        .await;
+
+    assert_eq!(app.poll(&key, "0").await.0, StatusCode::NO_CONTENT);
+    assert_eq!(app.poll(&key, "0").await.0, StatusCode::NO_CONTENT);
+    let (status, _, claimed) = app.poll(&key, "0").await;
+    assert_eq!(
+        (status, claimed["scanId"].as_i64()),
+        (StatusCode::OK, Some(listed)),
+        "{claimed}"
+    );
+    let errors = fixtures::texts(&app.db, &format!("select error from t_scan where id in ({database}, {unlisted}) and status = 'failed' order by id")).await.expect("scans");
+    let refusal = "Attempt 1 of 3 could not run for agent \"edge-1\", and another attempt would meet the same refusal: ";
+    assert_eq!(
+        errors,
+        [
+            format!(
+                "{refusal}Repository URL: db.internal:3306 is the database, which no setting may send requests to."
+            ),
+            format!(
+                "{refusal}Cloning from github.com is not allowed on this instance; allowed hosts: git.example, db.internal."
+            ),
+        ]
+    );
 }

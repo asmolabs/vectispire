@@ -12,9 +12,11 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use vectispire_crypto::attestation::{self, Report};
+use vectispire_crypto::sealing;
 use vectispire_domain::agent::{self, Executors, concurrency};
 use vectispire_domain::api::{
     ExecutorsReport, FailureReportRequest, FailureReportResponse, HelloRequest, HelloResponse,
+    SealingKeyRequest,
 };
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::failure::{self, FailureKind};
@@ -108,6 +110,103 @@ pub async fn hello(
         max_concurrent: concurrency::effective(agent.max_concurrent),
         credentials_mode: agent.credentials_mode,
     }))
+}
+
+/// `POST /api/v1/agent/sealing-key`: the key credentials are sealed for, believed only when the
+/// agent's pinned key signed it. Each refusal has its own status because each has its own fix: 412 —
+/// nothing pinned, an administrator's to do; 403 — the signature does not verify, the agent's
+/// configuration; 409 — older than the key held, a clock put back. The last two are audited, since
+/// they may be somebody trying. An older control plane answers 404 here, which the agent reads as
+/// "not supported".
+pub async fn announce_sealing_key(
+    State(state): State<AppState>,
+    caller: AgentCaller,
+    Body(body): Body<SealingKeyRequest>,
+) -> ApiResult<StatusCode> {
+    let agent = &caller.agent;
+    let key = text(body.public_key.as_deref());
+    let (Some(key), Some(generation)) = (
+        key.filter(|k| sealing::is_usable_public_key(k)),
+        body.generation.filter(|g| *g > 0),
+    ) else {
+        return Err(ApiError::bad_request(
+            "A sealing key announcement needs an X25519 public key, a positive generation and a signature.",
+        ));
+    };
+    let Some(pinned) = &agent.signing_public_key else {
+        return Err(ApiError::new(
+            StatusCode::PRECONDITION_FAILED,
+            ProblemCode::PreconditionFailed,
+            format!(
+                "No signing key is pinned for agent \"{}\", so its sealing key cannot be verified and no credential will be \
+                 delegated to it. Pin one from the agents administration screen and configure its private half as \
+                 vectispire.agent.signing-key.",
+                agent.name
+            ),
+        ));
+    };
+    let record = |description: String| {
+        Record::new(
+            AuditOperation::AgentSealingKeyRefused,
+            agent.id.to_string(),
+            description,
+        )
+        .by(agent.name.clone())
+        .from_client(
+            Some(caller.client.address.clone()),
+            caller.client.user_agent.clone(),
+        )
+    };
+    let signature = body.signature.as_deref();
+    if !sealing::verify_announcement(pinned, agent.id, generation, key, signature) {
+        // Named, and still refused: an agent not yet updated is not somebody forging an announcement.
+        let cause = if sealing::signed_by_a_previous_agent(
+            pinned, agent.id, generation, key, signature,
+        ) {
+            "it was signed by an agent older than this control plane, which opens envelopes bound to nothing. Update the agent."
+        } else {
+            "its signature does not verify against the pinned signing key."
+        };
+        state
+            .audit(record(format!(
+                "Sealing key refused for agent \"{}\": {cause} No credential is sealed for it.",
+                agent.name
+            )))
+            .await;
+        return Err(ApiError::forbidden(format!(
+            "The sealing key's signature does not verify against the signing key pinned for \"{}\". No credential will be sealed for it.",
+            agent.name
+        )));
+    }
+    if !agents::accept_sealing_key(&state.db, agent.id, key, generation).await? {
+        state
+            .audit(record(format!(
+                "Sealing key refused for agent \"{}\": generation {generation} is not newer than the key already accepted. \
+                 No credential is sealed for it.",
+                agent.name
+            )))
+            .await;
+        return Err(conflict(format!(
+            "This sealing key is older than the one already accepted for \"{}\". Check the agent's clock, or have an \
+             administrator reset its sealing key.",
+            agent.name
+        )));
+    }
+    if agent.sealing_public_key.as_deref() != Some(key) {
+        let accepted = Record::new(
+            AuditOperation::AgentSealingKeyAccepted,
+            agent.id.to_string(),
+            format!(
+                "Sealing key accepted for agent \"{}\", signed with its pinned key (generation {generation}). Credentials \
+                 delegated to it are sealed for this key.",
+                agent.name
+            ),
+        )
+        .by(agent.name.clone())
+        .from_client(Some(caller.client.address.clone()), caller.client.user_agent.clone());
+        state.audit(accepted).await;
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// `PUT /api/v1/agent/executors`: what the agent can run now — the next claim follows it.

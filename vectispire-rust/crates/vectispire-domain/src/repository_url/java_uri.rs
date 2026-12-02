@@ -1,6 +1,6 @@
 //! `java.net.URI`'s parser (RFC 2396, with RFC 2732's IPv6 literals), as far as `RepositoryUrl`
-//! reads it: whether `new URI(url)` throws, and then `getScheme`, `getHost`, `getPort` and
-//! `getRawPath`.
+//! and `OutboundUrlGuard` read it: whether `new URI(url)` throws, and then `getScheme`, `getHost`,
+//! `getPort`, `getRawPath` and `getAuthority`.
 //!
 //! **Why not the `url` crate.** It implements the WHATWG URL standard, which answers differently on
 //! exactly the inputs the repository rules are about: it takes `https://git_lab.example/` as a host
@@ -25,6 +25,61 @@ pub(crate) struct JavaUri {
     pub(crate) port: Option<u32>,
     /// `getRawPath()`: `None` for an opaque URI such as `mailto:x`.
     pub(crate) raw_path: Option<String>,
+    /// The authority as written, server-based or registry-based; `None` without one. `getAuthority()`
+    /// is [`decode`] of it.
+    pub(crate) raw_authority: Option<String>,
+}
+
+impl JavaUri {
+    /// `getAuthority()`: the authority with its escapes decoded.
+    pub(crate) fn authority(&self) -> Option<String> {
+        self.raw_authority.as_deref().map(decode)
+    }
+}
+
+/// `URI.decode(s)`: each run of `%XX` escapes decoded as UTF-8, a malformed sequence replaced by
+/// U+FFFD, and a `%` between square brackets — an IPv6 zone — left as written.
+pub(crate) fn decode(s: &str) -> String {
+    if !s.contains('%') {
+        return s.to_owned();
+    }
+    let chars: Vec<char> = s.chars().collect();
+    let mut decoded = String::with_capacity(s.len());
+    let mut between_brackets = false;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '[' {
+            between_brackets = true;
+        } else if between_brackets && c == ']' {
+            between_brackets = false;
+        }
+        if c != '%' || between_brackets {
+            decoded.push(c);
+            i += 1;
+            continue;
+        }
+        let mut bytes = Vec::new();
+        while let Some(byte) = escaped_byte(&chars, i) {
+            bytes.push(byte);
+            i += 3;
+        }
+        if bytes.is_empty() {
+            // Not an escape: the parser lets none through, but a `%` is kept rather than lost.
+            decoded.push(c);
+            i += 1;
+        } else {
+            decoded.push_str(&String::from_utf8_lossy(&bytes));
+        }
+    }
+    decoded
+}
+
+fn escaped_byte(chars: &[char], at: usize) -> Option<u8> {
+    match chars.get(at..at + 3)? {
+        ['%', high, low] => Some(u8::try_from(high.to_digit(16)? * 16 + low.to_digit(16)?).ok()?),
+        _ => None,
+    }
 }
 
 /// `URISyntaxException`; its reason is not part of any answer the rules give.
@@ -320,6 +375,7 @@ impl Parser {
         };
         let reg_chars = self.scan_class(p, n, REG_NAME)? == n;
         if reg_chars && !server_chars {
+            self.uri.raw_authority = Some(self.substring(p, n));
             return Ok(n);
         }
         let skip_parse_exception = reg_chars;
@@ -343,6 +399,7 @@ impl Parser {
         if q < n && !reg_chars {
             return Err(failure.unwrap_or(Malformed));
         }
+        self.uri.raw_authority = Some(self.substring(p, n));
         Ok(n)
     }
 
@@ -702,6 +759,28 @@ mod tests {
         ] {
             assert_eq!(parse(url), Err(Malformed), "{url}");
         }
+    }
+
+    #[test]
+    fn the_authority_is_read_whatever_its_kind() {
+        assert_eq!(
+            read("http://docker_proxy:2375/x").authority().as_deref(),
+            Some("docker_proxy:2375")
+        );
+        assert_eq!(
+            read("https://u@h.example:8443/x").authority().as_deref(),
+            Some("u@h.example:8443")
+        );
+        assert_eq!(
+            read("https://a%2eb%C3%A9%FF/x").authority().as_deref(),
+            Some("a.b\u{e9}\u{fffd}")
+        );
+        assert_eq!(
+            read("https://[fe80::1%25eth0]/x").authority().as_deref(),
+            Some("[fe80::1%25eth0]"),
+            "a zone between brackets is not decoded"
+        );
+        assert_eq!(read("file:///etc/passwd").authority(), None);
     }
 
     #[test]
