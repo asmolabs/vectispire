@@ -144,13 +144,18 @@ const ROUTES: &[(Method, &str)] = &[
     (Method::GET, "/api/v1/audit-log/verify"),
     (Method::GET, "/api/v1/repositories"),
     (Method::GET, "/actuator/health"),
+    (Method::POST, "/api/v1/gate"),
+    (Method::GET, "/api/v1/gate/policies"),
+    (Method::PUT, "/api/v1/gate/policies/global"),
+    (Method::PUT, "/api/v1/gate/policies/repository/1"),
+    (Method::DELETE, "/api/v1/gate/policies/repository/1"),
 ];
 
 #[tokio::test]
 async fn every_route_refuses_the_anonymous_unless_listed() {
     let app = App::new("anonymous").await;
     for (method, path) in ROUTES {
-        let body = (*method == Method::POST).then(|| json!({}));
+        let body = (*method == Method::POST || *method == Method::PUT).then(|| json!({}));
         let (status, headers, problem) = app.call(method.clone(), path, None, body).await;
         let listed = ANONYMOUS.iter().any(|(m, p)| m == method && p == path);
         let unauthenticated = problem["detail"]
@@ -517,4 +522,420 @@ async fn trace_is_refused_and_a_repeated_parameter_too() {
         )
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+// ---------------------------------------------------------------------------------------- gate
+
+/// A repository scanned once, holding one open medium issue: passes the built-in policy (high).
+async fn scanned_repository(app: &App) -> i64 {
+    let now = app.clock.now();
+    let id = fixtures::repository(&app.db, "https://git.example/org/app.git", "app")
+        .await
+        .expect("repository");
+    fixtures::scan(&app.db, id, "completed", now)
+        .await
+        .expect("scan");
+    let issue = fixtures::IssueFixture {
+        repository: id,
+        fingerprint: "f-medium",
+        kind: "vulnerability",
+        severity: "medium",
+        identifier: "CVE-2026-1",
+        kev: false,
+        fix_versions: None,
+        triage_status: "under_review",
+        state: "open",
+    };
+    fixtures::issue(&app.db, &issue, now).await.expect("issue");
+    id
+}
+
+fn full_policy(severity: &str) -> Value {
+    json!({"fail_on_severity": severity, "fail_on_kev": true, "fixable_only": false, "include_triaged": false, "include_ai_review": false})
+}
+
+#[tokio::test]
+async fn a_stored_policy_is_what_the_verdict_applies_and_the_target_s_beats_the_global() {
+    let app = App::new("gate").await;
+    app.account("ciso", Role::Ciso, false).await;
+    let token = app.token("ciso").await;
+    let target = scanned_repository(&app).await;
+    let gate = json!({"repository_id": target});
+
+    let (status, _, verdict) = app
+        .call(
+            Method::POST,
+            "/api/v1/gate",
+            Some(&token),
+            Some(gate.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{verdict}");
+    assert_eq!(
+        (
+            verdict["passed"].as_bool(),
+            verdict["policy"]["source"].as_str()
+        ),
+        (Some(true), Some("built-in"))
+    );
+    assert_eq!(
+        verdict["policy"]["description"],
+        "the application's default policy"
+    );
+
+    let (status, _, stored) = app
+        .call(
+            Method::PUT,
+            "/api/v1/gate/policies/global",
+            Some(&token),
+            Some(full_policy("medium")),
+        )
+        .await;
+    assert_eq!(
+        (status, stored["version"].as_i64(), stored["kind"].as_str()),
+        (StatusCode::OK, Some(1), Some("global"))
+    );
+    let (_, _, verdict) = app
+        .call(
+            Method::POST,
+            "/api/v1/gate",
+            Some(&token),
+            Some(gate.clone()),
+        )
+        .await;
+    assert_eq!(
+        (
+            verdict["passed"].as_bool(),
+            verdict["policy"]["source"].as_str(),
+            verdict["policy"]["version"].as_i64()
+        ),
+        (Some(false), Some("global"), Some(1))
+    );
+    assert_eq!(verdict["violations"][0]["rule"], "severity");
+    assert_eq!(
+        verdict["violations"][0]["reason"],
+        "severity medium >= threshold medium"
+    );
+    assert_eq!(verdict["counts_by_severity"]["medium"], 1);
+
+    // The target's own policy beats the global one; removed, the target inherits again, once.
+    let path = format!("/api/v1/gate/policies/repository/{target}");
+    let (status, _, stored) = app
+        .call(
+            Method::PUT,
+            &path,
+            Some(&token),
+            Some(full_policy("critical")),
+        )
+        .await;
+    assert_eq!(
+        (status, stored["target_name"].as_str()),
+        (StatusCode::OK, Some("app"))
+    );
+    let (_, _, verdict) = app
+        .call(
+            Method::POST,
+            "/api/v1/gate",
+            Some(&token),
+            Some(gate.clone()),
+        )
+        .await;
+    assert_eq!(
+        (
+            verdict["passed"].as_bool(),
+            verdict["policy"]["source"].as_str()
+        ),
+        (Some(true), Some("target"))
+    );
+    assert_eq!(
+        app.call(Method::DELETE, &path, Some(&token), None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    let (_, _, verdict) = app
+        .call(
+            Method::POST,
+            "/api/v1/gate",
+            Some(&token),
+            Some(gate.clone()),
+        )
+        .await;
+    assert_eq!(verdict["policy"]["source"], "global");
+    assert_eq!(
+        app.call(Method::DELETE, &path, Some(&token), None).await.0,
+        StatusCode::NOT_FOUND
+    );
+
+    // "none" switches the severity rule off instead of failing everything; written as null.
+    app.call(
+        Method::PUT,
+        "/api/v1/gate/policies/global",
+        Some(&token),
+        Some(full_policy("none")),
+    )
+    .await;
+    let (_, _, verdict) = app
+        .call(Method::POST, "/api/v1/gate", Some(&token), Some(gate))
+        .await;
+    assert_eq!(verdict["passed"].as_bool(), Some(true));
+    assert!(verdict["policy"]["failOnSeverity"].is_null());
+
+    // Saving again versions the policy: one active version, the latest.
+    let mut noted = full_policy("medium");
+    noted["note"] = json!("Tightened.");
+    app.call(
+        Method::PUT,
+        "/api/v1/gate/policies/global",
+        Some(&token),
+        Some(noted),
+    )
+    .await;
+    let (status, _, list) = app
+        .call(Method::GET, "/api/v1/gate/policies", Some(&token), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list["policies"].as_array().map(Vec::len), Some(1));
+    assert_eq!(
+        (
+            list["policies"][0]["version"].as_i64(),
+            list["policies"][0]["note"].as_str()
+        ),
+        (Some(3), Some("Tightened."))
+    );
+    assert_eq!(
+        list["policies"][0]["created_at"], "2026-06-01T12:00:00Z",
+        "Java's Instant.toString()"
+    );
+    assert_eq!(
+        (
+            list["built_in"]["kind"].as_str(),
+            list["built_in"]["fail_on_severity"].as_str()
+        ),
+        (Some("built_in"), Some("high"))
+    );
+
+    // Every verdict is recorded; every change of policy is audited.
+    assert_eq!(
+        fixtures::scalar(&app.db, "select count(*) from t_gate_verdict")
+            .await
+            .expect("verdicts"),
+        5,
+        "one per evaluation"
+    );
+    let changes = app.audited("GATE_POLICY_UPDATED").await;
+    assert_eq!(changes[0], ("global:0".to_owned(), "Gate policy for the global policy set to version 1: fail on medium, fail on actively exploited.".to_owned()));
+    assert!(
+        changes
+            .iter()
+            .any(|(_, d)| d == "Gate policy removed; the target inherits again.")
+    );
+}
+
+#[tokio::test]
+async fn gate_inputs_and_refusals() {
+    let app = App::new("gate_refusals").await;
+    app.account("ciso", Role::Ciso, false).await;
+    app.account("dev", Role::User, false).await;
+    app.account("auditor", Role::Auditor, false).await;
+    let (ciso, dev, auditor) = (
+        app.token("ciso").await,
+        app.token("dev").await,
+        app.token("auditor").await,
+    );
+    let target = scanned_repository(&app).await;
+
+    // An unreadable severity is refused, not stored and not read as "unknown".
+    let (status, _, problem) = app
+        .call(
+            Method::PUT,
+            "/api/v1/gate/policies/global",
+            Some(&ciso),
+            Some(full_policy("severe")),
+        )
+        .await;
+    assert_eq!(
+        (status, problem["detail"].as_str()),
+        (
+            StatusCode::BAD_REQUEST,
+            Some("Unknown severity: \"severe\".")
+        )
+    );
+    let (status, _, _) = app
+        .call(
+            Method::POST,
+            "/api/v1/gate",
+            Some(&ciso),
+            Some(json!({"repository_id": target, "fail_on_severity": "severe"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _, problem) = app
+        .call(
+            Method::PUT,
+            "/api/v1/gate/policies/global",
+            Some(&ciso),
+            Some(json!({"fail_on_severity": "high"})),
+        )
+        .await;
+    assert_eq!(
+        (status, problem["detail"].as_str()),
+        (
+            StatusCode::BAD_REQUEST,
+            Some("\"fail_on_kev\" is required.")
+        )
+    );
+
+    // A policy for a target that does not exist; a kind that is not one.
+    let (status, _, problem) = app
+        .call(
+            Method::PUT,
+            "/api/v1/gate/policies/repository/999",
+            Some(&ciso),
+            Some(full_policy("high")),
+        )
+        .await;
+    assert_eq!(
+        (status, problem["detail"].as_str()),
+        (StatusCode::NOT_FOUND, Some("No repository with id 999."))
+    );
+    assert_eq!(
+        app.call(
+            Method::PUT,
+            "/api/v1/gate/policies/project/1",
+            Some(&ciso),
+            Some(full_policy("high"))
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+
+    // Exactly one target; a malformed body is a 400 problem, not a 422.
+    let (status, _, problem) = app
+        .call(Method::POST, "/api/v1/gate", Some(&dev), Some(json!({})))
+        .await;
+    assert_eq!(
+        (status, problem["code"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("invalid-request"))
+    );
+    let (status, _, problem) = app
+        .call(
+            Method::POST,
+            "/api/v1/gate",
+            Some(&dev),
+            Some(json!({"repository_id": "one"})),
+        )
+        .await;
+    assert_eq!(
+        (status, problem["code"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("invalid-request"))
+    );
+
+    // An ordinary account may ask for a verdict and may not decide a policy; the auditor reads
+    // policies and writes no verdict.
+    assert_eq!(
+        app.call(
+            Method::POST,
+            "/api/v1/gate",
+            Some(&dev),
+            Some(json!({"repository_id": target}))
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        app.call(
+            Method::PUT,
+            "/api/v1/gate/policies/global",
+            Some(&dev),
+            Some(full_policy("high"))
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        app.call(
+            Method::POST,
+            "/api/v1/gate",
+            Some(&auditor),
+            Some(json!({"repository_id": target}))
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        app.call(Method::GET, "/api/v1/gate/policies", Some(&auditor), None)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        app.call(Method::GET, "/api/v1/gate/policies", Some(&dev), None)
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+
+    // A target out of sight is "not found", never "forbidden".
+    settings::put(&app.db, "target_visibility", "assigned")
+        .await
+        .expect("partition");
+    let (status, _, problem) = app
+        .call(
+            Method::POST,
+            "/api/v1/gate",
+            Some(&dev),
+            Some(json!({"repository_id": target})),
+        )
+        .await;
+    assert_eq!(
+        (status, problem["detail"].as_str()),
+        (StatusCode::NOT_FOUND, Some("Target not found."))
+    );
+
+    // Never examined: an empty backlog is not a clean one.
+    let unscanned = fixtures::repository(&app.db, "https://git.example/org/new.git", "new")
+        .await
+        .expect("repository");
+    let (_, _, verdict) = app
+        .call(
+            Method::POST,
+            "/api/v1/gate",
+            Some(&ciso),
+            Some(json!({"repository_id": unscanned})),
+        )
+        .await;
+    assert_eq!(
+        (
+            verdict["passed"].as_bool(),
+            verdict["violations"][0]["rule"].as_str()
+        ),
+        (Some(false), Some("observation"))
+    );
+    assert!(verdict["violations"][0]["issueId"].is_null());
+
+    // A stored rule this build cannot measure fails closed.
+    let mut uncovered = full_policy("high");
+    uncovered["fail_on_uncovered_languages"] = json!(true);
+    app.call(
+        Method::PUT,
+        "/api/v1/gate/policies/global",
+        Some(&ciso),
+        Some(uncovered),
+    )
+    .await;
+    let (status, _, problem) = app
+        .call(
+            Method::POST,
+            "/api/v1/gate",
+            Some(&ciso),
+            Some(json!({"repository_id": target})),
+        )
+        .await;
+    assert_eq!(
+        (status, problem["code"].as_str()),
+        (StatusCode::SERVICE_UNAVAILABLE, Some("unavailable"))
+    );
 }

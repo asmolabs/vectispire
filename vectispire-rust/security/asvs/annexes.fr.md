@@ -69,8 +69,10 @@ compte. Une installation de cette version tourne donc en **une seule instance**.
 |---|---|---|
 | `OwnAccount` | tous, y compris un compte qui doit changer son mot de passe | `me`, déconnexion, changement de mot de passe |
 | `AnyAccount` | tous | liste des dépôts |
-| `GovernanceReader` | SUPERUSER, ADMIN, CISO, AUDITOR | journal d'audit, ses types, sa vérification |
-| `Administrator`, `SecurityLead`, `Writer`, `PlatformGovernor` | selon `Role` (`crates/vectispire-domain/src/role.rs`, la table de `Role.java`) | aucune route encore |
+| `Writer` | ADMIN, CISO, SECURITY_CHAMPION, USER | verdict du gate (`POST /gate`, enregistré au registre) |
+| `GovernanceReader` | SUPERUSER, ADMIN, CISO, AUDITOR | journal d'audit, ses types, sa vérification ; politiques du gate |
+| `SecurityLead` | SUPERUSER, ADMIN, CISO | enregistrer ou retirer une politique du gate |
+| `Administrator`, `PlatformGovernor` | selon `Role` (`crates/vectispire-domain/src/role.rs`, la table de `Role.java`) | aucune route encore |
 
 Un refus de rôle répond 403 et écrit `ACCESS_DENIED` au journal d'audit.
 

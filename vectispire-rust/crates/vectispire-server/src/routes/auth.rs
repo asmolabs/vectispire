@@ -2,6 +2,7 @@
 
 use crate::auth::{Caller, Client, OwnAccount};
 use crate::error::{ApiError, ApiResult};
+use crate::extract::Body;
 use crate::state::AppState;
 use crate::throttle::Keys;
 use axum::Json;
@@ -40,7 +41,7 @@ fn summary(account: &Account) -> UserSummary {
 pub async fn login(
     State(state): State<AppState>,
     client: Client,
-    Json(body): Json<LoginRequest>,
+    Body(body): Body<LoginRequest>,
 ) -> ApiResult<Json<LoginResponse>> {
     let username = body.username.unwrap_or_default();
     let password = body.password.unwrap_or_default();
@@ -178,7 +179,7 @@ pub async fn logout(
 pub async fn change_password(
     State(state): State<AppState>,
     caller: Caller<OwnAccount>,
-    Json(body): Json<ChangePasswordRequest>,
+    Body(body): Body<ChangePasswordRequest>,
 ) -> ApiResult<impl IntoResponse> {
     let current = body.current_password.unwrap_or_default();
     let next = body.new_password.unwrap_or_default();

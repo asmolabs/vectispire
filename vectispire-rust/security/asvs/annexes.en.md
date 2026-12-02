@@ -69,8 +69,10 @@ migrations at start-up — under a lock, one instance at a time.
 |---|---|---|
 | `OwnAccount` | all, including an account that owes a password change | `me`, sign-out, password change |
 | `AnyAccount` | all | repository list |
-| `GovernanceReader` | SUPERUSER, ADMIN, CISO, AUDITOR | audit log, its operation types, its verification |
-| `Administrator`, `SecurityLead`, `Writer`, `PlatformGovernor` | per `Role` (`crates/vectispire-domain/src/role.rs`, the table of `Role.java`) | no route yet |
+| `Writer` | ADMIN, CISO, SECURITY_CHAMPION, USER | gate verdict (`POST /gate`, recorded in the register) |
+| `GovernanceReader` | SUPERUSER, ADMIN, CISO, AUDITOR | audit log, its operation types, its verification; gate policies |
+| `SecurityLead` | SUPERUSER, ADMIN, CISO | store or remove a gate policy |
+| `Administrator`, `PlatformGovernor` | per `Role` (`crates/vectispire-domain/src/role.rs`, the table of `Role.java`) | no route yet |
 
 A role refusal answers 403 and writes `ACCESS_DENIED` to the audit log.
 

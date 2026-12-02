@@ -74,3 +74,43 @@ fn the_password_change_asks_for_the_current_one() {
     );
     assert_eq!(fr.matches(r#"type="password""#).count(), 3);
 }
+
+#[test]
+fn the_policy_table_reads_the_rules_in_both_languages() {
+    use vectispire_domain::api::GatePolicyView;
+    use vectispire_ui::pages::PolicyTable;
+
+    fn row() -> GatePolicyView {
+        GatePolicyView {
+            kind: "global".into(),
+            target_id: None,
+            target_name: None,
+            version: 3,
+            fail_on_severity: Some("medium".into()),
+            fail_on_kev: true,
+            fixable_only: false,
+            include_triaged: false,
+            include_ai_review: false,
+            fail_on_uncovered_languages: false,
+            include_plugins: true,
+            note: None,
+            created_by: Some("ciso".into()),
+            created_at: Some("2026-06-01T12:00:00Z".into()),
+        }
+    }
+    let render =
+        |lang| dioxus_ssr::render_element(rsx! { PolicyTable { lang, rows: vec![row()] } });
+    let en = render(Lang::En);
+    assert!(
+        en.contains("Global policy") && en.contains("version 3") && en.contains("Medium and above"),
+        "{en}"
+    );
+    assert!(en.contains("Set by ciso on 2026-06-01T12:00:00Z"), "{en}");
+    let fr = render(Lang::Fr);
+    assert!(
+        fr.contains("Politique globale")
+            && fr.contains("Moyenne et au-dessus")
+            && fr.contains("non compté"),
+        "{fr}"
+    );
+}

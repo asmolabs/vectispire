@@ -156,3 +156,56 @@ pub async fn member(db: &Database, team: i64, user: i64) -> Result<()> {
         Ok(())
     })
 }
+
+/// An issue on a repository, as a scan would have filed it.
+#[derive(Debug, Clone)]
+pub struct IssueFixture<'a> {
+    pub repository: i64,
+    pub fingerprint: &'a str,
+    pub kind: &'a str,
+    pub severity: &'a str,
+    pub identifier: &'a str,
+    pub kev: bool,
+    pub fix_versions: Option<&'a str>,
+    pub triage_status: &'a str,
+    pub state: &'a str,
+}
+
+pub async fn issue(db: &Database, issue: &IssueFixture<'_>, now: DateTime<Utc>) -> Result<()> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql(
+            "insert into t_issue (repo_id, fingerprint, type, severity, identifier, is_kev, fix_versions, triage_status, state,
+                                  first_seen_at, last_seen_at)
+             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ))
+        .bind(issue.repository)
+        .bind(issue.fingerprint)
+        .bind(issue.kind)
+        .bind(issue.severity)
+        .bind(issue.identifier)
+        .bind(issue.kev)
+        .bind(issue.fix_versions)
+        .bind(issue.triage_status)
+        .bind(issue.state)
+        .bind(now)
+        .bind(now)
+        .execute(pool)
+        .await?;
+        Ok(())
+    })
+}
+
+/// A scan of a repository in the given status.
+pub async fn scan(db: &Database, repository: i64, status: &str, now: DateTime<Utc>) -> Result<()> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql(
+            "insert into t_scan (repo_id, branch, status, created_at) values (?, 'main', ?, ?)",
+        ))
+        .bind(repository)
+        .bind(status)
+        .bind(now)
+        .execute(pool)
+        .await?;
+        Ok(())
+    })
+}

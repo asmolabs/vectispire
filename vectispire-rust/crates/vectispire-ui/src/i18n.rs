@@ -112,6 +112,60 @@ pub enum Text {
     RepositoriesBranch,
     /// `repositories.url_label`
     RepositoriesUrlLabel,
+    /// `menu.gate_policies`
+    MenuGatePolicies,
+    /// `gate_policies.title`
+    GatePoliciesTitle,
+    /// `gate_policies.subtitle`
+    GatePoliciesSubtitle,
+    /// `gate_policies.global_policy`
+    GatePoliciesGlobalPolicy,
+    /// `gate_policies.repo_override`
+    GatePoliciesRepoOverride,
+    /// `gate_policies.no_overrides`
+    GatePoliciesNoOverrides,
+    /// `gate_policies.builtin_title`
+    GatePoliciesBuiltinTitle,
+    /// `gate_policies.col_target`
+    GatePoliciesColTarget,
+    /// `gate_policies.col_threshold`
+    GatePoliciesColThreshold,
+    /// `gate_policies.col_exploited`
+    GatePoliciesColExploited,
+    /// `gate_policies.col_fixable`
+    GatePoliciesColFixable,
+    /// `gate_policies.col_triaged`
+    GatePoliciesColTriaged,
+    /// `gate_policies.col_model`
+    GatePoliciesColModel,
+    /// `gate_policies.col_plugins`
+    GatePoliciesColPlugins,
+    /// `gate_policies.col_unexamined`
+    GatePoliciesColUnexamined,
+    /// `gate_policies.counted`
+    GatePoliciesCounted,
+    /// `gate_policies.not_counted`
+    GatePoliciesNotCounted,
+    /// `gate_policies.fails_short`
+    GatePoliciesFailsShort,
+    /// `gate_policies.ignored`
+    GatePoliciesIgnored,
+    /// `gate_policies.version_label`
+    GatePoliciesVersionLabel,
+    /// `gate_policies.set_by`
+    GatePoliciesSetBy,
+    /// `gate_policies.error_load`
+    GatePoliciesErrorLoad,
+    /// `gate_policies.severity_rules.none`
+    GatePoliciesSeverityRulesNone,
+    /// `gate_policies.severity_rules.critical`
+    GatePoliciesSeverityRulesCritical,
+    /// `gate_policies.severity_rules.high`
+    GatePoliciesSeverityRulesHigh,
+    /// `gate_policies.severity_rules.medium`
+    GatePoliciesSeverityRulesMedium,
+    /// `gate_policies.severity_rules.low`
+    GatePoliciesSeverityRulesLow,
 }
 
 impl Text {
@@ -240,6 +294,74 @@ impl Text {
             (Self::RepositoriesBranch, Lang::Fr) => "Branche",
             (Self::RepositoriesUrlLabel, Lang::En) => "Repository URL",
             (Self::RepositoriesUrlLabel, Lang::Fr) => "URL du dépôt",
+            (Self::MenuGatePolicies, Lang::En) => "Gate policies",
+            (Self::MenuGatePolicies, Lang::Fr) => "Politiques de gate",
+            (Self::GatePoliciesTitle, Lang::En) => "Quality Gate Policies",
+            (Self::GatePoliciesTitle, Lang::Fr) => "Politiques de Gate de sécurité",
+            (Self::GatePoliciesSubtitle, Lang::En) => {
+                "Define rules that determine whether a build or scan passes or fails."
+            }
+            (Self::GatePoliciesSubtitle, Lang::Fr) => {
+                "Définir les critères bloquants pour l'acceptation ou le rejet d'un build/scan."
+            }
+            (Self::GatePoliciesGlobalPolicy, Lang::En) => "Global policy",
+            (Self::GatePoliciesGlobalPolicy, Lang::Fr) => "Politique globale",
+            (Self::GatePoliciesRepoOverride, Lang::En) => "Overrides",
+            (Self::GatePoliciesRepoOverride, Lang::Fr) => "Dérogations",
+            (Self::GatePoliciesNoOverrides, Lang::En) => {
+                "No target has rules of its own; every one follows the policy above."
+            }
+            (Self::GatePoliciesNoOverrides, Lang::Fr) => {
+                "Aucune cible n'a de règles propres ; toutes suivent la politique ci-dessus."
+            }
+            (Self::GatePoliciesBuiltinTitle, Lang::En) => "Built-in default",
+            (Self::GatePoliciesBuiltinTitle, Lang::Fr) => "Défaut intégré",
+            (Self::GatePoliciesColTarget, Lang::En) => "Target",
+            (Self::GatePoliciesColTarget, Lang::Fr) => "Cible",
+            (Self::GatePoliciesColThreshold, Lang::En) => "Threshold",
+            (Self::GatePoliciesColThreshold, Lang::Fr) => "Seuil",
+            (Self::GatePoliciesColExploited, Lang::En) => "Exploited",
+            (Self::GatePoliciesColExploited, Lang::Fr) => "Exploité",
+            (Self::GatePoliciesColFixable, Lang::En) => "Fixable only",
+            (Self::GatePoliciesColFixable, Lang::Fr) => "Corrigeables seulement",
+            (Self::GatePoliciesColTriaged, Lang::En) => "Triaged",
+            (Self::GatePoliciesColTriaged, Lang::Fr) => "Triés",
+            (Self::GatePoliciesColModel, Lang::En) => "Model review",
+            (Self::GatePoliciesColModel, Lang::Fr) => "Revue du modèle",
+            (Self::GatePoliciesColPlugins, Lang::En) => "Plugins",
+            (Self::GatePoliciesColPlugins, Lang::Fr) => "Plugins",
+            (Self::GatePoliciesColUnexamined, Lang::En) => "Unexamined",
+            (Self::GatePoliciesColUnexamined, Lang::Fr) => "Non examinées",
+            (Self::GatePoliciesCounted, Lang::En) => "counted",
+            (Self::GatePoliciesCounted, Lang::Fr) => "compté",
+            (Self::GatePoliciesNotCounted, Lang::En) => "not counted",
+            (Self::GatePoliciesNotCounted, Lang::Fr) => "non compté",
+            (Self::GatePoliciesFailsShort, Lang::En) => "fails",
+            (Self::GatePoliciesFailsShort, Lang::Fr) => "échec",
+            (Self::GatePoliciesIgnored, Lang::En) => "ignored",
+            (Self::GatePoliciesIgnored, Lang::Fr) => "ignoré",
+            (Self::GatePoliciesVersionLabel, Lang::En) => "version {{n}}",
+            (Self::GatePoliciesVersionLabel, Lang::Fr) => "version {{n}}",
+            (Self::GatePoliciesSetBy, Lang::En) => "Set by {{who}} on {{when}}",
+            (Self::GatePoliciesSetBy, Lang::Fr) => "Posée par {{who}} le {{when}}",
+            (Self::GatePoliciesErrorLoad, Lang::En) => "Could not load the gate policies.",
+            (Self::GatePoliciesErrorLoad, Lang::Fr) => {
+                "Impossible de charger les politiques de barrière."
+            }
+            (Self::GatePoliciesSeverityRulesNone, Lang::En) => {
+                "No severity rule — actively exploited only"
+            }
+            (Self::GatePoliciesSeverityRulesNone, Lang::Fr) => {
+                "Aucune règle de gravité — activement exploités seulement"
+            }
+            (Self::GatePoliciesSeverityRulesCritical, Lang::En) => "Critical and above",
+            (Self::GatePoliciesSeverityRulesCritical, Lang::Fr) => "Critique et au-dessus",
+            (Self::GatePoliciesSeverityRulesHigh, Lang::En) => "High and above",
+            (Self::GatePoliciesSeverityRulesHigh, Lang::Fr) => "Élevée et au-dessus",
+            (Self::GatePoliciesSeverityRulesMedium, Lang::En) => "Medium and above",
+            (Self::GatePoliciesSeverityRulesMedium, Lang::Fr) => "Moyenne et au-dessus",
+            (Self::GatePoliciesSeverityRulesLow, Lang::En) => "Low and above",
+            (Self::GatePoliciesSeverityRulesLow, Lang::Fr) => "Faible et au-dessus",
         }
     }
 }

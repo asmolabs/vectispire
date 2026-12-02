@@ -111,6 +111,78 @@ fn parse_java_long(value: &str) -> Option<i64> {
     value.parse().ok()
 }
 
+/// A repository URL with its credentials masked — Java's `RepositoryUrl.redact`: the user part of a
+/// `scheme://user[:password]@` URL becomes `***`, except a bare SSH login (`ssh://git@…`), which is a
+/// name and not a secret.
+#[must_use]
+pub fn redact_url(url: &str) -> std::borrow::Cow<'_, str> {
+    // `^([A-Za-z][A-Za-z0-9+.-]*://)([^/]*)@`: a scheme, then everything up to the last `@` before
+    // the first `/`.
+    let scheme_end = url.find("://").filter(|&end| {
+        let scheme = &url[..end];
+        scheme
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic())
+            && scheme
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
+    });
+    let Some(end) = scheme_end else {
+        return url.into();
+    };
+    let authority_start = end + 3;
+    let authority_end = url[authority_start..]
+        .find('/')
+        .map_or(url.len(), |i| authority_start + i);
+    let Some(at) = url[authority_start..authority_end]
+        .rfind('@')
+        .map(|i| authority_start + i)
+    else {
+        return url.into();
+    };
+    let scheme = &url[..authority_start];
+    let user = &url[authority_start..at];
+    if scheme.eq_ignore_ascii_case("ssh://") && !user.contains(':') {
+        return url.into();
+    }
+    format!("{scheme}***@{}", &url[at + 1..]).into()
+}
+
+/// The name a repository is shown by when nobody chose one — Java's `RepositoryUrl.shortName`: the
+/// URL masked, one `.git` and the trailing slashes dropped (in that order, so `x.git/` keeps its
+/// `.git`, as in Java), then the last two segments split on `/` and `:`.
+#[must_use]
+pub fn short_name(url: &str) -> String {
+    let redacted = redact_url(url);
+    let without_git = redacted.strip_suffix(".git").unwrap_or(&redacted);
+    let trimmed = without_git.trim_end_matches('/');
+    let parts: Vec<&str> = trimmed
+        .split(['/', ':'])
+        .filter(|s| !s.is_empty())
+        .collect();
+    match parts.as_slice() {
+        [] => trimmed.to_owned(),
+        [only] => (*only).to_owned(),
+        [.., a, b] => format!("{a}/{b}"),
+    }
+}
+
+/// Java's `RepositoryUrl.displayName`: the chosen name, trimmed, or the URL's short name.
+#[must_use]
+pub fn repository_display_name(chosen: Option<&str>, url: &str) -> String {
+    match chosen.filter(|n| !crate::text::java_strip(n).is_empty()) {
+        Some(name) => crate::text::java_trim(name).to_owned(),
+        None => short_name(url),
+    }
+}
+
+/// Java's `ImageReference.displayName`: `image:tag`, the registry left out.
+#[must_use]
+pub fn image_display_name(image_name: &str, tag: &str) -> String {
+    format!("{image_name}:{tag}")
+}
+
 impl fmt::Display for ScanTarget {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{} {}", self.kind().wire_name(), self.id())

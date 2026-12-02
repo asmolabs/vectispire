@@ -2,6 +2,7 @@
 
 mod audit;
 mod auth;
+mod gate;
 mod health;
 mod repositories;
 
@@ -35,6 +36,16 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
         )
         .route("/api/v1/audit-log/verify", get(audit::verify))
         .route("/api/v1/repositories", get(repositories::list))
+        .route("/api/v1/gate", post(gate::evaluate))
+        .route("/api/v1/gate/policies", get(gate::policies))
+        .route(
+            "/api/v1/gate/policies/global",
+            axum::routing::put(gate::store_global),
+        )
+        .route(
+            "/api/v1/gate/policies/{kind}/{id}",
+            axum::routing::put(gate::store_for_target).delete(gate::clear),
+        )
         .route("/actuator/health", get(health::health))
         // An unmapped API path, in Vectispire's words: deny by default.
         .route("/api/{*rest}", axum::routing::any(no_such_route))

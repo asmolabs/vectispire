@@ -2,9 +2,10 @@
 
 use crate::auth::{Caller, GovernanceReader};
 use crate::error::{ApiError, ApiResult};
+use crate::extract::Params;
 use crate::state::AppState;
 use axum::Json;
-use axum::extract::{Query, State};
+use axum::extract::State;
 use serde::Deserialize;
 use vectispire_domain::api::{AuditEntryView, AuditVerification, Page};
 use vectispire_domain::audit::verify_chain;
@@ -45,7 +46,7 @@ fn view(entry: StoredEntry) -> ApiResult<AuditEntryView> {
 pub async fn page(
     State(state): State<AppState>,
     _caller: Caller<GovernanceReader>,
-    Query(query): Query<PageQuery>,
+    Params(query): Params<PageQuery>,
 ) -> ApiResult<Json<Page<AuditEntryView>>> {
     let limit = query.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_PAGE_SIZE);
     let offset = query.offset.unwrap_or(0).max(0);

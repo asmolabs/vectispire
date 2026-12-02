@@ -3,11 +3,13 @@
 mod audit_log;
 mod auth;
 mod dashboard;
+mod gate_policies;
 mod repositories;
 
 pub use audit_log::AuditLog;
 pub use auth::{ChangePassword, Login};
 pub use dashboard::Dashboard;
+pub use gate_policies::{GatePolicies, PolicyTable};
 pub use repositories::Repositories;
 
 use crate::api::ApiFailure;

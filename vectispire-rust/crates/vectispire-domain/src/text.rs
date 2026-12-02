@@ -53,6 +53,25 @@ pub fn truncate_utf16(value: &str, width: usize) -> &str {
     value
 }
 
+/// Java's `Instant.toString()`: ISO-8601 in UTC, seconds always written, the fraction in groups of
+/// three digits — none, milliseconds, microseconds or nanoseconds, the shortest that is exact.
+/// Where a Java response wrote an instant with `toString()` rather than through Jackson, a client
+/// reads exactly these characters.
+#[must_use]
+pub fn java_instant(value: chrono::DateTime<chrono::Utc>) -> String {
+    let base = value.format("%Y-%m-%dT%H:%M:%S");
+    let nanos = value.timestamp_subsec_nanos();
+    if nanos == 0 {
+        format!("{base}Z")
+    } else if nanos.is_multiple_of(1_000_000) {
+        format!("{base}.{:03}Z", nanos / 1_000_000)
+    } else if nanos.is_multiple_of(1_000) {
+        format!("{base}.{:06}Z", nanos / 1_000)
+    } else {
+        format!("{base}.{nanos:09}Z")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

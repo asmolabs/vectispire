@@ -5,7 +5,8 @@ use chrono::{DateTime, Utc};
 use vectispire_domain::audit::{Entry, compute_entry_hash};
 use vectispire_domain::digest::canonical_instant;
 use vectispire_domain::issue::{FindingIdentity, FindingType};
-use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget, short_name};
+use vectispire_domain::text::java_instant;
 
 #[test]
 fn fingerprints_match_the_jvm() {
@@ -54,4 +55,35 @@ fn audit_hashes_match_the_jvm() {
         compute_entry_hash(&entry),
         "8b0eebb0d87d75e5dce25a060f152243465a7448e8e2563b011ba180272559c4"
     );
+}
+
+#[test]
+fn instants_print_as_java_prints_them() {
+    for (input, expected) in [
+        ("2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"),
+        ("2026-01-01T00:00:00.100Z", "2026-01-01T00:00:00.100Z"),
+        ("2026-01-01T00:00:00.123400Z", "2026-01-01T00:00:00.123400Z"),
+        ("2026-01-01T00:00:00.000001Z", "2026-01-01T00:00:00.000001Z"),
+        (
+            "2026-01-01T00:00:00.123456789Z",
+            "2026-01-01T00:00:00.123456789Z",
+        ),
+    ] {
+        let at: DateTime<Utc> = input.parse().expect("instant");
+        assert_eq!(java_instant(at), expected, "{input}");
+    }
+}
+
+#[test]
+fn repository_short_names_match_the_jvm() {
+    for (url, expected) in [
+        ("https://github.com/org/project.git", "org/project"),
+        ("https://token@host/project", "***@host/project"),
+        ("ssh://git@host:2222/team/sub/repo.git/", "sub/repo.git"),
+        ("git@host:team/subgroup/project", "subgroup/project"),
+        ("https://user:pw@gitlab.example/a/b/", "a/b"),
+        ("plain", "plain"),
+    ] {
+        assert_eq!(short_name(url), expected, "{url}");
+    }
 }

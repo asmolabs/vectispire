@@ -2,6 +2,7 @@
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use vectispire_domain::api::PoliciesResponse;
 use vectispire_domain::api::{
     AuditEntryView, AuditVerification, ChangePasswordRequest, LoginRequest, LoginResponse, Page,
     PasswordChanged, Problem, RepositorySummary, UserSummary,
@@ -167,5 +168,9 @@ impl Api {
 
     pub async fn verify_audit(&self, token: &str) -> ApiResult<AuditVerification> {
         self.get("/api/v1/audit-log/verify", token).await
+    }
+
+    pub async fn gate_policies(&self, token: &str) -> ApiResult<PoliciesResponse> {
+        self.get("/api/v1/gate/policies", token).await
     }
 }

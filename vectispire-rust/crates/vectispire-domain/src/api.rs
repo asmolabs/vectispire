@@ -3,7 +3,8 @@
 //! **One definition.** Java and TypeScript each had theirs, kept in step by a generator from
 //! `openapi.json`; a renamed field touched no front-end file and was found by the nightly. Here
 //! the interface compiles against the very structs the server serialises, so a rename fails the
-//! interface's build. Field names follow the contract — mixed `camelCase` and `snake_case` where
+//! interface's build. **An absent value is written `null`**, as Jackson writes a record's null field
+//! — only the problem document omits its empty members, as Spring's `ProblemDetail` does. Field names follow the contract — mixed `camelCase` and `snake_case` where
 //! the Java records mixed them — because existing clients (pipelines, the CLI) read them.
 
 use chrono::{DateTime, Utc};
@@ -37,14 +38,14 @@ pub struct UserSummary {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LoginResponse {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub token: Option<String>,
-    #[serde(rename = "expiresAt", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "expiresAt", default)]
     pub expires_at: Option<DateTime<Utc>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub user: Option<UserSummary>,
     pub mfa_required: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub mfa_token: Option<String>,
 }
 
@@ -69,11 +70,11 @@ pub struct PasswordChanged {
 pub struct SignInMethods {
     pub password: bool,
     pub configured: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub label: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub gitlab_url: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub brand_name: Option<String>,
 }
 
@@ -197,6 +198,44 @@ pub struct GateResponse {
     pub counts_by_severity: BTreeMap<String, u64>,
     pub ignored_relaxations: Vec<String>,
     pub policy: AppliedPolicy,
+}
+
+/// A stored gate policy version, or the built-in one (`kind: "built_in"`, version 0). Snake case,
+/// as Java's `GatePolicyView`; `created_at` is Java's `Instant.toString()`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GatePolicyView {
+    pub kind: String,
+    pub target_id: Option<i64>,
+    pub target_name: Option<String>,
+    pub version: i32,
+    pub fail_on_severity: Option<String>,
+    pub fail_on_kev: bool,
+    pub fixable_only: bool,
+    pub include_triaged: bool,
+    pub include_ai_review: bool,
+    pub fail_on_uncovered_languages: bool,
+    pub include_plugins: bool,
+    pub note: Option<String>,
+    pub created_by: Option<String>,
+    pub created_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PoliciesResponse {
+    pub policies: Vec<GatePolicyView>,
+    pub built_in: GatePolicyView,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PolicyRequest {
+    pub fail_on_severity: Option<String>,
+    pub fail_on_kev: Option<bool>,
+    pub fixable_only: Option<bool>,
+    pub include_triaged: Option<bool>,
+    pub include_ai_review: Option<bool>,
+    pub fail_on_uncovered_languages: Option<bool>,
+    pub include_plugins: Option<bool>,
+    pub note: Option<String>,
 }
 
 // ---- health -------------------------------------------------------------------------------

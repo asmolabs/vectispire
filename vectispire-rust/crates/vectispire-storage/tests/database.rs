@@ -437,3 +437,154 @@ async fn visibility_follows_grants_teams_and_projects() {
         .collect();
     assert_eq!(listed, vec![repositories[0], repositories[2]]);
 }
+
+#[tokio::test]
+async fn gate_policies_version_and_the_backlog_reads_as_the_gate_reads_it() {
+    use vectispire_domain::gate::GatePolicy;
+    use vectispire_domain::issue::{Severity, TriageStatus};
+    use vectispire_domain::scan::ScanStatus;
+    use vectispire_storage::gate::{self, PolicyScope};
+
+    let db = migrated("gate").await;
+    let now = Utc
+        .with_ymd_and_hms(2026, 6, 1, 12, 0, 0)
+        .single()
+        .expect("instant");
+    let repository = fixtures::repository(&db, "https://git.example/org/app.git", "")
+        .await
+        .expect("repository");
+    let target = ScanTarget::Repository(RepositoryId(repository));
+
+    // Versions: saving again supersedes; one active per scope; clearing leaves none.
+    let strict = GatePolicy {
+        fail_on_severity: Some(Severity::Medium),
+        ..GatePolicy::BUILT_IN
+    };
+    assert_eq!(
+        gate::store(
+            &db,
+            PolicyScope::Global,
+            &strict,
+            Some("  first  "),
+            "ciso",
+            now
+        )
+        .await
+        .expect("v1")
+        .stored
+        .version,
+        1
+    );
+    let second = gate::store(
+        &db,
+        PolicyScope::Global,
+        &GatePolicy {
+            fail_on_severity: None,
+            ..strict
+        },
+        None,
+        "ciso",
+        now,
+    )
+    .await
+    .expect("v2");
+    assert_eq!(
+        (
+            second.stored.version,
+            second.stored.policy.fail_on_severity,
+            second.note
+        ),
+        (2, None, None)
+    );
+    gate::store(&db, PolicyScope::Target(target), &strict, None, "ciso", now)
+        .await
+        .expect("target");
+    let active = gate::active_policies(&db).await.expect("active");
+    assert_eq!(active.len(), 2, "one active version per scope");
+    assert!(
+        gate::clear(&db, PolicyScope::Target(target))
+            .await
+            .expect("clear")
+    );
+    assert!(
+        !gate::clear(&db, PolicyScope::Target(target))
+            .await
+            .expect("clear again"),
+        "only once"
+    );
+
+    // The backlog: open issues only, an unreadable triage status read as under review.
+    let base = fixtures::IssueFixture {
+        repository,
+        fingerprint: "f1",
+        kind: "vulnerability",
+        severity: "HIGH",
+        identifier: "CVE-1",
+        kev: true,
+        fix_versions: Some("1.2.3"),
+        triage_status: "not_affected",
+        state: "open",
+    };
+    fixtures::issue(&db, &base, now).await.expect("issue");
+    fixtures::issue(
+        &db,
+        &fixtures::IssueFixture {
+            fingerprint: "f2",
+            state: "resolved",
+            ..base.clone()
+        },
+        now,
+    )
+    .await
+    .expect("resolved");
+    fixtures::issue(
+        &db,
+        &fixtures::IssueFixture {
+            fingerprint: "f3",
+            triage_status: "???",
+            kev: false,
+            ..base.clone()
+        },
+        now,
+    )
+    .await
+    .expect("odd triage");
+    let issues = gate::open_issues(&db, target).await.expect("issues");
+    assert_eq!(issues.len(), 2);
+    assert_eq!(
+        (issues[0].severity, issues[0].kev, issues[0].triage),
+        (Severity::High, true, Some(TriageStatus::NotAffected))
+    );
+    assert_eq!(issues[1].triage, Some(TriageStatus::UnderReview));
+
+    // The newest *finished* scan: an in-flight one after it does not count.
+    assert_eq!(
+        gate::latest_finished_scan(&db, target).await.expect("none"),
+        None
+    );
+    fixtures::scan(&db, repository, "failed", now)
+        .await
+        .expect("scan");
+    fixtures::scan(&db, repository, "completed", now)
+        .await
+        .expect("scan");
+    fixtures::scan(&db, repository, "scanning", now)
+        .await
+        .expect("scan");
+    assert_eq!(
+        gate::latest_finished_scan(&db, target)
+            .await
+            .expect("latest"),
+        Some(ScanStatus::Completed)
+    );
+
+    // Names: a blank chosen name falls back to the URL's last two segments.
+    assert_eq!(
+        gate::target_names(&db)
+            .await
+            .expect("names")
+            .get(&target)
+            .map(String::as_str),
+        Some("org/app")
+    );
+}

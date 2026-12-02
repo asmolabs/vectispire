@@ -15,6 +15,7 @@
 pub mod audit;
 #[cfg(feature = "db-tests")]
 pub mod fixtures;
+pub mod gate;
 pub mod migrate;
 pub mod sessions;
 pub mod settings;
@@ -86,6 +87,16 @@ impl Engine {
             }
         }
         Cow::Owned(out)
+    }
+
+    /// An integer expression as a 64-bit integer on either engine: the drivers decode strictly, and
+    /// `max(int)` or `coalesce(int, 0)` come back as different widths on each.
+    #[must_use]
+    pub fn as_bigint(self, expression: &str) -> String {
+        match self {
+            Self::MySql => format!("cast({expression} as signed)"),
+            Self::Postgres => format!("cast({expression} as bigint)"),
+        }
     }
 
     /// A boolean column read as an integer, 0 or 1, on either engine: MySQL's `bit(1)` and

@@ -46,12 +46,12 @@ privacy (`pub(crate)`, private modules) does what Modulith's `allowedDependencie
 | access — sign-in, sessions, password change, roles, visibility | `role`, `session`, `visibility` | `users`, `sessions`, `visibility`, `settings` | `auth`, `routes::auth` | **partial**: password sign-in, `me`, sign-out, password change (sessions closed, API keys revoked), bootstrap account, visibility by grants, teams and projects. Missing: MFA (an MFA account is refused, fail closed), SSO/OIDC, SCIM, API keys, agent keys, accounts and teams administration, the database-backed throttle |
 | audit | `audit` (chain) | `audit` (locked append) | `routes::audit` | **done but the mirror**: append under the chain lock, list, operation types, verify. No file mirror yet (`mirrored: false`) |
 | crypto | — | — | `vectispire-crypto` | **done for what is stored**: SecretCipher v2 (opens what the JVM sealed), EncryptionKey, Argon2id, session tokens. Missing: agent sealing envelope, result signatures, cosign |
-| gate | `gate` (evaluate, harden, resolve) | — | — | **domain done**, storage and routes to do |
+| gate | `gate` (evaluate, harden, resolve) | `gate` (policies, backlog, latest finished scan, verdict register) | `routes::gate` | **verdict and policies done**: `POST /gate` (recorded), `GET/PUT/DELETE /gate/policies…`, on both engines. Missing: the verdict register's list (`GET /gate/verdicts`), the security overview, the SIEM event of a refusal, and the coverage rule (a stored policy asking for it answers 503, fail closed) |
 | issues | `issue` (fingerprint, severities, triage) | — | — | **fingerprint done** (JVM vectors), backlog to do |
 | targets | `target` | `targets` (repository list) | `routes::repositories` | **list only**, narrowed by visibility; creation, edition, deletion to do |
 | agents | `agent` (contract) | — | — | **agent**: configuration, `hello` with the contract; claims nothing (no scanner yet) |
 | scanning, checklists, compliance, forges, inventory, reportplugins, plugins, posture, threatintel, tickets, platform, exports, rules, notifications, siem, outbound, settings (routes), outbox, ai, reporting, maintenance | — | — | — | **to do** |
-| interface | — | — | serves `VECTISPIRE_UI_DIR` | **shell**: sign-in, password change, repositories, audit log, menu by role, English and French. Checked by `dioxus-ssr` renders; the browser build is not yet run here |
+| interface | — | — | serves `VECTISPIRE_UI_DIR` | **shell**: sign-in, password change, repositories, audit log, gate policies (read), menu by role, English and French. Checked by `dioxus-ssr` renders; the browser build is not yet run here |
 
 The schema is **not** copied: `vectispire-storage/build.rs` embeds the Flyway migrations from
 `vectispire-java/…/db/migration/{common,mysql,postgresql}` and the migrator writes `flyway_schema_history`

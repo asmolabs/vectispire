@@ -28,5 +28,24 @@ public class Golden {
         String ts=f.format(t);
         System.out.println("INSTANT "+ts);
         System.out.println("AUDIT "+fields(null,ts,"LOGIN_SUCCESS","1","alice",null,null,"a"));
+        // Instant.toString, as GatePoliciesController writes created_at: the fraction's width varies.
+        for (String i : new String[]{"2026-01-01T00:00:00Z","2026-01-01T00:00:00.100Z","2026-01-01T00:00:00.123400Z","2026-01-01T00:00:00.000001Z","2026-01-01T00:00:00.123456789Z"})
+            System.out.println("INSTANT_STRING " + i + " " + Instant.parse(i).toString());
+        // RepositoryUrl.displayName(null, url): redact, drop .git and trailing slashes, last two segments.
+        for (String u : new String[]{"https://github.com/org/project.git","https://token@host/project","ssh://git@host:2222/team/sub/repo.git/","git@host:team/subgroup/project","https://user:pw@gitlab.example/a/b/","plain"})
+            System.out.println("SHORT_NAME " + u + " " + shortName(u));
+    }
+    static final java.util.regex.Pattern USER_INFO = java.util.regex.Pattern.compile("^([A-Za-z][A-Za-z0-9+.-]*://)([^/]*)@");
+    static String redact(String url) {
+        java.util.regex.Matcher m = USER_INFO.matcher(url);
+        if (!m.find()) return url;
+        boolean sshLogin = m.group(1).equalsIgnoreCase("ssh://") && !m.group(2).contains(":");
+        return sshLogin ? url : m.group(1) + "***@" + url.substring(m.end());
+    }
+    static String shortName(String url) {
+        String w = redact(url).replaceAll("\\.git$", "").replaceAll("/+$", "");
+        java.util.List<String> parts = java.util.Arrays.stream(w.split("[/:]")).filter(x -> !x.isEmpty()).toList();
+        if (parts.size() < 2) return parts.isEmpty() ? w : parts.getLast();
+        return String.join("/", parts.subList(parts.size() - 2, parts.size()));
     }
 }

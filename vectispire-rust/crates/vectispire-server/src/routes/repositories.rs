@@ -2,9 +2,10 @@
 
 use crate::auth::{AnyAccount, Caller};
 use crate::error::ApiResult;
+use crate::extract::Params;
 use crate::state::AppState;
 use axum::Json;
-use axum::extract::{Query, State};
+use axum::extract::State;
 use serde::Deserialize;
 use vectispire_domain::api::{LastScan, RepositorySummary};
 use vectispire_domain::paging::ListWindow;
@@ -21,7 +22,7 @@ pub struct ListQuery {
 pub async fn list(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Query(query): Query<ListQuery>,
+    Params(query): Params<ListQuery>,
 ) -> ApiResult<Json<Vec<RepositorySummary>>> {
     let window = ListWindow::requested(query.limit, query.offset)?;
     let allowance = caller.allowance(&state).await?;
