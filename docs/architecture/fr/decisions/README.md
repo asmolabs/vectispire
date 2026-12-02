@@ -52,6 +52,7 @@ Ce répertoire répertorie l'ensemble des décisions structurelles d'architectur
 | [0046](0046-compliance-codes-for-1-0.md) | Les codes de conformité que 1.0 fige : ceux du CRA tel qu'adopté, l'édition 2021 d'OWASP | acceptée |
 | [0047](0047-patch-releases-carry-no-migration.md) | Une version corrective ne porte aucune migration | acceptée |
 | [0049](0049-each-scan-keeps-its-evidence.md) | Chaque scan garde une trace signée de la façon dont ses scanners ont tourné, avec leur sortie brute | acceptée |
+| [0050](0050-a-standing-triage-rule-decides-new-issues-it-never-hides-a-finding.md) | Une règle de triage permanente décide des nouvelles issues qu'elle reconnaît à leur création, approuvée comme la décision qu'elle répète ; elle ne cache jamais un constat | proposée |
 
 **Sur la longueur.** Les ADR [0004](0004-sqlite-and-postgresql-only.md),
 [0008](0008-postgresql-and-mysql.md) et [0011](0011-liquibase-rather-than-flyway.md) sont courtes
