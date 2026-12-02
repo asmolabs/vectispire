@@ -1,22 +1,22 @@
 //! Session lifetimes and the bearer header — Java's `Sessions`, minus the randomness, which is
 //! `vectispire-crypto`'s.
 
+use crate::instant::{Duration, Instant};
 use crate::text::java_trim;
-use chrono::{DateTime, TimeDelta, Utc};
 
 /// How long a session lives: an absolute bound from sign-in, and an idle bound from last use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SessionPolicy {
-    pub absolute_lifetime: TimeDelta,
-    pub idle_lifetime: TimeDelta,
+    pub absolute_lifetime: Duration,
+    pub idle_lifetime: Duration,
 }
 
 impl Default for SessionPolicy {
     /// Twelve hours, sixty minutes idle — ASVS 7.3's bounds for a level-2 application.
     fn default() -> Self {
         Self {
-            absolute_lifetime: TimeDelta::hours(12),
-            idle_lifetime: TimeDelta::minutes(60),
+            absolute_lifetime: Duration::hours(12),
+            idle_lifetime: Duration::minutes(60),
         }
     }
 }
@@ -33,9 +33,9 @@ impl SessionPolicy {
     #[must_use]
     pub fn state_of(
         &self,
-        created_at: DateTime<Utc>,
-        last_seen_at: DateTime<Utc>,
-        now: DateTime<Utc>,
+        created_at: Instant,
+        last_seen_at: Instant,
+        now: Instant,
     ) -> SessionState {
         if now >= created_at + self.absolute_lifetime {
             SessionState::Expired
@@ -50,14 +50,14 @@ impl SessionPolicy {
     /// second: writing on every request would make each read a write, and the idle bound is not
     /// measured more finely than that anyway.
     #[must_use]
-    pub fn should_record_activity(&self, last_seen_at: DateTime<Utc>, now: DateTime<Utc>) -> bool {
-        let grain = (self.idle_lifetime / 60).max(TimeDelta::seconds(1));
+    pub fn should_record_activity(&self, last_seen_at: Instant, now: Instant) -> bool {
+        let grain = (self.idle_lifetime / 60_i32).max(Duration::seconds(1));
         now >= last_seen_at + grain
     }
 }
 
 /// How long the one-time code handing a session from the sign-in redirect to the page lives.
-pub const HANDOFF_LIFETIME: TimeDelta = TimeDelta::seconds(60);
+pub const HANDOFF_LIFETIME: Duration = Duration::seconds(60);
 
 /// The token of `Authorization: Bearer <token>`, scheme case-insensitive, or `None`.
 ///
@@ -82,7 +82,6 @@ pub fn bearer_token(header: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
 
     #[test]
     fn bearer_parsing_follows_the_java_pattern() {
@@ -98,24 +97,21 @@ mod tests {
     #[test]
     fn lifetimes_are_exclusive_bounds() {
         let policy = SessionPolicy::default();
-        let start = Utc
-            .with_ymd_and_hms(2026, 1, 1, 0, 0, 0)
-            .single()
-            .expect("valid");
+        let start = Instant::utc(2026, 1, 1, 0, 0, 0).expect("valid");
         assert_eq!(
-            policy.state_of(start, start, start + TimeDelta::minutes(59)),
+            policy.state_of(start, start, start + Duration::minutes(59)),
             SessionState::Active
         );
         assert_eq!(
-            policy.state_of(start, start, start + TimeDelta::minutes(60)),
+            policy.state_of(start, start, start + Duration::minutes(60)),
             SessionState::Idle
         );
-        let recent = start + TimeDelta::hours(12) - TimeDelta::minutes(1);
+        let recent = start + Duration::hours(12) - Duration::minutes(1);
         assert_eq!(
-            policy.state_of(start, recent, start + TimeDelta::hours(12)),
+            policy.state_of(start, recent, start + Duration::hours(12)),
             SessionState::Expired
         );
-        assert!(!policy.should_record_activity(start, start + TimeDelta::seconds(59)));
-        assert!(policy.should_record_activity(start, start + TimeDelta::seconds(60)));
+        assert!(!policy.should_record_activity(start, start + Duration::seconds(59)));
+        assert!(policy.should_record_activity(start, start + Duration::seconds(60)));
     }
 }

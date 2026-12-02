@@ -1,0 +1,53 @@
+# cargo-deny: what the dependency graph may hold. Run by .github/workflows/rust.yml and by hand:
+#   $(security/install-tools.sh --bin)/cargo-deny check
+[graph]
+all-features = false
+targets = [
+    "x86_64-unknown-linux-gnu",   # CI's runner and the images
+    "aarch64-unknown-linux-gnu",
+    "aarch64-apple-darwin",       # a developer's machine
+    "wasm32-unknown-unknown",     # the interface
+]
+
+[advisories]
+yanked = "deny"
+unmaintained = "all"
+ignore = [
+    # The Marvin attack is a timing side channel against whoever holds an RSA *private* key.
+    # sqlx-mysql only *encrypts* the password to the server's public key, on a connection without
+    # TLS: no private-key operation runs here. A deployment reaches MySQL over TLS anyway.
+    { id = "RUSTSEC-2023-0071", reason = "rsa: sqlx-mysql encrypts to a public key only; no private-key operation runs" },
+]
+
+[licenses]
+confidence-threshold = 0.9
+unused-allowed-license = "deny"
+allow = [
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0", # webpki-roots: Mozilla's CA list, compiled in
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    # Only the storage crate speaks SQL: a handler, the agent or the interface reaching the driver
+    # directly is the layering ArchUnit held on the Java side, held here by the graph.
+    { crate = "sqlx", wrappers = ["vectispire-storage"], reason = "only vectispire-storage speaks SQL" },
+    { crate = "diesel", reason = "one database layer: sqlx, in vectispire-storage" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

@@ -9,6 +9,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
+use vectispire_domain::account::{NewPassword, Username};
 use vectispire_domain::api::{
     ChangePasswordRequest, LoginRequest, LoginResponse, PasswordChanged, SignInMethods, UserSummary,
 };
@@ -17,16 +18,6 @@ use vectispire_domain::problem::ProblemCode;
 use vectispire_storage::audit::Record;
 use vectispire_storage::sessions::{self, Origin, Session};
 use vectispire_storage::users::{self, Account};
-
-/// Java's `AccountRules`: 2 to 64 of letters, digits, `.`, `_`, `-`.
-fn is_well_formed_username(name: &str) -> bool {
-    (2..=64).contains(&name.len())
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-}
-
-pub const MINIMUM_PASSWORD_LENGTH: usize = 12;
 
 fn summary(account: &Account) -> UserSummary {
     UserSummary {
@@ -50,10 +41,9 @@ pub async fn login(
 
     // **A name no account can hold opens no account**: the collation reads past characters no
     // account name contains (U+00AD, U+200B…), so such a name is answered as an unknown one.
-    let found = if is_well_formed_username(&username) {
-        users::find_by_username(db, &username).await?
-    } else {
-        None
+    let found = match Username::try_from(username.as_str()) {
+        Ok(name) => users::find_by_username(db, &name).await?,
+        Err(_) => None,
     };
     let keys = Keys::of(&username, found.as_ref().map(|a| a.id), &client.address);
     let refused = |operation, description: String| {
@@ -63,14 +53,14 @@ pub async fn login(
     };
 
     if let Some(wait) = state.throttle.wait(&keys, now) {
-        let seconds = u64::try_from(wait.num_seconds()).unwrap_or(0).max(1);
+        let seconds = u64::try_from(wait.whole_seconds()).unwrap_or(0).max(1);
         state
             .audit(refused(
                 AuditOperation::LoginBlocked,
                 format!("Attempt refused by the throttle ({seconds}s to wait)"),
             ))
             .await;
-        return Err(ApiError::throttled(ProblemCode::RateLimited, seconds));
+        return Err(ApiError::throttled(ProblemCode::RateLimited, wait));
     }
 
     // One derivation whatever the name: an unknown or deactivated account is verified against the
@@ -189,7 +179,7 @@ pub async fn change_password(
     let resource = account.id.to_string();
 
     if let Some(wait) = state.throttle.wait(&keys, now) {
-        let seconds = u64::try_from(wait.num_seconds()).unwrap_or(0).max(1);
+        let seconds = u64::try_from(wait.whole_seconds()).unwrap_or(0).max(1);
         state
             .audit(caller.record(
                 AuditOperation::LoginBlocked,
@@ -197,7 +187,7 @@ pub async fn change_password(
                 format!("Password change refused by the throttle ({seconds}s to wait)"),
             ))
             .await;
-        return Err(ApiError::throttled(ProblemCode::RateLimited, seconds));
+        return Err(ApiError::throttled(ProblemCode::RateLimited, wait));
     }
     // Proving who one is: a stolen session alone does not change the password.
     if !state
@@ -216,22 +206,9 @@ pub async fn change_password(
         return Err(ApiError::unauthorized("Current password is incorrect."));
     }
     state.throttle.succeeded(&keys);
-    if next.is_empty() {
-        return Err(ApiError::bad_request("A password is required."));
-    }
-    // Java's `String.length()`: UTF-16 units.
-    if next.encode_utf16().count() < MINIMUM_PASSWORD_LENGTH {
-        return Err(ApiError::bad_request(format!(
-            "The password must be at least {MINIMUM_PASSWORD_LENGTH} characters."
-        )));
-    }
-    if next == current {
-        return Err(ApiError::bad_request(
-            "The new password is the same as the old one.",
-        ));
-    }
+    let next = NewPassword::replacing(next, &current)?;
 
-    let hash = state.hash_password(next).await?;
+    let hash = state.hash_password(next.into_inner()).await?;
     let revoked = users::change_own_password(
         &state.db,
         account.id,

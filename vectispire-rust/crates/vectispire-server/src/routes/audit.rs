@@ -9,11 +9,11 @@ use axum::extract::State;
 use serde::Deserialize;
 use vectispire_domain::api::{AuditEntryView, AuditVerification, Page};
 use vectispire_domain::audit::verify_chain;
+use vectispire_domain::paging::ListWindow;
 use vectispire_domain::text::non_blank;
 use vectispire_storage::audit::{self, Filter, StoredEntry};
 
-const DEFAULT_LIMIT: i64 = 50;
-const MAX_PAGE_SIZE: i64 = 200;
+const DEFAULT_LIMIT: u32 = 50;
 /// `BoundedText.SEARCH_MAX`: a search term past it is refused in words, never cut.
 const SEARCH_MAX: usize = 200;
 
@@ -41,15 +41,15 @@ fn view(entry: StoredEntry) -> ApiResult<AuditEntryView> {
     })
 }
 
-/// Newest first. The limit is clamped, as Java clamps it, rather than refused: this list predates
-/// `ListWindow` and its clients send what it always accepted.
+/// Newest first, a page at a time, by the one paging rule (`ListWindow`): a limit past 500 or an
+/// offset between two pages is a 400. The audit log is the screens' own route — Java clamped the
+/// limit to 200 instead, and no other program depends on that.
 pub async fn page(
     State(state): State<AppState>,
     _caller: Caller<GovernanceReader>,
     Params(query): Params<PageQuery>,
 ) -> ApiResult<Json<Page<AuditEntryView>>> {
-    let limit = query.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_PAGE_SIZE);
-    let offset = query.offset.unwrap_or(0).max(0);
+    let window = ListWindow::with_default(query.limit, query.offset, DEFAULT_LIMIT)?;
     let search = non_blank(query.search.as_deref()).map(str::to_owned);
     if search
         .as_ref()
@@ -64,16 +64,12 @@ pub async fn page(
         user_id: non_blank(query.user_id.as_deref()).map(str::to_owned),
         search,
     };
-    let (limit, offset) = (
-        u32::try_from(limit).unwrap_or(50),
-        u32::try_from(offset).unwrap_or(u32::MAX),
-    );
-    let (items, total) = audit::page(&state.db, &filter, limit, offset).await?;
+    let (items, total) = audit::page(&state.db, &filter, window).await?;
     Ok(Json(Page {
         items: items.into_iter().map(view).collect::<ApiResult<_>>()?,
         total,
-        limit,
-        offset,
+        limit: window.limit(),
+        offset: window.offset(),
     }))
 }
 

@@ -65,7 +65,7 @@ pub fn PolicyTable(lang: Lang, rows: Vec<GatePolicyView>) -> Element {
                             }
                             if let (Some(who), Some(when)) = (&row.created_by, &row.created_at) {
                                 br {}
-                                small { {fill(Text::GatePoliciesSetBy.get(l), &[("who", who), ("when", when)])} }
+                                small { {fill(Text::GatePoliciesSetBy.get(l), &[("who", who), ("when", &when.display_seconds())])} }
                             }
                         }
                         td { {threshold(l, row.fail_on_severity.as_deref())} }

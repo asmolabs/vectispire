@@ -55,9 +55,11 @@ impl ApiError {
         Self::new(StatusCode::NOT_FOUND, ProblemCode::NotFound, detail)
     }
 
+    /// A 429 saying how long to wait, in whole seconds and at least one — `Retry-After`, and
+    /// `retryAfterSeconds` in the problem, where the sign-in screen reads it.
     #[must_use]
-    pub fn throttled(code: ProblemCode, seconds: u64) -> Self {
-        let seconds = seconds.max(1);
+    pub fn throttled(code: ProblemCode, wait: vectispire_domain::instant::Duration) -> Self {
+        let seconds = u64::try_from(wait.whole_seconds()).unwrap_or(0).max(1);
         Self {
             retry_after_seconds: Some(seconds),
             ..Self::new(
@@ -124,3 +126,29 @@ impl IntoResponse for ApiError {
 }
 
 pub type ApiResult<T> = Result<T, ApiError>;
+
+/// A target out of the caller's sight is answered as one that does not exist: a 403 would confirm
+/// it does.
+impl From<vectispire_domain::visibility::NotVisible> for ApiError {
+    fn from(_: vectispire_domain::visibility::NotVisible) -> Self {
+        Self::not_found("Target not found.")
+    }
+}
+
+/// Input refused by a domain rule: a 400 carrying the rule's own sentence.
+macro_rules! bad_request_from {
+    ($($error:ty),+ $(,)?) => {
+        $(impl From<$error> for ApiError {
+            fn from(error: $error) -> Self {
+                Self::bad_request(error.to_string())
+            }
+        })+
+    };
+}
+
+bad_request_from!(
+    vectispire_domain::gate::PolicyRequestError,
+    vectispire_domain::gate::VerdictQueryError,
+    vectispire_domain::account::InvalidPassword,
+    vectispire_domain::account::InvalidUsername,
+);

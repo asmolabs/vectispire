@@ -31,7 +31,7 @@ test appelle chaque route sans identifiant pour le vérifier.
 | Échecs de connexion d'un client, tous comptes | 20 / 15 min | par adresse | idem |
 | Dérivations Argon2 simultanées | 4, attente 10 s | processus | 503, `Retry-After: 5` |
 | Corps de requête | 1 Mio | chaque route | 413 |
-| Taille d'une page | 1 à 500 (`ListWindow`) ; 200 au plus pour le journal d'audit, ramené plutôt que refusé, comme en Java | route | 400 |
+| Taille d'une page | 1 à 500 sur une limite de page (`ListWindow`), sur toute liste — le reste est refusé, jamais tronqué | route | 400 |
 
 **Contre le verrouillage malveillant** : le plafond bas (5) compte un compte *depuis un client* ; un
 tiers qui connaît un nom ne bloque pas son titulaire, qui se connecte depuis une autre adresse. Une

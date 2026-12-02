@@ -1,15 +1,18 @@
 //! Sessions (`t_session`). The key is the token's SHA-256: the table holds no usable token.
 
 use crate::{Database, Result, on};
-use chrono::{DateTime, Utc};
+use vectispire_domain::instant::Instant;
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct Session {
     pub token_hash: String,
     pub user_id: i64,
-    pub created_at: DateTime<Utc>,
-    pub last_seen_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
+    #[sqlx(try_from = "time::OffsetDateTime")]
+    pub created_at: Instant,
+    #[sqlx(try_from = "time::OffsetDateTime")]
+    pub last_seen_at: Instant,
+    #[sqlx(try_from = "time::OffsetDateTime")]
+    pub expires_at: Instant,
 }
 
 /// What a new session records about where it came from.
@@ -28,9 +31,9 @@ pub async fn insert(db: &Database, session: &Session, origin: Origin<'_>) -> Res
         ))
         .bind(&session.token_hash)
         .bind(session.user_id)
-        .bind(session.created_at)
-        .bind(session.last_seen_at)
-        .bind(session.expires_at)
+        .bind(session.created_at.offset_date_time())
+        .bind(session.last_seen_at.offset_date_time())
+        .bind(session.expires_at.offset_date_time())
         .bind(origin.user_agent.map(|v| truncate_utf16(v, 255)))
         .bind(origin.ip_address.map(|v| truncate_utf16(v, 64)))
         .execute(pool)
@@ -50,10 +53,10 @@ pub async fn find(db: &Database, token_hash: &str) -> Result<Option<Session>> {
     })
 }
 
-pub async fn touch(db: &Database, token_hash: &str, now: DateTime<Utc>) -> Result<()> {
+pub async fn touch(db: &Database, token_hash: &str, now: Instant) -> Result<()> {
     on!(db, |pool, engine| {
         sqlx::query(&engine.sql("update t_session set last_seen_at = ? where token_hash = ?"))
-            .bind(now)
+            .bind(now.offset_date_time())
             .bind(token_hash)
             .execute(pool)
             .await?;

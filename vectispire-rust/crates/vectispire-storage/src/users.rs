@@ -1,7 +1,8 @@
 //! Accounts (`t_user`).
 
 use crate::{Database, Engine, Result, StorageError, flag, on};
-use chrono::{DateTime, Utc};
+use vectispire_domain::account::Username;
+use vectispire_domain::instant::Instant;
 use vectispire_domain::role::Role;
 
 /// An account as authentication reads it. `Debug` leaves the hash out.
@@ -83,10 +84,10 @@ fn select(engine: Engine, condition: &str) -> String {
 /// PostgreSQL compares exactly, and its unique key lets `Alice` and `alice` be two accounts. Folding
 /// on PostgreSQL here would match two rows for one name. The caller refuses names no account can
 /// hold before asking, so what the MySQL collation reads past opens no account.
-pub async fn find_by_username(db: &Database, username: &str) -> Result<Option<Account>> {
+pub async fn find_by_username(db: &Database, username: &Username) -> Result<Option<Account>> {
     let row = on!(db, |pool, engine| {
         sqlx::query_as::<_, AccountRow>(&select(engine, "username = ?"))
-            .bind(username)
+            .bind(username.as_str())
             .fetch_optional(pool)
             .await?
     });
@@ -117,7 +118,7 @@ pub async fn set_password(
     id: i64,
     hash: &str,
     must_change: bool,
-    now: DateTime<Utc>,
+    now: Instant,
 ) -> Result<()> {
     on!(db, |pool, engine| {
         sqlx::query(&engine.sql(
@@ -125,7 +126,7 @@ pub async fn set_password(
         ))
         .bind(hash)
         .bind(must_change)
-        .bind(now)
+        .bind(now.offset_date_time())
         .bind(id)
         .execute(pool)
         .await?;
@@ -145,7 +146,7 @@ pub async fn insert(
     role: Role,
     password_hash: &str,
     must_change_password: bool,
-    now: DateTime<Utc>,
+    now: Instant,
 ) -> Result<i64> {
     match db.pool() {
         crate::Pool::MySql(pool) => {
@@ -155,8 +156,8 @@ pub async fn insert(
                 .bind(password_hash)
                 .bind(role.wire_name())
                 .bind(must_change_password)
-                .bind(now)
-                .bind(now)
+                .bind(now.offset_date_time())
+                .bind(now.offset_date_time())
                 .execute(pool)
                 .await?;
             i64::try_from(done.last_insert_id())
@@ -171,8 +172,8 @@ pub async fn insert(
         .bind(password_hash)
         .bind(role.wire_name())
         .bind(must_change_password)
-        .bind(now)
-        .bind(now)
+        .bind(now.offset_date_time())
+        .bind(now.offset_date_time())
         .fetch_one(pool)
         .await?),
     }
@@ -192,14 +193,14 @@ pub async fn change_own_password(
     db: &Database,
     id: i64,
     hash: &str,
-    now: DateTime<Utc>,
+    now: Instant,
     keep_session: Option<&str>,
 ) -> Result<Vec<RevokedKey>> {
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
         sqlx::query(&engine.sql("update t_user set password = ?, must_change_password = false, updated_at = ? where id = ?"))
             .bind(hash)
-            .bind(now)
+            .bind(now.offset_date_time())
             .bind(id)
             .execute(&mut *transaction)
             .await?;
@@ -229,9 +230,9 @@ pub async fn change_own_password(
 /// instance created one first, which is not a failure.
 pub async fn create_first(
     db: &Database,
-    username: &str,
+    username: &Username,
     hash: &str,
-    now: DateTime<Utc>,
+    now: Instant,
 ) -> Result<bool> {
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
@@ -260,10 +261,10 @@ pub async fn create_first(
             "insert into t_user (username, password, role, is_active, must_change_password, created_at, updated_at)
              values (?, ?, 'SUPERUSER', true, true, ?, ?)",
         ))
-        .bind(username)
+        .bind(username.as_str())
         .bind(hash)
-        .bind(now)
-        .bind(now)
+        .bind(now.offset_date_time())
+        .bind(now.offset_date_time())
         .execute(&mut *transaction)
         .await?;
         // A new installation starts partitioned; an upgrade, which has accounts, never passes here.

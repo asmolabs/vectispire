@@ -66,7 +66,7 @@ pub fn AuditLog() -> Element {
                             tbody {
                                 for entry in entries.items.iter() {
                                     tr { key: "{entry.id}",
-                                        td { {entry.timestamp.format("%Y-%m-%d %H:%M:%S").to_string()} }
+                                        td { {entry.timestamp.display_seconds()} }
                                         td { "{entry.operation_type}" }
                                         td { {entry.user_id.clone().unwrap_or_default()} }
                                         td { "{entry.description}" }

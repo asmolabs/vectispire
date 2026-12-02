@@ -1,11 +1,40 @@
 # Vectispire in Rust — architecture
 
-A rewrite, not a translation. The Java control plane in [`vectispire-java/`](../vectispire-java/)
-is the **specification**: its HTTP contract (`vectispire-angular/openapi.json`, 256 paths, 322
-operations), its schema (the Flyway migrations, read in place) and the calculations that decide
-(fingerprint, gate, audit chain, sealing) are reproduced exactly. How they are reached is not:
-where Java needed ArchUnit, Spring Modulith and a reviewer's memory, this tree uses the crate
-graph and the type system, so that a violation fails to compile instead of failing review.
+A new implementation, not a translation. The Java control plane in
+[`vectispire-java/`](../vectispire-java/) says **what** Vectispire does; this tree says it in Rust.
+Where Java needed ArchUnit, Spring Modulith, annotations and a reviewer's memory, the crate graph and
+the type system hold the rule, so that a violation fails to compile instead of failing review.
+
+**Identical to Java only where another program depends on it** — see "Contracts" below. Everything
+else is designed for Rust and for the Dioxus interface, which replaces the Angular one at the same time.
+
+## Contracts
+
+| Kept identical | Why | Where it is listed or proven |
+|---|---|---|
+| The agent protocol, `/api/v1/agent/*` | an agent of the previous release must keep working (decision 0043 §2) | `contracts/external-routes.txt` (family `agent`) |
+| The CI/CD and integration API — every route Java opens to an API key | pipelines, the shipped CLI and GitLab template, exporters | `contracts/external-routes.txt` (family `ci`) |
+| The integrations that call in — SCIM, tracker webhooks, the published badge, the probe | identity providers, trackers, READMEs, orchestrators | `contracts/external-routes.txt` (family `inbound`) |
+| The schema and every stored or hashed value — fingerprints, the audit chain, ciphertexts, password and session hashes, settings | Java and Rust open the same database | the Flyway migrations read in place; `parity/Golden.java` and `tests/java_parity.rs` |
+
+`crates/vectispire-server/tests/contracts.rs` checks every listed route against Java's `openapi.json`.
+An external route keeps Java's path, parameters, field names, `null`s, statuses, problem codes and
+texts — quirks included. A route not listed is a screen's, and is designed with the screen.
+
+## Differences with Java
+
+Deliberate, each with its reason; a difference not written here is a bug.
+
+| Where | Java | Rust | Why |
+|---|---|---|---|
+| Gate policies screen (`/api/v1/gate/policies…`) | snake_case JSON, `created_at` a string | camelCase JSON like every screen type, `createdAt` an instant | a screen route; one spelling across the interface's types |
+| Audit log screen (`/api/v1/audit-log`) | the limit clamped to 200, an offset rounded down to its page | `ListWindow`: 1 to 500, an offset on a page boundary, anything else a 400 | one paging rule; a page silently shorter than asked reads as the end of the list |
+| Content security policy | `base-uri 'self'` | `base-uri 'none'`, and `'wasm-unsafe-eval'` added | ASVS V3.4.3; the interface is WebAssembly |
+| Malformed or mistyped input | 400 problem | the same, through `Body<T>`/`Params<T>` — axum's own 422 is never sent | parity with clients that branch on 400 |
+| PostgreSQL | untested, outside 1.0 (decision 0043 §3) | a supported engine, tested on 17.6 and 19.0 | requested for the Rust implementation; 0043 is the product's to amend |
+| Gate coverage rule (`fail_on_uncovered_languages`) | measured by the rules module | a stored policy asking for it answers 503 | fail closed until the rules module exists |
+| MFA accounts at sign-in | TOTP challenge | refused (503) | fail closed until TOTP exists |
+| Time | `java.time.Instant` | `vectispire_domain::instant::Instant` over the `time` crate | chrono, the first choice, was declared unmaintained (RUSTSEC-2026-0543); the JSON and hashed forms are Java's, proven by the JVM |
 
 ## Six crates, and what each may not do
 
@@ -26,8 +55,8 @@ vectispire-server         axum: HTTP, authentication, authorization, serves the 
 | Java rule | Enforced here by |
 |---|---|
 | `AgentIsolationTest`: the agent cannot reach the database | `vectispire-agent` has no path to `vectispire-storage` or `sqlx` in its `Cargo.toml`. It does not compile. |
-| `ArchitectureTest`: only `persistence` speaks SQL | `sqlx` is a dependency of `vectispire-storage` alone. |
-| The domain depends on no framework | `vectispire-domain` depends on `serde`, `chrono`, `sha2`, `hmac`, `hex`, `thiserror` and nothing else; the UI builds it for wasm32, which a framework dependency would break. |
+| `ArchitectureTest`: only `persistence` speaks SQL | `sqlx` is a dependency of `vectispire-storage` alone, and `deny.toml` bans it from any other crate's graph (`cargo deny check bans`). |
+| The domain depends on no framework | `vectispire-domain` depends on `serde`, `time` (behind `instant::Instant`), `sha2`, `hmac`, `hex`, `thiserror`, `uuid` and nothing else; the UI builds it for wasm32, which a framework dependency would break. |
 | `controllersHoldNoPersistenceApi` | Handlers receive storage *repositories* (typed functions), never a pool or a query string. |
 | Services answer `…View` records | The wire types live in `vectispire_domain::api` — **one** definition for the server and the UI, where Java and TypeScript had two kept in step by a generator. |
 | `timeIsReadFromAClock` | The domain takes `DateTime<Utc>` as a parameter; the server reads time through `Clock` in `AppState`. |

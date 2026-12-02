@@ -1,9 +1,9 @@
 //! Repositories and images as the target lists read them.
 
 use crate::{Database, Result, flag, on};
-use chrono::{DateTime, Utc};
 use sqlx::QueryBuilder;
 use std::collections::HashMap;
+use vectispire_domain::instant::Instant;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::target::{RepositoryId, ScanTarget};
 use vectispire_domain::visibility::Visibility;
@@ -12,7 +12,8 @@ use vectispire_domain::visibility::Visibility;
 pub struct LatestScan {
     pub id: i64,
     pub status: String,
-    pub created_at: DateTime<Utc>,
+    #[sqlx(try_from = "time::OffsetDateTime")]
+    pub created_at: Instant,
     pub error: Option<String>,
 }
 
@@ -32,7 +33,7 @@ pub struct ListedRepository {
     pub required_agent_label: Option<String>,
     pub ssh_key_id: Option<String>,
     pub https_token_id: Option<String>,
-    pub last_scheduled_scan_at: Option<DateTime<Utc>>,
+    pub last_scheduled_scan_at: Option<Instant>,
     pub open_issues: i64,
     pub last_scan: Option<LatestScan>,
 }
@@ -52,7 +53,7 @@ struct RepositoryRow {
     required_agent_label: Option<String>,
     ssh_key_id: Option<String>,
     https_token_id: Option<String>,
-    last_scheduled_scan_at: Option<DateTime<Utc>>,
+    last_scheduled_scan_at: Option<time::OffsetDateTime>,
 }
 
 /// The repositories the visibility permits, by id; cut by the window **after** the visibility,
@@ -94,7 +95,7 @@ pub async fn list_repositories(
             required_agent_label: r.required_agent_label,
             ssh_key_id: r.ssh_key_id,
             https_token_id: r.https_token_id,
-            last_scheduled_scan_at: r.last_scheduled_scan_at,
+            last_scheduled_scan_at: r.last_scheduled_scan_at.map(Instant::from),
             open_issues: 0,
             last_scan: None,
         })

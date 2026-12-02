@@ -1,12 +1,11 @@
 //! Values computed by the JVM (`parity/Golden.java`), not by a re-reading of the formula: a
 //! test that rebuilds the formula on both sides agrees with itself even when both are wrong.
 
-use chrono::{DateTime, Utc};
 use vectispire_domain::audit::{Entry, compute_entry_hash};
 use vectispire_domain::digest::canonical_instant;
+use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::{FindingIdentity, FindingType};
 use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget, short_name};
-use vectispire_domain::text::java_instant;
 
 #[test]
 fn fingerprints_match_the_jvm() {
@@ -39,7 +38,7 @@ fn fingerprints_match_the_jvm() {
 
 #[test]
 fn audit_hashes_match_the_jvm() {
-    let at: DateTime<Utc> = "2026-01-01T00:00:01.123456Z".parse().expect("instant");
+    let at = Instant::parse("2026-01-01T00:00:01.123456Z").expect("instant");
     assert_eq!(canonical_instant(at), "2026-01-01T00:00:01.123Z");
     let entry = Entry {
         previous_hash: None,
@@ -69,8 +68,8 @@ fn instants_print_as_java_prints_them() {
             "2026-01-01T00:00:00.123456789Z",
         ),
     ] {
-        let at: DateTime<Utc> = input.parse().expect("instant");
-        assert_eq!(java_instant(at), expected, "{input}");
+        let at = Instant::parse(input).expect("instant");
+        assert_eq!(at.java_string(), expected, "{input}");
     }
 }
 

@@ -1,0 +1,5 @@
+# The cargo subcommands the Rust gate runs, at the versions CI runs: `install-tools.sh` installs them,
+# and .github/workflows/rust.yml installs through it, so a version changes here and nowhere else.
+# The versions are the ones the `rust/main` port already ran in CI.
+cargo-deny 0.20.2
+cargo-cyclonedx 0.5.9

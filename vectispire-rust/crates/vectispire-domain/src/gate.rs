@@ -191,9 +191,9 @@ pub struct StoredPolicy {
     pub version: i32,
 }
 
-/// Whether the target's own policy may be used.
+/// Whether the target's own policy may be used, or the global one only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PolicyScope {
+pub enum ResolveFor {
     Target,
     Global,
 }
@@ -227,10 +227,10 @@ pub fn resolve(
     for_target: Option<StoredPolicy>,
     global: Option<StoredPolicy>,
     requested: &RequestedPolicy,
-    scope: PolicyScope,
+    resolve_for: ResolveFor,
 ) -> ResolvedPolicy {
-    let (stored, source) = match (scope, for_target, global) {
-        (PolicyScope::Target, Some(target), _) => (Some(target), PolicySource::Target),
+    let (stored, source) = match (resolve_for, for_target, global) {
+        (ResolveFor::Target, Some(target), _) => (Some(target), PolicySource::Target),
         (_, _, Some(global)) => (Some(global), PolicySource::Global),
         _ => (None, PolicySource::BuiltIn),
     };
@@ -448,6 +448,282 @@ fn is_considered(issue: &GateIssue, policy: &GatePolicy) -> bool {
     !policy.fixable_only || issue.has_published_fix()
 }
 
+// ---- where a policy is stored, and how the API spells it ------------------------------------
+
+use crate::api::{
+    AppliedPolicy, GatePolicyView, GateRequest, GateResponse, PolicyRequest, ViolationView,
+};
+use crate::instant::Instant;
+use crate::target::ScanTarget;
+
+/// What a stored policy applies to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PolicyScope {
+    Global,
+    Target(ScanTarget),
+}
+
+impl PolicyScope {
+    /// The `target_kind` column: `global`, `repository` or `container`.
+    #[must_use]
+    pub const fn kind(self) -> &'static str {
+        match self {
+            Self::Global => "global",
+            Self::Target(target) => target.kind().wire_name(),
+        }
+    }
+
+    /// The `target_id` column: 0 for the global policy.
+    #[must_use]
+    pub const fn id(self) -> i64 {
+        match self {
+            Self::Global => 0,
+            Self::Target(target) => target.id(),
+        }
+    }
+}
+
+/// A stored, active version of a policy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PolicyVersion {
+    pub scope: PolicyScope,
+    pub stored: StoredPolicy,
+    pub note: Option<String>,
+    pub created_by: Option<String>,
+    pub created_at: Instant,
+}
+
+impl GatePolicy {
+    /// What the policy does, as the audit log records it — Java's `describe`.
+    #[must_use]
+    pub fn summary(&self) -> String {
+        let mut parts = vec![format!(
+            "fail on {}",
+            self.fail_on_severity
+                .map_or("no severity", Severity::wire_name)
+        )];
+        for (on, text) in [
+            (self.fail_on_kev, "fail on actively exploited"),
+            (self.fixable_only, "fixable only"),
+            (self.include_triaged, "triaged findings counted"),
+            (self.include_ai_review, "model review counted"),
+            (
+                self.fail_on_uncovered_languages,
+                "fail when no rule covers the target",
+            ),
+            (self.include_plugins, "plugin and imported findings counted"),
+        ] {
+            if on {
+                parts.push(text.to_owned());
+            }
+        }
+        parts.join(", ")
+    }
+
+    fn view(&self, kind: &str, version: i32) -> GatePolicyView {
+        GatePolicyView {
+            kind: kind.to_owned(),
+            target_id: None,
+            target_name: None,
+            version,
+            fail_on_severity: self.fail_on_severity.map(|s| s.wire_name().to_owned()),
+            fail_on_kev: self.fail_on_kev,
+            fixable_only: self.fixable_only,
+            include_triaged: self.include_triaged,
+            include_ai_review: self.include_ai_review,
+            fail_on_uncovered_languages: self.fail_on_uncovered_languages,
+            include_plugins: self.include_plugins,
+            note: None,
+            created_by: None,
+            created_at: None,
+        }
+    }
+}
+
+impl GatePolicyView {
+    /// The application's own policy, shown beside the stored ones.
+    #[must_use]
+    pub fn built_in() -> Self {
+        GatePolicy::BUILT_IN.view("built_in", 0)
+    }
+}
+
+impl PolicyVersion {
+    /// The version as the policies screen lists it; `target_name` is the target's display name.
+    #[must_use]
+    pub fn view(&self, target_name: Option<String>) -> GatePolicyView {
+        GatePolicyView {
+            target_id: (self.scope != PolicyScope::Global).then(|| self.scope.id()),
+            target_name: target_name.filter(|_| self.scope != PolicyScope::Global),
+            note: self.note.clone(),
+            created_by: self.created_by.clone(),
+            created_at: Some(self.created_at),
+            ..self
+                .stored
+                .policy
+                .view(self.scope.kind(), self.stored.version)
+        }
+    }
+}
+
+/// Why a stored policy was refused.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum PolicyRequestError {
+    #[error("\"failOnSeverity\" is required — a severity, or \"none\" to switch the rule off.")]
+    SeverityRequired,
+    #[error(transparent)]
+    Severity(#[from] UnknownSeverity),
+    #[error("\"{0}\" is required.")]
+    Required(&'static str),
+}
+
+/// A stored policy states every rule: `fail_on_severity` and the four historical flags are
+/// required, the two later ones default to off — Java's `GatePolicyFields.asReplacement`.
+impl TryFrom<&PolicyRequest> for GatePolicy {
+    type Error = PolicyRequestError;
+
+    fn try_from(body: &PolicyRequest) -> Result<Self, Self::Error> {
+        let severity = body
+            .fail_on_severity
+            .as_deref()
+            .filter(|s| !crate::text::java_strip(s).is_empty())
+            .ok_or(PolicyRequestError::SeverityRequired)?;
+        let required =
+            |value: Option<bool>, field| value.ok_or(PolicyRequestError::Required(field));
+        Ok(Self {
+            fail_on_severity: match SeverityRequest::parse(severity)? {
+                SeverityRequest::Threshold(severity) => Some(severity),
+                SeverityRequest::Disabled | SeverityRequest::Unset => None,
+            },
+            fail_on_kev: required(body.fail_on_kev, "failOnKev")?,
+            fixable_only: required(body.fixable_only, "fixableOnly")?,
+            include_triaged: required(body.include_triaged, "includeTriaged")?,
+            include_ai_review: required(body.include_ai_review, "includeAiReview")?,
+            fail_on_uncovered_languages: body.fail_on_uncovered_languages.unwrap_or(false),
+            include_plugins: body.include_plugins.unwrap_or(false),
+        })
+    }
+}
+
+/// A pipeline's question: one target, and what it asks of the policy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerdictQuery {
+    pub target: ScanTarget,
+    pub requested: RequestedPolicy,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum VerdictQueryError {
+    #[error("Give exactly one of \"repository_id\" or \"container_id\".")]
+    OneTarget,
+    #[error(transparent)]
+    Severity(#[from] UnknownSeverity),
+}
+
+impl TryFrom<&GateRequest> for VerdictQuery {
+    type Error = VerdictQueryError;
+
+    fn try_from(body: &GateRequest) -> Result<Self, Self::Error> {
+        use crate::target::{ContainerId, RepositoryId};
+        let target = match (body.repository_id, body.container_id) {
+            (Some(id), None) => ScanTarget::Repository(RepositoryId(id)),
+            (None, Some(id)) => ScanTarget::Container(ContainerId(id)),
+            _ => return Err(VerdictQueryError::OneTarget),
+        };
+        let fail_on_severity = body
+            .fail_on_severity
+            .as_deref()
+            .map(SeverityRequest::parse)
+            .transpose()?
+            .unwrap_or_default();
+        // `fail_on_uncovered_languages` is not a pipeline's to ask: the stored rule decides it.
+        let flags = [
+            (PolicyFlag::FailOnKev, body.fail_on_kev),
+            (PolicyFlag::FixableOnly, body.fixable_only),
+            (PolicyFlag::IncludeTriaged, body.include_triaged),
+            (PolicyFlag::IncludeAiReview, body.include_ai_review),
+            (PolicyFlag::IncludePlugins, body.include_plugins),
+        ]
+        .into_iter()
+        .filter_map(|(flag, value)| value.map(|v| (flag, v)))
+        .collect();
+        Ok(Self {
+            target,
+            requested: RequestedPolicy {
+                fail_on_severity,
+                flags,
+            },
+        })
+    }
+}
+
+impl PolicySource {
+    /// The API's spelling: `built-in`, `target`, `global`.
+    #[must_use]
+    pub const fn api_name(self) -> &'static str {
+        match self {
+            Self::BuiltIn => "built-in",
+            Self::Target => "target",
+            Self::Global => "global",
+        }
+    }
+}
+
+impl From<&Violation> for ViolationView {
+    fn from(v: &Violation) -> Self {
+        Self {
+            rule: v.rule.wire_name().to_lowercase(),
+            issue_id: v.issue_id,
+            identifier: v.identifier.clone(),
+            severity: v.severity.map(|s| s.wire_name().to_owned()),
+            package_name: v.package_name.clone(),
+            fix_versions: v.fix_versions.clone(),
+            reason: v.reason.clone(),
+        }
+    }
+}
+
+impl From<&ResolvedPolicy> for AppliedPolicy {
+    fn from(resolved: &ResolvedPolicy) -> Self {
+        let policy = &resolved.policy;
+        Self {
+            fail_on_severity: policy.fail_on_severity.map(|s| s.wire_name().to_owned()),
+            fail_on_kev: policy.fail_on_kev,
+            fixable_only: policy.fixable_only,
+            include_triaged: policy.include_triaged,
+            include_ai_review: policy.include_ai_review,
+            include_plugins: policy.include_plugins,
+            fail_on_uncovered_languages: policy.fail_on_uncovered_languages,
+            source: resolved.source.api_name().to_owned(),
+            version: resolved.version,
+            description: resolved.describe_source(),
+        }
+    }
+}
+
+impl GateResponse {
+    /// The answer a pipeline reads — a CI contract, kept as Java writes it.
+    #[must_use]
+    pub fn new(verdict: &GateVerdict, resolved: &ResolvedPolicy) -> Self {
+        Self {
+            passed: verdict.passed,
+            evaluated: verdict.evaluated as u64,
+            counts_by_severity: verdict
+                .counts_by_severity
+                .iter()
+                .map(|(s, c)| (s.wire_name().to_owned(), *c))
+                .collect(),
+            violations: verdict.violations.iter().map(ViolationView::from).collect(),
+            policy: AppliedPolicy::from(resolved),
+            ignored_relaxations: resolved
+                .ignored_relaxations
+                .iter()
+                .map(|r| (*r).to_owned())
+                .collect(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -570,15 +846,15 @@ mod tests {
         };
         let none = RequestedPolicy::default();
         assert_eq!(
-            resolve(Some(target), Some(global), &none, PolicyScope::Target).describe_source(),
+            resolve(Some(target), Some(global), &none, ResolveFor::Target).describe_source(),
             "the target's policy v3"
         );
         assert_eq!(
-            resolve(Some(target), Some(global), &none, PolicyScope::Global).describe_source(),
+            resolve(Some(target), Some(global), &none, ResolveFor::Global).describe_source(),
             "the global policy v7"
         );
         assert_eq!(
-            resolve(None, None, &none, PolicyScope::Target).source,
+            resolve(None, None, &none, ResolveFor::Target).source,
             PolicySource::BuiltIn
         );
     }

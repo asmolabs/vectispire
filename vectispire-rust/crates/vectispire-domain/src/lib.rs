@@ -11,11 +11,13 @@
 #[macro_use]
 mod wire;
 
+pub mod account;
 pub mod agent;
 pub mod api;
 pub mod audit;
 pub mod digest;
 pub mod gate;
+pub mod instant;
 pub mod issue;
 pub mod paging;
 pub mod problem;

@@ -31,7 +31,7 @@ without a credential to check it.
 | Sign-in failures of a client, all accounts | 20 / 15 min | per address | same |
 | Concurrent Argon2 derivations | 4, 10 s wait | process | 503, `Retry-After: 5` |
 | Request body | 1 MiB | every route | 413 |
-| Page size | 1 to 500 (`ListWindow`); 200 at most for the audit log, clamped rather than refused, as in Java | route | 400 |
+| Page size | 1 to 500 on a page boundary (`ListWindow`), on every list — anything else refused, never cut | route | 400 |
 
 **Against malicious lockout**: the low ceiling (5) counts an account *from one client*; whoever knows a
 name does not lock its owner out, who signs in from another address. A successful sign-in clears the

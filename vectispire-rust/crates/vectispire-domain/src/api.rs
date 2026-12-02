@@ -7,7 +7,7 @@
 //! — only the problem document omits its empty members, as Spring's `ProblemDetail` does. Field names follow the contract — mixed `camelCase` and `snake_case` where
 //! the Java records mixed them — because existing clients (pipelines, the CLI) read them.
 
-use chrono::{DateTime, Utc};
+use crate::instant::Instant;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -41,7 +41,7 @@ pub struct LoginResponse {
     #[serde(default)]
     pub token: Option<String>,
     #[serde(rename = "expiresAt", default)]
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Instant>,
     #[serde(default)]
     pub user: Option<UserSummary>,
     pub mfa_required: bool,
@@ -84,7 +84,7 @@ pub struct SignInMethods {
 #[serde(rename_all = "camelCase")]
 pub struct AuditEntryView {
     pub id: uuid::Uuid,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Instant,
     pub operation_type: String,
     pub resource_id: String,
     pub description: String,
@@ -114,7 +114,7 @@ pub struct AuditVerification {
     pub mirrored: bool,
     pub missing_from_mirror: u32,
     pub missing_from_table: u32,
-    pub checked_at: DateTime<Utc>,
+    pub checked_at: Instant,
 }
 
 // ---- targets ------------------------------------------------------------------------------
@@ -124,7 +124,7 @@ pub struct AuditVerification {
 pub struct LastScan {
     pub id: i64,
     pub status: String,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Instant,
     pub error: Option<String>,
 }
 
@@ -200,9 +200,11 @@ pub struct GateResponse {
     pub policy: AppliedPolicy,
 }
 
-/// A stored gate policy version, or the built-in one (`kind: "built_in"`, version 0). Snake case,
-/// as Java's `GatePolicyView`; `created_at` is Java's `Instant.toString()`.
+/// A stored gate policy version, or the built-in one (`kind: "built_in"`, version 0). The policies
+/// screen's own type — not a contract another program reads — so it is spelled as every other
+/// screen type is, in camel case, where Java's mixed snake case.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GatePolicyView {
     pub kind: String,
     pub target_id: Option<i64>,
@@ -217,16 +219,18 @@ pub struct GatePolicyView {
     pub include_plugins: bool,
     pub note: Option<String>,
     pub created_by: Option<String>,
-    pub created_at: Option<String>,
+    pub created_at: Option<Instant>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PoliciesResponse {
     pub policies: Vec<GatePolicyView>,
     pub built_in: GatePolicyView,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PolicyRequest {
     pub fail_on_severity: Option<String>,
     pub fail_on_kev: Option<bool>,

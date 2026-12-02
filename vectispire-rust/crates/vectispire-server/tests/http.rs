@@ -8,11 +8,11 @@ use axum::Router;
 use axum::body::Body;
 use axum::extract::connect_info::MockConnectInfo;
 use axum::http::{Method, Request, StatusCode, header};
-use chrono::{TimeDelta, TimeZone, Utc};
 use http_body_util::BodyExt as _;
 use serde_json::{Value, json};
 use std::net::SocketAddr;
 use tower::ServiceExt as _;
+use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::role::Role;
 use vectispire_server::clock::Clock;
 use vectispire_server::routes::ANONYMOUS;
@@ -35,11 +35,7 @@ impl App {
             .await
             .expect("a fresh database");
         migrate::migrate(&db).await.expect("migrate");
-        let clock = Clock::fixed(
-            Utc.with_ymd_and_hms(2026, 6, 1, 12, 0, 0)
-                .single()
-                .expect("instant"),
-        );
+        let clock = Clock::fixed(Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant"));
         let state = AppState::new(db.clone(), clock.clone(), Vec::new()).expect("state");
         let router =
             router(state, None).layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
@@ -347,7 +343,7 @@ async fn failures_are_uniform_throttled_and_audited() {
     assert!(headers.contains_key(header::RETRY_AFTER));
     assert!(problem["retryAfterSeconds"].as_u64().is_some_and(|s| s > 0));
 
-    app.clock.advance(TimeDelta::minutes(16));
+    app.clock.advance(Duration::minutes(16));
     assert_eq!(
         app.login("bob", PASSWORD).await.0,
         StatusCode::OK,
@@ -362,14 +358,14 @@ async fn sessions_expire_idle_and_absolute() {
     let app = App::new("expiry").await;
     app.account("carol", Role::User, false).await;
     let token = app.token("carol").await;
-    app.clock.advance(TimeDelta::minutes(59));
+    app.clock.advance(Duration::minutes(59));
     assert_eq!(
         app.call(Method::GET, "/api/v1/auth/me", Some(&token), None)
             .await
             .0,
         StatusCode::OK
     );
-    app.clock.advance(TimeDelta::minutes(61));
+    app.clock.advance(Duration::minutes(61));
     assert_eq!(
         app.call(Method::GET, "/api/v1/auth/me", Some(&token), None)
             .await
@@ -471,8 +467,30 @@ async fn a_role_marker_is_not_authorization() {
         .await;
     assert_eq!(
         (status, page["limit"].as_u64()),
-        (StatusCode::OK, Some(200)),
-        "the limit is clamped, as in Java"
+        (StatusCode::OK, Some(500))
+    );
+    // One paging rule for every list: past 500, or between two pages, is refused, not cut.
+    assert_eq!(
+        app.call(
+            Method::GET,
+            "/api/v1/audit-log?limit=501",
+            Some(&auditor),
+            None
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        app.call(
+            Method::GET,
+            "/api/v1/audit-log?limit=10&offset=5",
+            Some(&auditor),
+            None
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
     );
     assert!(page["total"].as_u64().is_some_and(|t| t >= 3));
     let (status, _, verification) = app
@@ -551,7 +569,7 @@ async fn scanned_repository(app: &App) -> i64 {
 }
 
 fn full_policy(severity: &str) -> Value {
-    json!({"fail_on_severity": severity, "fail_on_kev": true, "fixable_only": false, "include_triaged": false, "include_ai_review": false})
+    json!({"failOnSeverity": severity, "failOnKev": true, "fixableOnly": false, "includeTriaged": false, "includeAiReview": false})
 }
 
 #[tokio::test]
@@ -629,7 +647,7 @@ async fn a_stored_policy_is_what_the_verdict_applies_and_the_target_s_beats_the_
         )
         .await;
     assert_eq!(
-        (status, stored["target_name"].as_str()),
+        (status, stored["targetName"].as_str()),
         (StatusCode::OK, Some("app"))
     );
     let (_, _, verdict) = app
@@ -702,13 +720,13 @@ async fn a_stored_policy_is_what_the_verdict_applies_and_the_target_s_beats_the_
         (Some(3), Some("Tightened."))
     );
     assert_eq!(
-        list["policies"][0]["created_at"], "2026-06-01T12:00:00Z",
+        list["policies"][0]["createdAt"], "2026-06-01T12:00:00Z",
         "Java's Instant.toString()"
     );
     assert_eq!(
         (
-            list["built_in"]["kind"].as_str(),
-            list["built_in"]["fail_on_severity"].as_str()
+            list["builtIn"]["kind"].as_str(),
+            list["builtIn"]["failOnSeverity"].as_str()
         ),
         (Some("built_in"), Some("high"))
     );
@@ -773,15 +791,12 @@ async fn gate_inputs_and_refusals() {
             Method::PUT,
             "/api/v1/gate/policies/global",
             Some(&ciso),
-            Some(json!({"fail_on_severity": "high"})),
+            Some(json!({"failOnSeverity": "high"})),
         )
         .await;
     assert_eq!(
         (status, problem["detail"].as_str()),
-        (
-            StatusCode::BAD_REQUEST,
-            Some("\"fail_on_kev\" is required.")
-        )
+        (StatusCode::BAD_REQUEST, Some("\"failOnKev\" is required."))
     );
 
     // A policy for a target that does not exist; a kind that is not one.
@@ -918,7 +933,7 @@ async fn gate_inputs_and_refusals() {
 
     // A stored rule this build cannot measure fails closed.
     let mut uncovered = full_policy("high");
-    uncovered["fail_on_uncovered_languages"] = json!(true);
+    uncovered["failOnUncoveredLanguages"] = json!(true);
     app.call(
         Method::PUT,
         "/api/v1/gate/policies/global",

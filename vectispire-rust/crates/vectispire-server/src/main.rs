@@ -1,6 +1,7 @@
 //! `vectispire` — the control plane.
 
 use std::net::SocketAddr;
+use vectispire_domain::account::Username;
 use vectispire_server::clock::Clock;
 use vectispire_server::config::Config;
 use vectispire_server::{AppState, router};
@@ -50,17 +51,10 @@ async fn bootstrap(
     username: &str,
     password: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let well_formed = (2..=64).contains(&username.len())
-        && username
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
-    if !well_formed {
-        return Err(
-            "VECTISPIRE_BOOTSTRAP_USERNAME: 2 to 64 characters, letters, digits, \". _ -\"".into(),
-        );
-    }
+    let username =
+        Username::try_from(username).map_err(|e| format!("VECTISPIRE_BOOTSTRAP_USERNAME: {e}"))?;
     let hash = vectispire_crypto::hash_password(password)?;
-    if users::create_first(&state.db, username, &hash, state.clock.now()).await? {
+    if users::create_first(&state.db, &username, &hash, state.clock.now()).await? {
         tracing::info!(%username, "SUPERUSER account created — password change required at first login");
     }
     Ok(())

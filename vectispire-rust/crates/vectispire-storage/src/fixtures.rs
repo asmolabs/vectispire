@@ -4,7 +4,7 @@
 //! creates them, and doing it here keeps `sqlx` out of the other crates' tests.
 
 use crate::{Database, Engine, Pool, Result, on};
-use chrono::{DateTime, Utc};
+use vectispire_domain::instant::Instant;
 
 /// Creates a database next to the one `url` names, empty, and connects to it.
 pub async fn fresh_database(url: &str, name: &str) -> Result<Database> {
@@ -90,12 +90,12 @@ pub async fn repository(db: &Database, url: &str, name: &str) -> Result<i64> {
     .await
 }
 
-pub async fn team(db: &Database, name: &str, now: DateTime<Utc>) -> Result<i64> {
+pub async fn team(db: &Database, name: &str, now: Instant) -> Result<i64> {
     match db.pool() {
         Pool::MySql(pool) => {
             let done = sqlx::query("insert into t_team (name, created_at) values (?, ?)")
                 .bind(name)
-                .bind(now)
+                .bind(now.offset_date_time())
                 .execute(pool)
                 .await?;
             Ok(i64::try_from(done.last_insert_id()).unwrap_or(i64::MAX))
@@ -104,7 +104,7 @@ pub async fn team(db: &Database, name: &str, now: DateTime<Utc>) -> Result<i64> 
             "insert into t_team (name, created_at) values ($1, $2) returning id",
         )
         .bind(name)
-        .bind(now)
+        .bind(now.offset_date_time())
         .fetch_one(pool)
         .await?),
     }
@@ -171,7 +171,7 @@ pub struct IssueFixture<'a> {
     pub state: &'a str,
 }
 
-pub async fn issue(db: &Database, issue: &IssueFixture<'_>, now: DateTime<Utc>) -> Result<()> {
+pub async fn issue(db: &Database, issue: &IssueFixture<'_>, now: Instant) -> Result<()> {
     on!(db, |pool, engine| {
         sqlx::query(&engine.sql(
             "insert into t_issue (repo_id, fingerprint, type, severity, identifier, is_kev, fix_versions, triage_status, state,
@@ -187,8 +187,8 @@ pub async fn issue(db: &Database, issue: &IssueFixture<'_>, now: DateTime<Utc>) 
         .bind(issue.fix_versions)
         .bind(issue.triage_status)
         .bind(issue.state)
-        .bind(now)
-        .bind(now)
+        .bind(now.offset_date_time())
+        .bind(now.offset_date_time())
         .execute(pool)
         .await?;
         Ok(())
@@ -196,14 +196,14 @@ pub async fn issue(db: &Database, issue: &IssueFixture<'_>, now: DateTime<Utc>) 
 }
 
 /// A scan of a repository in the given status.
-pub async fn scan(db: &Database, repository: i64, status: &str, now: DateTime<Utc>) -> Result<()> {
+pub async fn scan(db: &Database, repository: i64, status: &str, now: Instant) -> Result<()> {
     on!(db, |pool, engine| {
         sqlx::query(&engine.sql(
             "insert into t_scan (repo_id, branch, status, created_at) values (?, 'main', ?, ?)",
         ))
         .bind(repository)
         .bind(status)
-        .bind(now)
+        .bind(now.offset_date_time())
         .execute(pool)
         .await?;
         Ok(())

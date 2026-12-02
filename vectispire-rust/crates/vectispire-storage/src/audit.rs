@@ -6,12 +6,13 @@
 //! clocks of the instances say. Same statements on both engines.
 
 use crate::{Database, Result, StorageError, is_lock_failure, on};
-use chrono::{DateTime, TimeDelta, Utc};
 use sqlx::QueryBuilder;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::time::Duration;
+use std::time::Duration as Pause;
 use uuid::Uuid;
 use vectispire_domain::audit::{AuditOperation, Entry, VerifiableEntry, compute_entry_hash};
+use vectispire_domain::instant::{Duration, Instant};
+use vectispire_domain::paging::ListWindow;
 use vectispire_domain::text::{java_strip, truncate_utf16};
 
 const TEXT_COLUMN: usize = 255;
@@ -78,7 +79,8 @@ impl Default for AuditWriter {
 #[derive(sqlx::FromRow)]
 struct Head {
     entry_hash: Option<String>,
-    timestamp: DateTime<Utc>,
+    #[sqlx(try_from = "time::OffsetDateTime")]
+    timestamp: Instant,
 }
 
 impl AuditWriter {
@@ -92,21 +94,21 @@ impl AuditWriter {
     /// Records and never fails the caller: an audit entry that cannot be written is logged at
     /// error level, because the action it describes has already happened. A log that stops
     /// recording silently is worse than one that stops loudly.
-    pub async fn record(&self, db: &Database, record: Record, now: DateTime<Utc>) {
+    pub async fn record(&self, db: &Database, record: Record, now: Instant) {
         if let Err(failure) = self.append(db, &record, now).await {
             tracing::error!(operation = %record.operation, error = %failure, "audit entry could not be written");
         }
     }
 
     /// Appends, retrying on a lock timeout or a deadlock; the entry's id.
-    pub async fn append(&self, db: &Database, record: &Record, now: DateTime<Utc>) -> Result<Uuid> {
+    pub async fn append(&self, db: &Database, record: &Record, now: Instant) -> Result<Uuid> {
         let mut attempt = 0;
         loop {
             match self.write(db, record, now).await {
                 Err(StorageError::Database(error))
                     if is_lock_failure(&error) && attempt < LOCK_BACKOFF_MS.len() =>
                 {
-                    tokio::time::sleep(Duration::from_millis(LOCK_BACKOFF_MS[attempt])).await;
+                    tokio::time::sleep(Pause::from_millis(LOCK_BACKOFF_MS[attempt])).await;
                     attempt += 1;
                 }
                 outcome => return outcome,
@@ -114,7 +116,7 @@ impl AuditWriter {
         }
     }
 
-    async fn write(&self, db: &Database, record: &Record, now: DateTime<Utc>) -> Result<Uuid> {
+    async fn write(&self, db: &Database, record: &Record, now: Instant) -> Result<Uuid> {
         let candidate = self.monotonic(now);
         let id = Uuid::new_v4();
         on!(db, |pool, engine| {
@@ -143,7 +145,7 @@ impl AuditWriter {
             .bind(&entry.description)
             .bind(&entry.operation_type)
             .bind(&entry.resource_id)
-            .bind(entry.timestamp)
+            .bind(entry.timestamp.map(Instant::offset_date_time))
             .bind(&entry.user_id)
             .bind(&entry.ip_address)
             .bind(&entry.user_agent)
@@ -157,8 +159,8 @@ impl AuditWriter {
     }
 
     /// Milliseconds, strictly increasing within this process.
-    fn monotonic(&self, now: DateTime<Utc>) -> DateTime<Utc> {
-        let candidate = now.timestamp_millis();
+    fn monotonic(&self, now: Instant) -> Instant {
+        let candidate = now.unix_millis();
         let mut previous = self.last_issued_ms.load(Ordering::SeqCst);
         let issued = loop {
             let next = if candidate > previous {
@@ -176,15 +178,15 @@ impl AuditWriter {
                 Err(actual) => previous = actual,
             }
         };
-        DateTime::from_timestamp_millis(issued).unwrap_or(now)
+        Instant::from_unix_millis(issued).unwrap_or(now)
     }
 }
 
 /// The entry as stored — truncated to its columns, dated after the head — and its hash.
-fn chained(record: &Record, head: Option<Head>, candidate: DateTime<Utc>) -> (Entry, String) {
+fn chained(record: &Record, head: Option<Head>, candidate: Instant) -> (Entry, String) {
     let (previous_hash, timestamp) = match head {
         Some(head) if candidate <= head.timestamp => {
-            (head.entry_hash, head.timestamp + TimeDelta::milliseconds(1))
+            (head.entry_hash, head.timestamp + Duration::milliseconds(1))
         }
         Some(head) => (head.entry_hash, candidate),
         None => (None, candidate),
@@ -218,7 +220,8 @@ fn blank_to_none(value: Option<&str>) -> Option<&str> {
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct StoredEntry {
     pub id: String,
-    pub timestamp: DateTime<Utc>,
+    #[sqlx(try_from = "time::OffsetDateTime")]
+    pub timestamp: Instant,
     pub operation_type: String,
     pub resource_id: String,
     pub description: String,
@@ -295,11 +298,8 @@ where
 pub async fn page(
     db: &Database,
     filter: &Filter,
-    limit: u32,
-    offset: u32,
+    window: ListWindow,
 ) -> Result<(Vec<StoredEntry>, u64)> {
-    // Spring's `PageRequest.of(offset / size, size)`: the page containing the offset.
-    let first = i64::from((offset / limit.max(1)) * limit);
     let (items, total) = on!(db, |pool, engine| {
         let mut count = QueryBuilder::new("select count(*) from t_audit_log");
         conditions(&mut count, filter);
@@ -309,9 +309,9 @@ pub async fn page(
             QueryBuilder::new(format!("select {} from t_audit_log", engine.sql(COLUMNS)));
         conditions(&mut rows, filter);
         rows.push(engine.sql(" order by `timestamp` desc, id desc limit "))
-            .push_bind(i64::from(limit))
+            .push_bind(i64::from(window.limit()))
             .push(" offset ")
-            .push_bind(first);
+            .push_bind(i64::from(window.offset()));
         let items: Vec<StoredEntry> = rows.build_query_as().fetch_all(pool).await?;
         (items, total)
     });

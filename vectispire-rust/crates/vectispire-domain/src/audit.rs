@@ -6,7 +6,7 @@
 //! row lock before reading the head.
 
 use crate::digest::{canonical_instant, sha256_fields};
-use chrono::{DateTime, Utc};
+use crate::instant::Instant;
 use std::collections::HashSet;
 
 wire_enum! {
@@ -127,7 +127,7 @@ wire_enum! {
 pub struct Entry {
     pub previous_hash: Option<String>,
     /// As the database returns it; canonicalised here, never by the caller.
-    pub timestamp: Option<DateTime<Utc>>,
+    pub timestamp: Option<Instant>,
     pub operation_type: String,
     pub resource_id: Option<String>,
     pub user_id: Option<String>,
@@ -249,15 +249,12 @@ pub fn rebuild_chain(entries: &[VerifiableEntry]) -> Vec<VerifiableEntry> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
 
-    fn at(second: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, second)
-            .single()
-            .expect("valid")
+    fn at(second: u8) -> Instant {
+        Instant::utc(2026, 1, 1, 0, 0, second).expect("valid")
     }
 
-    fn entry(second: u32, description: &str) -> VerifiableEntry {
+    fn entry(second: u8, description: &str) -> VerifiableEntry {
         VerifiableEntry {
             id: format!("e{second}"),
             entry_hash: None,

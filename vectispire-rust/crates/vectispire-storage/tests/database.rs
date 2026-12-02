@@ -24,9 +24,9 @@
 // failed setup must stop the test loudly, which is what `expect` does.
 #![allow(clippy::expect_used)]
 
-use chrono::{TimeDelta, TimeZone, Utc};
 use std::sync::Arc;
 use vectispire_domain::audit::{AuditOperation, verify_chain};
+use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::role::Role;
 use vectispire_domain::target::{RepositoryId, ScanTarget};
 use vectispire_domain::visibility::Visibility;
@@ -34,6 +34,10 @@ use vectispire_storage::fixtures::{self, sibling};
 use vectispire_storage::{
     Database, Engine, audit, migrate, sessions, settings, targets, users, visibility,
 };
+
+fn name(value: &str) -> vectispire_domain::account::Username {
+    vectispire_domain::account::Username::try_from(value).expect("a well-formed name")
+}
 
 fn server_url() -> String {
     std::env::var("VECTISPIRE_TEST_DB_URL")
@@ -180,17 +184,14 @@ async fn the_audit_chain_holds_under_concurrent_writers() {
         Arc::new(audit::AuditWriter::new()),
         Arc::new(audit::AuditWriter::new()),
     ];
-    let now = Utc
-        .with_ymd_and_hms(2026, 6, 1, 12, 0, 0)
-        .single()
-        .expect("instant");
+    let now = Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant");
     let mut tasks = tokio::task::JoinSet::new();
     for i in 0..20_usize {
         let (db, writer) = (db.clone(), writers[i % 2].clone());
         let at = if i % 2 == 0 {
             now
         } else {
-            now - TimeDelta::seconds(30)
+            now - Duration::seconds(30)
         };
         tasks.spawn(async move {
             let record = audit::Record::new(
@@ -234,10 +235,7 @@ async fn the_audit_chain_holds_under_concurrent_writers() {
 #[tokio::test]
 async fn users_sessions_and_settings() {
     let db = migrated("access").await;
-    let now = Utc
-        .with_ymd_and_hms(2026, 6, 1, 12, 0, 0)
-        .single()
-        .expect("instant");
+    let now = Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant");
     let id = users::insert(
         &db,
         "Alice",
@@ -249,7 +247,7 @@ async fn users_sessions_and_settings() {
     )
     .await
     .expect("insert");
-    let found = users::find_by_username(&db, "Alice")
+    let found = users::find_by_username(&db, &name("Alice"))
         .await
         .expect("query")
         .expect("found");
@@ -264,7 +262,7 @@ async fn users_sessions_and_settings() {
         (id, Role::User, true, true, false)
     );
     // The column's comparison, as on the Java side: MySQL's collation folds case, PostgreSQL does not.
-    let folded = users::find_by_username(&db, "alice")
+    let folded = users::find_by_username(&db, &name("alice"))
         .await
         .expect("query")
         .map(|a| a.id);
@@ -278,7 +276,7 @@ async fn users_sessions_and_settings() {
         user_id: id,
         created_at: now,
         last_seen_at: now,
-        expires_at: now + TimeDelta::hours(12),
+        expires_at: now + Duration::hours(12),
     };
     sessions::insert(
         &db,
@@ -336,12 +334,12 @@ async fn users_sessions_and_settings() {
     // The first account is created once, and seeds the partitioned mode — only on an empty table.
     let empty = migrated("bootstrap").await;
     assert!(
-        users::create_first(&empty, "admin", "$argon2id$x", now)
+        users::create_first(&empty, &name("admin"), "$argon2id$x", now)
             .await
             .expect("first")
     );
     assert!(
-        !users::create_first(&empty, "admin2", "$argon2id$x", now)
+        !users::create_first(&empty, &name("admin2"), "$argon2id$x", now)
             .await
             .expect("second")
     );
@@ -357,10 +355,7 @@ async fn users_sessions_and_settings() {
 #[tokio::test]
 async fn visibility_follows_grants_teams_and_projects() {
     let db = migrated("visibility").await;
-    let now = Utc
-        .with_ymd_and_hms(2026, 6, 1, 12, 0, 0)
-        .single()
-        .expect("instant");
+    let now = Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant");
     let user = users::insert(&db, "bob", None, Role::User, "x", false, now)
         .await
         .expect("user");
@@ -441,15 +436,13 @@ async fn visibility_follows_grants_teams_and_projects() {
 #[tokio::test]
 async fn gate_policies_version_and_the_backlog_reads_as_the_gate_reads_it() {
     use vectispire_domain::gate::GatePolicy;
+    use vectispire_domain::gate::PolicyScope;
     use vectispire_domain::issue::{Severity, TriageStatus};
     use vectispire_domain::scan::ScanStatus;
-    use vectispire_storage::gate::{self, PolicyScope};
+    use vectispire_storage::gate;
 
     let db = migrated("gate").await;
-    let now = Utc
-        .with_ymd_and_hms(2026, 6, 1, 12, 0, 0)
-        .single()
-        .expect("instant");
+    let now = Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant");
     let repository = fixtures::repository(&db, "https://git.example/org/app.git", "")
         .await
         .expect("repository");

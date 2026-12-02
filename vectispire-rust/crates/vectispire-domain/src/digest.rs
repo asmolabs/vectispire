@@ -1,6 +1,6 @@
 //! Every hash in Vectispire, computed in one place — Java's `Digests`.
 
-use chrono::{DateTime, SecondsFormat, Utc};
+use crate::instant::Instant;
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 
@@ -57,14 +57,14 @@ pub fn sha256_fields<'a>(fields: impl IntoIterator<Item = Option<&'a str>>) -> S
 /// hash an entry landing on the second one way here and another way there, and the alarm that
 /// followed would name integrity when the cause was formatting.
 #[must_use]
-pub fn canonical_instant(value: DateTime<Utc>) -> String {
-    value.to_rfc3339_opts(SecondsFormat::Millis, true)
+pub fn canonical_instant(value: Instant) -> String {
+    value.canonical_millis()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
+    use crate::instant::Duration;
 
     #[test]
     fn empty_and_absent_fields_hash_alike() {
@@ -80,12 +80,9 @@ mod tests {
 
     #[test]
     fn instants_always_carry_three_digits_truncated() {
-        let on_the_second = Utc
-            .with_ymd_and_hms(2026, 3, 4, 5, 6, 7)
-            .single()
-            .expect("valid");
+        let on_the_second = Instant::utc(2026, 3, 4, 5, 6, 7).expect("valid");
         assert_eq!(canonical_instant(on_the_second), "2026-03-04T05:06:07.000Z");
-        let micro = on_the_second + chrono::Duration::microseconds(123_999);
+        let micro = on_the_second + Duration::microseconds(123_999);
         assert_eq!(canonical_instant(micro), "2026-03-04T05:06:07.123Z");
     }
 

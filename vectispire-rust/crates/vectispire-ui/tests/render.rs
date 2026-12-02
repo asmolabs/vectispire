@@ -95,7 +95,7 @@ fn the_policy_table_reads_the_rules_in_both_languages() {
             include_plugins: true,
             note: None,
             created_by: Some("ciso".into()),
-            created_at: Some("2026-06-01T12:00:00Z".into()),
+            created_at: vectispire_domain::instant::Instant::utc(2026, 6, 1, 12, 0, 0),
         }
     }
     let render =
@@ -105,7 +105,7 @@ fn the_policy_table_reads_the_rules_in_both_languages() {
         en.contains("Global policy") && en.contains("version 3") && en.contains("Medium and above"),
         "{en}"
     );
-    assert!(en.contains("Set by ciso on 2026-06-01T12:00:00Z"), "{en}");
+    assert!(en.contains("Set by ciso on 2026-06-01 12:00:00"), "{en}");
     let fr = render(Lang::Fr);
     assert!(
         fr.contains("Politique globale")

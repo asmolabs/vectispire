@@ -62,33 +62,28 @@ into two jobs to avoid. Never answer a verification failure with `--dependency-v
 `org.gradle.dependency.verification`, `<trusted-artifacts>` or a wider `<trusted-key>`: CI's `jvm` job
 passes `--dependency-verification=strict` and fails when the metadata file is missing.
 
-## 2b. Rust rewrite — when `vectispire-rust/` changed
+## 2b. Rust implementation — when `vectispire-rust/` changed
 
 ```bash
 cd vectispire-rust
 cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-for URL in mysql://root:rust-test@127.0.0.1:3317/vectispire_test \
-           postgres://postgres:rust-test@127.0.0.1:5437/vectispire_test \
-           postgres://postgres:rust-test@127.0.0.1:5438/vectispire_test; do
-  VECTISPIRE_TEST_DB_URL=$URL cargo test -p vectispire-storage -p vectispire-server --features vectispire-server/db-tests
-done
+cargo clippy --workspace --all-targets --locked --features vectispire-server/db-tests -- -D warnings
+cargo test --workspace --locked                      # no database: domain (JVM values), contracts list, agent isolation, renders
+"$(security/install-tools.sh --bin)/cargo-deny" check  # after security/install-tools.sh cargo-deny
+scripts/test-databases.sh mysql                      # each server: starts it, migrates flyway_oracle with Flyway, runs the suites
+scripts/test-databases.sh postgres17
+scripts/test-databases.sh postgres19
+python3 security/asvs/register.py --check
 ```
 
-The database suites run **on both engines** and need servers of their own: containers *you* started
-(`vectispire-rust-test-mysql` on port 3317 with the image `ci.yml` pins, `vectispire-rust-test-postgres`
-on port 5437 with `postgres:17.6-alpine`, `vectispire-rust-test-postgres19` on port 5438 with
-`postgres:19.0-alpine`), each holding a `flyway_oracle` the real Flyway 12.4.0
-migrated (`vectispire-rust/crates/vectispire-storage/tests/database.rs` gives the command) — never a
-server already on the machine. Without the URL it fails; that
-is not a flake and not a reason to drop the line. The interface's browser build
-(`dx build --features web`) needs the wasm32 target and the Dioxus CLI; where they are missing, report
-that only `cargo check -p vectispire-ui` ran. Then `python3 vectispire-rust/security/asvs/register.py --check`
-(the ASVS register: assessed, proofs that exist, not stale), the `owasp-asvs` checklist for what the change
-touches, and the module's status in `vectispire-rust/ARCHITECTURE.md`. A change to a value computed on
-both sides (fingerprint, audit hash, sealing, gate) is proven by `vectispire-rust/parity/Golden.java`'s
-output, regenerated in the same change.
+The same steps as `.github/workflows/rust.yml`. The database script starts containers of its own
+(`vectispire-rust-test-*`) and never another one on the machine; the suites fail without a server, and
+that is not a flake. `cargo deny check` refuses an advisory, a licence or a source the project has not
+accepted, and `sqlx` anywhere but in `vectispire-storage`: an accepted advisory is an `ignore` entry
+**with its reason**, never a silenced check. The interface's browser build (`dx build --features web`)
+needs the wasm32 target and the Dioxus CLI; where they are missing, report that only the host build and
+the `dioxus-ssr` renders ran. A change to an external contract (`contracts/external-routes.txt`) answers
+what Java answers; a change to a screen route records its difference with Java in `ARCHITECTURE.md`.
 
 ## 3. Front end — on Node 24
 

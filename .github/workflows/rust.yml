@@ -1,0 +1,98 @@
+# The Rust implementation (vectispire-rust/) — its own workflow while it lives on its own branch.
+#
+# Every `uses:` is pinned to a commit SHA, as in ci.yml, and every image to a digest
+# (vectispire-rust/scripts/test-databases.sh). The toolchain is the one rust-toolchain.toml names,
+# installed by the runner's rustup; cargo-deny is installed at the version security/tools.txt pins.
+name: rust
+
+on:
+  push:
+    branches: [rust-2]
+  pull_request:
+    paths:
+      - 'vectispire-rust/**'
+      - 'vectispire-java/vectispire-core/src/main/resources/db/migration/**'
+      - 'vectispire-angular/openapi.json'
+      - 'docs/architecture/security/**'
+      - '.github/workflows/rust.yml'
+
+permissions:
+  contents: read
+
+# A pull request's older run is worthless once a newer commit is pushed; a branch commit keeps its
+# own verdict (see ci.yml for why that distinction matters).
+concurrency:
+  group: rust-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: vectispire-rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.cache/vectispire/rust-tools
+            vectispire-rust/target
+          key: rust-checks-${{ runner.os }}-${{ hashFiles('vectispire-rust/Cargo.lock', 'vectispire-rust/rust-toolchain.toml', 'vectispire-rust/security/tools.txt') }}
+          restore-keys: rust-checks-${{ runner.os }}-
+      - name: the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: formatting
+        run: cargo fmt --all -- --check
+      - name: clippy, every warning an error
+        run: cargo clippy --workspace --all-targets --locked --features vectispire-server/db-tests -- -D warnings
+      # The suites that need no database: the domain (with the JVM's values), crypto, the migrator's
+      # parsing and checksums, the router's unit tests, the external-contract list against openapi.json,
+      # the agent (its isolation from every database crate included) and the interface's renders.
+      - name: tests without a database
+        run: cargo test --workspace --locked
+      - name: the dependency graph — advisories, licences, bans (sqlx outside storage), sources
+        run: |
+          ./security/install-tools.sh cargo-deny
+          "$(./security/install-tools.sh --bin)/cargo-deny" check
+      - name: the ASVS register — every requirement assessed, every proof existing, nothing stale
+        working-directory: .
+        run: python3 vectispire-rust/security/asvs/register.py --check
+
+  databases:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [mysql, postgres17, postgres19]
+    defaults:
+      run:
+        working-directory: vectispire-rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            vectispire-rust/target
+          key: rust-databases-${{ runner.os }}-${{ hashFiles('vectispire-rust/Cargo.lock', 'vectispire-rust/rust-toolchain.toml') }}
+          restore-keys: rust-databases-${{ runner.os }}-
+      - name: the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      # Starts the server, migrates its `flyway_oracle` with the real Flyway 12.4.0, runs the storage and
+      # HTTP suites — the same script a developer runs. They fail without a server; they never skip.
+      - name: the storage and HTTP suites on ${{ matrix.engine }}
+        run: ./scripts/test-databases.sh ${{ matrix.engine }}

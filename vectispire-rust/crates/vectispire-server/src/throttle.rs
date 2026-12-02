@@ -10,18 +10,18 @@
 //! twice the attempts; a deployment of this binary runs one instance until the windows move to
 //! the table (the access module's port).
 
-use chrono::{DateTime, TimeDelta, Utc};
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
+use vectispire_domain::instant::{Duration, Instant};
 
 pub const PER_ACCOUNT_FROM_CLIENT: usize = 5;
 pub const PER_ACCOUNT: usize = 50;
 pub const PER_CLIENT: usize = 20;
-pub const WINDOW: TimeDelta = TimeDelta::minutes(15);
+pub const WINDOW: Duration = Duration::minutes(15);
 
 #[derive(Debug, Default)]
 pub struct LoginThrottle {
-    failures: Mutex<HashMap<String, Vec<DateTime<Utc>>>>,
+    failures: Mutex<HashMap<String, Vec<Instant>>>,
 }
 
 /// The counters one attempt meets, with their ceilings.
@@ -56,7 +56,7 @@ impl Keys {
 
 impl LoginThrottle {
     /// How long to wait before trying again, or `None` when the attempt may proceed.
-    pub fn wait(&self, keys: &Keys, now: DateTime<Utc>) -> Option<TimeDelta> {
+    pub fn wait(&self, keys: &Keys, now: Instant) -> Option<Duration> {
         let mut failures = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
         keys.counted
             .iter()
@@ -72,7 +72,7 @@ impl LoginThrottle {
             .max()
     }
 
-    pub fn failed(&self, keys: &Keys, now: DateTime<Utc>) {
+    pub fn failed(&self, keys: &Keys, now: Instant) {
         let mut failures = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
         for (key, _) in &keys.counted {
             failures.entry(key.clone()).or_default().push(now);
@@ -96,7 +96,7 @@ mod tests {
     #[test]
     fn five_from_one_client_then_wait_and_success_clears_only_this_client() {
         let throttle = LoginThrottle::default();
-        let now = DateTime::from_timestamp(1_000_000, 0).expect("instant");
+        let now = Instant::from_unix_millis(1_000_000_000).expect("instant");
         let keys = Keys::of("Alice", Some(1), "10.0.0.1");
         for _ in 0..PER_ACCOUNT_FROM_CLIENT {
             assert_eq!(throttle.wait(&keys, now), None);

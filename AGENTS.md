@@ -119,11 +119,11 @@ carry move with it:
 |---|---|
 | [`jvm-porter`](.claude/agents/jvm-porter.md) | any change to the control plane or the agent in `vectispire-java/` |
 | [`angular-frontend`](.claude/agents/angular-frontend.md) | any change to `vectispire-angular/` — screens, API clients, tests, Playwright |
-| [`rust-rewriter`](.claude/agents/rust-rewriter.md) | any change to the idiomatic Rust rewrite in `vectispire-rust/` — six crates, MySQL and PostgreSQL, the Dioxus 0.7 interface, parity with Java, OWASP ASVS level 2 |
+| [`rust-rewriter`](.claude/agents/rust-rewriter.md) | any change to the Rust implementation in `vectispire-rust/` — idiomatic Rust, six crates, MySQL and PostgreSQL, the Dioxus 0.7 interface, identical to Java only on external contracts (agent, CI/CD, stored data), OWASP ASVS level 2 |
 | [`security-reviewer`](.claude/agents/security-reviewer.md) | a read-only review of one security area or of a diff |
 | [`quality-gate`](.claude/skills/quality-gate/SKILL.md) | the checks a change passes before it is committed and pushed, and the develop → CI → main flow |
 | [`security-audit`](.claude/skills/security-audit/SKILL.md) | a four-area review in parallel, verified and deduplicated into one ranked report |
-| [`rust-port-module`](.claude/skills/rust-port-module/SKILL.md) | rewriting one Java module or Angular screen in `vectispire-rust/`, end to end |
+| [`rust-implement-module`](.claude/skills/rust-implement-module/SKILL.md) | implementing one module or screen in `vectispire-rust/`, end to end — external contracts kept identical, screen routes redesigned, idiomatic Rust |
 | [`owasp-asvs`](.claude/skills/owasp-asvs/SKILL.md) | the OWASP ASVS / Top 10 checklist a change to `vectispire-rust/` passes, each control with its mechanism and test |
 
 Each carries the defects already made here, so that the next change does not make them again. When a

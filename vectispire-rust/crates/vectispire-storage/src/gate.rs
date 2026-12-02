@@ -2,52 +2,15 @@
 //! verdict register (`t_gate_verdict`) — and the reads a verdict is made of.
 
 use crate::{Database, Engine, Result, flag, on};
-use chrono::{DateTime, Utc};
 use std::collections::HashMap;
-use vectispire_domain::gate::{GateIssue, GatePolicy, StoredPolicy};
+use vectispire_domain::gate::{GateIssue, GatePolicy, PolicyScope, PolicyVersion, StoredPolicy};
+use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::{FindingType, Severity, TriageStatus};
 use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::target::{ScanTarget, image_display_name, repository_display_name};
 
-/// `global`, `repository` or `container`, with the target's id (0 for global).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum PolicyScope {
-    Global,
-    Target(ScanTarget),
-}
-
-impl PolicyScope {
-    #[must_use]
-    pub fn kind(self) -> &'static str {
-        match self {
-            Self::Global => "global",
-            Self::Target(target) => target.kind().wire_name(),
-        }
-    }
-
-    #[must_use]
-    pub fn id(self) -> i64 {
-        match self {
-            Self::Global => 0,
-            Self::Target(target) => target.id(),
-        }
-    }
-}
-
-/// A stored version, as the policies route lists it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StoredVersion {
-    pub id: i64,
-    pub scope: PolicyScope,
-    pub stored: StoredPolicy,
-    pub note: Option<String>,
-    pub created_by: Option<String>,
-    pub created_at: DateTime<Utc>,
-}
-
 #[derive(sqlx::FromRow)]
 struct PolicyRow {
-    id: i64,
     target_kind: String,
     target_id: i64,
     version: i32,
@@ -60,7 +23,8 @@ struct PolicyRow {
     include_plugins: i64,
     note: Option<String>,
     created_by: Option<String>,
-    created_at: DateTime<Utc>,
+    #[sqlx(try_from = "time::OffsetDateTime")]
+    created_at: Instant,
 }
 
 /// Java's `ActiveGatePolicies.thresholdOf`: blank is the rule switched off; a stored value nobody
@@ -74,7 +38,7 @@ fn threshold_of(stored: Option<&str>) -> Option<Severity> {
 }
 
 impl PolicyRow {
-    fn into_version(self) -> Option<StoredVersion> {
+    fn into_version(self) -> Option<PolicyVersion> {
         let scope = match self.target_kind.as_str() {
             "global" => PolicyScope::Global,
             kind => PolicyScope::Target(ScanTarget::of(
@@ -82,8 +46,7 @@ impl PolicyRow {
                 self.target_id,
             )),
         };
-        Some(StoredVersion {
-            id: self.id,
+        Some(PolicyVersion {
             scope,
             stored: StoredPolicy {
                 policy: GatePolicy {
@@ -106,10 +69,10 @@ impl PolicyRow {
 
 /// Every active version. A row of a kind this build does not know is skipped, as Java's lookup by
 /// scope key never matches it.
-pub async fn active_policies(db: &Database) -> Result<Vec<StoredVersion>> {
+pub async fn active_policies(db: &Database) -> Result<Vec<PolicyVersion>> {
     let rows: Vec<PolicyRow> = on!(db, |pool, engine| {
         let sql = format!(
-            "select id, target_kind, target_id, version, fail_on_severity, {}, {}, {}, {}, {}, {}, note, created_by, created_at
+            "select target_kind, target_id, version, fail_on_severity, {}, {}, {}, {}, {}, {}, note, created_by, created_at
                from t_gate_policy where {} = 1 order by id",
             alias(engine, "fail_on_kev"),
             alias(engine, "fixable_only"),
@@ -140,8 +103,8 @@ pub async fn store(
     policy: &GatePolicy,
     note: Option<&str>,
     author: &str,
-    now: DateTime<Utc>,
-) -> Result<StoredVersion> {
+    now: Instant,
+) -> Result<PolicyVersion> {
     let note = note
         .map(vectispire_domain::text::java_trim)
         .filter(|n| !n.is_empty() && !vectispire_domain::text::java_strip(n).is_empty());
@@ -182,7 +145,7 @@ pub async fn store(
         .bind(policy.include_plugins)
         .bind(note)
         .bind(author)
-        .bind(now)
+        .bind(now.offset_date_time())
         .execute(&mut *transaction)
         .await?;
         transaction.commit().await?;
@@ -344,7 +307,7 @@ pub struct VerdictRecord<'a> {
     pub policy_source: &'a str,
     pub policy_version: Option<i64>,
     pub relaxations_ignored: bool,
-    pub decided_at: DateTime<Utc>,
+    pub decided_at: Instant,
     pub decided_by: Option<&'a str>,
     pub ip_address: Option<&'a str>,
 }
@@ -377,7 +340,7 @@ pub async fn record_verdict(db: &Database, verdict: &VerdictRecord<'_>) -> Resul
         .bind(verdict.policy_source)
         .bind(verdict.policy_version)
         .bind(verdict.relaxations_ignored)
-        .bind(verdict.decided_at)
+        .bind(verdict.decided_at.offset_date_time())
         .bind(verdict.decided_by.map(|v| truncate_utf16(v, 255)))
         .bind(verdict.ip_address.map(|v| truncate_utf16(v, 64)))
         .execute(pool)

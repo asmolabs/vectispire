@@ -1,0 +1,84 @@
+# The routes other programs call — kept identical to the Java control plane: path, method, parameters,
+# body, answer, status codes, problem codes. Everything not listed here is the interface's own and may
+# be redesigned with it (the interface is rewritten at the same time).
+#
+# Three families, from the Java code: the agent protocol (@RequiresAgentKey, decision 0003 and 0043 §2:
+# the previous agent must keep working), the integration API (@AcceptsApiKey: CI/CD pipelines, the
+# shipped CLI and GitLab template, exporters), and the integrations that call in (SCIM, tracker
+# webhooks, the published badge, the container probe). `server/tests/contracts.rs` checks every line
+# against the Java contract (vectispire-angular/openapi.json).
+#
+# METHOD PATH                                                     FAMILY
+
+# ---- agent protocol
+PUT    /api/v1/agent/executors                                    agent
+POST   /api/v1/agent/hello                                        agent
+GET    /api/v1/agent/jobs                                         agent
+POST   /api/v1/agent/jobs/{scanId}/failure                        agent
+POST   /api/v1/agent/jobs/{scanId}/heartbeat                      agent
+POST   /api/v1/agent/jobs/{scanId}/result                         agent
+GET    /api/v1/agent/plugins/{id}/{digest}                        agent
+GET    /api/v1/agent/rules/{hash}                                 agent
+POST   /api/v1/agent/sealing-key                                  agent
+
+# ---- CI/CD and integration API (API key)
+POST   /api/v1/gate                                               ci
+GET    /api/v1/gate/verdicts                                      ci
+POST   /api/v1/repositories/{id}/scan                             ci
+POST   /api/v1/containers/{id}/scan                               ci
+GET    /api/v1/scans                                              ci
+GET    /api/v1/scans/{id}                                         ci
+GET    /api/v1/scans/{id}/sbom                                    ci
+GET    /api/v1/repositories                                       ci
+GET    /api/v1/containers                                         ci
+GET    /api/v1/solutions                                          ci
+GET    /api/v1/solutions/{id}/compliance                          ci
+GET    /api/v1/projects/{id}                                      ci
+GET    /api/v1/projects/{id}/compliance                           ci
+GET    /api/v1/projects/{id}/components                           ci
+GET    /api/v1/projects/{projectId}/export                        ci
+GET    /api/v1/projects/{projectId}/checklists/{revision}/document ci
+GET    /api/v1/schemas/project-export/{major}                     ci
+GET    /api/v1/issues                                             ci
+GET    /api/v1/issues/{id}                                        ci
+GET    /api/v1/repositories/{repositoryId}/sarif-imports          ci
+POST   /api/v1/repositories/{repositoryId}/sarif-imports          ci
+GET    /api/v1/repositories/{repositoryId}/build-sbom-imports     ci
+POST   /api/v1/repositories/{repositoryId}/build-sbom-imports     ci
+GET    /api/v1/repositories/{repositoryId}/coverage-imports       ci
+POST   /api/v1/repositories/{repositoryId}/coverage-imports       ci
+GET    /api/v1/repositories/{repositoryId}/test-report-imports    ci
+POST   /api/v1/repositories/{repositoryId}/test-report-imports    ci
+GET    /api/v1/targets/{kind}/{id}/issues.sarif                   ci
+GET    /api/v1/targets/{kind}/{id}/issues.csv                     ci
+GET    /api/v1/targets/{kind}/{id}/issues.csaf.json               ci
+GET    /api/v1/targets/{kind}/{id}/vex                            ci
+GET    /api/v1/targets/{kind}/{id}/posture.pdf                    ci
+GET    /api/v1/csaf/aggregate.json                                ci
+GET    /api/v1/csaf/scans/{scanId}/csaf.json                      ci
+GET    /api/v1/cyclonedx/aggregate.json                           ci
+GET    /api/v1/cyclonedx/projects/{projectId}/cyclonedx-vex.json  ci
+GET    /api/v1/cyclonedx/scans/{scanId}/cyclonedx-vex.json        ci
+GET    /api/v1/vex/aggregate.json                                 ci
+GET    /api/v1/vex/scans/{scanId}/openvex.json                    ci
+GET    /api/v1/compliance/summary                                 ci
+GET    /api/v1/compliance/frameworks/{framework}                  ci
+GET    /api/v1/compliance/export.pdf                              ci
+GET    /api/v1/compliance/evidence-bundle.zip                     ci
+
+# ---- integrations that call in
+GET    /scim/v2/Users                                             inbound
+POST   /scim/v2/Users                                             inbound
+GET    /scim/v2/Users/{id}                                        inbound
+PUT    /scim/v2/Users/{id}                                        inbound
+PATCH  /scim/v2/Users/{id}                                        inbound
+DELETE /scim/v2/Users/{id}                                        inbound
+GET    /scim/v2/Groups                                            inbound
+POST   /scim/v2/Groups                                            inbound
+GET    /scim/v2/Groups/{id}                                       inbound
+PUT    /scim/v2/Groups/{id}                                       inbound
+PATCH  /scim/v2/Groups/{id}                                       inbound
+DELETE /scim/v2/Groups/{id}                                       inbound
+POST   /api/v1/tickets/webhook/{provider}                         inbound
+GET    /api/v1/scorecards/badges/{token}.svg                      inbound
+GET    /actuator/health                                           inbound
