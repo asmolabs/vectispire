@@ -50,7 +50,10 @@ WORKDIR /src
 # The wrapper and the build definition before the sources, for the same layering reason: the
 # dependency resolution is what takes time, and it does not depend on the code.
 COPY vectispire-java/gradle/ gradle/
-COPY vectispire-java/gradlew vectispire-java/settings.gradle.kts vectispire-java/build.gradle.kts ./
+# `gradle.properties` too, though it carries the version and moves this layer with each release: its
+# retry settings are what carry this warm-up through Maven Central's 429s, and the warm-up was the
+# step that failed without them.
+COPY vectispire-java/gradlew vectispire-java/settings.gradle.kts vectispire-java/build.gradle.kts vectispire-java/gradle.properties ./
 COPY vectispire-java/buildSrc/ buildSrc/
 # The empty module directories exist only so that this warm-up can run: Gradle refuses to configure
 # a project whose directory is missing. The list is read from `settings.gradle.kts` rather than

@@ -600,6 +600,19 @@ never `org.gradle.dependency.verification=lenient`, never a `<trusted-artifacts>
 exists for. Regeneration drops comments from the XML, so the reasoning lives in
 `vectispire-java/README.md`, not in the file.
 
+**A CI failure to resolve a file that exists is the network, not the metadata — read which.** From
+2026-11-27 jobs failed at `buildSrc` with "Could not resolve kotlin-stdlib", "Could not find
+kotlin-gradle-plugins-bom", a `429 Too Many Requests` from Maven Central, or "Dependency verification
+failed" listing `.pom` and `.module` files: the last is a signature (`.asc`) that could not be fetched,
+so Gradle fell back to a checksum the metadata deliberately does not carry. Never answer that by
+adding checksums. Gradle 9.8 sends a HEAD for every metadata signature on **every** build, even with a
+warm cache (~400 for core and agent), so a cache never keeps a build off the network. What holds it
+up: the Plugin Portal serves only what it alone hosts (`pluginManagement` in both `settings.gradle.kts`
+files, exclusive), the retry pair in `gradle.properties` (Gradle 9.8's names: a wrong name is ignored
+silently), and a Gradle home that is actually cached. In a job `container:`, `~` is `/github/home`
+but Gradle writes to `/root/.gradle`, so set `GRADLE_USER_HOME` there, and read the end of the log
+for "Path Validation Error" before trusting that a cache step works.
+
 **What crosses a wire is tested with the real `ObjectMapper`.** Remote agents' results never
 serialized — an `Optional` with no jdk8 module — while every unit test passed on objects.
 
