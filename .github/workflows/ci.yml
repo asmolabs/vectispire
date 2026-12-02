@@ -752,13 +752,15 @@ jobs:
       # Keyed on everything that changes what Gradle resolves — the catalogue, the build scripts, the
       # wrapper's version (which picks `buildSrc`'s Kotlin) and the verification metadata — and not on
       # the catalogue alone. A key is written once and never updated, so a new one starts from the
-      # closest older cache rather than from nothing.
+      # closest older cache rather than from nothing. No `**` over the whole tree: the key is computed
+      # again when the cache is saved, after the build, and walking the `build/` directories the
+      # container wrote failed with "Fail to hash files", which failed a job whose build had passed.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ hashFiles('vectispire-java/gradle/libs.versions.toml', 'vectispire-java/**/*.gradle.kts', 'vectispire-java/gradle/wrapper/gradle-wrapper.properties', 'vectispire-java/gradle/verification-metadata.xml') }}
+          key: gradle-${{ hashFiles('vectispire-java/gradle/libs.versions.toml', 'vectispire-java/*.gradle.kts', 'vectispire-java/*/build.gradle.kts', 'vectispire-java/buildSrc/src/**', 'vectispire-java/gradle/wrapper/gradle-wrapper.properties', 'vectispire-java/gradle/verification-metadata.xml') }}
           restore-keys: gradle-
       # **Every artifact the build resolves is checked against `gradle/verification-metadata.xml`**
       # — a signature by a trusted key, or the sha256 recorded for an unsigned one — and a missing
