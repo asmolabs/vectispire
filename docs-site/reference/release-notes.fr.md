@@ -95,6 +95,9 @@ Ce qui suit se compare à 1.0.0-rc.2.
 
 ### Corrigé {#corrige-100-rc3}
 
+- **Le plan de contrôle tourne sur Tomcat 11.0.29**, et non sur le 11.0.27 que gère Spring Boot 4.1 : huit avis
+  élevés ou critiques publiés contre 11.0.27 (CVE-2026-106012, -116561, -116600, -116830, -117517, -118028,
+  -118233, -118436) y sont corrigés.
 - **L'en-tête affiche le nom de l'instance avec sa casse** : `CloudSecElection`, et non plus `CLOUDSECELECTION`.
 - **Une ligne de checklist répondue automatiquement ne se lit plus *Déclaré, non mesuré* quand sa mesure
   périme.** Le badge est daté (*Automatique — mesuré par Vectispire le …, sans données depuis*) et la mesure se
