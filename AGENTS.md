@@ -65,7 +65,9 @@ and the job services' hand-pinned database images against `Engine.java`'s tags),
 image of a compose file pinned as `name:tag@sha256:…`), `jvm`
 (`./gradlew build`), `kubernetes` (the agent's Kubernetes executor against k3s, decision 0045 — on the
 runner, since `jvm`'s container has no Docker), `frontend` (`npm ci && npm run build && npm test`), `sbom`,
-`vulnerabilities` and `npm-audit`; `images` then builds the three images with Jib — the control plane, the agent and the demonstration
+`vulnerabilities` (a fixable high or critical in the control plane's or the agent's SBOM, unless
+`ci/vulnerabilities/accepted-advisories.txt` accepts that advisory on that package with a review date and its
+reason — a line past its date, or matching nothing, fails too) and `npm-audit`; `images` then builds the three images with Jib — the control plane, the agent and the demonstration
 report plugin — **starts the control plane against a real MySQL** before believing them, and renders an
 export twice with the plugin's image to the same bytes. `previous-agent` runs the newest `v*` release's
 agent image — by digest, verified with cosign by `scripts/release-image.sh` — against the control plane

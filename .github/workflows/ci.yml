@@ -882,10 +882,13 @@ jobs:
       contents: read
       actions: read
     steps:
-      # The one file this job runs from the tree: the pull with retries.
+      # The files this job runs from the tree: the pull with retries, and the verdict with the
+      # acceptances it reads.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: scripts/pull-pinned-image.sh
+          sparse-checkout: |
+            scripts/pull-pinned-image.sh
+            ci/vulnerabilities/
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -949,8 +952,14 @@ jobs:
             else
               cp "$sbom.highs" "$sbom.new"
             fi
-            while read -r finding; do echo "::error::$sbom: $finding (fixable, high or critical)"; failed=1; done < "$sbom.new"
           done
+          # **An acceptance is a line in `ci/vulnerabilities/accepted-advisories.txt`, never a flag here.**
+          # Added on 2026-12-02 for a critical whose fix was announced and not yet published: the job
+          # had no answer but to stay red, and red on every pull request and on the release commit is
+          # the state in which people learn to ignore it. A line covers one advisory on one package in
+          # one SBOM, carries a review date and its reason, and fails the run once it is out of date or
+          # matches nothing — so it cannot quietly outlive what it excused.
+          python3 ci/vulnerabilities/gate.py ci/vulnerabilities/accepted-advisories.txt vectispire-jvm vectispire-agent || failed=1
           exit $failed
 
   npm-audit:
