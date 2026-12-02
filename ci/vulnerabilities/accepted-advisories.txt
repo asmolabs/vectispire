@@ -1,0 +1,14 @@
+# Fixable high and critical advisories accepted in what Vectispire ships, read by ci/vulnerabilities/gate.py
+# from the `vulnerabilities` job of ci.yml.
+#
+# One line per acceptance, five fields separated by " | ":
+#
+#   <advisory id> | <package> | <SBOM: vectispire-jvm or vectispire-agent> | <review by, YYYY-MM-DD> | <why it is accepted>
+#
+# **Temporary by construction.** An acceptance covers exactly that advisory on that package in that SBOM:
+# the same advisory elsewhere is new and fails. A line whose review date has passed fails the run, and so
+# does a line that matched nothing — once the fix is in, the line comes out, so the list is empty again
+# whenever nothing needs it. "Not exploitable here" is a claim about the code we ship: the reason says
+# what was checked, not what was assumed.
+
+CVE-2026-133325 | tomcat-embed-core | vectispire-jvm | 2026-12-31 | Tomcat clustering secured with TLS 1.3 and TLS-PSK (11.0.28 to 11.0.29). The control plane runs embedded Tomcat without clustering: its jar carries none of the cluster classes (org/apache/catalina/tribes, org/apache/catalina/ha), checked on the rc.3 build. The fix, 11.0.30, was announced but not on Maven Central on 2026-12-02; raise the floor in vectispire-core/build.gradle.kts and remove this line once it is.
