@@ -116,8 +116,10 @@ dependencies {
      * **Tomcat, une version devant ce que Spring Boot gère — et c'est temporaire par construction.**
      *
      * Trois avis critiques portent sur `tomcat-embed-core` avant 11.0.25 (GHSA-9xv2-5v5q-p794,
-     * GHSA-h3x4-894j-xpx5, GHSA-gcx9-497g-6cp6). Le BOM de Spring Boot 4.1.1 s'arrête à 11.0.24 :
-     * monter Spring Boot règle jackson et log4j, pas celui-ci. La barrière de vulnérabilités du
+     * GHSA-h3x4-894j-xpx5, GHSA-gcx9-497g-6cp6). Le BOM de Spring Boot 4.1.1 s'arrêtait à 11.0.24 :
+     * monter Spring Boot règle jackson et log4j, pas celui-ci. Le plancher est passé à 11.0.29 le
+     * 2 décembre 2026 : huit avis élevés ou critiques sur 11.0.27 (CVE-2026-106012, -116561, -116600,
+     * -116830, -117517, -118028, -118233, -118436) que le BOM de Spring Boot 4.1.3 gère encore. La barrière de vulnérabilités du
      * pipeline échoue dessus, et un produit qui refuse aux autres ce qu'il tolère chez lui n'a pas
      * d'argument.
      *
@@ -132,8 +134,8 @@ dependencies {
     constraints {
         listOf("tomcat-embed-core", "tomcat-embed-el", "tomcat-embed-websocket").forEach { artifact ->
             implementation("org.apache.tomcat.embed:$artifact") {
-                version { require("11.0.25") }
-                because("GHSA-9xv2-5v5q-p794, GHSA-h3x4-894j-xpx5, GHSA-gcx9-497g-6cp6")
+                version { require("11.0.29") }
+                because("GHSA-9xv2-5v5q-p794, GHSA-h3x4-894j-xpx5, GHSA-gcx9-497g-6cp6; eight 2026 advisories on 11.0.27")
             }
         }
     }

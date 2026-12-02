@@ -88,6 +88,9 @@ What follows is against 1.0.0-rc.2.
 
 ### Fixed {#fixed-100-rc3}
 
+- **The control plane runs Tomcat 11.0.29**, not the 11.0.27 Spring Boot 4.1 manages: eight high or critical
+  advisories published against 11.0.27 (CVE-2026-106012, -116561, -116600, -116830, -117517, -118028, -118233,
+  -118436) are fixed there.
 - **The header shows the instance's name with its own case**: `CloudSecElection`, no longer `CLOUDSECELECTION`.
 - **A checklist line answered automatically no longer reads *Declared, not measured* once its measurement
   lapses.** The badge is dated (*Automatic — measured by Vectispire on …, no data since*) and the measurement
