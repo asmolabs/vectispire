@@ -608,8 +608,10 @@ so Gradle fell back to a checksum the metadata deliberately does not carry. Neve
 adding checksums. Gradle 9.8 sends a HEAD for every metadata signature on **every** build, even with a
 warm cache (~400 for core and agent), so a cache never keeps a build off the network. What holds it
 up: the Plugin Portal serves only what it alone hosts (`pluginManagement` in both `settings.gradle.kts`
-files, exclusive), the retry pair in `gradle.properties` (Gradle 9.8's names: a wrong name is ignored
-silently), and a Gradle home that is actually cached. In a job `container:`, `~` is `/github/home`
+files, exclusive), the retry pair in `gradle.properties` — `org.gradle.internal.repository.max.tentatives` and
+`…initial.backoff`, which the resolution reads; `org.gradle.internal.network.retry.*` looks right, is
+read by another class and changed nothing, and a wrong name is ignored silently, so prove a new pair
+against a stub answering 429 by counting the requests it receives), and a Gradle home that is actually cached. In a job `container:`, `~` is `/github/home`
 but Gradle writes to `/root/.gradle`, so set `GRADLE_USER_HOME` there, and read the end of the log
 for "Path Validation Error" before trusting that a cache step works.
 
