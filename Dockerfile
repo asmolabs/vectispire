@@ -44,7 +44,7 @@ COPY vectispire-angular/ vectispire-angular/
 RUN npm run build --workspace @vectispire/frontend
 
 # --- The jar -----------------------------------------------------------------------------
-FROM eclipse-temurin:25-jdk-alpine@sha256:425f0b733cb23843bd78dbe5552513976d0cf12b9722752c48a5161cf5cd2f32 AS build
+FROM eclipse-temurin:25-jdk-alpine@sha256:22edbb1021420ae6e248519d1af07577742314d67d4c60fcbb2e285b7e47fa78 AS build
 
 WORKDIR /src
 # The wrapper and the build definition before the sources, for the same layering reason: the
@@ -71,7 +71,7 @@ COPY --from=ui /src/vectispire-angular/dist/vectispire /ui
 RUN ./gradlew --no-daemon :vectispire-core:bootJar -PuiDist=/ui/browser -x test
 
 # --- The image that runs -----------------------------------------------------------------
-FROM eclipse-temurin:25-jre-alpine@sha256:56f273059de6b13a6b49fe0ded691ed2d0399bbee76156a8f2d385f7524a3d43
+FROM eclipse-temurin:25-jre-alpine@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89
 
 # `git` is what clones the repositories the built-in worker scans. The Docker *client* is not
 # needed: the worker talks to the daemon over the mounted socket, from Java.
