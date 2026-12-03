@@ -55,15 +55,47 @@ jobs:
           path: vectispire-java/vectispire-core/build/reports/tests/
           retention-days: 7
 
+  # **The `Dockerfile` image, built once and handed to the jobs that run it.** Five jobs used to build
+  # it each, at the same minute, and each build resolves the Gradle build from Maven Central inside
+  # `docker build`, where no Gradle cache reaches. Central answers GitHub's shared runners with 429:
+  # on 2026-12-03 `restore` failed twice in a row after retrying the same Kotlin files for nearly
+  # nine minutes, while the four other builds of the same commit got them. One build is one fifth of
+  # the requests; what it concedes is that a refused build now stops all five jobs instead of one,
+  # which is why it gets a second attempt — BuildKit keeps the interface stage, so only the Gradle
+  # steps run again. The artifact lives a day: it is this run's image, not a cache.
+  image:
+    runs-on: ubuntu-24.04
+    # Two attempts, each of which can spend about nine minutes waiting out a throttle.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: build the Dockerfile image, a second time if Central refused the first
+        run: |
+          docker build -f Dockerfile -t vectispire:latest . \
+            || { echo "::warning::first build failed, trying once more"; docker build -f Dockerfile -t vectispire:latest .; }
+      - run: docker save vectispire:latest | gzip -1 > vectispire-image.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vectispire-image
+          path: vectispire-image.tar.gz
+          retention-days: 1
+          # Already gzip: compressing it again costs minutes and saves nothing.
+          compression-level: 0
+
   # The `Dockerfile` route is the one that ships — it can chown the audit mirror's directory where
-  # Jib can only set a mode — so it is built here even though `images` already built with Jib.
+  # Jib can only set a mode — so it is built here even though `images` already built with Jib. Its
+  # build is `image`'s; this job checks what it contains and builds the two other Dockerfiles.
   dockerfiles:
+    needs: image
     runs-on: ubuntu-24.04
     # The composition check and the Kubernetes one, each pulling the scanner images: 30 was the first's.
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: docker build -f Dockerfile -t vectispire:nightly .
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vectispire-image
+      - run: gunzip -c vectispire-image.tar.gz | docker load && docker tag vectispire:latest vectispire:nightly
       - run: docker build -f Dockerfile.agent -t vectispire-agent:nightly .
       # Built by nothing until 2026-10-05, while the CI/CD guide tells people to build it.
       - run: docker build -f Dockerfile.cli -t vectispire-cli:nightly .
@@ -240,11 +272,15 @@ jobs:
   #
   # Built through the Dockerfile, the image an installation runs, on the composition's MySQL.
   zap:
+    needs: image
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: docker build -f Dockerfile -t vectispire:latest .
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vectispire-image
+      - run: gunzip -c vectispire-image.tar.gz | docker load
       - run: ./scripts/zap-baseline.sh
         env:
           REPORT_DIR: zap-report
@@ -275,6 +311,7 @@ jobs:
   # proof are public, read from ghcr.io, and Sigstore's trust root from its TUF repository, both
   # over the runner's ordinary network.
   upgrade:
+    needs: image
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -286,7 +323,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - run: docker build -f Dockerfile -t vectispire:latest .
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vectispire-image
+      - run: gunzip -c vectispire-image.tar.gz | docker load
       - run: ./scripts/upgrade-drill.sh
         env:
           ENGINE: ${{ matrix.engine }}
@@ -302,11 +342,15 @@ jobs:
   # Built through the Dockerfile rather than Jib: the drill drives the API and never loads a page,
   # so the interface bundle Jib wants would be twenty minutes bought for nothing.
   restore:
+    needs: image
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: docker build -f Dockerfile -t vectispire:latest .
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vectispire-image
+      - run: gunzip -c vectispire-image.tar.gz | docker load
       - run: ./scripts/restore-drill.sh
       - if: failure()
         name: what the containers had to say
@@ -323,9 +367,13 @@ jobs:
   # told to sign with a revoked key must refuse to start. `SigningKeyServiceTest` builds the service
   # twice on one database; only the image shows the variable is read and the routes are open.
   signing-rotation:
+    needs: image
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: docker build -f Dockerfile -t vectispire:latest .
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vectispire-image
+      - run: gunzip -c vectispire-image.tar.gz | docker load
       - run: ./scripts/signing-key-rotation-drill.sh
