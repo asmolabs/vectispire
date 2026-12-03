@@ -16,6 +16,10 @@ db-tests = ["vectispire-storage/db-tests"]
 name = "http"
 required-features = ["db-tests"]
 
+[[test]]
+name = "plugins"
+required-features = ["db-tests"]
+
 [[bin]]
 name = "vectispire"
 path = "src/main.rs"

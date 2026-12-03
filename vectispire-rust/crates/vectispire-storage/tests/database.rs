@@ -743,3 +743,53 @@ async fn futures_taken(
     }
     taken
 }
+
+/// Enrichment reads the stored feeds, keyed as the scan spelled each identifier; a feed never
+/// synchronised gives nothing — never a zero score, never "exploited by nobody".
+#[tokio::test]
+async fn enrichment_reads_the_current_generation_and_the_kev_catalogue() {
+    let db = migrated("threat_intel").await;
+    let ids = [
+        "CVE-2024-0001",
+        " cve-2024-0001",
+        "CVE-2024-0002",
+        "GHSA-xxxx",
+        "generic-api-key",
+    ]
+    .map(str::to_owned);
+    let nothing = vectispire_storage::threat_intel::enrichment(&db, &ids)
+        .await
+        .expect("enrichment");
+    assert!(nothing.epss_scores.is_empty() && nothing.exploited.is_empty());
+
+    for statement in [
+        // The migrations seed the singleton row, never synchronised: that is the case asserted above.
+        "update t_threat_intel_sync set last_synced_at = '2026-06-01 00:00:00', epss_generation = 2 where id = 1",
+        "insert into t_epss_score (generation, cve_id, score, percentile) values (1, 'CVE-2024-0001', 0.9, 0.99)",
+        "insert into t_epss_score (generation, cve_id, score, percentile) values (2, 'CVE-2024-0001', 0.25, 0.8)",
+        "insert into t_epss_score (generation, cve_id, score, percentile) values (2, 'CVE-2024-0003', 0.5, 0.9)",
+        "insert into t_threat_intel_feed (cve_id, is_kev, updated_at) values ('CVE-2024-0001', true, '2026-06-01 00:00:00')",
+        "insert into t_threat_intel_feed (cve_id, is_kev, updated_at) values ('CVE-2024-0002', false, '2026-06-01 00:00:00')",
+    ] {
+        fixtures::execute(&db, statement).await.expect(statement);
+    }
+    let found = vectispire_storage::threat_intel::enrichment(&db, &ids)
+        .await
+        .expect("enrichment");
+    // The current generation's score, under both spellings the scan used; none for an unscored CVE.
+    assert_eq!(
+        found.epss_scores,
+        [
+            ("CVE-2024-0001".to_owned(), 0.25),
+            (" cve-2024-0001".to_owned(), 0.25)
+        ]
+        .into_iter()
+        .collect()
+    );
+    assert_eq!(
+        found.exploited,
+        ["CVE-2024-0001".to_owned(), " cve-2024-0001".to_owned()]
+            .into_iter()
+            .collect()
+    );
+}

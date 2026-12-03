@@ -12,16 +12,16 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 02/12/2026, `3e04fcc89` sur `rust-2` + 36 fichier(s) non commités.
+État au 03/12/2026, `2d341cb7b` sur `rust-2` + 38 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
-| Routes Java servies par Rust | 20 / 322 | █░░░░░░░░░░░░░░░░░░░ 6 % |
-| Contrats externes (agent, CI/CD, entrants) | 9 / 67 | ███░░░░░░░░░░░░░░░░░ 13 % |
+| Routes Java servies par Rust | 23 / 322 | █░░░░░░░░░░░░░░░░░░░ 7 % |
+| Contrats externes (agent, CI/CD, entrants) | 12 / 67 | ████░░░░░░░░░░░░░░░░ 18 % |
 | Exigences ASVS niveau 2 implémentées | 118 / 194 applicables | ████████████░░░░░░░░ 61 % |
 | Exigences ASVS partielles / à faire | 23 / 48 | |
-| Tests (déclarés) | 197 | |
-| Lignes de Rust (`src/`) | 18236 | |
+| Tests (déclarés) | 318 | |
+| Lignes de Rust (`src/`) | 24930 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -35,17 +35,18 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 
 ## Prochaines étapes
 
-1. **Réception des résultats** (`POST /agent/jobs/{id}/result`) : attestation, ingestion, empreintes, backlog.
-2. Les routes de l'agent pour les règles et les plugins (`GET /agent/rules/{hash}`, `GET /agent/plugins/{id}/{digest}`) : un agent qui reçoit un `rulesHash` ou un plugin doit pouvoir les télécharger.
-3. Reprise des baux expirés (tâche de maintenance), administration des agents (dont la réinitialisation de la clé de scellement).
-4. L'agent Rust : types du domaine, annonce de sa clé de scellement, signature de ses rapports, exécution.
-5. L'envoi HTTP sortant épinglé (`PinnedHttpSender`) pour les webhooks, la SIEM et les forges, derrière le garde déjà en place.
-6. Le reste de l'API CI/CD (43 routes), puis les écrans Dioxus.
+1. **L'outbox** (décision 0033) : l'audit d'un résultat accepté, les notifications d'un scan (nouvelles issues, réouvertures) et l'événement SIEM d'une fuite, écrits dans la transaction du résultat.
+2. **Licences et fin de vie** sur un résultat : la politique de licences (locale), puis le catalogue de fin de vie (distant, derrière le garde sortant).
+3. **L'inventaire** (composants, API) et les réactions après un scan (réponses automatiques des checklists).
+4. Reprise des baux expirés (tâche de maintenance), administration des agents (dont la réinitialisation de la clé de scellement).
+5. L'agent Rust : types du domaine, annonce de sa clé de scellement, signature de ses rapports, exécution.
+6. Le reste de l'API CI/CD, puis les écrans Dioxus (backlog et triage en tête).
 
 ## Points d'attention
 
 - **Rien n'est poussé** : la branche `rust-2` n'existe qu'en local, le workflow `.github/workflows/rust.yml` n'a jamais tourné.
-- **Un agent reçoit un `rulesHash` et des plugins qu'il ne peut pas encore télécharger** côté Rust (étape 2) : à faire avant de faire tourner un agent réel contre ce plan de contrôle.
+- **Un résultat d'agent n'examine ni les licences ni la fin de vie** : ces issues restent telles quelles (jamais résolues à tort), mais n'évoluent pas tant que l'étape 2 n'est pas faite.
+- **L'audit d'un résultat accepté est écrit après le commit** : un arrêt entre les deux le perd, jusqu'à l'outbox (étape 1).
 - **Le build navigateur (wasm32, `dx`) n'a jamais tourné** : la chaîne d'outils locale n'a pas la cible ; l'interface n'est vérifiée que par rendu `dioxus-ssr`.
 - **RUSTSEC-2023-0071** (`rsa`, via `sqlx-mysql`) ignoré avec sa raison dans `deny.toml` : aucune clé RSA n'est utilisée.
 - Les suites base de données tournent sur les conteneurs `vectispire-rust-test-*` uniquement — jamais sur un autre conteneur de la machine.
@@ -58,7 +59,7 @@ intégrations — et qui doit répondre exactement comme Java.
 <!-- generated:contracts -->
 | Famille | Servies | Progression |
 |---|---|---|
-| Protocole agent | 6 / 9 | █████████████░░░░░░░ 67 % |
+| Protocole agent | 9 / 9 | ████████████████████ 100 % |
 | API CI/CD et intégrations | 2 / 43 | █░░░░░░░░░░░░░░░░░░░ 5 % |
 | Intégrations entrantes | 1 / 15 | █░░░░░░░░░░░░░░░░░░░ 7 % |
 
@@ -71,9 +72,9 @@ intégrations — et qui doit répondre exactement comme Java.
 - ✅ `GET /api/v1/agent/jobs`
 - ✅ `POST /api/v1/agent/jobs/{}/failure`
 - ✅ `POST /api/v1/agent/jobs/{}/heartbeat`
-- ⬜ `POST /api/v1/agent/jobs/{}/result`
-- ⬜ `GET /api/v1/agent/plugins/{}/{}`
-- ⬜ `GET /api/v1/agent/rules/{}`
+- ✅ `POST /api/v1/agent/jobs/{}/result`
+- ✅ `GET /api/v1/agent/plugins/{}/{}`
+- ✅ `GET /api/v1/agent/rules/{}`
 - ✅ `POST /api/v1/agent/sealing-key`
 
 **API CI/CD et intégrations**
@@ -153,11 +154,12 @@ intégrations — et qui doit répondre exactement comme Java.
 | audit | ✅ done but the mirror | append under the chain lock, list, operation types, verify. No file mirror yet (`mirrored: false`) |
 | crypto | ✅ done for what is stored | SecretCipher v2 (opens what the JVM sealed), EncryptionKey, Argon2id, session tokens, the agent report attestation (Ed25519, JVM-signed vectors), the sealed envelope and the sealing key's announcement (JVM bytes). Missing: cosign |
 | gate | 🟡 verdict and policies done | `POST /gate` (recorded), `GET/PUT/DELETE /gate/policies…`, on both engines. Missing: the verdict register's list (`GET /gate/verdicts`), the security overview, the SIEM event of a refusal, and the coverage rule (a stored policy asking for it answers 503, fail closed) |
-| issues | 🟡 fingerprint done | (JVM vectors), backlog to do |
+| issues | 🟡 scan fold done | (both engines, a real race in the tests). Missing: imports (`syncImport`), the SIEM event and the notifications of a fold (returned, not yet queued), the backlog screens and triage routes |
 | targets | 🟡 list only | , narrowed by visibility; the URL rules done with JVM values (90 URLs, 15 allow-lists). Creation, edition, deletion to do |
-| agents | 🟡 protocol, part one, server side | agent authentication by integration key (`Authorization: Bearer` or `X-API-Key`, scope `agent`, Argon2id, expiry, disabled agent named), `POST /agent/hello`, `PUT /agent/executors`, `POST /agent/jobs/{id}/heartbeat`, `POST /agent/jobs/{id}/failure` (Ed25519 attestation when the key is pinned, scrubbed reason, retry or fail, audited) — Java's answers, on both engines. `GET /agent/jobs` (long-poll up to 30 s, one re-check a second, the limit in `X-Vectispire-Max-Concurrent`, labels, announced executors, the delay before a retry, the take within the limit behind the agent's row lock, an undelivered scan put back) — image and repository scans: the URL rules and the guarded host list again before each task, the active rule set and the SAST languages it reads, the project's plugins, the credential decrypted only for a `delegated` agent and sealed for its verified key (X25519, HKDF, AES-GCM, JVM bytes), a scan carrying one kept from an agent that cannot be handed it, and 412 when only those are left. `POST /agent/sealing-key` (signed by the pinned key, never older; 400/412/403/409, audited). Missing: result ingestion, the lapsed-lease sweep, agents administration. The agent binary: configuration, `hello`; claims nothing yet |
+| agents | 🟡 protocol, part one, server side | agent authentication by integration key (`Authorization: Bearer` or `X-API-Key`, scope `agent`, Argon2id, expiry, disabled agent named), `POST /agent/hello`, `PUT /agent/executors`, `POST /agent/jobs/{id}/heartbeat`, `POST /agent/jobs/{id}/failure` (Ed25519 attestation when the key is pinned, scrubbed reason, retry or fail, audited) — Java's answers, on both engines. `GET /agent/jobs` (long-poll up to 30 s, one re-check a second, the limit in `X-Vectispire-Max-Concurrent`, labels, announced executors, the delay before a retry, the take within the limit behind the agent's row lock, an undelivered scan put back) — image and repository scans: the URL rules and the guarded host list again before each task, the active rule set and the SAST languages it reads, the project's plugins, the credential decrypted only for a `delegated` agent and sealed for its verified key (X25519, HKDF, AES-GCM, JVM bytes), a scan carrying one kept from an agent that cannot be handed it, and 412 when only those are left. `POST /agent/sealing-key` (signed by the pinned key, never older; 400/412/403/409, audited). `POST /agent/jobs/{id}/result` (attested when the key is pinned, read as Jackson reads `ScanArtifacts`, enriched from the stored EPSS and KEV feeds before the transaction, then in one transaction: the claim held, the backlog folded, the findings filed, the scan completed; 256 MB ceiling; audited), `GET /agent/rules/{hash}`. Missing: end of life, licences, the inventory, the post-scan reactions and notifications (outbox), the lapsed-lease sweep, agents administration. The agent binary: configuration, `hello`; claims nothing yet |
 | outbound | 🟡 guard done, not yet asked | `validate`, `validate_endpoint`, `unsafe_reason`, `reserved_reason` with Java's sentences (JVM values: 362 cases, `tests/java_parity.rs`), every `OutboundUrlGuardTest` and `OutboundGuardWiringTest` case carried. Missing: the claim calling `state.git_hosts.refusal(url)` (repository scans stay queued), the pinned HTTP sender without redirects (`PinnedHttpSender`, `OutboundDownload`, `OutboundPost`), the syslog sender |
-| scanning, checklists, compliance, forges, inventory, reportplugins, plugins, posture, threatintel, tickets, platform, exports, rules, notifications, siem, settings (routes), outbox, ai, reporting, maintenance | ⬜ to do |  |
+| plugins | 🟡 the agent's fetch done | `GET /agent/plugins/{id}/{digest}` answers the stored manifest only while it still hashes to the digest named (a row edited in place is a 404), Java's 404 sentence, on both engines. Missing: registration, update, enabling, the signature waiver, activations (the governor's and security lead's routes), `validated()`, `ImageDigest`, the signer's PEM checks |
+| scanning, checklists, compliance, forges, inventory, reportplugins, posture, threatintel, tickets, platform, exports, rules, notifications, siem, settings (routes), outbox, ai, reporting, maintenance | ⬜ to do |  |
 | interface | 🟡 shell | sign-in, password change, repositories, audit log, gate policies (read), menu by role, English and French. Checked by `dioxus-ssr` renders; the browser build is not yet run here |
 
 _Lu dans le tableau des modules d'`ARCHITECTURE.md`: c'est là qu'un état se met à jour._
@@ -197,9 +199,9 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 |---|---|---|
 | `agent` | 5 | 285 |
 | `crypto` | 17 | 1389 |
-| `domain` | 119 | 8258 |
-| `server` | 33 | 3460 |
-| `storage` | 19 | 3589 |
+| `domain` | 208 | 13463 |
+| `server` | 42 | 3690 |
+| `storage` | 42 | 4848 |
 | `ui` | 4 | 1255 |
 
 _Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
@@ -214,6 +216,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 |---|---|---|---|---|---|---|
 | 2026-12-02 | `8087a8381+` | 19 | 8 | 118 / 20 / 51 | 133 | 14387 |
 | 2026-12-02 | `3e04fcc89+` | 20 (+1) | 9 (+1) | 118 / 23 / 48 | 197 (+64) | 18236 (+3849) |
+| 2026-12-03 | `2d341cb7b+` | 23 (+3) | 12 (+3) | 118 / 23 / 48 | 318 (+121) | 24930 (+6694) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -221,6 +224,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-02 | `2d341cb7b` | feat(rust): repository tasks for agents — the outbound guard, sealed credentials, rules and plugins |
 | 2026-12-02 | `3e04fcc89` | feat(rust): the claim for image scans, the repository URL rules, and a dashboard |
 | 2026-12-02 | `8087a8381` | feat(rust): the agent protocol, server side — authentication, hello, executors, heartbeat, failure |
 | 2026-12-02 | `f4ad34bc8` | refactor(rust): Rust first, identical to Java only on external contracts |

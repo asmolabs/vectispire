@@ -328,3 +328,122 @@ pub async fn pending_scan(db: &Database, scan: &PendingScan<'_>) -> Result<i64> 
     })?;
     scalar(db, "select max(id) from t_scan").await
 }
+
+/// A manifest row as the plugin registration stores it — `manifest` is the JSON, `digest` its key
+/// (whatever it hashes to: a suite tampering with one writes it so).
+pub async fn plugin_manifest(
+    db: &Database,
+    digest: &str,
+    plugin: &str,
+    manifest: &str,
+    now: Instant,
+) -> Result<()> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql(
+            "insert into t_plugin_manifest (digest, plugin_id, manifest, created_at) values (?, ?, ?, ?)",
+        ))
+        .bind(digest)
+        .bind(plugin)
+        .bind(manifest)
+        .bind(now.offset_date_time())
+        .execute(pool)
+        .await?;
+        Ok(())
+    })
+}
+
+/// A person's triage of an issue, as the triage service writes it: the status, the justification, the
+/// author, and the revision raised (V89) — committed.
+pub async fn triage(
+    db: &Database,
+    issue_id: i64,
+    status: &str,
+    justification: Option<&str>,
+    by: &str,
+    now: Instant,
+) -> Result<()> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql(
+            "update t_issue set triage_status = ?, triage_justification = ?, triaged_by = ?, triaged_at = ?,
+                                revision = revision + 1
+              where id = ?",
+        ))
+        .bind(status)
+        .bind(justification)
+        .bind(by)
+        .bind(now.offset_date_time())
+        .bind(issue_id)
+        .execute(pool)
+        .await?;
+        Ok(())
+    })
+}
+
+/// A person's triage written in a transaction left open: the issue's row stays locked, and the
+/// revision raised, until [`HeldTriage::commit`] — what a writer racing a scan's fold does.
+#[derive(Debug)]
+pub enum HeldTriage {
+    MySql(sqlx::Transaction<'static, sqlx::MySql>),
+    Postgres(sqlx::Transaction<'static, sqlx::Postgres>),
+}
+
+const HELD_TRIAGE: &str =
+    "update t_issue set triage_status = ?, triaged_by = ?, revision = revision + 1 where id = ?";
+
+pub async fn triage_held(
+    db: &Database,
+    issue_id: i64,
+    status: &str,
+    by: &str,
+) -> Result<HeldTriage> {
+    Ok(match db.pool() {
+        Pool::MySql(pool) => {
+            let mut transaction = pool.begin().await?;
+            sqlx::query(HELD_TRIAGE)
+                .bind(status)
+                .bind(by)
+                .bind(issue_id)
+                .execute(&mut *transaction)
+                .await?;
+            HeldTriage::MySql(transaction)
+        }
+        Pool::Postgres(pool) => {
+            let mut transaction = pool.begin().await?;
+            sqlx::query(&Engine::Postgres.sql(HELD_TRIAGE))
+                .bind(status)
+                .bind(by)
+                .bind(issue_id)
+                .execute(&mut *transaction)
+                .await?;
+            HeldTriage::Postgres(transaction)
+        }
+    })
+}
+
+impl HeldTriage {
+    pub async fn commit(self) -> Result<()> {
+        match self {
+            Self::MySql(transaction) => transaction.commit().await?,
+            Self::Postgres(transaction) => transaction.commit().await?,
+        }
+        Ok(())
+    }
+}
+
+/// How many statements on this database wait for a row lock — to know a racing writer has read and is
+/// now blocked, rather than sleeping and hoping. Narrowed to this database: the server is shared.
+pub async fn lock_waits(db: &Database) -> Result<i64> {
+    let sql = match db.engine() {
+        Engine::MySql => {
+            // `performance_schema` rather than `information_schema.innodb_trx`: the latter is a cache that
+            // several suites polling at once kept from refreshing, and a waiting statement never showed.
+            "select count(*) from performance_schema.data_lock_waits w
+               join performance_schema.data_locks l on l.engine_lock_id = w.requesting_engine_lock_id
+              where l.object_schema = database()"
+        }
+        Engine::Postgres => {
+            "select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'"
+        }
+    };
+    scalar(db, sql).await
+}

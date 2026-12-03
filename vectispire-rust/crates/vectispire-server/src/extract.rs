@@ -64,3 +64,29 @@ impl<S: Send + Sync, T: DeserializeOwned> FromRequestParts<S> for Params<T> {
             })
     }
 }
+
+/// A body read as bytes, as a signature covers it, under a ceiling of `LIMIT` bytes — the same number
+/// the route's `DefaultBodyLimit` sets. Past it, the 413 problem Java's `RequestBodyLimitFilter`
+/// answers, naming the ceiling, rather than axum's plain text.
+#[derive(Debug)]
+pub struct RawBody<const LIMIT: usize>(pub axum::body::Bytes);
+
+impl<S: Send + Sync, const LIMIT: usize> FromRequest<S> for RawBody<LIMIT> {
+    type Rejection = ApiError;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
+        match axum::body::Bytes::from_request(request, state).await {
+            Ok(body) => Ok(Self(body)),
+            Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+                Err(ApiError::new(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    ProblemCode::ContentTooLarge,
+                    format!(
+                        "The request body is larger than the {LIMIT} bytes this route accepts."
+                    ),
+                ))
+            }
+            Err(_) => Err(ApiError::bad_request(UNREADABLE)),
+        }
+    }
+}

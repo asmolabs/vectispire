@@ -221,3 +221,23 @@ pub async fn record_sast_languages(
         Ok(())
     })
 }
+
+/// A stored set by its content hash — the first filed, when two sets hold the same rules — with its
+/// id, for a refusal that names it, and its `files` column as stored.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct StoredRules {
+    pub id: i64,
+    pub content_hash: String,
+    pub files: String,
+}
+
+pub async fn rules_by_hash(db: &Database, hash: &str) -> Result<Option<StoredRules>> {
+    on!(db, |pool, engine| {
+        Ok(sqlx::query_as::<_, StoredRules>(&engine.sql(
+            "select id, content_hash, files from t_semgrep_rule_set where content_hash = ? order by id asc limit 1",
+        ))
+        .bind(hash)
+        .fetch_optional(pool)
+        .await?)
+    })
+}

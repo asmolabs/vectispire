@@ -4,10 +4,9 @@
 use crate::agent_auth::AgentCaller;
 use crate::dispatch;
 use crate::error::{ApiError, ApiResult};
-use crate::extract::{Body, Params};
+use crate::extract::{Body, Params, RawBody};
 use crate::state::AppState;
 use axum::Json;
-use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -20,14 +19,19 @@ use vectispire_domain::api::{
 };
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::failure::{self, FailureKind};
+use vectispire_domain::ingest;
 use vectispire_domain::instant::Duration;
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::queue::Abandoned;
+use vectispire_domain::rules::{self, RuleSetResponse};
 use vectispire_domain::scan::ScanStatus;
+use vectispire_domain::scan_artifacts::ScanArtifacts;
+use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
 use vectispire_domain::text::java_trim;
 use vectispire_storage::agents::{self, Announcement};
 use vectispire_storage::audit::Record;
 use vectispire_storage::queue;
+use vectispire_storage::{results, settings, threat_intel};
 
 /// A sign of life is written at most this often.
 const SEEN_GRANULARITY: Duration = Duration::seconds(15);
@@ -209,6 +213,32 @@ pub async fn announce_sealing_key(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// `GET /api/v1/agent/rules/{hash}`: the rules a task named, by content — never "the active set", which
+/// may have changed since the task was built. 404 rather than an empty set: the agent must fail its
+/// SAST step, not scan with the bundled rules alone and hand back a shorter list that reads as
+/// "analyzed, these issues are gone".
+pub async fn rule_set(
+    State(state): State<AppState>,
+    _caller: AgentCaller,
+    Path(hash): Path<String>,
+) -> ApiResult<Json<RuleSetResponse>> {
+    let Some(stored) = vectispire_storage::tasks::rules_by_hash(&state.db, &hash).await? else {
+        return Err(ApiError::not_found(format!(
+            "No rule set with hash {hash}."
+        )));
+    };
+    let files = rules::read_files(&stored.files).ok_or_else(|| {
+        ApiError::bad_request(format!(
+            "The stored rules of set {} cannot be read back.",
+            stored.id
+        ))
+    })?;
+    Ok(Json(RuleSetResponse {
+        content_hash: stored.content_hash,
+        files,
+    }))
+}
+
 /// `PUT /api/v1/agent/executors`: what the agent can run now — the next claim follows it.
 pub async fn report_executors(
     State(state): State<AppState>,
@@ -245,6 +275,131 @@ pub async fn heartbeat(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// An agent's result carries the SBOM, and a large image's runs to tens of megabytes: Java's ceiling.
+pub const AGENT_RESULT_LIMIT: usize = 256 * 1024 * 1024;
+
+/// `POST /api/v1/agent/jobs/{scanId}/result`: what the scan found, folded into the target's backlog.
+/// **The body arrives as bytes, and that is what the signature covers**: parsing first and verifying
+/// a re-serialization would verify what this side chose to write. An agent whose key is pinned must
+/// sign it — present-and-empty artifacts resolve a target's whole backlog of that type.
+pub async fn submit_result(
+    State(state): State<AppState>,
+    caller: AgentCaller,
+    Path(raw): Path<String>,
+    headers: HeaderMap,
+    RawBody(body): RawBody<AGENT_RESULT_LIMIT>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let scan = scan_id(&raw)?;
+    let agent = &caller.agent;
+    let record = |operation, description: String| {
+        Record::new(operation, scan.to_string(), description)
+            .by(agent.name.clone())
+            .from_client(
+                Some(caller.client.address.clone()),
+                caller.client.user_agent.clone(),
+            )
+    };
+
+    let signature = headers
+        .get(attestation::HEADER)
+        .and_then(|v| v.to_str().ok());
+    if let Some(pinned) = &agent.signing_public_key
+        && !attestation::verify(Report::Result, pinned, scan, &body, signature)
+    {
+        let how = if signature.is_none_or(|s| s.trim().is_empty()) {
+            "Result submitted with no attestation"
+        } else {
+            "Result submitted with an attestation that does not verify"
+        };
+        state
+            .audit(record(
+                AuditOperation::AgentResultRefused,
+                format!(
+                    "{how} by agent \"{}\", whose signing key is pinned.",
+                    agent.name
+                ),
+            ))
+            .await;
+        // 403 rather than 401: the key was accepted, and authenticating again changes nothing.
+        return Err(ApiError::forbidden(format!(
+            "This agent's results must be signed: the {} header is absent or does not verify against the key pinned for \"{}\".",
+            attestation::HEADER,
+            agent.name
+        )));
+    }
+
+    let artifacts = ScanArtifacts::read(&body).map_err(|unreadable| {
+        tracing::info!(scan, agent = %agent.name, reason = %unreadable.reason(), "an unreadable result");
+        // 400 and not 500: the agent sent something, and what it sent is the problem.
+        ApiError::bad_request(unreadable.to_string())
+    })?;
+    let no_longer_yours = || conflict("This scan is no longer yours: its results were discarded.");
+    let target = match queue::scan_target(&state.db, scan).await? {
+        Some(queue::ScanTarget {
+            repo_id: Some(id), ..
+        }) => ScanTarget::Repository(RepositoryId(id)),
+        Some(queue::ScanTarget {
+            container_id: Some(id),
+            ..
+        }) => ScanTarget::Container(ContainerId(id)),
+        _ => return Err(no_longer_yours()),
+    };
+
+    // Looked up before the transaction opens, never inside it: a write must not hold the scan's row
+    // for as long as a read of the feeds takes. And before the write, not after: findings written
+    // without their exploited-in-the-wild flag are a green verdict on an actively exploited flaw.
+    let identifiers = ingest::vulnerability_identifiers(&artifacts);
+    let enrichment = if identifiers.is_empty()
+        || settings::get(&state.db, "enrichment_enabled")
+            .await?
+            .is_some_and(|v| v != "true")
+    {
+        None
+    } else {
+        let found = threat_intel::enrichment(&state.db, &identifiers).await?;
+        Some(ingest::Enrichment {
+            epss_scores: found.epss_scores,
+            exploited: found.exploited,
+        })
+    };
+    let observed = ingest::observe(scan, target, &artifacts, enrichment.as_ref());
+
+    let now = state.clock.now();
+    let recorded = results::record(
+        &state.db,
+        scan,
+        &caller.worker(),
+        &artifacts,
+        &observed,
+        now + state.queue.lease,
+        now,
+    )
+    .await
+    .map_err(|error| ApiError::internal(&error))?;
+    match recorded {
+        results::Recorded::NoLongerYours => Err(no_longer_yours()),
+        results::Recorded::Accepted { .. } => {
+            // Recorded after the commit. Java queues it in the result's transaction through its outbox
+            // (decision 0033); until the outbox exists here, a stop between the two loses the entry.
+            let attested = if agent.signing_public_key.is_some() {
+                ", attestation verified."
+            } else {
+                " (not attested)."
+            };
+            state
+                .audit(record(
+                    AuditOperation::AgentResultSubmitted,
+                    format!(
+                        "Result accepted from agent \"{}\" at {now}{attested}",
+                        agent.name
+                    ),
+                ))
+                .await;
+            Ok(Json(serde_json::json!({"accepted": true})))
+        }
+    }
+}
+
 /// `POST /api/v1/agent/jobs/{scanId}/failure`: the agent could not run the attempt. Signed when the
 /// agent's key is pinned; the scan goes back in the queue or fails, and the report is audited.
 pub async fn report_failure(
@@ -252,7 +407,7 @@ pub async fn report_failure(
     caller: AgentCaller,
     Path(raw): Path<String>,
     headers: HeaderMap,
-    body: Bytes,
+    RawBody(body): RawBody<{ super::DEFAULT_BODY_LIMIT }>,
 ) -> ApiResult<Json<FailureReportResponse>> {
     let scan = scan_id(&raw)?;
     let agent = &caller.agent;

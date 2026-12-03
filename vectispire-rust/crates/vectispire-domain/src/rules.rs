@@ -2,7 +2,7 @@
 //! `DetectedLanguages.write`. **A stored value**: `t_scan.sast_languages` is written from it at every
 //! claim, and a checklist line compares it with the languages of the tree (decision 0032 §6).
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 wire_enum! {
@@ -41,8 +41,9 @@ pub const BUNDLED: [&str; 2] = [
     "semgrep/python/dangerous-eval.yaml",
 ];
 
-/// One file of a stored rule set, as `t_semgrep_rule_set.files` holds it (a JSON array).
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+/// One file of a stored rule set, as `t_semgrep_rule_set.files` holds it (a JSON array) and as the
+/// agent fetches it — Java's `RuleSet.StoredFile`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StoredFile {
     /// `rule-0001.yaml`: generated, never the upload's.
@@ -50,6 +51,16 @@ pub struct StoredFile {
     /// The name the operator uploaded.
     #[serde(default)]
     pub original_name: Option<String>,
+    #[serde(default)]
+    pub content: Option<String>,
+}
+
+/// `GET /api/v1/agent/rules/{hash}`: a set by the hash a task carried. **An external contract.**
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuleSetResponse {
+    pub content_hash: String,
+    pub files: Vec<StoredFile>,
 }
 
 impl StoredFile {
@@ -116,6 +127,7 @@ mod tests {
         StoredFile {
             path: path.into(),
             original_name: original.map(Into::into),
+            content: None,
         }
     }
 

@@ -107,6 +107,14 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
 - **Time is UTC**; the domain takes its `Instant` as a parameter; the server reads it from its `Clock`.
 - **The audit append** takes `t_audit_chain_head`'s row lock before reading the head, dates the entry
   after it, retries on a lock timeout, and never fails the action it describes.
+- **A `?` inside an `on!` body returns from the enclosing function**, not from the block: a retry loop
+  written around an inline `on!` never loops. Put one attempt in a function of its own and loop around
+  the call (`results::record`, `backlog::fold`).
+- **`char(n)` comes back blank-padded on PostgreSQL**, and a padded id bound again as text matches
+  nothing — nor opens a ciphertext whose associated data is the id. Trim what is read from a `char`
+  column (`tasks::repository`, `agents.rs`).
+- **An inactive row of a unique flag is `NULL`, not `false`** (`t_semgrep_rule_set.is_active`): the
+  column is unique so that exactly one row can be `true`.
 - **Never swallow an error into a default** (`.or_else(|_| Ok(0))`): a version number computed as 1
   because a cast failed on one engine stores every policy as version 1, silently.
 
@@ -132,6 +140,13 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   Kept: "fixing" it refuses every installation.
 - MySQL 9 answers several `information_schema` columns as `VARBINARY`: cast them in a test query.
 - PostgreSQL's `information_schema` describes only the database the connection is on.
+- MySQL's `information_schema.innodb_trx` is a cache: a test waiting for a lock to show there sees it
+  late or never. Read `performance_schema.data_lock_waits` (`fixtures::lock_waits`).
+- MySQL reads a backslash in a string literal as an escape: a fixture writing JSON with `\n` inline
+  stores a newline and an unreadable document. Bind the value, or keep backslashes out of fixtures.
+- Jackson reads an enum without a `@JsonCreator` by its constant's **name** (`"HIGH"`), not by its wire
+  spelling: an external body is read as the real mapper reads it — prove it against Jackson, not
+  against a reading of the Java.
 - PostgreSQL refuses `for update` on an aggregate, an untyped `? is null` parameter, unsigned integers,
   and `cast(… as integer)` is not MySQL's: lock the table, branch in Rust, bind `i64`, `as_bigint`.
 

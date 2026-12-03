@@ -4233,3 +4233,560 @@ const ALLOWLIST_GUARD: &[(&str, &str, bool, Option<&str>)] = &[
         ),
     ),
 ];
+
+/// Plugin manifests read, normalized and hashed by the JVM: `parity/Plugins.java`, which copies
+/// `PluginManifest`'s and `PluginSignature`'s compact constructors and `digest()`, `Language.fromJson`
+/// and `Digests.sha256Fields` (JDK only), and prints for each case the manifest as Jackson would read
+/// it, its digest, and the normalized manifest in the form Jackson writes it. The first digest is also
+/// the one `PluginManifestTest` pins as the 0.11 agent's.
+#[test]
+fn plugin_manifests_hash_as_the_jvm_hashes_them() {
+    use vectispire_domain::plugins::PluginManifest;
+    for (input, digest, written) in MANIFESTS {
+        let manifest = PluginManifest::read(input).expect(input);
+        assert_eq!(manifest.digest().as_str(), *digest, "{input}");
+        let expected: serde_json::Value = serde_json::from_str(written).expect(written);
+        assert_eq!(
+            serde_json::to_value(&manifest).expect("written"),
+            expected,
+            "{input}"
+        );
+        // What the agent reads back from the wire hashes to the digest its task names.
+        let served = serde_json::to_string(&manifest).expect("written");
+        assert_eq!(
+            PluginManifest::read(&served)
+                .expect("served")
+                .digest()
+                .as_str(),
+            *digest
+        );
+    }
+}
+
+// Pasted from `java vectispire-rust/parity/Plugins.java` (OpenJDK 25.0.4).
+#[rustfmt::skip]
+const MANIFESTS: &[(&str, &str, &str)] = &[
+    // PluginManifestTest.manifest(): its digest is pinned there as the 0.11 agent's
+    (
+        r#"{"id":"acme-lint","name":"ACME house rules","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java","kotlin"],"arguments":["--sarif","{output}","{source}"],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":600,"signature":null,"schema_version":null}"#,
+        "fcead9bd3036bf22242a315233a9b9328e4021d583110dafc55d46b9c1968010",
+        r#"{"id":"acme-lint","name":"ACME house rules","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java","kotlin"],"arguments":["--sarif","{output}","{source}"],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":600,"signature":null,"schema_version":"1.0"}"#,
+    ),
+    // the languages written in another order, another case, with spaces
+    (
+        r#"{"id":"acme-lint","name":"ACME house rules","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":[" Kotlin","JAVA ","java"],"arguments":["--sarif","{output}","{source}"],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":600,"signature":null,"schema_version":"1.0"}"#,
+        "fcead9bd3036bf22242a315233a9b9328e4021d583110dafc55d46b9c1968010",
+        r#"{"id":"acme-lint","name":"ACME house rules","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java","kotlin"],"arguments":["--sarif","{output}","{source}"],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":600,"signature":null,"schema_version":"1.0"}"#,
+    ),
+    // a later minor hashes as 1.0
+    (
+        r#"{"id":"acme-lint","name":"ACME house rules","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java","kotlin"],"arguments":["--sarif","{output}","{source}"],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":600,"signature":null,"schema_version":"1.4"}"#,
+        "fcead9bd3036bf22242a315233a9b9328e4021d583110dafc55d46b9c1968010",
+        r#"{"id":"acme-lint","name":"ACME house rules","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java","kotlin"],"arguments":["--sarif","{output}","{source}"],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":600,"signature":null,"schema_version":"1.4"}"#,
+    ),
+    // another major enters the digest
+    (
+        r#"{"id":"acme-lint","name":"ACME house rules","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java","kotlin"],"arguments":["--sarif","{output}","{source}"],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":600,"signature":null,"schema_version":"2.0"}"#,
+        "ff9d7dc88c7b8815e15f48ae68e966b96cb711bc7d9bd42fde11a080e6e914e8",
+        r#"{"id":"acme-lint","name":"ACME house rules","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java","kotlin"],"arguments":["--sarif","{output}","{source}"],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":600,"signature":null,"schema_version":"2.0"}"#,
+    ),
+    // not MAJOR.MINOR enters the digest
+    (
+        r#"{"id":"acme-lint","name":"ACME house rules","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java"],"arguments":["--sarif","{output}","{source}"],"output":null,"exit_codes":null,"network":null,"network_justification":null,"timeout_seconds":null,"signature":null,"schema_version":"1.0.1"}"#,
+        "a2e4cd651226ccd28c9cc3ce9f529c240ba22cb125d042d4c38a01b63b877f95",
+        r#"{"id":"acme-lint","name":"ACME house rules","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java"],"arguments":["--sarif","{output}","{source}"],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":null,"signature":null,"schema_version":"1.0.1"}"#,
+    ),
+    // a leading zero is not MAJOR.MINOR
+    (
+        r#"{"id":"acme-lint","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java"],"arguments":[],"output":null,"exit_codes":null,"network":null,"network_justification":null,"timeout_seconds":null,"signature":null,"schema_version":"01.0"}"#,
+        "d0c01e8fe51724ef6865715ed4616301374d148a6717006822a548cbc4c1bb32",
+        r#"{"id":"acme-lint","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java"],"arguments":[],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":null,"signature":null,"schema_version":"01.0"}"#,
+    ),
+    // five digits are not MAJOR.MINOR
+    (
+        r#"{"id":"acme-lint","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java"],"arguments":[],"output":null,"exit_codes":null,"network":null,"network_justification":null,"timeout_seconds":null,"signature":null,"schema_version":"1.10000"}"#,
+        "d4c60b23b1f85adfdbea03a8c91d5999c3c42aafa03cc7e1b75e9c0dba0cc72b",
+        r#"{"id":"acme-lint","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java"],"arguments":[],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":null,"signature":null,"schema_version":"1.10000"}"#,
+    ),
+    // four digits are
+    (
+        r#"{"id":"acme-lint","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java"],"arguments":[],"output":null,"exit_codes":null,"network":null,"network_justification":null,"timeout_seconds":null,"signature":null,"schema_version":"1.9999"}"#,
+        "da445399f01446f17924946b64cf373b5468bb298e9f5c4a82a572cda351f614",
+        r#"{"id":"acme-lint","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java"],"arguments":[],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":null,"signature":null,"schema_version":"1.9999"}"#,
+    ),
+    // Arabic-Indic digits are not [0-9]
+    (
+        r#"{"id":"acme-lint","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java"],"arguments":[],"output":null,"exit_codes":null,"network":null,"network_justification":null,"timeout_seconds":null,"signature":null,"schema_version":"\u0661.0"}"#,
+        "32c7d331353044f8340a18ccf390d90209e2511584883d1c256ed31f1df0ea64",
+        r#"{"id":"acme-lint","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java"],"arguments":[],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":null,"signature":null,"schema_version":"\u0661.0"}"#,
+    ),
+    // a version stripped, then read
+    (
+        r#"{"id":"acme-lint","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java"],"arguments":[],"output":null,"exit_codes":null,"network":null,"network_justification":null,"timeout_seconds":null,"signature":null,"schema_version":" \u00092.0\u2003"}"#,
+        "e7e21b00d2a76997f3ae212c5959801cb7d369dc55aa68151fa5d65a7da87570",
+        r#"{"id":"acme-lint","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java"],"arguments":[],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":null,"signature":null,"schema_version":"2.0"}"#,
+    ),
+    // a blank version is 1.0
+    (
+        r#"{"id":"acme-lint","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java"],"arguments":[],"output":null,"exit_codes":null,"network":null,"network_justification":null,"timeout_seconds":null,"signature":null,"schema_version":" \u001f "}"#,
+        "da445399f01446f17924946b64cf373b5468bb298e9f5c4a82a572cda351f614",
+        r#"{"id":"acme-lint","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java"],"arguments":[],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":null,"signature":null,"schema_version":"1.0"}"#,
+    ),
+    // every default: no languages, no arguments, no output, no exit codes, no network
+    (
+        r#"{"id":"x1","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":null,"arguments":null,"output":null,"exit_codes":null,"network":null,"network_justification":null,"timeout_seconds":null,"signature":null,"schema_version":null}"#,
+        "74c8e3d12eb86bb9887751d7c06e39dab171854e2803993ecbc72fa2fc28008b",
+        r#"{"id":"x1","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":[],"arguments":[],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":null,"signature":null,"schema_version":"1.0"}"#,
+    ),
+    // empty collections take the same defaults
+    (
+        r#"{"id":"x1","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":[],"arguments":[],"output":"   ","exit_codes":[],"network":false,"network_justification":"   ","timeout_seconds":null,"signature":null,"schema_version":""}"#,
+        "74c8e3d12eb86bb9887751d7c06e39dab171854e2803993ecbc72fa2fc28008b",
+        r#"{"id":"x1","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":[],"arguments":[],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":null,"signature":null,"schema_version":"1.0"}"#,
+    ),
+    // no id, name nor image
+    (
+        r#"{"id":null,"name":null,"image":null,"languages":["go"],"arguments":[],"output":null,"exit_codes":null,"network":null,"network_justification":null,"timeout_seconds":null,"signature":null,"schema_version":null}"#,
+        "a0f42bdb905ae75b662e6091a3aa7964b02c741e88e7f89ab0ada5dd504f4c01",
+        r#"{"id":null,"name":null,"image":null,"languages":["go"],"arguments":[],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":null,"signature":null,"schema_version":"1.0"}"#,
+    ),
+    // exit codes deduplicated and sorted as numbers
+    (
+        r#"{"id":"x1","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["go","c","bash"],"arguments":["a b","c"],"output":"out.sarif","exit_codes":[10,2,-1,2,255,0],"network":false,"network_justification":null,"timeout_seconds":10,"signature":null,"schema_version":null}"#,
+        "8dd18b9ac459a9c1570d2dcb84999c9382efc90f1e266520b65af7c0b5d54175",
+        r#"{"id":"x1","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["bash","c","go"],"arguments":["a b","c"],"output":"out.sarif","exit_codes":[-1,0,2,10,255],"network":false,"network_justification":null,"timeout_seconds":10,"signature":null,"schema_version":"1.0"}"#,
+    ),
+    // Java's strip: U+00A0 kept, U+001F and U+2003 removed
+    (
+        r#"{"id":"\u00a0acme\u00a0","name":"\u001f name \u2003","image":" \u3000registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\u2028","languages":["yaml"],"arguments":[" kept as written ",""],"output":"\u00a0","exit_codes":[1],"network":false,"network_justification":null,"timeout_seconds":null,"signature":null,"schema_version":null}"#,
+        "45eecb1c06b6a29818e58aeef4185c8f7ad67349a43771cebf348558be225224",
+        r#"{"id":"\u00a0acme\u00a0","name":"name","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["yaml"],"arguments":[" kept as written ",""],"output":"\u00a0","exit_codes":[1],"network":false,"network_justification":null,"timeout_seconds":null,"signature":null,"schema_version":"1.0"}"#,
+    ),
+    // an output stripped
+    (
+        r#"{"id":"x1","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["rust"],"arguments":[],"output":" \u0009findings.sarif\u000a","exit_codes":null,"network":false,"network_justification":null,"timeout_seconds":null,"signature":null,"schema_version":null}"#,
+        "0f050c09198e8f15ef99c5304da2a63265461b27a2ad0f3d02a9f8491b87f463",
+        r#"{"id":"x1","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["rust"],"arguments":[],"output":"findings.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":null,"signature":null,"schema_version":"1.0"}"#,
+    ),
+    // the network, justified
+    (
+        r#"{"id":"acme-lint","name":"ACME house rules","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java","kotlin"],"arguments":["--sarif","{output}","{source}"],"output":"results.sarif","exit_codes":[0],"network":true,"network_justification":"  reaches the internal Maven mirror to resolve types \u000a","timeout_seconds":600,"signature":null,"schema_version":null}"#,
+        "17b56ea5df215ba1d028a1f0e89c27c79b7068be200e31400ca2f52ce0d66d55",
+        r#"{"id":"acme-lint","name":"ACME house rules","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java","kotlin"],"arguments":["--sarif","{output}","{source}"],"output":"results.sarif","exit_codes":[0],"network":true,"network_justification":"reaches the internal Maven mirror to resolve types","timeout_seconds":600,"signature":null,"schema_version":"1.0"}"#,
+    ),
+    // the network without a justification
+    (
+        r#"{"id":"acme-lint","name":"ACME house rules","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java","kotlin"],"arguments":["--sarif","{output}","{source}"],"output":"results.sarif","exit_codes":[0],"network":true,"network_justification":null,"timeout_seconds":600,"signature":null,"schema_version":null}"#,
+        "44cf8c1d4f2405f1618d462a09f1e734fb1cbb75e3f6bfb34ff63e481ba3352f",
+        r#"{"id":"acme-lint","name":"ACME house rules","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java","kotlin"],"arguments":["--sarif","{output}","{source}"],"output":"results.sarif","exit_codes":[0],"network":true,"network_justification":null,"timeout_seconds":600,"signature":null,"schema_version":"1.0"}"#,
+    ),
+    // two arguments are not one with a space
+    (
+        r#"{"id":"acme-lint","name":"ACME house rules","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java","kotlin"],"arguments":["--sarif {output}","{source}"],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":600,"signature":null,"schema_version":null}"#,
+        "1acbb3102588c6aafc36b136cf715dd1eeef7afb422bae2100e0d6a150d08349",
+        r#"{"id":"acme-lint","name":"ACME house rules","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java","kotlin"],"arguments":["--sarif {output}","{source}"],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":600,"signature":null,"schema_version":"1.0"}"#,
+    ),
+    // a script's newlines and tabs
+    (
+        r#"{"id":"x1","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["bash"],"arguments":["sh","-c","set -e\u000a\u0009lint ."],"output":null,"exit_codes":null,"network":false,"network_justification":null,"timeout_seconds":900,"signature":null,"schema_version":null}"#,
+        "f23da20aef6c029faf12bcbff91df5dd535e0eb6327ff5ea9cea66ae6b29aa27",
+        r#"{"id":"x1","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["bash"],"arguments":["sh","-c","set -e\u000a\u0009lint ."],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":900,"signature":null,"schema_version":"1.0"}"#,
+    ),
+    // non-ASCII text
+    (
+        r#"{"id":"x1","name":"R\u00e8gles maison \u4e2d\u6587 \ud83d\ude00","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["python"],"arguments":["--note=\u00e9"],"output":null,"exit_codes":null,"network":false,"network_justification":null,"timeout_seconds":null,"signature":null,"schema_version":null}"#,
+        "be1c5752acf431e0f9a8b3803031bcd4bcdf77e74f984d824dd52cc926d3aad0",
+        r#"{"id":"x1","name":"R\u00e8gles maison \u4e2d\u6587 \ud83d\ude00","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["python"],"arguments":["--note=\u00e9"],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":null,"signature":null,"schema_version":"1.0"}"#,
+    ),
+    // a keyless signer, stripped
+    (
+        r#"{"id":"acme-lint","name":"ACME house rules","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java","kotlin"],"arguments":["--sarif","{output}","{source}"],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":600,"signature":{"identity":" https://github.com/acme/lint/.github/workflows/release.yml@refs/tags/v1 ","issuer":"https://token.actions.githubusercontent.com\u000a","public_key":null},"schema_version":null}"#,
+        "d12bb9fb11114d63150621203708cc290164e6edae960f9275b23a9bf92f5d71",
+        r#"{"id":"acme-lint","name":"ACME house rules","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java","kotlin"],"arguments":["--sarif","{output}","{source}"],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":600,"signature":{"identity":"https://github.com/acme/lint/.github/workflows/release.yml@refs/tags/v1","issuer":"https://token.actions.githubusercontent.com","public_key":null},"schema_version":"1.0"}"#,
+    ),
+    // a key signer, its line endings made \n and one newline at the end
+    (
+        r#"{"id":"acme-lint","name":"ACME house rules","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java","kotlin"],"arguments":["--sarif","{output}","{source}"],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":600,"signature":{"identity":null,"issuer":null,"public_key":"\u000d\u000a-----BEGIN PUBLIC KEY-----\u000d\u000aMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEhm3H+258usrgldBUFUFN9WFtNT21\u000d\u000aIV1MQgw1S41uz9HTMzDeHNZ9+PsTOW6xznu1CIrVOSLBcsTdCfoM911hVg==\u000d\u000a-----END PUBLIC KEY-----\u000d\u000a\u000d\u000d"},"schema_version":null}"#,
+        "e1ce45e39c42327a9c75276def97a036deccebda526e5fc8314416c4e88468d7",
+        r#"{"id":"acme-lint","name":"ACME house rules","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java","kotlin"],"arguments":["--sarif","{output}","{source}"],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":600,"signature":{"identity":null,"issuer":null,"public_key":"-----BEGIN PUBLIC KEY-----\u000aMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEhm3H+258usrgldBUFUFN9WFtNT21\u000aIV1MQgw1S41uz9HTMzDeHNZ9+PsTOW6xznu1CIrVOSLBcsTdCfoM911hVg==\u000a-----END PUBLIC KEY-----\u000a"},"schema_version":"1.0"}"#,
+    ),
+    // the key as PluginsRoutesTest registers it
+    (
+        r#"{"id":"acme-lint","name":"ACME house rules","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java","kotlin"],"arguments":["--sarif","{output}","{source}"],"output":"results.sarif","exit_codes":[0,1],"network":false,"network_justification":null,"timeout_seconds":600,"signature":{"identity":null,"issuer":null,"public_key":"-----BEGIN PUBLIC KEY-----\u000aMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEhm3H+258usrgldBUFUFN9WFtNT21\u000aIV1MQgw1S41uz9HTMzDeHNZ9+PsTOW6xznu1CIrVOSLBcsTdCfoM911hVg==\u000a-----END PUBLIC KEY-----\u000a"},"schema_version":null}"#,
+        "9ab38d17ec777087600f3127acc271f0f3284fd0556904e3cdf554f68881565c",
+        r#"{"id":"acme-lint","name":"ACME house rules","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java","kotlin"],"arguments":["--sarif","{output}","{source}"],"output":"results.sarif","exit_codes":[0,1],"network":false,"network_justification":null,"timeout_seconds":600,"signature":{"identity":null,"issuer":null,"public_key":"-----BEGIN PUBLIC KEY-----\u000aMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEhm3H+258usrgldBUFUFN9WFtNT21\u000aIV1MQgw1S41uz9HTMzDeHNZ9+PsTOW6xznu1CIrVOSLBcsTdCfoM911hVg==\u000a-----END PUBLIC KEY-----\u000a"},"schema_version":"1.0"}"#,
+    ),
+    // a key with a lone carriage return
+    (
+        r#"{"id":"x1","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["go"],"arguments":[],"output":null,"exit_codes":null,"network":false,"network_justification":null,"timeout_seconds":null,"signature":{"identity":"  ","issuer":"","public_key":"a\u000db"},"schema_version":null}"#,
+        "7ad5c322fc64a807704ee05e70b1bfffaf11a6912389f6b453913ee360a3b4b6",
+        r#"{"id":"x1","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["go"],"arguments":[],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":null,"signature":{"identity":null,"issuer":null,"public_key":"a\u000ab\u000a"},"schema_version":"1.0"}"#,
+    ),
+    // a signature with nothing in it is still a keyless signature
+    (
+        r#"{"id":"x1","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["go"],"arguments":[],"output":null,"exit_codes":null,"network":false,"network_justification":null,"timeout_seconds":null,"signature":{"identity":null,"issuer":" ","public_key":null},"schema_version":null}"#,
+        "6f244abda7cbb701badd768ca296db86e9287df369f0ec1cec32e6bfbefba07c",
+        r#"{"id":"x1","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["go"],"arguments":[],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":null,"signature":{"identity":null,"issuer":null,"public_key":null},"schema_version":"1.0"}"#,
+    ),
+    // a signer and another major
+    (
+        r#"{"id":"x1","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["go"],"arguments":[],"output":null,"exit_codes":null,"network":false,"network_justification":null,"timeout_seconds":null,"signature":{"identity":"id","issuer":"https://issuer","public_key":null},"schema_version":"3.1"}"#,
+        "dee1f994226b50abcb31e724b83198beae3dd0b027795686bbc37d6af60a5d92",
+        r#"{"id":"x1","name":"X","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["go"],"arguments":[],"output":"results.sarif","exit_codes":[0],"network":false,"network_justification":null,"timeout_seconds":null,"signature":{"identity":"id","issuer":"https://issuer","public_key":null},"schema_version":"3.1"}"#,
+    ),
+];
+
+/// What a scan's result writes on its row — `parity/Artifacts.java`: `Duration.parse` and `toMillis`,
+/// `Double.toString`, `Language.fromWireName`, `ExaminedTypes.write`, `ScanDispatcher.failureSummary` and
+/// `ScanIngestor.downgradeLowConfidence`, run by the JVM. How Jackson reads the rest of the document is in
+/// `scan_artifacts`' own tests, measured on Jackson 2.22.4.
+mod scan_result_parity {
+    use std::collections::BTreeSet;
+    use vectispire_domain::ingest::downgrade_low_confidence;
+    use vectispire_domain::issue::{FindingType, Severity};
+    use vectispire_domain::scan_artifacts::{ScanArtifacts, ScanDuration};
+    use vectispire_domain::scan_result::{detected_languages, examined_types, failure_summary};
+
+    #[test]
+    fn durations_are_parsed_as_duration_parse_parses_them() {
+        for (text, millis) in DURATIONS {
+            assert_eq!(
+                ScanDuration::from_iso8601(text).map(ScanDuration::millis),
+                *millis,
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_sboms_numbers_are_written_as_double_to_string_writes_them() {
+        for (literal, java) in DOUBLES {
+            let read = ScanArtifacts::read(format!(r#"{{"sbom":{literal}}}"#).as_bytes()).unwrap();
+            assert_eq!(read.sbom.unwrap().column(), *java, "{literal}");
+        }
+    }
+
+    #[test]
+    fn detected_languages_are_written_as_the_jvm_writes_them() {
+        for (names, java) in LANGUAGES {
+            let names: BTreeSet<String> = names.iter().map(|name| (*name).to_owned()).collect();
+            assert_eq!(
+                detected_languages(Some(&names)).as_deref(),
+                Some(*java),
+                "{names:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn examined_types_are_written_as_the_jvm_writes_them() {
+        for (names, java) in EXAMINED {
+            let types: BTreeSet<FindingType> = names
+                .iter()
+                .map(|name| FindingType::from_wire(name).unwrap())
+                .collect();
+            assert_eq!(examined_types(&types), *java);
+        }
+    }
+
+    /// Where `substring` cut a surrogate pair, the JVM's column ends on half a character no engine stores;
+    /// this one stops a unit short, the pair kept whole (`ARCHITECTURE.md`, "Differences with Java").
+    #[test]
+    fn failures_are_summarised_as_the_jvm_summarises_them() {
+        for (failures, java) in FAILURES {
+            let failures: Vec<serde_json::Value> = failures
+                .iter()
+                .map(|(step, piece, repeat)| {
+                    serde_json::json!({"step": step, "reason": piece.map(|p| p.repeat(*repeat))})
+                })
+                .collect();
+            let body = serde_json::json!({ "failures": failures }).to_string();
+            let summary = failure_summary(&ScanArtifacts::read(body.as_bytes()).unwrap());
+            match (summary, java) {
+                (None, None) => {}
+                (Some(summary), Some((units, end, half_pair))) => {
+                    let expected = if *half_pair { units - 1 } else { *units };
+                    assert_eq!(summary.encode_utf16().count(), expected, "{body}");
+                    assert!(
+                        summary.ends_with(end),
+                        "{summary:?} should end with {end:?}"
+                    );
+                }
+                (summary, java) => panic!("{summary:?} where the JVM wrote {java:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn low_confidence_is_downgraded_as_the_jvm_downgrades_it() {
+        for (severity, confidence, java) in DOWNGRADES {
+            let severity = Severity::from_wire(severity).unwrap();
+            assert_eq!(
+                downgrade_low_confidence(severity, *confidence).wire_name(),
+                *java,
+                "{severity} {confidence:?}"
+            );
+        }
+    }
+
+    const DURATIONS: &[(&str, Option<i64>)] = &[
+        ("PT12.345S", Some(12345)),
+        ("PT0S", Some(0)),
+        ("P0D", Some(0)),
+        ("PT1M", Some(60000)),
+        ("PT1H30M", Some(5400000)),
+        ("PT1H1S", Some(3601000)),
+        ("P1D", Some(86400000)),
+        ("P2DT3H4M5.678S", Some(183845678)),
+        ("P1DT1H1M1.123456789S", Some(90061123)),
+        ("pt1s", Some(1000)),
+        ("Pt1H", Some(3600000)),
+        ("pt1h", Some(3600000)),
+        ("PT1h1m1.5s", Some(3661500)),
+        ("PT1,5S", Some(1500)),
+        ("PT1.S", Some(1000)),
+        ("PT+1S", Some(1000)),
+        ("+PT1S", Some(1000)),
+        ("-PT1S", Some(-1000)),
+        ("PT-1S", Some(-1000)),
+        ("-PT-1S", Some(1000)),
+        ("PT-1.5S", Some(-1500)),
+        ("PT+1.5S", Some(1500)),
+        ("-PT-1.5S", Some(1500)),
+        ("P-0DT-0.5S", Some(-500)),
+        ("PT-0.5S", Some(-500)),
+        ("PT0.0009S", Some(0)),
+        ("-PT0.0009S", Some(0)),
+        ("PT-0.000000001S", Some(0)),
+        ("PT1H-1S", Some(3599000)),
+        ("P-1DT1S", Some(-86399000)),
+        ("-P1D", Some(-86400000)),
+        ("P1Dt", Some(86400000)),
+        ("P1DT", None),
+        ("PT", None),
+        ("pt", None),
+        ("P", None),
+        ("p", None),
+        ("", None),
+        ("T1S", None),
+        ("PT1S2M", None),
+        ("PT1M1M", None),
+        ("PT.5S", None),
+        ("PT1.5", None),
+        ("P1W", None),
+        ("P1Y", None),
+        ("PT1.0000000001S", None),
+        ("PT1_0S", None),
+        ("PT\u{663}S", None),
+        ("PT1 S", None),
+        (" PT1S", None),
+        ("PT1S ", None),
+        ("PTS", None),
+        ("PT-S", None),
+        ("PT1.1234567891S", None),
+        ("PT0.999999999S", Some(999)),
+        ("-PT0.999999999S", Some(-999)),
+        ("P106751991167D", Some(9223372036828800000)),
+        ("P106751991167300D", None),
+        ("P106751991167300DT", None),
+        ("PT2562047788015H", Some(9223372036854000000)),
+        ("PT2562047788016H", None),
+        ("PT9223372036854775.807S", Some(9223372036854775807)),
+        ("PT9223372036854775.808S", None),
+        ("-PT9223372036854775.808S", Some(-9223372036854775808)),
+        ("PT-9223372036854775.808S", Some(-9223372036854775808)),
+        ("PT9223372036854775807S", None),
+        ("PT9223372036854775808S", None),
+        ("PT-9223372036854775808S", None),
+        ("-PT-9223372036854775808S", None),
+        ("PT153722867280912930M", None),
+        ("PT153722867280912931M", None),
+        ("P1D1D", None),
+        ("P+1D", Some(86400000)),
+        ("P--1D", None),
+        ("PT1M-30S", Some(30000)),
+        ("P0DT0H0M0.000000000S", Some(0)),
+        ("PT00000000001S", Some(1000)),
+    ];
+
+    const DOUBLES: &[(&str, &str)] = &[
+        ("0.1", "0.1"),
+        ("1.5", "1.5"),
+        ("2.50", "2.5"),
+        ("1e2", "100.0"),
+        ("1E7", "1.0E7"),
+        ("1e-4", "1.0E-4"),
+        ("0.001", "0.001"),
+        ("0.0001", "1.0E-4"),
+        ("1234567.0", "1234567.0"),
+        ("9999999.0", "9999999.0"),
+        ("10000000.0", "1.0E7"),
+        ("123456789.0", "1.23456789E8"),
+        ("-0.0", "-0.0"),
+        ("0.0", "0.0"),
+        ("1e-3", "0.001"),
+        ("9.999e-4", "9.999E-4"),
+        ("1e23", "1.0E23"),
+        ("9.999999999999999e22", "1.0E23"),
+        ("1.7976931348623157e308", "1.7976931348623157E308"),
+        ("2.2250738585072014e-308", "2.2250738585072014E-308"),
+        ("4.35", "4.35"),
+        ("100.0", "100.0"),
+        ("-12.345", "-12.345"),
+        ("3.141592653589793", "3.141592653589793"),
+        ("1e21", "1.0E21"),
+        ("123456.789e3", "1.23456789E8"),
+        ("0.30000000000000004", "0.30000000000000004"),
+        ("1e0", "1.0"),
+        ("6.02214076e23", "6.02214076E23"),
+        ("1.0E-5", "1.0E-5"),
+        ("12345678901234567890123.0", "1.2345678901234568E22"),
+    ];
+
+    const LANGUAGES: &[(&[&str], &str)] = &[
+        (&[], ""),
+        (&["java"], "java"),
+        (&["typescript", " Java ", "zig", "java"], "java,typescript"),
+        (&["JAVA", "Go", "\u{9}go\u{a}", "\u{a0}go"], "go,java"),
+        (&["\u{212a}otlin", "KOTLIN"], "kotlin"),
+        (&["TYPESCR\u{130}PT", "\u{130}"], ""),
+        (&["yaml", "YAML", "Yaml", "yml"], "yaml"),
+        (&["c", "C", "c++", "csharp", "c#"], "c,csharp"),
+        (&["\u{0}rust\u{1f}", "rust\u{85}", "\u{2003}rust"], "rust"),
+        (&["\u{fb00}", "html"], "html"),
+    ];
+
+    const EXAMINED: &[(&[&str], &str)] = &[
+        (&[], ""),
+        (&["vulnerability"], "vulnerability"),
+        (
+            &["secret", "iac", "vulnerability"],
+            "iac,secret,vulnerability",
+        ),
+        (&["sast", "quality"], "quality,sast"),
+        (
+            &["vulnerability", "secret", "iac", "sast", "quality"],
+            "iac,quality,sast,secret,vulnerability",
+        ),
+        (
+            &[
+                "license",
+                "eol",
+                "quality",
+                "sast",
+                "iac",
+                "secret",
+                "vulnerability",
+            ],
+            "eol,iac,license,quality,sast,secret,vulnerability",
+        ),
+    ];
+
+    #[allow(clippy::type_complexity)]
+    const FAILURES: &[(
+        &[(Option<&str>, Option<&str>, usize)],
+        Option<(usize, &str, bool)>,
+    )] = &[
+        (&[], None),
+        (
+            &[(Some("secrets"), Some("gitleaks exited 2"), 1)],
+            Some((26, "aks exited 2", false)),
+        ),
+        (
+            &[
+                (None, None, 0),
+                (Some("sast"), None, 0),
+                (None, Some("r"), 1),
+            ],
+            Some((33, "ll | null: r", false)),
+        ),
+        (
+            &[
+                (Some("\u{e9}"), Some("\u{4e2d}\u{6587} \u{0} | x"), 1),
+                (Some(""), Some(""), 1),
+            ],
+            Some((16, "\u{6587} \u{0} | x | : ", false)),
+        ),
+        (
+            &[(Some("ab"), Some("\u{1f600}"), 998)],
+            Some((
+                2000,
+                "\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}",
+                false,
+            )),
+        ),
+        (
+            &[(Some("a"), Some("\u{1f600}"), 999)],
+            Some((
+                2000,
+                "\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}",
+                true,
+            )),
+        ),
+        (
+            &[
+                (Some("a"), Some("\u{1f600}"), 999),
+                (Some("b"), Some("c"), 1),
+            ],
+            Some((
+                2000,
+                "\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}",
+                true,
+            )),
+        ),
+        (
+            &[
+                (Some("x"), Some("y"), 1995),
+                (Some("step"), Some("reason"), 1),
+            ],
+            Some((2000, "yyyyyyyyyy |", false)),
+        ),
+        (
+            &[(Some("s"), Some("\u{e9}"), 2000)],
+            Some((
+                2000,
+                "\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}",
+                false,
+            )),
+        ),
+    ];
+
+    const DOWNGRADES: &[(&str, Option<&str>, &str)] = &[
+        ("critical", Some("LOW"), "high"),
+        ("critical", Some("low"), "critical"),
+        ("critical", Some("MEDIUM"), "critical"),
+        ("critical", Some("HIGH"), "critical"),
+        ("critical", Some(" LOW"), "critical"),
+        ("critical", None, "critical"),
+        ("high", Some("LOW"), "medium"),
+        ("high", Some("low"), "high"),
+        ("high", Some("MEDIUM"), "high"),
+        ("high", Some("HIGH"), "high"),
+        ("high", Some(" LOW"), "high"),
+        ("high", None, "high"),
+        ("medium", Some("LOW"), "low"),
+        ("medium", Some("low"), "medium"),
+        ("medium", Some("MEDIUM"), "medium"),
+        ("medium", Some("HIGH"), "medium"),
+        ("medium", Some(" LOW"), "medium"),
+        ("medium", None, "medium"),
+        ("low", Some("LOW"), "low"),
+        ("low", Some("low"), "low"),
+        ("low", Some("MEDIUM"), "low"),
+        ("low", Some("HIGH"), "low"),
+        ("low", Some(" LOW"), "low"),
+        ("low", None, "low"),
+        ("negligible", Some("LOW"), "negligible"),
+        ("negligible", Some("low"), "negligible"),
+        ("negligible", Some("MEDIUM"), "negligible"),
+        ("negligible", Some("HIGH"), "negligible"),
+        ("negligible", Some(" LOW"), "negligible"),
+        ("negligible", None, "negligible"),
+        ("unknown", Some("LOW"), "unknown"),
+        ("unknown", Some("low"), "unknown"),
+        ("unknown", Some("MEDIUM"), "unknown"),
+        ("unknown", Some("HIGH"), "unknown"),
+        ("unknown", Some(" LOW"), "unknown"),
+        ("unknown", None, "unknown"),
+    ];
+}

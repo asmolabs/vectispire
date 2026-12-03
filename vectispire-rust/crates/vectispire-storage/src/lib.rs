@@ -14,15 +14,19 @@
 
 pub mod agents;
 pub mod audit;
+pub mod backlog;
 #[cfg(feature = "db-tests")]
 pub mod fixtures;
 pub mod gate;
 pub mod migrate;
+pub mod plugins;
 pub mod queue;
+pub mod results;
 pub mod sessions;
 pub mod settings;
 pub mod targets;
 pub mod tasks;
+pub mod threat_intel;
 pub mod users;
 pub mod visibility;
 

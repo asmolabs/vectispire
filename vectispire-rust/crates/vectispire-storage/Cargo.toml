@@ -31,5 +31,9 @@ tokio.workspace = true
 name = "database"
 required-features = ["db-tests"]
 
+[[test]]
+name = "backlog"
+required-features = ["db-tests"]
+
 [lints]
 workspace = true

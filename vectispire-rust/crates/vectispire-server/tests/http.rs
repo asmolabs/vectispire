@@ -2483,3 +2483,325 @@ async fn a_clone_the_outbound_guard_refuses_fails_at_the_claim() {
         ]
     );
 }
+
+#[tokio::test]
+async fn an_agent_fetches_a_rule_set_by_the_hash_its_task_carried() {
+    let app = App::new("agent_rules").await;
+    let key = app.agent(AGENT, "edge-1", None).await;
+    let auth = bearer(&key);
+    let files = r#"[{"path":"rule-0001.yaml","originalName":"java/sqli.yaml","content":"rules: [{id: sqli}]"},{"path":"rule-0002.yaml","originalName":null,"content":"rules: []"}]"#;
+    for (name, hash, stored, active) in [
+        ("old", "c0ffee", files, "null"),
+        ("broken", "bad", "not json", "null"),
+    ] {
+        fixtures::execute(
+            &app.db,
+            &format!(
+                "insert into t_semgrep_rule_set (name, files, content_hash, rule_count, file_count, size_bytes, is_active, uploaded_at)
+                 values ('{name}', '{}', '{hash}', 1, 2, 30, {active}, '2026-06-01 12:00:00')",
+                stored.replace('\'', "''")
+            ),
+        )
+        .await
+        .expect("rules");
+    }
+
+    // By content, whether or not the set is the active one (an inactive set is `null`, never `false`:
+    // the column is unique, so that exactly one row can be `true`): the task was built when it was.
+    let (status, set) = app
+        .send(
+            Method::GET,
+            "/api/v1/agent/rules/c0ffee",
+            &[("authorization", &auth)],
+            b"",
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{set}");
+    assert_eq!(
+        set,
+        json!({"contentHash": "c0ffee", "files": [
+            {"path": "rule-0001.yaml", "originalName": "java/sqli.yaml", "content": "rules: [{id: sqli}]"},
+            {"path": "rule-0002.yaml", "originalName": null, "content": "rules: []"}]})
+    );
+    let (status, problem) = app
+        .send(
+            Method::GET,
+            "/api/v1/agent/rules/nothing",
+            &[("authorization", &auth)],
+            b"",
+        )
+        .await;
+    assert_eq!(
+        (status, problem["detail"].as_str(), problem["code"].as_str()),
+        (
+            StatusCode::NOT_FOUND,
+            Some("No rule set with hash nothing."),
+            Some("not-found")
+        )
+    );
+    let (status, problem) = app
+        .send(
+            Method::GET,
+            "/api/v1/agent/rules/bad",
+            &[("authorization", &auth)],
+            b"",
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{problem}");
+    assert!(
+        problem["detail"]
+            .as_str()
+            .expect("detail")
+            .ends_with("cannot be read back.")
+    );
+    assert_eq!(
+        app.send(Method::GET, "/api/v1/agent/rules/c0ffee", &[], b"")
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+// ---- Results: POST /api/v1/agent/jobs/{scanId}/result. ----
+
+impl App {
+    async fn submit(
+        &self,
+        key: &str,
+        scan: i64,
+        body: &Value,
+        signature: Option<&str>,
+    ) -> (StatusCode, Value) {
+        let auth = bearer(key);
+        let mut headers = vec![("authorization", auth.as_str())];
+        if let Some(signature) = signature {
+            headers.push((vectispire_crypto::attestation::HEADER, signature));
+        }
+        self.send(
+            Method::POST,
+            &format!("/api/v1/agent/jobs/{scan}/result"),
+            &headers,
+            body.to_string().as_bytes(),
+        )
+        .await
+    }
+
+    async fn issues(&self, repository: i64) -> Vec<(String, String)> {
+        fixtures::pairs(&self.db, &format!("select identifier, state from t_issue where repo_id = {repository} order by identifier")).await.expect("issues")
+    }
+}
+
+#[tokio::test]
+async fn a_result_folds_into_the_backlog_and_completes_the_scan() {
+    let app = App::new("agent_result").await;
+    let key = app.agent(AGENT, "edge-1", None).await;
+    let repository = fixtures::repository(&app.db, "https://git.example/team/api.git", "api")
+        .await
+        .expect("repository");
+    let lease = app.clock.now() + Duration::minutes(5);
+    let first = fixtures::claimed_scan(&app.db, repository, AGENT, 1, lease, app.clock.now())
+        .await
+        .expect("scan");
+    // The KEV catalogue lists the CVE: the finding carries the flag before the gate can read it.
+    fixtures::execute(
+        &app.db,
+        "update t_threat_intel_sync set last_synced_at = '2026-06-01 00:00:00' where id = 1",
+    )
+    .await
+    .expect("sync");
+    fixtures::execute(&app.db, "insert into t_threat_intel_feed (cve_id, is_kev, updated_at) values ('CVE-2024-0001', true, '2026-06-01 00:00:00')").await.expect("kev");
+
+    let result = json!({
+        "sbom": {"source": {"type": "directory"}, "artifacts": []},
+        "project": {"type": "maven", "version": "1.4.0"},
+        "languages": ["java", null, "cobol"],
+        "dependencies": [{"identifier": "CVE-2024-0001", "severity": "HIGH", "packageName": "log4j-core",
+                          "installedVersion": "2.14.0", "fixVersions": "2.17.1", "description": "JNDI lookup",
+                          "referenceUrl": "https://nvd.example/CVE-2024-0001", "purl": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.0"}],
+        "secrets": [{"rule": "generic-api-key", "description": "A key", "file": "src/app.properties", "line": 3, "fingerprint": "f"}],
+        "failures": [{"step": "iac", "reason": "checkov exited 2"}],
+        "duration": "PT12.5S"
+    });
+    let (status, answer) = app.submit(&key, first, &result, None).await;
+    assert_eq!(
+        (status, &answer),
+        (StatusCode::OK, &json!({"accepted": true})),
+        "{answer}"
+    );
+
+    let scan = fixtures::texts(
+        &app.db,
+        &format!(
+            "select concat(status, '|', findings_count, '|', new_issues_count, '|', duration_ms, '|', coalesce(detected_languages, '-'), '|',
+                           examined_types, '|', project_type, '|', version, '|', error, '|', coalesce(claimed_by, 'released'))
+               from t_scan where id = {first}"
+        ),
+    )
+    .await
+    .expect("scan");
+    assert_eq!(
+        scan,
+        [
+            "completed|2|2|12500|java|secret,vulnerability|maven|1.4.0|iac: checkov exited 2|released"
+        ]
+    );
+    assert_eq!(
+        app.issues(repository).await,
+        [
+            ("CVE-2024-0001".to_owned(), "open".to_owned()),
+            ("generic-api-key".to_owned(), "open".to_owned())
+        ]
+    );
+    let kev = format!(
+        "select count(*) from t_finding f join t_issue i on i.id = f.issue_id where f.scan_id = {first} and f.identifier = 'CVE-2024-0001' and f.is_kev = true and i.is_kev = true"
+    );
+    assert_eq!(fixtures::scalar(&app.db, &kev).await.expect("kev"), 1);
+    assert_eq!(
+        app.audited("AGENT_RESULT_SUBMITTED").await,
+        [(
+            first.to_string(),
+            "Result accepted from agent \"edge-1\" at 2026-06-01T12:00:00Z (not attested)."
+                .to_owned()
+        )]
+    );
+
+    // The next scan saw no vulnerability and did not look for secrets: the first resolves, the
+    // second stays open — absent is not empty (decision 0007).
+    let second = fixtures::claimed_scan(&app.db, repository, AGENT, 1, lease, app.clock.now())
+        .await
+        .expect("scan");
+    let (status, _) = app
+        .submit(
+            &key,
+            second,
+            &json!({"dependencies": [], "duration": 3}),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        app.issues(repository).await,
+        [
+            ("CVE-2024-0001".to_owned(), "resolved".to_owned()),
+            ("generic-api-key".to_owned(), "open".to_owned())
+        ]
+    );
+    let counts = fixtures::texts(&app.db, &format!("select concat(resolved_issues_count, '|', duration_ms, '|', coalesce(detected_languages, 'unknown')) from t_scan where id = {second}")).await.expect("scan");
+    assert_eq!(counts, ["1|3000|unknown"]);
+    // The SBOM is the scan's own: stored as the agent wrote it, keys in its order, and nothing at all
+    // for a scan that had none.
+    let sboms = fixtures::texts(
+        &app.db,
+        &format!(
+            "select coalesce(sbom, 'none') from t_scan where id in ({first}, {second}) order by id"
+        ),
+    )
+    .await
+    .expect("sbom");
+    assert_eq!(
+        sboms,
+        [r#"{"source":{"type":"directory"},"artifacts":[]}"#, "none"]
+    );
+
+    // Sent again: the scan is no longer this agent's, and nothing is written twice.
+    let (status, problem) = app
+        .submit(&key, second, &json!({"dependencies": []}), None)
+        .await;
+    assert_eq!(
+        (status, problem["detail"].as_str()),
+        (
+            StatusCode::CONFLICT,
+            Some("This scan is no longer yours: its results were discarded.")
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_result_is_refused_unsigned_from_a_pinned_agent_unreadable_or_too_large() {
+    use vectispire_crypto::attestation::{Report, sign};
+    let app = App::new("agent_result_refused").await;
+    let pinned = vectispire_crypto::attestation::public_key(SEED).expect("public key");
+    let key = app.agent(AGENT, "edge-1", Some(&pinned)).await;
+    let scan = app.held_scan(AGENT, 1).await;
+    let body = json!({"dependencies": [], "secrets": []});
+
+    let (status, problem) = app.submit(&key, scan, &body, None).await;
+    assert_eq!(
+        (status, problem["detail"].as_str()),
+        (
+            StatusCode::FORBIDDEN,
+            Some(
+                "This agent's results must be signed: the X-Vectispire-Agent-Signature header is absent or does not verify against the key pinned for \"edge-1\"."
+            )
+        )
+    );
+    // A failure report's signature does not stand for a result's.
+    let as_failure =
+        sign(Report::Failure, SEED, scan, body.to_string().as_bytes()).expect("signature");
+    assert_eq!(
+        app.submit(&key, scan, &body, Some(&as_failure)).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        app.audited("AGENT_RESULT_REFUSED")
+            .await
+            .iter()
+            .map(|(_, d)| d.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "Result submitted with no attestation by agent \"edge-1\", whose signing key is pinned.",
+            "Result submitted with an attestation that does not verify by agent \"edge-1\", whose signing key is pinned."
+        ]
+    );
+
+    let unreadable = json!({"dependencies": "none"});
+    let signature = sign(
+        Report::Result,
+        SEED,
+        scan,
+        unreadable.to_string().as_bytes(),
+    )
+    .expect("signature");
+    let (status, problem) = app.submit(&key, scan, &unreadable, Some(&signature)).await;
+    assert_eq!(
+        (status, problem["detail"].as_str()),
+        (
+            StatusCode::BAD_REQUEST,
+            Some("The result body is not a readable ScanArtifacts document.")
+        )
+    );
+
+    // A failure report over the default ceiling: the 413 problem, naming it.
+    let large = vec![b' '; 1024 * 1024 + 1];
+    let (status, problem) = app
+        .send(
+            Method::POST,
+            &format!("/api/v1/agent/jobs/{scan}/failure"),
+            &[("authorization", &bearer(&key))],
+            &large,
+        )
+        .await;
+    assert_eq!(
+        (status, problem["code"].as_str()),
+        (StatusCode::PAYLOAD_TOO_LARGE, Some("content-too-large")),
+        "{problem}"
+    );
+    assert_eq!(
+        problem["detail"],
+        "The request body is larger than the 1048576 bytes this route accepts."
+    );
+
+    let signature =
+        sign(Report::Result, SEED, scan, body.to_string().as_bytes()).expect("signature");
+    let (status, answer) = app.submit(&key, scan, &body, Some(&signature)).await;
+    assert_eq!(
+        (status, &answer),
+        (StatusCode::OK, &json!({"accepted": true})),
+        "{answer}"
+    );
+    assert!(
+        app.audited("AGENT_RESULT_SUBMITTED").await[0]
+            .1
+            .ends_with(", attestation verified.")
+    );
+}

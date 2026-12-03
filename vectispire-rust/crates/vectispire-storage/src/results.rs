@@ -1,0 +1,168 @@
+//! A scan's result written — Java's `ScanDispatcher.record` and `write`: **in one transaction**, the
+//! claim checked and held, the target's issues folded, the findings filed against them, the scan row
+//! completed. Half of it would leave a scan completed whose issues say otherwise, or the reverse.
+
+use crate::backlog::{self, Fold, FoldError, WRITE_ATTEMPTS};
+use crate::{Database, on};
+use vectispire_domain::ingest::Observed;
+use vectispire_domain::instant::Instant;
+use vectispire_domain::scan::ScanStatus;
+use vectispire_domain::scan_artifacts::ScanArtifacts;
+use vectispire_domain::scan_result::ResultColumns;
+
+/// What became of a result.
+#[derive(Debug)]
+pub enum Recorded {
+    /// Written; the fold's new and reopened issues are the caller's to announce.
+    Accepted { fold: Fold, status: ScanStatus },
+    /// The scan is no longer this worker's — its lease was taken over while it ran: the results are
+    /// discarded, so they cannot overwrite the successor's.
+    NoLongerYours,
+}
+
+/// Writes the result. **Folded again, never failed, when a person triaged meanwhile**: the backlog
+/// refuses a save over an issue that changed under it (its revision), the transaction rolls back
+/// whole, and the next attempt reads what is committed — the person's decision included.
+pub async fn record(
+    db: &Database,
+    scan_id: i64,
+    worker: &str,
+    artifacts: &ScanArtifacts,
+    observed: &Observed,
+    lease_until: Instant,
+    now: Instant,
+) -> Result<Recorded, FoldError> {
+    let mut attempt = 1;
+    loop {
+        match write(db, scan_id, worker, artifacts, observed, lease_until, now).await {
+            Err(error) if error.changed_meanwhile() && attempt < WRITE_ATTEMPTS => {
+                tracing::info!(
+                    scan_id,
+                    attempt = attempt + 1,
+                    "an issue the scan folds changed meanwhile; folding again"
+                );
+                attempt += 1;
+            }
+            other => return other,
+        }
+    }
+}
+
+/// One attempt, in a function of its own: a `?` in an `on!` body returns from the enclosing function,
+/// and written inline it would leave the retry loop above instead of looping.
+async fn write(
+    db: &Database,
+    scan_id: i64,
+    worker: &str,
+    artifacts: &ScanArtifacts,
+    observed: &Observed,
+    lease_until: Instant,
+    now: Instant,
+) -> Result<Recorded, FoldError> {
+    on!(db, |pool, engine| {
+        let mut transaction = pool.begin().await?;
+        // Held until the commit: the lease renewed by an update on the row, which a concurrent reclaim
+        // waits behind — and which matches nothing once the scan was taken over.
+        let held = sqlx::query(&engine.sql(
+            "update t_scan set lease_expires_at = ? where id = ? and status = ? and claimed_by = ?",
+        ))
+        .bind(lease_until.offset_date_time())
+        .bind(scan_id)
+        .bind(ScanStatus::Scanning.wire_name())
+        .bind(worker)
+        .execute(&mut *transaction)
+        .await?;
+        if held.rows_affected() == 0 {
+            return Ok(Recorded::NoLongerYours);
+        }
+
+        let fold = backlog::fold_in(&mut transaction, &observed.observation, now).await?;
+
+        // The findings themselves: what this scan observed, each pointing at the issue it is an
+        // occurrence of — the scan detail, the SARIF export and the proof an issue existed that day.
+        let insert = engine.sql(INSERT_FINDING);
+        for (row, issue) in observed.rows.iter().zip(&fold.reconciliation.issue_ids) {
+            sqlx::query(&insert)
+                .bind(row.scan_id)
+                .bind(row.kind.wire_name())
+                .bind(&row.source)
+                .bind(&row.identifier)
+                .bind(row.severity.wire_name())
+                .bind(&row.package_name)
+                .bind(&row.package_version)
+                .bind(&row.purl)
+                .bind(&row.file_path)
+                .bind(row.line)
+                .bind(row.is_direct_dependency)
+                .bind(&row.owasp_category)
+                .bind(row.epss_score)
+                .bind(row.cvss_score)
+                .bind(&row.cvss_vector)
+                .bind(&row.fix_state)
+                .bind(&row.fix_versions)
+                .bind(&row.link)
+                .bind(row.is_kev)
+                .bind(&row.description)
+                .bind(&row.tool)
+                .bind(&row.tool_name)
+                .bind(&row.tool_version)
+                .bind(*issue)
+                .bind(now.offset_date_time())
+                .execute(&mut *transaction)
+                .await?;
+        }
+
+        let columns = ResultColumns::of(
+            artifacts,
+            &observed.observation.scanned_types,
+            &fold.reconciliation,
+        );
+        sqlx::query(&engine.sql(
+            "update t_scan set status = ?, findings_count = ?, new_issues_count = ?, resolved_issues_count = ?,
+                               duration_ms = ?, error = ?, plugin_steps = ?, examined_types = ?, detected_languages = ?,
+                               claimed_by = null, claimed_at = null, lease_expires_at = null
+              where id = ?",
+        ))
+        .bind(columns.status.wire_name())
+        .bind(columns.findings_count)
+        .bind(columns.new_issues_count)
+        .bind(columns.resolved_issues_count)
+        .bind(columns.duration_ms)
+        .bind(&columns.error)
+        .bind(&columns.plugin_steps)
+        .bind(&columns.examined_types)
+        .bind(&columns.detected_languages)
+        .bind(scan_id)
+        .execute(&mut *transaction)
+        .await?;
+        // Left as they were when absent: a scan with no SBOM or no manifest says nothing about them.
+        if let Some(sbom) = &columns.sbom {
+            sqlx::query(&engine.sql("update t_scan set sbom = ? where id = ?"))
+                .bind(sbom)
+                .bind(scan_id)
+                .execute(&mut *transaction)
+                .await?;
+        }
+        if let Some(project) = &columns.project {
+            sqlx::query(
+                &engine.sql("update t_scan set project_type = ?, version = ? where id = ?"),
+            )
+            .bind(&project.kind)
+            .bind(&project.version)
+            .bind(scan_id)
+            .execute(&mut *transaction)
+            .await?;
+        }
+        transaction.commit().await?;
+        Ok(Recorded::Accepted {
+            fold,
+            status: columns.status,
+        })
+    })
+}
+
+const INSERT_FINDING: &str = "insert into t_finding (scan_id, type, source, identifier, severity, package_name, package_version, purl,
+                        file_path, line, is_direct_dependency, owasp_category, epss_score, cvss_score, cvss_vector,
+                        fix_state, fix_versions, link, is_kev, description, tool, tool_name, tool_version, issue_id,
+                        created_at)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";

@@ -1,6 +1,7 @@
 //! The router: every route, its requirement carried by its handler's `Caller<R>`.
 
 mod agent;
+mod agent_plugins;
 mod audit;
 mod auth;
 mod gate;
@@ -39,6 +40,15 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
         .route("/api/v1/repositories", get(repositories::list))
         .route("/api/v1/agent/hello", post(agent::hello))
         .route("/api/v1/agent/jobs", get(agent::claim_job))
+        .route(
+            "/api/v1/agent/jobs/{scan_id}/result",
+            post(agent::submit_result).layer(DefaultBodyLimit::max(agent::AGENT_RESULT_LIMIT)),
+        )
+        .route(
+            "/api/v1/agent/plugins/{id}/{digest}",
+            get(agent_plugins::manifest),
+        )
+        .route("/api/v1/agent/rules/{hash}", get(agent::rule_set))
         .route(
             "/api/v1/agent/sealing-key",
             post(agent::announce_sealing_key),
