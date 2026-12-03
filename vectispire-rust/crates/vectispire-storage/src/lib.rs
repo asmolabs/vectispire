@@ -19,6 +19,7 @@ pub mod backlog;
 pub mod fixtures;
 pub mod gate;
 pub mod migrate;
+pub mod outbox;
 pub mod plugins;
 pub mod queue;
 pub mod results;
@@ -142,6 +143,46 @@ macro_rules! on {
     };
 }
 pub(crate) use on;
+
+/// The caller's open transaction, on either engine. Built with `.into()` from a
+/// `&mut sqlx::Transaction` — inside `on!`, the same expression on both arms.
+#[derive(Debug)]
+pub enum InTransaction<'t, 'c> {
+    MySql(&'t mut sqlx::Transaction<'c, sqlx::MySql>),
+    Postgres(&'t mut sqlx::Transaction<'c, sqlx::Postgres>),
+}
+
+impl<'t, 'c> From<&'t mut sqlx::Transaction<'c, sqlx::MySql>> for InTransaction<'t, 'c> {
+    fn from(transaction: &'t mut sqlx::Transaction<'c, sqlx::MySql>) -> Self {
+        Self::MySql(transaction)
+    }
+}
+
+impl<'t, 'c> From<&'t mut sqlx::Transaction<'c, sqlx::Postgres>> for InTransaction<'t, 'c> {
+    fn from(transaction: &'t mut sqlx::Transaction<'c, sqlx::Postgres>) -> Self {
+        Self::Postgres(transaction)
+    }
+}
+
+/// `on!` for a transaction: the body runs on its connection, type-checked once per engine.
+macro_rules! within {
+    ($tx:expr, |$conn:ident, $engine:ident| $body:expr) => {
+        match $tx {
+            $crate::InTransaction::MySql(transaction) => {
+                let $conn: &mut sqlx::MySqlConnection = &mut ***transaction;
+                let $engine = $crate::Engine::MySql;
+                $body
+            }
+            $crate::InTransaction::Postgres(transaction) => {
+                let $conn: &mut sqlx::PgConnection = &mut ***transaction;
+                let $engine = $crate::Engine::Postgres;
+                $body
+            }
+        }
+    };
+}
+
+pub(crate) use within;
 
 /// The connection pool, and the repositories built on it.
 #[derive(Debug, Clone)]

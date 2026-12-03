@@ -3,12 +3,27 @@
 //! completed. Half of it would leave a scan completed whose issues say otherwise, or the reverse.
 
 use crate::backlog::{self, Fold, FoldError, WRITE_ATTEMPTS};
-use crate::{Database, on};
+use crate::{Database, on, outbox};
 use vectispire_domain::ingest::Observed;
 use vectispire_domain::instant::Instant;
+use vectispire_domain::outbox::Outgoing;
 use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::scan_artifacts::ScanArtifacts;
 use vectispire_domain::scan_result::ResultColumns;
+
+/// A result to write: whose scan it is, what it says, and what announces it.
+#[derive(Debug, Clone, Copy)]
+pub struct Submission<'a> {
+    pub scan_id: i64,
+    /// The worker that holds the scan — the agent's id.
+    pub worker: &'a str,
+    pub artifacts: &'a ScanArtifacts,
+    pub observed: &'a Observed,
+    /// The outbox messages that commit with it.
+    pub alongside: &'a [Outgoing],
+    /// The lease the write holds the scan under until it commits.
+    pub lease_until: Instant,
+}
 
 /// What became of a result.
 #[derive(Debug)]
@@ -20,24 +35,21 @@ pub enum Recorded {
     NoLongerYours,
 }
 
-/// Writes the result. **Folded again, never failed, when a person triaged meanwhile**: the backlog
+/// Writes the result, with the outbox messages `alongside` it — in its transaction, so they commit
+/// with the result or not at all (decision 0033). **Folded again, never failed, when a person triaged meanwhile**: the backlog
 /// refuses a save over an issue that changed under it (its revision), the transaction rolls back
 /// whole, and the next attempt reads what is committed — the person's decision included.
 pub async fn record(
     db: &Database,
-    scan_id: i64,
-    worker: &str,
-    artifacts: &ScanArtifacts,
-    observed: &Observed,
-    lease_until: Instant,
+    submission: &Submission<'_>,
     now: Instant,
 ) -> Result<Recorded, FoldError> {
     let mut attempt = 1;
     loop {
-        match write(db, scan_id, worker, artifacts, observed, lease_until, now).await {
+        match write(db, submission, now).await {
             Err(error) if error.changed_meanwhile() && attempt < WRITE_ATTEMPTS => {
                 tracing::info!(
-                    scan_id,
+                    scan_id = submission.scan_id,
                     attempt = attempt + 1,
                     "an issue the scan folds changed meanwhile; folding again"
                 );
@@ -52,13 +64,17 @@ pub async fn record(
 /// and written inline it would leave the retry loop above instead of looping.
 async fn write(
     db: &Database,
-    scan_id: i64,
-    worker: &str,
-    artifacts: &ScanArtifacts,
-    observed: &Observed,
-    lease_until: Instant,
+    submission: &Submission<'_>,
     now: Instant,
 ) -> Result<Recorded, FoldError> {
+    let Submission {
+        scan_id,
+        worker,
+        artifacts,
+        observed,
+        alongside,
+        lease_until,
+    } = *submission;
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
         // Held until the commit: the lease renewed by an update on the row, which a concurrent reclaim
@@ -152,6 +168,10 @@ async fn write(
             .bind(scan_id)
             .execute(&mut *transaction)
             .await?;
+        }
+        // What the result's acceptance announces — its audit entry — commits with it or not at all.
+        for message in alongside {
+            outbox::enqueue_in(&mut transaction, message, None, now).await?;
         }
         transaction.commit().await?;
         Ok(Recorded::Accepted {

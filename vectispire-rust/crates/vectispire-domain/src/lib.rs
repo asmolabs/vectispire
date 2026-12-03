@@ -27,6 +27,7 @@ pub mod issue;
 pub mod net;
 pub mod observation;
 pub mod outbound;
+pub mod outbox;
 pub mod paging;
 pub mod plugins;
 pub mod problem;

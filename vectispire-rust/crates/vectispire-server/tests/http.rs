@@ -31,6 +31,7 @@ struct App {
     router: Router,
     db: Database,
     clock: Clock,
+    state: AppState,
 }
 
 impl App {
@@ -54,9 +55,14 @@ impl App {
             outbound,
         )
         .expect("state");
-        let router =
-            router(state, None).layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
-        Self { router, db, clock }
+        let router = router(state.clone(), None)
+            .layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
+        Self {
+            router,
+            db,
+            clock,
+            state,
+        }
     }
 
     async fn account(&self, name: &str, role: Role, must_change: bool) -> i64 {
@@ -2656,12 +2662,21 @@ async fn a_result_folds_into_the_backlog_and_completes_the_scan() {
         "select count(*) from t_finding f join t_issue i on i.id = f.issue_id where f.scan_id = {first} and f.identifier = 'CVE-2024-0001' and f.is_kev = true and i.is_kev = true"
     );
     assert_eq!(fixtures::scalar(&app.db, &kev).await.expect("kev"), 1);
+    // Queued in the result's transaction, appended by the relay, with the delivery's id.
+    assert!(app.audited("AGENT_RESULT_SUBMITTED").await.is_empty());
+    assert_eq!(
+        vectispire_server::relay::relay(&app.state, 20).await.sent,
+        1
+    );
+    let message = fixtures::texts(&app.db, "select id from t_outbox_message where message_type = 'agent_result_audit' and status = 'sent'").await.expect("message");
     assert_eq!(
         app.audited("AGENT_RESULT_SUBMITTED").await,
         [(
             first.to_string(),
-            "Result accepted from agent \"edge-1\" at 2026-06-01T12:00:00Z (not attested)."
-                .to_owned()
+            format!(
+                "Result accepted from agent \"edge-1\" at 2026-06-01T12:00:00Z (not attested). Delivery {}.",
+                message[0].trim_end()
+            )
         )]
     );
 
@@ -2714,6 +2729,14 @@ async fn a_result_folds_into_the_backlog_and_completes_the_scan() {
             Some("This scan is no longer yours: its results were discarded.")
         )
     );
+    // A result not written queues nothing: the message commits with the result or not at all.
+    let queued = fixtures::scalar(
+        &app.db,
+        "select count(*) from t_outbox_message where message_type = 'agent_result_audit'",
+    )
+    .await
+    .expect("count");
+    assert_eq!(queued, 2);
 }
 
 #[tokio::test]
@@ -2799,9 +2822,111 @@ async fn a_result_is_refused_unsigned_from_a_pinned_agent_unreadable_or_too_larg
         (StatusCode::OK, &json!({"accepted": true})),
         "{answer}"
     );
+    vectispire_server::relay::relay(&app.state, 20).await;
     assert!(
         app.audited("AGENT_RESULT_SUBMITTED").await[0]
             .1
-            .ends_with(", attestation verified.")
+            .contains(", attestation verified. Delivery ")
     );
+}
+
+#[tokio::test]
+async fn the_relay_retries_abandons_and_leaves_what_it_cannot_deliver_to_java() {
+    let app = App::new("outbox_relay").await;
+    for (id, kind, payload, attempts, status, sent_at) in [
+        (
+            "00000000-0000-4000-8000-000000000001",
+            "agent_result_audit",
+            "not json",
+            0,
+            "pending",
+            "null",
+        ),
+        (
+            "00000000-0000-4000-8000-000000000002",
+            "agent_result_audit",
+            "not json",
+            7,
+            "pending",
+            "null",
+        ),
+        // Java's own: a scan notification, which only Java's relay delivers yet.
+        (
+            "00000000-0000-4000-8000-000000000003",
+            "scan_delta",
+            "{}",
+            0,
+            "pending",
+            "null",
+        ),
+        (
+            "00000000-0000-4000-8000-000000000004",
+            "agent_result_audit",
+            "{}",
+            1,
+            "sent",
+            "'2026-05-20 12:00:00'",
+        ),
+        (
+            "00000000-0000-4000-8000-000000000005",
+            "agent_result_audit",
+            "{}",
+            1,
+            "sent",
+            "'2026-05-31 12:00:00'",
+        ),
+    ] {
+        fixtures::execute(
+            &app.db,
+            &format!(
+                "insert into t_outbox_message (id, message_type, payload, status, attempts, created_at, sent_at)
+                 values ('{id}', '{kind}', '{payload}', '{status}', {attempts}, '2026-06-01 11:00:00', {sent_at})"
+            ),
+        )
+        .await
+        .expect("message");
+    }
+
+    let relayed = vectispire_server::relay::relay(&app.state, 20).await;
+    assert_eq!((relayed.sent, relayed.failed, relayed.abandoned), (0, 1, 1));
+    let rows = fixtures::pairs(
+        &app.db,
+        "select id, concat(status, '|', attempts, '|', coalesce(last_error, '-'), '|', case when next_attempt_at is null then 'none' else 'later' end)
+           from t_outbox_message order by id",
+    )
+    .await
+    .expect("rows");
+    let unreadable = |id: &str| {
+        format!("IllegalStateException: Agent result audit {id} has an unreadable payload")
+    };
+    assert_eq!(
+        rows[0].1,
+        format!(
+            "pending|1|{}|later",
+            unreadable("00000000-0000-4000-8000-000000000001")
+        )
+    );
+    assert_eq!(
+        rows[1].1,
+        format!(
+            "failed|8|{}|none",
+            unreadable("00000000-0000-4000-8000-000000000002")
+        )
+    );
+    assert_eq!(
+        rows[2].1, "pending|0|-|none",
+        "Java's message is not ours to spend"
+    );
+    // Not due again until its wait has passed.
+    assert_eq!(
+        vectispire_server::relay::relay(&app.state, 20).await,
+        vectispire_server::relay::Relayed::default()
+    );
+
+    // Delivered more than a week ago: purged; the rest kept.
+    vectispire_server::relay::purge(&app.state).await;
+    let left = fixtures::scalar(&app.db, "select count(*) from t_outbox_message")
+        .await
+        .expect("count");
+    assert_eq!(left, 4);
 }

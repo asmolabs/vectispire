@@ -793,3 +793,42 @@ async fn enrichment_reads_the_current_generation_and_the_kev_catalogue() {
             .collect()
     );
 }
+
+/// Two instances reading the same due message: one claim takes it, the other is turned away until the
+/// claim lapses — or each of them would deliver every webhook, card and mail.
+#[tokio::test]
+async fn an_outbox_message_is_claimed_by_one_relay_at_a_time() {
+    let db = migrated("outbox_claim").await;
+    let at = Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant");
+    fixtures::execute(
+        &db,
+        "insert into t_outbox_message (id, message_type, payload, status, attempts, created_at)
+         values ('00000000-0000-4000-8000-000000000001', 'agent_result_audit', '{}', 'pending', 0, '2026-06-01 11:00:00')",
+    )
+    .await
+    .expect("message");
+    let id = "00000000-0000-4000-8000-000000000001";
+    let until = at + vectispire_domain::outbox::CLAIM_WINDOW;
+    assert!(
+        vectispire_storage::outbox::claim(&db, id, at, until)
+            .await
+            .expect("claim")
+    );
+    assert!(
+        !vectispire_storage::outbox::claim(&db, id, at, until)
+            .await
+            .expect("claim")
+    );
+    assert!(
+        vectispire_storage::outbox::due(&db, &["agent_result_audit"], at, 20)
+            .await
+            .expect("due")
+            .is_empty()
+    );
+    // Lapsed: another relay may take it.
+    assert!(
+        vectispire_storage::outbox::claim(&db, id, until, until + Duration::minutes(5))
+            .await
+            .expect("claim")
+    );
+}

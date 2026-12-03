@@ -21,7 +21,8 @@
 //! notification outbox before the commit. [`Fold`] returns those issues instead ([`Fold::leaks`] are
 //! the SIEM's), so the caller can queue them in the same transaction once those modules exist.
 
-use crate::{Database, Engine, StorageError, flag, on};
+pub use crate::InTransaction;
+use crate::{Database, Engine, StorageError, flag, on, within};
 use std::collections::{HashMap, HashSet};
 use time::OffsetDateTime;
 use vectispire_domain::backlog::{
@@ -95,44 +96,6 @@ impl Fold {
     pub fn leaks(&self) -> impl Iterator<Item = &Filed> {
         self.new_issues.iter().filter(|filed| filed.issue.is_leak())
     }
-}
-
-/// The caller's open transaction, on either engine. Built with `.into()` from a
-/// `&mut sqlx::Transaction` — inside `on!`, the same expression on both arms.
-#[derive(Debug)]
-pub enum InTransaction<'t, 'c> {
-    MySql(&'t mut sqlx::Transaction<'c, sqlx::MySql>),
-    Postgres(&'t mut sqlx::Transaction<'c, sqlx::Postgres>),
-}
-
-impl<'t, 'c> From<&'t mut sqlx::Transaction<'c, sqlx::MySql>> for InTransaction<'t, 'c> {
-    fn from(transaction: &'t mut sqlx::Transaction<'c, sqlx::MySql>) -> Self {
-        Self::MySql(transaction)
-    }
-}
-
-impl<'t, 'c> From<&'t mut sqlx::Transaction<'c, sqlx::Postgres>> for InTransaction<'t, 'c> {
-    fn from(transaction: &'t mut sqlx::Transaction<'c, sqlx::Postgres>) -> Self {
-        Self::Postgres(transaction)
-    }
-}
-
-/// `on!` for a transaction: the body runs on its connection, type-checked once per engine.
-macro_rules! within {
-    ($tx:expr, |$conn:ident, $engine:ident| $body:expr) => {
-        match $tx {
-            InTransaction::MySql(transaction) => {
-                let $conn: &mut sqlx::MySqlConnection = &mut ***transaction;
-                let $engine = Engine::MySql;
-                $body
-            }
-            InTransaction::Postgres(transaction) => {
-                let $conn: &mut sqlx::PgConnection = &mut ***transaction;
-                let $engine = Engine::Postgres;
-                $body
-            }
-        }
-    };
 }
 
 /// Folds `observation` into its target's issues, in the caller's transaction, which it neither

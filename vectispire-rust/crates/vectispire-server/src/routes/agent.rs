@@ -21,6 +21,7 @@ use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::failure::{self, FailureKind};
 use vectispire_domain::ingest;
 use vectispire_domain::instant::Duration;
+use vectispire_domain::outbox::{Outgoing, agent_result_audit};
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::queue::Abandoned;
 use vectispire_domain::rules::{self, RuleSetResponse};
@@ -364,39 +365,42 @@ pub async fn submit_result(
     };
     let observed = ingest::observe(scan, target, &artifacts, enrichment.as_ref());
 
+    // The audit entry is queued in the result's transaction (decision 0033) and appended by the relay:
+    // written after the commit, a stop in between lost it, and a re-sent result is answered "no longer
+    // yours", so nothing ever wrote it again. The moment of acceptance is in the description, since the
+    // entry is dated when the relay writes it.
     let now = state.clock.now();
-    let recorded = results::record(
-        &state.db,
-        scan,
-        &caller.worker(),
-        &artifacts,
-        &observed,
-        now + state.queue.lease,
-        now,
-    )
-    .await
-    .map_err(|error| ApiError::internal(&error))?;
+    let attested = if agent.signing_public_key.is_some() {
+        ", attestation verified."
+    } else {
+        " (not attested)."
+    };
+    let queued = agent_result_audit::Queued {
+        scan_id: scan,
+        description: format!(
+            "Result accepted from agent \"{}\" at {now}{attested}",
+            agent.name
+        ),
+        agent_name: agent.name.clone(),
+        ip_address: Some(caller.client.address.clone()),
+        user_agent: caller.client.user_agent.clone(),
+    };
+    let audit = Outgoing::new(agent_result_audit::TYPE, &queued)
+        .map_err(|error| ApiError::internal(&error))?;
+    let submission = results::Submission {
+        scan_id: scan,
+        worker: &caller.worker(),
+        artifacts: &artifacts,
+        observed: &observed,
+        alongside: &[audit],
+        lease_until: now + state.queue.lease,
+    };
+    let recorded = results::record(&state.db, &submission, now)
+        .await
+        .map_err(|error| ApiError::internal(&error))?;
     match recorded {
         results::Recorded::NoLongerYours => Err(no_longer_yours()),
-        results::Recorded::Accepted { .. } => {
-            // Recorded after the commit. Java queues it in the result's transaction through its outbox
-            // (decision 0033); until the outbox exists here, a stop between the two loses the entry.
-            let attested = if agent.signing_public_key.is_some() {
-                ", attestation verified."
-            } else {
-                " (not attested)."
-            };
-            state
-                .audit(record(
-                    AuditOperation::AgentResultSubmitted,
-                    format!(
-                        "Result accepted from agent \"{}\" at {now}{attested}",
-                        agent.name
-                    ),
-                ))
-                .await;
-            Ok(Json(serde_json::json!({"accepted": true})))
-        }
+        results::Recorded::Accepted { .. } => Ok(Json(serde_json::json!({"accepted": true}))),
     }
 }
 

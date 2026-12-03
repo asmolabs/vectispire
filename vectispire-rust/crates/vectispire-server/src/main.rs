@@ -50,6 +50,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
+    // The outbox's relay, on every instance: the claim keeps two of them off one message.
+    vectispire_server::relay::spawn(state.clone());
     tracing::info!(address = %config.listen, "listening");
     axum::serve(
         listener,

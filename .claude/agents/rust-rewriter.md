@@ -101,6 +101,9 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   copied. The migrator writes Flyway's history and checksum, so Java and Rust open each other's
   databases; it handles placeholders in every directory, `DELIMITER //` (MySQL's V65) and dollar quotes.
   V1–V39 are never edited.
+- **A queue both control planes read is shared during a switch** (`t_outbox_message`, `t_scan`): take
+  only what this build can carry through. The relay reads only the message types it delivers — a Java
+  scan notification taken here only to fail would spend its attempts and be abandoned.
 - **Bound parameters only**; `sqlx` is banned outside `vectispire-storage` by `deny.toml`.
 - **`in (…)` with an empty list is guarded by an `if`**: on some engines it matches every row — the
   whole estate shown to an account with no grant.
