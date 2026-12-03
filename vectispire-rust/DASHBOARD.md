@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 03/12/2026, `2d341cb7b` sur `rust-2` + 38 fichier(s) non commités.
+État au 03/12/2026, `9f7946777` sur `rust-2` + 3 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -34,6 +34,8 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | 02/12/2026 | MySQL 8.4 LTS : l'ajouter à la campagne Rust (seul 9.4 tourne aujourd'hui) ? | produit | La campagne Java tourne 8.4 et 9.x. |
 
 ## Prochaines étapes
+
+_En cours : l'outbox (lecture du Java faite : `OutboxService`, le relais, `AgentResultAuditDelivery`)._
 
 1. **L'outbox** (décision 0033) : l'audit d'un résultat accepté, les notifications d'un scan (nouvelles issues, réouvertures) et l'événement SIEM d'une fuite, écrits dans la transaction du résultat.
 2. **Licences et fin de vie** sur un résultat : la politique de licences (locale), puis le catalogue de fin de vie (distant, derrière le garde sortant).
@@ -156,8 +158,8 @@ intégrations — et qui doit répondre exactement comme Java.
 | gate | 🟡 verdict and policies done | `POST /gate` (recorded), `GET/PUT/DELETE /gate/policies…`, on both engines. Missing: the verdict register's list (`GET /gate/verdicts`), the security overview, the SIEM event of a refusal, and the coverage rule (a stored policy asking for it answers 503, fail closed) |
 | issues | 🟡 scan fold done | (both engines, a real race in the tests). Missing: imports (`syncImport`), the SIEM event and the notifications of a fold (returned, not yet queued), the backlog screens and triage routes |
 | targets | 🟡 list only | , narrowed by visibility; the URL rules done with JVM values (90 URLs, 15 allow-lists). Creation, edition, deletion to do |
-| agents | 🟡 protocol, part one, server side | agent authentication by integration key (`Authorization: Bearer` or `X-API-Key`, scope `agent`, Argon2id, expiry, disabled agent named), `POST /agent/hello`, `PUT /agent/executors`, `POST /agent/jobs/{id}/heartbeat`, `POST /agent/jobs/{id}/failure` (Ed25519 attestation when the key is pinned, scrubbed reason, retry or fail, audited) — Java's answers, on both engines. `GET /agent/jobs` (long-poll up to 30 s, one re-check a second, the limit in `X-Vectispire-Max-Concurrent`, labels, announced executors, the delay before a retry, the take within the limit behind the agent's row lock, an undelivered scan put back) — image and repository scans: the URL rules and the guarded host list again before each task, the active rule set and the SAST languages it reads, the project's plugins, the credential decrypted only for a `delegated` agent and sealed for its verified key (X25519, HKDF, AES-GCM, JVM bytes), a scan carrying one kept from an agent that cannot be handed it, and 412 when only those are left. `POST /agent/sealing-key` (signed by the pinned key, never older; 400/412/403/409, audited). `POST /agent/jobs/{id}/result` (attested when the key is pinned, read as Jackson reads `ScanArtifacts`, enriched from the stored EPSS and KEV feeds before the transaction, then in one transaction: the claim held, the backlog folded, the findings filed, the scan completed; 256 MB ceiling; audited), `GET /agent/rules/{hash}`. Missing: end of life, licences, the inventory, the post-scan reactions and notifications (outbox), the lapsed-lease sweep, agents administration. The agent binary: configuration, `hello`; claims nothing yet |
-| outbound | 🟡 guard done, not yet asked | `validate`, `validate_endpoint`, `unsafe_reason`, `reserved_reason` with Java's sentences (JVM values: 362 cases, `tests/java_parity.rs`), every `OutboundUrlGuardTest` and `OutboundGuardWiringTest` case carried. Missing: the claim calling `state.git_hosts.refusal(url)` (repository scans stay queued), the pinned HTTP sender without redirects (`PinnedHttpSender`, `OutboundDownload`, `OutboundPost`), the syslog sender |
+| agents | 🟡 protocol, server side: every route | agent authentication by integration key (`Authorization: Bearer` or `X-API-Key`, scope `agent`, Argon2id, expiry, disabled agent named), `POST /agent/hello`, `PUT /agent/executors`, `POST /agent/jobs/{id}/heartbeat`, `POST /agent/jobs/{id}/failure` (Ed25519 attestation when the key is pinned, scrubbed reason, retry or fail, audited) — Java's answers, on both engines. `GET /agent/jobs` (long-poll up to 30 s, one re-check a second, the limit in `X-Vectispire-Max-Concurrent`, labels, announced executors, the delay before a retry, the take within the limit behind the agent's row lock, an undelivered scan put back) — image and repository scans: the URL rules and the guarded host list again before each task, the active rule set and the SAST languages it reads, the project's plugins, the credential decrypted only for a `delegated` agent and sealed for its verified key (X25519, HKDF, AES-GCM, JVM bytes), a scan carrying one kept from an agent that cannot be handed it, and 412 when only those are left. `POST /agent/sealing-key` (signed by the pinned key, never older; 400/412/403/409, audited). `POST /agent/jobs/{id}/result` (attested when the key is pinned, read as Jackson reads `ScanArtifacts`, enriched from the stored EPSS and KEV feeds before the transaction, then in one transaction: the claim held, the backlog folded, the findings filed, the scan completed; 256 MB ceiling; audited), `GET /agent/rules/{hash}`. Missing: end of life, licences, the inventory, the post-scan reactions and notifications (outbox), the lapsed-lease sweep, agents administration. The agent binary: configuration, `hello`; claims nothing yet |
+| outbound | 🟡 guard done, asked by the claim | `validate`, `validate_endpoint`, `unsafe_reason`, `reserved_reason` with Java's sentences (JVM values: 362 cases, `tests/java_parity.rs`), every `OutboundUrlGuardTest` and `OutboundGuardWiringTest` case carried. Asked by the claim before every repository task (`state.git_hosts.refusal(url)`). Missing: the pinned HTTP sender without redirects (`PinnedHttpSender`, `OutboundDownload`, `OutboundPost`), the syslog sender |
 | plugins | 🟡 the agent's fetch done | `GET /agent/plugins/{id}/{digest}` answers the stored manifest only while it still hashes to the digest named (a row edited in place is a 404), Java's 404 sentence, on both engines. Missing: registration, update, enabling, the signature waiver, activations (the governor's and security lead's routes), `validated()`, `ImageDigest`, the signer's PEM checks |
 | scanning, checklists, compliance, forges, inventory, reportplugins, posture, threatintel, tickets, platform, exports, rules, notifications, siem, settings (routes), outbox, ai, reporting, maintenance | ⬜ to do |  |
 | interface | 🟡 shell | sign-in, password change, repositories, audit log, gate policies (read), menu by role, English and French. Checked by `dioxus-ssr` renders; the browser build is not yet run here |
@@ -216,7 +218,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 |---|---|---|---|---|---|---|
 | 2026-12-02 | `8087a8381+` | 19 | 8 | 118 / 20 / 51 | 133 | 14387 |
 | 2026-12-02 | `3e04fcc89+` | 20 (+1) | 9 (+1) | 118 / 23 / 48 | 197 (+64) | 18236 (+3849) |
-| 2026-12-03 | `2d341cb7b+` | 23 (+3) | 12 (+3) | 118 / 23 / 48 | 318 (+121) | 24930 (+6694) |
+| 2026-12-03 | `9f7946777` | 23 (+3) | 12 (+3) | 118 / 23 / 48 | 318 (+121) | 24930 (+6694) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -224,6 +226,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-03 | `9f7946777` | feat(rust): agent results ingested — the backlog fold, findings, enrichment, rules and plugin fetches |
 | 2026-12-02 | `2d341cb7b` | feat(rust): repository tasks for agents — the outbound guard, sealed credentials, rules and plugins |
 | 2026-12-02 | `3e04fcc89` | feat(rust): the claim for image scans, the repository URL rules, and a dashboard |
 | 2026-12-02 | `8087a8381` | feat(rust): the agent protocol, server side — authentication, hello, executors, heartbeat, failure |
