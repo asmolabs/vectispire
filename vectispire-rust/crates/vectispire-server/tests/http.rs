@@ -2850,10 +2850,10 @@ async fn the_relay_retries_abandons_and_leaves_what_it_cannot_deliver_to_java() 
             "pending",
             "null",
         ),
-        // Java's own: a scan notification, which only Java's relay delivers yet.
+        // Java's own: a mail notification, which only Java's relay delivers yet.
         (
             "00000000-0000-4000-8000-000000000003",
-            "scan_delta",
+            "scan_delta_mail",
             "{}",
             0,
             "pending",
@@ -2929,4 +2929,121 @@ async fn the_relay_retries_abandons_and_leaves_what_it_cannot_deliver_to_java() 
         .await
         .expect("count");
     assert_eq!(left, 4);
+}
+
+#[tokio::test]
+async fn a_lapsed_lease_goes_back_to_the_queue_or_fails_once_its_attempts_are_spent() {
+    let app = App::new("lapsed_leases").await;
+    let now = app.clock.now();
+    let repository = fixtures::repository(&app.db, "https://git.example/l.git", "l")
+        .await
+        .expect("repository");
+    let lapsed = fixtures::claimed_scan(
+        &app.db,
+        repository,
+        "gone-agent",
+        1,
+        now - Duration::minutes(1),
+        now,
+    )
+    .await
+    .expect("scan");
+    let exhausted = fixtures::claimed_scan(
+        &app.db,
+        repository,
+        "gone-agent",
+        3,
+        now - Duration::minutes(1),
+        now,
+    )
+    .await
+    .expect("scan");
+    let alive = fixtures::claimed_scan(
+        &app.db,
+        repository,
+        "live-agent",
+        1,
+        now + Duration::minutes(5),
+        now,
+    )
+    .await
+    .expect("scan");
+
+    let reclaimed = vectispire_server::dispatch::reclaim_lapsed(&app.state)
+        .await
+        .expect("reclaim");
+    assert_eq!(
+        (reclaimed.requeued, reclaimed.failed),
+        (vec![lapsed], vec![exhausted])
+    );
+    let rows = fixtures::texts(
+        &app.db,
+        &format!(
+            "select concat(status, '|', coalesce(claimed_by, 'released'), '|', coalesce(error, '-'), '|',
+                           case when not_before is null then 'now' else 'later' end)
+               from t_scan where id in ({lapsed}, {exhausted}, {alive}) order by id"
+        ),
+    )
+    .await
+    .expect("scans");
+    assert_eq!(
+        rows[0], "pending|released|-|later",
+        "a lapse waits as a reported transient failure does"
+    );
+    assert_eq!(
+        rows[1],
+        format!(
+            "failed|released|{}|now",
+            vectispire_domain::queue::LEASE_EXHAUSTED
+        )
+    );
+    assert_eq!(rows[2], "scanning|live-agent|-|now");
+    // Swept twice, nothing happens twice.
+    assert_eq!(
+        vectispire_server::dispatch::reclaim_lapsed(&app.state)
+            .await
+            .expect("reclaim"),
+        Default::default()
+    );
+}
+
+#[tokio::test]
+async fn a_result_queues_its_notification_with_it_and_the_relay_sends_it_through_the_guard() {
+    let app = App::new("result_notification").await;
+    let key = app.agent(AGENT, "edge-1", None).await;
+    fixtures::execute(&app.db, "insert into t_setting (`key`, value) values ('notification_webhook_url', 'https://hooks.example/vectispire')").await.expect("url");
+    fixtures::execute(
+        &app.db,
+        "update t_integration set enabled = true where integration_key = 'notification.webhook'",
+    )
+    .await
+    .expect("switch");
+    let scan = app.held_scan(AGENT, 1).await;
+    let result = json!({"dependencies": [{"identifier": "CVE-2024-0001", "severity": "CRITICAL", "packageName": "openssl",
+                                          "installedVersion": "3.0.1", "purl": "pkg:deb/debian/openssl@3.0.1"}]});
+    assert_eq!(
+        app.submit(&key, scan, &result, None).await.0,
+        StatusCode::OK
+    );
+
+    // Queued with the result, in its transaction: the audit entry and the scan's notification.
+    let queued = fixtures::texts(
+        &app.db,
+        "select message_type from t_outbox_message order by message_type",
+    )
+    .await
+    .expect("queued");
+    assert_eq!(queued, ["agent_result_audit", "scan_delta"]);
+
+    // The relay hands it to the pinned sender, which asks the guard at the send: in this test nothing
+    // resolves, so the attempt fails, is recorded with its reason, and waits for the next.
+    let relayed = vectispire_server::relay::relay(&app.state, 20).await;
+    assert_eq!((relayed.sent, relayed.failed), (1, 1));
+    let row = fixtures::texts(&app.db, "select concat(status, '|', attempts, '|', last_error) from t_outbox_message where message_type = 'scan_delta'").await.expect("row");
+    assert!(row[0].starts_with("pending|1|"), "{}", row[0]);
+    assert!(
+        row[0].contains("webhook URL"),
+        "the refusal names the destination: {}",
+        row[0]
+    );
 }

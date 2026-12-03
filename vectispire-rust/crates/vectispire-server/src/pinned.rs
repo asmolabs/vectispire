@@ -1,0 +1,418 @@
+//! Sends a request to the address the guard checked, and to no other — Java's `PinnedHttpSender` and
+//! `OutboundPost`.
+//!
+//! **The window this closes.** The guard resolves a name to decide whether the policy allows it. A
+//! client then given the same *name* resolves it a second time, and between the two lookups the answer
+//! can change: a name whose TTL is one second answers with a public address while the settings page is
+//! saved, and with `169.254.169.254` when the request is made. That is DNS rebinding, and the only place
+//! it can be closed is where the socket is opened: here, a resolver per request that knows the checked
+//! name and its checked addresses and **refuses every other name** — not a fallback to the system's.
+//!
+//! **The name still travels.** Only the lookup is replaced: the URL keeps its host, so `Host`, SNI and
+//! the certificate's verification against that name are unchanged.
+//!
+//! **An address literal is never resolved** — hyper connects to it directly, past any resolver. So the
+//! host the HTTP client reads from the URL is held against the one the guard read before anything is
+//! sent: the two parsers (Java's `URI`, rebuilt in the domain, and the WHATWG one) must agree on the
+//! host, or nothing leaves. A parser differential is how an SSRF filter is usually walked around.
+//!
+//! **One client per request**, as in Java: a pooled client would hand a later request a socket opened
+//! for an earlier check, and "we checked this destination" would become "we checked it once".
+
+use crate::outbound::OutboundGuard;
+use crate::send::{JsonPost, JsonRequest, SendError, Sent};
+use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue, USER_AGENT};
+use std::fmt;
+use std::future::Future;
+use std::net::{IpAddr, SocketAddr};
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::Duration;
+use vectispire_domain::outbound::Destination;
+
+/// What an answer may weigh when the caller names no ceiling of its own: 4 MiB — Java's
+/// `DEFAULT_MAX_BODY_BYTES`. Every answer read here is a small JSON document; a body read whole could
+/// be gigabytes from whoever an administrator was persuaded to point a setting at.
+pub const DEFAULT_MAX_BODY_BYTES: u64 = 4 * 1024 * 1024;
+
+/// How much longer than its timeout a whole exchange may last. The read timeout bounds each read, not
+/// the exchange: a server sending one byte just inside it, again and again, would hold the caller for
+/// as long as it liked.
+pub const DEADLINE_IN_TIMEOUTS: u32 = 2;
+
+/// A webhook's and a tracker's bound — Java's `OutboundPost.TIMEOUT`: a destination that has not
+/// answered in ten seconds is one to retry, not to wait on.
+pub const TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Sent when the caller names none. Java's client sends its own (`Apache-HttpClient/…`); an API that
+/// refuses an anonymous agent (GitHub's) refuses a request without one.
+const AGENT: &str = concat!("Vectispire/", env!("CARGO_PKG_VERSION"));
+
+/// The verbs a caller has a use for: a tracker closes a ticket by `PATCH` (ServiceNow) or `PUT`
+/// (GitLab), never by a `POST` inferred from a body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Method {
+    Get,
+    Post,
+    Put,
+    Patch,
+}
+
+impl From<Method> for reqwest::Method {
+    fn from(method: Method) -> Self {
+        match method {
+            Method::Get => Self::GET,
+            Method::Post => Self::POST,
+            Method::Put => Self::PUT,
+            Method::Patch => Self::PATCH,
+        }
+    }
+}
+
+/// One exchange with a destination the guard has checked.
+#[derive(Debug, Clone)]
+pub struct Exchange<'a> {
+    pub method: Method,
+    /// What the guard answered — its addresses are the only ones connected to.
+    pub destination: &'a Destination,
+    pub headers: &'a [(String, String)],
+    /// Sent as `application/json` unless a header says otherwise; ignored for a `GET`.
+    pub body: Option<&'a str>,
+    /// The connection's and each read's; the whole exchange gets [`DEADLINE_IN_TIMEOUTS`] of them.
+    pub timeout: Duration,
+    pub label: &'a str,
+    /// An answer longer than this fails the call and is not read further.
+    pub max_body_bytes: u64,
+}
+
+/// An answer, whatever its status.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Response {
+    pub status: u16,
+    /// Read as UTF-8, an invalid sequence replaced.
+    pub body: String,
+}
+
+/// Opens the connection to the checked addresses only, follows no redirect, retries nothing, uses no
+/// proxy, and reads a bounded answer within a deadline.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PinnedSender;
+
+impl PinnedSender {
+    /// Sends, and answers the status with the body.
+    ///
+    /// # Errors
+    /// [`SendError::Transport`] for anything that is not an answer: a destination with no checked
+    /// address, a host the guard did not check, the connection, the TLS handshake, a read timeout, an
+    /// exchange past its deadline, an answer past the ceiling. A non-2xx status is an answer, not an
+    /// error, here.
+    pub async fn send(&self, exchange: Exchange<'_>) -> Result<Response, SendError> {
+        let label = exchange.label;
+        let transport = |reason: String| SendError::Transport {
+            label: label.to_owned(),
+            reason,
+        };
+        let destination = exchange.destination;
+        if destination.addresses.is_empty() {
+            // **Refused rather than sent unpinned.** The guard tolerates a name it could not resolve
+            // under a policy that only refuses private addresses; here there is nothing to pin to, and
+            // letting the client resolve the name would make the check decide nothing.
+            return Err(transport(format!(
+                "the host {} does not resolve, so no checked address exists to send to.",
+                destination.host
+            )));
+        }
+        let url = reqwest::Url::parse(&destination.url).map_err(|e| transport(e.to_string()))?;
+        let pin =
+            Pinned::of(&url, destination).map_err(|unchecked| transport(unchecked.sentence()))?;
+        let client = client(pin, exchange.timeout).map_err(|e| transport(describe(e)))?;
+        let request = request(&client, url, &exchange).map_err(transport)?;
+
+        let deadline = exchange.timeout.saturating_mul(DEADLINE_IN_TIMEOUTS);
+        // Dropping the future at the deadline drops the connection with it: a read blocked on a
+        // trickling server ends, and nothing is drained.
+        tokio::time::timeout(deadline, read(&client, request, exchange.max_body_bytes))
+            .await
+            .map_err(|_| {
+                transport(format!(
+                    "no complete answer within {} s; the request was abandoned.",
+                    deadline.as_secs()
+                ))
+            })?
+            .map_err(transport)
+    }
+}
+
+/// `OutboundPost`: every JSON POST checked by the guard **at every send**, then pinned. What the state
+/// holds as its [`JsonPost`].
+#[derive(Debug, Clone)]
+pub struct OutboundPost {
+    guard: OutboundGuard,
+    sender: PinnedSender,
+    timeout: Duration,
+}
+
+impl OutboundPost {
+    #[must_use]
+    pub const fn new(guard: OutboundGuard) -> Self {
+        Self::with_timeout(guard, TIMEOUT)
+    }
+
+    /// For a destination whose normal answer takes longer than a webhook's — or a test's shorter one.
+    #[must_use]
+    pub const fn with_timeout(guard: OutboundGuard, timeout: Duration) -> Self {
+        Self {
+            guard,
+            sender: PinnedSender,
+            timeout,
+        }
+    }
+
+    /// The guard's question, asked on a blocking thread: it may resolve names.
+    async fn check(&self, request: &JsonRequest<'_>) -> Result<Destination, SendError> {
+        let guard = Arc::clone(&self.guard);
+        let url = request.url.to_owned();
+        let policy = request.policy;
+        let checked = tokio::task::spawn_blocking(move || guard.validate(&url, policy, ""))
+            .await
+            .map_err(|e| SendError::Transport {
+                label: request.label.to_owned(),
+                reason: format!("the destination could not be checked ({e})."),
+            })?;
+        // The guard's label is `&'static str`; a request's is not. The reason is the guard's, the
+        // sentence `UnsafeUrlException`'s: `label: reason`.
+        checked
+            .map_err(|refused| SendError::Refused(format!("{}: {}", request.label, refused.reason)))
+    }
+}
+
+impl JsonPost for OutboundPost {
+    fn post_json<'a>(
+        &'a self,
+        request: JsonRequest<'a>,
+    ) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
+        Box::pin(async move {
+            let destination = self.check(&request).await?;
+            let response = self
+                .sender
+                .send(Exchange {
+                    method: Method::Post,
+                    destination: &destination,
+                    headers: request.headers,
+                    body: Some(request.body),
+                    timeout: self.timeout,
+                    label: request.label,
+                    max_body_bytes: DEFAULT_MAX_BODY_BYTES,
+                })
+                .await?;
+            if (200..300).contains(&response.status) {
+                Ok(response.body)
+            } else {
+                Err(SendError::Status {
+                    label: request.label.to_owned(),
+                    status: response.status,
+                    // 429 only: GitHub's 403 over its limit is told apart by headers `Response` does
+                    // not carry yet (Java reads `x-ratelimit-remaining` and `retry-after`).
+                    rate_limited: response.status == 429,
+                })
+            }
+        })
+    }
+}
+
+/// The one name this request may resolve, and what it resolves to.
+#[derive(Debug, Clone)]
+struct Pinned {
+    host: String,
+    addresses: Vec<IpAddr>,
+}
+
+/// A host the guard did not check — what a redirect somebody re-enabled, a rewritten URL or two
+/// parsers disagreeing look like from here.
+#[derive(Debug, Clone)]
+struct UncheckedHost {
+    requested: String,
+    checked: String,
+}
+
+impl UncheckedHost {
+    /// Java's: `the request tried to reach a host that was never checked (… was not the checked host (…)).`
+    fn sentence(&self) -> String {
+        format!("the request tried to reach a host that was never checked ({self}).")
+    }
+}
+
+impl fmt::Display for UncheckedHost {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{} was not the checked host ({})",
+            self.requested, self.checked
+        )
+    }
+}
+
+impl std::error::Error for UncheckedHost {}
+
+impl Pinned {
+    /// The host as the HTTP client reads it, held against the one the guard read. A literal is
+    /// connected to without any resolver, so it must be the guard's literal and one of its addresses.
+    fn of(url: &reqwest::Url, destination: &Destination) -> Result<Self, UncheckedHost> {
+        let read = url.host_str().unwrap_or_default();
+        let unchecked = || UncheckedHost {
+            requested: read.to_owned(),
+            checked: destination.host.clone(),
+        };
+        let bare = read
+            .strip_prefix('[')
+            .and_then(|h| h.strip_suffix(']'))
+            .unwrap_or(read);
+        let agrees = match bare.parse::<IpAddr>() {
+            Ok(literal) => {
+                destination
+                    .host
+                    .parse::<IpAddr>()
+                    .is_ok_and(|checked| checked.to_canonical() == literal.to_canonical())
+                    && destination
+                        .addresses
+                        .iter()
+                        .any(|a| a.to_canonical() == literal.to_canonical())
+            }
+            Err(_) => !bare.is_empty() && bare.eq_ignore_ascii_case(&destination.host),
+        };
+        if !agrees {
+            return Err(unchecked());
+        }
+        Ok(Self {
+            host: bare.to_owned(),
+            addresses: destination.addresses.clone(),
+        })
+    }
+}
+
+impl reqwest::dns::Resolve for Pinned {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let answer: Result<reqwest::dns::Addrs, Box<dyn std::error::Error + Send + Sync>> =
+            if name.as_str().eq_ignore_ascii_case(&self.host) {
+                // Port 0: the client puts the URL's own, or the scheme's.
+                let addresses: Vec<SocketAddr> = self
+                    .addresses
+                    .iter()
+                    .map(|&address| SocketAddr::new(address, 0))
+                    .collect();
+                Ok(Box::new(addresses.into_iter()))
+            } else {
+                Err(Box::new(UncheckedHost {
+                    requested: name.as_str().to_owned(),
+                    checked: self.host.clone(),
+                }))
+            };
+        Box::pin(std::future::ready(answer))
+    }
+}
+
+fn client(pin: Pinned, timeout: Duration) -> reqwest::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .dns_resolver(Arc::new(pin))
+        // **Redirects refused, not followed.** A guard that checks a URL and then follows a 302 has
+        // checked nothing; and a `Location` naming an address literal would pass no resolver at all.
+        .redirect(reqwest::redirect::Policy::none())
+        // No retry of the client's own: a caller that retries says how, outside this call's bounds.
+        .retry(reqwest::retry::never())
+        // `HTTP_PROXY` read from the environment would send the request somewhere nobody checked.
+        .no_proxy()
+        .connect_timeout(timeout)
+        .read_timeout(timeout)
+        .pool_max_idle_per_host(0)
+        .build()
+}
+
+fn request(
+    client: &reqwest::Client,
+    url: reqwest::Url,
+    exchange: &Exchange<'_>,
+) -> Result<reqwest::Request, String> {
+    let mut headers = HeaderMap::new();
+    for (name, value) in exchange.headers {
+        let name = HeaderName::from_bytes(name.as_bytes())
+            .map_err(|_| format!("the header name {name:?} cannot be sent."))?;
+        let value = HeaderValue::from_str(value)
+            .map_err(|_| format!("the value of the header {name} cannot be sent."))?;
+        headers.append(name, value);
+    }
+    // The caller's header wins, as Apache's client lets an explicit one win over the entity's.
+    if !headers.contains_key(USER_AGENT) {
+        headers.insert(USER_AGENT, HeaderValue::from_static(AGENT));
+    }
+    let mut builder = client.request(exchange.method.into(), url);
+    if let (Some(body), false) = (exchange.body, exchange.method == Method::Get) {
+        if !headers.contains_key(CONTENT_TYPE) {
+            headers.insert(
+                CONTENT_TYPE,
+                HeaderValue::from_static("application/json; charset=UTF-8"),
+            );
+        }
+        builder = builder.body(body.to_owned());
+    }
+    builder.headers(headers).build().map_err(describe)
+}
+
+/// The answer, its body read up to the ceiling and no further. Nothing is sized from a declared
+/// `Content-Length`: the buffer grows with what arrives, and at the ceiling the response is dropped —
+/// with its connection, never drained.
+async fn read(
+    client: &reqwest::Client,
+    request: reqwest::Request,
+    max_body_bytes: u64,
+) -> Result<Response, String> {
+    let mut response = client.execute(request).await.map_err(describe)?;
+    let status = response.status().as_u16();
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(describe)? {
+        let within = u64::try_from(body.len().saturating_add(chunk.len()))
+            .is_ok_and(|length| length <= max_body_bytes);
+        if !within {
+            return Err(format!(
+                "the answer is larger than {max_body_bytes} bytes and was not read further."
+            ));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(Response {
+        status,
+        body: String::from_utf8_lossy(&body).into_owned(),
+    })
+}
+
+/// What went wrong, without the URL's path or credentials: reqwest's own sentence names the whole URL,
+/// and a webhook's URL is often its credential (Slack's, Teams'). Phrased as the JDK and Apache's client
+/// phrase the same failures where they reach an operator — `Read timed out`, `Connect to … failed: …` —
+/// with the innermost cause (the system's) rather than every wrapper's.
+fn describe(error: reqwest::Error) -> String {
+    let mut source = std::error::Error::source(&error);
+    let mut innermost = None;
+    while let Some(cause) = source {
+        if let Some(unchecked) = cause.downcast_ref::<UncheckedHost>() {
+            return unchecked.sentence();
+        }
+        innermost = Some(cause.to_string());
+        source = cause.source();
+    }
+    let origin = error.url().map(|url| {
+        format!(
+            "{}://{}:{}",
+            url.scheme(),
+            url.host_str().unwrap_or_default(),
+            url.port_or_known_default().unwrap_or_default()
+        )
+    });
+    match (error.is_timeout(), error.is_connect(), origin) {
+        (true, true, Some(origin)) => format!("Connect to {origin} failed: Connect timed out"),
+        (true, _, _) => "Read timed out".to_owned(),
+        (false, true, Some(origin)) => format!(
+            "Connect to {origin} failed: {}",
+            innermost.as_deref().unwrap_or("the connection failed")
+        ),
+        _ => innermost.unwrap_or_else(|| error.without_url().to_string()),
+    }
+}

@@ -20,6 +20,10 @@ required-features = ["db-tests"]
 name = "plugins"
 required-features = ["db-tests"]
 
+[[test]]
+name = "notifications"
+required-features = ["db-tests"]
+
 [[bin]]
 name = "vectispire"
 path = "src/main.rs"
@@ -29,6 +33,7 @@ axum.workspace = true
 base64.workspace = true
 time.workspace = true
 http.workspace = true
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

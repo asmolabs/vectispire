@@ -25,6 +25,7 @@ pub mod ingest;
 pub mod instant;
 pub mod issue;
 pub mod net;
+pub mod notifications;
 pub mod observation;
 pub mod outbound;
 pub mod outbox;

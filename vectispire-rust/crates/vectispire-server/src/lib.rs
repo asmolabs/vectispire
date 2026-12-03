@@ -12,9 +12,12 @@ pub mod dispatch;
 pub mod error;
 pub mod extract;
 pub mod headers;
+pub mod notify;
 pub mod outbound;
+pub mod pinned;
 pub mod relay;
 pub mod routes;
+pub mod send;
 pub mod state;
 pub mod throttle;
 

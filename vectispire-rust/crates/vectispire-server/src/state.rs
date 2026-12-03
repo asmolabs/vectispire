@@ -3,6 +3,8 @@
 use crate::clock::Clock;
 use crate::error::ApiError;
 use crate::outbound::{GitHosts, Outbound, OutboundGuard};
+use crate::pinned::OutboundPost;
+use crate::send::JsonPost;
 use crate::throttle::LoginThrottle;
 use axum::http::StatusCode;
 use std::sync::Arc;
@@ -34,6 +36,10 @@ pub struct Inner {
     /// The hosts repositories may be cloned from, with the guard's reserved endpoints refused whatever
     /// it lists — asked before every repository task is handed out.
     pub git_hosts: GitHosts,
+    /// Every outbound JSON POST — the notification channels, the SIEM export: the guard asked again at
+    /// each send, the connection pinned to the addresses it checked, no redirect, bounded in time and
+    /// size ([`crate::pinned`]). A test hands another one to [`AppState::assembled`].
+    pub http: Arc<dyn JsonPost>,
     /// Argon2 holds 19 MiB a derivation: a burst of sign-ins without a bound is a way to exhaust
     /// the process's memory.
     derivations: Semaphore,
@@ -60,6 +66,9 @@ pub struct Scanning {
     /// The variant of an image to pull (`linux/amd64`…), `VECTISPIRE_IMAGE_SCAN_PLATFORM`: a decision
     /// about what runs in production, not about the machine that scans. `None`: the registry's default.
     pub image_platform: Option<String>,
+    /// Where this installation is reached, `VECTISPIRE_PUBLIC_URL`: the link a scan notification gives,
+    /// and the origin a SARIF or VEX document names. `None`: no link.
+    pub public_url: Option<String>,
 }
 
 impl AppState {
@@ -89,6 +98,20 @@ impl AppState {
         scanning: Scanning,
         outbound: Outbound,
     ) -> Result<Self, vectispire_crypto::PasswordError> {
+        let http = Arc::new(OutboundPost::new(Arc::clone(&outbound.guard)));
+        Self::assembled(db, clock, keys, scanning, outbound, http)
+    }
+
+    /// [`Self::configured`] with the sender named — a test's recording one, or a pinned sender with a
+    /// shorter timeout. A deployment's is the pinned sender over the same guard.
+    pub fn assembled(
+        db: Database,
+        clock: Clock,
+        keys: Vec<EncryptionKey>,
+        scanning: Scanning,
+        outbound: Outbound,
+        http: Arc<dyn JsonPost>,
+    ) -> Result<Self, vectispire_crypto::PasswordError> {
         Ok(Self(Arc::new(Inner {
             db,
             audit: AuditWriter::new(),
@@ -100,6 +123,7 @@ impl AppState {
             throttle: LoginThrottle::default(),
             outbound: outbound.guard,
             git_hosts: outbound.git_hosts,
+            http,
             derivations: Semaphore::new(CONCURRENT_DERIVATIONS),
             stand_in_hash: vectispire_crypto::hash_password(
                 "stand-in: no account has this password",

@@ -3,6 +3,11 @@
 use crate::failure::FailureKind;
 use crate::instant::{Duration, Instant};
 
+/// What a scan taken over too many times without completing says — Java's `LEASE_EXHAUSTED_MESSAGE`,
+/// stored on the scan.
+pub const LEASE_EXHAUSTED: &str = "The scan was taken over too many times without completing: its worker stops responding \
+     before the end. Check the agent's logs, then run the scan again.";
+
 /// The queue's policy.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Policy {

@@ -832,3 +832,29 @@ async fn an_outbox_message_is_claimed_by_one_relay_at_a_time() {
             .expect("claim")
     );
 }
+
+/// A lease renewed between the sweep's read and its release is not reclaimed: the statement checks the
+/// lapse again.
+#[tokio::test]
+async fn a_lease_renewed_meanwhile_is_not_reclaimed() {
+    let db = migrated("lapsed_release").await;
+    let now = Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant");
+    let repository = fixtures::repository(&db, "https://git.example/r.git", "r")
+        .await
+        .expect("repository");
+    let scan = fixtures::claimed_scan(&db, repository, "agent", 1, now + Duration::minutes(5), now)
+        .await
+        .expect("scan");
+    let pending = vectispire_domain::scan::ScanStatus::Pending;
+    assert!(
+        !vectispire_storage::queue::release_lapsed(&db, scan, now, pending, None, None)
+            .await
+            .expect("release")
+    );
+    let later = now + Duration::minutes(6);
+    assert!(
+        vectispire_storage::queue::release_lapsed(&db, scan, later, pending, None, None)
+            .await
+            .expect("release")
+    );
+}

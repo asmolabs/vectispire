@@ -152,6 +152,9 @@ impl Config {
                 image_platform: env("VECTISPIRE_IMAGE_SCAN_PLATFORM")
                     .map(|p| p.trim().to_owned())
                     .filter(|p| !p.is_empty()),
+                public_url: env("VECTISPIRE_PUBLIC_URL")
+                    .map(|u| u.trim().to_owned())
+                    .filter(|u| !u.is_empty()),
             },
             outbound,
         })

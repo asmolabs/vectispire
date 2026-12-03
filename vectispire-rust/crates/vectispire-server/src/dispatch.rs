@@ -486,3 +486,72 @@ async fn abandon(
     }
     Ok(())
 }
+
+/// What one sweep of the lapsed leases did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Reclaimed {
+    pub requeued: Vec<i64>,
+    pub failed: Vec<i64>,
+}
+
+/// Hands back the scans whose worker stopped renewing — Java's `ScanQueue.reclaimLapsedLeases`. A lapse
+/// is a transient failure nobody reported and waits as a reported one does: a worker that dies on a
+/// target every time would otherwise hand it to the next claimant at once, and the fleet would spend
+/// its attempts in as many ticks. Out of attempts, the scan fails with the reason.
+pub async fn reclaim_lapsed(state: &AppState) -> ApiResult<Reclaimed> {
+    let as_of = state.clock.now();
+    let mut reclaimed = Reclaimed::default();
+    for (scan, attempts) in queue::lapsed(&state.db, as_of).await? {
+        let (to, error, not_before) =
+            match state
+                .queue
+                .after_failure(attempts, FailureKind::Transient, as_of)
+            {
+                vectispire_domain::queue::Next::Retry { not_before } => {
+                    (ScanStatus::Pending, None, Some(not_before))
+                }
+                vectispire_domain::queue::Next::Fail { .. } => (
+                    ScanStatus::Failed,
+                    Some(vectispire_domain::queue::LEASE_EXHAUSTED),
+                    None,
+                ),
+            };
+        // Counted only when the row really changed: renewed or finished since it was read, it was not.
+        if queue::release_lapsed(&state.db, scan, as_of, to, error, not_before).await? {
+            match to {
+                ScanStatus::Failed => reclaimed.failed.push(scan),
+                _ => reclaimed.requeued.push(scan),
+            }
+        }
+    }
+    if !reclaimed.requeued.is_empty() {
+        tracing::warn!(
+            count = reclaimed.requeued.len(),
+            "abandoned scan(s) put back in the queue"
+        );
+    }
+    if !reclaimed.failed.is_empty() {
+        tracing::error!(
+            count = reclaimed.failed.len(),
+            "scan(s) failed for good after too many takeovers"
+        );
+    }
+    Ok(reclaimed)
+}
+
+/// The sweep's tick — Java's worker round, every fifteen seconds, on every instance: the release is
+/// conditional, so two instances reclaim a scan once.
+pub const RECLAIM_INTERVAL: std::time::Duration = std::time::Duration::from_secs(15);
+
+pub fn spawn_reclaim(state: AppState) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(RECLAIM_INTERVAL);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            if let Err(error) = reclaim_lapsed(&state).await {
+                tracing::error!(?error, "the lapsed leases could not be reclaimed");
+            }
+        }
+    })
+}

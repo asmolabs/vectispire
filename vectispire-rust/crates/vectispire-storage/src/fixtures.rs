@@ -447,3 +447,79 @@ pub async fn lock_waits(db: &Database) -> Result<i64> {
     };
     scalar(db, sql).await
 }
+
+/// A team's own webhook (`t_team_webhook`), the URL bound — it may hold anything a test needs.
+pub async fn team_webhook(db: &Database, team: i64, url: &str) -> Result<()> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql("insert into t_team_webhook (team_id, url) values (?, ?)"))
+            .bind(team)
+            .bind(url)
+            .execute(pool)
+            .await?;
+        Ok(())
+    })
+}
+
+/// A project in a solution of its own, both named `name`; the project's id.
+pub async fn project(db: &Database, name: &str, now: Instant) -> Result<i64> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql("insert into t_solution (name, created_at) values (?, ?)"))
+            .bind(name)
+            .bind(now.offset_date_time())
+            .execute(pool)
+            .await?;
+        sqlx::query(&engine.sql(
+            "insert into t_project (solution_id, name, created_at)
+             select id, ?, ? from t_solution where name = ?",
+        ))
+        .bind(name)
+        .bind(now.offset_date_time())
+        .bind(name)
+        .execute(pool)
+        .await?;
+        Ok(sqlx::query_scalar(&engine.sql(
+            "select p.id from t_project p join t_solution s on s.id = p.solution_id where s.name = ?",
+        ))
+        .bind(name)
+        .fetch_one(pool)
+        .await?)
+    })
+}
+
+/// Files a repository (`repository: true`) or an image in a project.
+pub async fn file_in_project(
+    db: &Database,
+    repository: bool,
+    target: i64,
+    project: i64,
+) -> Result<()> {
+    let table = if repository {
+        "t_repository"
+    } else {
+        "t_container"
+    };
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql(&format!("update {table} set project_id = ? where id = ?")))
+            .bind(project)
+            .bind(target)
+            .execute(pool)
+            .await?;
+        Ok(())
+    })
+}
+
+/// Queues an outbox message in a transaction of its own — for a suite that routes a scan's notifications
+/// without the scan's transaction around them.
+pub async fn enqueue(
+    db: &Database,
+    message: &vectispire_domain::outbox::Outgoing,
+    team_id: Option<i64>,
+    now: Instant,
+) -> Result<uuid::Uuid> {
+    on!(db, |pool, _engine| {
+        let mut transaction = pool.begin().await?;
+        let id = crate::outbox::enqueue_in(&mut transaction, message, team_id, now).await?;
+        transaction.commit().await?;
+        Ok(id)
+    })
+}

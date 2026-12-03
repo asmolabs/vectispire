@@ -338,3 +338,46 @@ pub async fn requeue_refunded(db: &Database, scan_id: i64, worker: &str) -> Resu
         Ok(done.rows_affected() > 0)
     })
 }
+
+/// The scans whose lease lapsed: still `scanning`, their worker no longer renewing — dead, or cut off.
+/// With the attempts each has spent.
+pub async fn lapsed(db: &Database, as_of: Instant) -> Result<Vec<(i64, i32)>> {
+    on!(db, |pool, engine| {
+        Ok(sqlx::query_as::<_, (i64, i32)>(&engine.sql(
+            "select id, attempts from t_scan where status = ? and (lease_expires_at is null or lease_expires_at < ?)",
+        ))
+        .bind(ScanStatus::Scanning.wire_name())
+        .bind(as_of.offset_date_time())
+        .fetch_all(pool)
+        .await?)
+    })
+}
+
+/// Releases a lapsed scan — back to the queue not before a time, or failed with the reason. **The
+/// lapse is checked again by the statement**: the owner may have renewed or finished since it was
+/// read, and that scan is not reclaimed. `false` then.
+pub async fn release_lapsed(
+    db: &Database,
+    scan_id: i64,
+    as_of: Instant,
+    to: ScanStatus,
+    error: Option<&str>,
+    not_before: Option<Instant>,
+) -> Result<bool> {
+    on!(db, |pool, engine| {
+        let done = sqlx::query(&engine.sql(
+            "update t_scan set status = ?, error = ?, claimed_by = null, claimed_at = null, lease_expires_at = null,
+                               not_before = ?
+              where id = ? and status = ? and (lease_expires_at is null or lease_expires_at < ?)",
+        ))
+        .bind(to.wire_name())
+        .bind(error)
+        .bind(not_before.map(Instant::offset_date_time))
+        .bind(scan_id)
+        .bind(ScanStatus::Scanning.wire_name())
+        .bind(as_of.offset_date_time())
+        .execute(pool)
+        .await?;
+        Ok(done.rows_affected() > 0)
+    })
+}

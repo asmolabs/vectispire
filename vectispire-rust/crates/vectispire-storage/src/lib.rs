@@ -19,6 +19,7 @@ pub mod backlog;
 pub mod fixtures;
 pub mod gate;
 pub mod migrate;
+pub mod notifications;
 pub mod outbox;
 pub mod plugins;
 pub mod queue;

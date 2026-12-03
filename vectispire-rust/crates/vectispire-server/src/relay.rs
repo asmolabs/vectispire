@@ -4,6 +4,7 @@
 //! eight attempts with its reason on the row. **It never fails the tick**: an unreachable destination
 //! must not stop the rest.
 
+use crate::notify::{self, Channels, Undelivered};
 use crate::state::AppState;
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::instant::Instant;
@@ -12,7 +13,11 @@ use vectispire_storage::audit::Record;
 use vectispire_storage::outbox::{self as store, Message};
 
 /// The types this relay delivers. Only these are claimed: see `vectispire_storage::outbox::due`.
-const HANDLED: &[&str] = &[agent_result_audit::TYPE];
+fn handled() -> Vec<&'static str> {
+    std::iter::once(agent_result_audit::TYPE)
+        .chain(notify::HANDLED.iter().copied())
+        .collect()
+}
 /// The tick: the shortest retry delay, so a message is never kept waiting past its turn.
 pub const RELAY_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
 /// Sixty ticks: the delivered messages are purged hourly.
@@ -24,21 +29,16 @@ pub struct Relayed {
     pub sent: u32,
     /// Will be tried again.
     pub failed: u32,
-    /// Out of attempts.
+    /// Out of attempts, or its destination gone.
     pub abandoned: u32,
-}
-
-/// Why a delivery did not happen, as the row keeps it.
-#[derive(Debug)]
-struct Undelivered {
-    kind: &'static str,
-    message: String,
+    /// Kept pending, no attempt counted: its channel is switched off for now.
+    pub held: u32,
 }
 
 /// Tries each due message once.
 pub async fn relay(state: &AppState, limit: i64) -> Relayed {
     let at = state.clock.now();
-    let due = match store::due(&state.db, HANDLED, at, limit).await {
+    let due = match store::due(&state.db, &handled(), at, limit).await {
         Ok(due) => due,
         Err(error) => {
             tracing::error!(%error, "outbox: the due messages could not be read");
@@ -62,9 +62,38 @@ pub async fn relay(state: &AppState, limit: i64) -> Relayed {
                 relayed.sent += 1;
                 store::mark_sent(&state.db, &message.id, attempts, at).await
             }
-            Err(undelivered) => {
+            // Kept, not counted: a channel the governor switched off may be switched back in a minute,
+            // and spending the attempts meanwhile would abandon what it was meant to keep.
+            Err(held @ Undelivered::Held(_)) => {
+                relayed.held += 1;
+                let next = Some(at + outbox::HOLD_INTERVAL);
+                store::record_attempt(
+                    &state.db,
+                    &message.id,
+                    message.attempts,
+                    &held.recorded_error(),
+                    Status::Pending,
+                    next,
+                )
+                .await
+            }
+            // Abandoned at once: nothing about waiting brings back a team somebody deleted.
+            Err(gone @ Undelivered::Gone(_)) => {
+                relayed.abandoned += 1;
+                tracing::error!(id = %message.id, "outbox message abandoned: {}", gone.recorded_error());
+                store::record_attempt(
+                    &state.db,
+                    &message.id,
+                    attempts,
+                    &gone.recorded_error(),
+                    Status::Failed,
+                    None,
+                )
+                .await
+            }
+            Err(failed) => {
                 let next = outbox::next_attempt_at(attempts, at);
-                let error = outbox::recordable_error(undelivered.kind, &undelivered.message);
+                let error = failed.recorded_error();
                 if next.is_some() {
                     relayed.failed += 1;
                     tracing::warn!(id = %message.id, attempts, "outbox message failed, retried later: {error}");
@@ -93,39 +122,46 @@ pub async fn relay(state: &AppState, limit: i64) -> Relayed {
 
 /// Hands a message to the handler of its type.
 async fn deliver(state: &AppState, message: &Message, at: Instant) -> Result<(), Undelivered> {
-    match message.message_type.as_str() {
-        agent_result_audit::TYPE => {
-            let queued: agent_result_audit::Queued = serde_json::from_str(&message.payload)
-                .map_err(|_| Undelivered {
-                    kind: "IllegalStateException",
-                    message: format!(
-                        "Agent result audit {} has an unreadable payload",
-                        message.id
-                    ),
-                })?;
-            let record = Record::new(
-                AuditOperation::AgentResultSubmitted,
-                queued.scan_id.to_string(),
-                queued.delivered_description(&message.id),
-            )
-            .by(queued.agent_name.clone())
-            .from_client(queued.ip_address.clone(), queued.user_agent.clone());
-            state
-                .audit
-                .append(&state.db, &record, at)
-                .await
-                .map(|_| ())
-                .map_err(|error| Undelivered {
-                    kind: "StorageError",
-                    message: error.to_string(),
-                })
-        }
-        // Never reached: only the handled types are read. Said rather than skipped, should it be.
-        other => Err(Undelivered {
-            kind: "IllegalStateException",
-            message: format!("No handler for outbox type {other}"),
-        }),
+    if message.message_type != agent_result_audit::TYPE {
+        let channels = Channels {
+            db: &state.db,
+            keys: &state.keys,
+            http: state.http.as_ref(),
+            public_url: state.scanning.public_url.as_deref(),
+        };
+        return notify::deliver(
+            &channels,
+            &message.message_type,
+            &message.payload,
+            message.team_id,
+            at,
+        )
+        .await;
     }
+    let queued: agent_result_audit::Queued =
+        serde_json::from_str(&message.payload).map_err(|_| Undelivered::Failed {
+            kind: "IllegalStateException",
+            message: format!(
+                "Agent result audit {} has an unreadable payload",
+                message.id
+            ),
+        })?;
+    let record = Record::new(
+        AuditOperation::AgentResultSubmitted,
+        queued.scan_id.to_string(),
+        queued.delivered_description(&message.id),
+    )
+    .by(queued.agent_name.clone())
+    .from_client(queued.ip_address.clone(), queued.user_agent.clone());
+    state
+        .audit
+        .append(&state.db, &record, at)
+        .await
+        .map(|_| ())
+        .map_err(|error| Undelivered::Failed {
+            kind: "StorageError",
+            message: error.to_string(),
+        })
 }
 
 /// Deletes what was delivered more than a week ago.

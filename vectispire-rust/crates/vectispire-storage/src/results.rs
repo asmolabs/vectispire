@@ -3,7 +3,7 @@
 //! completed. Half of it would leave a scan completed whose issues say otherwise, or the reverse.
 
 use crate::backlog::{self, Fold, FoldError, WRITE_ATTEMPTS};
-use crate::{Database, on, outbox};
+use crate::{Database, StorageError, notifications, on, outbox};
 use vectispire_domain::ingest::Observed;
 use vectispire_domain::instant::Instant;
 use vectispire_domain::outbox::Outgoing;
@@ -172,6 +172,18 @@ async fn write(
         // What the result's acceptance announces — its audit entry — commits with it or not at all.
         for message in alongside {
             outbox::enqueue_in(&mut transaction, message, None, now).await?;
+        }
+        // And what the scan changed, one row per listening destination: written here, never after,
+        // a notification queued one line later is lost by the very crash the outbox exists to cover.
+        let listeners =
+            notifications::listeners_in(&mut transaction, observed.observation.target).await?;
+        let addressed = listeners
+            .route(&notifications::delta(scan_id, &fold))
+            .map_err(|e| {
+                StorageError::Corrupt(format!("a scan notification that does not serialize: {e}"))
+            })?;
+        for message in &addressed {
+            outbox::enqueue_in(&mut transaction, &message.message, message.team_id, now).await?;
         }
         transaction.commit().await?;
         Ok(Recorded::Accepted {
