@@ -25,6 +25,7 @@ const SCREENS = [
     '/dashboard',
     '/security',
     '/issues',
+    '/triage-rules',
     '/remediation',
     '/remediation-delays',
     '/history',

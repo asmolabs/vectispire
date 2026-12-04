@@ -167,6 +167,8 @@ export const TRIAGE_SAVE = /save|enregistrer|approval|approbation/i;
 /** The sidebar wording for the paths the suites visit. */
 const LINKS: Record<string, string> = {
     '/issues': 'Issues',
+    // Decision 0050: under the backlog, read by every account.
+    '/triage-rules': 'Standing triage rules',
     '/licenses': 'Open Source Licenses',
     '/settings': 'Settings',
     '/audit-log': 'Audit log',
