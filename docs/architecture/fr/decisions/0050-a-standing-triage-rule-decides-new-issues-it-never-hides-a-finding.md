@@ -1,6 +1,6 @@
 # 0050 — Une règle de triage permanente décide des nouvelles issues qu'elle reconnaît ; elle ne cache jamais un constat
 
-**Date :** 2026-12-02 · **Statut :** proposée · **S'appuie sur :** [0007](0007-none-is-not-an-empty-list.md), [0025](0025-siem-events-leave-through-the-outbox.md), [0027](0027-common-migrations-with-type-placeholders.md), [0033](0033-internal-reactions-leave-through-the-outbox.md), [0041](0041-will-not-fix-is-not-not-affected.md), [0043](0043-what-1-0-promises.md) §1–§2, [0047](0047-patch-releases-carry-no-migration.md) · **Décideur :** Laurent Boucher
+**Date :** 2026-12-02 · **Statut :** acceptée (2026-12-04) · **S'appuie sur :** [0007](0007-none-is-not-an-empty-list.md), [0025](0025-siem-events-leave-through-the-outbox.md), [0027](0027-common-migrations-with-type-placeholders.md), [0033](0033-internal-reactions-leave-through-the-outbox.md), [0041](0041-will-not-fix-is-not-not-affected.md), [0043](0043-what-1-0-promises.md) §1–§2, [0047](0047-patch-releases-carry-no-migration.md) · **Décideur :** Laurent Boucher
 
 > Une proposition, écrite avant tout code, pour 1.0.0-rc.4. Le numéro 0048 est tenu par la décision Rust non
 > fusionnée (`docs/adr-0048-rust-2-0`) et 0049 est la preuve par scan ; celle-ci prend 0050. Les questions que
@@ -282,10 +282,13 @@ solution. Reportés à une mineure : les revues de règle et la propagation des 
 solution, le critère « valeurs factices ». Si rc.4 ne doit porter que des corrections, la décision entière
 tient dans 1.1.0 sans changement — elle est additive.
 
-## À trancher
+## Tranché (2026-12-04)
 
-1. **Les secrets** (§5) : id de règle exact, un répertoire dans le chemin, 90 jours, toujours deux personnes.
-   Recommandé tel qu'écrit.
-2. **La révocation renvoie les issues en revue** (§6), le retrait non. Recommandé : les deux verbes.
-3. **L'application rétroactive** reste un triage en masse par une personne (§6). Recommandé.
-4. **rc.4 ou 1.1.0**, et avec quel sous-ensemble (Coût).
+1. **Les secrets** (§5) : tel qu'écrit — id de règle exact, un répertoire dans le chemin, une revue à
+   90 jours au plus, toujours deux personnes.
+2. **La révocation renvoie les issues en revue** (§6), le retrait non : les deux verbes.
+3. **L'application rétroactive** reste un triage en masse par une personne (§6).
+4. **Dans la 1.0.0-rc.4, avec le sous-ensemble recommandé** (Coût) : §1–§5 en entier ; cycle de vie
+   `active`, `retired`, `revoked`, `lapsed`, `refused`, sans revues ; l'aperçu sans son triage en masse
+   prérempli ; portées dépôt et projet. Les revues de règle, la propagation des prolongations, la portée
+   solution et le critère des valeurs fictives sont laissés à une mineure.
