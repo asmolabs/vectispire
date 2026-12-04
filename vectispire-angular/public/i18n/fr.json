@@ -529,7 +529,14 @@
       "integration_token_restored": "Jeton d’intégration de nouveau en service",
       "checklist_contact_changed": "Contact de checklist modifié",
       "checklist_reminder_sent": "Rappel hebdomadaire de checklist envoyé",
-      "integration_enabled_changed": "Intégration activée ou désactivée"
+      "integration_enabled_changed": "Intégration activée ou désactivée",
+      "triage_rule_proposed": "Règle de triage permanente proposée",
+      "triage_rule_approved": "Règle de triage permanente approuvée",
+      "triage_rule_refused": "Règle de triage permanente refusée",
+      "triage_rule_retired": "Règle de triage permanente retirée",
+      "triage_rule_revoked": "Règle de triage permanente révoquée",
+      "triage_rule_lapsed": "Règle de triage permanente échue",
+      "triage_rule_applied": "Règle de triage permanente appliquée par un scan"
     },
     "error_verify": "La vérification de la chaîne n'a pas abouti. Son état est inconnu, ce qui n'est pas la même chose que rompu.",
     "error_load": "Impossible de charger le journal.",

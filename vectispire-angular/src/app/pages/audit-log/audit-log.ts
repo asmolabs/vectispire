@@ -127,6 +127,13 @@ const OPERATION_KEYS: Record<string, string> = {
     CHECKLIST_CONTACT_CHANGED: 'audit_log.operations.checklist_contact_changed',
     CHECKLIST_REMINDER_SENT: 'audit_log.operations.checklist_reminder_sent',
     INTEGRATION_ENABLED_CHANGED: 'audit_log.operations.integration_enabled_changed',
+    TRIAGE_RULE_PROPOSED: 'audit_log.operations.triage_rule_proposed',
+    TRIAGE_RULE_APPROVED: 'audit_log.operations.triage_rule_approved',
+    TRIAGE_RULE_REFUSED: 'audit_log.operations.triage_rule_refused',
+    TRIAGE_RULE_RETIRED: 'audit_log.operations.triage_rule_retired',
+    TRIAGE_RULE_REVOKED: 'audit_log.operations.triage_rule_revoked',
+    TRIAGE_RULE_LAPSED: 'audit_log.operations.triage_rule_lapsed',
+    TRIAGE_RULE_APPLIED: 'audit_log.operations.triage_rule_applied',
     // Named by no `AuditOperation`: kept so that an entry recorded under one still reads.
     LOGIN: 'audit_log.operations.login',
     LOGOUT: 'audit_log.operations.logout',

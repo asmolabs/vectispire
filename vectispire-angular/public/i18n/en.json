@@ -529,7 +529,14 @@
       "integration_token_restored": "Integration token working again",
       "checklist_contact_changed": "Checklist contact changed",
       "checklist_reminder_sent": "Weekly checklist reminder sent",
-      "integration_enabled_changed": "Integration enabled or disabled"
+      "integration_enabled_changed": "Integration enabled or disabled",
+      "triage_rule_proposed": "Standing triage rule proposed",
+      "triage_rule_approved": "Standing triage rule approved",
+      "triage_rule_refused": "Standing triage rule refused",
+      "triage_rule_retired": "Standing triage rule retired",
+      "triage_rule_revoked": "Standing triage rule revoked",
+      "triage_rule_lapsed": "Standing triage rule lapsed",
+      "triage_rule_applied": "Standing triage rule applied by a scan"
     },
     "error_verify": "Verifying the chain did not complete. Its state is unknown, which is not the same thing as broken.",
     "error_load": "Could not load the log.",
