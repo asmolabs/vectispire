@@ -2,6 +2,7 @@ import { provideHttpClient, withXhr } from '@angular/common/http';
 import { useEnglish, useFrench } from '@/app/core/testing/english';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { History } from './history';
 import type { HistoryDecision, HistoryDossier } from '@/app/core/api.models';
@@ -87,7 +88,7 @@ describe('the history screen', () => {
         silenceAnchorNavigation();
         await TestBed.configureTestingModule({
             imports: [History],
-            providers: [provideHttpClient(withXhr()), provideHttpClientTesting()]
+            providers: [provideHttpClient(withXhr()), provideHttpClientTesting(), provideRouter([])]
         }).compileComponents();
 
         useEnglish();
@@ -238,6 +239,32 @@ describe('the history screen', () => {
 
         const text = (fixture.nativeElement as HTMLElement).textContent;
         expect(text.includes('expired automatically') || text.includes('history.expired_auto')).toBe(true);
+    });
+
+    // Decision 0050 §4: a rule's entry has no actor, and is neither a person's decision nor a lapse.
+    it('names a standing rule as what decided an issue nobody looked at, and links to it', () => {
+        load([
+            {
+                fromStatus: 'under_review',
+                toStatus: 'will_not_fix',
+                justification: null,
+                comment: 'Placeholders written for the tests.',
+                actor: null,
+                origin: 'rule',
+                ruleId: 42,
+                occurredAt: '2026-12-04T08:00:00Z',
+                expiresAt: '2027-02-01T00:00:00Z',
+                scanId: 34,
+                version: '1.17.6',
+                previousResolvedAt: null
+            }
+        ]);
+
+        const dom = fixture.nativeElement as HTMLElement;
+        const link = dom.querySelector<HTMLAnchorElement>('[data-testid="decision-rule"]')!;
+        expect(link.getAttribute('href')).toBe('/triage-rules/42');
+        expect(link.textContent).toContain('by standing rule #42');
+        expect(dom.textContent).not.toContain('expired automatically');
     });
 
     it('names a reopening as a scan finding the issue again, with the resolution it ended — not as a lapse', () => {

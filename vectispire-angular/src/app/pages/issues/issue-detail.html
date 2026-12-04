@@ -31,6 +31,17 @@
         <p-card>
             <div class="text-muted-color text-sm">{{ 'history.triage' | translate }}</div>
             <div class="text-lg font-medium mt-1">{{ shown.triage }}</div>
+            <!--
+                Settled by a standing rule at its creation (decision 0050): nobody looked at this issue, and
+                the page says which rule did, so a reader can read what it said and who approved it.
+            -->
+            @if (detail.triageRuleId) {
+                <div class="text-sm mt-1" data-testid="issue-triage-rule">
+                    <a [routerLink]="['/triage-rules', detail.triageRuleId]">{{
+                        'issues.settled_by_rule' | translate: { id: detail.triageRuleId }
+                    }}</a>
+                </div>
+            }
         </p-card>
         <p-card>
             <div class="text-muted-color text-sm">Fix</div>
@@ -261,8 +272,19 @@
                                       | translate: { date: (decision.previousResolvedAt | date: 'dd/MM/yyyy') ?? '' })
                                     : ('history.reopened' | translate)
                             }}</em>
+                        } @else if (decision.origin === 'rule' && decision.ruleId) {
+                            <!-- No actor, by design: nobody looked at the issue; the rule decided it. -->
+                            <a [routerLink]="['/triage-rules', decision.ruleId]" data-testid="decision-rule">{{
+                                'history.by_rule' | translate: { id: decision.ruleId }
+                            }}</a>
                         } @else if (decision.actor) {
                             {{ 'history.by' | translate }} {{ decision.actor }}
+                            @if (decision.ruleId) {
+                                (<a [routerLink]="['/triage-rules', decision.ruleId]" data-testid="decision-rule">{{
+                                    'history.about_rule' | translate: { id: decision.ruleId }
+                                }}</a
+                                >)
+                            }
                         } @else {
                             <em>{{ 'history.expired_auto' | translate }}</em>
                         }

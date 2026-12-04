@@ -7,6 +7,8 @@ import { Exceptions } from './exceptions';
 import { asSchema } from '@/app/core/testing/contract';
 import { useEnglish, useFrench } from '@/app/core/testing/english';
 import type { Schema } from '@/app/core/api.models';
+import { SOLUTION_TREE } from '@/app/core/testing/solutions.fixtures';
+import { repositorySummary } from '@/app/core/testing/targets.fixtures';
 
 /**
  * The exceptions register, and the review that did not exist.
@@ -296,5 +298,109 @@ describe('le registre des exceptions', () => {
         date.dispatchEvent(new Event('input'));
         fixture.detectChanges();
         expect(record().disabled).toBe(false);
+    });
+});
+
+/**
+ * Decision 0050 §4: a standing rule is one exception with many issues under it. Each issue it settled names
+ * it, and the rules are listed with their count — read from the register's first page, the only one that
+ * carries them.
+ */
+describe('the standing rules in the exceptions register', () => {
+    let fixture: ComponentFixture<Exceptions>;
+    let http: HttpTestingController;
+    const dom = () => fixture.nativeElement as HTMLElement;
+
+    const RULED = asSchema('Register', {
+        entries: [
+            {
+                issue_id: 77,
+                identifier: 'generic-api-key',
+                severity: 'high',
+                target_kind: 'REPOSITORY',
+                target_id: 7,
+                target_name: 'payments-api',
+                decision: 'will_not_fix',
+                requested_status: null,
+                justification: null,
+                comment: 'Placeholders written for the tests.',
+                actor: null,
+                origin: 'rule',
+                rule_id: 42,
+                decided_at: '2026-12-04T08:00:00Z',
+                expires_at: '2027-02-01T00:00:00Z',
+                lapsed: false,
+                last_reviewed_at: null,
+                last_reviewed_by: null
+            }
+        ],
+        rules: [
+            {
+                rule_id: 42,
+                state: 'active',
+                finding_type: 'secret',
+                identifier: 'generic-api-key',
+                path_glob: 'src/test/**',
+                repository_id: 7,
+                project_id: null,
+                decision: 'will_not_fix',
+                justification: null,
+                comment: 'Placeholders written for the tests.',
+                expires_at: '2027-02-01T00:00:00Z',
+                proposed_by: 'dev.one',
+                approved_by: 'sec.lead',
+                approved_at: '2026-12-02T09:00:00Z',
+                issues: 13
+            }
+        ],
+        granted: 1,
+        awaiting_approval: 0,
+        lapsed: 0,
+        never_reviewed: 1,
+        next_cursor: 'next'
+    });
+
+    beforeEach(async () => {
+        TestBed.resetTestingModule();
+        await TestBed.configureTestingModule({
+            imports: [Exceptions],
+            providers: [provideHttpClient(withXhr()), provideHttpClientTesting(), provideRouter([])]
+        }).compileComponents();
+        useEnglish();
+        fixture = TestBed.createComponent(Exceptions);
+        http = TestBed.inject(HttpTestingController);
+        fixture.detectChanges();
+        http.expectOne((call) => call.url === '/api/v1/exceptions').flush(RULED);
+        // The scopes are named only because there is a rule to name them for.
+        http.expectOne('/api/v1/repositories').flush([repositorySummary(7, { displayName: 'payments-api' })]);
+        http.expectOne('/api/v1/solutions').flush(SOLUTION_TREE);
+        fixture.detectChanges();
+    }, 20_000);
+
+    it('names the rule an issue was settled by, where a person would be named', () => {
+        const link = dom().querySelector<HTMLAnchorElement>('[data-testid="exception-rule"]')!;
+        expect(link.getAttribute('href')).toBe('/triage-rules/42');
+        expect(link.textContent).toContain('Standing rule #42');
+    });
+
+    it('lists each rule with its match, its scope, its count of issues and who approved it', () => {
+        const section = dom().querySelector('[data-testid="exception-rules"]')!;
+        const text = section.textContent?.replace(/\s+/g, ' ') ?? '';
+        expect(text).toContain('Rule #42');
+        expect(text).toContain('Active');
+        expect(text).toContain('src/test/**');
+        expect(text).toContain('Repository payments-api');
+        expect(text).toContain('sec.lead');
+        expect(section.querySelector('[data-testid="exception-rule-issues"]')?.textContent?.trim()).toBe('13');
+    });
+
+    it('keeps the rules when a later page, which sends none, is read', () => {
+        fixture.componentInstance.more();
+        http.expectOne((call) => call.url === '/api/v1/exceptions' && call.params.get('cursor') === 'next').flush(
+            asSchema('Register', { ...RULED, entries: [], rules: [], next_cursor: null })
+        );
+        fixture.detectChanges();
+
+        expect(dom().querySelector('[data-testid="exception-rules"]')).not.toBeNull();
     });
 });

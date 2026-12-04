@@ -1040,6 +1040,13 @@
     "cve_reference": "Référence CVE"
   },
   "exceptions": {
+    "by_rule": "Règle permanente n° {{id}}",
+    "rules": {
+      "title": "Règles de triage permanentes",
+      "subtitle": "Chaque règle est une exception qui couvre plusieurs vulnérabilités : celles qu’elle a reconnues ont été tranchées dès qu’un scan les a créées, avec la date de revue de la règle. Elles figurent ci-dessus, chacune nommant la règle.",
+      "issues": "Vulnérabilités",
+      "approved": "Proposée · approuvée"
+    },
     "title": "Registre des exceptions",
     "subtitle": "Ce que quelqu'un a décidé de ne pas corriger, et sous quelles conditions. Un backlog vert veut dire deux choses très différentes selon qu'il a été nettoyé ou argumenté.",
     "granted": "acceptations en vigueur",
@@ -1217,6 +1224,8 @@
     "loaded": "verdicts chargés"
   },
   "history": {
+    "by_rule": "par la règle permanente n° {{id}} — personne n’a examiné cette vulnérabilité",
+    "about_rule": "règle permanente n° {{id}}",
     "title": "Historique",
     "subtitle": "Ce que chaque scan a observé, sur quelle version, et quelles décisions ont été prises.",
     "repository": "Dépôt",
@@ -1337,6 +1346,7 @@
   },
   "issues": {
     "propose_rule": "Proposer une règle permanente",
+    "settled_by_rule": "Tranchée par la règle permanente n° {{id}}",
     "weekly": {
       "open_at": "Issues ouvertes au {{date}}",
       "open_at_category": "Issues {{category}} ouvertes au {{date}}",
