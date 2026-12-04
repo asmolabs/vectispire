@@ -1384,3 +1384,78 @@ describe('applying the advisor suggestion', () => {
         expect(triageOf(fixture.debugElement).triageStatus).toBe('affected');
     });
 });
+
+/**
+ * Decision 0050: a standing rule proposed from the backlog takes what the list is narrowed to. The link's
+ * parameters are read from the DOM — what the form receives is the anchor's address, not the page's state.
+ */
+describe('proposing a standing rule from the backlog', () => {
+    async function open(role: string, queryParams: Record<string, string>): Promise<HTMLElement> {
+        TestBed.resetTestingModule();
+        TestBed.configureTestingModule({
+            imports: [Issues],
+            providers: [
+                provideHttpClient(withXhr()),
+                provideHttpClientTesting(),
+                provideRouter([]),
+                {
+                    provide: ActivatedRoute,
+                    useValue: {
+                        snapshot: { queryParamMap: convertToParamMap(queryParams) },
+                        queryParamMap: of(convertToParamMap(queryParams))
+                    }
+                }
+            ]
+        });
+        TestBed.inject(SessionStore).open('token', sessionUser(role));
+        useEnglish();
+        const fixture = TestBed.createComponent(Issues);
+        const http = TestBed.inject(HttpTestingController);
+        fixture.detectChanges();
+        for (const request of http.match(() => true)) {
+            if (request.request.url.endsWith('/ai-advisor/status')) request.flush(aiAdvisorStatus(false));
+            else if (request.request.url.endsWith('/solutions')) request.flush(EMPTY_TREE);
+            else if (request.request.url.endsWith('/issues')) {
+                request.flush(asSchema('IssuePage', { items: [], total: 0, limit: 50, offset: 0 }));
+            } else request.flush([]);
+        }
+        fixture.detectChanges();
+        await fixture.whenStable();
+        return fixture.nativeElement as HTMLElement;
+    }
+
+    function proposal(dom: HTMLElement): URL {
+        const link = dom.querySelector<HTMLAnchorElement>('[data-testid="issues-propose-rule"]');
+        expect(link).not.toBeNull();
+        return new URL(link!.href, 'http://x');
+    }
+
+    it('carries the type, the exact identifier and the repository', async () => {
+        const url = proposal(
+            await open('USER', { type: 'secret', identifier: 'generic-api-key', repository_id: '7', severity: 'high' })
+        );
+
+        expect(url.pathname).toBe('/triage-rules/new');
+        // The severity is no term of a rule, and is left behind rather than turned into one.
+        expect(Object.fromEntries(url.searchParams)).toEqual({
+            type: 'secret',
+            identifier: 'generic-api-key',
+            repository_id: '7'
+        });
+    });
+
+    it('carries a project, and never an image, which no rule covers', async () => {
+        expect(
+            Object.fromEntries(proposal(await open('USER', { project_id: '12', type: 'sast' })).searchParams)
+        ).toEqual({
+            type: 'sast',
+            project_id: '12'
+        });
+        expect(proposal(await open('USER', { container_id: '3' })).searchParams.size).toBe(0);
+    });
+
+    it('is not offered to an auditor, who may not propose', async () => {
+        const dom = await open('AUDITOR', { type: 'secret' });
+        expect(dom.querySelector('[data-testid="issues-propose-rule"]')).toBeNull();
+    });
+});

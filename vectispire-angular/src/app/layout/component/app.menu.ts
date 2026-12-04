@@ -44,6 +44,10 @@ export class AppMenu {
             { label: this.i18n.t('menu.posture'), icon: 'pi pi-fw pi-shield', routerLink: ['/security'] },
             { label: this.i18n.t('menu.issues'), icon: 'pi pi-fw pi-exclamation-triangle', routerLink: ['/issues'] },
 
+            // **Under the backlog, because a rule is a triage decision written for issues not seen yet**
+            // (decision 0050): read by every account, like the backlog, for the rules whose scope it sees.
+            { label: this.i18n.t('menu.triage_rules'), icon: 'pi pi-fw pi-filter', routerLink: ['/triage-rules'] },
+
             // **Directly after the list of findings, and nowhere else.** One says what is wrong,
             // the other what is being done about it; separating them in the menu separated the
             // question from its answer.
