@@ -38,6 +38,16 @@ impl Visibility {
         }
     }
 
+    /// A row's target, which a broken row may not name: such a row is seen by an unrestricted reader
+    /// only — never handed to a restricted one because its columns say nothing.
+    #[must_use]
+    pub fn permits_row(&self, target: Option<ScanTarget>) -> bool {
+        match target {
+            Some(target) => self.permits(target),
+            None => matches!(self, Self::Everything),
+        }
+    }
+
     /// `Ok` when visible, [`NotVisible`] otherwise — the one refusal a target route answers.
     pub fn require(&self, target: ScanTarget) -> Result<(), NotVisible> {
         if self.permits(target) {

@@ -119,7 +119,7 @@ pub struct AuditVerification {
 
 // ---- targets ------------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LastScan {
     pub id: i64,
@@ -128,25 +128,8 @@ pub struct LastScan {
     pub error: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RepositorySummary {
-    pub id: i64,
-    pub name: String,
-    pub display_name: Option<String>,
-    pub url: String,
-    pub branch: Option<String>,
-    pub sub_path: Option<String>,
-    pub tier: Option<String>,
-    pub project_id: Option<i64>,
-    pub project_name: Option<String>,
-    pub open_issues: u64,
-    pub scan_manual_only: bool,
-    pub scan_cron: Option<String>,
-    pub scan_interval_minutes: Option<i32>,
-    pub required_agent_label: Option<String>,
-    pub last_scan: Option<LastScan>,
-}
+/// The repository list's row — defined with the container list's, an external contract.
+pub use crate::target_view::RepositorySummary;
 
 // ---- gate ---------------------------------------------------------------------------------
 

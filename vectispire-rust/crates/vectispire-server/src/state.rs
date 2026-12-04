@@ -30,6 +30,8 @@ pub struct Inner {
     pub queue: vectispire_domain::queue::Policy,
     pub scanning: Scanning,
     pub throttle: LoginThrottle,
+    /// Each integration key's request budget: a leaked or looping key cannot flood the control plane.
+    pub key_budget: crate::auth::KeyBudget,
     /// Every outbound destination is checked by it: the policy on private addresses, the metadata
     /// ranges, and Vectispire's own endpoints (the daemon, the database, the cluster's API).
     pub outbound: OutboundGuard,
@@ -123,6 +125,7 @@ impl AppState {
             queue: vectispire_domain::queue::Policy::default(),
             scanning,
             throttle: LoginThrottle::default(),
+            key_budget: crate::auth::KeyBudget::default(),
             outbound: outbound.guard,
             git_hosts: outbound.git_hosts,
             http,

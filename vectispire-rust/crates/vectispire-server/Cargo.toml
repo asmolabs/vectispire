@@ -24,6 +24,14 @@ required-features = ["db-tests"]
 name = "notifications"
 required-features = ["db-tests"]
 
+[[test]]
+name = "ci_api"
+required-features = ["db-tests"]
+
+[[test]]
+name = "siem"
+required-features = ["db-tests"]
+
 [[bin]]
 name = "vectispire"
 path = "src/main.rs"
@@ -38,6 +46,7 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+tokio-rustls.workspace = true
 tower.workspace = true
 tower-http.workspace = true
 tracing.workspace = true
@@ -46,6 +55,7 @@ uuid.workspace = true
 vectispire-crypto.workspace = true
 vectispire-domain.workspace = true
 vectispire-storage.workspace = true
+webpki-roots.workspace = true
 
 [dev-dependencies]
 http-body-util = "0.1"

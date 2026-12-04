@@ -15,6 +15,7 @@ use vectispire_domain::api::{
 };
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::problem::ProblemCode;
+use vectispire_domain::siem::SecurityEventType;
 use vectispire_storage::audit::Record;
 use vectispire_storage::sessions::{self, Origin, Session};
 use vectispire_storage::users::{self, Account};
@@ -55,10 +56,13 @@ pub async fn login(
     if let Some(wait) = state.throttle.wait(&keys, now) {
         let seconds = u64::try_from(wait.whole_seconds()).unwrap_or(0).max(1);
         state
-            .audit(refused(
-                AuditOperation::LoginBlocked,
-                format!("Attempt refused by the throttle ({seconds}s to wait)"),
-            ))
+            .audit(
+                refused(
+                    AuditOperation::LoginBlocked,
+                    format!("Attempt refused by the throttle ({seconds}s to wait)"),
+                )
+                .signalling(SecurityEventType::SignInThrottled),
+            )
             .await;
         return Err(ApiError::throttled(ProblemCode::RateLimited, wait));
     }
@@ -162,7 +166,7 @@ pub async fn logout(
     State(state): State<AppState>,
     caller: Caller<OwnAccount>,
 ) -> ApiResult<StatusCode> {
-    sessions::delete(&state.db, &caller.session_hash).await?;
+    sessions::delete(&state.db, &caller.credential.hash).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -181,11 +185,15 @@ pub async fn change_password(
     if let Some(wait) = state.throttle.wait(&keys, now) {
         let seconds = u64::try_from(wait.whole_seconds()).unwrap_or(0).max(1);
         state
-            .audit(caller.record(
-                AuditOperation::LoginBlocked,
-                &resource,
-                format!("Password change refused by the throttle ({seconds}s to wait)"),
-            ))
+            .audit(
+                caller
+                    .record(
+                        AuditOperation::LoginBlocked,
+                        &resource,
+                        format!("Password change refused by the throttle ({seconds}s to wait)"),
+                    )
+                    .signalling(SecurityEventType::SignInThrottled),
+            )
             .await;
         return Err(ApiError::throttled(ProblemCode::RateLimited, wait));
     }
@@ -214,7 +222,7 @@ pub async fn change_password(
         account.id,
         &hash,
         now,
-        Some(&caller.session_hash),
+        Some(&caller.credential.hash),
     )
     .await?;
     let keys_note = match revoked.len() {

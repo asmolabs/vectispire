@@ -5,9 +5,14 @@ mod agent_plugins;
 mod agents_admin;
 mod audit;
 mod auth;
+mod containers;
 mod gate;
 mod health;
+mod issues;
 mod repositories;
+mod scan_trigger;
+mod scans;
+mod siem;
 
 use crate::error::ApiError;
 use crate::headers::security_headers;
@@ -39,6 +44,20 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
         )
         .route("/api/v1/audit-log/verify", get(audit::verify))
         .route("/api/v1/repositories", get(repositories::list))
+        .route(
+            "/api/v1/repositories/{id}/scan",
+            post(repositories::trigger_scan),
+        )
+        .route("/api/v1/containers", get(containers::list))
+        .route(
+            "/api/v1/containers/{id}/scan",
+            post(containers::trigger_scan),
+        )
+        .route("/api/v1/scans", get(scans::history))
+        .route("/api/v1/scans/{id}", get(scans::detail))
+        .route("/api/v1/scans/{id}/sbom", get(scans::sbom))
+        .route("/api/v1/issues", get(issues::list))
+        .route("/api/v1/issues/{id}", get(issues::detail))
         .route("/api/v1/agent/hello", post(agent::hello))
         .route("/api/v1/agent/jobs", get(agent::claim_job))
         .route(
@@ -92,6 +111,8 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
             "/api/v1/gate/policies/{kind}/{id}",
             axum::routing::put(gate::store_for_target).delete(gate::clear),
         )
+        .route("/api/v1/siem/config", get(siem::config).put(siem::save))
+        .route("/api/v1/siem/test", post(siem::test))
         .route("/actuator/health", get(health::health))
         // An unmapped API path, in Vectispire's words: deny by default.
         .route("/api/{*rest}", axum::routing::any(no_such_route))

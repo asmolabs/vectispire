@@ -1,34 +1,55 @@
 //! Who is calling, and whether the route admits them.
 //!
-//! **The requirement is a type.** A handler takes `Caller<Administrator>` or
-//! `Caller<GovernanceReader>`; the extractor refuses before the handler runs, so a handler cannot
-//! forget its check — only its parameter, and then it is anonymous and must be listed in
-//! `routes::ANONYMOUS`, which a test holds against the router.
+//! **The requirement is a type, and so is the credential a route accepts.** A handler takes
+//! `Caller<Administrator>` — a session only — or `Caller<AnyAccount, ReadScope>` — a session, or an
+//! integration API key holding the `read` scope (decision 0024). The extractor refuses before the
+//! handler runs, so a handler cannot forget its check — only its parameter, and then it is anonymous
+//! and must be listed in `routes::ANONYMOUS`, which a test holds against the router. Where Java needed
+//! `@AcceptsApiKey` and an interceptor reading it, a key reaches exactly the routes whose signature
+//! names a scope; nothing administrative names one.
 //!
-//! **A role is not authorization over data.** `Caller` says who is signed in and what role they
-//! hold; which targets they may see is [`Caller::allowance`], resolved per request and passed to
-//! the query. A target outside it is answered 404.
+//! **A key acts for its account, never beyond it**: the account's role still decides what the key
+//! may do on the routes it reaches, and the key's restriction is intersected with the account's
+//! visibility ([`Caller::allowance`]).
+//!
+//! **A role is not authorization over data.** `Caller` says who is calling and what role they hold;
+//! which targets they may see is [`Caller::allowance`], resolved per request and passed to the query.
+//! A target outside it is answered 404.
 
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 use axum::extract::{ConnectInfo, FromRequestParts};
-use axum::http::{Method, header, request::Parts};
+use axum::http::{HeaderMap, Method, StatusCode, header, request::Parts};
+use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::net::SocketAddr;
+use std::sync::Mutex;
+use vectispire_domain::api_key::{ApiKeyScope, java_attribution};
 use vectispire_domain::audit::AuditOperation;
+use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::role::Role;
 use vectispire_domain::session::{SessionState, bearer_token};
+use vectispire_domain::visibility::Visibility;
+use vectispire_storage::api_keys::{self, StoredKey};
 use vectispire_storage::audit::Record;
 use vectispire_storage::users::Account;
-use vectispire_storage::{sessions, users, visibility};
+use vectispire_storage::{agents, sessions, users, visibility};
 
 const UNAUTHENTICATED: &str =
     "Authentication required: sign in, or send a valid credential as a bearer token.";
 const FORBIDDEN: &str = "This credential is not allowed to call this route.";
 const PASSWORD_CHANGE: &str = "A password change is required before any other action.";
+const NO_AGENT_KEY: &str = "This route does not accept an agent key.";
+const NO_API_KEY: &str = "This route does not accept an API key.";
 
-/// What a route requires of its caller.
+/// `zsk_` and eight characters: what a key is looked up by before its hash is checked.
+const KEY_PREFIX_LENGTH: usize = 12;
+/// The alias the contract has always announced, for clients that cannot set `Authorization`. A key
+/// only: a session token presented there is not looked at.
+const API_KEY_HEADER: &str = "x-api-key";
+
+/// What a route requires of its caller's role.
 pub trait Requirement: Send + Sync + 'static {
     fn admits(role: Role) -> bool;
     /// Whether an account that owes a password change may call it — Java's `@PasswordChangeGate`:
@@ -77,6 +98,117 @@ requirement!(
     PlatformGovernor, |role| role.governs_platform()
 );
 
+/// A signed-in browser's session: the stored hash of the token it came with.
+#[derive(Debug, Clone)]
+pub struct Session {
+    pub hash: String,
+}
+
+/// An integration API key, acting for its account.
+#[derive(Debug, Clone)]
+pub struct IntegrationKey {
+    pub id: String,
+    pub name: String,
+    restriction: Visibility,
+}
+
+/// The credential a request came with, on a route that accepts a key beside a session.
+#[derive(Debug, Clone)]
+pub enum Credential {
+    Session(Session),
+    Key(IntegrationKey),
+}
+
+/// What a held credential says about the request beyond its account.
+pub trait Held: Send + Sync + std::fmt::Debug + 'static {
+    /// The narrowing the credential itself carries: everything for a session, the key's target for a
+    /// restricted key.
+    fn restriction(&self) -> Visibility;
+    /// The key's name, when the request came with one: its writes are recorded under it.
+    fn key_name(&self) -> Option<&str>;
+}
+
+impl Held for Session {
+    fn restriction(&self) -> Visibility {
+        Visibility::Everything
+    }
+    fn key_name(&self) -> Option<&str> {
+        None
+    }
+}
+
+impl Held for Credential {
+    fn restriction(&self) -> Visibility {
+        match self {
+            Self::Session(session) => session.restriction(),
+            Self::Key(key) => key.restriction.clone(),
+        }
+    }
+    fn key_name(&self) -> Option<&str> {
+        match self {
+            Self::Session(_) => None,
+            Self::Key(key) => Some(&key.name),
+        }
+    }
+}
+
+/// Which credentials a route accepts besides a session: none ([`SessionOnly`], the default), or an
+/// integration key holding one scope.
+pub trait Admission: Send + Sync + 'static {
+    type Credential: Held;
+    /// The scope a key must hold here; `None`: no key at all.
+    const SCOPE: Option<ApiKeyScope>;
+    fn session(session: Session) -> Self::Credential;
+    /// Called only with a key whose scope [`Self::SCOPE`] is.
+    fn key(key: IntegrationKey) -> Option<Self::Credential>;
+}
+
+/// A session and nothing else: the screens', the administration's.
+#[derive(Debug)]
+pub struct SessionOnly;
+
+impl Admission for SessionOnly {
+    type Credential = Session;
+    const SCOPE: Option<ApiKeyScope> = None;
+    fn session(session: Session) -> Session {
+        session
+    }
+    fn key(_: IntegrationKey) -> Option<Session> {
+        None
+    }
+}
+
+macro_rules! key_scope {
+    ($(#[$doc:meta])* $name:ident => $scope:expr) => {
+        $(#[$doc])*
+        #[derive(Debug)]
+        pub struct $name;
+        impl Admission for $name {
+            type Credential = Credential;
+            const SCOPE: Option<ApiKeyScope> = Some($scope);
+            fn session(session: Session) -> Credential {
+                Credential::Session(session)
+            }
+            fn key(key: IntegrationKey) -> Option<Credential> {
+                Some(Credential::Key(key))
+            }
+        }
+    };
+}
+
+key_scope!(
+    /// `@AcceptsApiKey(READ)`: the backlog, the inventory, the scan history.
+    ReadScope => ApiKeyScope::Read
+);
+key_scope!(
+    /// `@AcceptsApiKey(SCAN)`: a scan requested, a gate verdict recorded.
+    ScanScope => ApiKeyScope::Scan
+);
+key_scope!(
+    /// `@AcceptsApiKey(EXPORT)`: the exports.
+    ExportScope => ApiKeyScope::Export
+);
+
 /// Where a request came from. The peer address: `X-Forwarded-For` is not read until trusted
 /// proxies are configurable — believing it from anyone would let a client choose its throttle key.
 #[derive(Debug, Clone)]
@@ -117,20 +249,36 @@ fn client_of(parts: &Parts) -> Client {
     }
 }
 
-/// A signed-in caller the route admits.
+/// A caller the route admits: an account, and the credential it came with.
 #[derive(Debug)]
-pub struct Caller<R: Requirement> {
+pub struct Caller<R: Requirement, A: Admission = SessionOnly> {
     pub account: Account,
-    /// The stored hash of the session the request came with.
-    pub session_hash: String,
+    pub credential: A::Credential,
     pub client: Client,
-    requirement: PhantomData<R>,
+    requirement: PhantomData<(R, A)>,
 }
 
-impl<R: Requirement> Caller<R> {
-    /// What this caller may see — the account's grants, its teams', its projects'.
+impl<R: Requirement, A: Admission> Caller<R, A> {
+    /// What this caller may see: the account's grants — its own, its teams', its projects' —
+    /// **intersected** with the credential's restriction. A key narrowed to a target reveals no
+    /// project through its account's grants.
     pub async fn allowance(&self, state: &AppState) -> ApiResult<visibility::Allowance> {
-        Ok(visibility::allowance(&state.db, self.account.id, self.account.role).await?)
+        let account = visibility::allowance(&state.db, self.account.id, self.account.role).await?;
+        let restriction = self.credential.restriction();
+        if restriction == Visibility::Everything {
+            return Ok(account);
+        }
+        Ok(visibility::Allowance {
+            visibility: account.visibility.and(restriction),
+            granted_projects: std::collections::BTreeSet::new(),
+        })
+    }
+
+    /// Who this caller's actions are recorded under: the account, with the key beside it when one was
+    /// used — `alice (API key ci)`.
+    #[must_use]
+    pub fn actor(&self) -> String {
+        actor_name(&self.account.username, self.credential.key_name())
     }
 
     /// The audit record of something this caller did, from where they did it.
@@ -142,7 +290,7 @@ impl<R: Requirement> Caller<R> {
         description: impl Into<String>,
     ) -> Record {
         Record::new(operation, resource_id, description)
-            .by(self.account.username.clone())
+            .by(self.actor())
             .from_client(
                 Some(self.client.address.clone()),
                 self.client.user_agent.clone(),
@@ -150,7 +298,23 @@ impl<R: Requirement> Caller<R> {
     }
 }
 
-impl<R: Requirement> FromRequestParts<AppState> for Caller<R> {
+fn actor_name(username: &str, key_name: Option<&str>) -> String {
+    key_name.map_or_else(
+        || username.to_owned(),
+        |name| java_attribution(username, name),
+    )
+}
+
+/// Who a request's credential turned out to be, before the route has a say.
+enum Presented {
+    Session(Account, Session),
+    /// An integration key whose account is active.
+    Key(Account, IntegrationKey, vectispire_domain::api_key::Scopes),
+    /// An agent's key: authenticated, and kept on the agent protocol.
+    Agent,
+}
+
+impl<R: Requirement, A: Admission> FromRequestParts<AppState> for Caller<R, A> {
     type Rejection = ApiError;
 
     async fn from_request_parts(
@@ -158,41 +322,39 @@ impl<R: Requirement> FromRequestParts<AppState> for Caller<R> {
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
         let client = client_of(parts);
-        let token = parts
-            .headers
-            .get(header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .and_then(bearer_token)
-            .ok_or_else(|| ApiError::unauthorized(UNAUTHENTICATED))?;
-        let session_hash = vectispire_crypto::session_hash_of(token);
-        let db = &state.db;
-        let session = sessions::find(db, &session_hash)
+        let presented = present(&parts.headers, state)
             .await?
             .ok_or_else(|| ApiError::unauthorized(UNAUTHENTICATED))?;
 
-        let now = state.clock.now();
-        let lapsed = now >= session.expires_at
-            || state
-                .sessions
-                .state_of(session.created_at, session.last_seen_at, now)
-                != SessionState::Active;
-        if lapsed {
-            // An expired session is gone, not merely refused: the row has no further use.
-            sessions::delete(db, &session_hash).await?;
-            return Err(ApiError::unauthorized(UNAUTHENTICATED));
+        // Java's order: the password change (an interceptor), then the credential's confinement (an
+        // interceptor), then the role (method security, at the handler).
+        let (account, credential, key_scopes) = match presented {
+            Presented::Agent => return Err(not_accepted(NO_AGENT_KEY)),
+            Presented::Session(account, session) => (account, Admitted::Session(session), None),
+            Presented::Key(account, key, scopes) => (account, Admitted::Key(key), Some(scopes)),
+        };
+        if account.must_change_password && !R::DURING_PASSWORD_CHANGE {
+            return Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                ProblemCode::PasswordChangeRequired,
+                PASSWORD_CHANGE,
+            ));
         }
-        if state
-            .sessions
-            .should_record_activity(session.last_seen_at, now)
-        {
-            sessions::touch(db, &session_hash, now).await?;
-        }
-
-        let account = users::find_by_id(db, session.user_id)
-            .await?
-            .filter(|a| a.active)
-            .ok_or_else(|| ApiError::unauthorized(UNAUTHENTICATED))?;
-
+        let credential = match credential {
+            Admitted::Session(session) => A::session(session),
+            Admitted::Key(key) => {
+                let Some(scope) = A::SCOPE else {
+                    return Err(not_accepted(NO_API_KEY));
+                };
+                if !key_scopes.is_some_and(|scopes| scopes.contains(scope)) {
+                    return Err(not_accepted(format!(
+                        "This API key lacks the {scope} scope."
+                    )));
+                }
+                state.key_budget.spend(&key.id, state.clock.now())?;
+                A::key(key).ok_or_else(|| not_accepted(NO_API_KEY))?
+            }
+        };
         if !R::admits(account.role) {
             state
                 .audit(
@@ -201,24 +363,202 @@ impl<R: Requirement> FromRequestParts<AppState> for Caller<R> {
                         parts.uri.path(),
                         "Access denied: Access Denied",
                     )
-                    .by(account.username.clone())
+                    .by(actor_name(&account.username, credential.key_name()))
                     .from_client(Some(client.address.clone()), client.user_agent.clone()),
                 )
                 .await;
             return Err(ApiError::forbidden(FORBIDDEN));
         }
-        if account.must_change_password && !R::DURING_PASSWORD_CHANGE {
-            return Err(ApiError::new(
-                axum::http::StatusCode::FORBIDDEN,
-                ProblemCode::PasswordChangeRequired,
-                PASSWORD_CHANGE,
-            ));
-        }
         Ok(Self {
             account,
-            session_hash,
+            credential,
             client,
             requirement: PhantomData,
+        })
+    }
+}
+
+enum Admitted {
+    Session(Session),
+    Key(IntegrationKey),
+}
+
+fn not_accepted(detail: impl Into<String>) -> ApiError {
+    ApiError::new(
+        StatusCode::FORBIDDEN,
+        ProblemCode::CredentialNotAccepted,
+        detail,
+    )
+}
+
+/// The one reading of the request's credential (`BearerAuthenticationFilter`): `Authorization: Bearer`
+/// is a session if one has that token, a key otherwise; with no `Authorization` header at all,
+/// `X-API-Key` is a key. `None`: nobody — the route answers 401.
+async fn present(headers: &HeaderMap, state: &AppState) -> ApiResult<Option<Presented>> {
+    let header_value = |name: header::HeaderName| headers.get(name).and_then(|v| v.to_str().ok());
+    let key_token = match headers.get(header::AUTHORIZATION) {
+        Some(value) => {
+            let Some(token) = value.to_str().ok().and_then(bearer_token) else {
+                return Ok(None);
+            };
+            if let Some(session) = session(state, token).await? {
+                return Ok(Some(session));
+            }
+            token
+        }
+        None => match header_value(header::HeaderName::from_static(API_KEY_HEADER))
+            .filter(|v| !v.trim().is_empty())
+        {
+            Some(token) => token,
+            None => return Ok(None),
+        },
+    };
+    let Some(key) = resolve_key(state, key_token).await? else {
+        return Ok(None);
+    };
+    if key.scopes.contains(ApiKeyScope::Agent) {
+        // An agent's key is its agent's, never an account's; without an agent it is nobody.
+        return Ok(agents::agent_for_key(&state.db, &key.id)
+            .await?
+            .map(|_| Presented::Agent));
+    }
+    // A key issued before keys had an owner, or whose account is gone or deactivated, is nobody: a key
+    // must not outlive the account whose authority it borrows.
+    let Some(owner) = key.owner_user_id else {
+        return Ok(None);
+    };
+    let Some(account) = users::find_by_id(&state.db, owner)
+        .await?
+        .filter(|a| a.active)
+    else {
+        return Ok(None);
+    };
+    let restriction = key.restriction();
+    Ok(Some(Presented::Key(
+        account,
+        IntegrationKey {
+            id: key.id,
+            name: key.name,
+            restriction,
+        },
+        key.scopes,
+    )))
+}
+
+/// The session a token opens, if it is current; an expired one is deleted on the way.
+async fn session(state: &AppState, token: &str) -> ApiResult<Option<Presented>> {
+    let hash = vectispire_crypto::session_hash_of(token);
+    let db = &state.db;
+    let Some(session) = sessions::find(db, &hash).await? else {
+        return Ok(None);
+    };
+    let now = state.clock.now();
+    let lapsed = now >= session.expires_at
+        || state
+            .sessions
+            .state_of(session.created_at, session.last_seen_at, now)
+            != SessionState::Active;
+    if lapsed {
+        // An expired session is gone, not merely refused: the row has no further use.
+        sessions::delete(db, &hash).await?;
+        return Ok(None);
+    }
+    if state
+        .sessions
+        .should_record_activity(session.last_seen_at, now)
+    {
+        sessions::touch(db, &hash, now).await?;
+    }
+    Ok(users::find_by_id(db, session.user_id)
+        .await?
+        .filter(|a| a.active)
+        .map(|account| Presented::Session(account, Session { hash })))
+}
+
+/// The key a presented token is, verified against its Argon2id hash under the derivation bound;
+/// `None` for anything else, an expired key included. It never says *why*: telling "unknown" from
+/// "expired" tells whoever is probing which half of a guess was right.
+pub async fn resolve_key(state: &AppState, presented: &str) -> ApiResult<Option<StoredKey>> {
+    let token = vectispire_domain::text::java_trim(presented);
+    let Some(prefix) = token
+        .get(..KEY_PREFIX_LENGTH)
+        .filter(|_| token.len() > KEY_PREFIX_LENGTH)
+    else {
+        return Ok(None);
+    };
+    let now = state.clock.now();
+    for candidate in api_keys::candidates(&state.db, prefix).await? {
+        if !state
+            .verify_password(token.to_owned(), Some(candidate.key_hash.clone()))
+            .await?
+        {
+            continue;
+        }
+        if candidate.expires_at.is_some_and(|expiry| expiry <= now) {
+            return Ok(None);
+        }
+        api_keys::mark_used(&state.db, &candidate.id, now).await?;
+        return Ok(Some(candidate));
+    }
+    Ok(None)
+}
+
+/// Requests per key per minute (`vectispire.security.api-key-requests-per-minute`): a leaked or looping
+/// key cannot flood the control plane.
+const KEY_REQUESTS_PER_MINUTE: f64 = 600.0;
+/// Budgets remembered at once; the least recently used is forgotten past it.
+const TRACKED_KEYS: usize = 10_000;
+
+/// One bucket per integration key, refilled greedily — `CredentialConfinement`'s.
+#[derive(Debug, Default)]
+pub struct KeyBudget {
+    buckets: Mutex<HashMap<String, Bucket>>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Bucket {
+    tokens: f64,
+    refilled_at: Instant,
+}
+
+impl KeyBudget {
+    /// Takes one request from the key's budget, or refuses with how long to wait.
+    fn spend(&self, key_id: &str, now: Instant) -> ApiResult<()> {
+        let per_second = KEY_REQUESTS_PER_MINUTE / 60.0;
+        let mut buckets = self
+            .buckets
+            .lock()
+            .map_err(|_| ApiError::internal(&"the key budget's lock is poisoned"))?;
+        if !buckets.contains_key(key_id) && buckets.len() >= TRACKED_KEYS {
+            let oldest = buckets
+                .iter()
+                .min_by_key(|(_, bucket)| bucket.refilled_at)
+                .map(|(id, _)| id.clone());
+            if let Some(oldest) = oldest {
+                buckets.remove(&oldest);
+            }
+        }
+        let bucket = buckets.entry(key_id.to_owned()).or_insert(Bucket {
+            tokens: KEY_REQUESTS_PER_MINUTE,
+            refilled_at: now,
+        });
+        let elapsed = (now - bucket.refilled_at).as_seconds_f64().max(0.0);
+        bucket.tokens = (bucket.tokens + elapsed * per_second).min(KEY_REQUESTS_PER_MINUTE);
+        bucket.refilled_at = now;
+        if bucket.tokens >= 1.0 {
+            bucket.tokens -= 1.0;
+            return Ok(());
+        }
+        let wait = Duration::seconds_f64((1.0 - bucket.tokens) / per_second);
+        // `Math.max(1, retryAfter.toSeconds())`: whole seconds, truncated, at least one.
+        let seconds = u64::try_from(wait.whole_seconds()).unwrap_or(0).max(1);
+        Err(ApiError {
+            retry_after_seconds: Some(seconds),
+            ..ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                ProblemCode::RateLimited,
+                format!("This API key has made too many requests. Try again in {seconds} seconds."),
+            )
         })
     }
 }
@@ -230,3 +570,42 @@ pub const ANONYMOUS: &[(Method, &str)] = &[
     (Method::POST, "/api/v1/auth/login"),
     (Method::GET, "/api/v1/auth/methods"),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_spends_its_minute_and_waits_for_the_refill() {
+        let budget = KeyBudget::default();
+        let start = Instant::utc(2026, 6, 1, 12, 0, 0).unwrap_or(Instant::EPOCH);
+        for _ in 0..600 {
+            assert!(budget.spend("k", start).is_ok());
+        }
+        let refused = budget
+            .spend("k", start)
+            .err()
+            .map(|e| (e.status, e.code, e.detail, e.retry_after_seconds));
+        assert_eq!(
+            refused,
+            Some((
+                StatusCode::TOO_MANY_REQUESTS,
+                "rate-limited".to_owned(),
+                "This API key has made too many requests. Try again in 1 seconds.".to_owned(),
+                Some(1)
+            ))
+        );
+        // Another key has its own budget; a tenth of a second refills one request.
+        assert!(budget.spend("other", start).is_ok());
+        assert!(
+            budget
+                .spend("k", start + Duration::milliseconds(100))
+                .is_ok()
+        );
+        assert!(
+            budget
+                .spend("k", start + Duration::milliseconds(100))
+                .is_err()
+        );
+    }
+}

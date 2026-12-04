@@ -4075,6 +4075,7 @@ dependencies = [
  "thiserror 2.0.21",
  "time",
  "tokio",
+ "tokio-rustls",
  "tower",
  "tower-http",
  "tracing",
@@ -4083,6 +4084,7 @@ dependencies = [
  "vectispire-crypto",
  "vectispire-domain",
  "vectispire-storage",
+ "webpki-roots 1.0.12",
 ]
 
 [[package]]

@@ -16,6 +16,7 @@ use vectispire_storage::outbox::{self as store, Message};
 fn handled() -> Vec<&'static str> {
     std::iter::once(agent_result_audit::TYPE)
         .chain(notify::HANDLED.iter().copied())
+        .chain(crate::siem::HANDLED.iter().copied())
         .collect()
 }
 /// The tick: the shortest retry delay, so a message is never kept waiting past its turn.
@@ -122,6 +123,17 @@ pub async fn relay(state: &AppState, limit: i64) -> Relayed {
 
 /// Hands a message to the handler of its type.
 async fn deliver(state: &AppState, message: &Message, at: Instant) -> Result<(), Undelivered> {
+    if crate::siem::HANDLED.contains(&message.message_type.as_str()) {
+        let syslog = crate::siem::SyslogSender::new();
+        let exporter = crate::siem::Exporter::of(state, &syslog);
+        return crate::siem::deliver(
+            &exporter,
+            &message.message_type,
+            &message.payload,
+            &message.id,
+        )
+        .await;
+    }
     if message.message_type != agent_result_audit::TYPE {
         let channels = Channels {
             db: &state.db,

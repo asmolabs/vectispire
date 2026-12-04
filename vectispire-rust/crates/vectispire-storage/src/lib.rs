@@ -14,20 +14,25 @@
 
 pub mod agent_admin;
 pub mod agents;
+pub mod api_keys;
 pub mod audit;
 pub mod backlog;
 #[cfg(feature = "db-tests")]
 pub mod fixtures;
 pub mod gate;
 pub mod inventory;
+pub mod issues;
 pub mod migrate;
+mod narrowing;
 pub mod notifications;
 pub mod outbox;
 pub mod plugins;
 pub mod queue;
 pub mod results;
+pub mod scans;
 pub mod sessions;
 pub mod settings;
+pub mod siem;
 pub mod targets;
 pub mod tasks;
 pub mod threat_intel;

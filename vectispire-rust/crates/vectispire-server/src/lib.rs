@@ -19,6 +19,7 @@ pub mod prepare;
 pub mod relay;
 pub mod routes;
 pub mod send;
+pub mod siem;
 pub mod state;
 pub mod throttle;
 

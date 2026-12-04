@@ -10,6 +10,7 @@ use serde::Deserialize;
 use vectispire_domain::api::{AuditEntryView, AuditVerification, Page};
 use vectispire_domain::audit::verify_chain;
 use vectispire_domain::paging::ListWindow;
+use vectispire_domain::siem::{CefEvent, SecurityEventType};
 use vectispire_domain::text::non_blank;
 use vectispire_storage::audit::{self, Filter, StoredEntry};
 
@@ -93,6 +94,16 @@ pub async fn verify(
     let unverifiable = u32::try_from(result.unverifiable).unwrap_or(u32::MAX);
     if let Some(broken) = &result.broken {
         tracing::error!(%broken, "the audit chain is broken");
+        // Said to the SIEM, through the outbox the tampering did not touch, and saying where the chain
+        // broke — so the alarm does not depend on the log it is about. Java's words, Java's quirk:
+        // `broken` is already a sentence, prefixed as an entry id would be.
+        let now = state.clock.now();
+        let event = CefEvent::builder(SecurityEventType::AuditChainBroken, now)
+            .message(Some(&format!("The audit chain breaks at entry {broken}")))
+            .action(Some("AUDIT_VERIFIED"))
+            .target(Some(broken))
+            .build();
+        crate::siem::publish(&state.db, &event, now).await;
     }
     Ok(Json(AuditVerification {
         intact: result.broken.is_none(),

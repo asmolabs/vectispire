@@ -5,7 +5,7 @@
 //! The only function here that evaluates is the one that records, so no route consults the gate
 //! without its answer being kept.
 
-use crate::auth::{Caller, GovernanceReader, SecurityLead, Writer};
+use crate::auth::{Caller, GovernanceReader, ScanScope, SecurityLead, Writer};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Body;
 use crate::state::AppState;
@@ -30,10 +30,11 @@ const NOTE_MAX: usize = 16_000;
 const DELETED: &str = "deleted target";
 
 /// `POST /api/v1/gate`. A write account: the auditor, who changes nothing, and the governor, who
-/// acts under no rule, write no verdict.
+/// acts under no rule, write no verdict — nor does a pipeline's key acting for either. A key with the
+/// `scan` scope is how a pipeline asks.
 pub async fn evaluate(
     State(state): State<AppState>,
-    caller: Caller<Writer>,
+    caller: Caller<Writer, ScanScope>,
     Body(body): Body<GateRequest>,
 ) -> ApiResult<Json<GateResponse>> {
     let VerdictQuery { target, requested } = VerdictQuery::try_from(&body)?;
@@ -72,6 +73,8 @@ pub async fn evaluate(
             .get(&severity)
             .map_or(0, |&c| i64::try_from(c).unwrap_or(i64::MAX))
     };
+    // A key's verdict is its account's, with the key named beside it, as in the audit log.
+    let decided_by = caller.actor();
     let record = VerdictRecord {
         target,
         passed: verdict.passed,
@@ -89,12 +92,23 @@ pub async fn evaluate(
         policy_version: resolved.version.map(i64::from),
         relaxations_ignored: !resolved.ignored_relaxations.is_empty(),
         decided_at: state.clock.now(),
-        decided_by: Some(&caller.account.username),
+        decided_by: Some(&decided_by),
         ip_address: Some(&caller.client.address),
     };
     // A failure to record does not withhold the answer a pipeline is waiting on; it is logged at
     // error level, as Java does.
-    if let Err(error) = store::record_verdict(db, &record).await {
+    // A refusal is a security event: the SIEM is told with the verdict, in its transaction.
+    let refusal = (!verdict.passed).then(|| {
+        vectispire_domain::siem::gate_refused(
+            verdict.violations.len(),
+            resolved.source,
+            Some(&decided_by),
+            Some(&caller.client.address),
+            target,
+            record.decided_at,
+        )
+    });
+    if let Err(error) = store::record_verdict(db, &record, refusal.as_ref()).await {
         tracing::error!(%error, %target, "gate verdict could not be recorded");
     }
     Ok(Json(GateResponse::new(&verdict, &resolved)))

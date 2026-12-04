@@ -186,6 +186,14 @@ const ROUTES: &[(Method, &str)] = &[
         Method::DELETE,
         "/api/v1/admin/agents/6f1c1a52-6a0e-4a35-9a43-0d3c2b1a0001/sealing-key",
     ),
+    (Method::POST, "/api/v1/repositories/1/scan"),
+    (Method::GET, "/api/v1/containers"),
+    (Method::POST, "/api/v1/containers/1/scan"),
+    (Method::GET, "/api/v1/scans"),
+    (Method::GET, "/api/v1/scans/1"),
+    (Method::GET, "/api/v1/scans/1/sbom"),
+    (Method::GET, "/api/v1/issues"),
+    (Method::GET, "/api/v1/issues/1"),
 ];
 
 #[tokio::test]
@@ -3374,4 +3382,138 @@ async fn a_result_s_sbom_files_its_forbidden_licences_and_end_of_life_waits_for_
     .await
     .expect("components");
     assert_eq!(components, ["ghostscript", "zlib"]);
+}
+
+// ---- The SIEM's events, queued where Java queues them. ----
+
+impl App {
+    async fn siem_on(&self) {
+        fixtures::execute(&self.db, "delete from t_siem_config")
+            .await
+            .expect("clear");
+        fixtures::execute(
+            &self.db,
+            "insert into t_siem_config (id, enabled, protocol, endpoint, min_severity, created_at, updated_at)
+             values (1, true, 'WEBHOOK', 'https://siem.example/ingest', 'LOW', '2026-06-01 12:00:00', '2026-06-01 12:00:00')",
+        )
+        .await
+        .expect("siem");
+    }
+
+    async fn siem_events(&self) -> Vec<String> {
+        fixtures::texts(&self.db, "select payload from t_outbox_message where message_type = 'siem_event' order by created_at, id").await.expect("events")
+    }
+}
+
+#[tokio::test]
+async fn a_throttled_sign_in_a_secret_found_and_a_broken_chain_are_told_to_the_siem() {
+    let app = App::new("siem_signals").await;
+    app.siem_on().await;
+    app.account("bob", Role::User, false).await;
+    app.account("ciso", Role::Ciso, false).await;
+    let ciso = app.token("ciso").await;
+
+    // The throttle's refusal: signalled with its audit entry, in the entry's transaction.
+    for _ in 0..6 {
+        app.login("bob", "wrong").await;
+    }
+    let events = app.siem_events().await;
+    assert!(
+        events.iter().any(|e| e.contains("SIGN_IN_THROTTLED")),
+        "{events:?}"
+    );
+
+    // A secret found by an agent's scan: in the result's transaction.
+    let key = app.agent(AGENT, "edge-1", None).await;
+    let scan = app.held_scan(AGENT, 1).await;
+    let result = json!({"secrets": [{"rule": "aws-access-key", "description": "AWS key", "file": "a.env", "line": 1, "fingerprint": "f"}]});
+    assert_eq!(
+        app.submit(&key, scan, &result, None).await.0,
+        StatusCode::OK
+    );
+    assert!(
+        app.siem_events()
+            .await
+            .iter()
+            .any(|e| e.contains("SECRET_LEAK_DETECTED"))
+    );
+
+    // A chain found broken on verification: said through the outbox the tampering did not touch.
+    fixtures::execute(
+        &app.db,
+        "update t_audit_log set description = 'rewritten' where operation_type = 'LOGIN_FAILURE'",
+    )
+    .await
+    .expect("tamper");
+    let (status, _, verification) = app
+        .call(Method::GET, "/api/v1/audit-log/verify", Some(&ciso), None)
+        .await;
+    assert_eq!(
+        (status, verification["intact"].as_bool()),
+        (StatusCode::OK, Some(false))
+    );
+    let broken = app
+        .siem_events()
+        .await
+        .into_iter()
+        .find(|e| e.contains("AUDIT_CHAIN_BROKEN"))
+        .expect("the alarm");
+    assert!(
+        broken.contains("The audit chain breaks at entry Entry "),
+        "{broken}"
+    );
+}
+
+#[tokio::test]
+async fn a_refused_gate_is_told_to_the_siem_with_its_verdict() {
+    let app = App::new("siem_gate").await;
+    app.siem_on().await;
+    app.account("ciso", Role::Ciso, false).await;
+    let ciso = app.token("ciso").await;
+    let repository = scanned_repository(&app).await;
+    let (status, _, _) = app
+        .call(
+            Method::PUT,
+            "/api/v1/gate/policies/global",
+            Some(&ciso),
+            Some(full_policy("low")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let issue = fixtures::IssueFixture {
+        repository,
+        fingerprint: "f-gate",
+        kind: "vulnerability",
+        severity: "high",
+        identifier: "CVE-2024-9",
+        kev: false,
+        fix_versions: None,
+        triage_status: "under_review",
+        state: "open",
+    };
+    fixtures::issue(&app.db, &issue, app.clock.now())
+        .await
+        .expect("issue");
+    let (status, _, verdict) = app
+        .call(
+            Method::POST,
+            "/api/v1/gate",
+            Some(&ciso),
+            Some(json!({"repository_id": repository})),
+        )
+        .await;
+    assert_eq!(
+        (status, verdict["passed"].as_bool()),
+        (StatusCode::OK, Some(false)),
+        "{verdict}"
+    );
+    let events = app.siem_events().await;
+    let refused = events
+        .iter()
+        .find(|e| e.contains("SECURITY_GATE_FAILED"))
+        .expect("the refusal");
+    assert!(
+        refused.contains("violation(s) against the global policy"),
+        "{refused}"
+    );
 }

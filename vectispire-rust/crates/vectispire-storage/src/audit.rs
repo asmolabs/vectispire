@@ -13,6 +13,7 @@ use uuid::Uuid;
 use vectispire_domain::audit::{AuditOperation, Entry, VerifiableEntry, compute_entry_hash};
 use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::paging::ListWindow;
+use vectispire_domain::siem::{AuditedEntry, CefEvent, SecurityEventType};
 use vectispire_domain::text::{java_strip, truncate_utf16};
 
 const TEXT_COLUMN: usize = 255;
@@ -30,6 +31,8 @@ pub struct Record {
     pub user_id: Option<String>,
     pub ip_address: Option<String>,
     pub user_agent: Option<String>,
+    /// The security event this entry signals beyond its operation's own — Java's `SiemEvents`.
+    pub signal: Option<SecurityEventType>,
 }
 
 impl Record {
@@ -46,7 +49,15 @@ impl Record {
             user_id: None,
             ip_address: None,
             user_agent: None,
+            signal: None,
         }
+    }
+
+    /// Signals `event` to the SIEM with this entry, in its transaction.
+    #[must_use]
+    pub const fn signalling(mut self, event: SecurityEventType) -> Self {
+        self.signal = Some(event);
+        self
     }
 
     #[must_use]
@@ -61,6 +72,20 @@ impl Record {
         self.user_agent = user_agent;
         self
     }
+}
+
+/// The SIEM event an entry raises, built from the values stored (the record's own resource id, not
+/// the column's `"null"`): an operation that signals one, or the record's explicit signal.
+fn siem_event(record: &Record, entry: &Entry) -> Option<CefEvent> {
+    let audited = AuditedEntry {
+        operation: record.operation,
+        resource_id: record.resource_id.as_deref(),
+        description: entry.description.as_deref(),
+        user_id: entry.user_id.as_deref(),
+        ip_address: entry.ip_address.as_deref(),
+        user_agent: entry.user_agent.as_deref(),
+    };
+    CefEvent::of_audit_entry(&audited, record.signal, entry.timestamp?)
 }
 
 /// The writer. One per process: it holds the last instant it issued, so two entries of one
@@ -102,9 +127,35 @@ impl AuditWriter {
 
     /// Appends, retrying on a lock timeout or a deadlock; the entry's id.
     pub async fn append(&self, db: &Database, record: &Record, now: Instant) -> Result<Uuid> {
+        match self.append_with(db, record, now, true).await {
+            Ok((id, _)) => Ok(id),
+            // Lock failures were retried; anything else is the event's write failing the entry's
+            // transaction. The entry is the record and is written alone, then the event apart —
+            // Java's order: a SIEM that cannot be told must not cost the audit log its entry.
+            Err(StorageError::Database(error)) if !is_lock_failure(&error) => {
+                tracing::warn!(%error, "an audit entry and its SIEM event could not be written together; the entry is written alone");
+                let (id, event) = self.append_with(db, record, now, false).await?;
+                if let Some(event) = event
+                    && let Err(failure) = crate::siem::queue(db, &event, now).await
+                {
+                    tracing::error!(%failure, "the SIEM event of an audit entry could not be queued");
+                }
+                Ok(id)
+            }
+            Err(other) => Err(other),
+        }
+    }
+
+    async fn append_with(
+        &self,
+        db: &Database,
+        record: &Record,
+        now: Instant,
+        signalled: bool,
+    ) -> Result<(Uuid, Option<CefEvent>)> {
         let mut attempt = 0;
         loop {
-            match self.write(db, record, now).await {
+            match self.write(db, record, now, signalled).await {
                 Err(StorageError::Database(error))
                     if is_lock_failure(&error) && attempt < LOCK_BACKOFF_MS.len() =>
                 {
@@ -116,7 +167,13 @@ impl AuditWriter {
         }
     }
 
-    async fn write(&self, db: &Database, record: &Record, now: Instant) -> Result<Uuid> {
+    async fn write(
+        &self,
+        db: &Database,
+        record: &Record,
+        now: Instant,
+        signalled: bool,
+    ) -> Result<(Uuid, Option<CefEvent>)> {
         let candidate = self.monotonic(now);
         let id = Uuid::new_v4();
         on!(db, |pool, engine| {
@@ -153,8 +210,19 @@ impl AuditWriter {
             .bind(&hash)
             .execute(&mut *transaction)
             .await?;
+            // The SIEM's copy, from the values stored — in the entry's transaction (Java's
+            // `SiemEvents.recordedInTransaction`): an entry and its event commit together.
+            let event = siem_event(record, &entry);
+            if signalled && let Some(event) = &event {
+                crate::siem::queue_in(
+                    &mut transaction,
+                    event,
+                    entry.timestamp.unwrap_or(candidate),
+                )
+                .await?;
+            }
             transaction.commit().await?;
-            Ok(id)
+            Ok((id, event))
         })
     }
 

@@ -39,9 +39,9 @@ pub fn Repositories() -> Element {
                         tbody {
                             for repository in rows.iter() {
                                 tr { key: "{repository.id}",
-                                    td { "{repository.name}" }
+                                    td { "{repository.display_name}" }
                                     td { "{repository.url}" }
-                                    td { {repository.branch.clone().unwrap_or_default()} }
+                                    td { "{repository.branch}" }
                                     td { {repository.last_scan.as_ref().map(|s| s.status.clone()).unwrap_or_default()} }
                                     td { "{repository.open_issues}" }
                                 }

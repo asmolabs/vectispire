@@ -1,0 +1,542 @@
+//! The backlog as the issues routes read it — Java's `IssueQueryService` over `IssueSpecifications`:
+//! one page and its total under **one** definition of the filters, and one issue with where it was seen
+//! and what was decided.
+//!
+//! **The visibility is a parameter, never a filter the request carries**, and it is in the statement:
+//! the page is cut from what the caller sees, and `total` counts only that.
+
+use crate::narrowing::targets_in;
+use crate::{Database, Result, flag, on, settings};
+use std::collections::BTreeMap;
+use vectispire_domain::backlog_query::{BacklogQuery, Lifetime, OWASP_CATEGORIES, OwaspPlacement};
+use vectispire_domain::instant::Instant;
+use vectispire_domain::issue::{Severity, TriageStatus};
+use vectispire_domain::issue_view::{IssueView, Sighting, TriageDecision};
+use vectispire_domain::sla::{RemediationSla, WINDOWS};
+use vectispire_domain::visibility::Visibility;
+
+/// A detail shows where an issue was seen, not every scan that ever ran.
+const MAX_SIGHTINGS: i64 = 100;
+/// `TriageOrigin.REOPENING`'s stored spelling.
+const REOPENING: &str = "reopen";
+
+/// A value bound into a filter, in the order its `?` appears.
+#[derive(Debug, Clone)]
+enum Value {
+    Text(String),
+    Int(i64),
+    Time(time::OffsetDateTime),
+}
+
+/// The conditions of a backlog query and the values they bind, built once for the page and its count.
+#[derive(Debug, Default)]
+struct Filters {
+    conditions: Vec<String>,
+    values: Vec<Value>,
+}
+
+impl Filters {
+    fn and(&mut self, condition: impl Into<String>, values: impl IntoIterator<Item = Value>) {
+        self.conditions.push(condition.into());
+        self.values.extend(values);
+    }
+
+    fn clause(&self) -> String {
+        if self.conditions.is_empty() {
+            String::new()
+        } else {
+            format!("where {}", self.conditions.join(" and "))
+        }
+    }
+}
+
+macro_rules! bind_values {
+    ($query:expr, $values:expr) => {{
+        let mut query = $query;
+        for value in $values {
+            query = match value {
+                Value::Text(text) => query.bind(text.clone()),
+                Value::Int(number) => query.bind(*number),
+                Value::Time(at) => query.bind(*at),
+            };
+        }
+        query
+    }};
+}
+
+fn time(at: Instant) -> Value {
+    Value::Time(at.offset_date_time())
+}
+
+/// `SlaService.policy`: the four windows as stored, each falling back to the catalogue's.
+pub async fn remediation_sla(db: &Database) -> Result<RemediationSla> {
+    let mut stored = BTreeMap::new();
+    for (_, key, _) in WINDOWS {
+        if let Some(value) = settings::get(db, key).await? {
+            stored.insert(key, value);
+        }
+    }
+    Ok(RemediationSla::from_settings(|key| {
+        stored.get(key).cloned()
+    }))
+}
+
+/// The filters `IssueSpecifications.of` builds, in SQL. `flag` spells a boolean column per engine.
+fn filters(
+    query: &BacklogQuery,
+    visible: &Visibility,
+    overdue_before: &BTreeMap<Severity, Instant>,
+    flag_of: &dyn Fn(&str) -> String,
+) -> Filters {
+    let mut f = Filters::default();
+    if let Some(state) = query.state {
+        f.and("i.state = ?", [Value::Text(state.wire_name().to_owned())]);
+    }
+    if let Some(severity) = query.severity {
+        f.and(
+            "i.severity = ?",
+            [Value::Text(severity.wire_name().to_owned())],
+        );
+    }
+    if let Some(kind) = query.kind {
+        f.and("i.type = ?", [Value::Text(kind.wire_name().to_owned())]);
+    }
+    if let Some(status) = &query.triage_status {
+        f.and("i.triage_status = ?", [Value::Text(status.clone())]);
+    }
+    if let Some(id) = query.repository {
+        f.and("i.repo_id = ?", [Value::Int(id)]);
+    }
+    if let Some(id) = query.container {
+        f.and("i.container_id = ?", [Value::Int(id)]);
+    }
+    // A project or a solution narrows like a repository: intersected with the visibility, never refused.
+    // One hidden or absent answers an empty page, as a repository does.
+    if let Some(project) = query.project {
+        f.and(
+            "(i.repo_id in (select r.id from t_repository r where r.project_id = ?)
+              or (i.repo_id is null and i.container_id in (select c.id from t_container c where c.project_id = ?)))",
+            [Value::Int(project), Value::Int(project)],
+        );
+    }
+    if let Some(solution) = query.solution {
+        f.and(
+            "(i.repo_id in (select r.id from t_repository r join t_project p on p.id = r.project_id where p.solution_id = ?)
+              or (i.repo_id is null and i.container_id in
+                    (select c.id from t_container c join t_project p on p.id = c.project_id where p.solution_id = ?)))",
+            [Value::Int(solution), Value::Int(solution)],
+        );
+    }
+    if query.only_direct {
+        f.and(format!("{} = 1", flag_of("i.is_direct_dependency")), []);
+    }
+    if query.only_kev {
+        f.and(format!("{} = 1", flag_of("i.is_kev")), []);
+    }
+    if query.exclude_settled {
+        let settled: Vec<Value> = TriageStatus::ALL
+            .iter()
+            .filter(|s| s.is_settled())
+            .map(|s| Value::Text(s.wire_name().to_owned()))
+            .collect();
+        let marks = vec!["?"; settled.len()].join(", ");
+        f.and(format!("i.triage_status not in ({marks})"), settled);
+    }
+    // No window at all asks nothing here — an empty `or` has two readings, "none late" and "all late".
+    if !overdue_before.is_empty() {
+        let late: Vec<&str> = overdue_before
+            .keys()
+            .map(|_| "(i.severity = ? and i.first_seen_at < ?)")
+            .collect();
+        let values = overdue_before
+            .iter()
+            .flat_map(|(severity, at)| [Value::Text(severity.wire_name().to_owned()), time(*at)]);
+        f.and(format!("({})", late.join(" or ")), values);
+    }
+    if let Some(targets) = visible.as_filter() {
+        f.and(targets_in("i.repo_id", "i.container_id", targets), []);
+    }
+    if let Some(search) = &query.search {
+        let pattern = format!("%{}%", search.to_lowercase());
+        f.and(
+            "(lower(i.identifier) like ? or lower(i.package_name) like ? or lower(i.file_path) like ?)",
+            [
+                Value::Text(pattern.clone()),
+                Value::Text(pattern.clone()),
+                Value::Text(pattern),
+            ],
+        );
+    }
+    if let Some(identifier) = &query.identifier {
+        f.and(
+            "lower(i.identifier) = ?",
+            [Value::Text(identifier.to_lowercase())],
+        );
+    }
+    if let Some(placement) = query.owasp {
+        owasp(&mut f, placement);
+    }
+    lifetime(&mut f, &query.lifetime);
+    f
+}
+
+fn owasp(f: &mut Filters, placement: OwaspPlacement) {
+    let types = placement.types_placed();
+    let mut either = Vec::new();
+    let mut values = Vec::new();
+    if !types.is_empty() {
+        either.push(format!("i.type in ({})", vec!["?"; types.len()].join(", ")));
+        values.extend(types.iter().map(|t| Value::Text(t.wire_name().to_owned())));
+    }
+    let declared: Vec<&str> = match placement {
+        OwaspPlacement::In(category) => vec![category],
+        OwaspPlacement::Anywhere => OWASP_CATEGORIES.to_vec(),
+    };
+    either.push(format!(
+        "(i.type = ? and i.owasp_category in ({}))",
+        vec!["?"; declared.len()].join(", ")
+    ));
+    values.push(Value::Text(
+        OwaspPlacement::DECLARING.wire_name().to_owned(),
+    ));
+    values.extend(declared.iter().map(|c| Value::Text((*c).to_owned())));
+    f.and(format!("({})", either.join(" or ")), values);
+}
+
+/// The dates of an issue's life, as the weekly view counts them — a reopening the triage history
+/// recorded ends one resolution and starts the issue's next life.
+fn lifetime(f: &mut Filters, lifetime: &Lifetime) {
+    let reopening = |condition: &str| {
+        format!(
+            "exists (select e.id from t_issue_triage_event e where e.issue_id = i.id and e.origin = '{REOPENING}'
+                     and e.previous_resolved_at is not null and {condition})"
+        )
+    };
+    if let Some(at) = lifetime.open_at {
+        f.and(
+            format!(
+                "i.first_seen_at < ? and (i.resolved_at is null or i.resolved_at >= ?) and not {}",
+                reopening("e.previous_resolved_at < ? and e.occurred_at >= ?")
+            ),
+            [time(at), time(at), time(at), time(at)],
+        );
+    }
+    if let Some(from) = lifetime.first_seen_from {
+        f.and("i.first_seen_at >= ?", [time(from)]);
+    }
+    if let Some(before) = lifetime.first_seen_before {
+        f.and("i.first_seen_at < ?", [time(before)]);
+    }
+    let within = |column: &str, from: Option<Instant>, before: Option<Instant>| {
+        let mut bounds = vec![format!("{column} is not null")];
+        let mut values = Vec::new();
+        if let Some(from) = from {
+            bounds.push(format!("{column} >= ?"));
+            values.push(time(from));
+        }
+        if let Some(before) = before {
+            bounds.push(format!("{column} < ?"));
+            values.push(time(before));
+        }
+        (format!("({})", bounds.join(" and ")), values)
+    };
+    if lifetime.resolved_from.is_some() || lifetime.resolved_before.is_some() {
+        let (resolved, mut values) = within(
+            "i.resolved_at",
+            lifetime.resolved_from,
+            lifetime.resolved_before,
+        );
+        let (ended, more) = within(
+            "e.previous_resolved_at",
+            lifetime.resolved_from,
+            lifetime.resolved_before,
+        );
+        values.extend(more);
+        f.and(format!("({resolved} or {})", reopening(&ended)), values);
+    }
+    if lifetime.reopened_from.is_some() || lifetime.reopened_before.is_some() {
+        let (reopened, values) = within(
+            "e.occurred_at",
+            lifetime.reopened_from,
+            lifetime.reopened_before,
+        );
+        // Any reopening: one before V68 recorded no previous resolution and is still a reopening here.
+        f.and(
+            format!(
+                "exists (select e.id from t_issue_triage_event e where e.issue_id = i.id and e.origin = '{REOPENING}' and {reopened})"
+            ),
+            values,
+        );
+    }
+}
+
+/// Severity's declaration order, unknown values last — `IssueOrdering.MOST_SEVERE_FIRST`.
+fn severity_rank() -> String {
+    let arms: Vec<String> = Severity::ALL
+        .iter()
+        .enumerate()
+        .map(|(rank, s)| format!("when '{}' then {rank}", s.wire_name()))
+        .collect();
+    format!(
+        "case i.severity {} else {} end",
+        arms.join(" "),
+        Severity::ALL.len()
+    )
+}
+
+const ISSUE_COLUMNS: &str = "i.id, i.repo_id, i.container_id, i.fingerprint, i.type, i.identifier, i.package_name,
+    i.package_version, i.purl, i.file_path, i.owasp_category, i.source, i.tool, i.tool_name, i.tool_version,
+    i.import_source, i.severity, i.epss_score, i.cvss_score, i.cvss_vector, i.fix_state, i.fix_versions, i.link,
+    i.description, i.state, i.first_seen_at, i.last_seen_at, i.resolved_at, i.resolution_seconds,
+    i.first_seen_scan_id, i.last_seen_scan_id, i.times_seen, i.triage_status, i.triage_justification,
+    i.triage_comment, i.triaged_by, i.triaged_at, i.triage_expires_at, i.triage_requested_status, i.line,
+    i.ticket_ref, i.ticket_attached_by, i.ticket_url";
+
+fn select_issue(flag_of: &dyn Fn(&str) -> String) -> String {
+    format!(
+        "select {ISSUE_COLUMNS}, {} as is_kev, {} as is_direct_dependency from t_issue i",
+        flag_of("i.is_kev"),
+        flag_of("i.is_direct_dependency")
+    )
+}
+
+#[derive(sqlx::FromRow)]
+struct IssueRow {
+    id: i64,
+    repo_id: Option<i64>,
+    container_id: Option<i64>,
+    fingerprint: String,
+    #[sqlx(rename = "type")]
+    kind: String,
+    identifier: Option<String>,
+    package_name: Option<String>,
+    package_version: Option<String>,
+    purl: Option<String>,
+    file_path: Option<String>,
+    owasp_category: Option<String>,
+    source: Option<String>,
+    tool: Option<String>,
+    tool_name: Option<String>,
+    tool_version: Option<String>,
+    import_source: Option<String>,
+    severity: Option<String>,
+    epss_score: Option<f64>,
+    is_kev: i64,
+    cvss_score: Option<f64>,
+    cvss_vector: Option<String>,
+    fix_state: Option<String>,
+    fix_versions: Option<String>,
+    link: Option<String>,
+    description: Option<String>,
+    state: String,
+    first_seen_at: time::OffsetDateTime,
+    last_seen_at: time::OffsetDateTime,
+    resolved_at: Option<time::OffsetDateTime>,
+    resolution_seconds: Option<i64>,
+    first_seen_scan_id: Option<i64>,
+    last_seen_scan_id: Option<i64>,
+    times_seen: i32,
+    triage_status: String,
+    triage_justification: Option<String>,
+    triage_comment: Option<String>,
+    triaged_by: Option<String>,
+    triaged_at: Option<time::OffsetDateTime>,
+    triage_expires_at: Option<time::OffsetDateTime>,
+    triage_requested_status: Option<String>,
+    is_direct_dependency: Option<i64>,
+    line: Option<i32>,
+    ticket_ref: Option<String>,
+    ticket_attached_by: Option<String>,
+    ticket_url: Option<String>,
+}
+
+impl From<IssueRow> for IssueView {
+    fn from(r: IssueRow) -> Self {
+        Self {
+            id: r.id,
+            repo_id: r.repo_id,
+            container_id: r.container_id,
+            fingerprint: r.fingerprint,
+            kind: r.kind,
+            identifier: r.identifier,
+            package_name: r.package_name,
+            package_version: r.package_version,
+            purl: r.purl,
+            file_path: r.file_path,
+            owasp_category: r.owasp_category,
+            source: r.source,
+            tool: r.tool,
+            tool_name: r.tool_name,
+            tool_version: r.tool_version,
+            import_source: r.import_source,
+            severity: r.severity,
+            epss_score: r.epss_score,
+            is_kev: flag(r.is_kev),
+            cvss_score: r.cvss_score,
+            cvss_vector: r.cvss_vector,
+            fix_state: r.fix_state,
+            fix_versions: r.fix_versions,
+            link: r.link,
+            description: r.description,
+            state: r.state,
+            first_seen_at: r.first_seen_at.into(),
+            last_seen_at: r.last_seen_at.into(),
+            resolved_at: r.resolved_at.map(Instant::from),
+            resolution_seconds: r.resolution_seconds,
+            first_seen_scan_id: r.first_seen_scan_id,
+            last_seen_scan_id: r.last_seen_scan_id,
+            times_seen: r.times_seen,
+            triage_status: r.triage_status,
+            triage_justification: r.triage_justification,
+            triage_comment: r.triage_comment,
+            triaged_by: r.triaged_by,
+            triaged_at: r.triaged_at.map(Instant::from),
+            triage_expires_at: r.triage_expires_at.map(Instant::from),
+            triage_requested_status: r.triage_requested_status,
+            is_direct_dependency: r.is_direct_dependency.map(flag),
+            line: r.line,
+            ticket_ref: r.ticket_ref,
+            ticket_attached_by: r.ticket_attached_by,
+            ticket_url: r.ticket_url,
+        }
+    }
+}
+
+/// One page of the backlog, most severe first, then the most recently seen, then by id — and how many
+/// issues the same filters match.
+pub async fn page(
+    db: &Database,
+    query: &BacklogQuery,
+    visible: &Visibility,
+    now: Instant,
+    sla: &RemediationSla,
+) -> Result<(Vec<IssueView>, i64)> {
+    // Asking for the overdue measures lateness against the windows in force now.
+    let overdue_before = if query.overdue {
+        sla.overdue_thresholds(now)
+    } else {
+        BTreeMap::new()
+    };
+    let (rows, total): (Vec<IssueRow>, i64) = on!(db, |pool, engine| {
+        let flag_of = |column: &str| engine.flag(column);
+        let f = filters(query, visible, &overdue_before, &flag_of);
+        let clause = f.clause();
+        let page_sql = format!(
+            "{} {clause} order by ({}) asc, i.last_seen_at desc, i.id desc limit ? offset ?",
+            select_issue(&flag_of),
+            severity_rank()
+        );
+        let page_text = engine.sql(&page_sql);
+        let rows = bind_values!(sqlx::query_as::<_, IssueRow>(&page_text), &f.values)
+            .bind(i64::from(query.window.limit))
+            .bind(i64::from(query.window.first_row()))
+            .fetch_all(pool)
+            .await?;
+        let count_sql = format!(
+            "select {} from t_issue i {clause}",
+            engine.as_bigint("count(i.id)")
+        );
+        let count_text = engine.sql(&count_sql);
+        let total: i64 = bind_values!(sqlx::query_scalar(&count_text), &f.values)
+            .fetch_one(pool)
+            .await?;
+        (rows, total)
+    });
+    Ok((rows.into_iter().map(IssueView::from).collect(), total))
+}
+
+/// One issue, whoever may see it — the route asks the visibility of its target.
+pub async fn find(db: &Database, id: i64) -> Result<Option<IssueView>> {
+    let row: Option<IssueRow> = on!(db, |pool, engine| {
+        let flag_of = |column: &str| engine.flag(column);
+        let sql = format!("{} where i.id = ?", select_issue(&flag_of));
+        sqlx::query_as::<_, IssueRow>(&engine.sql(&sql))
+            .bind(id)
+            .fetch_optional(pool)
+            .await?
+    });
+    Ok(row.map(IssueView::from))
+}
+
+#[derive(sqlx::FromRow)]
+struct SightingRow {
+    scan_id: i64,
+    status: String,
+    branch: String,
+    version: Option<String>,
+    scanned_at: time::OffsetDateTime,
+    severity: Option<String>,
+}
+
+/// The scans that observed the issue, newest first, at most a hundred.
+pub async fn sightings(db: &Database, issue_id: i64) -> Result<Vec<Sighting>> {
+    let rows: Vec<SightingRow> = on!(db, |pool, engine| {
+        sqlx::query_as::<_, SightingRow>(&engine.sql(
+            "select s.id as scan_id, s.status, s.branch, s.version, s.created_at as scanned_at, f.severity
+               from t_finding f join t_scan s on s.id = f.scan_id
+              where f.issue_id = ?
+              order by s.created_at desc, s.id desc limit ?",
+        ))
+        .bind(issue_id)
+        .bind(MAX_SIGHTINGS)
+        .fetch_all(pool)
+        .await?
+    });
+    Ok(rows
+        .into_iter()
+        .map(|r| Sighting {
+            scan_id: r.scan_id,
+            status: r.status,
+            branch: r.branch,
+            version: r.version,
+            scanned_at: r.scanned_at.into(),
+            severity: r.severity,
+        })
+        .collect())
+}
+
+#[derive(sqlx::FromRow)]
+struct DecisionRow {
+    from_status: Option<String>,
+    to_status: Option<String>,
+    justification: Option<String>,
+    comment: Option<String>,
+    actor: Option<String>,
+    origin: Option<String>,
+    occurred_at: Option<time::OffsetDateTime>,
+    expires_at: Option<time::OffsetDateTime>,
+    scan_id: Option<i64>,
+    previous_resolved_at: Option<time::OffsetDateTime>,
+    requested_status: Option<String>,
+}
+
+/// Every triage transition of the issue, oldest first.
+pub async fn decisions(db: &Database, issue_id: i64) -> Result<Vec<TriageDecision>> {
+    let rows: Vec<DecisionRow> = on!(db, |pool, engine| {
+        sqlx::query_as::<_, DecisionRow>(&engine.sql(
+            "select from_status, to_status, justification, comment, actor, origin, occurred_at, expires_at, scan_id,
+                    previous_resolved_at, requested_status
+               from t_issue_triage_event where issue_id = ? order by occurred_at asc, id asc",
+        ))
+        .bind(issue_id)
+        .fetch_all(pool)
+        .await?
+    });
+    Ok(rows
+        .into_iter()
+        .map(|r| TriageDecision {
+            from_status: r.from_status,
+            to_status: r.to_status,
+            justification: r.justification,
+            comment: r.comment,
+            actor: r.actor,
+            origin: r.origin,
+            occurred_at: r.occurred_at.map(Instant::from),
+            expires_at: r.expires_at.map(Instant::from),
+            scan_id: r.scan_id,
+            version: None,
+            previous_resolved_at: r.previous_resolved_at.map(Instant::from),
+            requested_status: r.requested_status,
+        })
+        .collect())
+}

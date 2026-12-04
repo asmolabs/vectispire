@@ -606,3 +606,181 @@ pub async fn components(db: &Database, scan_id: i64) -> Result<Vec<ComponentRow>
             .await?)
     })
 }
+
+/// An integration key acting for `owner`, optionally restricted to one target (`(kind, id)`), as the
+/// key administration issues it.
+#[derive(Debug, Clone, Copy)]
+pub struct OwnedKey<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    pub prefix: &'a str,
+    pub hash: &'a str,
+    pub scopes: &'a str,
+    pub owner: Option<i64>,
+    pub target: Option<(&'a str, i64)>,
+    pub expires_at: Option<Instant>,
+}
+
+pub async fn owned_key(db: &Database, key: &OwnedKey<'_>, now: Instant) -> Result<()> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql(
+            "insert into t_api_key (id, name, key_hash, prefix, created_at, scopes, target_kind, target_id, expires_at, owner_user_id)
+             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ))
+        .bind(key.id)
+        .bind(key.name)
+        .bind(key.hash)
+        .bind(key.prefix)
+        .bind(now.offset_date_time())
+        .bind(key.scopes)
+        .bind(key.target.map(|(kind, _)| kind))
+        .bind(key.target.map(|(_, id)| id))
+        .bind(key.expires_at.map(Instant::offset_date_time))
+        .bind(key.owner)
+        .execute(pool)
+        .await?;
+        Ok(())
+    })
+}
+
+/// An issue on a repository or an image, every column the backlog filters on; its id.
+#[derive(Debug, Clone, Copy)]
+pub struct BacklogIssue<'a> {
+    pub repository: Option<i64>,
+    pub container: Option<i64>,
+    pub fingerprint: &'a str,
+    pub kind: &'a str,
+    pub severity: Option<&'a str>,
+    pub identifier: &'a str,
+    pub package_name: Option<&'a str>,
+    pub file_path: Option<&'a str>,
+    pub owasp_category: Option<&'a str>,
+    pub kev: bool,
+    pub direct: Option<bool>,
+    pub epss: Option<f64>,
+    pub triage_status: &'a str,
+    pub state: &'a str,
+    pub first_seen_at: Instant,
+    pub last_seen_at: Instant,
+    pub resolved_at: Option<Instant>,
+}
+
+pub async fn backlog_issue(db: &Database, issue: &BacklogIssue<'_>) -> Result<i64> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql(
+            "insert into t_issue (repo_id, container_id, fingerprint, type, severity, identifier, package_name, file_path,
+                                  owasp_category, is_kev, is_direct_dependency, epss_score, triage_status, state,
+                                  first_seen_at, last_seen_at, resolved_at, source)
+             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'grype')",
+        ))
+        .bind(issue.repository)
+        .bind(issue.container)
+        .bind(issue.fingerprint)
+        .bind(issue.kind)
+        .bind(issue.severity)
+        .bind(issue.identifier)
+        .bind(issue.package_name)
+        .bind(issue.file_path)
+        .bind(issue.owasp_category)
+        .bind(issue.kev)
+        .bind(issue.direct)
+        .bind(issue.epss)
+        .bind(issue.triage_status)
+        .bind(issue.state)
+        .bind(issue.first_seen_at.offset_date_time())
+        .bind(issue.last_seen_at.offset_date_time())
+        .bind(issue.resolved_at.map(Instant::offset_date_time))
+        .execute(pool)
+        .await?;
+        Ok::<_, crate::StorageError>(())
+    })?;
+    scalar(db, "select max(id) from t_issue").await
+}
+
+/// A scan of a repository or an image at `created_at`, in `status`, with its SBOM when given; its id.
+#[derive(Debug, Clone, Copy)]
+pub struct HistoryScan<'a> {
+    pub repository: Option<i64>,
+    pub container: Option<i64>,
+    pub status: &'a str,
+    pub created_at: Instant,
+    pub sbom: Option<&'a str>,
+    pub examined_types: Option<&'a str>,
+    pub plugin_steps: Option<&'a str>,
+    pub version: Option<&'a str>,
+    pub detected_languages: Option<&'a str>,
+}
+
+pub async fn history_scan(db: &Database, scan: &HistoryScan<'_>) -> Result<i64> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql(
+            "insert into t_scan (repo_id, container_id, branch, status, created_at, sbom, examined_types, plugin_steps,
+                                 version, detected_languages, findings_count, new_issues_count, resolved_issues_count, attempts)
+             values (?, ?, 'main', ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0)",
+        ))
+        .bind(scan.repository)
+        .bind(scan.container)
+        .bind(scan.status)
+        .bind(scan.created_at.offset_date_time())
+        .bind(scan.sbom)
+        .bind(scan.examined_types)
+        .bind(scan.plugin_steps)
+        .bind(scan.version)
+        .bind(scan.detected_languages)
+        .execute(pool)
+        .await?;
+        Ok::<_, crate::StorageError>(())
+    })?;
+    scalar(db, "select max(id) from t_scan").await
+}
+
+/// A finding a scan recorded, tied to an issue when given.
+pub async fn finding(
+    db: &Database,
+    scan: i64,
+    issue: Option<i64>,
+    severity: &str,
+    identifier: &str,
+    now: Instant,
+) -> Result<()> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql(
+            "insert into t_finding (scan_id, issue_id, type, severity, identifier, source, is_kev, created_at)
+             values (?, ?, 'vulnerability', ?, ?, 'grype', ?, ?)",
+        ))
+        .bind(scan)
+        .bind(issue)
+        .bind(severity)
+        .bind(identifier)
+        .bind(false)
+        .bind(now.offset_date_time())
+        .execute(pool)
+        .await?;
+        Ok(())
+    })
+}
+
+/// A triage transition recorded on an issue; `previous_resolved_at` for a reopening.
+pub async fn triage_event(
+    db: &Database,
+    issue: i64,
+    origin: &str,
+    to_status: &str,
+    occurred_at: Instant,
+    previous_resolved_at: Option<Instant>,
+) -> Result<()> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql(
+            "insert into t_issue_triage_event (issue_id, from_status, to_status, actor, origin, occurred_at, previous_resolved_at)
+             values (?, 'under_review', ?, 'alice', ?, ?, ?)",
+        ))
+        .bind(issue)
+        .bind(to_status)
+        .bind(origin)
+        .bind(occurred_at.offset_date_time())
+        .bind(previous_resolved_at.map(Instant::offset_date_time))
+        .execute(pool)
+        .await?;
+        Ok(())
+    })
+}

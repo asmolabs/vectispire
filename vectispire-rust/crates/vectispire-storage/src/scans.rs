@@ -1,0 +1,361 @@
+//! Scans as the CI/CD API reads and requests them: the history, one scan and its findings, its SBOM,
+//! and a scan queued on request — Java's `ScanQueryService` and `ScanTriggerService`.
+
+use crate::narrowing::targets_in;
+use crate::{Database, Engine, InTransaction, Result, StorageError, flag, on};
+use vectispire_domain::instant::Instant;
+use vectispire_domain::paging::ListWindow;
+use vectispire_domain::scan::ScanStatus;
+use vectispire_domain::scan_view::{FindingView, QueuedScan, ScanRecord};
+use vectispire_domain::target::ScanTarget;
+use vectispire_domain::visibility::Visibility;
+
+/// What a scan's detail shows of its findings: the most severe five hundred.
+pub const MAX_FINDINGS: i64 = 500;
+
+const SCAN_COLUMNS: &str = "s.id, s.status, s.branch, s.sub_path, s.created_at, s.duration_ms, s.findings_count,
+    s.new_issues_count, s.resolved_issues_count, s.error, s.claimed_by, s.attempts, s.not_before, s.repo_id,
+    s.container_id, s.version, s.project_type, s.plugin_steps, s.examined_types";
+
+#[derive(sqlx::FromRow)]
+struct ScanRow {
+    id: i64,
+    status: String,
+    branch: String,
+    sub_path: Option<String>,
+    created_at: time::OffsetDateTime,
+    duration_ms: Option<i64>,
+    findings_count: i32,
+    new_issues_count: i32,
+    resolved_issues_count: i32,
+    error: Option<String>,
+    claimed_by: Option<String>,
+    attempts: i32,
+    not_before: Option<time::OffsetDateTime>,
+    repo_id: Option<i64>,
+    container_id: Option<i64>,
+    version: Option<String>,
+    project_type: Option<String>,
+    plugin_steps: Option<String>,
+    examined_types: Option<String>,
+    has_sbom: i64,
+}
+
+impl From<ScanRow> for ScanRecord {
+    fn from(row: ScanRow) -> Self {
+        Self {
+            id: row.id,
+            status: row.status,
+            branch: row.branch,
+            sub_path: row.sub_path,
+            created_at: row.created_at.into(),
+            duration_ms: row.duration_ms,
+            findings_count: row.findings_count,
+            new_issues_count: row.new_issues_count,
+            resolved_issues_count: row.resolved_issues_count,
+            error: row.error,
+            claimed_by: row.claimed_by,
+            attempts: row.attempts,
+            not_before: row.not_before.map(Instant::from),
+            repo_id: row.repo_id,
+            container_id: row.container_id,
+            version: row.version,
+            project_type: row.project_type,
+            has_sbom: flag(row.has_sbom),
+            plugin_steps: row.plugin_steps,
+            examined_types: row.examined_types,
+        }
+    }
+}
+
+/// `sbom is not null`, as an integer on either engine — the column `has_sbom` mirrors it, but the
+/// document's own presence is what Java's detail reads.
+fn has_sbom(engine: Engine) -> String {
+    match engine {
+        Engine::MySql => "(s.sbom is not null)".to_owned(),
+        Engine::Postgres => "(s.sbom is not null)::int::int8".to_owned(),
+    }
+}
+
+/// The scans `visible` permits, newest first (`created_at`, then id), optionally of one repository or
+/// one image, one window of them. **The visibility is in the statement and the window cut after it**:
+/// a restricted reader's second page starts at their own twenty-first scan.
+pub async fn history(
+    db: &Database,
+    visible: &Visibility,
+    repository: Option<i64>,
+    container: Option<i64>,
+    window: ListWindow,
+) -> Result<Vec<ScanRecord>> {
+    if visible.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut conditions = Vec::new();
+    // Branched here rather than written `(? is null or …)`: PostgreSQL refuses an untyped null test.
+    if repository.is_some() {
+        conditions.push("s.repo_id = ?".to_owned());
+    }
+    if container.is_some() {
+        conditions.push("s.container_id = ?".to_owned());
+    }
+    if let Some(targets) = visible.as_filter() {
+        conditions.push(targets_in("s.repo_id", "s.container_id", targets));
+    }
+    let filter = if conditions.is_empty() {
+        String::new()
+    } else {
+        format!("where {}", conditions.join(" and "))
+    };
+    let rows: Vec<ScanRow> = on!(db, |pool, engine| {
+        let sql = format!(
+            "select {SCAN_COLUMNS}, {} as has_sbom from t_scan s {filter}
+              order by s.created_at desc, s.id desc limit ? offset ?",
+            has_sbom(engine)
+        );
+        let text = engine.sql(&sql);
+        let mut query = sqlx::query_as::<_, ScanRow>(&text);
+        if let Some(id) = repository {
+            query = query.bind(id);
+        }
+        if let Some(id) = container {
+            query = query.bind(id);
+        }
+        query
+            .bind(i64::from(window.limit()))
+            .bind(i64::from(window.offset()))
+            .fetch_all(pool)
+            .await?
+    });
+    Ok(rows.into_iter().map(ScanRecord::from).collect())
+}
+
+/// One scan, whoever may see it — the route asks the visibility of its target.
+pub async fn find(db: &Database, id: i64) -> Result<Option<ScanRecord>> {
+    let row: Option<ScanRow> = on!(db, |pool, engine| {
+        let sql = format!(
+            "select {SCAN_COLUMNS}, {} as has_sbom from t_scan s where s.id = ?",
+            has_sbom(engine)
+        );
+        sqlx::query_as::<_, ScanRow>(&engine.sql(&sql))
+            .bind(id)
+            .fetch_optional(pool)
+            .await?
+    });
+    Ok(row.map(ScanRecord::from))
+}
+
+/// The scan's SBOM exactly as the cataloguer wrote it; `None` when it produced none.
+pub async fn sbom(db: &Database, id: i64) -> Result<Option<String>> {
+    let document: Option<Option<String>> = on!(db, |pool, engine| {
+        sqlx::query_scalar(&engine.sql("select sbom from t_scan where id = ?"))
+            .bind(id)
+            .fetch_optional(pool)
+            .await?
+    });
+    Ok(document.flatten())
+}
+
+#[derive(sqlx::FromRow)]
+struct FindingRow {
+    id: i64,
+    #[sqlx(rename = "type")]
+    kind: String,
+    severity: Option<String>,
+    identifier: Option<String>,
+    package_name: Option<String>,
+    package_version: Option<String>,
+    fix_versions: Option<String>,
+    file_path: Option<String>,
+    line: Option<i32>,
+    description: Option<String>,
+    link: Option<String>,
+    tool: Option<String>,
+    tool_name: Option<String>,
+    tool_version: Option<String>,
+}
+
+/// A scan's findings, most severe first then by id, at most [`MAX_FINDINGS`] — and how many it
+/// recorded, which may be more.
+pub async fn findings(db: &Database, scan_id: i64) -> Result<(Vec<FindingView>, i64)> {
+    let rows: Vec<FindingRow> = on!(db, |pool, engine| {
+        sqlx::query_as::<_, FindingRow>(&engine.sql(
+            "select id, type, severity, identifier, package_name, package_version, fix_versions, file_path, line,
+                    description, link, tool, tool_name, tool_version
+               from t_finding where scan_id = ?
+              order by case severity when 'critical' then 0 when 'high' then 1 when 'medium' then 2
+                                     when 'low' then 3 when 'negligible' then 4 else 5 end asc, id asc
+              limit ?",
+        ))
+        .bind(scan_id)
+        .bind(MAX_FINDINGS)
+        .fetch_all(pool)
+        .await?
+    });
+    let total: i64 = on!(db, |pool, engine| {
+        sqlx::query_scalar(&engine.sql(&format!(
+            "select {} from t_finding where scan_id = ?",
+            engine.as_bigint("count(id)")
+        )))
+        .bind(scan_id)
+        .fetch_one(pool)
+        .await?
+    });
+    let findings = rows
+        .into_iter()
+        .map(|r| FindingView {
+            id: r.id,
+            kind: r.kind,
+            severity: r.severity,
+            identifier: r.identifier,
+            package_name: r.package_name,
+            package_version: r.package_version,
+            fix_versions: r.fix_versions,
+            file_path: r.file_path,
+            line: r.line,
+            description: r.description,
+            link: r.link,
+            tool: r.tool,
+            tool_name: r.tool_name,
+            tool_version: r.tool_version,
+        })
+        .collect();
+    Ok((findings, total))
+}
+
+/// What a scan request names, as the audit entry describes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Requested {
+    /// The repository's URL, as stored — redacted by whoever writes it down.
+    Repository { url: String },
+    Image {
+        registry: Option<String>,
+        image_name: String,
+        tag: String,
+    },
+}
+
+/// The outcome of a scan request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Trigger {
+    Queued {
+        scan: QueuedScan,
+        target: Requested,
+    },
+    /// A scan of this target is already waiting: ten clicks are one scan, not ten.
+    AlreadyQueued,
+    NoSuchTarget,
+}
+
+/// Queues a scan of the target as it stands now — a repository's branch, sub-path and required label,
+/// an image's label and `n/a` for a branch, copied onto the scan, which keeps them whatever the target
+/// becomes — or refuses while one is already **pending** (a running scan does not refuse: it reports on
+/// the tree as it was when it started).
+///
+/// **The target's row is locked first**, so two requests at once cannot both find the queue empty:
+/// Java counts and inserts without a lock, and two simultaneous clicks there queue two scans.
+pub async fn trigger(db: &Database, target: ScanTarget, now: Instant) -> Result<Trigger> {
+    on!(db, |pool, engine| {
+        let mut tx = pool.begin().await?;
+        let (lock, pending, insert) = match target {
+            ScanTarget::Repository(_) => (
+                "select url, branch, sub_path, required_agent_label from t_repository where id = ? for update",
+                "select count(id) from t_scan where status = ? and repo_id = ?",
+                "insert into t_scan (repo_id, branch, sub_path, required_agent_label, status, created_at,
+                                     findings_count, new_issues_count, resolved_issues_count, attempts)
+                 values (?, ?, ?, ?, ?, ?, 0, 0, 0, 0)",
+            ),
+            ScanTarget::Container(_) => (
+                "select image_name, tag, registry, required_agent_label from t_container where id = ? for update",
+                "select count(id) from t_scan where status = ? and container_id = ?",
+                "insert into t_scan (container_id, branch, sub_path, required_agent_label, status, created_at,
+                                     findings_count, new_issues_count, resolved_issues_count, attempts)
+                 values (?, ?, ?, ?, ?, ?, 0, 0, 0, 0)",
+            ),
+        };
+        let row: Option<(String, String, Option<String>, Option<String>)> =
+            sqlx::query_as(&engine.sql(lock))
+                .bind(target.id())
+                .fetch_optional(&mut *tx)
+                .await?;
+        let Some((first, second, third, label)) = row else {
+            return Ok(Trigger::NoSuchTarget);
+        };
+        let waiting: i64 = sqlx::query_scalar(
+            &engine.sql(&pending.replace("count(id)", &engine.as_bigint("count(id)"))),
+        )
+        .bind(ScanStatus::Pending.wire_name())
+        .bind(target.id())
+        .fetch_one(&mut *tx)
+        .await?;
+        if waiting > 0 {
+            return Ok(Trigger::AlreadyQueued);
+        }
+        let (branch, sub_path, requested) = match target {
+            ScanTarget::Repository(_) => (second, third, Requested::Repository { url: first }),
+            // "n/a", the value the scheduler writes: a manual scan and a scheduled one are alike downstream.
+            ScanTarget::Container(_) => (
+                "n/a".to_owned(),
+                None,
+                Requested::Image {
+                    registry: third,
+                    image_name: first,
+                    tag: second,
+                },
+            ),
+        };
+        let scan = NewScan {
+            target,
+            branch: &branch,
+            sub_path: sub_path.as_deref(),
+            label: label.as_deref(),
+            now,
+        };
+        let id = insert_scan((&mut tx).into(), insert, &scan).await?;
+        tx.commit().await?;
+        Ok(Trigger::Queued {
+            scan: QueuedScan {
+                id,
+                status: ScanStatus::Pending.wire_name().to_owned(),
+            },
+            target: requested,
+        })
+    })
+}
+
+struct NewScan<'a> {
+    target: ScanTarget,
+    branch: &'a str,
+    sub_path: Option<&'a str>,
+    label: Option<&'a str>,
+    now: Instant,
+}
+
+/// The new scan's id — `last_insert_id` on MySQL, `returning id` on PostgreSQL.
+async fn insert_scan(tx: InTransaction<'_, '_>, insert: &str, scan: &NewScan<'_>) -> Result<i64> {
+    macro_rules! bound {
+        ($query:expr) => {
+            $query
+                .bind(scan.target.id())
+                .bind(scan.branch)
+                .bind(scan.sub_path)
+                .bind(scan.label)
+                .bind(ScanStatus::Pending.wire_name())
+                .bind(scan.now.offset_date_time())
+        };
+    }
+    match tx {
+        InTransaction::MySql(transaction) => {
+            let done = bound!(sqlx::query(insert))
+                .execute(&mut **transaction)
+                .await?;
+            i64::try_from(done.last_insert_id())
+                .map_err(|_| StorageError::Corrupt("a scan id past i64".to_owned()))
+        }
+        InTransaction::Postgres(transaction) => {
+            let text = format!("{} returning id", Engine::Postgres.sql(insert));
+            Ok(bound!(sqlx::query_scalar::<_, i64>(&text))
+                .fetch_one(&mut **transaction)
+                .await?)
+        }
+    }
+}

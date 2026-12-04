@@ -7,6 +7,7 @@ use vectispire_domain::gate::{GateIssue, GatePolicy, PolicyScope, PolicyVersion,
 use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::{FindingType, Severity, TriageStatus};
 use vectispire_domain::scan::ScanStatus;
+use vectispire_domain::siem::CefEvent;
 use vectispire_domain::target::{ScanTarget, image_display_name, repository_display_name};
 
 #[derive(sqlx::FromRow)]
@@ -312,7 +313,35 @@ pub struct VerdictRecord<'a> {
     pub ip_address: Option<&'a str>,
 }
 
-pub async fn record_verdict(db: &Database, verdict: &VerdictRecord<'_>) -> Result<uuid::Uuid> {
+/// Records a verdict, and the SIEM event of a refusal **in its transaction** (Java's
+/// `GateService.record`). Should the two fail together, the verdict is written alone and the event
+/// queued apart: the register a pipeline's answer is audited by must not depend on the SIEM.
+pub async fn record_verdict(
+    db: &Database,
+    verdict: &VerdictRecord<'_>,
+    event: Option<&CefEvent>,
+) -> Result<uuid::Uuid> {
+    match write_verdict(db, verdict, event).await {
+        Ok(id) => Ok(id),
+        Err(error) => {
+            let Some(event) = event else {
+                return Err(error);
+            };
+            tracing::warn!(%error, "a gate verdict and its SIEM event could not be written together; the verdict is written alone");
+            let id = write_verdict(db, verdict, None).await?;
+            if let Err(failure) = crate::siem::queue(db, event, verdict.decided_at).await {
+                tracing::error!(%failure, "the SIEM event of a refused gate could not be queued");
+            }
+            Ok(id)
+        }
+    }
+}
+
+async fn write_verdict(
+    db: &Database,
+    verdict: &VerdictRecord<'_>,
+    event: Option<&CefEvent>,
+) -> Result<uuid::Uuid> {
     use vectispire_domain::text::truncate_utf16;
     let id = uuid::Uuid::new_v4();
     let (repo, container) = match verdict.target {
@@ -320,6 +349,7 @@ pub async fn record_verdict(db: &Database, verdict: &VerdictRecord<'_>) -> Resul
         ScanTarget::Container(_) => (None, Some(verdict.target.id())),
     };
     on!(db, |pool, engine| {
+        let mut transaction = pool.begin().await?;
         sqlx::query(&engine.sql(
             "insert into t_gate_verdict (id, repo_id, container_id, passed, evaluated, violations, critical_count, high_count,
                  medium_count, low_count, fail_on_severity, policy_source, policy_version, relaxations_ignored, decided_at,
@@ -343,8 +373,12 @@ pub async fn record_verdict(db: &Database, verdict: &VerdictRecord<'_>) -> Resul
         .bind(verdict.decided_at.offset_date_time())
         .bind(verdict.decided_by.map(|v| truncate_utf16(v, 255)))
         .bind(verdict.ip_address.map(|v| truncate_utf16(v, 64)))
-        .execute(pool)
+        .execute(&mut *transaction)
         .await?;
+        if let Some(event) = event {
+            crate::siem::queue_in(&mut transaction, event, verdict.decided_at).await?;
+        }
+        transaction.commit().await?;
         Ok(id)
     })
 }

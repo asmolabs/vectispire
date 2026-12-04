@@ -1,56 +1,62 @@
-//! `/api/v1/repositories` — the inventory, narrowed to what the caller sees.
+//! `/api/v1/repositories` — the inventory, narrowed to what the caller sees, and a scan of one
+//! requested. **CI/CD contracts**: a session and an API key get the same answer.
 
-use crate::auth::{AnyAccount, Caller};
+use crate::auth::{Administrator, AnyAccount, Caller, ReadScope, ScanScope};
 use crate::error::ApiResult;
 use crate::extract::Params;
+use crate::routes::scan_trigger;
 use crate::state::AppState;
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{Path, State};
 use serde::Deserialize;
-use vectispire_domain::api::{LastScan, RepositorySummary};
+use vectispire_domain::api::RepositorySummary;
 use vectispire_domain::paging::ListWindow;
+use vectispire_domain::query_param;
+use vectispire_domain::scan_view::QueuedScan;
+use vectispire_domain::target::{RepositoryId, ScanTarget};
 use vectispire_storage::targets;
 
+/// `limit` and `offset`, read as Spring reads an `Integer` — then held to `ListWindow`'s rule.
 #[derive(Debug, Deserialize)]
 pub struct ListQuery {
-    limit: Option<i64>,
-    offset: Option<i64>,
+    limit: Option<String>,
+    offset: Option<String>,
 }
 
-/// The whole list when asked nothing, as before paging existed; a page when asked one — cut
-/// from what the caller sees, the visibility applied first.
+impl ListQuery {
+    pub fn window(&self) -> ApiResult<Option<ListWindow>> {
+        let limit = query_param::integer("limit", self.limit.as_deref())?;
+        let offset = query_param::integer("offset", self.offset.as_deref())?;
+        Ok(ListWindow::requested(
+            limit.map(i64::from),
+            offset.map(i64::from),
+        )?)
+    }
+}
+
+/// The whole list when asked nothing, as before paging existed; a page when asked one — cut from
+/// what the caller sees, the visibility applied first.
 pub async fn list(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount>,
+    caller: Caller<AnyAccount, ReadScope>,
     Params(query): Params<ListQuery>,
 ) -> ApiResult<Json<Vec<RepositorySummary>>> {
-    let window = ListWindow::requested(query.limit, query.offset)?;
+    let window = query.window()?;
     let allowance = caller.allowance(&state).await?;
-    let rows = targets::list_repositories(&state.db, &allowance.visibility, window).await?;
     Ok(Json(
-        rows.into_iter()
-            .map(|r| RepositorySummary {
-                id: r.id,
-                display_name: r.name.clone(),
-                name: r.name.unwrap_or_default(),
-                url: r.url,
-                branch: Some(r.branch),
-                sub_path: r.sub_path,
-                tier: Some(r.tier),
-                project_id: r.project_id,
-                project_name: r.project_name,
-                open_issues: u64::try_from(r.open_issues).unwrap_or(0),
-                scan_manual_only: r.scan_manual_only,
-                scan_cron: r.scan_cron,
-                scan_interval_minutes: r.scan_interval_minutes,
-                required_agent_label: r.required_agent_label,
-                last_scan: r.last_scan.map(|s| LastScan {
-                    id: s.id,
-                    status: s.status,
-                    created_at: s.created_at,
-                    error: s.error,
-                }),
-            })
-            .collect(),
+        targets::list_repositories(&state.db, &allowance.visibility, window).await?,
     ))
+}
+
+/// `POST /api/v1/repositories/{id}/scan`. An administrator's — a scan costs machine time and the queue
+/// is shared — or a key with the `scan` scope whose account is one.
+pub async fn trigger_scan(
+    State(state): State<AppState>,
+    caller: Caller<Administrator, ScanScope>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<QueuedScan>> {
+    let id = query_param::path_id(&id)?;
+    scan_trigger::queue(&state, &caller, ScanTarget::Repository(RepositoryId(id)))
+        .await
+        .map(Json)
 }

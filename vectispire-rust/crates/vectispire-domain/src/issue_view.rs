@@ -1,0 +1,195 @@
+//! The backlog as `GET /api/v1/issues` and `GET /api/v1/issues/{id}` answer it — Java's `IssueView`,
+//! `BacklogEntry`, `IssuePage` and `IssueDetail`. **An external contract** (the CI/CD API): every field
+//! Java's records carry, under the same names — `isKev` and `isDirectDependency` included — and `null`
+//! where Java writes `null`.
+
+use crate::instant::Instant;
+use crate::issue::{IssueState, Severity, TriageStatus};
+use crate::sla::RemediationSla;
+use crate::target::ScanTarget;
+use crate::target_names::TargetNames;
+use serde::{Deserialize, Serialize};
+
+/// An issue as it crosses the API: the row's fields, and none of the row.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueView {
+    pub id: i64,
+    pub repo_id: Option<i64>,
+    pub container_id: Option<i64>,
+    pub fingerprint: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub identifier: Option<String>,
+    pub package_name: Option<String>,
+    pub package_version: Option<String>,
+    pub purl: Option<String>,
+    pub file_path: Option<String>,
+    pub owasp_category: Option<String>,
+    pub source: Option<String>,
+    pub tool: Option<String>,
+    pub tool_name: Option<String>,
+    pub tool_version: Option<String>,
+    pub import_source: Option<String>,
+    pub severity: Option<String>,
+    pub epss_score: Option<f64>,
+    pub is_kev: bool,
+    pub cvss_score: Option<f64>,
+    pub cvss_vector: Option<String>,
+    pub fix_state: Option<String>,
+    pub fix_versions: Option<String>,
+    pub link: Option<String>,
+    pub description: Option<String>,
+    pub state: String,
+    pub first_seen_at: Instant,
+    pub last_seen_at: Instant,
+    pub resolved_at: Option<Instant>,
+    pub resolution_seconds: Option<i64>,
+    pub first_seen_scan_id: Option<i64>,
+    pub last_seen_scan_id: Option<i64>,
+    pub times_seen: i32,
+    pub triage_status: String,
+    pub triage_justification: Option<String>,
+    pub triage_comment: Option<String>,
+    pub triaged_by: Option<String>,
+    pub triaged_at: Option<Instant>,
+    pub triage_expires_at: Option<Instant>,
+    pub triage_requested_status: Option<String>,
+    pub is_direct_dependency: Option<bool>,
+    pub line: Option<i32>,
+    pub ticket_ref: Option<String>,
+    pub ticket_attached_by: Option<String>,
+    pub ticket_url: Option<String>,
+}
+
+impl IssueView {
+    /// The target its columns name — the repository when both are set — or `None` for a row attached to
+    /// neither, which only an unrestricted reader sees (`RowVisibility.requireVisibleIssue`).
+    #[must_use]
+    pub fn target(&self) -> Option<ScanTarget> {
+        ScanTarget::of_columns(self.repo_id, self.container_id)
+    }
+
+    /// `targetKind`: `container` when the image column is set, `repository` otherwise — the page's rule
+    /// (`TargetNaming.Names.kindOf`), which reads the image column where the detail reads the repository's.
+    fn kind_by_container(&self) -> &'static str {
+        if self.container_id.is_some() {
+            "container"
+        } else {
+            "repository"
+        }
+    }
+}
+
+/// An issue, plus the target it was found on and where it stands against its remediation window.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BacklogEntry {
+    #[serde(flatten)]
+    pub issue: IssueView,
+    pub target_kind: String,
+    pub target_name: String,
+    pub sla_due_at: Option<Instant>,
+    pub sla_state: Option<String>,
+    pub sla_days: Option<i64>,
+}
+
+impl BacklogEntry {
+    /// The row with its target named and its deadline assessed, as `IssueQueryService.named` builds it.
+    #[must_use]
+    pub fn of(issue: IssueView, names: &TargetNames, sla: &RemediationSla, now: Instant) -> Self {
+        let assessment = sla.assess(
+            Severity::lenient(issue.severity.as_deref()),
+            issue.first_seen_at,
+            issue.state == IssueState::Open.wire_name(),
+            TriageStatus::lenient(&issue.triage_status).is_some_and(TriageStatus::is_settled),
+            now,
+        );
+        Self {
+            target_kind: issue.kind_by_container().to_owned(),
+            target_name: names.of(issue.repo_id, issue.container_id),
+            sla_due_at: assessment.map(|a| a.due_at),
+            sla_state: assessment.map(|a| a.state.wire_name().to_owned()),
+            sla_days: assessment.map(|a| a.days),
+            issue,
+        }
+    }
+}
+
+/// One page of the backlog. `limit` and `offset` are what was asked once clamped — not the page that
+/// was cut, which starts at the page boundary below the offset (Java's quirk, kept: a client reads them).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IssuePage {
+    pub items: Vec<BacklogEntry>,
+    pub total: i64,
+    pub limit: u32,
+    pub offset: u32,
+}
+
+/// Where an issue was seen: one scan that observed it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Sighting {
+    pub scan_id: i64,
+    pub status: String,
+    pub branch: String,
+    pub version: Option<String>,
+    pub scanned_at: Instant,
+    pub severity: Option<String>,
+}
+
+/// One triage transition, as the history screen and the issue's detail read it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TriageDecision {
+    pub from_status: Option<String>,
+    pub to_status: Option<String>,
+    pub justification: Option<String>,
+    pub comment: Option<String>,
+    pub actor: Option<String>,
+    pub origin: Option<String>,
+    pub occurred_at: Option<Instant>,
+    pub expires_at: Option<Instant>,
+    pub scan_id: Option<i64>,
+    /// Always `null` on an issue's detail, which does not resolve it.
+    pub version: Option<String>,
+    pub previous_resolved_at: Option<Instant>,
+    pub requested_status: Option<String>,
+}
+
+/// One issue, with what a row cannot carry — where it was seen, and what was decided.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueDetail {
+    #[serde(flatten)]
+    pub issue: IssueView,
+    pub target_kind: String,
+    pub target_name: String,
+    pub sightings: Vec<Sighting>,
+    pub decisions: Vec<TriageDecision>,
+}
+
+impl IssueDetail {
+    #[must_use]
+    pub fn of(
+        issue: IssueView,
+        names: &TargetNames,
+        sightings: Vec<Sighting>,
+        decisions: Vec<TriageDecision>,
+    ) -> Self {
+        // The detail's rule reads the repository column, where the page's reads the image's: the two
+        // differ only on a row naming both, which no producer writes.
+        let target_kind = if issue.repo_id.is_some() {
+            "repository"
+        } else {
+            "container"
+        };
+        Self {
+            target_kind: target_kind.to_owned(),
+            target_name: names.of(issue.repo_id, issue.container_id),
+            sightings,
+            decisions,
+            issue,
+        }
+    }
+}

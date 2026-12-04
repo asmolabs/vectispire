@@ -114,6 +114,15 @@ async fn write(
         .await?;
 
         let fold = backlog::fold_in(&mut transaction, &observed.observation, now).await?;
+        // A secret found is a security event the SIEM is told in the scan's transaction.
+        for leak in fold.leaks() {
+            crate::siem::queue_in(
+                &mut transaction,
+                &vectispire_domain::siem::secret_leak(leak),
+                now,
+            )
+            .await?;
+        }
 
         // The findings themselves: what this scan observed, each pointing at the issue it is an
         // occurrence of — the scan detail, the SARIF export and the proof an issue existed that day.

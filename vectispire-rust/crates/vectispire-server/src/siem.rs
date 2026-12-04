@@ -1,0 +1,576 @@
+//! The SIEM export — Java's `SiemDelivery` (the relay's handler for [`TYPE`]), `SiemSender` (one CEF
+//! event over the configured transport), `SiemEvents.publish` and `SiemExporterService` (the save and
+//! the connection test).
+//!
+//! **The destination is read at send time, not stored on the row**: fixing a typo in the endpoint
+//! flushes the queue instead of losing it, and an endpoint written straight into the database is checked
+//! before anything is sent to it — by the pinned HTTP sender's guard for a webhook, by the same guard's
+//! `validate_endpoint` for a syslog collector, at every send.
+//!
+//! **Never over a disabled transport** (decision 0040): an event whose transport is off is
+//! [`Undelivered::Held`] — pending, its attempts untouched — never sent and never lost.
+
+mod syslog;
+
+pub use syslog::{MAX_DATAGRAM, SyslogSender, TIMEOUT};
+
+use crate::error::{ApiError, ApiResult};
+use crate::notify::Undelivered;
+use crate::outbound::OutboundGuard;
+use crate::send::{JsonPost, JsonRequest, SendError};
+use crate::state::AppState;
+use axum::http::StatusCode;
+use std::sync::{Arc, OnceLock};
+use vectispire_crypto::{Context, EncryptionKey, FORMAT_PREFIX, SecretState, open_with_any};
+use vectispire_domain::instant::Instant;
+use vectispire_domain::notifications::jackson_json;
+use vectispire_domain::outbound::Policy;
+use vectispire_domain::problem::ProblemCode;
+use vectispire_domain::siem::{
+    ALLOW_PRIVATE_DESTINATION, CefEvent, Collector, InvalidConfig, LABEL, NOT_DELIVERED,
+    QueuedEvent, REFUSED_BY_POLICY, SecurityEventType, SiemConfigRequest, SiemConfigView,
+    SiemEndpoint, SiemProtocol, SiemTestRequest, StoredConfig, TestResult, audit_description,
+    stop_notice, syslog_message,
+};
+use vectispire_storage::{Database, StorageError, settings, siem as store};
+
+pub use vectispire_domain::siem::TYPE;
+
+/// The outbox types this module delivers — the relay claims these and no other.
+pub const HANDLED: &[&str] = &[TYPE];
+
+/// The CEF header's `Device Version`: this build's.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// A ciphertext of the Vault provider, which this control plane cannot open — Java's
+/// `VaultKmsProvider.CIPHERTEXT_PREFIX`.
+const VAULT_PREFIX: &str = "vault:";
+
+/// The doors an event leaves by — no database: what the connection test, the stop notice and the relay
+/// share.
+#[derive(Debug, Clone, Copy)]
+pub struct Transports<'a> {
+    /// A webhook's: the guard asked at every send, the connection pinned.
+    pub http: &'a dyn JsonPost,
+    /// A syslog collector's: asked here, at every send, before the socket opens.
+    pub guard: &'a OutboundGuard,
+    pub syslog: &'a SyslogSender,
+}
+
+impl Transports<'_> {
+    /// Sends one event to `endpoint`, under `policy`. `header` travels with a webhook only.
+    ///
+    /// # Errors
+    /// [`SendError::Refused`] when the guard refuses the destination, the transport's failure otherwise.
+    pub async fn send(
+        &self,
+        endpoint: &SiemEndpoint,
+        header: Option<&str>,
+        policy: Policy,
+        event: &CefEvent,
+    ) -> Result<(), SendError> {
+        let cef = event.to_cef_string(Some(VERSION));
+        match endpoint {
+            SiemEndpoint::Webhook { url } => {
+                // The body the exporter has always sent, so existing receivers keep working.
+                let body = jackson_json(&serde_json::json!({ "cef": cef }));
+                let headers: Vec<(String, String)> = header
+                    .filter(|h| !vectispire_domain::text::java_strip(h).is_empty())
+                    .map(|h| ("Authorization".to_owned(), h.to_owned()))
+                    .into_iter()
+                    .collect();
+                self.http
+                    .post_json(JsonRequest {
+                        url,
+                        body: &body,
+                        policy,
+                        label: LABEL,
+                        headers: &headers,
+                    })
+                    .await
+                    .map(drop)
+            }
+            SiemEndpoint::Syslog {
+                protocol,
+                host,
+                port,
+            } => {
+                let destination = checked(self.guard, host, *port, policy).await?;
+                let message = syslog_message(event, hostname(), &cef);
+                self.syslog
+                    .send(*protocol, &destination, *port, &message)
+                    .await
+            }
+        }
+    }
+}
+
+/// What delivering an event needs: the configuration, the keys its header is sealed under, the doors.
+#[derive(Debug, Clone, Copy)]
+pub struct Exporter<'a> {
+    pub db: &'a Database,
+    /// The installation's keys, current first.
+    pub keys: &'a [EncryptionKey],
+    pub transports: Transports<'a>,
+}
+
+impl<'a> Exporter<'a> {
+    /// The state's own doors, and `syslog`.
+    #[must_use]
+    pub fn of(state: &'a AppState, syslog: &'a SyslogSender) -> Self {
+        Self {
+            db: &state.db,
+            keys: &state.keys,
+            transports: Transports {
+                http: state.http.as_ref(),
+                guard: &state.outbound,
+                syslog,
+            },
+        }
+    }
+
+    async fn send(
+        &self,
+        endpoint: &SiemEndpoint,
+        header: Option<&str>,
+        policy: Policy,
+        event: &CefEvent,
+    ) -> Result<(), SendError> {
+        self.transports.send(endpoint, header, policy, event).await
+    }
+
+    /// Private destinations only when an administrator has allowed them for this channel.
+    async fn policy(&self) -> Result<Policy, StorageError> {
+        let allowed = settings::get(self.db, ALLOW_PRIVATE_DESTINATION).await?;
+        Ok(if allowed.as_deref() == Some("true") {
+            Policy::InternalAllowed
+        } else {
+            Policy::PublicOnly
+        })
+    }
+}
+
+/// The guard's question for a bare host and port, on a blocking thread: it may resolve the name.
+async fn checked(
+    guard: &OutboundGuard,
+    host: &str,
+    port: u16,
+    policy: Policy,
+) -> Result<vectispire_domain::outbound::Destination, SendError> {
+    let guard = Arc::clone(guard);
+    let host = host.to_owned();
+    tokio::task::spawn_blocking(move || {
+        guard.validate_endpoint(&host, u32::from(port), policy, LABEL)
+    })
+    .await
+    .map_err(|e| SendError::Transport {
+        label: LABEL.to_owned(),
+        reason: format!("the destination could not be checked ({e})."),
+    })?
+    .map_err(|refused| SendError::Refused(refused.to_string()))
+}
+
+/// The HOSTNAME a syslog header states: the container's name, or the NILVALUE.
+fn hostname() -> Option<&'static str> {
+    static NAME: OnceLock<Option<String>> = OnceLock::new();
+    NAME.get_or_init(|| {
+        std::env::var("HOSTNAME")
+            .ok()
+            .filter(|name| !name.trim().is_empty())
+    })
+    .as_deref()
+}
+
+/// Delivers one outbox row of type [`TYPE`] to the collector configured **now**.
+///
+/// # Errors
+/// [`Undelivered::Gone`] when the export was switched off, its endpoint cleared or made unreadable since
+/// the event was queued — nothing about waiting brings a destination back; [`Undelivered::Held`] when its
+/// transport is switched off, its authorization header cannot be read, or it pins a collector CA this
+/// control plane cannot read yet — the event waits; [`Undelivered::Failed`] for the rest, retried.
+pub async fn deliver(
+    exporter: &Exporter<'_>,
+    message_type: &str,
+    payload: &str,
+    message_id: &str,
+) -> Result<(), Undelivered> {
+    if message_type != TYPE {
+        return Err(Undelivered::Failed {
+            kind: "IllegalStateException",
+            message: format!("No handler for outbox type {message_type}"),
+        });
+    }
+    let config = store::config(exporter.db)
+        .await
+        .map_err(|e| storage(&e))?
+        .filter(StoredConfig::exports)
+        .ok_or_else(|| {
+            Undelivered::Gone(
+                "the SIEM export was switched off or its endpoint cleared after this event was queued"
+                    .to_owned(),
+            )
+        })?;
+    let protocol = config.protocol().ok_or_else(|| {
+        Undelivered::Gone(format!(
+            "the stored SIEM protocol \"{}\" is not one this version speaks",
+            config.protocol
+        ))
+    })?;
+    // Before anything is decrypted or resolved: nothing of a disabled transport runs. Held, not gone —
+    // the export still wants these events, and the switch is a gesture away from being turned back.
+    let key = protocol.integration_key();
+    if !store::integration_enabled(exporter.db, key)
+        .await
+        .map_err(|e| storage(&e))?
+    {
+        return Err(Undelivered::Held(format!(
+            "the SIEM transport \"{key}\" is disabled on this installation: the event waits until the platform \
+             governor enables it, or the SIEM export is pointed at an enabled transport"
+        )));
+    }
+    let endpoint = SiemEndpoint::parse(protocol, config.endpoint.as_deref().unwrap_or_default())
+        .map_err(|unreadable| {
+            Undelivered::Gone(format!(
+                "the stored SIEM endpoint is unusable for {protocol}: {unreadable}"
+            ))
+        })?;
+    let queued: QueuedEvent = serde_json::from_str(payload).map_err(|e| Undelivered::Failed {
+        kind: "IllegalStateException",
+        message: format!("A queued SIEM event could not be read: {e}"),
+    })?;
+    let event = queued
+        .to_event(message_id)
+        .map_err(|unreadable| Undelivered::Failed {
+            kind: "IllegalStateException",
+            message: unreadable.to_string(),
+        })?;
+    let header = if protocol.carries_headers() {
+        read_header(exporter.keys, config.auth_header.as_deref()).map_err(|_| {
+            Undelivered::Held(
+                "the SIEM authorization header cannot be decrypted by any configured key: the event waits rather \
+                 than leaving without it. Restore the previous encryption key, or set the header again on the SIEM \
+                 settings"
+                    .to_owned(),
+            )
+        })?
+    } else {
+        None
+    };
+    if protocol == SiemProtocol::SyslogTls && config.pins_a_ca() {
+        // **Never verified against another store than the one pinned**: the public roots are exactly what
+        // the pin excludes. Held, so a Java control plane beside this one still delivers it.
+        return Err(Undelivered::Held(
+            "the SIEM export pins a collector CA, which this control plane cannot read yet: the event waits for a \
+             control plane that can, or for the CA to be removed from the SIEM settings"
+                .to_owned(),
+        ));
+    }
+    let policy = exporter.policy().await.map_err(|e| storage(&e))?;
+    exporter
+        .send(&endpoint, header.as_deref(), policy, &event)
+        .await?;
+    tracing::info!(
+        event = event.event_type().wire_name(),
+        message_id,
+        protocol = protocol.wire_name(),
+        "SIEM event delivered"
+    );
+    Ok(())
+}
+
+fn storage(error: &StorageError) -> Undelivered {
+    Undelivered::Failed {
+        kind: "StorageError",
+        message: error.to_string(),
+    }
+}
+
+/// The stored header no configured key opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnreadableHeader;
+
+/// The authorization header to send, `None` when none is stored. A value stored before V32 in the clear
+/// still works, as in Java, with a warning at every read. **A ciphertext no key opens is never sent, nor is
+/// the event sent without it** — Java sent it without the header, which a collector either refuses or, worse,
+/// accepts unauthenticated.
+///
+/// # Errors
+/// A ciphertext none of `keys` opens.
+pub fn read_header(
+    keys: &[EncryptionKey],
+    stored: Option<&str>,
+) -> Result<Option<String>, UnreadableHeader> {
+    let Some(value) = stored
+        .map(vectispire_domain::text::java_trim)
+        .filter(|v| !v.is_empty())
+    else {
+        return Ok(None);
+    };
+    if !value.starts_with(FORMAT_PREFIX) && !value.starts_with(VAULT_PREFIX) {
+        tracing::warn!(
+            "The SIEM authorization header is stored in the clear — it predates encryption. It still works. Save it \
+             again from the SIEM settings to encrypt it."
+        );
+        return Ok(Some(value.to_owned()));
+    }
+    let opened = open_with_any(keys, value, &Context::siem_auth_header());
+    if opened.state == SecretState::Unreadable {
+        tracing::error!(
+            "The SIEM authorization header cannot be decrypted by any configured key — set it again on the SIEM \
+             settings."
+        );
+        return Err(UnreadableHeader);
+    }
+    Ok(Some(opened.plain).filter(|plain| !plain.is_empty()))
+}
+
+/// Queues `event` in a transaction of its own — for a caller whose state has already committed (Java's
+/// `publish`). **Never fails**: the export must not fail the action it reports on; a failure is logged.
+pub async fn publish(db: &Database, event: &CefEvent, now: Instant) {
+    if let Err(error) = store::queue(db, event, now).await {
+        tracing::error!(%error, event = event.event_type().wire_name(), "SIEM event could not be queued");
+    }
+}
+
+/// Who changed the configuration, from where.
+#[derive(Debug, Clone, Copy)]
+pub struct Actor<'a> {
+    pub username: &'a str,
+    pub ip_address: Option<&'a str>,
+    pub user_agent: Option<&'a str>,
+}
+
+/// The integration a gesture needs is switched off: 409 — the caller may well be allowed, and the same
+/// request succeeds once a governor enables it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "The integration \"{0}\" is disabled on this installation; a platform governor enables it with PUT /api/v1/integrations/{0}/enabled."
+)]
+pub struct IntegrationDisabled(pub &'static str);
+
+impl From<IntegrationDisabled> for ApiError {
+    fn from(refused: IntegrationDisabled) -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            ProblemCode::Conflict,
+            refused.to_string(),
+        )
+    }
+}
+
+impl From<InvalidConfig> for ApiError {
+    fn from(refused: InvalidConfig) -> Self {
+        if refused.is_unsupported() {
+            Self::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                ProblemCode::Unavailable,
+                refused.to_string(),
+            )
+        } else {
+            Self::bad_request(refused.to_string())
+        }
+    }
+}
+
+async fn require_enabled(db: &Database, protocol: SiemProtocol) -> ApiResult<()> {
+    let key = protocol.integration_key();
+    if store::integration_enabled(db, key).await? {
+        Ok(())
+    } else {
+        Err(IntegrationDisabled(key).into())
+    }
+}
+
+/// What a save answers, and the audit entry it leaves — the caller records it.
+#[derive(Debug, Clone)]
+pub struct SavedConfig {
+    pub view: SiemConfigView,
+    pub saved: StoredConfig,
+    /// The audit entry's description: the configuration, and whether the collector being left heard it.
+    pub description: String,
+}
+
+/// Stores the configuration — every field checked before the row is touched — and tells the collector
+/// being left, once the save has committed.
+///
+/// # Errors
+/// 400 for a field refused, 409 for an enabled export over a disabled transport, 503 for a collector CA.
+pub async fn save(
+    exporter: &Exporter<'_>,
+    request: &SiemConfigRequest,
+    actor: Actor<'_>,
+    now: Instant,
+) -> ApiResult<SavedConfig> {
+    let protocol = request.protocol()?;
+    if request.enabled {
+        // Asked first, so the refusal comes before the form's other words; asked again, and held, in the
+        // transaction that writes the row.
+        require_enabled(exporter.db, protocol).await?;
+    }
+    let checked = request.check(protocol)?;
+    let sealed = match checked.header.as_deref() {
+        None => None,
+        Some(header) => {
+            let key = exporter.keys.first().ok_or_else(|| {
+                ApiError::new(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    ProblemCode::EncryptionKeyMissing,
+                    "No encryption key is configured: the authorization header cannot be stored encrypted.",
+                )
+            })?;
+            Some(
+                vectispire_crypto::seal(key, header, &Context::siem_auth_header())
+                    .map_err(|e| ApiError::internal(&e))?,
+            )
+        }
+    };
+    let written = store::save(exporter.db, &checked, sealed, now)
+        .await?
+        .map_err(|_| IntegrationDisabled(protocol.integration_key()))?;
+    let saved = written.saved;
+
+    // The collector being left hears it, before the silence: a feed that stops is otherwise read by a SOC
+    // as an outage — or not noticed — when it was a decision. After the commit: no outbound call holds the
+    // row, and the notice announces a change that happened.
+    let leaving = written.previous.as_ref().and_then(|previous| {
+        Collector::of(previous)
+            .inspect_err(|unreadable| {
+                tracing::warn!(%unreadable, "The SIEM collector being left could not be read, so it was not told");
+            })
+            .ok()
+            .flatten()
+    });
+    let notice = match leaving {
+        Some(previous) if !saved.enabled || !previous.same_destination_as(&saved) => {
+            announce_stop(exporter, &previous, saved.enabled, actor, now).await
+        }
+        _ => String::new(),
+    };
+    Ok(SavedConfig {
+        view: SiemConfigView::from(&saved),
+        description: audit_description(&saved, &notice),
+        saved,
+    })
+}
+
+/// Sends `VECTI-SEC-028` to the collector being left, at once and whatever the minimum, and says in words
+/// whether it arrived. **Best effort**: a collector that is down does not keep the export on.
+async fn announce_stop(
+    exporter: &Exporter<'_>,
+    previous: &Collector,
+    redirected: bool,
+    actor: Actor<'_>,
+    now: Instant,
+) -> String {
+    let key = previous.protocol.integration_key();
+    match store::integration_enabled(exporter.db, key).await {
+        Ok(true) => {}
+        Ok(false) => {
+            return format!(
+                "; stop notice NOT sent to the previous collector: its transport {key} is disabled"
+            );
+        }
+        Err(error) => {
+            tracing::warn!(%error, "The SIEM stop notice was not sent: the transport's switch could not be read");
+            return "; stop notice NOT delivered to the previous collector (the cause is in the server log)"
+                .to_owned();
+        }
+    }
+    // A collector that cannot be verified, or authenticated to, is not told — Java's unreadable collector.
+    if previous.pins_a_ca {
+        tracing::warn!(
+            "The SIEM collector being left pins a CA this control plane cannot read, so it was not told"
+        );
+        return String::new();
+    }
+    let Ok(header) = read_header(exporter.keys, previous.sealed_header.as_deref()) else {
+        tracing::warn!("The SIEM collector being left could not be read, so it was not told");
+        return String::new();
+    };
+    let event = stop_notice(
+        redirected,
+        Some(actor.username),
+        actor.ip_address,
+        actor.user_agent,
+        now,
+    );
+    let sent = match exporter.policy().await {
+        Ok(policy) => {
+            exporter
+                .send(&previous.endpoint, header.as_deref(), policy, &event)
+                .await
+        }
+        Err(error) => Err(SendError::Transport {
+            label: LABEL.to_owned(),
+            reason: error.to_string(),
+        }),
+    };
+    match sent {
+        Ok(()) => "; stop notice delivered to the previous collector".to_owned(),
+        Err(failed) => {
+            tracing::warn!(
+                collector = %previous.written,
+                protocol = previous.protocol.wire_name(),
+                "The SIEM stop notice was not delivered: {failed}"
+            );
+            "; stop notice NOT delivered to the previous collector (the cause is in the server log)"
+                .to_owned()
+        }
+    }
+}
+
+/// Sends the health-check event over the protocol given — or the stored one — so the button tests the
+/// transport the export will use. **An outcome, not the error**: delivered, refused by the policy, not
+/// delivered; the detail goes to the server log.
+///
+/// # Errors
+/// 409 when the transport tested is switched off — not an answer about the collector; 503 when it would
+/// verify against a pinned collector CA.
+pub async fn test_connection(
+    exporter: &Exporter<'_>,
+    request: &SiemTestRequest,
+    now: Instant,
+) -> ApiResult<TestResult> {
+    let Some(endpoint) = request
+        .endpoint
+        .as_deref()
+        .filter(|e| !vectispire_domain::text::java_strip(e).is_empty())
+    else {
+        return Ok(TestResult::failed("An endpoint is required."));
+    };
+    let stored = store::config(exporter.db).await?;
+    let protocol = match request.protocol(stored.as_ref()) {
+        Ok(protocol) => protocol,
+        Err(refused) => return Ok(TestResult::failed(refused.to_string())),
+    };
+    require_enabled(exporter.db, protocol).await?;
+    let destination = match SiemEndpoint::parse(protocol, endpoint) {
+        Ok(destination) => destination,
+        Err(refused) => return Ok(TestResult::failed(refused.to_string())),
+    };
+    if request.pins_a_ca(protocol, stored.as_ref()) {
+        return Err(InvalidConfig::CaUnsupported.into());
+    }
+    let ping = CefEvent::builder(SecurityEventType::PingTest, now)
+        .message(Some("Vectispire SIEM health check"))
+        .build();
+    let header = request
+        .auth_header
+        .as_deref()
+        .filter(|_| protocol.carries_headers());
+    let policy = exporter.policy().await?;
+    match exporter.send(&destination, header, policy, &ping).await {
+        Ok(()) => Ok(TestResult::delivered(protocol)),
+        Err(SendError::Refused(reason)) => {
+            tracing::warn!("SIEM connection test refused by the outbound policy: {reason}");
+            Ok(TestResult::failed(REFUSED_BY_POLICY))
+        }
+        Err(failed) => {
+            tracing::warn!(
+                protocol = protocol.wire_name(),
+                "SIEM connection test failed: {failed}"
+            );
+            Ok(TestResult::failed(NOT_DELIVERED))
+        }
+    }
+}
