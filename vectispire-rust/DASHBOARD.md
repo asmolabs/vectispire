@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 03/12/2026, `8e952c103` sur `rust-2` + 30 fichier(s) non commités.
+État au 04/12/2026, `47e40307b` sur `rust-2` + 1 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -34,6 +34,8 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | 02/12/2026 | MySQL 8.4 LTS : l'ajouter à la campagne Rust (seul 9.4 tourne aujourd'hui) ? | produit | La campagne Java tourne 8.4 et 9.x. |
 
 ## Prochaines étapes
+
+_En cours (04/12/2026) : licences et fin de vie sur un résultat, écriture de l'inventaire (composants, API) — deux agents en parallèle, intégration dans la transaction du résultat ensuite._
 
 1. **Licences et fin de vie** sur un résultat : la politique de licences (locale), puis le catalogue de fin de vie (distant, derrière l'envoi épinglé).
 2. **L'inventaire** (composants, API) et les réactions après un scan (réponses automatiques des checklists, rapport OWASP).
@@ -229,6 +231,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-03 | `47e40307b` | feat(rust): a scan's notifications, through the outbox and the pinned sender; lapsed leases reclaimed |
 | 2026-12-03 | `8e952c103` | feat(rust): the outbox — a result's audit entry commits with the result, relayed every minute |
 | 2026-12-03 | `25c7a4c56` | docs(rust): the dashboard brought up to date — every agent route served, the guard asked by the claim |
 | 2026-12-03 | `9f7946777` | feat(rust): agent results ingested — the backlog fold, findings, enrichment, rules and plugin fetches |
