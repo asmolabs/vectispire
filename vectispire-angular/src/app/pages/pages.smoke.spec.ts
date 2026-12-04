@@ -330,6 +330,7 @@ describe('every screen', () => {
         login: 'outside the layout, and its own spec file tests it',
         'change-password': 'outside the layout, tested by the browser suite',
         'issues/:id': 'takes its id from the route, like the scan detail',
+        'triage-rules/:id': 'takes its id from the route; its own spec mounts it, a rule with no match included',
         'projects/:projectId/checklist':
             'takes its project from the route; its own spec mounts it, empty project included',
         'projects/:projectId': 'takes its project from the route; its own spec mounts it, empty project included',

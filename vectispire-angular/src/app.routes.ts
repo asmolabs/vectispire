@@ -210,6 +210,26 @@ export const appRoutes: Routes = [
                 loadComponent: () => import('./app/pages/issues/issue-detail').then((m) => m.IssueDetailPage)
             },
             {
+                // Read by every account, as the server lists the rules whose scope the reader sees (decision
+                // 0050); the gestures are offered on the page to whom they apply.
+                path: 'triage-rules',
+                title: 'titles.triage_rules',
+                loadComponent: () => import('./app/pages/triage-rules/triage-rules').then((m) => m.TriageRules)
+            },
+            {
+                // Before `:id`, which would otherwise read "new" as a rule's number. The form tells an account
+                // that cannot write so, rather than this route refusing it.
+                path: 'triage-rules/new',
+                title: 'titles.triage_rule_new',
+                loadComponent: () => import('./app/pages/triage-rules/triage-rule-form').then((m) => m.TriageRuleForm)
+            },
+            {
+                path: 'triage-rules/:id',
+                title: 'titles.triage_rule',
+                loadComponent: () =>
+                    import('./app/pages/triage-rules/triage-rule-detail').then((m) => m.TriageRuleDetail)
+            },
+            {
                 path: 'history',
                 title: 'titles.history',
                 loadComponent: () => import('./app/pages/history/history').then((m) => m.History)

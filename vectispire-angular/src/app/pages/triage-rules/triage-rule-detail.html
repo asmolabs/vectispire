@@ -1,0 +1,274 @@
+@if (view(); as shown) {
+    @let rule = shown.rule;
+    <div class="mb-4">
+        <a routerLink="/triage-rules" class="text-sm">{{ 'triage_rules.back' | translate }}</a>
+        <h1 class="text-2xl font-semibold m-0 mt-1 flex flex-wrap items-center gap-3">
+            {{ 'triage_rules.rule_number' | translate: { id: rule.id } }}
+            <p-tag [value]="shown.stateLabel" [severity]="shown.tone" data-testid="triage-rule-state" />
+        </h1>
+        <p class="text-muted-color mt-1 mb-0">{{ shown.scopeLabel }}</p>
+    </div>
+
+    @if (gestureError(); as message) {
+        @if (!gesture()) {
+            <p-message severity="error" [closable]="false" styleClass="mb-4 w-full">{{ message }}</p-message>
+        }
+    }
+
+    @if (gestures().approve || gestures().refuse || gestures().retire || gestures().revoke) {
+        <p-card styleClass="mb-4" data-testid="triage-rule-gestures">
+            <div class="flex flex-col gap-3">
+                @if (gestures().approve) {
+                    <div class="flex flex-wrap items-center gap-3">
+                        <p-button
+                            icon="pi pi-check"
+                            [label]="'triage_rules.approve' | translate"
+                            [loading]="busy()"
+                            (onClick)="approve()"
+                            data-testid="triage-rule-approve"
+                        />
+                        <span class="text-sm text-muted-color">{{ 'triage_rules.approve_help' | translate }}</span>
+                    </div>
+                }
+                @if (gestures().refuse) {
+                    <div class="flex flex-wrap items-center gap-3">
+                        <p-button
+                            severity="secondary"
+                            [outlined]="true"
+                            [label]="
+                                (gestures().withdraw ? 'triage_rules.withdraw' : 'triage_rules.refuse') | translate
+                            "
+                            (onClick)="open('refuse')"
+                            data-testid="triage-rule-refuse"
+                        />
+                        <span class="text-sm text-muted-color">{{ 'triage_rules.refuse_help' | translate }}</span>
+                    </div>
+                }
+                @if (gestures().retire) {
+                    <div class="flex flex-wrap items-center gap-3">
+                        <p-button
+                            severity="secondary"
+                            [outlined]="true"
+                            [label]="'triage_rules.retire' | translate"
+                            (onClick)="open('retire')"
+                            data-testid="triage-rule-retire"
+                        />
+                        <span class="text-sm text-muted-color">{{ 'triage_rules.retire_help' | translate }}</span>
+                    </div>
+                }
+                @if (gestures().revoke) {
+                    <div class="flex flex-wrap items-center gap-3">
+                        <p-button
+                            severity="danger"
+                            [outlined]="true"
+                            [label]="'triage_rules.revoke' | translate"
+                            (onClick)="open('revoke')"
+                            data-testid="triage-rule-revoke"
+                        />
+                        <span class="text-sm text-muted-color">{{ 'triage_rules.revoke_help' | translate }}</span>
+                    </div>
+                }
+            </div>
+        </p-card>
+    }
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
+        <p-card>
+            <ng-template #title>{{ 'triage_rules.match_title' | translate }}</ng-template>
+            <dl class="grid gap-x-4 gap-y-2 text-sm m-0" style="grid-template-columns: max-content 1fr">
+                <dt class="text-muted-color">{{ 'triage_rules.field_type' | translate }}</dt>
+                <dd class="m-0">{{ shown.typeLabel }}</dd>
+                <dt class="text-muted-color">{{ 'triage_rules.field_identifier' | translate }}</dt>
+                <dd class="m-0 font-mono" data-testid="triage-rule-identifier">
+                    {{ rule.identifier ?? ('triage_rules.any_identifier' | translate) }}
+                </dd>
+                <dt class="text-muted-color">{{ 'triage_rules.field_path' | translate }}</dt>
+                <dd class="m-0 font-mono">{{ rule.pathGlob }}</dd>
+                @if (rule.tool) {
+                    <dt class="text-muted-color">{{ 'triage_rules.field_tool' | translate }}</dt>
+                    <dd class="m-0 font-mono">{{ rule.tool }}</dd>
+                }
+                <dt class="text-muted-color">{{ 'triage_rules.field_scope' | translate }}</dt>
+                <dd class="m-0">{{ shown.scopeLabel }}</dd>
+            </dl>
+        </p-card>
+        <p-card>
+            <ng-template #title>{{ 'triage_rules.decision_title' | translate }}</ng-template>
+            <dl class="grid gap-x-4 gap-y-2 text-sm m-0" style="grid-template-columns: max-content 1fr">
+                <dt class="text-muted-color">{{ 'triage_rules.field_status' | translate }}</dt>
+                <dd class="m-0">{{ shown.statusLabel }}</dd>
+                @if (shown.justificationLabel) {
+                    <dt class="text-muted-color">{{ 'triage_rules.field_justification' | translate }}</dt>
+                    <dd class="m-0">{{ shown.justificationLabel }}</dd>
+                }
+                <dt class="text-muted-color">{{ 'triage_rules.field_comment' | translate }}</dt>
+                <dd class="m-0">{{ rule.comment }}</dd>
+                <dt class="text-muted-color">{{ 'triage_rules.field_review' | translate }}</dt>
+                <dd class="m-0">{{ rule.expiresAt | date: 'dd/MM/yyyy HH:mm' }}</dd>
+            </dl>
+        </p-card>
+    </div>
+
+    <p-card styleClass="mb-4">
+        <ng-template #title>{{ 'triage_rules.life_title' | translate }}</ng-template>
+        <dl class="grid gap-x-4 gap-y-2 text-sm m-0" style="grid-template-columns: max-content 1fr">
+            <dt class="text-muted-color">{{ 'triage_rules.proposed' | translate }}</dt>
+            <dd class="m-0" data-testid="triage-rule-proposed">
+                {{ rule.proposedBy }} · {{ rule.proposedAt | date: 'dd/MM/yyyy HH:mm' }}
+            </dd>
+            <dt class="text-muted-color">{{ 'triage_rules.approved' | translate }}</dt>
+            <dd class="m-0" data-testid="triage-rule-approved">
+                @if (rule.approvedBy) {
+                    {{ rule.approvedBy }} · {{ rule.approvedAt | date: 'dd/MM/yyyy HH:mm' }}
+                } @else {
+                    <span class="text-muted-color">{{ 'triage_rules.not_approved' | translate }}</span>
+                }
+            </dd>
+            @if (rule.endedAt) {
+                <dt class="text-muted-color">{{ 'triage_rules.ended' | translate }}</dt>
+                <dd class="m-0" data-testid="triage-rule-ended">
+                    {{ rule.endedBy ?? ('triage_rules.ended_by_nobody' | translate) }} ·
+                    {{ rule.endedAt | date: 'dd/MM/yyyy HH:mm' }}
+                    @if (rule.endedReason) {
+                        <div class="text-muted-color italic">“{{ rule.endedReason }}”</div>
+                    }
+                </dd>
+            }
+        </dl>
+    </p-card>
+
+    <p-card data-testid="triage-rule-matches">
+        <ng-template #title>{{ 'triage_rules.matches_title' | translate }}</ng-template>
+        <p class="text-sm text-muted-color mt-0" style="max-width: 72ch">
+            {{ 'triage_rules.matches_help' | translate }}
+        </p>
+        @if (matchesError(); as message) {
+            <p-message severity="error" [closable]="false" styleClass="w-full">{{ message }}</p-message>
+        } @else if (matches(); as found) {
+            @if (matchRows().length === 0) {
+                <p class="text-muted-color m-0">{{ 'triage_rules.matches_none' | translate }}</p>
+            } @else {
+                <p class="text-sm m-0 mb-2">
+                    {{
+                        found.truncated
+                            ? ('triage_rules.matches_truncated' | translate: { count: matchRows().length })
+                            : ('triage_rules.matches_count' | translate: { count: matchRows().length })
+                    }}
+                </p>
+                <div class="overflow-x-auto mb-3">
+                    <table class="w-full text-sm" style="border-collapse: collapse">
+                        <thead>
+                            <tr class="text-left text-muted-color border-b border-surface-200 dark:border-surface-700">
+                                <th class="py-2 pr-4 font-medium">{{ 'triage_rules.col_issue' | translate }}</th>
+                                <th class="py-2 pr-4 font-medium">{{ 'triage_rules.field_path' | translate }}</th>
+                                <th class="py-2 pr-4 font-medium">{{ 'history.severity' | translate }}</th>
+                                <th class="py-2 pr-4 font-medium">{{ 'issues.first_seen' | translate }}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @for (row of matchRows(); track row.issue.id) {
+                                <tr class="border-b border-surface-100 dark:border-surface-800">
+                                    <td class="py-2 pr-4">
+                                        <a class="font-mono" [routerLink]="['/issues', row.issue.id]">{{
+                                            row.issue.identifier
+                                        }}</a>
+                                    </td>
+                                    <td class="py-2 pr-4 font-mono text-xs">
+                                        {{ row.issue.filePath ?? '—' }}
+                                        @if (row.issue.line) {
+                                            :{{ row.issue.line }}
+                                        }
+                                    </td>
+                                    <td class="py-2 pr-4">
+                                        <p-tag [value]="row.issue.severity | severityLabel" [severity]="row.tone" />
+                                    </td>
+                                    <td class="py-2 pr-4 whitespace-nowrap">
+                                        {{ row.issue.firstSeenAt | date: 'dd/MM/yyyy' }}
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <a
+                    [routerLink]="['/issues']"
+                    [queryParams]="backlogParams()"
+                    class="font-medium"
+                    data-testid="triage-rule-backlog"
+                    >{{ 'triage_rules.open_backlog' | translate }}</a
+                >
+                @if (backlogIsWider()) {
+                    <p class="text-sm text-muted-color mt-2 mb-0" style="max-width: 72ch">
+                        {{ 'triage_rules.backlog_wider' | translate }}
+                    </p>
+                }
+            }
+        }
+    </p-card>
+} @else if (error(); as message) {
+    <p-message severity="error" [closable]="false" styleClass="w-full">{{ message }}</p-message>
+}
+
+<p-dialog
+    [visible]="gesture() !== null"
+    (visibleChange)="close()"
+    [modal]="true"
+    [style]="{ width: '34rem' }"
+    [header]="
+        (gesture() === 'revoke'
+            ? 'triage_rules.revoke'
+            : gesture() === 'retire'
+              ? 'triage_rules.retire'
+              : gestures().withdraw
+                ? 'triage_rules.withdraw'
+                : 'triage_rules.refuse'
+        ) | translate
+    "
+>
+    @if (gesture(); as current) {
+        <form (ngSubmit)="confirm()">
+            <p class="mt-0" data-testid="triage-rule-consequence">
+                @switch (current) {
+                    @case ('revoke') {
+                        {{ 'triage_rules.revoke_consequence' | translate }}
+                    }
+                    @case ('retire') {
+                        {{ 'triage_rules.retire_consequence' | translate }}
+                    }
+                    @default {
+                        {{ 'triage_rules.refuse_consequence' | translate }}
+                    }
+                }
+            </p>
+            <div class="flex flex-col gap-2 mb-4">
+                <label for="triage-rule-reason" class="font-medium"
+                    >{{ 'triage_rules.reason' | translate }}
+                    <span class="text-muted-color font-normal">({{ 'common.optional' | translate }})</span></label
+                >
+                <textarea
+                    pTextarea
+                    id="triage-rule-reason"
+                    name="reason"
+                    rows="3"
+                    maxlength="16000"
+                    [ngModelOptions]="{ standalone: true }"
+                    [ngModel]="reason()"
+                    (ngModelChange)="reason.set($event)"
+                ></textarea>
+            </div>
+            @if (gestureError(); as message) {
+                <p-message severity="error" [closable]="false" styleClass="w-full mb-3">{{ message }}</p-message>
+            }
+            <div class="flex justify-end gap-2">
+                <p-button [label]="'common.cancel' | translate" [text]="true" (onClick)="close()" />
+                <p-button
+                    type="submit"
+                    [severity]="current === 'revoke' ? 'danger' : 'primary'"
+                    [label]="'common.confirm' | translate"
+                    [loading]="busy()"
+                    data-testid="triage-rule-confirm"
+                />
+            </div>
+        </form>
+    }
+</p-dialog>

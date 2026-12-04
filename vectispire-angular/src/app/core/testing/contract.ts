@@ -152,6 +152,8 @@ const PLUGIN_STATES = ['produced', 'not_applicable', 'absent', 'refused']; // Pl
 const PLUGIN_REFUSALS = ['unsigned', 'signature_unverified', 'registry_authentication_required']; // PluginStep.Refusal
 const PLUGIN_SIGNATURES = ['verified', 'waived', 'not_required']; // PluginStep.Signature
 const TRIAGE_STATUSES = ['under_review', 'affected', 'pending_approval', 'not_affected', 'will_not_fix', 'fixed']; // TriageStatus
+const TRIAGE_RULE_STATES = ['pending_approval', 'active', 'retired', 'revoked', 'lapsed', 'refused']; // TriageRuleState
+const TRIAGE_RULE_STATUSES = ['not_affected', 'will_not_fix']; // TriageRuleTerms: a rule only settles
 const CHECKLIST_VERSION_STATUSES = ['draft', 'published', 'retired']; // TemplateVersionStatus
 const CHECKLIST_CHANGES = ['unchanged', 'changed', 'added', 'removed']; // ChecklistTemplateService.change
 const CHECKLIST_STATUSES = ['draft', 'submitted', 'signed_off', 'superseded']; // ChecklistStatus
@@ -239,6 +241,9 @@ const VOCABULARIES: Record<string, Record<string, readonly string[]>> = {
     FindingView: { type: FINDING_TYPES },
     PluginOutcome: { state: PLUGIN_STATES, refusal: PLUGIN_REFUSALS, signature: PLUGIN_SIGNATURES },
     ExceptionEntry: { decision: TRIAGE_STATUSES, requested_status: REQUESTED_STATUSES },
+    TriageRuleView: { state: TRIAGE_RULE_STATES, status: TRIAGE_RULE_STATUSES, findingType: FINDING_TYPES },
+    RuleException: { state: TRIAGE_RULE_STATES, decision: TRIAGE_RULE_STATUSES, finding_type: FINDING_TYPES },
+    ProposeTriageRuleRequest: { status: TRIAGE_RULE_STATUSES, type: FINDING_TYPES },
     TriageRequest: { status: TRIAGE_STATUSES },
     BulkTriageRequest: { status: TRIAGE_STATUSES },
     ChecklistVersionSummary: { status: CHECKLIST_VERSION_STATUSES },

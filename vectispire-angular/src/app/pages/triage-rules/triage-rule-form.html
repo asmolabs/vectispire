@@ -1,0 +1,240 @@
+<div class="card" style="max-width: 48rem">
+    <a routerLink="/triage-rules" class="text-sm">{{ 'triage_rules.back' | translate }}</a>
+    <div class="font-semibold text-xl mt-1 mb-1">{{ 'triage_rules.form.title' | translate }}</div>
+    <p class="text-muted-color mb-4">{{ 'triage_rules.form.subtitle' | translate }}</p>
+
+    @if (!canPropose()) {
+        <p-message severity="info" [closable]="false" styleClass="w-full">{{
+            'triage_rules.form.reads_only' | translate
+        }}</p-message>
+    } @else {
+        <form class="flex flex-col gap-5" (ngSubmit)="submit()">
+            <fieldset class="flex flex-col gap-4 border-0 p-0 m-0">
+                <legend class="font-semibold mb-2">{{ 'triage_rules.match_title' | translate }}</legend>
+                <div class="flex flex-col gap-2">
+                    <label for="rule-type" class="font-medium">{{ 'triage_rules.field_type' | translate }}</label>
+                    <p-select
+                        inputId="rule-type"
+                        [options]="types()"
+                        optionLabel="label"
+                        optionValue="value"
+                        [ngModelOptions]="{ standalone: true }"
+                        [ngModel]="type()"
+                        (ngModelChange)="type.set($event)"
+                        [placeholder]="'issues.choose' | translate"
+                        styleClass="w-full"
+                    />
+                </div>
+                <div class="flex flex-col gap-2">
+                    <label for="rule-identifier" class="font-medium"
+                        >{{ 'triage_rules.field_identifier' | translate }}
+                        @if (!secret()) {
+                            <span class="text-muted-color font-normal">({{ 'common.optional' | translate }})</span>
+                        }
+                    </label>
+                    <input
+                        pInputText
+                        id="rule-identifier"
+                        name="identifier"
+                        maxlength="255"
+                        [required]="secret()"
+                        [ngModelOptions]="{ standalone: true }"
+                        [ngModel]="identifier()"
+                        (ngModelChange)="identifier.set($event)"
+                    />
+                    <small class="text-muted-color">{{ 'triage_rules.form.identifier_help' | translate }}</small>
+                    @if (problems().secretIdentifier) {
+                        <small class="text-red-700" data-testid="rule-secret-identifier">{{
+                            'triage_rules.form.secret_identifier' | translate
+                        }}</small>
+                    }
+                </div>
+                <div class="flex flex-col gap-2">
+                    <label for="rule-path" class="font-medium">{{ 'triage_rules.field_path' | translate }}</label>
+                    <input
+                        pInputText
+                        id="rule-path"
+                        name="path"
+                        required
+                        maxlength="500"
+                        class="font-mono"
+                        [placeholder]="'triage_rules.form.path_placeholder' | translate"
+                        [ngModelOptions]="{ standalone: true }"
+                        [ngModel]="path()"
+                        (ngModelChange)="path.set($event)"
+                    />
+                    <small class="text-muted-color">{{ 'triage_rules.form.path_help' | translate }}</small>
+                    @if (problems().secretPath) {
+                        <small class="text-red-700" data-testid="rule-secret-path">{{
+                            'triage_rules.form.secret_path' | translate
+                        }}</small>
+                    }
+                </div>
+                @if (needsTool()) {
+                    <div class="flex flex-col gap-2">
+                        <label for="rule-tool" class="font-medium">{{ 'triage_rules.field_tool' | translate }}</label>
+                        <input
+                            pInputText
+                            id="rule-tool"
+                            name="tool"
+                            required
+                            maxlength="200"
+                            class="font-mono"
+                            [ngModelOptions]="{ standalone: true }"
+                            [ngModel]="tool()"
+                            (ngModelChange)="tool.set($event)"
+                        />
+                        <small class="text-muted-color">{{ 'triage_rules.form.tool_help' | translate }}</small>
+                    </div>
+                }
+                <div class="flex flex-col gap-2">
+                    <label for="rule-scope-kind" class="font-medium">{{
+                        'triage_rules.field_scope' | translate
+                    }}</label>
+                    <div class="flex flex-wrap gap-3">
+                        <p-select
+                            inputId="rule-scope-kind"
+                            [options]="scopeKinds()"
+                            optionLabel="label"
+                            optionValue="value"
+                            [ngModelOptions]="{ standalone: true }"
+                            [ngModel]="scopeKind()"
+                            (ngModelChange)="scopeKind.set($event)"
+                        />
+                        @if (scopeKind() === 'repository') {
+                            <p-select
+                                inputId="rule-repository"
+                                [options]="scopes.repositories()"
+                                optionLabel="label"
+                                optionValue="id"
+                                [filter]="true"
+                                filterBy="label"
+                                [ngModelOptions]="{ standalone: true }"
+                                [ngModel]="repositoryId()"
+                                (ngModelChange)="repositoryId.set($event)"
+                                [placeholder]="'triage_rules.form.scope_repository' | translate"
+                                [ariaLabel]="'triage_rules.form.scope_repository' | translate"
+                                styleClass="min-w-64"
+                            />
+                        } @else {
+                            <p-select
+                                inputId="rule-project"
+                                [options]="scopes.proposableProjects()"
+                                optionLabel="label"
+                                optionValue="id"
+                                [filter]="true"
+                                filterBy="label"
+                                [ngModelOptions]="{ standalone: true }"
+                                [ngModel]="projectId()"
+                                (ngModelChange)="projectId.set($event)"
+                                [placeholder]="'triage_rules.form.scope_project' | translate"
+                                [ariaLabel]="'triage_rules.form.scope_project' | translate"
+                                styleClass="min-w-64"
+                            />
+                        }
+                    </div>
+                    <small class="text-muted-color">{{ 'triage_rules.form.scope_help' | translate }}</small>
+                </div>
+            </fieldset>
+
+            <fieldset class="flex flex-col gap-4 border-0 p-0 m-0">
+                <legend class="font-semibold mb-2">{{ 'triage_rules.decision_title' | translate }}</legend>
+                <div class="flex flex-col gap-2">
+                    <label for="rule-status" class="font-medium">{{ 'triage_rules.field_status' | translate }}</label>
+                    <p-select
+                        inputId="rule-status"
+                        [options]="statuses()"
+                        optionLabel="label"
+                        optionValue="value"
+                        [ngModelOptions]="{ standalone: true }"
+                        [ngModel]="status()"
+                        (ngModelChange)="chooseStatus($event)"
+                        [placeholder]="'issues.choose' | translate"
+                        styleClass="w-full"
+                    />
+                </div>
+                @if (status() === 'not_affected') {
+                    <div class="flex flex-col gap-2">
+                        <label for="rule-justification" class="font-medium">{{
+                            'triage_rules.field_justification' | translate
+                        }}</label>
+                        <p-select
+                            inputId="rule-justification"
+                            [options]="justifications()"
+                            optionLabel="label"
+                            optionValue="value"
+                            [ngModelOptions]="{ standalone: true }"
+                            [ngModel]="justification()"
+                            (ngModelChange)="justification.set($event)"
+                            [placeholder]="'issues.choose' | translate"
+                            styleClass="w-full"
+                        />
+                        <small class="text-muted-color">{{ 'issues.justification_hint' | translate }}</small>
+                    </div>
+                }
+                <div class="flex flex-col gap-2">
+                    <label for="rule-comment" class="font-medium">{{ 'triage_rules.field_comment' | translate }}</label>
+                    <textarea
+                        pTextarea
+                        id="rule-comment"
+                        name="comment"
+                        rows="3"
+                        required
+                        maxlength="16000"
+                        [ngModelOptions]="{ standalone: true }"
+                        [ngModel]="comment()"
+                        (ngModelChange)="comment.set($event)"
+                    ></textarea>
+                    <small class="text-muted-color">{{ 'triage_rules.form.comment_help' | translate }}</small>
+                </div>
+                <div class="flex flex-col gap-2">
+                    <label for="rule-review" class="font-medium">{{ 'triage_rules.field_review' | translate }}</label>
+                    <input
+                        pInputText
+                        id="rule-review"
+                        name="review"
+                        type="date"
+                        required
+                        [min]="minDate"
+                        [max]="maxDate()"
+                        [ngModelOptions]="{ standalone: true }"
+                        [ngModel]="reviewDate()"
+                        (ngModelChange)="reviewDate.set($event)"
+                    />
+                    <small class="text-muted-color">{{
+                        'triage_rules.form.review_help' | translate: { days: maxDays() }
+                    }}</small>
+                    @if (problems().reviewTooFar) {
+                        <small class="text-red-700" data-testid="rule-review-too-far">{{
+                            'triage_rules.form.review_too_far' | translate: { days: maxDays() }
+                        }}</small>
+                    }
+                    @if (problems().reviewPast) {
+                        <small class="text-red-700">{{ 'triage_rules.form.review_past' | translate }}</small>
+                    }
+                </div>
+            </fieldset>
+
+            @if (secret()) {
+                <p-message severity="warn" [closable]="false" styleClass="w-full" data-testid="rule-secret-note">{{
+                    'triage_rules.form.secret_note' | translate
+                }}</p-message>
+            }
+
+            @if (error(); as message) {
+                <p-message severity="error" [closable]="false" styleClass="w-full">{{ message }}</p-message>
+            }
+
+            <div class="flex gap-2">
+                <p-button
+                    type="submit"
+                    [label]="'triage_rules.form.submit' | translate"
+                    [disabled]="!complete()"
+                    [loading]="busy()"
+                    data-testid="rule-submit"
+                />
+                <p-button [label]="'common.cancel' | translate" [text]="true" routerLink="/triage-rules" />
+            </div>
+        </form>
+    }
+</div>

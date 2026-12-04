@@ -2214,7 +2214,38 @@ export type ExceptionEntry = Refine<
     }
 >;
 
-export type ExceptionsRegister = Refine<Schema<'Register'>, { entries: ExceptionEntry[]; next_cursor: string | null }>;
+/**
+ * A standing triage rule as the exceptions register lists it (decision 0050 §4): one exception with many
+ * issues under it. Only an active or a retired rule still carries issues; its review date is theirs.
+ */
+export type RuleException = Refine<
+    Schema<'RuleException'>,
+    {
+        rule_id: number;
+        state: string;
+        finding_type: string;
+        identifier: string | null;
+        path_glob: string;
+        repository_id: number | null;
+        project_id: number | null;
+        decision: string;
+        justification: string | null;
+        comment: string;
+        expires_at: string;
+        proposed_by: string;
+        approved_by: string | null;
+        approved_at: string | null;
+    }
+>;
+
+/**
+ * `rules` comes on the register's first page only — the rules are few and are not paged — so a page
+ * read with a cursor has none, which is not "no rule".
+ */
+export type ExceptionsRegister = Refine<
+    Schema<'Register'>,
+    { entries: ExceptionEntry[]; next_cursor: string | null; rules?: RuleException[] }
+>;
 
 export type ReviewOutcome = 'CONFIRMED' | 'EXTENDED' | 'REVOKED';
 
@@ -3727,5 +3758,63 @@ export type ForgeImportResult = Refine<
         solutionsCreated: string[];
         projectsCreated: string[];
         firstScans: ForgeFirstScans | null;
+    }
+>;
+
+/**
+ * A standing triage rule (decision 0050): a settling decision written in advance for the issues a scan
+ * has not created yet. **Never edited** — changing it is retiring it and proposing another — so every
+ * field below is what the rule said from the moment it was proposed, and a history entry naming it
+ * always means this.
+ */
+export type TriageRule = Refine<
+    Schema<'TriageRuleView'>,
+    {
+        id: number;
+        /** `pending_approval`, `active`, `retired`, `revoked`, `lapsed` or `refused`; open, see `TRIAGE_RULE_STATE_KEYS`. */
+        state: string;
+        findingType: string;
+        /** Exact; null when the rule covers every identifier of its type, which a secret rule never does. */
+        identifier: string | null;
+        pathGlob: string;
+        tool: string | null;
+        /** Exactly one of the two is set. */
+        repositoryId: number | null;
+        projectId: number | null;
+        /** `not_affected` or `will_not_fix`. */
+        status: string;
+        justification: string | null;
+        comment: string;
+        expiresAt: string;
+        proposedBy: string;
+        proposedAt: string;
+        approvedBy: string | null;
+        approvedAt: string | null;
+        endedBy: string | null;
+        endedAt: string | null;
+        endedReason: string | null;
+    }
+>;
+
+/**
+ * The open issues under review a rule would have matched — a list to read, never a decision: the rule
+ * applies to none of them, and settling them is a person's bulk triage. At most 500, by id.
+ */
+export type TriageRuleMatches = Refine<Schema<'Matches'>, { issues: TriagedIssue[] }>;
+
+/** What `POST /api/v1/triage-rules` takes; exactly one of `repositoryId` and `projectId`. */
+export type TriageRuleProposal = Refine<
+    Schema<'ProposeTriageRuleRequest'>,
+    {
+        type: string;
+        identifier?: string;
+        path: string;
+        tool?: string;
+        status: string;
+        justification?: string;
+        comment: string;
+        expiresAt: string;
+        repositoryId?: number;
+        projectId?: number;
     }
 >;

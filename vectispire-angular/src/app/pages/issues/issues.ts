@@ -1,4 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { ButtonModule } from '@openng/optimus-ui/button';
 import { TranslatePipe } from '../../core/i18n/translate.pipe';
 import { AiAdvisorDialog } from './ai-advisor-dialog';
 import { IssueFilters } from './issue-filters';
@@ -17,7 +19,16 @@ import { TriageDialog } from './triage-dialog';
  */
 @Component({
     selector: 'zs-issues',
-    imports: [TranslatePipe, AiAdvisorDialog, IssueFilters, IssueScope, IssueTable, TriageDialog],
+    imports: [
+        RouterLink,
+        ButtonModule,
+        TranslatePipe,
+        AiAdvisorDialog,
+        IssueFilters,
+        IssueScope,
+        IssueTable,
+        TriageDialog
+    ],
     providers: [IssuesPage],
     changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './issues.html'

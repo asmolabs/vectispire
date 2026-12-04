@@ -302,6 +302,24 @@ export class IssuesPage {
         return params;
     });
 
+    /**
+     * What the backlog is narrowed to, handed to the standing rule form (decision 0050): the type, the exact
+     * identifier, a repository or a project — the terms a rule can say. A container, a solution, a severity
+     * or a search are not, and are left out rather than turned into something the rule would not mean.
+     */
+    readonly ruleProposal = computed<Params>(() => {
+        const params: Params = {};
+        const type = this.type();
+        const identifier = this.identifier();
+        const [kind, id] = this.target()?.split(':') ?? [];
+        const projectId = this.projectId();
+        if (type) params['type'] = type;
+        if (identifier) params['identifier'] = identifier;
+        if (kind === 'repository') params['repository_id'] = id;
+        else if (projectId !== null) params['project_id'] = String(projectId);
+        return params;
+    });
+
     /** Takes the drill-down off and leaves every other filter; the state returns to its own default. */
     clearWeekly(): void {
         const explicitState = this.route.snapshot.queryParamMap.has('state');

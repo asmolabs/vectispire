@@ -154,6 +154,7 @@ export interface SchemaModels {
     LicensePolicy: Models.LicensePolicy;
     LicenseSummary: Models.LicenseSummary;
     Line: Models.SoaLine;
+    Matches: Models.TriageRuleMatches;
     MeasuredFigure: Models.MeasuredFigure;
     MeasuredLine: Models.ChecklistMeasuredConflictLine;
     MeasuredLineView: Models.MeasuredLine;
@@ -194,6 +195,7 @@ export interface SchemaModels {
     ProjectDetail: Models.ProjectDetail;
     ProjectNode: Models.ProjectNode;
     ProjectView: Models.ProjectView;
+    ProposeTriageRuleRequest: Models.TriageRuleProposal;
     ProposedLayout: Models.ChecklistProposedLayout;
     QualityOverview: Models.QualityOverview;
     QueueStats: Models.QueueStats;
@@ -217,6 +219,7 @@ export interface SchemaModels {
     RepositoryRef: Models.RepositoryRef;
     RepositorySummary: Models.MonitoredRepository;
     Results: Models.InventoryResults;
+    RuleException: Models.RuleException;
     RuleSetLosesIssuesProblem: Models.RuleSetLosesIssuesProblem;
     RuleSetSummary: Models.RuleSetSummary;
     RunningScanItem: Models.RunningScanItem;
@@ -275,6 +278,7 @@ export interface SchemaModels {
     Trends: Models.Trends;
     TriageImpact: Models.RuleSetImpact;
     TriageRequest: Models.TriageRequest;
+    TriageRuleView: Models.TriageRule;
     Unfiled: Models.Unfiled;
     UnrenderableCell: Models.ChecklistUnrenderableCell;
     UnroutableLabel: Models.UnroutableLabel;
