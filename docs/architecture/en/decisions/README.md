@@ -52,7 +52,7 @@ This directory contains the structural Architecture Decision Records (ADRs) for 
 | [0046](0046-compliance-codes-for-1-0.md) | The compliance codes 1.0 freezes: the CRA's as adopted, OWASP's 2021 edition | accepted |
 | [0047](0047-patch-releases-carry-no-migration.md) | A patch release carries no migration | accepted |
 | [0049](0049-each-scan-keeps-its-evidence.md) | Each scan keeps a signed record of how its scanners ran, with their raw output | accepted |
-| [0050](0050-a-standing-triage-rule-decides-new-issues-it-never-hides-a-finding.md) | A standing triage rule decides the new issues it matches when they are created, approved like the decision it repeats; it never hides a finding | proposed |
+| [0050](0050-a-standing-triage-rule-decides-new-issues-it-never-hides-a-finding.md) | A standing triage rule decides the new issues it matches when they are created, approved like the decision it repeats; it never hides a finding | accepted |
 
 **On length.** ADRs [0004](0004-sqlite-and-postgresql-only.md),
 [0008](0008-postgresql-and-mysql.md) and [0011](0011-liquibase-rather-than-flyway.md) are short

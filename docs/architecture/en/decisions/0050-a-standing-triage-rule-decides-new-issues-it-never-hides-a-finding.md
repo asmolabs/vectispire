@@ -1,6 +1,6 @@
 # 0050 — A standing triage rule decides the new issues it matches; it never hides a finding
 
-**Date:** 2026-12-02 · **Status:** proposed · **Builds on:** [0007](0007-none-is-not-an-empty-list.md), [0025](0025-siem-events-leave-through-the-outbox.md), [0027](0027-common-migrations-with-type-placeholders.md), [0033](0033-internal-reactions-leave-through-the-outbox.md), [0041](0041-will-not-fix-is-not-not-affected.md), [0043](0043-what-1-0-promises.md) §1–§2, [0047](0047-patch-releases-carry-no-migration.md) · **Decider:** Laurent Boucher
+**Date:** 2026-12-02 · **Status:** accepted (2026-12-04) · **Builds on:** [0007](0007-none-is-not-an-empty-list.md), [0025](0025-siem-events-leave-through-the-outbox.md), [0027](0027-common-migrations-with-type-placeholders.md), [0033](0033-internal-reactions-leave-through-the-outbox.md), [0041](0041-will-not-fix-is-not-not-affected.md), [0043](0043-what-1-0-promises.md) §1–§2, [0047](0047-patch-releases-carry-no-migration.md) · **Decider:** Laurent Boucher
 
 > A proposal, written before any code, for 1.0.0-rc.4. Number 0048 is held by the unmerged Rust record
 > (`docs/adr-0048-rust-2-0`) and 0049 is per-scan evidence; this one takes 0050. The questions the owner
@@ -266,10 +266,13 @@ prefilled bulk triage (the screen links to the backlog filtered alike); reposito
 solution. Deferred to a minor: rule reviews and extension propagation, solution scope, the placeholder
 criterion. If rc.4 is meant to carry fixes only, the whole decision fits 1.1.0 unchanged — it is additive.
 
-## To settle
+## Settled (2026-12-04)
 
-1. **Secrets** (§5): exact rule id, a directory in the path, 90 days, two people always. Recommended as
-   written.
-2. **Revocation returns the issues to review** (§6), retirement does not. Recommended: both verbs.
-3. **Retroactive application** stays a person's bulk triage (§6). Recommended.
-4. **rc.4 or 1.1.0**, and with which subset (Cost).
+1. **Secrets** (§5): as written — exact rule id, a directory in the path, a review at most 90 days
+   away, two people always.
+2. **Revocation returns the issues to review** (§6), retirement does not: both verbs.
+3. **Retroactive application** stays a person's bulk triage (§6).
+4. **In 1.0.0-rc.4, with the recommended subset** (Cost): §1–§5 whole; lifecycle `active`, `retired`,
+   `revoked`, `lapsed`, `refused`, without reviews; the preview without its prefilled bulk triage;
+   repository and project scopes. Rule reviews, extension propagation, the solution scope and the
+   placeholder criterion are left to a minor.
