@@ -233,6 +233,8 @@ change meaning. Its prefix changed once, from `ZAN-SEC-` to `VECTI-SEC-`, in
 | `VECTI-SEC-039` | Integration token stopped working: expired or refused | 7 | outcome `failure`: that token is past its expiry, or the tracker refused it (`401`, or `403` on a call the integration needs — not GitHub's rate limit). No ticket is opened or closed, or the connection reads nothing, until it is replaced. Once per change; the message says the date, or the status and since when |
 | `VECTI-SEC-040` | Integration token working again | 2 | outcome `success`, informational: a token announced by `038` or `039` is no longer — accepted again, replaced, or given a later expiry. A token removed says nothing |
 | `VECTI-SEC-041` | Scan evidence left the platform | 4 | a scan's signed evidence bundle — each scanner's provenance and raw output, secret values removed — was downloaded ([Exports](../guide/exports.md#scan-evidence)) |
+| `VECTI-SEC-042` | Standing triage rule activated | 6 | a standing triage rule became active — approved by a second person, or proposed by somebody who may settle alone — and from now on settles the new issues it matches |
+| `VECTI-SEC-043` | Standing triage rule retired or revoked | 4 | a standing triage rule stopped settling new issues; on a revocation the issues it settled went back under review |
 | `VECTI-SEC-999` | SIEM connector health check | 1 | the connection test |
 
 `VECTI-SEC-001` and `VECTI-SEC-004` were once declared for a secret leak and an SLA breach and never
