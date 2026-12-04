@@ -81,6 +81,57 @@ historique : une décision en masse qui réécrirait silencieusement quarante li
 indiscernable de quarante lignes éditées à la main, et le registre doit pouvoir faire la
 différence.
 
+### Règles de triage permanentes {#standing-triage-rules}
+
+Le triage en masse règle les issues qui existent. Le scan suivant qui trouve la même chose ailleurs — une
+autre fixture de test avec une clé factice, la même CVE dans une nouvelle image — ouvre une nouvelle issue,
+et le jugement est à refaire. Une **règle de triage permanente** le fait une fois : *dans ce dépôt (ou ce
+projet), les constats de ce type, de cet identifiant, sous ce chemin, sont décidés ainsi*, jusqu'à une date
+de réexamen.
+
+**Elle décide ; elle ne cache jamais.** Le scan enregistre toujours le constat et l'issue est toujours
+créée. La règle la règle à sa création, et son historique le dit — *par la règle permanente n° N*, sans
+personne pour auteur. Rien n'est filtré avant l'ingestion : une règle ne peut pas faire disparaître un
+constat, et une issue qu'elle a réglée est comptée, exportée et rouverte comme les autres
+([décision 0050](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/fr/decisions/0050-a-standing-triage-rule-decides-new-issues-it-never-hides-a-finding.md)).
+
+**Ce que dit une règle** : une portée (un dépôt ou un projet), un type de constat, un identifiant (un id de
+règle, une CVE…), un motif de chemin (`*` dans un répertoire, `**` au travers ; crochets et accolades
+refusés), l'outil pour les constats de plugin et importés, et la décision elle-même — le statut, sa
+justification et un commentaire — avec une **date de réexamen**, à un an au plus. Chaque issue qu'elle
+règle prend cette date.
+
+**Approuvée comme la décision qu'elle répète.** Une règle passe en approbation exactement là où la
+décision y passerait : sous le [principe des quatre yeux](../administration/four-eyes.md#standing-triage-rules)
+elle attend une seconde personne, indépendante de celle qui la propose. Proposer demande l'accès en écriture
+et la vue sur chaque dépôt que couvre la portée ; une règle absente ou invisible répond comme introuvable.
+Une clé d'API ne peut pas en proposer.
+
+**Les secrets sont permis, étroitement.** Une règle sur des secrets nomme l'**id de règle exact**, un
+chemin qui désigne un **répertoire** (`src/test/fixtures/**`, pas `**`), un réexamen **à 90 jours au plus**,
+et **demande toujours deux personnes**, quel que soit le réglage des quatre yeux. Elle ne distingue pas une
+valeur fictive d'une vraie clé — seul l'agent voit la valeur — : elle dit où l'équipe a décidé que les
+secrets ne sont pas réels, et l'événement de fuite est toujours émis pour chacun.
+
+**Sa vie.** *Règles de triage permanentes*, sous **Issues**, les liste par état :
+
+| État | Sens |
+|---|---|
+| En attente d’approbation | proposée ; ne décide encore rien. Son auteur peut la retirer, un approbateur la refuser. |
+| Active | décide les issues correspondantes que crée chaque scan. |
+| Retirée | arrêtée ; les issues qu'elle a réglées le restent. |
+| Révoquée | elle était fausse : chaque issue qu'elle a réglée revient *en cours d'examen*. |
+| Échue | sa date de réexamen est passée ; ses issues échoient avec elle, comme toute décision. |
+| Refusée | écartée avant d'avoir rien décidé. |
+
+Une règle ne se modifie jamais : pour en changer, retirez-la et proposez-en une autre.
+
+**Les issues qui existent déjà** ne sont pas touchées par une règle. Sa page liste les issues ouvertes
+qu'elle reconnaît et renvoie au backlog filtré de la même façon ; réglez-les par un
+[triage en masse](#triage-en-masse). Le backlog ne filtre pas par motif de chemin : cette liste peut être
+plus large que la règle — ne cochez que les issues que montre la page de la règle. Depuis le backlog,
+**Proposer une règle permanente** ouvre le formulaire rempli d'après les filtres en cours.
+
 ## Filtres à connaître
 
 - **Type** — comprend **Plugin (analysé par Vectispire)** et **Importé (déclaré par la CI)**, les deux

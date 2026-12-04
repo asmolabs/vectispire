@@ -142,6 +142,16 @@ personne a déjà réglée ne bouge pas du tout sur un ticket : la parole du tra
 signalée comme `VECTI-SEC-037` quand elle contredit la décision
 ([Tickets](../integrations/ticketing.md#inbound-webhook)).
 
+
+## Règles de triage permanentes {#standing-triage-rules}
+
+Une [règle de triage permanente](../guide/issues.md#standing-triage-rules) répète une décision sur chaque
+issue qu'elle reconnaît : elle est donc approuvée comme cette décision. Sous les quatre yeux, elle attend un
+approbateur indépendant de son auteur, qui peut aussi la refuser — et l'auteur peut la retirer entre-temps.
+Une règle sur des **secrets demande toujours deux personnes**, quatre yeux ou non. L'activation est envoyée
+au SIEM comme `VECTI-SEC-042`, le retrait et la révocation comme `VECTI-SEC-043`, et chaque geste figure au
+journal d'audit.
+
 ## À lire aussi
 
 - [Constats et triage](../guide/issues.fr.md) — là où une décision se propose.
