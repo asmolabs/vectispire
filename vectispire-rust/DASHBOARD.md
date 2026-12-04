@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 04/12/2026, `4904a96ba` sur `rust-2` + 43 fichier(s) non commités.
+État au 04/12/2026, `5e6b32d92` sur `rust-2` + 1 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -34,6 +34,8 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | 02/12/2026 | MySQL 8.4 LTS : l'ajouter à la campagne Rust (seul 9.4 tourne aujourd'hui) ? | produit | La campagne Java tourne 8.4 et 9.x. |
 
 ## Prochaines étapes
+
+_En cours (04/12/2026), deux agents en parallèle : **l'export SIEM** (événements de sécurité par l'outbox, HTTP et syslog derrière le garde sortant, configuration) et **le premier bloc de l'API CI/CD** (authentification par clé d'intégration avec portées et restriction de cible, lecture des issues, scans, SBOM et conteneurs, déclenchement d'un scan). Les réactions après un scan (checklists, rapport OWASP) attendent le portage de leurs modules._
 
 1. **Les réactions après un scan** par l'outbox : réponses automatiques des checklists, rapport OWASP.
 2. **L'export SIEM** par l'outbox, et le **mail** (client SMTP) pour les notifications.
@@ -230,6 +232,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-04 | `5e6b32d92` | feat(rust): licences, end of life and the inventory on agent results; the agents' administration |
 | 2026-12-04 | `4904a96ba` | docs(rust): the dashboard — licences, end of life and the inventory in progress |
 | 2026-12-03 | `47e40307b` | feat(rust): a scan's notifications, through the outbox and the pinned sender; lapsed leases reclaimed |
 | 2026-12-03 | `8e952c103` | feat(rust): the outbox — a result's audit entry commits with the result, relayed every minute |
