@@ -40,6 +40,8 @@ pub struct Inner {
     /// each send, the connection pinned to the addresses it checked, no redirect, bounded in time and
     /// size ([`crate::pinned`]). A test hands another one to [`AppState::assembled`].
     pub http: Arc<dyn JsonPost>,
+    /// The end-of-life catalogue, with its day-long cache: it lives as long as the process does.
+    pub end_of_life: Arc<crate::prepare::end_of_life::EndOfLifeLookup>,
     /// Argon2 holds 19 MiB a derivation: a burst of sign-ins without a bound is a way to exhaust
     /// the process's memory.
     derivations: Semaphore,
@@ -124,6 +126,7 @@ impl AppState {
             outbound: outbound.guard,
             git_hosts: outbound.git_hosts,
             http,
+            end_of_life: Arc::new(crate::prepare::end_of_life::EndOfLifeLookup::endoflife_date()),
             derivations: Semaphore::new(CONCURRENT_DERIVATIONS),
             stand_in_hash: vectispire_crypto::hash_password(
                 "stand-in: no account has this password",

@@ -55,6 +55,33 @@ pub fn handoff_hash_of(presented: &str) -> String {
     sha256_hex(format!("handoff:{presented}"))
 }
 
+/// An integration key just issued: the full key, shown once and never stored, and its prefix, stored
+/// in the clear to narrow the lookup — Java's `ApiKeys.generate`: `zsk_` and 32 random bytes in
+/// URL-safe base64, the prefix its first twelve characters.
+pub struct IssuedApiKey {
+    pub key: String,
+    pub prefix: String,
+}
+
+impl fmt::Debug for IssuedApiKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("IssuedApiKey")
+            .field("prefix", &self.prefix)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The characters an integration key is looked up by before its hash is checked.
+pub const API_KEY_PREFIX_LENGTH: usize = 12;
+
+pub fn issue_api_key() -> Result<IssuedApiKey, rand_core::Error> {
+    let mut secret = [0_u8; 32];
+    OsRng.try_fill_bytes(&mut secret)?;
+    let key = format!("zsk_{}", URL_SAFE_NO_PAD.encode(secret));
+    let prefix = key[..API_KEY_PREFIX_LENGTH].to_owned();
+    Ok(IssuedApiKey { key, prefix })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

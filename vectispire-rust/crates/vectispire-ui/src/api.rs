@@ -2,6 +2,10 @@
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use vectispire_domain::agent::AgentId;
+use vectispire_domain::agent_admin::{
+    AgentSummary, ChangeRequest, DeclareRequest, DeclaredAgent, PinnedSigningKey, SigningKeyRequest,
+};
 use vectispire_domain::api::PoliciesResponse;
 use vectispire_domain::api::{
     AuditEntryView, AuditVerification, ChangePasswordRequest, LoginRequest, LoginResponse, Page,
@@ -172,5 +176,70 @@ impl Api {
 
     pub async fn gate_policies(&self, token: &str) -> ApiResult<PoliciesResponse> {
         self.get("/api/v1/gate/policies", token).await
+    }
+
+    pub async fn agents(&self, token: &str) -> ApiResult<Vec<AgentSummary>> {
+        self.get("/api/v1/admin/agents", token).await
+    }
+
+    pub async fn declare_agent(
+        &self,
+        token: &str,
+        request: &DeclareRequest,
+    ) -> ApiResult<DeclaredAgent> {
+        self.post("/api/v1/admin/agents", request, Some(token))
+            .await
+    }
+
+    pub async fn change_agent(
+        &self,
+        token: &str,
+        id: AgentId,
+        request: &ChangeRequest,
+    ) -> ApiResult<AgentSummary> {
+        self.send(
+            self.http
+                .patch(self.url(&format!("/api/v1/admin/agents/{id}")))
+                .json(request),
+            Some(token),
+        )
+        .await
+    }
+
+    /// `"generate"` has a pair made by the server, blank removes the key pinned.
+    pub async fn pin_signing_key(
+        &self,
+        token: &str,
+        id: AgentId,
+        public_key: &str,
+    ) -> ApiResult<PinnedSigningKey> {
+        let body = SigningKeyRequest {
+            public_key: Some(public_key.to_owned()),
+        };
+        self.send(
+            self.http
+                .put(self.url(&format!("/api/v1/admin/agents/{id}/signing-key")))
+                .json(&body),
+            Some(token),
+        )
+        .await
+    }
+
+    pub async fn reset_sealing_key(&self, token: &str, id: AgentId) -> ApiResult<()> {
+        self.send(
+            self.http
+                .delete(self.url(&format!("/api/v1/admin/agents/{id}/sealing-key"))),
+            Some(token),
+        )
+        .await
+    }
+
+    pub async fn delete_agent(&self, token: &str, id: AgentId) -> ApiResult<()> {
+        self.send(
+            self.http
+                .delete(self.url(&format!("/api/v1/admin/agents/{id}"))),
+            Some(token),
+        )
+        .await
     }
 }

@@ -12,16 +12,16 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 04/12/2026, `47e40307b` sur `rust-2` + 1 fichier(s) non commités.
+État au 04/12/2026, `4904a96ba` sur `rust-2` + 43 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
-| Routes Java servies par Rust | 23 / 322 | █░░░░░░░░░░░░░░░░░░░ 7 % |
+| Routes Java servies par Rust | 29 / 322 | ██░░░░░░░░░░░░░░░░░░ 9 % |
 | Contrats externes (agent, CI/CD, entrants) | 12 / 67 | ████░░░░░░░░░░░░░░░░ 18 % |
 | Exigences ASVS niveau 2 implémentées | 118 / 194 applicables | ████████████░░░░░░░░ 61 % |
 | Exigences ASVS partielles / à faire | 23 / 48 | |
-| Tests (déclarés) | 388 | |
-| Lignes de Rust (`src/`) | 28482 | |
+| Tests (déclarés) | 504 | |
+| Lignes de Rust (`src/`) | 33916 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -35,21 +35,18 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 
 ## Prochaines étapes
 
-_En cours (04/12/2026) : licences et fin de vie sur un résultat, écriture de l'inventaire (composants, API) — deux agents en parallèle, intégration dans la transaction du résultat ensuite._
-
-1. **Licences et fin de vie** sur un résultat : la politique de licences (locale), puis le catalogue de fin de vie (distant, derrière l'envoi épinglé).
-2. **L'inventaire** (composants, API) et les réactions après un scan (réponses automatiques des checklists, rapport OWASP).
-3. **L'export SIEM** par l'outbox, et le **mail** (client SMTP) pour les notifications.
-4. Administration des agents (dont la réinitialisation de la clé de scellement).
-5. L'agent Rust : types du domaine, annonce de sa clé de scellement, signature de ses rapports, exécution.
-6. Le reste de l'API CI/CD, puis les écrans Dioxus (backlog et triage en tête).
+1. **Les réactions après un scan** par l'outbox : réponses automatiques des checklists, rapport OWASP.
+2. **L'export SIEM** par l'outbox, et le **mail** (client SMTP) pour les notifications.
+3. **Les écrans du cœur** : backlog et triage des issues, cibles (création, édition), scans — avec leurs routes.
+4. **L'agent Rust** : types du domaine, annonce de sa clé de scellement, signature de ses rapports, exécution.
+5. Le reste de l'API CI/CD (43 routes) : imports SARIF/SBOM, exports SARIF/CSAF/VEX/CycloneDX, lecture des scans.
+6. Comptes, équipes, clés d'API, MFA, SSO.
 
 ## Points d'attention
 
 - **Les notifications par mail ne partent pas côté Rust** : aucune ligne mail n'est mise en file ; une installation qui en dépend garde Java pour elles (étape 3).
 - **Le magasin de confiance TLS sortant est webpki** (pas le `cacerts` de la JVM) : une destination signée par une AC interne est refusée tant que `PinnedCa` n'est pas porté.
 - **Rien n'est poussé** : la branche `rust-2` n'existe qu'en local, le workflow `.github/workflows/rust.yml` n'a jamais tourné.
-- **Un résultat d'agent n'examine ni les licences ni la fin de vie** : ces issues restent telles quelles (jamais résolues à tort), mais n'évoluent pas tant que l'étape 2 n'est pas faite.
 - **Le build navigateur (wasm32, `dx`) n'a jamais tourné** : la chaîne d'outils locale n'a pas la cible ; l'interface n'est vérifiée que par rendu `dioxus-ssr`.
 - **RUSTSEC-2023-0071** (`rsa`, via `sqlx-mysql`) ignoré avec sa raison dans `deny.toml` : aucune clé RSA n'est utilisée.
 - Les suites base de données tournent sur les conteneurs `vectispire-rust-test-*` uniquement — jamais sur un autre conteneur de la machine.
@@ -159,13 +156,14 @@ intégrations — et qui doit répondre exactement comme Java.
 | gate | 🟡 verdict and policies done | `POST /gate` (recorded), `GET/PUT/DELETE /gate/policies…`, on both engines. Missing: the verdict register's list (`GET /gate/verdicts`), the security overview, the SIEM event of a refusal, and the coverage rule (a stored policy asking for it answers 503, fail closed) |
 | issues | 🟡 scan fold done | (both engines, a real race in the tests). Missing: imports (`syncImport`), the SIEM event and the notifications of a fold (returned, not yet queued), the backlog screens and triage routes |
 | targets | 🟡 list only | , narrowed by visibility; the URL rules done with JVM values (90 URLs, 15 allow-lists). Creation, edition, deletion to do |
-| agents | 🟡 protocol, server side: every route | agent authentication by integration key (`Authorization: Bearer` or `X-API-Key`, scope `agent`, Argon2id, expiry, disabled agent named), `POST /agent/hello`, `PUT /agent/executors`, `POST /agent/jobs/{id}/heartbeat`, `POST /agent/jobs/{id}/failure` (Ed25519 attestation when the key is pinned, scrubbed reason, retry or fail, audited) — Java's answers, on both engines. `GET /agent/jobs` (long-poll up to 30 s, one re-check a second, the limit in `X-Vectispire-Max-Concurrent`, labels, announced executors, the delay before a retry, the take within the limit behind the agent's row lock, an undelivered scan put back) — image and repository scans: the URL rules and the guarded host list again before each task, the active rule set and the SAST languages it reads, the project's plugins, the credential decrypted only for a `delegated` agent and sealed for its verified key (X25519, HKDF, AES-GCM, JVM bytes), a scan carrying one kept from an agent that cannot be handed it, and 412 when only those are left. `POST /agent/sealing-key` (signed by the pinned key, never older; 400/412/403/409, audited). `POST /agent/jobs/{id}/result` (attested when the key is pinned, read as Jackson reads `ScanArtifacts`, enriched from the stored EPSS and KEV feeds before the transaction, then in one transaction: the claim held, the backlog folded, the findings filed, the scan completed; 256 MB ceiling; audited), `GET /agent/rules/{hash}`. Missing: end of life, licences, the inventory, the post-scan reactions and notifications, agents administration. The lapsed-lease sweep runs every fifteen seconds (`dispatch::reclaim_lapsed`: back to the queue with the transient wait, or failed once the attempts are spent). The agent binary: configuration, `hello`; claims nothing yet |
-| outbound | 🟡 guard done, asked by the claim | `validate`, `validate_endpoint`, `unsafe_reason`, `reserved_reason` with Java's sentences (JVM values: 362 cases, `tests/java_parity.rs`), every `OutboundUrlGuardTest` and `OutboundGuardWiringTest` case carried. Asked by the claim before every repository task (`state.git_hosts.refusal(url)`). **The pinned sender** (`pinned`: `PinnedSender`, `OutboundPost`, held as `AppState::http: Arc<dyn send::JsonPost>`, a test's own through `AppState::assembled`): the guard asked again at every send on a blocking thread, its refusal as `UnsafeUrlException`'s `label: reason`; one client per request whose resolver knows the checked name and its checked addresses and refuses every other; an address literal held against the guard's host and addresses (hyper never resolves a literal); no redirect, no proxy from the environment, no retry; 10 s connect and read, the exchange abandoned at twice that; the answer read to 4 MiB and dropped there, never drained; `Read timed out`, `Connect to … failed: …` without the URL's path (`tests/outbound_send.rs`, against sockets on 127.0.0.1). Missing: `OutboundDownload`, `OutboundJson` (GET, `Answer`, the pager), the pinned CA (`PinnedCa`), the response headers and `rateLimited`, the syslog sender |
+| agents | 🟡 protocol, server side: every route | agent authentication by integration key (`Authorization: Bearer` or `X-API-Key`, scope `agent`, Argon2id, expiry, disabled agent named), `POST /agent/hello`, `PUT /agent/executors`, `POST /agent/jobs/{id}/heartbeat`, `POST /agent/jobs/{id}/failure` (Ed25519 attestation when the key is pinned, scrubbed reason, retry or fail, audited) — Java's answers, on both engines. `GET /agent/jobs` (long-poll up to 30 s, one re-check a second, the limit in `X-Vectispire-Max-Concurrent`, labels, announced executors, the delay before a retry, the take within the limit behind the agent's row lock, an undelivered scan put back) — image and repository scans: the URL rules and the guarded host list again before each task, the active rule set and the SAST languages it reads, the project's plugins, the credential decrypted only for a `delegated` agent and sealed for its verified key (X25519, HKDF, AES-GCM, JVM bytes), a scan carrying one kept from an agent that cannot be handed it, and 412 when only those are left. `POST /agent/sealing-key` (signed by the pinned key, never older; 400/412/403/409, audited). `POST /agent/jobs/{id}/result` (attested when the key is pinned, read as Jackson reads `ScanArtifacts`, enriched from the stored EPSS and KEV feeds before the transaction, then in one transaction: the claim held, the backlog folded, the findings filed, the scan completed; 256 MB ceiling; audited), `GET /agent/rules/{hash}`. Licences (the blocklist, read from a catalogue SBOM) and end of life (endoflife.date through the pinned GET, a day's cache, absent on any lookup failure) are examined exactly when Java examines them, and the inventory (components, the build SBOM's completion, APIs) is written in the result's transaction. Missing: the post-scan reactions, the activity and queue views. The administration (`routes::agents_admin`): list, declare with the agent's own key (scope `agent`, shown once), change (enabled, labels, concurrency — each move audited), pin a signing key or have one generated, reset the sealing key, delete with the key revoked — refused while it runs scans. The lapsed-lease sweep runs every fifteen seconds (`dispatch::reclaim_lapsed`: back to the queue with the transient wait, or failed once the attempts are spent). The agent binary: configuration, `hello`; claims nothing yet |
+| outbound | 🟡 guard done, asked by the claim | `validate`, `validate_endpoint`, `unsafe_reason`, `reserved_reason` with Java's sentences (JVM values: 362 cases, `tests/java_parity.rs`), every `OutboundUrlGuardTest` and `OutboundGuardWiringTest` case carried. Asked by the claim before every repository task (`state.git_hosts.refusal(url)`). **The pinned sender** (`pinned`: `PinnedSender`, `OutboundPost`, held as `AppState::http: Arc<dyn send::JsonPost>`, a test's own through `AppState::assembled`): the guard asked again at every send on a blocking thread, its refusal as `UnsafeUrlException`'s `label: reason`; one client per request whose resolver knows the checked name and its checked addresses and refuses every other; an address literal held against the guard's host and addresses (hyper never resolves a literal); no redirect, no proxy from the environment, no retry; 10 s connect and read, the exchange abandoned at twice that; the answer read to 4 MiB and dropped there, never drained; `Read timed out`, `Connect to … failed: …` without the URL's path (`tests/outbound_send.rs`, against sockets on 127.0.0.1). `OutboundJson.get` done (a 404 is no answer, the guard asked at every call). Missing: `OutboundDownload`, `OutboundJson`'s `Answer` and pager, the pinned CA (`PinnedCa`), the response headers and `rateLimited`, the syslog sender |
 | plugins | 🟡 the agent's fetch done | `GET /agent/plugins/{id}/{digest}` answers the stored manifest only while it still hashes to the digest named (a row edited in place is a 404), Java's 404 sentence, on both engines. Missing: registration, update, enabling, the signature waiver, activations (the governor's and security lead's routes), `validated()`, `ImageDigest`, the signer's PEM checks |
 | outbox | 🟡 mechanism done, one message type | the result's audit entry commits with the result and is appended by the relay with its delivery id; retried with a doubling wait, abandoned after eight attempts. Missing: the scan notifications (`scan_delta`, the channels: webhook, Slack, Teams, mail), the SIEM export, the checklist and OWASP reactions, held and gone destinations, the counts the screen shows |
 | notifications | 🟡 a scan's notifications done but mail | one outbox row per listening destination, written with the result; the webhook (global and per team, HMAC-signed), Slack, Teams, Discord. Missing: mail, token alerts, the test button, the weekly digest and reminders, the notification settings routes |
-| scanning, checklists, compliance, forges, inventory, reportplugins, posture, threatintel, tickets, platform, exports, rules, siem, settings (routes), ai, reporting, maintenance | ⬜ to do |  |
-| interface | 🟡 shell | sign-in, password change, repositories, audit log, gate policies (read), menu by role, English and French. Checked by `dioxus-ssr` renders; the browser build is not yet run here |
+| inventory | 🟡 the scan's writes done | . Missing: the screens and read routes (search, versions, licence inventory and policy, SBOM diff, blast radius, attack surface, OpenAPI export), the build-SBOM import, the purges and the backfill |
+| scanning, checklists, compliance, forges, reportplugins, posture, threatintel, tickets, platform, exports, rules, siem, settings (routes), ai, reporting, maintenance | ⬜ to do |  |
+| interface | 🟡 shell | sign-in, password change, repositories, audit log, gate policies (read), the agents' administration (declare with the key shown once, enable, require signed results with the seed shown once, forget the sealing key, delete after a confirmation), menu by role, English and French. Checked by `dioxus-ssr` renders; the browser build is not yet run here |
 
 _Lu dans le tableau des modules d'`ARCHITECTURE.md`: c'est là qu'un état se met à jour._
 <!-- /generated:modules -->
@@ -203,11 +201,11 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 | Crate | Tests | Lignes (`src/`) |
 |---|---|---|
 | `agent` | 5 | 285 |
-| `crypto` | 17 | 1389 |
-| `domain` | 248 | 15379 |
-| `server` | 70 | 4769 |
-| `storage` | 44 | 5405 |
-| `ui` | 4 | 1255 |
+| `crypto` | 17 | 1438 |
+| `domain` | 325 | 18669 |
+| `server` | 90 | 5437 |
+| `storage` | 62 | 6231 |
+| `ui` | 5 | 1856 |
 
 _Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
 <!-- /generated:tests -->
@@ -224,6 +222,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-03 | `9f7946777` | 23 (+3) | 12 (+3) | 118 / 23 / 48 | 318 (+121) | 24930 (+6694) |
 | 2026-12-03 | `25c7a4c56+` | 23 (+0) | 12 (+0) | 118 / 23 / 48 | 322 (+4) | 25451 (+521) |
 | 2026-12-03 | `8e952c103+` | 23 (+0) | 12 (+0) | 118 / 23 / 48 | 388 (+66) | 28482 (+3031) |
+| 2026-12-04 | `4904a96ba+` | 29 (+6) | 12 (+0) | 118 / 23 / 48 | 504 (+116) | 33916 (+5434) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -231,6 +230,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-04 | `4904a96ba` | docs(rust): the dashboard — licences, end of life and the inventory in progress |
 | 2026-12-03 | `47e40307b` | feat(rust): a scan's notifications, through the outbox and the pinned sender; lapsed leases reclaimed |
 | 2026-12-03 | `8e952c103` | feat(rust): the outbox — a result's audit entry commits with the result, relayed every minute |
 | 2026-12-03 | `25c7a4c56` | docs(rust): the dashboard brought up to date — every agent route served, the guard asked by the claim |

@@ -4790,3 +4790,272 @@ mod scan_result_parity {
         ("unknown", None, "unknown"),
     ];
 }
+
+/// The string rules licence and end-of-life findings are built with — `parity/SbomRules.java`, which copies
+/// `LicenseBlocklist.parse`, `Sbom.distro`'s lower-casing, `Purls.normalize`, `Version.parse`,
+/// `LifeCycle.parseDate` and the product URL's `URLEncoder.encode` and runs them on the JVM's own `String`,
+/// `Integer.parseInt`, `LocalDate.parse` and `URLEncoder`. A licence as the SBOM spelled it and a distribution's
+/// lower-cased id enter the fingerprint (`EOL-<id>-<cycle>`); the rest decides which finding exists.
+// Pasted from `java vectispire-rust/parity/SbomRules.java` (OpenJDK 25.0.4).
+mod sbom_rules_parity {
+    use vectispire_domain::catalogue::Catalogue;
+    use vectispire_domain::end_of_life::{normalize_purl, parity};
+    use vectispire_domain::licenses::Blocklist;
+    use vectispire_domain::scan_artifacts::ScanArtifacts;
+
+    #[test]
+    fn a_blocklist_is_parsed_as_the_jvm_parses_it() {
+        for (raw, java) in BLOCKLISTS {
+            assert_eq!(
+                Blocklist::parse(raw).forbidden().collect::<Vec<_>>(),
+                *java,
+                "{raw:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_licence_is_matched_as_the_jvm_matches_it() {
+        for (list, license, java) in MATCHES {
+            assert_eq!(
+                Blocklist::parse(list).forbids(license),
+                *java,
+                "{list:?} {license:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_distribution_id_is_lower_cased_as_the_jvm_lower_cases_it() {
+        for (id, java) in IDS {
+            let body = serde_json::json!({"sbom": {"artifacts": [], "distro": {"id": id, "versionID": "1"}}})
+                .to_string();
+            let artifacts = ScanArtifacts::read(body.as_bytes()).unwrap();
+            let catalogue = Catalogue::of(artifacts.sbom.as_ref().unwrap()).unwrap();
+            assert_eq!(catalogue.distro.unwrap().id, *java, "{id:?}");
+        }
+    }
+
+    #[test]
+    fn a_purl_is_normalized_as_the_jvm_normalizes_it() {
+        for (purl, java) in PURLS {
+            assert_eq!(normalize_purl(purl), *java, "{purl:?}");
+        }
+    }
+
+    /// Where `Character.isDigit` reads another script's digits; here only ASCII digits count, and such a
+    /// version stops before them (`ARCHITECTURE.md`, "Differences with Java").
+    const ASCII_DIGITS_ONLY: &[(&str, Option<&[i32]>)] =
+        &[("\u{663}.\u{669}", Some(&[])), ("1.\u{669}", Some(&[1]))];
+
+    #[test]
+    fn a_version_is_parsed_as_the_jvm_parses_it() {
+        for (text, java) in VERSIONS {
+            let expected = ASCII_DIGITS_ONLY
+                .iter()
+                .find(|(differs, _)| differs == text)
+                .map_or(*java, |(_, here)| *here);
+            assert_eq!(parity::version(text).as_deref(), expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_date_is_read_as_the_jvm_reads_it() {
+        for (text, java) in DATES {
+            assert_eq!(parity::date(text).as_deref(), *java, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_product_name_is_encoded_as_the_jvm_encodes_it() {
+        for (name, java) in ENCODINGS {
+            assert_eq!(parity::form_urlencode(name), *java, "{name:?}");
+        }
+    }
+
+    // Blocklist::parse(raw).forbidden()
+    const BLOCKLISTS: &[(&str, &[&str])] = &[
+        ("", &[]),
+        (" ", &[]),
+        ("\u{2003}", &[]),
+        ("\u{a0}", &["\u{a0}"]),
+        ("\u{1c}", &[]),
+        (",", &[]),
+        (" , ,", &[]),
+        ("GPL-3.0-only", &["GPL-3.0-ONLY"]),
+        (
+            " gpl-3.0-only , AGPL-3.0-only ,",
+            &["AGPL-3.0-ONLY", "GPL-3.0-ONLY"],
+        ),
+        ("mit,MIT,Mit", &["MIT"]),
+        ("a,,b", &["A", "B"]),
+        (",a", &["A"]),
+        ("\u{a0}MIT\u{a0}", &["\u{a0}MIT\u{a0}"]),
+        ("\u{2003}MIT", &["\u{2003}MIT"]),
+        ("MIT\u{1f}", &["MIT"]),
+        ("stra\u{df}e", &["STRASSE"]),
+        ("\u{149}", &["\u{2bc}N"]),
+        ("\u{1f80}", &["\u{1f08}\u{399}"]),
+        ("\u{131}", &["I"]),
+        ("i\u{307}", &["I\u{307}"]),
+        ("\u{fb01}", &["FI"]),
+        ("\u{1c5}", &["\u{1c4}"]),
+        ("a\u{9}b, c\u{a}d", &["A\u{9}B", "C\u{a}D"]),
+        ("\u{10428}", &["\u{10400}"]),
+    ];
+
+    // Blocklist::parse(list).forbids(license)
+    const MATCHES: &[(&str, &str, bool)] = &[
+        ("MIT", "mit", true),
+        ("MIT", "Mit ", false),
+        ("GPL-3.0-ONLY", "gpl-3.0-only", true),
+        ("STRASSE", "stra\u{df}e", true),
+        ("STRA\u{df}E", "stra\u{df}e", true),
+        ("\u{2bc}N", "\u{149}", true),
+        ("I", "\u{131}", true),
+        ("\u{130}", "i", false),
+        ("FI", "\u{fb01}", true),
+        ("\u{1c4}", "\u{1c6}", true),
+        ("\u{1c4}", "\u{1c5}", true),
+        ("\u{1f08}\u{399}", "\u{1f80}", true),
+        ("\u{399}", "\u{345}", true),
+        ("\u{10400}", "\u{10428}", true),
+        ("\u{df}", "\u{df}", true),
+        ("\u{1e9e}", "\u{df}", false),
+        ("MIT", "\u{a0}MIT", false),
+        ("\u{3a3}", "\u{3c2}", true),
+        ("K", "\u{212a}", false),
+        ("\u{212a}", "k", false),
+    ];
+
+    // Distro id: toLowerCase(Locale.ROOT)
+    const IDS: &[(&str, &str)] = &[
+        ("Debian", "debian"),
+        ("RHEL", "rhel"),
+        ("ALPINE", "alpine"),
+        ("\u{130}stanbul", "i\u{307}stanbul"),
+        ("I", "i"),
+        ("\u{3a3}", "\u{3c3}"),
+        ("\u{39f}\u{3a3}", "\u{3bf}\u{3c2}"),
+        ("\u{39f}\u{3a3}.", "\u{3bf}\u{3c2}."),
+        ("\u{39f}\u{3a3}\u{39f}", "\u{3bf}\u{3c3}\u{3bf}"),
+        ("A\u{3a3} B", "a\u{3c2} b"),
+        ("\u{3a3}A", "\u{3c3}a"),
+        ("\u{1e9e}", "\u{df}"),
+        ("\u{212a}", "k"),
+        ("\u{2126}", "\u{3c9}"),
+        ("\u{130}\u{130}", "i\u{307}i\u{307}"),
+        ("\u{10400}", "\u{10428}"),
+        ("x\u{130}\u{3a3}", "xi\u{307}\u{3c2}"),
+        ("\u{1c5}", "\u{1c6}"),
+        ("\u{39f}\u{345}\u{3a3}", "\u{3bf}\u{345}\u{3c2}"),
+        ("\u{39f}\u{3a3}\u{301}", "\u{3bf}\u{3c2}\u{301}"),
+    ];
+
+    // normalize_purl
+    const PURLS: &[(&str, &str)] = &[
+        (
+            "pkg:rpm/redhat/openssl@3.5.1?arch=x86_64",
+            "pkg:rpm/redhat/openssl",
+        ),
+        ("pkg:npm/lodash@4.17.21", "pkg:npm/lodash"),
+        ("PKG:NPM/Lodash", "pkg:npm/lodash"),
+        ("pkg:deb/debian/bash@5.2#subpath", "pkg:deb/debian/bash"),
+        ("pkg:npm/%40angular/core@17", "pkg:npm/%40angular/core"),
+        ("pkg:npm/@angular/core", "pkg:npm"),
+        ("@scope", "@scope"),
+        ("pkg:generic/python/", "pkg:generic/python"),
+        ("pkg:generic/python///", "pkg:generic/python"),
+        ("pkg:generic/python/@3", "pkg:generic/python"),
+        (" pkg:generic/x ", "pkg:generic/x"),
+        ("pkg:x/y#a?b", "pkg:x/y"),
+        ("pkg:x/y?a#b", "pkg:x/y"),
+        ("pkg:x/y@1@2", "pkg:x/y@1"),
+        ("pkg:x/y/\u{a}", "pkg:x/y"),
+        ("pkg:x/y/\u{a}?q", "pkg:x/y\u{a}"),
+        ("pkg:x/y//\u{d}\u{a}?q", "pkg:x/y\u{d}\u{a}"),
+        ("pkg:x/y/\u{2028}?q", "pkg:x/y\u{2028}"),
+        ("pkg:x/y/\u{85}?q", "pkg:x/y\u{85}"),
+        ("pkg:x/y/\u{a}/", "pkg:x/y/\u{a}"),
+        ("pkg:x/\u{130}", "pkg:x/i\u{307}"),
+        ("", ""),
+        ("/", ""),
+        ("///", ""),
+        ("\u{a0}pkg:x/y", "\u{a0}pkg:x/y"),
+        ("pkg:x/y\u{1f}", "pkg:x/y"),
+    ];
+
+    // Version::parse
+    const VERSIONS: &[(&str, Option<&[i32]>)] = &[
+        ("9.7 (Plow)", Some(&[9, 7])),
+        ("3.12.1-rc1", Some(&[3, 12, 1])),
+        ("22.04", Some(&[22, 4])),
+        ("3.14.0", Some(&[3, 14, 0])),
+        ("8.1.3", Some(&[8, 1, 3])),
+        ("10.2", Some(&[10, 2])),
+        ("", Some(&[])),
+        (" ", Some(&[])),
+        ("3.", Some(&[3])),
+        (".3", Some(&[])),
+        ("...", Some(&[])),
+        ("3..1", Some(&[3])),
+        ("v3.1", Some(&[])),
+        ("3.x.1", Some(&[3])),
+        ("2147483647", Some(&[2147483647])),
+        ("2147483648", None),
+        ("1.2147483648", None),
+        ("00000000000000000001.2", Some(&[1, 2])),
+        ("3 .1", Some(&[3])),
+        (" 3.1 ", Some(&[3, 1])),
+        ("3\u{9}.1", Some(&[3, 1])),
+        ("1.2.3.4.5", Some(&[1, 2, 3, 4, 5])),
+        ("1-2", Some(&[1])),
+        ("1a.2", Some(&[1, 2])),
+        ("+1.2", Some(&[])),
+        ("-1.2", Some(&[])),
+        ("\u{663}.\u{669}", Some(&[3, 9])),
+        ("1.\u{669}", Some(&[1, 9])),
+    ];
+
+    // parse_date
+    const DATES: &[(&str, Option<&str>)] = &[
+        ("2024-06-30", Some("2024-06-30")),
+        ("2024-06-30T00:00:00Z", Some("2024-06-30")),
+        ("2024-06-31", None),
+        ("2024-02-29", Some("2024-02-29")),
+        ("2023-02-29", None),
+        ("2024-6-30", None),
+        ("2024-06-3", None),
+        ("24-06-30", None),
+        ("0000-01-01", Some("0000-01-01")),
+        ("9999-12-31", Some("9999-12-31")),
+        ("+202-06-30", None),
+        ("-202-06-30", None),
+        ("+2024-06-30", None),
+        ("2024/06/30", None),
+        ("2024-06-30 junk", Some("2024-06-30")),
+        ("2024-13-01", None),
+        ("2024-00-10", None),
+        ("2024-01-00", None),
+        (" 2024-06-30", None),
+        ("\u{662}024-06-30", None),
+        ("", None),
+        ("2024-06-3\u{e9}", None),
+        ("20240630xx", None),
+    ];
+
+    // form_urlencode
+    const ENCODINGS: &[(&str, &str)] = &[
+        ("debian", "debian"),
+        ("red hat", "red+hat"),
+        ("../x", "..%2Fx"),
+        ("a/b?c#d", "a%2Fb%3Fc%23d"),
+        ("~tilde", "%7Etilde"),
+        ("*._-", "*._-"),
+        ("caf\u{e9}", "caf%C3%A9"),
+        ("\u{1f600}", "%F0%9F%98%80"),
+        ("100%", "100%25"),
+        ("a+b", "a%2Bb"),
+        ("", ""),
+    ];
+}

@@ -15,6 +15,7 @@ pub mod headers;
 pub mod notify;
 pub mod outbound;
 pub mod pinned;
+pub mod prepare;
 pub mod relay;
 pub mod routes;
 pub mod send;

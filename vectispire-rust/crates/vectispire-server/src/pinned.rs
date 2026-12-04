@@ -28,7 +28,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
-use vectispire_domain::outbound::Destination;
+use vectispire_domain::outbound::{Destination, Policy};
 
 /// What an answer may weigh when the caller names no ceiling of its own: 4 MiB — Java's
 /// `DEFAULT_MAX_BODY_BYTES`. Every answer read here is a small JSON document; a body read whole could
@@ -170,19 +170,115 @@ impl OutboundPost {
 
     /// The guard's question, asked on a blocking thread: it may resolve names.
     async fn check(&self, request: &JsonRequest<'_>) -> Result<Destination, SendError> {
-        let guard = Arc::clone(&self.guard);
-        let url = request.url.to_owned();
-        let policy = request.policy;
-        let checked = tokio::task::spawn_blocking(move || guard.validate(&url, policy, ""))
+        checked(&self.guard, request.url, request.policy, request.label).await
+    }
+}
+
+/// The guard's question, asked on a blocking thread: it may resolve names.
+async fn checked(
+    guard: &OutboundGuard,
+    url: &str,
+    policy: Policy,
+    label: &str,
+) -> Result<Destination, SendError> {
+    let guard = Arc::clone(guard);
+    let owned = url.to_owned();
+    let checked = tokio::task::spawn_blocking(move || guard.validate(&owned, policy, ""))
+        .await
+        .map_err(|e| SendError::Transport {
+            label: label.to_owned(),
+            reason: format!("the destination could not be checked ({e})."),
+        })?;
+    // The guard's label is `&'static str`; a request's is not. The reason is the guard's, the
+    // sentence `UnsafeUrlException`'s: `label: reason`.
+    checked.map_err(|refused| SendError::Refused(format!("{label}: {}", refused.reason)))
+}
+
+/// `OutboundJson.get`: a JSON document fetched through the same door — the guard asked at every call,
+/// the connection pinned, no redirect, bounded in time and size — for the catalogues Vectispire reads
+/// (end of life today).
+#[derive(Debug, Clone)]
+pub struct OutboundJson {
+    guard: OutboundGuard,
+    sender: PinnedSender,
+    timeout: Duration,
+}
+
+impl OutboundJson {
+    #[must_use]
+    pub const fn new(guard: OutboundGuard) -> Self {
+        Self::with_timeout(guard, TIMEOUT)
+    }
+
+    /// A test's shorter bound.
+    #[must_use]
+    pub const fn with_timeout(guard: OutboundGuard, timeout: Duration) -> Self {
+        Self {
+            guard,
+            sender: PinnedSender,
+            timeout,
+        }
+    }
+
+    /// Fetches a JSON document of at most [`DEFAULT_MAX_BODY_BYTES`].
+    ///
+    /// **404 is `Ok(None)`, not a failure**: "this product is not in the catalogue" is an answer. Every
+    /// other status outside 2xx is an error — a caller that swallowed it would read an outage as an empty
+    /// catalogue.
+    ///
+    /// # Errors
+    /// [`SendError::Refused`] when the guard refuses the URL, [`SendError::Status`] for a status other
+    /// than 2xx and 404, [`SendError::Transport`] for no answer, or a 2xx that is not one JSON document.
+    pub async fn get(
+        &self,
+        url: &str,
+        policy: Policy,
+        label: &str,
+    ) -> Result<Option<serde_json::Value>, SendError> {
+        self.get_bounded(url, policy, label, DEFAULT_MAX_BODY_BYTES)
             .await
-            .map_err(|e| SendError::Transport {
-                label: request.label.to_owned(),
-                reason: format!("the destination could not be checked ({e})."),
-            })?;
-        // The guard's label is `&'static str`; a request's is not. The reason is the guard's, the
-        // sentence `UnsafeUrlException`'s: `label: reason`.
-        checked
-            .map_err(|refused| SendError::Refused(format!("{}: {}", request.label, refused.reason)))
+    }
+
+    /// [`Self::get`], for a document larger than an ordinary answer.
+    ///
+    /// # Errors
+    /// As [`Self::get`].
+    pub async fn get_bounded(
+        &self,
+        url: &str,
+        policy: Policy,
+        label: &str,
+        max_body_bytes: u64,
+    ) -> Result<Option<serde_json::Value>, SendError> {
+        let destination = checked(&self.guard, url, policy, label).await?;
+        let response = self
+            .sender
+            .send(Exchange {
+                method: Method::Get,
+                destination: &destination,
+                headers: &[("Accept".to_owned(), "application/json".to_owned())],
+                body: None,
+                timeout: self.timeout,
+                label,
+                max_body_bytes,
+            })
+            .await?;
+        match response.status {
+            404 => Ok(None),
+            200..=299 => serde_json::from_str(&response.body)
+                .map(Some)
+                // Jackson's `readTree` reads an empty answer as no document and stops after the first
+                // value; refused here, which makes the caller's step absent rather than examined.
+                .map_err(|unreadable| SendError::Transport {
+                    label: label.to_owned(),
+                    reason: format!("the answer is not JSON ({unreadable})."),
+                }),
+            status => Err(SendError::Status {
+                label: label.to_owned(),
+                status,
+                rate_limited: status == 429,
+            }),
+        }
     }
 }
 

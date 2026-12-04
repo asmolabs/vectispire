@@ -1,11 +1,13 @@
 //! The screens.
 
+mod agents;
 mod audit_log;
 mod auth;
 mod dashboard;
 mod gate_policies;
 mod repositories;
 
+pub use agents::{AgentAction, AgentTable, Agents};
 pub use audit_log::AuditLog;
 pub use auth::{ChangePassword, Login};
 pub use dashboard::Dashboard;

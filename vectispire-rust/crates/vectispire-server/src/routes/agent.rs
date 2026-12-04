@@ -363,7 +363,16 @@ pub async fn submit_result(
             exploited: found.exploited,
         })
     };
-    let observed = ingest::observe(scan, target, &artifacts, enrichment.as_ref());
+    // End of life asks a public catalogue and licences read the SBOM: both before the transaction,
+    // and each declared examined only when Java declares it — a failed lookup is not "nothing found".
+    let prepared = crate::prepare::prepare(&state, &state.end_of_life, &artifacts).await?;
+    let observed = ingest::observe_with(
+        scan,
+        target,
+        &artifacts,
+        enrichment.as_ref(),
+        prepared.extra(),
+    );
 
     // The audit entry is queued in the result's transaction (decision 0033) and appended by the relay:
     // written after the commit, a stop in between lost it, and a re-sent result is answered "no longer

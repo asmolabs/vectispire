@@ -95,6 +95,25 @@ pub fn public_key(private_key: &str) -> Option<String> {
     Some(STANDARD.encode(SigningKey::from_bytes(&seed).verifying_key().to_bytes()))
 }
 
+/// A signing pair made here, for an administrator who asked for one: the seed in base64 — what the
+/// agent is configured with, shown once — and the public half, which is pinned.
+#[must_use]
+pub fn generate() -> (String, String) {
+    let mut seed = [0_u8; 32];
+    rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut seed);
+    let key = SigningKey::from_bytes(&seed);
+    (
+        STANDARD.encode(seed),
+        STANDARD.encode(key.verifying_key().to_bytes()),
+    )
+}
+
+/// Whether a pinned key could verify anything: 32 bytes of base64, as Java checks it.
+#[must_use]
+pub fn is_usable_public_key(text: &str) -> bool {
+    decode::<32>(Some(text)).is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

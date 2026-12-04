@@ -33,6 +33,12 @@ impl Session {
     pub fn can_read_governance(&self) -> bool {
         self.role().is_some_and(Role::can_read_governance)
     }
+
+    /// The administration screens: the server refuses the rest anyway.
+    #[must_use]
+    pub fn can_administer(&self) -> bool {
+        self.role().is_some_and(Role::is_administrative)
+    }
 }
 
 /// The signal every screen reads; `None` when signed out.

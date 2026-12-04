@@ -17,7 +17,10 @@ pub use key::{EncryptionKey, KeyError, MIN_PASSPHRASE_LENGTH};
 pub use password::{
     PasswordError, hash_password, hash_password_with, needs_rehash, verify_password,
 };
-pub use token::{IssuedToken, handoff_hash_of, issue_session_token, random_bytes, session_hash_of};
+pub use token::{
+    API_KEY_PREFIX_LENGTH, IssuedApiKey, IssuedToken, handoff_hash_of, issue_api_key,
+    issue_session_token, random_bytes, session_hash_of,
+};
 
 /// Compares two secrets without stopping at the first differing byte, whose position an
 /// ordinary comparison leaks through its duration.

@@ -168,6 +168,24 @@ const ROUTES: &[(Method, &str)] = &[
     (Method::PUT, "/api/v1/gate/policies/global"),
     (Method::PUT, "/api/v1/gate/policies/repository/1"),
     (Method::DELETE, "/api/v1/gate/policies/repository/1"),
+    (Method::GET, "/api/v1/admin/agents"),
+    (Method::POST, "/api/v1/admin/agents"),
+    (
+        Method::PATCH,
+        "/api/v1/admin/agents/6f1c1a52-6a0e-4a35-9a43-0d3c2b1a0001",
+    ),
+    (
+        Method::DELETE,
+        "/api/v1/admin/agents/6f1c1a52-6a0e-4a35-9a43-0d3c2b1a0001",
+    ),
+    (
+        Method::PUT,
+        "/api/v1/admin/agents/6f1c1a52-6a0e-4a35-9a43-0d3c2b1a0001/signing-key",
+    ),
+    (
+        Method::DELETE,
+        "/api/v1/admin/agents/6f1c1a52-6a0e-4a35-9a43-0d3c2b1a0001/sealing-key",
+    ),
 ];
 
 #[tokio::test]
@@ -2648,7 +2666,7 @@ async fn a_result_folds_into_the_backlog_and_completes_the_scan() {
     assert_eq!(
         scan,
         [
-            "completed|2|2|12500|java|secret,vulnerability|maven|1.4.0|iac: checkov exited 2|released"
+            "completed|2|2|12500|java|license,secret,vulnerability|maven|1.4.0|iac: checkov exited 2|released"
         ]
     );
     assert_eq!(
@@ -3046,4 +3064,314 @@ async fn a_result_queues_its_notification_with_it_and_the_relay_sends_it_through
         "the refusal names the destination: {}",
         row[0]
     );
+}
+
+// ---- The agents' administration: /api/v1/admin/agents. ----
+
+#[tokio::test]
+async fn an_administrator_declares_changes_pins_and_removes_an_agent() {
+    let app = App::new("agents_admin").await;
+    app.account("admin", Role::Admin, false).await;
+    app.account("user", Role::User, false).await;
+    let admin = app.token("admin").await;
+    let user = app.token("user").await;
+    let declare = json!({"name": " edge-7 ", "labels": " GPU ,arm", "credentialsMode": "delegated", "maxConcurrent": 2});
+
+    let (status, _, _) = app
+        .call(
+            Method::POST,
+            "/api/v1/admin/agents",
+            Some(&user),
+            Some(declare.clone()),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "a role marker short of administrator"
+    );
+    let (status, _, problem) = app
+        .call(
+            Method::POST,
+            "/api/v1/admin/agents",
+            Some(&admin),
+            Some(json!({"name": "e", "maxConcurrent": 17})),
+        )
+        .await;
+    assert_eq!(
+        (status, problem["detail"].as_str()),
+        (
+            StatusCode::BAD_REQUEST,
+            Some("max_concurrent must be between 1 and 16, not 17.")
+        )
+    );
+
+    // Declared: the key appears once, and it is an agent's key.
+    let (status, _, declared) = app
+        .call(
+            Method::POST,
+            "/api/v1/admin/agents",
+            Some(&admin),
+            Some(declare),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{declared}");
+    let id = declared["id"].as_str().expect("id").to_owned();
+    let secret = declared["secret"].as_str().expect("secret").to_owned();
+    assert!(secret.starts_with("zsk_") && secret.len() == 47, "{secret}");
+    let (status, hello) = app
+        .send(
+            Method::POST,
+            "/api/v1/agent/hello",
+            &[("authorization", &bearer(&secret))],
+            br#"{"contract_version": "1"}"#,
+        )
+        .await;
+    assert_eq!(
+        (
+            status,
+            hello["name"].as_str(),
+            hello["credentialsMode"].as_str(),
+            hello["maxConcurrent"].as_i64()
+        ),
+        (StatusCode::OK, Some("edge-7"), Some("delegated"), Some(2))
+    );
+    let stored_secret = fixtures::scalar(
+        &app.db,
+        &format!(
+            "select count(*) from t_api_key where key_hash = '{secret}' or prefix <> '{}'",
+            &secret[..12]
+        ),
+    )
+    .await
+    .expect("key");
+    assert_eq!(stored_secret, 0, "only the hash and the prefix are stored");
+
+    let (status, _, fleet) = app
+        .call(Method::GET, "/api/v1/admin/agents", Some(&admin), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let listed = &fleet[0];
+    assert_eq!(
+        (
+            listed["name"].as_str(),
+            listed["labels"].as_str(),
+            listed["online"].as_bool(),
+            listed["signsResults"].as_bool(),
+            listed["runningScans"].as_i64()
+        ),
+        (
+            Some("edge-7"),
+            Some("gpu,arm"),
+            Some(true),
+            Some(false),
+            Some(0)
+        )
+    );
+
+    // Changed: what moved is audited, what was not named is kept.
+    let path = format!("/api/v1/admin/agents/{id}");
+    let (status, _, changed) = app
+        .call(
+            Method::PATCH,
+            &path,
+            Some(&admin),
+            Some(json!({"enabled": false, "maxConcurrent": 4})),
+        )
+        .await;
+    assert_eq!(
+        (
+            status,
+            changed["enabled"].as_bool(),
+            changed["labels"].as_str(),
+            changed["maxConcurrent"].as_i64()
+        ),
+        (StatusCode::OK, Some(false), Some("gpu,arm"), Some(4))
+    );
+    let updates: Vec<String> = app
+        .audited("AGENT_UPDATED")
+        .await
+        .into_iter()
+        .map(|(_, d)| d)
+        .collect();
+    assert_eq!(
+        updates,
+        [
+            "Agent declared: edge-7 (delegated)",
+            "Agent edge-7 disabled",
+            "Agent edge-7 max concurrent scans: 4 (previously 2)"
+        ]
+    );
+    let (status, problem) = app
+        .send(
+            Method::POST,
+            "/api/v1/agent/hello",
+            &[("authorization", &bearer(&secret))],
+            br#"{"contract_version": "1"}"#,
+        )
+        .await;
+    assert_eq!(
+        (status, problem["detail"].as_str()),
+        (
+            StatusCode::UNAUTHORIZED,
+            Some("Agent \"edge-7\" is disabled.")
+        )
+    );
+    app.call(
+        Method::PATCH,
+        &path,
+        Some(&admin),
+        Some(json!({"enabled": true})),
+    )
+    .await;
+
+    // A key generated here signs what the agent sends; pinning forgets the sealing key.
+    fixtures::execute(&app.db, &format!("update t_agent set sealing_public_key = 'x', sealing_key_generation = 3 where id = '{id}'")).await.expect("sealing");
+    let (status, _, problem) = app
+        .call(
+            Method::PUT,
+            &format!("{path}/signing-key"),
+            Some(&admin),
+            Some(json!({"publicKey": "short"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{problem}");
+    let (status, _, pinned) = app
+        .call(
+            Method::PUT,
+            &format!("{path}/signing-key"),
+            Some(&admin),
+            Some(json!({"publicKey": "generate"})),
+        )
+        .await;
+    assert_eq!(
+        (status, pinned["signsResults"].as_bool()),
+        (StatusCode::OK, Some(true))
+    );
+    let seed = pinned["privateKey"].as_str().expect("seed");
+    let public = fixtures::texts(&app.db, &format!("select signing_public_key from t_agent where id = '{id}' and sealing_public_key is null")).await.expect("pinned");
+    assert_eq!(
+        public,
+        [vectispire_crypto::attestation::public_key(seed).expect("public")]
+    );
+    let (status, _, removed) = app
+        .call(
+            Method::PUT,
+            &format!("{path}/signing-key"),
+            Some(&admin),
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(
+        (
+            status,
+            removed["signsResults"].as_bool(),
+            &removed["privateKey"]
+        ),
+        (StatusCode::OK, Some(false), &Value::Null)
+    );
+    assert_eq!(app.audited("AGENT_SIGNING_KEY_PINNED").await.len(), 2);
+    assert_eq!(
+        app.call(
+            Method::DELETE,
+            &format!("{path}/sealing-key"),
+            Some(&admin),
+            None
+        )
+        .await
+        .0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(app.audited("AGENT_SEALING_KEY_RESET").await.len(), 1);
+
+    // Removed: refused while it runs a scan; then the agent and its key go together.
+    let agent_uuid: uuid::Uuid = id.parse().expect("uuid");
+    let scan = app.held_scan(&agent_uuid.to_string(), 1).await;
+    let (status, _, problem) = app.call(Method::DELETE, &path, Some(&admin), None).await;
+    assert_eq!(
+        (status, problem["detail"].as_str()),
+        (
+            StatusCode::BAD_REQUEST,
+            Some("This agent is running 1 scan(s). Disable it and wait for it to finish.")
+        )
+    );
+    fixtures::execute(
+        &app.db,
+        &format!("update t_scan set status = 'completed', claimed_by = null where id = {scan}"),
+    )
+    .await
+    .expect("done");
+    assert_eq!(
+        app.call(Method::DELETE, &path, Some(&admin), None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    let left = fixtures::scalar(
+        &app.db,
+        "select (select count(*) from t_agent) + (select count(*) from t_api_key)",
+    )
+    .await
+    .expect("count");
+    assert_eq!(left, 0);
+    assert_eq!(
+        app.send(
+            Method::POST,
+            "/api/v1/agent/hello",
+            &[("authorization", &bearer(&secret))],
+            br#"{"contract_version": "1"}"#
+        )
+        .await
+        .0,
+        StatusCode::UNAUTHORIZED
+    );
+    let (status, _, problem) = app.call(Method::DELETE, &path, Some(&admin), None).await;
+    assert_eq!(
+        (status, problem["detail"].as_str()),
+        (StatusCode::NOT_FOUND, Some("Agent not found."))
+    );
+}
+
+#[tokio::test]
+async fn a_result_s_sbom_files_its_forbidden_licences_and_end_of_life_waits_for_its_catalogue() {
+    let app = App::new("result_licences").await;
+    let key = app.agent(AGENT, "edge-1", None).await;
+    fixtures::execute(
+        &app.db,
+        "insert into t_setting (`key`, value) values ('license_blocklist', 'AGPL-3.0-only')",
+    )
+    .await
+    .expect("blocklist");
+    let scan = app.held_scan(AGENT, 1).await;
+    let result = json!({"sbom": {"artifacts": [
+        {"name": "ghostscript", "version": "9.5", "purl": "pkg:deb/debian/ghostscript@9.5", "licenses": [{"value": "agpl-3.0-only"}]},
+        {"name": "zlib", "version": "1.3", "purl": "pkg:deb/debian/zlib@1.3", "licenses": ["Zlib"]}
+    ]}});
+    assert_eq!(
+        app.submit(&key, scan, &result, None).await.0,
+        StatusCode::OK
+    );
+    let issues = fixtures::texts(
+        &app.db,
+        "select concat(type, '|', identifier, '|', package_name) from t_issue order by id",
+    )
+    .await
+    .expect("issues");
+    // The licence as the SBOM spells it, as Java files it: the blocklist only decides the match.
+    assert_eq!(issues, ["license|agpl-3.0-only|ghostscript"]);
+    // The catalogue cannot be reached from this test: end of life is not examined — never "examined,
+    // nothing found", which would resolve its backlog.
+    let examined = fixtures::texts(
+        &app.db,
+        &format!("select examined_types from t_scan where id = {scan}"),
+    )
+    .await
+    .expect("scan");
+    assert_eq!(examined, ["license"]);
+    // The inventory is written with the result, from the same document.
+    let components = fixtures::texts(
+        &app.db,
+        &format!("select name from t_component where scan_id = {scan} order by name"),
+    )
+    .await
+    .expect("components");
+    assert_eq!(components, ["ghostscript", "zlib"]);
 }

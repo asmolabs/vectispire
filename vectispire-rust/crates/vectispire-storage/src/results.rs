@@ -3,13 +3,15 @@
 //! completed. Half of it would leave a scan completed whose issues say otherwise, or the reverse.
 
 use crate::backlog::{self, Fold, FoldError, WRITE_ATTEMPTS};
-use crate::{Database, StorageError, notifications, on, outbox};
+use crate::{Database, StorageError, inventory, notifications, on, outbox};
+use vectispire_domain::dependency_graph::DependencyGraph;
 use vectispire_domain::ingest::Observed;
 use vectispire_domain::instant::Instant;
 use vectispire_domain::outbox::Outgoing;
 use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::scan_artifacts::ScanArtifacts;
 use vectispire_domain::scan_result::ResultColumns;
+use vectispire_domain::target::ScanTarget;
 
 /// A result to write: whose scan it is, what it says, and what announces it.
 #[derive(Debug, Clone, Copy)]
@@ -91,6 +93,25 @@ async fn write(
         if held.rows_affected() == 0 {
             return Ok(Recorded::NoLongerYours);
         }
+
+        // The inventory, from the same document the findings' directness was read from: an absent SBOM
+        // leaves the previous one alone, an absent API half leaves its rows — absent is not empty.
+        let graph = DependencyGraph::of_sbom(artifacts.sbom.as_ref());
+        inventory::components_in(&mut transaction, scan_id, artifacts.sbom.as_ref(), &graph)
+            .await?;
+        let repository = match observed.observation.target {
+            ScanTarget::Repository(id) => Some(id),
+            ScanTarget::Container(_) => None,
+        };
+        inventory::apis_in(
+            &mut transaction,
+            scan_id,
+            repository,
+            artifacts.api_endpoints.as_deref(),
+            artifacts.api_contracts.as_deref(),
+            now,
+        )
+        .await?;
 
         let fold = backlog::fold_in(&mut transaction, &observed.observation, now).await?;
 

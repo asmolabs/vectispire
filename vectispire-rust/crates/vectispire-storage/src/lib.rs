@@ -12,12 +12,14 @@
 //! out, once per engine, next to the reason. The schema is Flyway's ([`migrate`]) on both: a
 //! database migrated by the Java control plane opens here unchanged, and the reverse.
 
+pub mod agent_admin;
 pub mod agents;
 pub mod audit;
 pub mod backlog;
 #[cfg(feature = "db-tests")]
 pub mod fixtures;
 pub mod gate;
+pub mod inventory;
 pub mod migrate;
 pub mod notifications;
 pub mod outbox;

@@ -1,0 +1,303 @@
+//! The agents' administration — administrators. What the Angular screen let one do with the fleet:
+//! declare an agent (its key shown once), switch it off and on, require signed results (a key made
+//! here, its seed shown once), forget its sealing key, delete it. The activity and the queue come with
+//! their routes.
+
+use super::failure_text;
+use crate::api::Api;
+use crate::app::use_lang;
+use crate::i18n::{Lang, Text, fill};
+use crate::session::use_session;
+use dioxus::prelude::*;
+use vectispire_domain::agent::AgentId;
+use vectispire_domain::agent_admin::{AgentSummary, ChangeRequest, DeclareRequest};
+
+/// What a row's button asks of the page.
+#[derive(Debug, Clone, PartialEq)]
+pub enum AgentAction {
+    Enable(AgentId, bool),
+    RequireSignatures(AgentId, bool),
+    ForgetSealingKey(AgentId),
+    Delete(AgentId),
+}
+
+fn state(lang: Lang, agent: &AgentSummary) -> String {
+    if !agent.enabled {
+        return Text::AgentsDisabledBadge.get(lang).to_owned();
+    }
+    if !agent.online {
+        return Text::AgentsSilentBadge.get(lang).to_owned();
+    }
+    let status = if agent.running_scans > 0 {
+        Text::AgentsStatusBusy
+    } else {
+        Text::AgentsStatusIdle
+    };
+    format!(
+        "{} — {}",
+        status.get(lang),
+        fill(
+            Text::AgentsRunningOfMax.get(lang),
+            &[
+                ("running", &agent.running_scans.to_string()),
+                ("max", &agent.max_concurrent.to_string())
+            ]
+        )
+    )
+}
+
+/// The fleet's table — a pure component, rendered in the tests without a server.
+#[component]
+pub fn AgentTable(
+    lang: Lang,
+    rows: Vec<AgentSummary>,
+    on_action: EventHandler<AgentAction>,
+) -> Element {
+    let l = lang;
+    rsx! {
+        if rows.is_empty() {
+            p { {Text::AgentsNoAgents.get(l)} }
+        } else {
+            table {
+                thead { tr {
+                    th { {Text::AgentsNameLabel.get(l)} }
+                    th { {Text::AgentsMachine.get(l)} }
+                    th { {Text::AgentsState.get(l)} }
+                    th { {Text::AgentsLabels.get(l)} }
+                    th { {Text::AgentsCredentials.get(l)} }
+                    th {}
+                } }
+                tbody {
+                    for agent in rows.iter().cloned() {
+                        tr { key: "{agent.id}",
+                            td { strong { "{agent.name}" } if let Some(d) = &agent.description { br {} small { "{d}" } } }
+                            td {
+                                {match (&agent.hostname, &agent.last_seen_at) {
+                                    (Some(host), Some(at)) => format!("{host} · {}", fill(Text::AgentsSeenAt.get(l), &[("at", &at.display_seconds())])),
+                                    (None, Some(at)) => fill(Text::AgentsSeenAt.get(l), &[("at", &at.display_seconds())]),
+                                    _ => Text::AgentsNeverAnnounced.get(l).to_owned(),
+                                }}
+                            }
+                            td { {state(l, &agent)} }
+                            td { {agent.labels.clone().unwrap_or_else(|| "—".to_owned())} }
+                            td {
+                                {if agent.credentials_mode == "delegated" { Text::AgentsCredentialsModesDelegated.get(l) } else { Text::AgentsCredentialsModesLocal.get(l) }}
+                                if agent.credentials_mode == "delegated" {
+                                    br {}
+                                    small { {if agent.seals_credentials { Text::AgentsSealingSealed.get(l) } else { Text::AgentsSealingWithheld.get(l) }} }
+                                }
+                                br {}
+                                small { {if agent.signs_results { Text::AgentsSigningAttested.get(l) } else { Text::AgentsSigningUnsigned.get(l) }} }
+                            }
+                            td { class: "actions",
+                                {
+                                    let id = AgentId(agent.id);
+                                    let name = agent.name.clone();
+                                    let enabled = agent.enabled;
+                                    let signs = agent.signs_results;
+                                    rsx! {
+                                        button { r#type: "button",
+                                            aria_label: fill(if enabled { Text::AgentsAriaDisable.get(l) } else { Text::AgentsAriaReenable.get(l) }, &[("name", &name)]),
+                                            onclick: move |_| on_action.call(AgentAction::Enable(id, !enabled)),
+                                            {if enabled { "⏸" } else { "▶" }}
+                                        }
+                                        button { r#type: "button",
+                                            aria_label: fill(if signs { Text::AgentsAriaStopRequiringSignatures.get(l) } else { Text::AgentsAriaRequireSignatures.get(l) }, &[("name", &name)]),
+                                            onclick: move |_| on_action.call(AgentAction::RequireSignatures(id, !signs)),
+                                            "✎"
+                                        }
+                                        if agent.seals_credentials {
+                                            button { r#type: "button",
+                                                aria_label: fill(Text::AgentsAriaResetSealing.get(l), &[("name", &name)]),
+                                                onclick: move |_| on_action.call(AgentAction::ForgetSealingKey(id)),
+                                                "⟲"
+                                            }
+                                        }
+                                        button { r#type: "button", class: "danger",
+                                            aria_label: fill(Text::AgentsAriaDelete.get(l), &[("name", &name)]),
+                                            onclick: move |_| on_action.call(AgentAction::Delete(id)),
+                                            "✕"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A secret the server shows once: the agent's key, or the seed of a signing key made here.
+#[derive(Debug, Clone, PartialEq)]
+enum Shown {
+    AgentKey(String),
+    SigningSeed(String),
+}
+
+#[component]
+pub fn Agents() -> Element {
+    let l = use_lang()();
+    let session = use_session();
+    let api = use_context::<Api>();
+    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let mut fleet = use_resource({
+        let api = api.clone();
+        move || {
+            let api = api.clone();
+            let token = token();
+            async move { api.agents(&token).await }
+        }
+    });
+    let mut error = use_signal(|| None::<String>);
+    let mut shown = use_signal(|| None::<Shown>);
+    let mut confirming = use_signal(|| None::<AgentId>);
+    let mut name = use_signal(String::new);
+    let mut description = use_signal(String::new);
+    let mut labels = use_signal(String::new);
+    let mut mode = use_signal(|| "local".to_owned());
+    let mut concurrent = use_signal(|| "1".to_owned());
+
+    let declare = {
+        let api = api.clone();
+        move |event: FormEvent| {
+            event.prevent_default();
+            if name().trim().is_empty() {
+                error.set(Some(Text::AgentsErrorName.get(l).to_owned()));
+                return;
+            }
+            let api = api.clone();
+            let request = DeclareRequest {
+                name: Some(name()),
+                description: Some(description()),
+                credentials_mode: Some(mode()),
+                labels: Some(labels()),
+                max_concurrent: concurrent().trim().parse().ok(),
+            };
+            spawn(async move {
+                match api.declare_agent(&token(), &request).await {
+                    Ok(declared) => {
+                        error.set(None);
+                        shown.set(Some(Shown::AgentKey(declared.secret)));
+                        name.set(String::new());
+                        description.set(String::new());
+                        labels.set(String::new());
+                        fleet.restart();
+                    }
+                    Err(failure) => error.set(Some(format!(
+                        "{} {}",
+                        Text::AgentsErrorDeclare.get(l),
+                        failure_text(l, &failure)
+                    ))),
+                }
+            });
+        }
+    };
+
+    let act = {
+        let api = api.clone();
+        move |action: AgentAction| {
+            if let AgentAction::Delete(id) = action
+                && confirming() != Some(id)
+            {
+                // Asked once more on the page: a deletion revokes the agent's key with it.
+                confirming.set(Some(id));
+                return;
+            }
+            confirming.set(None);
+            let api = api.clone();
+            spawn(async move {
+                let outcome = match action {
+                    AgentAction::Enable(id, on) => api
+                        .change_agent(
+                            &token(),
+                            id,
+                            &ChangeRequest {
+                                enabled: Some(on),
+                                ..Default::default()
+                            },
+                        )
+                        .await
+                        .map(|_| None),
+                    AgentAction::RequireSignatures(id, on) => api
+                        .pin_signing_key(&token(), id, if on { "generate" } else { "" })
+                        .await
+                        .map(|pinned| pinned.private_key.map(Shown::SigningSeed)),
+                    AgentAction::ForgetSealingKey(id) => {
+                        api.reset_sealing_key(&token(), id).await.map(|()| None)
+                    }
+                    AgentAction::Delete(id) => api.delete_agent(&token(), id).await.map(|()| None),
+                };
+                match outcome {
+                    Ok(secret) => {
+                        error.set(None);
+                        if secret.is_some() {
+                            shown.set(secret);
+                        }
+                        fleet.restart();
+                    }
+                    Err(failure) => error.set(Some(format!(
+                        "{} {}",
+                        Text::AgentsErrorOperation.get(l),
+                        failure_text(l, &failure)
+                    ))),
+                }
+            });
+        }
+    };
+
+    rsx! {
+        section {
+            h1 { {Text::AgentsAgentsTitle.get(l)} }
+            if let Some(message) = error() {
+                p { class: "error", role: "alert", "{message}" }
+            }
+            match shown() {
+                Some(Shown::AgentKey(secret)) => rsx! {
+                    aside { class: "secret", role: "status",
+                        h2 { {Text::AgentsTokenModalTitle.get(l)} }
+                        p { {Text::AgentsTokenModalDesc.get(l)} }
+                        code { "{secret}" }
+                        button { r#type: "button", onclick: move |_| shown.set(None), "OK" }
+                    }
+                },
+                Some(Shown::SigningSeed(seed)) => rsx! {
+                    aside { class: "secret", role: "status",
+                        h2 { {Text::AgentsSigningKeyTitle.get(l)} }
+                        p { {Text::AgentsSigningKeyNoticeBefore.get(l)} " " code { "vectispire.agent.signing-key" } {Text::AgentsSigningKeyNoticeAfter.get(l)} }
+                        code { "{seed}" }
+                        button { r#type: "button", onclick: move |_| shown.set(None), "OK" }
+                    }
+                },
+                None => rsx! {},
+            }
+            if confirming().is_some() {
+                p { class: "warning", role: "alert", {Text::AgentsDeleteConfirm.get(l)} }
+            }
+            match &*fleet.read() {
+                None => rsx! { p { {Text::CommonLoading.get(l)} } },
+                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {Text::AgentsErrorLoad.get(l)} " " "{failure_text(l, failure)}" } },
+                Some(Ok(rows)) => rsx! { AgentTable { lang: l, rows: rows.clone(), on_action: act.clone() } },
+            }
+            h2 { {Text::AgentsModalTitle.get(l)} }
+            form { onsubmit: declare,
+                label { {Text::AgentsNameLabel.get(l)}
+                    input { value: "{name}", placeholder: Text::AgentsNamePlaceholder.get(l), oninput: move |e| name.set(e.value()) } }
+                label { {Text::AgentsDescLabel.get(l)}
+                    input { value: "{description}", oninput: move |e| description.set(e.value()) } }
+                label { {Text::AgentsLabelsLabel.get(l)}
+                    input { value: "{labels}", oninput: move |e| labels.set(e.value()) }
+                    small { {Text::AgentsLabelsHint.get(l)} } }
+                label { {Text::AgentsCredentials.get(l)}
+                    select { value: "{mode}", onchange: move |e| mode.set(e.value()),
+                        option { value: "local", {Text::AgentsCredentialsModesLocal.get(l)} }
+                        option { value: "delegated", {Text::AgentsCredentialsModesDelegated.get(l)} }
+                    } }
+                label { {Text::AgentsConcurrentLabel.get(l)}
+                    input { r#type: "number", min: "1", max: "16", value: "{concurrent}", oninput: move |e| concurrent.set(e.value()) } }
+                button { r#type: "submit", {Text::AgentsDeclareBtn.get(l)} }
+            }
+        }
+    }
+}

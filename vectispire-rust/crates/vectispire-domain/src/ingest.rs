@@ -10,11 +10,16 @@
 //! to `t_finding`'s columns. Clipping first would give two findings sharing their first 255
 //! characters one identity.
 //!
-//! End of life and licences are not built yet: their types are never declared, so their backlogs are
-//! left as they are, as when their sources are switched off.
+//! **End of life and licences come from outside the artifacts** ([`Extra`]): the end-of-life findings are
+//! looked up on a remote catalogue before the writing transaction opens, the licence list is a setting.
+//! [`observe`] examines neither — their types are not declared, their backlogs left as they are, as when
+//! their sources are switched off; [`observe_with`] declares each exactly when Java's `ScanIngestor` does.
 
+use crate::catalogue::Catalogue;
 use crate::dependency_graph::DependencyGraph;
+use crate::end_of_life::EndOfLifeFinding;
 use crate::issue::{FindingType, Severity};
+use crate::licenses::Blocklist;
 use crate::observation::{Observation, ObservedFinding};
 use crate::scan_artifacts::ScanArtifacts;
 use crate::target::ScanTarget;
@@ -125,7 +130,19 @@ pub fn downgrade_low_confidence(severity: Severity, confidence: Option<&str>) ->
     }
 }
 
-/// The findings of one scan, and what it examined.
+/// What a scan examined beyond its artifacts. `Default` is neither: both types left undeclared.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Extra<'a> {
+    /// The licence list, `None` with no licence source (Java's `Optional<LicenseSource>` empty — a
+    /// fixture). With one, the type is declared **as soon as the SBOM is a catalogue**: no remote service
+    /// is involved, so "no finding" is true — an empty list included, whose old findings resolve.
+    pub licenses: Option<&'a Blocklist>,
+    /// The end-of-life findings, `None` when the step did not run — no catalogue, detection off, or a
+    /// lookup that failed, even partly. `Some(&[])` declares the type: ran, found nothing.
+    pub end_of_life: Option<&'a [EndOfLifeFinding]>,
+}
+
+/// The findings of one scan, and what it examined — neither licences nor end of life ([`observe_with`]).
 ///
 /// `enrichment` is what `vulnerability_identifiers` were looked up as, or `None` when enrichment is
 /// off or there was nothing to ask: the findings then keep no score and no exploited flag.
@@ -135,6 +152,19 @@ pub fn observe(
     target: ScanTarget,
     artifacts: &ScanArtifacts,
     enrichment: Option<&Enrichment>,
+) -> Observed {
+    observe_with(scan_id, target, artifacts, enrichment, Extra::default())
+}
+
+/// [`observe`], with what the scan examined beyond its artifacts: the licence and end-of-life findings
+/// join the others after the plugins' — Java's order — and their types are declared as [`Extra`] says.
+#[must_use]
+pub fn observe_with(
+    scan_id: i64,
+    target: ScanTarget,
+    artifacts: &ScanArtifacts,
+    enrichment: Option<&Enrichment>,
+    extra: Extra<'_>,
 ) -> Observed {
     let mut findings = Vec::new();
     let mut scanned_types = BTreeSet::new();
@@ -264,6 +294,64 @@ pub fn observe(
         }
     }
 
+    // Present only when detection was on, the SBOM a catalogue and every lookup answered: without any
+    // of the three nothing was observed, and declaring the type would resolve its whole history. The
+    // rows carry no directness, as in Java; the sentence goes to the issue through the descriptions.
+    if let Some(found) = extra.end_of_life {
+        scanned_types.insert(FindingType::Eol);
+        for finding in found {
+            descriptions.insert(finding.identifier(), finding.description());
+            findings.push(Whole {
+                severity: finding.severity,
+                package_name: Some(finding.label.clone()),
+                package_version: Some(finding.version.clone()),
+                purl: finding.purl.clone(),
+                fix_state: Some(finding.fix_state().to_owned()),
+                fix_versions: finding.recommended.clone(),
+                link: Some(finding.link()),
+                ..base(
+                    FindingType::Eol,
+                    crate::end_of_life::SOURCE,
+                    Some(&finding.identifier()),
+                )
+            });
+        }
+    }
+
+    // Licences are read from the same SBOM, with no network call: declared as soon as it is a
+    // catalogue. A document of another shape declares nothing — read as a catalogue of nothing, it
+    // would resolve every licence issue of the target.
+    if let (Some(blocklist), Some(catalogue)) = (
+        extra.licenses,
+        artifacts.sbom.as_ref().and_then(Catalogue::of),
+    ) {
+        scanned_types.insert(FindingType::License);
+        for violation in blocklist.violations(&catalogue) {
+            findings.push(Whole {
+                // Medium, not high: a forbidden licence is a legal decision somebody has to take, not an
+                // exploitable flaw; graded higher, it would fail builds over a decision that is not
+                // technical.
+                severity: Severity::Medium,
+                // Declared or dragged in: the answer changes what can be done about it.
+                direct_dependency: graph
+                    .of(
+                        violation.purl.as_deref(),
+                        violation.package_name.as_deref(),
+                        violation.package_version.as_deref(),
+                    )
+                    .column(),
+                package_name: violation.package_name,
+                package_version: violation.package_version,
+                purl: violation.purl,
+                ..base(
+                    FindingType::License,
+                    crate::licenses::SOURCE,
+                    Some(&violation.license),
+                )
+            });
+        }
+    }
+
     // Before the backlog sees them: a window in which the gate sees a vulnerability without its
     // exploited flag is a green verdict on an actively exploited one.
     if let Some(found) = enrichment {
@@ -319,6 +407,7 @@ struct Whole {
     direct_dependency: Option<bool>,
     owasp_category: Option<String>,
     epss_score: Option<f64>,
+    fix_state: Option<String>,
     fix_versions: Option<String>,
     link: Option<String>,
     kev: bool,
@@ -343,6 +432,7 @@ impl Default for Whole {
             direct_dependency: None,
             owasp_category: None,
             epss_score: None,
+            fix_state: None,
             fix_versions: None,
             link: None,
             kev: false,
@@ -373,7 +463,7 @@ impl Whole {
             epss_score: self.epss_score,
             cvss_score: None,
             cvss_vector: None,
-            fix_state: None,
+            fix_state: self.fix_state,
             fix_versions: self.fix_versions,
             link: self.link,
             kev: self.kev,
@@ -407,7 +497,7 @@ impl Whole {
             epss_score: self.epss_score,
             cvss_score: None,
             cvss_vector: None,
-            fix_state: None,
+            fix_state: clip(&self.fix_state, 50),
             fix_versions: clip(&self.fix_versions, 255),
             link: clip(&self.link, 500),
             is_kev: self.kev,

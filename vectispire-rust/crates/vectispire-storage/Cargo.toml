@@ -35,5 +35,9 @@ required-features = ["db-tests"]
 name = "backlog"
 required-features = ["db-tests"]
 
+[[test]]
+name = "inventory"
+required-features = ["db-tests"]
+
 [lints]
 workspace = true

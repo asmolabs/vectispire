@@ -166,6 +166,98 @@ pub enum Text {
     GatePoliciesSeverityRulesMedium,
     /// `gate_policies.severity_rules.low`
     GatePoliciesSeverityRulesLow,
+    /// `agents.error_name_required`
+    AgentsErrorName,
+    /// `agents.modal_title`
+    AgentsModalTitle,
+    /// `menu.agents`
+    MenuAgents,
+    /// `agents.agents_title`
+    AgentsAgentsTitle,
+    /// `agents.declare_btn`
+    AgentsDeclareBtn,
+    /// `agents.name_label`
+    AgentsNameLabel,
+    /// `agents.name_placeholder`
+    AgentsNamePlaceholder,
+    /// `agents.desc_label`
+    AgentsDescLabel,
+    /// `agents.labels_label`
+    AgentsLabelsLabel,
+    /// `agents.labels_hint`
+    AgentsLabelsHint,
+    /// `agents.concurrent_label`
+    AgentsConcurrentLabel,
+    /// `agents.credentials`
+    AgentsCredentials,
+    /// `agents.credentials_modes.local`
+    AgentsCredentialsModesLocal,
+    /// `agents.credentials_modes.delegated`
+    AgentsCredentialsModesDelegated,
+    /// `agents.no_agents`
+    AgentsNoAgents,
+    /// `agents.disabled_badge`
+    AgentsDisabledBadge,
+    /// `agents.silent_badge`
+    AgentsSilentBadge,
+    /// `agents.never_announced`
+    AgentsNeverAnnounced,
+    /// `agents.seen_at`
+    AgentsSeenAt,
+    /// `agents.sealing.sealed`
+    AgentsSealingSealed,
+    /// `agents.sealing.withheld`
+    AgentsSealingWithheld,
+    /// `agents.signing.attested`
+    AgentsSigningAttested,
+    /// `agents.signing.unsigned`
+    AgentsSigningUnsigned,
+    /// `agents.token_modal_title`
+    AgentsTokenModalTitle,
+    /// `agents.token_modal_desc`
+    AgentsTokenModalDesc,
+    /// `agents.signing_key_title`
+    AgentsSigningKeyTitle,
+    /// `agents.signing_key_notice_before`
+    AgentsSigningKeyNoticeBefore,
+    /// `agents.signing_key_notice_after`
+    AgentsSigningKeyNoticeAfter,
+    /// `agents.aria_disable`
+    AgentsAriaDisable,
+    /// `agents.aria_reenable`
+    AgentsAriaReenable,
+    /// `agents.aria_delete`
+    AgentsAriaDelete,
+    /// `agents.aria_require_signatures`
+    AgentsAriaRequireSignatures,
+    /// `agents.aria_stop_requiring_signatures`
+    AgentsAriaStopRequiringSignatures,
+    /// `agents.aria_reset_sealing`
+    AgentsAriaResetSealing,
+    /// `agents.delete_confirm`
+    AgentsDeleteConfirm,
+    /// `agents.error_load`
+    AgentsErrorLoad,
+    /// `agents.error_operation`
+    AgentsErrorOperation,
+    /// `agents.error_declare`
+    AgentsErrorDeclare,
+    /// `agents.error_signing_key`
+    AgentsErrorSigningKey,
+    /// `agents.error_delete`
+    AgentsErrorDelete,
+    /// `agents.machine`
+    AgentsMachine,
+    /// `agents.state`
+    AgentsState,
+    /// `agents.labels`
+    AgentsLabels,
+    /// `agents.running_of_max`
+    AgentsRunningOfMax,
+    /// `agents.status_idle`
+    AgentsStatusIdle,
+    /// `agents.status_busy`
+    AgentsStatusBusy,
 }
 
 impl Text {
@@ -362,6 +454,130 @@ impl Text {
             (Self::GatePoliciesSeverityRulesMedium, Lang::Fr) => "Moyenne et au-dessus",
             (Self::GatePoliciesSeverityRulesLow, Lang::En) => "Low and above",
             (Self::GatePoliciesSeverityRulesLow, Lang::Fr) => "Faible et au-dessus",
+            (Self::AgentsErrorName, Lang::En) => "Name is required.",
+            (Self::AgentsErrorName, Lang::Fr) => "Le nom est obligatoire.",
+            (Self::AgentsModalTitle, Lang::En) => "Declare an agent",
+            (Self::AgentsModalTitle, Lang::Fr) => "Déclarer un agent",
+            (Self::MenuAgents, Lang::En) => "Agents",
+            (Self::MenuAgents, Lang::Fr) => "Agents",
+            (Self::AgentsAgentsTitle, Lang::En) => "Registered Execution Agents",
+            (Self::AgentsAgentsTitle, Lang::Fr) => "Agents d'analyse enregistrés",
+            (Self::AgentsDeclareBtn, Lang::En) => "Declare an agent",
+            (Self::AgentsDeclareBtn, Lang::Fr) => "Déclarer un agent",
+            (Self::AgentsNameLabel, Lang::En) => "Name",
+            (Self::AgentsNameLabel, Lang::Fr) => "Nom",
+            (Self::AgentsNamePlaceholder, Lang::En) => "worker-eu-west-1",
+            (Self::AgentsNamePlaceholder, Lang::Fr) => "worker-eu-west-1",
+            (Self::AgentsDescLabel, Lang::En) => "Description",
+            (Self::AgentsDescLabel, Lang::Fr) => "Description",
+            (Self::AgentsLabelsLabel, Lang::En) => "Labels",
+            (Self::AgentsLabelsLabel, Lang::Fr) => "Labels",
+            (Self::AgentsLabelsHint, Lang::En) => {
+                "Comma-separated. A target naming a label will be dispatched only to an agent that carries it."
+            }
+            (Self::AgentsLabelsHint, Lang::Fr) => {
+                "Séparés par des virgules. Une cible avec un label sera dispatchée uniquement vers un agent disposant de ce label."
+            }
+            (Self::AgentsConcurrentLabel, Lang::En) => "Concurrent scans",
+            (Self::AgentsConcurrentLabel, Lang::Fr) => "Analyses simultanées",
+            (Self::AgentsCredentials, Lang::En) => "Credentials",
+            (Self::AgentsCredentials, Lang::Fr) => "Identifiants",
+            (Self::AgentsCredentialsModesLocal, Lang::En) => "Local keys",
+            (Self::AgentsCredentialsModesLocal, Lang::Fr) => "Clés locales",
+            (Self::AgentsCredentialsModesDelegated, Lang::En) => "Delegated keys",
+            (Self::AgentsCredentialsModesDelegated, Lang::Fr) => "Clés déléguées",
+            (Self::AgentsNoAgents, Lang::En) => "No agent registered.",
+            (Self::AgentsNoAgents, Lang::Fr) => "Aucun agent enregistré.",
+            (Self::AgentsDisabledBadge, Lang::En) => "Disabled",
+            (Self::AgentsDisabledBadge, Lang::Fr) => "Désactivé",
+            (Self::AgentsSilentBadge, Lang::En) => "Silent",
+            (Self::AgentsSilentBadge, Lang::Fr) => "Inactif",
+            (Self::AgentsNeverAnnounced, Lang::En) => "Never announced",
+            (Self::AgentsNeverAnnounced, Lang::Fr) => "Jamais annoncé",
+            (Self::AgentsSeenAt, Lang::En) => "Seen {{at}}",
+            (Self::AgentsSeenAt, Lang::Fr) => "Vu le {{at}}",
+            (Self::AgentsSealingSealed, Lang::En) => "Sealed end to end",
+            (Self::AgentsSealingSealed, Lang::Fr) => "Scellé de bout en bout",
+            (Self::AgentsSealingWithheld, Lang::En) => {
+                "No verified sealing key: credentials withheld"
+            }
+            (Self::AgentsSealingWithheld, Lang::Fr) => {
+                "Aucune clé de scellement vérifiée : identifiants retenus"
+            }
+            (Self::AgentsSigningAttested, Lang::En) => "Results attested",
+            (Self::AgentsSigningAttested, Lang::Fr) => "Résultats attestés",
+            (Self::AgentsSigningUnsigned, Lang::En) => "Results unsigned",
+            (Self::AgentsSigningUnsigned, Lang::Fr) => "Résultats non signés",
+            (Self::AgentsTokenModalTitle, Lang::En) => "Agent Credentials",
+            (Self::AgentsTokenModalTitle, Lang::Fr) => "Identifiants de l'agent",
+            (Self::AgentsTokenModalDesc, Lang::En) => {
+                "Provide this bootstrap token to the remote agent daemon. It will not be shown again."
+            }
+            (Self::AgentsTokenModalDesc, Lang::Fr) => {
+                "Transmettez ce jeton d'initialisation au démon distant. Il ne sera plus réaffiché."
+            }
+            (Self::AgentsSigningKeyTitle, Lang::En) => "Result-signing key",
+            (Self::AgentsSigningKeyTitle, Lang::Fr) => "Clé de signature des résultats",
+            (Self::AgentsSigningKeyNoticeBefore, Lang::En) => {
+                "Put this in the agent's configuration as"
+            }
+            (Self::AgentsSigningKeyNoticeBefore, Lang::Fr) => {
+                "Placez-la dans la configuration de l'agent sous"
+            }
+            (Self::AgentsSigningKeyNoticeAfter, Lang::En) => {
+                ", then restart it. It is shown once and is not stored here. Until the agent has it, its results are refused."
+            }
+            (Self::AgentsSigningKeyNoticeAfter, Lang::Fr) => {
+                ", puis redémarrez-le. Elle n'est affichée qu'une fois et n'est pas conservée ici. Tant que l'agent ne l'a pas, ses résultats sont refusés."
+            }
+            (Self::AgentsAriaDisable, Lang::En) => "Disable {{name}}",
+            (Self::AgentsAriaDisable, Lang::Fr) => "Désactiver {{name}}",
+            (Self::AgentsAriaReenable, Lang::En) => "Re-enable {{name}}",
+            (Self::AgentsAriaReenable, Lang::Fr) => "Réactiver {{name}}",
+            (Self::AgentsAriaDelete, Lang::En) => "Delete {{name}}",
+            (Self::AgentsAriaDelete, Lang::Fr) => "Supprimer {{name}}",
+            (Self::AgentsAriaRequireSignatures, Lang::En) => "Require signed results from {{name}}",
+            (Self::AgentsAriaRequireSignatures, Lang::Fr) => {
+                "Exiger des résultats signés de {{name}}"
+            }
+            (Self::AgentsAriaStopRequiringSignatures, Lang::En) => {
+                "Stop requiring signed results from {{name}}"
+            }
+            (Self::AgentsAriaStopRequiringSignatures, Lang::Fr) => {
+                "Ne plus exiger de résultats signés de {{name}}"
+            }
+            (Self::AgentsAriaResetSealing, Lang::En) => "Forget the sealing key of {{name}}",
+            (Self::AgentsAriaResetSealing, Lang::Fr) => "Oublier la clé de scellement de {{name}}",
+            (Self::AgentsDeleteConfirm, Lang::En) => "Are you sure you want to delete this agent?",
+            (Self::AgentsDeleteConfirm, Lang::Fr) => {
+                "Êtes-vous sûr de vouloir supprimer cet agent ?"
+            }
+            (Self::AgentsErrorLoad, Lang::En) => "Could not load the agent list.",
+            (Self::AgentsErrorLoad, Lang::Fr) => "Impossible de charger la liste des agents.",
+            (Self::AgentsErrorOperation, Lang::En) => "The operation failed.",
+            (Self::AgentsErrorOperation, Lang::Fr) => "L'opération a échoué.",
+            (Self::AgentsErrorDeclare, Lang::En) => "Could not declare the agent.",
+            (Self::AgentsErrorDeclare, Lang::Fr) => "Impossible de déclarer l'agent.",
+            (Self::AgentsErrorSigningKey, Lang::En) => "Could not change the result-signing key.",
+            (Self::AgentsErrorSigningKey, Lang::Fr) => {
+                "Impossible de modifier la clé de signature des résultats."
+            }
+            (Self::AgentsErrorDelete, Lang::En) => "Could not delete the agent.",
+            (Self::AgentsErrorDelete, Lang::Fr) => "Impossible de supprimer l'agent.",
+            (Self::AgentsMachine, Lang::En) => "Machine",
+            (Self::AgentsMachine, Lang::Fr) => "Machine",
+            (Self::AgentsState, Lang::En) => "State",
+            (Self::AgentsState, Lang::Fr) => "État",
+            (Self::AgentsLabels, Lang::En) => "Labels",
+            (Self::AgentsLabels, Lang::Fr) => "Labels",
+            (Self::AgentsRunningOfMax, Lang::En) => "{{running}} running, {{max}} allowed at once",
+            (Self::AgentsRunningOfMax, Lang::Fr) => {
+                "{{running}} en cours, {{max}} autorisées en parallèle"
+            }
+            (Self::AgentsStatusIdle, Lang::En) => "Idle",
+            (Self::AgentsStatusIdle, Lang::Fr) => "Disponible",
+            (Self::AgentsStatusBusy, Lang::En) => "Scanning",
+            (Self::AgentsStatusBusy, Lang::Fr) => "En cours d'analyse",
         }
     }
 }

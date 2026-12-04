@@ -83,8 +83,9 @@ fn source_analysis_declares_both_of_its_types_together() {
 }
 
 #[test]
-fn an_sbom_declares_neither_licences_nor_end_of_life_yet() {
-    // Their sources are not built: declaring either type would resolve its whole history.
+fn an_sbom_declares_neither_licences_nor_end_of_life_without_their_sources() {
+    // `endOfLifeNeedsItsSource`: "we stopped looking" is not "it is fixed" — `observe` hands neither
+    // source, and declaring either type would resolve its whole history.
     assert!(types(r#"{"sbom":{"artifacts":[]}}"#).is_empty());
 }
 
@@ -96,7 +97,7 @@ fn the_examined_types_are_the_set_the_backlog_was_handed() {
             "sbom":{{"artifacts":[]}},
             "plugins":[{{"state":"produced","pluginId":"ran","manifestDigest":"{DIGEST}","toolName":"t","toolVersion":"1","findings":[]}}]}}"#
     ));
-    // Licences are not built yet; Java's test reads `iac,license,secret` with a licence source wired.
+    // With no licence source (`observe`); Java's test, with one, is `examined_types_with_both_sources`.
     assert_eq!(observed.examined_types(), "iac,secret");
     assert_eq!(
         self::observed(r#"{"sast":[],"dependencies":[]}"#).examined_types(),
@@ -415,4 +416,210 @@ fn rows_and_findings_come_in_the_same_order() {
     assert_eq!(rows, whole);
     assert_eq!(observed.observation.scan_id, 7);
     assert_eq!(observed.observation.target, TARGET);
+}
+
+// ---- licences and end of life (`ScanIngestorTest.ScannedTypes`, `Examined`)
+
+use crate::end_of_life::EndOfLifeFinding;
+use crate::licenses::Blocklist;
+
+fn observed_extra(body: &str, extra: Extra<'_>) -> Observed {
+    let artifacts =
+        ScanArtifacts::read(body.as_bytes()).unwrap_or_else(|e| panic!("{}", e.reason()));
+    observe_with(7, TARGET, &artifacts, None, extra)
+}
+
+fn types_extra(body: &str, extra: Extra<'_>) -> Vec<FindingType> {
+    observed_extra(body, extra)
+        .observation
+        .scanned_types
+        .into_iter()
+        .collect()
+}
+
+const CATALOGUE: &str = r#"{"sbom":{"artifacts":[]}}"#;
+
+fn eol(product: &str, cycle: &str, purl: Option<&str>) -> EndOfLifeFinding {
+    EndOfLifeFinding {
+        product: product.into(),
+        cycle: cycle.into(),
+        severity: Severity::High,
+        label: format!("{product} label"),
+        version: format!("{cycle}.1"),
+        purl: purl.map(str::to_owned),
+        recommended: Some("12.5".into()),
+    }
+}
+
+#[test]
+fn end_of_life_is_not_declared_when_its_step_did_not_run() {
+    // Off, failed, or no catalogue: `prepare` hands `None`, and nothing is declared.
+    let licenses = Blocklist::parse("");
+    let extra = Extra {
+        licenses: Some(&licenses),
+        end_of_life: None,
+    };
+    assert_eq!(types_extra(CATALOGUE, extra), [FindingType::License]);
+}
+
+#[test]
+fn end_of_life_is_declared_when_its_lookup_ran_even_with_nothing_found() {
+    let extra = Extra {
+        licenses: None,
+        end_of_life: Some(&[]),
+    };
+    assert_eq!(types_extra(CATALOGUE, extra), [FindingType::Eol]);
+}
+
+#[test]
+fn licences_are_declared_as_soon_as_a_catalogue_exists_even_with_an_empty_list() {
+    // Nothing remote to reach: "no finding" is "no forbidden licence", and with no list configured the
+    // old findings indeed resolve.
+    let empty = Blocklist::parse("");
+    let extra = Extra {
+        licenses: Some(&empty),
+        end_of_life: None,
+    };
+    assert_eq!(types_extra(CATALOGUE, extra), [FindingType::License]);
+}
+
+#[test]
+fn licences_are_not_declared_without_an_sbom_or_with_one_that_is_not_a_catalogue() {
+    let list = Blocklist::parse("MIT");
+    let extra = Extra {
+        licenses: Some(&list),
+        end_of_life: None,
+    };
+    assert!(types_extra("{}", extra).is_empty());
+    assert!(types_extra(r#"{"sbom":null}"#, extra).is_empty());
+    // `aDocumentThatIsNotACatalogueDeclaresNothing`: a cataloguer's other shape is no catalogue of nothing.
+    assert!(types_extra(r#"{"sbom":{"descriptor":{"name":"syft"}}}"#, extra).is_empty());
+    assert!(types_extra(r#"{"sbom":{"artifacts":"unexpected"}}"#, extra).is_empty());
+}
+
+#[test]
+fn examined_types_with_both_sources() {
+    // `ScanIngestorTest.absentStepsAreLeftOut`: secrets clean, one IaC finding, end of life's lookup failed,
+    // a licence source wired, a plugin produced — only the built-in types that ran.
+    let licenses = Blocklist::parse("");
+    let observed = observed_extra(
+        &format!(
+            r#"{{"secrets":[],
+                "iac":[{{"checkId":"CKV_AWS_20","checkName":"S3 not public","file":"main.tf","line":4,"resource":"x"}}],
+                "sbom":{{"artifacts":[]}},
+                "plugins":[{{"state":"produced","pluginId":"ran","manifestDigest":"{DIGEST}","toolName":"t","toolVersion":"1","findings":[]}}]}}"#
+        ),
+        Extra {
+            licenses: Some(&licenses),
+            end_of_life: None,
+        },
+    );
+    assert_eq!(observed.examined_types(), "iac,license,secret");
+}
+
+#[test]
+fn a_forbidden_licence_is_a_medium_finding_with_its_package_and_directness() {
+    let list = Blocklist::parse("gpl-3.0-only");
+    let observed = observed_extra(
+        r#"{"sbom":{"artifacts":[
+              {"id":"a1","name":"lib-a","version":"1.0","purl":"pkg:npm/lib-a@1.0","licenses":["GPL-3.0-only"]},
+              {"id":"b1","name":"lib-b","version":"2.0","purl":"pkg:npm/lib-b@2.0","licenses":[{"value":"GPL-3.0-only"}]},
+              {"id":"c1","name":"lib-c","version":"3.0","licenses":["MIT"]}],
+            "artifactRelationships":[{"type":"dependency-of","parent":"b1","child":"a1"}]}}"#,
+        Extra {
+            licenses: Some(&list),
+            end_of_life: None,
+        },
+    );
+    assert_eq!(observed.rows.len(), 2);
+    let first = &observed.observation.findings[0];
+    assert_eq!(first.kind, FindingType::License);
+    assert_eq!(first.source, "syft");
+    assert_eq!(
+        first.identifier.as_deref(),
+        Some("GPL-3.0-only"),
+        "the SBOM's spelling"
+    );
+    assert_eq!(first.severity, Severity::Medium);
+    assert_eq!(first.package_name.as_deref(), Some("lib-a"));
+    assert_eq!(first.package_version.as_deref(), Some("1.0"));
+    assert_eq!(first.purl.as_deref(), Some("pkg:npm/lib-a@1.0"));
+    assert_eq!(first.description, None);
+    assert!(!first.kev);
+    let directness: Vec<_> = observed
+        .rows
+        .iter()
+        .map(|row| row.is_direct_dependency)
+        .collect();
+    // `a1` is nobody's parent: declared. `b1` is `a1`'s: dragged in.
+    assert_eq!(directness, [Some(true), Some(false)]);
+    assert!(observed.observation.descriptions.is_empty());
+}
+
+#[test]
+fn an_end_of_life_finding_carries_its_cycle_its_fix_and_its_sentence() {
+    let found = [
+        eol("debian", "10", None),
+        eol("python", "3.9", Some("pkg:generic/python@3.9.1")),
+    ];
+    let observed = observed_extra(
+        CATALOGUE,
+        Extra {
+            licenses: None,
+            end_of_life: Some(&found),
+        },
+    );
+    let row = &observed.rows[0];
+    assert_eq!(row.kind, FindingType::Eol);
+    assert_eq!(row.source, "endoflife.date");
+    assert_eq!(row.identifier.as_deref(), Some("EOL-debian-10"));
+    assert_eq!(row.severity, Severity::High);
+    assert_eq!(row.package_name.as_deref(), Some("debian label"));
+    assert_eq!(row.package_version.as_deref(), Some("10.1"));
+    assert_eq!(row.purl, None);
+    assert_eq!(row.fix_state.as_deref(), Some("fixed"));
+    assert_eq!(row.fix_versions.as_deref(), Some("12.5"));
+    assert_eq!(row.link.as_deref(), Some("https://endoflife.date/debian"));
+    assert_eq!(
+        row.description, None,
+        "the sentence is the issue's, through the descriptions"
+    );
+    assert_eq!(row.is_direct_dependency, None);
+    assert_eq!(
+        observed.observation.findings[1].purl.as_deref(),
+        Some("pkg:generic/python@3.9.1")
+    );
+    assert_eq!(
+        observed.observation.findings[0].fix_state.as_deref(),
+        Some("fixed")
+    );
+    assert!(
+        observed.observation.descriptions["EOL-debian-10"]
+            .starts_with("debian label 10.1 belongs to a cycle")
+    );
+    assert_eq!(observed.observation.descriptions.len(), 2);
+}
+
+#[test]
+fn end_of_life_then_licences_come_after_the_plugins() {
+    let list = Blocklist::parse("MIT");
+    let found = [eol("debian", "10", None)];
+    let observed = observed_extra(
+        &format!(
+            r#"{{"plugins":[{{"state":"produced","pluginId":"p","manifestDigest":"{DIGEST}","findings":[{{"ruleId":"P"}}]}}],
+                "dependencies":[{{"identifier":"V","severity":"LOW"}}],
+                "sbom":{{"artifacts":[{{"name":"x","licenses":["MIT"]}}]}}}}"#
+        ),
+        Extra {
+            licenses: Some(&list),
+            end_of_life: Some(&found),
+        },
+    );
+    let order: Vec<_> = observed
+        .rows
+        .iter()
+        .map(|row| row.identifier.clone().unwrap())
+        .collect();
+    assert_eq!(order, ["V", "P", "EOL-debian-10", "MIT"]);
+    assert_eq!(observed.examined_types(), "eol,license,vulnerability");
 }

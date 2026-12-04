@@ -523,3 +523,86 @@ pub async fn enqueue(
         Ok(id)
     })
 }
+
+/// A build SBOM accepted for a repository (`t_build_sbom`), stating `branch` or none, with its
+/// components in order — what the import route writes; its id.
+pub async fn build_sbom(
+    db: &Database,
+    repository: i64,
+    branch: Option<&str>,
+    components: &[vectispire_domain::inventory::completion::Stated],
+    now: Instant,
+) -> Result<i64> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql(
+            "insert into t_build_sbom (source_id, source_slug, repo_id, spec_version, tool, components_count, commit_sha,
+                                       branch_name, document_sha256, imported_at, imported_by, api_key_id)
+             values (1, 'ci', ?, '1.6', 'cyclonedx-maven-plugin', ?, null, ?, ?, ?, 'pipeline',
+                     '00000000-0000-0000-0000-000000000001')",
+        ))
+        .bind(repository)
+        .bind(i32::try_from(components.len()).unwrap_or(i32::MAX))
+        .bind(branch)
+        .bind("0".repeat(64))
+        .bind(now.offset_date_time())
+        .execute(pool)
+        .await?;
+        Ok::<_, crate::StorageError>(())
+    })?;
+    let id = scalar(db, "select max(id) from t_build_sbom").await?;
+    for component in components {
+        on!(db, |pool, engine| {
+            sqlx::query(&engine.sql(
+                "insert into t_build_sbom_component (import_id, name, version, purl, type, license) values (?, ?, ?, ?, ?, ?)",
+            ))
+            .bind(id)
+            .bind(&component.name)
+            .bind(&component.version)
+            .bind(&component.purl)
+            .bind(&component.kind)
+            .bind(&component.license)
+            .execute(pool)
+            .await?;
+            Ok::<_, crate::StorageError>(())
+        })?;
+    }
+    Ok(id)
+}
+
+/// A row of `t_component`, every column, as stored.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct ComponentRow {
+    pub id: i64,
+    pub scan_id: i64,
+    pub repo_id: Option<i64>,
+    pub container_id: Option<i64>,
+    #[sqlx(try_from = "time::OffsetDateTime")]
+    pub scan_created_at: Instant,
+    pub name: String,
+    pub version: Option<String>,
+    pub purl: Option<String>,
+    pub purl_type: Option<String>,
+    pub kind: Option<String>,
+    pub is_direct: Option<i64>,
+    pub origin: Option<String>,
+    pub build_sbom_id: Option<i64>,
+    pub scanned_version: Option<String>,
+    pub scanned_purl: Option<String>,
+    pub declared_license: Option<String>,
+}
+
+/// A scan's inventory rows, in the order they were written.
+pub async fn components(db: &Database, scan_id: i64) -> Result<Vec<ComponentRow>> {
+    on!(db, |pool, engine| {
+        let text = format!(
+            "select id, scan_id, repo_id, container_id, scan_created_at, name, version, purl, purl_type, type as kind,
+                    {} as is_direct, origin, build_sbom_id, scanned_version, scanned_purl, declared_license
+               from t_component where scan_id = ? order by id",
+            engine.flag("is_direct")
+        );
+        Ok(sqlx::query_as::<_, ComponentRow>(&engine.sql(&text))
+            .bind(scan_id)
+            .fetch_all(pool)
+            .await?)
+    })
+}

@@ -2,6 +2,7 @@
 
 mod agent;
 mod agent_plugins;
+mod agents_admin;
 mod audit;
 mod auth;
 mod gate;
@@ -64,6 +65,22 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
         .route(
             "/api/v1/agent/jobs/{scan_id}/failure",
             post(agent::report_failure),
+        )
+        .route(
+            "/api/v1/admin/agents",
+            get(agents_admin::list).post(agents_admin::declare),
+        )
+        .route(
+            "/api/v1/admin/agents/{id}",
+            axum::routing::patch(agents_admin::change).delete(agents_admin::remove),
+        )
+        .route(
+            "/api/v1/admin/agents/{id}/signing-key",
+            axum::routing::put(agents_admin::pin_signing_key),
+        )
+        .route(
+            "/api/v1/admin/agents/{id}/sealing-key",
+            axum::routing::delete(agents_admin::reset_sealing_key),
         )
         .route("/api/v1/gate", post(gate::evaluate))
         .route("/api/v1/gate/policies", get(gate::policies))

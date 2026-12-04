@@ -3,7 +3,7 @@
 use crate::api::Api;
 use crate::i18n::{Lang, Text};
 use crate::pages::{
-    AuditLog, ChangePassword, Dashboard, GatePolicies, Login, NotFound, Repositories,
+    Agents, AuditLog, ChangePassword, Dashboard, GatePolicies, Login, NotFound, Repositories,
 };
 use crate::session::{Session, SessionSignal, use_session};
 use dioxus::prelude::*;
@@ -20,6 +20,8 @@ pub enum Route {
         AuditLog {},
         #[route("/gate-policies")]
         GatePolicies {},
+        #[route("/agents")]
+        Agents {},
     #[end_layout]
     #[route("/:..segments")]
     NotFound { segments: Vec<String> },
@@ -73,6 +75,9 @@ fn Shell() -> Element {
                 if signed_in.can_read_governance() {
                     Link { to: Route::GatePolicies {}, {Text::MenuGatePolicies.get(l)} }
                     Link { to: Route::AuditLog {}, {Text::MenuAuditLog.get(l)} }
+                }
+                if signed_in.can_administer() {
+                    Link { to: Route::Agents {}, {Text::MenuAgents.get(l)} }
                 }
                 span { class: "spacer" }
                 button {
