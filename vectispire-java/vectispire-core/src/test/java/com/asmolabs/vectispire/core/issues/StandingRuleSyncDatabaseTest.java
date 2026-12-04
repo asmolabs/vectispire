@@ -34,6 +34,7 @@ import com.asmolabs.vectispire.core.targets.persistence.SolutionEntity;
 import com.asmolabs.vectispire.core.targets.persistence.SolutionRepository;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -281,7 +282,9 @@ class StandingRuleSyncDatabaseTest extends VectispireContextTest {
         rule.setStatus(TriageStatus.NOT_AFFECTED.wireName());
         rule.setJustification("component_not_present");
         rule.setComment("Placeholders the tests write");
-        rule.setExpiresAt(Instant.now().plus(Duration.ofDays(30)));
+        // To the microsecond, which is what MySQL keeps: on Linux the clock reads nanoseconds, and the
+        // issue — which takes the date the sync reads back — would differ from this in-memory copy by them.
+        rule.setExpiresAt(Instant.now().truncatedTo(ChronoUnit.MICROS).plus(Duration.ofDays(30)));
         rule.setProposedBy("alice");
         rule.setProposedAt(Instant.now());
         rule.setApprovedBy("bob");
