@@ -4608,6 +4608,150 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/triage-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List standing triage rules
+         * @description The standing triage rules whose scope the caller sees — a repository it sees, or a project the solutions tree shows it — newest first, optionally in one state (pending_approval, active, retired, revoked, lapsed, refused; 400 for another value).
+         */
+        get: operations["listTriageRules"];
+        put?: never;
+        /**
+         * Propose a standing triage rule
+         * @description A rule settles, the moment a scan or an import creates them, the new issues it matches: type, identifier (exact; required for secret), path (a glob of **, * and ?; for secret it must name a directory), tool (required for plugin and imported), with a status (not_affected with its justification, or will_not_fix without one), a comment and an absolute review date — at most 365 days away, 90 for secret. Its scope is exactly one repository or one project the caller sees whole (404 otherwise). Active at once when the proposer may settle alone (four-eyes off, or a role that approves) and the rule is not about secrets; pending_approval otherwise. 400 for anything the rule may not say. 403 for the platform governor, which takes no triage decision.
+         */
+        post: operations["proposeTriageRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/triage-rules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a standing triage rule
+         * @description One rule. A rule whose scope the caller does not see answers 404, "Triage rule not found.", as an absent one does.
+         */
+        get: operations["getTriageRule"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/triage-rules/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a standing triage rule
+         * @description Grants a rule waiting for approval as proposed: active from now on. Takes a role that approves triage (403 otherwise); never the proposer (400); under four-eyes — and for a secret rule whatever the setting — never an account the proposer administered within the approver independence window (409, urn:vectispire:problem:approver-not-independent). 409 with the type urn:vectispire:problem:triage-rule-state when the rule is not in a state the gesture applies to, and urn:vectispire:problem:triage-rule-changed-meanwhile when another gesture on it committed first. 403 for the platform governor, which takes no triage decision. A rule whose scope the caller does not see answers 404, "Triage rule not found.", as an absent one does.
+         */
+        post: operations["approveTriageRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/triage-rules/{id}/matches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview a standing triage rule's matches
+         * @description The open issues under review the rule would have matched, within what the caller sees, at most 500 by id (truncated says there are more). A list to read: the rule never applies to an issue that already exists, and settling these is a person's bulk triage, POST /api/v1/issues/triage. A rule whose scope the caller does not see answers 404, "Triage rule not found.", as an absent one does.
+         */
+        get: operations["triageRuleMatches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/triage-rules/{id}/refuse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refuse a standing triage rule
+         * @description Turns down a rule waiting for approval — by an approver, or by its proposer withdrawing it (403 for anybody else). It never applied to anything. 409 with the type urn:vectispire:problem:triage-rule-state when the rule is not in a state the gesture applies to, and urn:vectispire:problem:triage-rule-changed-meanwhile when another gesture on it committed first. 403 for the platform governor, which takes no triage decision. A rule whose scope the caller does not see answers 404, "Triage rule not found.", as an absent one does.
+         */
+        post: operations["refuseTriageRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/triage-rules/{id}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retire a standing triage rule
+         * @description Stops an active rule: it settles nothing new, and the issues it settled keep their decision until their own review date. 409 with the type urn:vectispire:problem:triage-rule-state when the rule is not in a state the gesture applies to, and urn:vectispire:problem:triage-rule-changed-meanwhile when another gesture on it committed first. 403 for the platform governor, which takes no triage decision. A rule whose scope the caller does not see answers 404, "Triage rule not found.", as an absent one does.
+         */
+        post: operations["retireTriageRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/triage-rules/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke a standing triage rule
+         * @description Withdraws an active or retired rule: it settles nothing new, and every issue still carrying its decision goes back under review now, each with a review entry naming the rule. 409 with the type urn:vectispire:problem:issue-changed-meanwhile when a scan or a person wrote one of them meanwhile: nothing is revoked. 409 with the type urn:vectispire:problem:triage-rule-state when the rule is not in a state the gesture applies to, and urn:vectispire:problem:triage-rule-changed-meanwhile when another gesture on it committed first. 403 for the platform governor, which takes no triage decision. A rule whose scope the caller does not see answers 404, "Triage rule not found.", as an absent one does.
+         */
+        post: operations["revokeTriageRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users": {
         parameters: {
             query?: never;
@@ -5245,6 +5389,11 @@ export interface components {
             triageJustification?: string | null;
             /** @description While triageStatus is pending_approval: the settled status the request asked for (not_affected, will_not_fix or fixed). An approval grants this status or is refused (409, urn:vectispire:problem:triage-approval-differs). Null otherwise, and on requests queued before it was recorded, which the approver grants as they choose. */
             triageRequestedStatus?: string | null;
+            /**
+             * Format: int64
+             * @description The standing triage rule whose decision the issue carries: set when a scan or an import created the issue and the rule settled it, with triagedBy null. Null on every issue a person decided, and once a later decision, an expiry or the rule's revocation replaced it.
+             */
+            triageRuleId?: number | null;
             triageStatus?: string;
             /**
              * Format: date-time
@@ -6152,6 +6301,11 @@ export interface components {
             requestedStatus?: string | null;
             /**
              * Format: int64
+             * @description The standing triage rule the entry speaks for: the rule that settled the issue at its creation (origin rule, actor null), or whose decision a revocation (origin review) or an expiry took away. Null on every other entry.
+             */
+            ruleId?: number | null;
+            /**
+             * Format: int64
              * @description Null when the target had no scan, on a reopening an import caused, and once that scan is deleted.
              */
             scanId?: number | null;
@@ -6280,6 +6434,9 @@ export interface components {
             backupCodes?: string[];
             success: boolean;
         };
+        EndTriageRuleRequest: {
+            reason?: string;
+        };
         EndpointView: {
             authRequired: boolean;
             authType?: string;
@@ -6386,6 +6543,11 @@ export interface components {
             last_reviewed_by?: string;
             origin?: string;
             requested_status?: string;
+            /**
+             * Format: int64
+             * @description The standing triage rule whose decision the issue carries; null when a person decided.
+             */
+            rule_id?: number | null;
             severity?: string;
             /** Format: int64 */
             target_id?: number;
@@ -7116,6 +7278,11 @@ export interface components {
             triageJustification?: string | null;
             /** @description While triageStatus is pending_approval: the settled status the request asked for (not_affected, will_not_fix or fixed). An approval grants this status or is refused (409, urn:vectispire:problem:triage-approval-differs). Null otherwise, and on requests queued before it was recorded, which the approver grants as they choose. */
             triageRequestedStatus?: string | null;
+            /**
+             * Format: int64
+             * @description The standing triage rule whose decision the issue carries: set when a scan or an import created the issue and the rule settled it, with triagedBy null. Null on every issue a person decided, and once a later decision, an expiry or the rule's revocation replaced it.
+             */
+            triageRuleId?: number | null;
             triageStatus?: string;
             /**
              * Format: date-time
@@ -7262,6 +7429,11 @@ export interface components {
             triageJustification?: string | null;
             /** @description While triageStatus is pending_approval: the settled status the request asked for (not_affected, will_not_fix or fixed). An approval grants this status or is refused (409, urn:vectispire:problem:triage-approval-differs). Null otherwise, and on requests queued before it was recorded, which the approver grants as they choose. */
             triageRequestedStatus?: string | null;
+            /**
+             * Format: int64
+             * @description The standing triage rule whose decision the issue carries: set when a scan or an import created the issue and the rule settled it, with triagedBy null. Null on every issue a person decided, and once a later decision, an expiry or the rule's revocation replaced it.
+             */
+            triageRuleId?: number | null;
             triageStatus?: string;
             /**
              * Format: date-time
@@ -7357,6 +7529,12 @@ export interface components {
             mfa_token?: string;
             token?: string;
             user?: components["schemas"]["UserSummary"];
+        };
+        Matches: {
+            issues?: components["schemas"]["IssueView"][];
+            /** Format: int64 */
+            ruleId: number;
+            truncated: boolean;
         };
         MeasuredFigure: {
             detail?: string;
@@ -7957,6 +8135,21 @@ export interface components {
             name?: string;
             value?: string;
         };
+        ProposeTriageRuleRequest: {
+            comment?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            identifier?: string;
+            justification?: string;
+            path?: string;
+            /** Format: int64 */
+            projectId?: number;
+            /** Format: int64 */
+            repositoryId?: number;
+            status?: string;
+            tool?: string;
+            type?: string;
+        };
         ProposedLayout: {
             answerValues?: string[];
             /** Format: int32 */
@@ -8069,6 +8262,7 @@ export interface components {
             /** Format: int64 */
             never_reviewed: number;
             next_cursor?: string;
+            rules?: components["schemas"]["RuleException"][];
         };
         RegisteredVerdict: {
             counts_by_severity?: {
@@ -8429,6 +8623,29 @@ export interface components {
                 [key: string]: unknown;
             };
             shortDescription?: components["schemas"]["Text"];
+        };
+        RuleException: {
+            /** Format: date-time */
+            approved_at?: string | null;
+            approved_by?: string | null;
+            comment?: string;
+            decision?: string;
+            /** Format: date-time */
+            expires_at?: string;
+            finding_type?: string;
+            identifier?: string | null;
+            /** Format: int64 */
+            issues: number;
+            justification?: string | null;
+            path_glob?: string;
+            /** Format: int64 */
+            project_id?: number | null;
+            proposed_by?: string;
+            /** Format: int64 */
+            repository_id?: number | null;
+            /** Format: int64 */
+            rule_id?: number;
+            state?: string;
         };
         RuleSetListing: {
             ruleSets?: components["schemas"]["RuleSetSummary"][];
@@ -9484,6 +9701,59 @@ export interface components {
             expires_in_days?: number;
             justification?: string;
             status?: string;
+        };
+        TriageRuleView: {
+            /**
+             * Format: date-time
+             * @description Null while the rule waits, and on a rule refused.
+             */
+            approvedAt?: string | null;
+            /** @description Who made the rule active — its second person, or its proposer where one person could. Null while it waits, and on a rule refused. */
+            approvedBy?: string | null;
+            comment?: string;
+            /**
+             * Format: date-time
+             * @description When the rule stopped applying, or was refused. Null while it stands or waits.
+             */
+            endedAt?: string | null;
+            /** @description Who refused, retired or revoked the rule. Null while it stands, and on a lapse, which nobody decided. */
+            endedBy?: string | null;
+            /** @description Why, in the words of whoever ended it; on a lapse, that its review date passed. Null while it stands, and when nobody gave a reason. */
+            endedReason?: string | null;
+            /**
+             * Format: date-time
+             * @description The rule's review date, which each issue it settles takes as its own: the rule lapses then and its issues come back under review.
+             */
+            expiresAt?: string;
+            /** @description The finding type the rule covers: secret, sast, iac, vulnerability… */
+            findingType?: string;
+            /** Format: int64 */
+            id?: number;
+            /** @description The scanner's rule id, matched exactly. Null when the rule covers every identifier of its type, which a secret rule never does. */
+            identifier?: string | null;
+            /** @description The VEX justification, with not_affected; null with will_not_fix. */
+            justification?: string | null;
+            /** @description A glob over the repository-relative path: **, * and ? and literal segments. A finding with no path is matched only by ** alone. */
+            pathGlob?: string;
+            /**
+             * Format: int64
+             * @description The project the rule covers — every repository and image filed in it when a scan creates an issue; null when it covers a repository.
+             */
+            projectId?: number | null;
+            /** Format: date-time */
+            proposedAt?: string;
+            proposedBy?: string;
+            /**
+             * Format: int64
+             * @description The repository the rule covers; null when it covers a project. Exactly one of repositoryId and projectId is set.
+             */
+            repositoryId?: number | null;
+            /** @description pending_approval, active, retired, revoked, lapsed or refused. Only active settles the new issues it matches; an unknown value decides nothing. */
+            state?: string;
+            /** @description The settling status the rule writes: not_affected or will_not_fix. */
+            status?: string;
+            /** @description The tool key of a plugin's or an import's finding (plugin:<id>, import:<source>/<tool>); null for every other type. */
+            tool?: string | null;
         };
         Unfiled: {
             /** Format: int32 */
@@ -17010,6 +17280,196 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["WebhookRefusal"];
+                };
+            };
+        };
+    };
+    listTriageRules: {
+        parameters: {
+            query?: {
+                state?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["TriageRuleView"][];
+                };
+            };
+        };
+    };
+    proposeTriageRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeTriageRuleRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["TriageRuleView"];
+                };
+            };
+        };
+    };
+    getTriageRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["TriageRuleView"];
+                };
+            };
+        };
+    };
+    approveTriageRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["TriageRuleView"];
+                };
+            };
+        };
+    };
+    triageRuleMatches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Matches"];
+                };
+            };
+        };
+    };
+    refuseTriageRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["EndTriageRuleRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["TriageRuleView"];
+                };
+            };
+        };
+    };
+    retireTriageRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["EndTriageRuleRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["TriageRuleView"];
+                };
+            };
+        };
+    };
+    revokeTriageRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["EndTriageRuleRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["TriageRuleView"];
                 };
             };
         };
