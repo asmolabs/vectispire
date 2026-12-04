@@ -91,6 +91,9 @@ class ResponseNullabilityTest extends ApiTestBase {
     private static final List<Audited> AUDITED = List.of(
             new Audited(IssueView.class, IssueEntity.class, ISSUE_FILLED, Map.of()),
             new Audited(IssueTicketView.class, IssueTicketEntity.class, Map.of(), Map.of()),
+            // A standing triage rule (decision 0050): every nullable column is one the rule may leave empty.
+            new Audited(com.asmolabs.vectispire.core.issues.TriageRuleView.class,
+                    com.asmolabs.vectispire.core.issues.persistence.TriageRuleEntity.class, Map.of(), Map.of()),
             // The registry's entries: the family and the name come from the catalogue, never null; who switched
             // it and when are null until the governor first does, and the author is withheld from a reader the
             // governance trail is not shown to (decision 0040).

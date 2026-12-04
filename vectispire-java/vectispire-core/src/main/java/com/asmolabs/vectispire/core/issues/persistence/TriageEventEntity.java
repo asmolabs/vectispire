@@ -75,6 +75,14 @@ public class TriageEventEntity {
     @Column(name = "previous_resolved_at")
     private Instant previousResolvedAt;
 
+    /**
+     * The standing triage rule this entry speaks for (V106, decision 0050): the rule that settled the issue at its
+     * creation ({@code origin = rule}), or whose decision a revocation or an expiry took away. Null on every other
+     * entry.
+     */
+    @Column(name = "rule_id")
+    private Long ruleId;
+
     public Long getId() {
         return id;
     }
@@ -177,5 +185,13 @@ public class TriageEventEntity {
 
     public void setRequestedStatus(String requestedStatus) {
         this.requestedStatus = requestedStatus;
+    }
+
+    public Long getRuleId() {
+        return ruleId;
+    }
+
+    public void setRuleId(Long ruleId) {
+        this.ruleId = ruleId;
     }
 }

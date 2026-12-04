@@ -21,6 +21,9 @@ import java.util.Optional;
  * @param resolved whether the scanner has stopped seeing it
  * @param directness three states, not two: "we do not know" is not "transitive", and the
  *     exports keep the difference rather than printing a guess
+ * @param settledByRule the standing triage rule whose decision the issue carries, and who approved it — null on
+ *     an issue a person decided. Nobody looked at a ruled issue, so the exports name the rule and its approver
+ *     where they would name a decider, never one invented (decision 0050 §4)
  */
 public record ExportableIssue(
         long id,
@@ -50,12 +53,21 @@ public record ExportableIssue(
         Instant triageExpiresAt,
         Instant firstSeenAt,
         Instant lastSeenAt,
-        Integer timesSeen) {
+        Integer timesSeen,
+        SettledByRule settledByRule) {
 
     public ExportableIssue {
         severity = severity == null ? Severity.UNKNOWN : severity;
         directness = directness == null ? Directness.UNKNOWN : directness;
     }
+
+    /**
+     * The standing triage rule that settled an issue at its creation, as an export names it.
+     *
+     * @param approvedBy who made the rule active — its second person, or its proposer where one person could
+     * @param approvedAt when
+     */
+    public record SettledByRule(long ruleId, String approvedBy, Instant approvedAt) {}
 
     /** Whether a fix has been published upstream. */
     public enum FixState {
@@ -127,6 +139,7 @@ public record ExportableIssue(
         private Instant firstSeenAt;
         private Instant lastSeenAt;
         private Integer timesSeen;
+        private SettledByRule settledByRule;
 
         public Builder id(long value) { this.id = value; return this; }
         public Builder fingerprint(String value) { this.fingerprint = value; return this; }
@@ -156,13 +169,14 @@ public record ExportableIssue(
         public Builder firstSeenAt(Instant value) { this.firstSeenAt = value; return this; }
         public Builder lastSeenAt(Instant value) { this.lastSeenAt = value; return this; }
         public Builder timesSeen(Integer value) { this.timesSeen = value; return this; }
+        public Builder settledByRule(SettledByRule value) { this.settledByRule = value; return this; }
 
         public ExportableIssue build() {
             return new ExportableIssue(
                     id, fingerprint, type, identifier, severity, cvssScore, epssScore, kev, packageName,
                     packageVersion, purl, directness, filePath, line, fixState, fixVersions, link,
                     description, resolved, triageStatus, triageJustification, triageComment, triagedBy,
-                    triagedAt, triageExpiresAt, firstSeenAt, lastSeenAt, timesSeen);
+                    triagedAt, triageExpiresAt, firstSeenAt, lastSeenAt, timesSeen, settledByRule);
         }
     }
 

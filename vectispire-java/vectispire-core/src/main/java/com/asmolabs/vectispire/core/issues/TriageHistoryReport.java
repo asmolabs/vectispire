@@ -157,12 +157,18 @@ public final class TriageHistoryReport {
             // person's decision, and naming one would attribute an action to somebody who did not take
             // it. The reopening says which resolution it ended: without it the line reads as a status
             // that moved alone.
+            // A standing rule's application is no person's either (decision 0050): the issue appeared after the
+            // rule and nobody looked at it, and the line says which rule decided.
             String who = TriageOrigin.REOPENING.wireName().equals(decision.origin())
                     ? "reopened, found again"
                             + (decision.previousResolvedAt() == null ? "" : " (resolved since " + DAY.format(decision.previousResolvedAt()) + ")")
-                    : decision.actor() == null
-                            ? "expired automatically"
-                            : "by " + decision.actor();
+                    : TriageOrigin.RULE.wireName().equals(decision.origin())
+                            ? "settled by standing rule " + decision.ruleId()
+                            : decision.actor() == null
+                                    ? "expired automatically"
+                                            + (decision.ruleId() == null ? "" : " (standing rule " + decision.ruleId() + ")")
+                                    : "by " + decision.actor()
+                                            + (decision.ruleId() == null ? "" : " (standing rule " + decision.ruleId() + ")");
             String line = "      " + DAY.format(decision.occurredAt()) + " — "
                     + decision.fromStatus() + " -> " + decision.toStatus()
                     + (decision.requestedStatus() == null ? "" : " asking for " + decision.requestedStatus())

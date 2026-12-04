@@ -62,6 +62,8 @@ class SecurityEventTypeTest {
         expected.put("INTEGRATION_TOKEN_STOPPED", "VECTI-SEC-039");
         expected.put("INTEGRATION_TOKEN_RESTORED", "VECTI-SEC-040");
         expected.put("SCAN_EVIDENCE_EXPORTED", "VECTI-SEC-041");
+        expected.put("TRIAGE_RULE_ACTIVATED", "VECTI-SEC-042");
+        expected.put("TRIAGE_RULE_ENDED", "VECTI-SEC-043");
         expected.put("PING_TEST", "VECTI-SEC-999");
 
         Map<String, String> actual = Arrays.stream(SecurityEventType.values())
@@ -116,6 +118,25 @@ class SecurityEventTypeTest {
                 .contains(SecurityEventType.SCAN_EVIDENCE_EXPORTED);
         assertThat(SecurityEventType.SCAN_EVIDENCE_EXPORTED.cefSeverity()).isEqualTo(4);
         assertThat(SecurityEventType.SCAN_EVIDENCE_EXPORTED.outcome()).isEqualTo(SecurityEventType.Outcome.SUCCESS);
+    }
+
+    @Test
+    @DisplayName("042 and 043 are a standing triage rule starting and stopping (decision 0050 §4)")
+    void standingTriageRulesAreFortyTwoAndThree() {
+        // A rule that settles on its own is worth a line in the SIEM when it starts deciding and when it stops; a
+        // proposal, a refusal and a lapse change nothing a scan decides, and each application is TRIAGE_SETTLED.
+        assertThat(SecurityEventType.signalledBy(AuditOperation.TRIAGE_RULE_APPROVED))
+                .contains(SecurityEventType.TRIAGE_RULE_ACTIVATED);
+        assertThat(SecurityEventType.signalledBy(AuditOperation.TRIAGE_RULE_RETIRED))
+                .contains(SecurityEventType.TRIAGE_RULE_ENDED);
+        assertThat(SecurityEventType.signalledBy(AuditOperation.TRIAGE_RULE_REVOKED))
+                .contains(SecurityEventType.TRIAGE_RULE_ENDED);
+        assertThat(SecurityEventType.signalledBy(AuditOperation.TRIAGE_RULE_PROPOSED)).isEmpty();
+        assertThat(SecurityEventType.signalledBy(AuditOperation.TRIAGE_RULE_REFUSED)).isEmpty();
+        assertThat(SecurityEventType.signalledBy(AuditOperation.TRIAGE_RULE_LAPSED)).isEmpty();
+        assertThat(SecurityEventType.signalledBy(AuditOperation.TRIAGE_RULE_APPLIED)).isEmpty();
+        assertThat(SecurityEventType.TRIAGE_RULE_ACTIVATED.cefSeverity()).isEqualTo(6);
+        assertThat(SecurityEventType.TRIAGE_RULE_ENDED.cefSeverity()).isEqualTo(4);
     }
 
     @Test

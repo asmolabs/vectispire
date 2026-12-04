@@ -109,6 +109,15 @@ public record IssueView(
                         + "urn:vectispire:problem:triage-approval-differs). Null otherwise, and on requests queued "
                         + "before it was recorded, which the approver grants as they choose.")
                 String triageRequestedStatus,
+        // Which standing rule settled the issue at its creation (decision 0050), so a reader tells "a person
+        // decided" from "nobody looked, rule 42 did" without opening the history.
+        @Schema(
+                types = {"integer", "null"},
+                format = "int64",
+                description = "The standing triage rule whose decision the issue carries: set when a scan or an "
+                        + "import created the issue and the rule settled it, with triagedBy null. Null on every issue "
+                        + "a person decided, and once a later decision, an expiry or the rule's revocation replaced it.")
+                Long triageRuleId,
         @Schema(types = {"boolean", "null"}, description = "Null when the scanner cannot tell a direct dependency from a transitive one, which a container image's scan never can, and on findings that are not about a package.")
                 Boolean isDirectDependency,
         @Schema(types = {"integer", "null"}, format = "int32", description = "Null on a finding about a package, and when the report locates none.")
@@ -162,6 +171,7 @@ public record IssueView(
                 issue.getTriagedAt(),
                 issue.getTriageExpiresAt(),
                 issue.getTriageRequestedStatus(),
+                issue.getTriageRuleId(),
                 issue.getIsDirectDependency(),
                 issue.getLine(),
                 issue.getTicketRef(),

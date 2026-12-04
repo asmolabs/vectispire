@@ -581,7 +581,36 @@ public enum AuditOperation {
      * key; the entry says which way. Its own operation rather than {@code SETTING_UPDATED}, so an auditor
      * finds what the installation was allowed to reach, and when, without reading every settings change.
      */
-    INTEGRATION_ENABLED_CHANGED;
+    INTEGRATION_ENABLED_CHANGED,
+
+    /**
+     * A standing triage rule was proposed (decision 0050 §3), under the rule's id: its scope, its match and its
+     * decision in the entry. It waits for a second person, or — where its proposer may settle alone, and the rule
+     * is not about secrets — it is active at once, which the entry says and the SIEM hears.
+     */
+    TRIAGE_RULE_PROPOSED,
+
+    /** A second person granted a standing triage rule as proposed: it is active from this entry on. */
+    TRIAGE_RULE_APPROVED,
+
+    /** A standing triage rule waiting for approval was turned down by an approver, or withdrawn by its proposer. */
+    TRIAGE_RULE_REFUSED,
+
+    /** A person stopped a standing triage rule: it decides nothing new, and its issues keep their decision. */
+    TRIAGE_RULE_RETIRED,
+
+    /** A person withdrew a standing triage rule: it decides nothing new, and its issues went back under review. */
+    TRIAGE_RULE_REVOKED,
+
+    /** A standing triage rule reached its review date and stopped applying; written by the maintenance turn, with no actor. */
+    TRIAGE_RULE_LAPSED,
+
+    /**
+     * A scan or an import created issues a standing triage rule settled: <b>one entry per scan and rule</b>, with
+     * the count, like a bulk triage's single entry — each issue records its own transition in its triage history.
+     * No actor: nobody looked at those issues.
+     */
+    TRIAGE_RULE_APPLIED;
 
     /** The value stored in the column. The enum name is the wire name, here deliberately. */
     public String wireName() {

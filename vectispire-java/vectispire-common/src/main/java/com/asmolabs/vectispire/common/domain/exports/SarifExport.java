@@ -256,7 +256,15 @@ public final class SarifExport {
         parts.add(issue.triageStatus().wireName());
         addIfPresent(parts, issue.triageJustification());
         addIfPresent(parts, issue.triageComment());
-        if (Texts.blankToNull(issue.triagedBy()) != null) {
+        if (issue.settledByRule() != null) {
+            // Nobody decided this issue: a rule approved once did, the day the scan created it (decision 0050
+            // §4). The approver is who granted the rule — never written as this issue's decider.
+            ExportableIssue.SettledByRule rule = issue.settledByRule();
+            String approval = Texts.blankToNull(rule.approvedBy()) == null ? ""
+                    : ", approved by " + rule.approvedBy()
+                            + (rule.approvedAt() == null ? "" : " on " + rule.approvedAt().atZone(ZoneOffset.UTC).toLocalDate());
+            parts.add("settled by standing rule " + rule.ruleId() + approval);
+        } else if (Texts.blankToNull(issue.triagedBy()) != null) {
             parts.add("decided by " + issue.triagedBy());
         }
         if (issue.triageExpiresAt() != null) {

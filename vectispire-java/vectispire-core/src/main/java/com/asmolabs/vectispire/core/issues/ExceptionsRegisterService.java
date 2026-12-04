@@ -9,6 +9,15 @@ import com.asmolabs.vectispire.core.issues.persistence.IssueEntity;
 import com.asmolabs.vectispire.core.issues.persistence.IssueRepository;
 import com.asmolabs.vectispire.core.issues.persistence.TriageEventEntity;
 import com.asmolabs.vectispire.core.issues.persistence.TriageEventRepository;
+import com.asmolabs.vectispire.core.issues.persistence.TriageRuleEntity;
+import com.asmolabs.vectispire.core.issues.persistence.TriageRuleRepository;
+import com.asmolabs.vectispire.core.issues.persistence.RuleIssueCount;
+import com.asmolabs.vectispire.common.domain.errors.NotFoundException;
+import com.asmolabs.vectispire.common.domain.issues.TriageRuleState;
+import com.asmolabs.vectispire.common.domain.paging.Batches;
+import com.asmolabs.vectispire.core.access.RowVisibility;
+import com.asmolabs.vectispire.core.access.VisibilityService;
+import com.asmolabs.vectispire.core.targets.SolutionQueryService;
 import com.asmolabs.vectispire.core.targets.TargetNaming;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Clock;
@@ -57,12 +66,22 @@ public class ExceptionsRegisterService {
     private final IssueRepository issues;
     private final TargetNaming naming;
     private final Clock clock;
+    private final TriageRuleRepository rules;
+    private final SolutionQueryService projects;
 
-    public ExceptionsRegisterService(TriageEventRepository events, IssueRepository issues, TargetNaming naming, Clock clock) {
+    public ExceptionsRegisterService(
+            TriageEventRepository events,
+            IssueRepository issues,
+            TargetNaming naming,
+            Clock clock,
+            TriageRuleRepository rules,
+            SolutionQueryService projects) {
         this.events = events;
         this.issues = issues;
         this.naming = naming;
         this.clock = clock;
+        this.rules = rules;
+        this.projects = projects;
     }
 
     /**
@@ -76,6 +95,8 @@ public class ExceptionsRegisterService {
      * @param requestedStatus on a request awaiting approval, the status it asks for — {@code not_affected},
      *     {@code will_not_fix} or {@code fixed}; null otherwise, and on a request queued before it was
      *     recorded. Without it a queued acceptance, a queued clearance and a queued fix read alike
+     * @param ruleId the standing triage rule whose decision the issue carries (decision 0050), listed among
+     *     {@link Register#rules} as one exception; null on an exception a person decided
      */
     public record ExceptionEntry(
             @JsonProperty("issue_id") Long issueId,
@@ -94,7 +115,38 @@ public class ExceptionsRegisterService {
             @JsonProperty("expires_at") Instant expiresAt,
             boolean lapsed,
             @JsonProperty("last_reviewed_at") Instant lastReviewedAt,
-            @JsonProperty("last_reviewed_by") String lastReviewedBy) {}
+            @JsonProperty("last_reviewed_by") String lastReviewedBy,
+            @io.swagger.v3.oas.annotations.media.Schema(types = {"integer", "null"}, format = "int64",
+                    description = "The standing triage rule whose decision the issue carries; null when a person decided.")
+                    @JsonProperty("rule_id") Long ruleId) {}
+
+    /**
+     * A standing triage rule as one exception of the register (decision 0050 §4): one decision, approved once,
+     * standing for every issue it settled. Each of those issues is listed too, naming the rule.
+     *
+     * @param issues how many issues carry the rule's decision now
+     * @param state {@code active}, {@code pending_approval}, or {@code retired} while issues still carry it
+     */
+    public record RuleException(
+            @JsonProperty("rule_id") Long ruleId,
+            String state,
+            @JsonProperty("finding_type") String findingType,
+            @io.swagger.v3.oas.annotations.media.Schema(types = {"string", "null"}) String identifier,
+            @JsonProperty("path_glob") String pathGlob,
+            @io.swagger.v3.oas.annotations.media.Schema(types = {"integer", "null"}, format = "int64")
+                    @JsonProperty("repository_id") Long repositoryId,
+            @io.swagger.v3.oas.annotations.media.Schema(types = {"integer", "null"}, format = "int64")
+                    @JsonProperty("project_id") Long projectId,
+            String decision,
+            @io.swagger.v3.oas.annotations.media.Schema(types = {"string", "null"}) String justification,
+            String comment,
+            @JsonProperty("proposed_by") String proposedBy,
+            @io.swagger.v3.oas.annotations.media.Schema(types = {"string", "null"})
+                    @JsonProperty("approved_by") String approvedBy,
+            @io.swagger.v3.oas.annotations.media.Schema(types = {"string", "null"}, format = "date-time")
+                    @JsonProperty("approved_at") Instant approvedAt,
+            @JsonProperty("expires_at") Instant expiresAt,
+            long issues) {}
 
     /**
      * @param granted exemptions in force
@@ -103,6 +155,9 @@ public class ExceptionsRegisterService {
      * @param neverReviewed granted and never revisited since. The figure an assessment asks for
      * @param nextCursor where the next page starts, or null at the end of the register. Taken
      *     from the rows <b>read</b>, never from the rows returned — see {@link #register}
+     * @param rules the standing triage rules, each one exception standing for its issues (decision 0050 §4):
+     *     on the first page only — a later page would list them again — and only those whose scope the
+     *     caller sees whole, since a rule's count covers every target of its scope
      */
     public record Register(
             List<ExceptionEntry> entries,
@@ -110,7 +165,8 @@ public class ExceptionsRegisterService {
             @JsonProperty("awaiting_approval") long awaitingApproval,
             long lapsed,
             @JsonProperty("never_reviewed") long neverReviewed,
-            @JsonProperty("next_cursor") String nextCursor) {}
+            @JsonProperty("next_cursor") String nextCursor,
+            List<RuleException> rules) {}
 
     /**
      * The register, newest first, narrowed to what the caller may see.
@@ -170,7 +226,76 @@ public class ExceptionsRegisterService {
                         .count(),
                 entries.stream().filter(ExceptionEntry::lapsed).count(),
                 entries.stream().filter(entry -> entry.lastReviewedAt() == null).count(),
-                nextCursor(excepted, capped));
+                nextCursor(excepted, capped),
+                cursor == null || cursor.isBlank() ? ruleExceptions(allowed) : List.of());
+    }
+
+    /** Rules per count: far under every engine's bind-parameter ceiling. */
+    private static final int RULE_BATCH = 1_000;
+
+    /**
+     * The rules that are exceptions now: active ones, ones waiting for their second person, and retired ones
+     * whose issues still carry their decision — each with how many do, newest first, as far as the caller sees
+     * their scope whole.
+     */
+    private List<RuleException> ruleExceptions(Visibility allowed) {
+        List<TriageRuleEntity> candidates = rules.findAllByOrderByIdDesc().stream()
+                .filter(rule -> TriageRuleState.ACTIVE.wireName().equals(rule.getState())
+                        || TriageRuleState.PENDING_APPROVAL.wireName().equals(rule.getState())
+                        || TriageRuleState.RETIRED.wireName().equals(rule.getState()))
+                .filter(rule -> seesWholeScope(rule, allowed))
+                .toList();
+        Map<Long, Long> counts = new java.util.HashMap<>();
+        for (List<Long> batch : Batches.of(candidates.stream().map(TriageRuleEntity::getId).toList(), RULE_BATCH)) {
+            for (RuleIssueCount count : issues.countByTriageRules(batch)) {
+                counts.put(count.getRuleId(), count.getIssues());
+            }
+        }
+        return candidates.stream()
+                .filter(rule -> !TriageRuleState.RETIRED.wireName().equals(rule.getState())
+                        || counts.getOrDefault(rule.getId(), 0L) > 0)
+                .map(rule -> new RuleException(
+                        rule.getId(),
+                        rule.getState(),
+                        rule.getFindingType(),
+                        rule.getIdentifier(),
+                        rule.getPathGlob(),
+                        rule.getRepositoryId(),
+                        rule.getProjectId(),
+                        rule.getStatus(),
+                        rule.getJustification(),
+                        rule.getComment(),
+                        rule.getProposedBy(),
+                        rule.getApprovedBy(),
+                        rule.getApprovedAt(),
+                        rule.getExpiresAt(),
+                        counts.getOrDefault(rule.getId(), 0L)))
+                .toList();
+    }
+
+    /**
+     * Whether the caller sees every target the rule's count covers: a repository it sees, or a project whose every
+     * target it sees. A count over a project seen in part would tell a restricted reader how many settled
+     * exceptions sit on the targets hidden from it.
+     */
+    private boolean seesWholeScope(TriageRuleEntity rule, Visibility allowed) {
+        if (allowed instanceof Visibility.Everything) {
+            return true;
+        }
+        if (rule.getRepositoryId() != null) {
+            return allowed.permits(new ScanTarget.Repository(rule.getRepositoryId()));
+        }
+        Optional<SolutionQueryService.ProjectMembers> members = projects.members(rule.getProjectId());
+        try {
+            RowVisibility.requireEveryTargetOfProject(rule.getProjectId(),
+                    members.map(SolutionQueryService.ProjectMembers::name),
+                    members.map(SolutionQueryService.ProjectMembers::repositoryIds).orElse(List.of()),
+                    members.map(SolutionQueryService.ProjectMembers::targets).orElse(List.of()),
+                    new VisibilityService.Allowance(allowed, java.util.Set.of()));
+            return true;
+        } catch (NotFoundException hidden) {
+            return false;
+        }
     }
 
     /**
@@ -300,6 +425,7 @@ public class ExceptionsRegisterService {
                 issue.getTriageExpiresAt(),
                 lapsed,
                 reviewed == null ? null : reviewed.getOccurredAt(),
-                reviewed == null ? null : reviewed.getActor());
+                reviewed == null ? null : reviewed.getActor(),
+                issue.getTriageRuleId());
     }
 }

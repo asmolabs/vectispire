@@ -33,9 +33,12 @@ final class IssueSignals {
 
     static CefEvent secretLeak(IssueEntity issue) {
         String path = issue.getFilePath() == null ? "" : " in " + issue.getFilePath();
+        // **Announced whether a standing rule settled it or not** (decision 0050 §4–§5): the SOC hears of every
+        // leak, and of the rule that decided it without anybody looking.
+        String ruled = issue.getTriageRuleId() == null ? "" : ", settled by standing rule " + issue.getTriageRuleId();
         return CefEvent.builder(SecurityEventType.SECRET_LEAK_DETECTED, issue.getFirstSeenAt())
                 .message("Secret matching rule " + issue.getIdentifier() + " found" + path + " (issue " + issue.getId()
-                        + ")")
+                        + ruled + ")")
                 .target(targetOf(issue))
                 .identifier(issue.getIdentifier())
                 .build();

@@ -187,7 +187,7 @@ class HistoryTest extends ApiTestBase {
                         + "issue_id,issue_type,identifier,severity,component,location,issue_state,current_triage,"
                         + "first_seen_at,resolved_at,decision_at,decision_from,decision_to,decision_justification,"
                         + "decision_actor,decision_origin,decision_expires_at,decision_comment,"
-                        + "decision_previous_resolved_at,decision_requested_status");
+                        + "decision_previous_resolved_at,decision_requested_status,decision_rule_id");
         assertThat(csv).contains("\"CVE-2026-1234\"");
         assertThat(csv).contains("\"under_review\",\"not_affected\"");
         // Every field quoted, comment included: a triage comment is free text and routinely
@@ -300,9 +300,9 @@ class HistoryTest extends ApiTestBase {
                                 .getContentAsByteArray(),
                         StandardCharsets.UTF_8)
                 .lines().skip(1).toList();
-        // The last cell: the request's, and empty on the decision that asked for nothing.
+        // The request's cell, empty on the decision that asked for nothing, then the rule's, empty on both.
         assertThat(rows).hasSize(2);
-        assertThat(rows.get(0)).contains("\"pending_approval\"").endsWith(",\"will_not_fix\"");
+        assertThat(rows.get(0)).contains("\"pending_approval\"").endsWith(",\"will_not_fix\",\"\"");
         assertThat(rows.get(1)).contains("\"not_affected\"").endsWith(",\"\"");
 
         byte[] pdf = mvc.perform(
