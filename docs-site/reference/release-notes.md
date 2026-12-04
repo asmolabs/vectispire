@@ -20,6 +20,41 @@ reason in `ci/openapi/accepted-breaks.txt`. The rule covers the interface's own
 calls: they use the same API. Before 1.0 a minor may still break, and says so under *Before you
 upgrade*.
 
+## 1.0.0-rc.4 — unreleased
+
+What follows is against 1.0.0-rc.3.
+
+### Before you upgrade {#before-you-upgrade-100-rc4}
+
+- **One migration.** V106 creates `t_triage_rule` and adds a nullable `triage_rule_id` to `t_issue` and a
+  nullable `rule_id` to `t_issue_triage_event`, each with its foreign key. It rewrites no row.
+- **The agent contract is unchanged**: an rc.3 agent is served as before.
+
+### Changes an integration can see {#changes-an-integration-can-see-100-rc4}
+
+All additive.
+
+- **`/api/v1/triage-rules`**: list (`?state=`), propose, read, `/{id}/matches`, and `approve`, `refuse`,
+  `retire`, `revoke`. Signed-in accounts only; an API key cannot propose a rule.
+- **An issue carries `triageRuleId`**, null unless a standing rule settled it; a history decision carries
+  `ruleId` and the origin `rule`, and the history CSV ends with a `decision_rule_id` column.
+- **The exceptions register** gives each entry a `rule_id`, and its first page a `rules` list.
+- **Two SIEM events**: `VECTI-SEC-042` when a standing rule becomes active, `VECTI-SEC-043` when one is
+  retired or revoked. Seven audit operations `TRIAGE_RULE_*`.
+- **SARIF**: an issue a rule settled says so in its suppression, with the rule and its approver.
+
+### New {#new-100-rc4}
+
+- **Standing triage rules** ([Issues and triage](../guide/issues.md#standing-triage-rules),
+  [decision 0050](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/en/decisions/0050-a-standing-triage-rule-decides-new-issues-it-never-hides-a-finding.md)).
+  A decision made once for a repository or a project — a type, an identifier, a path pattern, a status and
+  its justification, until a review date — settles every matching issue a scan creates. It never filters a
+  finding: the issue is created, settled and recorded as *by standing rule #N*. A rule is approved like the
+  decision it repeats, and one about secrets names an exact rule id and a directory, lasts 90 days at most
+  and always takes two people. Revoking a rule sends its issues back to review; retiring it leaves them
+  settled. Issues that already exist are left to a bulk triage, from the backlog the rule's page links to.
+  Rule reviews and a solution scope come in a later minor.
+
 ## 1.0.0-rc.3 — 2026-12-02
 
 What follows is against 1.0.0-rc.2.

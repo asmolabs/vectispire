@@ -75,6 +75,52 @@ and each issue still records its own transition in its own history: a bulk decis
 silently rewrote forty rows would be indistinguishable from forty rows edited by hand, and
 the record has to be able to tell the difference.
 
+### Standing triage rules {#standing-triage-rules}
+
+Bulk triage settles the issues that exist. The next scan that finds the same thing elsewhere — another
+test fixture holding a dummy key, the same CVE in a new image — opens a new issue, and the judgement has
+to be made again. A **standing triage rule** makes it once: *in this repository (or project), findings of
+this type, this identifier, under this path, are decided so*, until a review date.
+
+**It decides; it never hides.** The scan still records the finding and the issue is still created. The
+rule settles it as it is created, and its history says so — *by standing rule #N*, with no person as
+author. Nothing is filtered before ingestion, so a rule cannot make a finding disappear, and an issue it
+settled is counted, exported and reopened like any other ([decision 0050](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/en/decisions/0050-a-standing-triage-rule-decides-new-issues-it-never-hides-a-finding.md)).
+
+**What a rule says**: a scope (one repository or one project), a finding type, an identifier (a rule id,
+a CVE…), a path pattern (`*` within a directory, `**` across them; brackets and braces are refused), the
+tool for plugin and imported findings, and the decision itself — the status, its justification and a
+comment — with a **review date**, at most a year away. Each issue it settles takes that date.
+
+**Approved like the decision it repeats.** A rule goes to approval exactly where the decision would:
+under [four-eyes](../administration/four-eyes.md#standing-triage-rules) it waits for a second person,
+who must be independent of the proposer. Proposing needs write access and sight of every repository the
+scope covers; an absent or invisible rule answers as not found. An API key cannot propose one.
+
+**Secrets are allowed, narrowly.** A rule about secrets names the **exact rule id**, a path that names a
+**directory** (`src/test/fixtures/**`, not `**`), a review **within 90 days**, and **always takes two
+people**, whatever the four-eyes setting. It cannot tell a placeholder from a real key — only the agent
+sees the value — so it states where the team decided secrets are not real, and the leak event is still
+raised for every one.
+
+**Its life.** *Standing triage rules*, under **Issues**, lists them by state:
+
+| State | Meaning |
+|---|---|
+| Waiting for approval | proposed; decides nothing yet. Its proposer may withdraw it, an approver may refuse it. |
+| Active | decides the matching issues each scan creates. |
+| Retired | stopped; the issues it settled stay settled. |
+| Revoked | it was wrong: every issue it settled returns to *under review*. |
+| Lapsed | its review date passed; its issues lapse with it, as any decision does. |
+| Refused | turned down before it decided anything. |
+
+A rule is never edited: to change one, retire it and propose another.
+
+**Issues that already exist** are not touched by a rule. Its page lists the open issues it matches and
+links to the backlog filtered the same way; settle them with a [bulk triage](#bulk-triage). The backlog
+cannot filter by path pattern, so that list can be wider than the rule — tick only the issues the rule
+page shows. From the backlog, **Propose a standing rule** opens the form filled from the current filters.
+
 ## Filters worth knowing
 
 - **Type** — includes **Plugin (analysed by Vectispire)** and **Imported (declared by CI)**, the two

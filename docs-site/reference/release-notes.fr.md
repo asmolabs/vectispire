@@ -21,6 +21,43 @@ figure avec sa raison dans `ci/openapi/accepted-breaks.txt`. La règle
 couvre les appels de l'interface elle-même : ils passent par la même API. Avant la 1.0, une mineure peut
 encore rompre, et le dit sous *Avant la mise à jour*.
 
+## 1.0.0-rc.4 — non publiée
+
+Ce qui suit se compare à 1.0.0-rc.3.
+
+### Avant la mise à jour {#avant-la-mise-a-jour-100-rc4}
+
+- **Une migration.** V106 crée `t_triage_rule` et ajoute une colonne facultative `triage_rule_id` à `t_issue`
+  et `rule_id` à `t_issue_triage_event`, chacune avec sa clé étrangère. Elle ne réécrit aucune ligne.
+- **Le contrat des agents ne change pas** : un agent rc.3 est servi comme avant.
+
+### Changements visibles par une intégration {#changements-visibles-par-une-integration-100-rc4}
+
+Tous additifs.
+
+- **`/api/v1/triage-rules`** : liste (`?state=`), proposition, lecture, `/{id}/matches`, et `approve`,
+  `refuse`, `retire`, `revoke`. Comptes connectés seulement ; une clé d'API ne peut pas proposer de règle.
+- **Une issue porte `triageRuleId`**, nul sauf si une règle permanente l'a réglée ; une décision de
+  l'historique porte `ruleId` et l'origine `rule`, et le CSV de l'historique se termine par une colonne
+  `decision_rule_id`.
+- **Le registre des exceptions** donne à chaque entrée un `rule_id`, et à sa première page une liste `rules`.
+- **Deux événements SIEM** : `VECTI-SEC-042` quand une règle permanente devient active, `VECTI-SEC-043` quand
+  elle est retirée ou révoquée. Sept opérations d'audit `TRIAGE_RULE_*`.
+- **SARIF** : une issue réglée par une règle le dit dans sa suppression, avec la règle et son approbateur.
+
+### Nouveautés {#nouveautes-100-rc4}
+
+- **Règles de triage permanentes** ([Issues et triage](../guide/issues.md#standing-triage-rules),
+  [décision 0050](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/fr/decisions/0050-a-standing-triage-rule-decides-new-issues-it-never-hides-a-finding.md)).
+  Une décision prise une fois pour un dépôt ou un projet — un type, un identifiant, un motif de chemin, un
+  statut et sa justification, jusqu'à une date de réexamen — règle chaque issue correspondante que crée un
+  scan. Elle ne filtre jamais un constat : l'issue est créée, réglée et enregistrée *par la règle permanente
+  n° N*. Une règle est approuvée comme la décision qu'elle répète, et une règle sur des secrets nomme un id
+  de règle exact et un répertoire, dure 90 jours au plus et demande toujours deux personnes. Révoquer une
+  règle renvoie ses issues en examen ; la retirer les laisse réglées. Les issues qui existent déjà relèvent
+  d'un triage en masse, depuis le backlog vers lequel renvoie la page de la règle. Les revues de règle et la
+  portée solution viendront dans une mineure.
+
 ## 1.0.0-rc.3 — 2 décembre 2026
 
 Ce qui suit se compare à 1.0.0-rc.2.

@@ -133,6 +133,14 @@ request down, and sets the review date. And an issue a person already settled is
 recorded, and signalled as `VECTI-SEC-037` when it contradicts the decision
 ([Tracker tickets](../integrations/ticketing.md#inbound-webhook)).
 
+## Standing triage rules {#standing-triage-rules}
+
+A [standing triage rule](../guide/issues.md#standing-triage-rules) repeats a decision on every issue it
+matches, so it is approved like that decision: with four-eyes on it waits for an approver independent of
+its proposer, who may also refuse it — and the proposer may withdraw it meanwhile. A rule about
+**secrets always takes two people**, four-eyes on or off. Activation is sent to the SIEM as
+`VECTI-SEC-042`, retirement and revocation as `VECTI-SEC-043`, and every gesture is in the audit log.
+
 ## Related
 
 - [Issues and triage](../guide/issues.md) — where a decision is proposed.
