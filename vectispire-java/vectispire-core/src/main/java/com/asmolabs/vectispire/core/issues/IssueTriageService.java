@@ -255,6 +255,9 @@ public class IssueTriageService {
         // turned down asks for nothing any more.
         String requested = queued.requested() == null ? null : queued.requested().wireName();
         issue.setTriageRequestedStatus(requested);
+        // A person decided: the issue no longer carries a standing rule's decision (decision 0050), and the
+        // rule's revocation must not reach it.
+        issue.setTriageRuleId(null);
 
         TriageEventEntity recorded = event(
                 issue,
@@ -405,6 +408,8 @@ public class IssueTriageService {
         }
         String from = issue.getTriageStatus();
         String to = from;
+        // Read before the revocation clears it: the entry says whose decision was reviewed.
+        Long rule = issue.getTriageRuleId();
 
         switch (outcome) {
             case CONFIRMED -> { }
@@ -417,10 +422,12 @@ public class IssueTriageService {
                 issue.setTriageExpiresAt(null);
                 // And a revoked request asks for nothing any more.
                 issue.setTriageRequestedStatus(null);
+                // Nor does the issue carry a standing rule's decision once a person revoked it.
+                issue.setTriageRuleId(null);
             }
         }
 
-        events.save(event(
+        TriageEventEntity reviewed = event(
                 issue,
                 from,
                 to,
@@ -429,7 +436,9 @@ public class IssueTriageService {
                 actor,
                 REVIEW,
                 now,
-                issue.getTriageExpiresAt()));
+                issue.getTriageExpiresAt());
+        reviewed.setRuleId(rule);
+        events.save(reviewed);
 
         return written(() -> issues.saveAndFlush(issue));
     }
@@ -474,11 +483,15 @@ public class IssueTriageService {
             }
             Triage.Expiry expiry = Triage.expire();
             String previous = issue.getTriageStatus();
+            Long rule = issue.getTriageRuleId();
             issue.setTriageStatus(expiry.status().wireName());
             issue.setTriageExpiresAt(expiry.expiresAt());
             // A request that waited past its own review date lapses with it: the issue is back under
             // review and asks nobody for anything.
             issue.setTriageRequestedStatus(null);
+            // A standing rule's decision lapses the same way, the same hour as the rule (decision 0050 §6): the
+            // issue took the rule's review date, and this is what brings it back. The entry names the rule.
+            issue.setTriageRuleId(null);
             expired.add(issue.getId());
 
             // **Recorded like a human decision, and marked as not being one.** An acceptance
@@ -486,7 +499,7 @@ public class IssueTriageService {
             // asserts; a history that showed only deliberate decisions would present that
             // change as having no cause. The actor stays null — inventing a "system" user would
             // put a person who does not exist in a compliance report.
-            events.save(event(
+            TriageEventEntity lapsed = event(
                     issue,
                     previous,
                     expiry.status().wireName(),
@@ -495,11 +508,67 @@ public class IssueTriageService {
                     null,
                     EXPIRY,
                     now,
-                    expiry.expiresAt()));
+                    expiry.expiresAt());
+            lapsed.setRuleId(rule);
+            events.save(lapsed);
         }
 
         issues.saveAll(due);
         return List.copyOf(expired);
+    }
+
+    /** How many issues a revocation reads at a time: a rule over a busy repository may carry thousands. */
+    private static final int WITHDRAWAL_PAGE = 500;
+
+    /**
+     * Sends back under review every issue still carrying a standing rule's decision — the rule's revocation
+     * (decision 0050 §6) — each with a {@code review} entry naming the rule and the person who revoked it.
+     *
+     * <p><b>In the caller's transaction</b>: the rule's state and its issues move together, or neither does — a
+     * rule marked revoked whose issues still read settled would be the one inconsistency nobody would look for.
+     * An issue a scan or a person wrote meanwhile refuses the whole revocation by its revision (409), as a bulk
+     * triage would be refused.
+     *
+     * <p>Only the issues carrying the rule now: one a person decided since, or that came back through its
+     * expiry, carries none and is left as it stands.
+     *
+     * @return how many issues went back under review
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public int withdrawRuleDecisions(long ruleId, String actor, String comment, Instant at) {
+        int withdrawn = 0;
+        long after = 0L;
+        while (true) {
+            List<IssueEntity> page = issues.findByTriageRuleIdAndIdGreaterThanOrderByIdAsc(
+                    ruleId, after, org.springframework.data.domain.Limit.of(WITHDRAWAL_PAGE));
+            if (page.isEmpty()) {
+                return withdrawn;
+            }
+            for (IssueEntity issue : page) {
+                String from = issue.getTriageStatus();
+                issue.setTriageStatus(TriageStatus.UNDER_REVIEW.wireName());
+                // Cleared like a revoked review's: a date left would bring the withdrawn decision back through
+                // `expireStale` as though it had merely lapsed.
+                issue.setTriageExpiresAt(null);
+                issue.setTriageRequestedStatus(null);
+                issue.setTriageRuleId(null);
+                TriageEventEntity entry = event(
+                        issue,
+                        from,
+                        TriageStatus.UNDER_REVIEW.wireName(),
+                        issue.getTriageJustification(),
+                        comment,
+                        actor,
+                        REVIEW,
+                        at,
+                        null);
+                entry.setRuleId(ruleId);
+                events.save(entry);
+                withdrawn++;
+            }
+            written(() -> issues.saveAllAndFlush(page));
+            after = page.getLast().getId();
+        }
     }
 
     private static TriageEventEntity event(

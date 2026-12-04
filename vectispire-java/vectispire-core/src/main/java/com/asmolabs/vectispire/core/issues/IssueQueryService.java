@@ -464,7 +464,8 @@ public class IssueQueryService {
                         event.getScanId(),
                         null,
                         event.getPreviousResolvedAt(),
-                        event.getRequestedStatus()))
+                        event.getRequestedStatus(),
+                        event.getRuleId()))
                 .toList();
 
         return new IssueDetail(

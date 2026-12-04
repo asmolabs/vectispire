@@ -27,7 +27,15 @@ public enum TriageOrigin {
      * {@code fixed} that had silently become {@code under_review}, and a reading of the past could not
      * see that the issue had been resolved in between.
      */
-    REOPENING("reopen");
+    REOPENING("reopen"),
+    /**
+     * A standing triage rule settled an issue the moment a scan or an import created it (decision 0050).
+     * <b>Not a person's decision about this issue</b>: nobody looked at it, so the actor is null, and the
+     * entry names the rule ({@code rule_id}) whose decision — approved once, for every finding it matches —
+     * it carries. It means one thing only: the issue appeared after the rule and nobody has looked at it
+     * since. Settling existing issues alike is a person's bulk triage, under their own name.
+     */
+    RULE("rule");
 
     private final String wireName;
 

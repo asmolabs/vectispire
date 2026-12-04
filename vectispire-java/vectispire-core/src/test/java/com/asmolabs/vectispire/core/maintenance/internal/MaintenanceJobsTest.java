@@ -32,9 +32,11 @@ import com.asmolabs.vectispire.core.gate.persistence.GateVerdictRepository;
 import com.asmolabs.vectispire.core.inventory.InventoryBackfill;
 import com.asmolabs.vectispire.core.inventory.internal.InventoryBackfillTask;
 import com.asmolabs.vectispire.core.issues.IssueTriageService;
+import com.asmolabs.vectispire.core.issues.TriageRuleService;
 import com.asmolabs.vectispire.core.issues.SlaBreachSignals;
 import com.asmolabs.vectispire.core.issues.internal.SlaBreachTask;
 import com.asmolabs.vectispire.core.issues.internal.TriageExpiryTask;
+import com.asmolabs.vectispire.core.issues.internal.TriageRuleExpiryTask;
 import com.asmolabs.vectispire.core.maintenance.MaintenanceTask;
 import com.asmolabs.vectispire.core.outbox.OutboxService;
 import com.asmolabs.vectispire.core.outbox.internal.NotificationRelayTask;
@@ -122,6 +124,7 @@ class MaintenanceJobsTest {
             ForgeTokenWatchTask.class,
             InventoryBackfillTask.class,
             RepositoryIdentityTask.class,
+            TriageRuleExpiryTask.class,
             TriageExpiryTask.class,
             SlaBreachTask.class,
             WeeklyDigestTask.class,
@@ -150,6 +153,7 @@ class MaintenanceJobsTest {
     private SchedulerService scheduler;
     private CredentialedBacklog backlog;
     private IssueTriageService triage;
+    private TriageRuleService triageRules;
     private SlaBreachSignals breaches;
     private PostureDigestService digest;
     private ChecklistReminderService reminders;
@@ -183,6 +187,7 @@ class MaintenanceJobsTest {
         scheduler = mock(SchedulerService.class);
         backlog = mock(CredentialedBacklog.class);
         triage = mock(IssueTriageService.class);
+        triageRules = mock(TriageRuleService.class);
         breaches = mock(SlaBreachSignals.class);
         digest = mock(PostureDigestService.class);
         reminders = mock(ChecklistReminderService.class);
@@ -207,6 +212,7 @@ class MaintenanceJobsTest {
         when(sessions.prune()).thenReturn(new SessionCleanupService.CleanupResult(0, 0, 0, 0, 0));
         when(settings.asInt(Setting.EVIDENCE_RETENTION_DAYS)).thenReturn(400);
         when(triage.expireStale()).thenReturn(List.of());
+        when(triageRules.lapseDue()).thenReturn(List.of());
         when(feed.syncIfDue()).thenReturn(java.util.Optional.empty());
         when(feed.syncEpssIfDue()).thenReturn(java.util.Optional.empty());
         when(backlog.unserved()).thenReturn(CredentialedBacklog.Unserved.NONE);
@@ -225,6 +231,7 @@ class MaintenanceJobsTest {
                 new ForgeTokenWatchTask(forgeTokens),
                 new InventoryBackfillTask(backfill),
                 new RepositoryIdentityTask(identities),
+                new TriageRuleExpiryTask(triageRules),
                 new TriageExpiryTask(triage),
                 new SlaBreachTask(breaches),
                 new WeeklyDigestTask(digest),
@@ -274,7 +281,8 @@ class MaintenanceJobsTest {
         // cover less than its name says. In order, because two positions matter: the decisions
         // expire before the digest and the compliance capture read the backlog, and the orphaned
         // rows go last.
-        InOrder turn = inOrder(retention, outbox, tickets, trackerToken, forgeTokens, backfill, identities, triage, breaches, digest,
+        InOrder turn = inOrder(retention, outbox, tickets, trackerToken, forgeTokens, backfill, identities, triageRules, triage,
+                breaches, digest,
                 reminders, complianceHistory, owaspWeekly, sessions, verdicts, snapshots, reportExports, reportDocuments, buildSboms, reviews, feed,
                 forgeReviews,
                 targetDeletion);
@@ -291,6 +299,10 @@ class MaintenanceJobsTest {
         // The only writer of the guard on the rows V73 found: without it, a second filing of any target
         // registered before the upgrade is accepted for as long as the install lives.
         turn.verify(identities).keyUnkeyed();
+        // The only caller of a standing rule's lapse (decision 0050 §6): without it a rule past its date applies to
+        // nothing and still reads active on every screen, in the register and in the audit trail. Before the expiry,
+        // which brings the issues it settled back under review in the same turn.
+        turn.verify(triageRules).lapseDue();
         turn.verify(triage).expireStale();
         // After the expiry, so an acceptance that lapsed this turn counts; nothing else ever asks
         // which deadlines have passed, so without this call no SLA breach reaches the SOC.

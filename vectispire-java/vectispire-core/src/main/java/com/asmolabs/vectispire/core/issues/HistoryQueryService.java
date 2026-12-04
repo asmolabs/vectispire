@@ -256,7 +256,8 @@ public class HistoryQueryService {
                                 event.getScanId(),
                                 event.getScanId() == null ? null : versionByScan.get(event.getScanId()),
                                 event.getPreviousResolvedAt(),
-                                event.getRequestedStatus()))
+                                event.getRequestedStatus(),
+                                event.getRuleId()))
                         .toList());
     }
 }

@@ -347,6 +347,31 @@ public interface IssueRepository
     List<IssueEntity> findWithExpiredTriage(@Param("asOf") Instant asOf);
 
     /**
+     * The issues carrying a standing triage rule's decision, by id after a cursor — what a revocation sends back
+     * under review, a page at a time: a rule over a busy repository may carry thousands.
+     */
+    List<IssueEntity> findByTriageRuleIdAndIdGreaterThanOrderByIdAsc(Long triageRuleId, Long afterId, Limit limit);
+
+    /**
+     * A repository's issues of one type in one state and triage, by id after a cursor — the candidates a rule's
+     * preview reads its glob over. The identifier, the tool and the path are matched by the rule itself, which is
+     * the only place the glob is understood.
+     */
+    List<IssueEntity> findByRepoIdAndTypeAndStateAndTriageStatusAndIdGreaterThanOrderByIdAsc(
+            Long repoId, String type, String state, String triageStatus, Long afterId, Limit limit);
+
+    /** The same for a container image's issues. */
+    List<IssueEntity> findByContainerIdAndTypeAndStateAndTriageStatusAndIdGreaterThanOrderByIdAsc(
+            Long containerId, String type, String state, String triageStatus, Long afterId, Limit limit);
+
+    /** How many issues carry each of these rules' decision now; a rule carried by none has no row. */
+    @Query("""
+            select i.triageRuleId as ruleId, count(i) as issues from IssueEntity i
+             where i.triageRuleId in :ruleIds
+             group by i.triageRuleId""")
+    List<RuleIssueCount> countByTriageRules(@Param("ruleIds") Collection<Long> ruleIds);
+
+    /**
      * One repository's issues in a given state, in full.
      *
      * <p>Ordered so a report built from them reads the same twice: severity has no natural SQL

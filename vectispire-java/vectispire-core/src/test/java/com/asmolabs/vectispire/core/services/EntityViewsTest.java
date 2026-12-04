@@ -37,6 +37,8 @@ public class EntityViewsTest {
     public static java.util.stream.Stream<Arguments> pairs() {
         return java.util.stream.Stream.of(
                 Arguments.of(IssueEntity.class, IssueView.class, Set.of()),
+                Arguments.of(com.asmolabs.vectispire.core.issues.persistence.TriageRuleEntity.class,
+                        com.asmolabs.vectispire.core.issues.TriageRuleView.class, Set.of()),
                 Arguments.of(IssueTicketEntity.class, IssueTicketView.class, Set.of()),
                 Arguments.of(AuditLogEntity.class, AuditEntryView.class, Set.of()),
                 Arguments.of(ApiContractEntity.class, ApiContractView.class, Set.of()),

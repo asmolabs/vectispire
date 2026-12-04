@@ -258,6 +258,23 @@ public enum SecurityEventType {
      */
     SCAN_EVIDENCE_EXPORTED("VECTI-SEC-041", "Scan evidence left the platform", 4, Outcome.SUCCESS),
 
+    /**
+     * A standing triage rule began to apply (decision 0050 §4): approved by a second person, or activated by its
+     * proposer where one person may settle alone. From then on it settles, without anybody looking, the findings
+     * it matches that a scan or an import has not created yet — which is why a SOC hears of it before the first
+     * one. The message names the rule, its scope, its match, its decision and its review date. Each application
+     * is a {@code VECTI-SEC-005} of its own, once per scan and rule, with its count.
+     */
+    TRIAGE_RULE_ACTIVATED("VECTI-SEC-042", "Standing triage rule activated", 6, Outcome.SUCCESS),
+
+    /**
+     * A standing triage rule stopped applying by a person's gesture: retired — its issues keep their decision to
+     * their own review date — or revoked — its issues back under review at once. The message says which, and how
+     * many issues a revocation sent back. A rule whose review date passed is audited and not signalled: nothing
+     * was decided, and its issues come back under review on their own.
+     */
+    TRIAGE_RULE_ENDED("VECTI-SEC-043", "Standing triage rule retired or revoked", 4, Outcome.SUCCESS),
+
     /** The connection test. Sent whatever the severity filter says, since it tests the filter's destination. */
     PING_TEST("VECTI-SEC-999", "SIEM connector health check", 1, Outcome.SUCCESS);
 
@@ -396,6 +413,9 @@ public enum SecurityEventType {
             case INTEGRATION_TOKEN_EXPIRING -> Optional.of(INTEGRATION_TOKEN_EXPIRING);
             case INTEGRATION_TOKEN_STOPPED -> Optional.of(INTEGRATION_TOKEN_STOPPED);
             case INTEGRATION_TOKEN_RESTORED -> Optional.of(INTEGRATION_TOKEN_RESTORED);
+            // A rule granted is the activation; a rule a person stopped or withdrew is its end, either verb.
+            case TRIAGE_RULE_APPROVED -> Optional.of(TRIAGE_RULE_ACTIVATED);
+            case TRIAGE_RULE_RETIRED, TRIAGE_RULE_REVOKED -> Optional.of(TRIAGE_RULE_ENDED);
             case REPORT_PLUGIN_REGISTERED, REPORT_PLUGIN_UPDATED, REPORT_PLUGIN_APPROVED, REPORT_PLUGIN_ENABLED_CHANGED,
                     REPORT_PLUGIN_ACTIVATED, REPORT_PLUGIN_DEACTIVATED, REPORT_PLUGIN_WITHDRAWN ->
                     Optional.of(REPORT_PLUGIN_CHANGED);
@@ -454,7 +474,13 @@ public enum SecurityEventType {
                     // PROJECT_EXPORTED itself, since only it knows the downloader's role.
                     REPORT_DOWNLOADED,
                     // Who is asked to fill a checklist in, and being asked: work, not a security event (§9).
-                    CHECKLIST_CONTACT_CHANGED, CHECKLIST_REMINDER_SENT -> Optional.empty();
+                    CHECKLIST_CONTACT_CHANGED, CHECKLIST_REMINDER_SENT,
+                    // A proposal settles nothing until it is active; its writer names VECTI-SEC-042 when one person
+                    // may activate it alone and it did. A refusal or a lapse decides nothing.
+                    TRIAGE_RULE_PROPOSED, TRIAGE_RULE_REFUSED, TRIAGE_RULE_LAPSED,
+                    // A rule's application is signalled in the scan's own transaction, as VECTI-SEC-005 with its
+                    // count, before this entry is even written: mapping it here would send it twice.
+                    TRIAGE_RULE_APPLIED -> Optional.empty();
         };
     }
 }

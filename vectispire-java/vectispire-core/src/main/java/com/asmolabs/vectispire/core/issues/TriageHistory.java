@@ -85,9 +85,10 @@ public final class TriageHistory {
      *
      * @param actor null when nobody decided — see {@code origin}
      * @param origin one of {@code TriageOrigin}: {@code manual}, {@code approval} and {@code review} are
-     *     somebody's; {@code expiry} is a deadline that passed, and {@code reopen} a scan or an import that
-     *     found a resolved issue again. A report showing the last two as decisions would credit a person
-     *     with a lapse or a regression
+     *     somebody's; {@code expiry} is a deadline that passed, {@code reopen} a scan or an import that
+     *     found a resolved issue again, and {@code rule} a standing rule applied at the issue's creation. A
+     *     report showing the last three as decisions would credit a person with a lapse, a regression or a
+     *     finding they never saw
      * @param scanId the target's last scan at that moment; on a reopening, the scan that saw the issue
      *     again, null for an import
      * @param previousResolvedAt on a reopening only: when the resolution it ended began. Null on every
@@ -96,7 +97,11 @@ public final class TriageHistory {
      *     ({@code toStatus} {@code pending_approval}): the status it asked for, which the approval grants
      *     or refuses. Without it the trail showed a request and an approval and not what was asked —
      *     the one fact that says whether the approver granted the request or a status of their own.
-     *     Last, so that the positional constructors and the CSV columns before it keep their place
+     *     Before {@code ruleId}, so that the positional constructors and the CSV columns before it keep their place
+     * @param ruleId the standing triage rule the entry speaks for (decision 0050): on an entry of origin {@code rule},
+     *     the rule that settled the issue when it was created — nobody looked, hence no actor; on a revocation's
+     *     {@code review} or an expiry, the rule whose decision went. Null on every other entry. Last, for the same
+     *     reason as {@code requestedStatus}
      */
     public record Decision(
             String fromStatus,
@@ -118,7 +123,9 @@ public final class TriageHistory {
             @Schema(types = {"string", "null"}, format = "date-time", description = "On a reopening only: when the resolution it ended began. Null on every other entry.")
                     Instant previousResolvedAt,
             @Schema(types = {"string", "null"}, description = "On an entry that queued a decision for approval (toStatus pending_approval): the status it asked for — not_affected, will_not_fix or fixed. Null on every other entry, and on a request queued before the request was recorded.")
-                    String requestedStatus) {}
+                    String requestedStatus,
+            @Schema(types = {"integer", "null"}, format = "int64", description = "The standing triage rule the entry speaks for: the rule that settled the issue at its creation (origin rule, actor null), or whose decision a revocation (origin review) or an expiry took away. Null on every other entry.")
+                    Long ruleId) {}
 
     /** A whole dossier: one target, its scans, and what was decided. */
     public record Dossier(Repository repository, List<Scan> scans, Instant generatedAt) {}

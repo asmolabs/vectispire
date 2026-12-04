@@ -218,6 +218,25 @@ class ExportsTest {
         }
 
         @Test
+        @DisplayName("an issue a standing rule settled names the rule and its approver, never a decider (decision 0050 §4)")
+        void ruledIssueNamesTheRule() {
+            SarifLog log = SarifExport.build(
+                    List.of(issue().type(FindingType.SECRET).identifier("generic-api-key")
+                            .triageStatus(TriageStatus.NOT_AFFECTED)
+                            .triageJustification("component_not_present")
+                            .settledByRule(new ExportableIssue.SettledByRule(42L, "bob",
+                                    java.time.Instant.parse("2026-12-01T09:00:00Z")))
+                            .build()),
+                    new SarifExport.Options("api-service"));
+
+            assertThat(log.runs().getFirst().results()).singleElement().satisfies(result ->
+                    assertThat(result.suppressions()).singleElement().satisfies(suppression ->
+                            assertThat(suppression.justification())
+                                    .contains("settled by standing rule 42, approved by bob on 2026-12-01")
+                                    .doesNotContain("decided by")));
+        }
+
+        @Test
         @DisplayName("an issue judged affected is not suppressed")
         void affectedStaysVisible() {
             // Deciding an issue is real has to stay visible.

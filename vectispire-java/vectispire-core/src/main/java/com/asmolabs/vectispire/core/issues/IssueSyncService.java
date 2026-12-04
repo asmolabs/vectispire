@@ -5,10 +5,12 @@ import com.asmolabs.vectispire.common.domain.issues.FindingType;
 import com.asmolabs.vectispire.common.domain.issues.IssueFingerprint;
 import com.asmolabs.vectispire.common.domain.issues.IssueState;
 import com.asmolabs.vectispire.common.domain.issues.TriageOrigin;
+import com.asmolabs.vectispire.common.domain.issues.TriageRuleTerms;
 import com.asmolabs.vectispire.common.domain.issues.TriageStatus;
 import com.asmolabs.vectispire.common.domain.siem.SecurityEventRaised;
 import com.asmolabs.vectispire.common.domain.targets.ScanTarget;
 import com.asmolabs.vectispire.common.domain.text.BoundedText;
+import com.asmolabs.vectispire.core.issues.internal.StandingRuleApplication;
 import com.asmolabs.vectispire.core.issues.persistence.IssueEntity;
 import com.asmolabs.vectispire.core.issues.persistence.IssueRepository;
 import com.asmolabs.vectispire.core.issues.persistence.TriageEventEntity;
@@ -57,13 +59,20 @@ public class IssueSyncService {
     private final Clock clock;
     /** Where a new leak is raised for the SIEM export — an event, so that this module does not depend on it (decision 0033). */
     private final ApplicationEventPublisher events;
+    /** The standing triage rules, applied to what this sync creates and to nothing else (decision 0050). */
+    private final StandingRuleApplication standingRules;
 
     public IssueSyncService(
-            IssueRepository issues, TriageEventRepository history, Clock clock, ApplicationEventPublisher events) {
+            IssueRepository issues,
+            TriageEventRepository history,
+            Clock clock,
+            ApplicationEventPublisher events,
+            StandingRuleApplication standingRules) {
         this.issues = issues;
         this.history = history;
         this.clock = clock;
         this.events = events;
+        this.standingRules = standingRules;
     }
 
     /**
@@ -178,6 +187,9 @@ public class IssueSyncService {
         }
 
         List<IssueEntity> created = new ArrayList<>();
+        // Beside each created issue, the finding as the scanner wrote it: a standing rule matches the whole
+        // values, never the columns' clipped copies (decision 0050 §1).
+        List<StandingRuleApplication.Created> createdWhole = new ArrayList<>();
         List<IssueEntity> reopened = new ArrayList<>();
         List<Reopening> reopenings = new ArrayList<>();
         List<IssueEntity> touched = new ArrayList<>(byFingerprint.size());
@@ -193,6 +205,8 @@ public class IssueSyncService {
                 issue = create(scanId, target, entry.getKey(), finding, moment);
                 issue.setDescription(description);
                 created.add(issue);
+                createdWhole.add(new StandingRuleApplication.Created(issue, new TriageRuleTerms.Candidate(
+                        whole.type(), whole.identifier(), whole.filePath(), whole.tool())));
             } else {
                 if (IssueState.RESOLVED.wireName().equals(issue.getState())) {
                     // Read before the reopening clears them: they are what the history keeps of it.
@@ -225,6 +239,12 @@ public class IssueSyncService {
         if (!reopenings.isEmpty()) {
             history.saveAll(reopenings.stream().map(reopening -> reopening.entry(scanId, moment)).toList());
         }
+
+        // **A standing rule decides only what this sync created, and only its triage** (decision 0050): after
+        // the save gave each new issue its number, in this transaction, before the leak events below so that
+        // each names the rule that settled it. It hides nothing and filters nothing — the issue is open, counted
+        // as seen and resolved like any other — and it never touches an issue that already existed.
+        standingRules.apply(scanId, importSource, target, createdWhole, moment);
 
         // **Once per issue, at its creation.** A leak the next scan sees again is the same leak, and
         // one that comes back after being resolved reopens its issue: neither is announced again.

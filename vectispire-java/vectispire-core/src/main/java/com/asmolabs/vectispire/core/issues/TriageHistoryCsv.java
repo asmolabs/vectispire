@@ -52,7 +52,10 @@ public final class TriageHistoryCsv {
             "decision_previous_resolved_at",
             // After it for the same reason: the status a request queued for approval asked for, empty on
             // every other row.
-            "decision_requested_status");
+            "decision_requested_status",
+            // After it, last again: the standing rule an entry speaks for (decision 0050) — the rule that settled
+            // the issue when origin is `rule`, or whose decision a revocation or an expiry took away.
+            "decision_rule_id");
 
     public static String render(TriageHistory.Repository repository, List<Scan> scans) {
         StringBuilder csv = new StringBuilder();
@@ -102,7 +105,8 @@ public final class TriageHistoryCsv {
                 quote(decision == null ? "" : stamp(decision.expiresAt())),
                 quote(decision == null ? "" : decision.comment()),
                 quote(decision == null ? "" : stamp(decision.previousResolvedAt())),
-                quote(decision == null ? "" : decision.requestedStatus()));
+                quote(decision == null ? "" : decision.requestedStatus()),
+                quote(decision == null || decision.ruleId() == null ? "" : String.valueOf(decision.ruleId())));
     }
 
     private static String component(ObservedIssue issue) {

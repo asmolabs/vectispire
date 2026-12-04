@@ -207,6 +207,14 @@ public class IssueEntity {
     @Column(name = "triage_requested_status", length = 30)
     private String triageRequestedStatus;
 
+    /**
+     * The standing triage rule whose decision the issue carries now (V106, decision 0050): set when a scan or an
+     * import created the issue and the rule settled it, cleared by every later decision — a person's, an expiry,
+     * the rule's revocation. Null on every issue somebody decided.
+     */
+    @Column(name = "triage_rule_id")
+    private Long triageRuleId;
+
     @Column(name = "is_direct_dependency")
     private Boolean isDirectDependency;
 
@@ -638,6 +646,14 @@ public class IssueEntity {
 
     public void setTriageRequestedStatus(String triageRequestedStatus) {
         this.triageRequestedStatus = triageRequestedStatus;
+    }
+
+    public Long getTriageRuleId() {
+        return triageRuleId;
+    }
+
+    public void setTriageRuleId(Long triageRuleId) {
+        this.triageRuleId = triageRuleId;
     }
 
     public Boolean getIsDirectDependency() {

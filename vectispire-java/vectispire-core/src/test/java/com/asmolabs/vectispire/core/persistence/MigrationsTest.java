@@ -81,7 +81,8 @@ class MigrationsTest {
                         "t_report_plugin", "t_report_plugin_manifest", "t_report_plugin_activation",
                         "t_forge_connection", "t_report_run", "t_report_export", "t_forge_discovery",
                         "t_forge_repository", "t_report_document", "t_forge_import_link", "t_forge_review_reading",
-                        "t_integration", "t_account_administration", "t_account_request", "t_scan_evidence");
+                        "t_integration", "t_account_administration", "t_account_request", "t_scan_evidence",
+                        "t_triage_rule");
     }
 
     @Test
@@ -147,8 +148,12 @@ class MigrationsTest {
                         "t_account_administration.administrator_id -> t_user",
                         "t_account_request.account_id -> t_user",
                         "t_account_request.requested_by_id -> t_user",
-                        "t_scan_evidence.scan_id -> t_scan")
-                .hasSize(32)
+                        "t_scan_evidence.scan_id -> t_scan",
+                        // V106: a standing triage rule's issues and history entries name it; the rule itself
+                        // names no scope or proposer by key, since it outlives them as evidence.
+                        "t_issue.triage_rule_id -> t_triage_rule",
+                        "t_issue_triage_event.rule_id -> t_triage_rule")
+                .hasSize(34)
                 .doesNotHaveDuplicates();
     }
 

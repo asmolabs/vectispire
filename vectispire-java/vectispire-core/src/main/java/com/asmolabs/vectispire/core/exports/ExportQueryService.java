@@ -15,8 +15,7 @@ import com.asmolabs.vectispire.common.domain.targets.ScanTarget;
 import com.asmolabs.vectispire.common.domain.vex.OpenVexDocument;
 import com.asmolabs.vectispire.core.exports.internal.PostureReport;
 import com.asmolabs.vectispire.core.gate.GateService;
-import com.asmolabs.vectispire.core.issues.IssueCatalog;
-import com.asmolabs.vectispire.core.issues.IssueViews;
+import com.asmolabs.vectispire.core.issues.ExportableIssues;
 import com.asmolabs.vectispire.core.issues.SlaService;
 import com.asmolabs.vectispire.core.issues.persistence.queries.IssueFilters;
 import com.asmolabs.vectispire.core.settings.BrandingProperties;
@@ -51,7 +50,7 @@ public class ExportQueryService {
      */
     private static final int MAX_EXPORTED = 50_000;
 
-    private final IssueCatalog issues;
+    private final ExportableIssues issues;
     private final GateService gate;
     private final TargetNaming naming;
     private final ExportProperties properties;
@@ -61,7 +60,7 @@ public class ExportQueryService {
     private final ProductVersion version;
 
     public ExportQueryService(
-            IssueCatalog issues,
+            ExportableIssues issues,
             GateService gate,
             TargetNaming naming,
             ExportProperties properties,
@@ -178,9 +177,9 @@ public class ExportQueryService {
                 false,
                 null);
 
-        return issues.issues(filters, MAX_EXPORTED).stream()
-                .map(IssueViews::forExport)
-                .toList();
+        // With the standing rule each ruled issue carries, so that a document names the rule and its approver
+        // where it would name a decider (decision 0050 §4).
+        return issues.exportable(filters, MAX_EXPORTED);
     }
 
     private String targetName(ScanTarget target) {

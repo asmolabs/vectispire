@@ -114,6 +114,10 @@ public abstract class VectispireContextTest {
             "t_epss_score",
             "t_finding",
             "t_issue",
+            // The standing triage rules (V106), after the issues and their history, which name one by a key.
+            // Left out, a rule one test made active would settle the next test's new issues on a target under
+            // the same id.
+            "t_triage_rule",
             // A scan's evidence (V105): its key cascades from the scan, listed all the same so that the order
             // here does not lean on it.
             "t_scan_evidence",

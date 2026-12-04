@@ -130,6 +130,15 @@ public final class IssueViews {
 
     /** The same, from the view — the one mapping. */
     public static ExportableIssue forExport(IssueView issue) {
+        return forExport(issue, null);
+    }
+
+    /**
+     * The same, naming the standing rule whose decision the issue carries ({@link ExportableIssues}).
+     *
+     * @param settledByRule null on an issue a person decided
+     */
+    public static ExportableIssue forExport(IssueView issue, ExportableIssue.SettledByRule settledByRule) {
         return ExportableIssue.builder()
                 .id(issue.id())
                 .fingerprint(issue.fingerprint())
@@ -159,6 +168,7 @@ public final class IssueViews {
                 .firstSeenAt(issue.firstSeenAt())
                 .lastSeenAt(issue.lastSeenAt())
                 .timesSeen(issue.timesSeen())
+                .settledByRule(settledByRule)
                 .build();
     }
 }
