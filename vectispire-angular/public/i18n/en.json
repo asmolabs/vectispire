@@ -1040,6 +1040,13 @@
     "cve_reference": "CVE Reference"
   },
   "exceptions": {
+    "by_rule": "Standing rule #{{id}}",
+    "rules": {
+      "title": "Standing triage rules",
+      "subtitle": "Each rule is one exception with many issues under it: the new issues it matched were settled the moment a scan created them, with the rule’s review date. Its issues are listed above, each naming the rule.",
+      "issues": "Issues",
+      "approved": "Proposed · approved"
+    },
     "title": "Exceptions register",
     "subtitle": "What somebody decided not to fix, and under what terms. A clean backlog means two very different things depending on whether it was cleared or argued away.",
     "granted": "exemptions in force",
@@ -1217,6 +1224,8 @@
     "loaded": "verdicts loaded"
   },
   "history": {
+    "by_rule": "by standing rule #{{id}} — nobody looked at this issue",
+    "about_rule": "standing rule #{{id}}",
     "title": "History",
     "subtitle": "What each scan observed, on which version, and what was decided about it.",
     "repository": "Repository",
@@ -1337,6 +1346,7 @@
   },
   "issues": {
     "propose_rule": "Propose a standing rule",
+    "settled_by_rule": "Settled by standing rule #{{id}}",
     "weekly": {
       "open_at": "Issues open on {{date}}",
       "open_at_category": "Issues {{category}} open on {{date}}",

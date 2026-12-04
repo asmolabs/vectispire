@@ -194,8 +194,23 @@
                                                                 })
                                                         : ('history.reopened' | translate)
                                                 }}</em>
+                                            } @else if (decision.origin === 'rule' && decision.ruleId) {
+                                                <a
+                                                    [routerLink]="['/triage-rules', decision.ruleId]"
+                                                    data-testid="decision-rule"
+                                                    >{{ 'history.by_rule' | translate: { id: decision.ruleId } }}</a
+                                                >
                                             } @else if (decision.actor) {
                                                 {{ 'history.by' | translate }} {{ decision.actor }}
+                                                @if (decision.ruleId) {
+                                                    (<a
+                                                        [routerLink]="['/triage-rules', decision.ruleId]"
+                                                        data-testid="decision-rule"
+                                                        >{{
+                                                            'history.about_rule' | translate: { id: decision.ruleId }
+                                                        }}</a
+                                                    >)
+                                                }
                                             } @else {
                                                 <em>{{ 'history.expired_auto' | translate }}</em>
                                             }

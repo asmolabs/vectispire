@@ -106,7 +106,18 @@
                                         <div class="text-muted-color text-xs mt-1">{{ entry.comment }}</div>
                                     }
                                 </td>
-                                <td class="py-3 pr-4 whitespace-nowrap">{{ entry.actor ?? '—' }}</td>
+                                <td class="py-3 pr-4 whitespace-nowrap">
+                                    @if (entry.rule_id) {
+                                        <!-- Settled by a rule at its creation: no person decided this issue. -->
+                                        <a
+                                            [routerLink]="['/triage-rules', entry.rule_id]"
+                                            data-testid="exception-rule"
+                                            >{{ 'exceptions.by_rule' | translate: { id: entry.rule_id } }}</a
+                                        >
+                                    } @else {
+                                        {{ entry.actor ?? '—' }}
+                                    }
+                                </td>
                                 <td class="py-3 pr-4 whitespace-nowrap">
                                     @if (entry.expires_at) {
                                         <span [class.text-red-700]="entry.lapsed" [class.font-medium]="entry.lapsed">
@@ -141,6 +152,71 @@
                     </tbody>
                 </table>
             </div>
+        }
+
+        @if (ruleRows().length > 0) {
+            <section class="mt-8" data-testid="exception-rules">
+                <div class="font-semibold text-lg mb-1">{{ 'exceptions.rules.title' | translate }}</div>
+                <p class="text-muted-color text-sm mb-3" style="max-width: 72ch">
+                    {{ 'exceptions.rules.subtitle' | translate }}
+                </p>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm" style="border-collapse: collapse">
+                        <thead>
+                            <tr class="text-left text-muted-color border-b border-surface-200 dark:border-surface-700">
+                                <th class="py-2 pr-4 font-medium">{{ 'triage_rules.col_rule' | translate }}</th>
+                                <th class="py-2 pr-4 font-medium">{{ 'triage_rules.col_match' | translate }}</th>
+                                <th class="py-2 pr-4 font-medium">{{ 'triage_rules.col_scope' | translate }}</th>
+                                <th class="py-2 pr-4 font-medium">{{ 'exceptions.column.decision' | translate }}</th>
+                                <th class="py-2 pr-4 font-medium">{{ 'exceptions.rules.issues' | translate }}</th>
+                                <th class="py-2 pr-4 font-medium whitespace-nowrap">
+                                    {{ 'exceptions.column.expiry' | translate }}
+                                </th>
+                                <th class="py-2 pr-4 font-medium">{{ 'exceptions.rules.approved' | translate }}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @for (row of ruleRows(); track row.rule.rule_id) {
+                                <tr class="border-b border-surface-100 dark:border-surface-800 align-top">
+                                    <td class="py-3 pr-4 whitespace-nowrap">
+                                        <a [routerLink]="['/triage-rules', row.rule.rule_id]">{{
+                                            'triage_rules.rule_number' | translate: { id: row.rule.rule_id }
+                                        }}</a>
+                                        <div class="mt-1"><p-tag [value]="row.stateLabel" [severity]="row.tone" /></div>
+                                    </td>
+                                    <td class="py-3 pr-4">
+                                        <div>{{ row.typeLabel }}</div>
+                                        @if (row.rule.identifier) {
+                                            <div class="font-mono text-xs">{{ row.rule.identifier }}</div>
+                                        }
+                                        <div class="font-mono text-xs text-muted-color">{{ row.rule.path_glob }}</div>
+                                    </td>
+                                    <td class="py-3 pr-4">{{ row.scopeText }}</td>
+                                    <td class="py-3 pr-4">
+                                        <div>{{ row.decisionText }}</div>
+                                        @if (row.rule.comment) {
+                                            <div class="text-muted-color text-xs mt-1">{{ row.rule.comment }}</div>
+                                        }
+                                    </td>
+                                    <td class="py-3 pr-4" data-testid="exception-rule-issues">{{ row.rule.issues }}</td>
+                                    <td class="py-3 pr-4 whitespace-nowrap">
+                                        {{ row.rule.expires_at | date: 'dd/MM/yyyy' }}
+                                    </td>
+                                    <td class="py-3 pr-4">
+                                        <div>{{ row.rule.proposed_by }}</div>
+                                        @if (row.rule.approved_by) {
+                                            <div class="text-muted-color text-xs">
+                                                {{ row.rule.approved_by }} ·
+                                                {{ row.rule.approved_at | date: 'dd/MM/yyyy' }}
+                                            </div>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </section>
         }
 
         @if (hasMore()) {

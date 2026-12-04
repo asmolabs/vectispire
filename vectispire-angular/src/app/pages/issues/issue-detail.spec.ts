@@ -250,6 +250,71 @@ describe('the issue detail', () => {
         expect(text()).not.toBe(english);
     });
 
+    /**
+     * Decision 0050 §4: an issue a standing rule settled at its creation has no actor — nobody looked at it —
+     * and must not read as "expired automatically", the sentence an entry without an actor fell back on.
+     */
+    it('says a standing rule settled the issue, links to the rule, and attributes the decision to nobody', async () => {
+        await load({
+            ...ISSUE,
+            triageStatus: 'will_not_fix',
+            triageRuleId: 42,
+            decisions: [
+                {
+                    fromStatus: 'under_review',
+                    toStatus: 'will_not_fix',
+                    justification: null,
+                    comment: 'Placeholders written for the tests.',
+                    actor: null,
+                    origin: 'rule',
+                    ruleId: 42,
+                    occurredAt: '2026-12-04T08:00:00Z',
+                    expiresAt: '2027-02-01T00:00:00Z',
+                    scanId: 34,
+                    version: null,
+                    previousResolvedAt: null
+                }
+            ]
+        });
+        const dom = fixture.nativeElement as HTMLElement;
+
+        expect(dom.querySelector('[data-testid="issue-triage-rule"] a')?.getAttribute('href')).toBe('/triage-rules/42');
+        expect(dom.querySelector('[data-testid="issue-triage-rule"]')?.textContent).toContain(
+            'Settled by standing rule #42'
+        );
+        const entry = dom.querySelector<HTMLAnchorElement>('[data-testid="decision-rule"]')!;
+        expect(entry.getAttribute('href')).toBe('/triage-rules/42');
+        expect(entry.textContent).toContain('by standing rule #42');
+        expect(dom.textContent).not.toContain('expired automatically');
+    });
+
+    it('names the rule a revocation gave the issue back from, beside the person who revoked it', async () => {
+        await load({
+            ...ISSUE,
+            decisions: [
+                {
+                    fromStatus: 'will_not_fix',
+                    toStatus: 'under_review',
+                    justification: null,
+                    comment: 'Standing rule 42 revoked',
+                    actor: 'sec.lead',
+                    origin: 'review',
+                    ruleId: 42,
+                    occurredAt: '2026-12-05T08:00:00Z',
+                    expiresAt: null,
+                    scanId: null,
+                    version: null,
+                    previousResolvedAt: null
+                }
+            ]
+        });
+        const dom = fixture.nativeElement as HTMLElement;
+
+        expect(dom.textContent).toContain('sec.lead');
+        expect(dom.querySelector('[data-testid="decision-rule"]')?.textContent).toContain('standing rule #42');
+        expect(dom.querySelector('[data-testid="issue-triage-rule"]')).toBeNull();
+    });
+
     it('shows a status it has no word for as the server sent it, never as a key path', async () => {
         await load({ ...ISSUE, triageStatus: 'deferred' });
 

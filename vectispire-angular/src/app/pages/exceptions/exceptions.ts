@@ -1,6 +1,7 @@
 import { DatePipe } from '@angular/common';
 import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { ButtonModule } from '@openng/optimus-ui/button';
 import { DialogModule } from '@openng/optimus-ui/dialog';
 import { InputTextModule } from '@openng/optimus-ui/inputtext';
@@ -11,7 +12,10 @@ import { IssuesApi } from '@/app/core/api/issues.api';
 import { I18nService } from '@/app/core/i18n/i18n.service';
 import { SessionStore } from '@/app/core/session.store';
 import { TranslatePipe } from '@/app/core/i18n/translate.pipe';
-import type { ExceptionEntry, ExceptionsRegister, ReviewOutcome } from '@/app/core/api.models';
+import type { ExceptionEntry, ExceptionsRegister, ReviewOutcome, RuleException } from '@/app/core/api.models';
+import { findingTypeLabel } from '@/app/shared/finding-types';
+import { triageRuleStateLabel, triageRuleStateTone } from '@/app/shared/triage-rule-state';
+import { RuleScopes } from '../triage-rules/rule-scopes';
 import { SeverityLabelPipe, severityTone } from '@/app/shared/severity';
 import { triageStatusLabel } from '@/app/shared/triage-status';
 
@@ -38,6 +42,7 @@ const GRANTED_DECISIONS: readonly string[] = ['not_affected', 'will_not_fix'];
     imports: [
         DatePipe,
         FormsModule,
+        RouterLink,
         ButtonModule,
         DialogModule,
         InputTextModule,
@@ -46,6 +51,7 @@ const GRANTED_DECISIONS: readonly string[] = ['not_affected', 'will_not_fix'];
         TranslatePipe,
         SeverityLabelPipe
     ],
+    providers: [RuleScopes],
     changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './exceptions.html'
 })
@@ -53,6 +59,7 @@ export class Exceptions {
     private readonly issuesApi = inject(IssuesApi);
     private readonly session = inject(SessionStore);
     private readonly i18n = inject(I18nService);
+    private readonly scopes = inject(RuleScopes);
 
     readonly register = signal<ExceptionsRegister | null>(null);
     readonly error = signal<string | null>(null);
@@ -112,6 +119,24 @@ export class Exceptions {
     );
 
     /**
+     * The standing rules (decision 0050 §4): one exception each, with many issues under it, read from the
+     * register's first page — the only one that carries them. A page read with a cursor leaves them as they
+     * were rather than emptying them.
+     */
+    readonly rules = signal<RuleException[]>([]);
+
+    readonly ruleRows = computed(() =>
+        this.rules().map((rule) => ({
+            rule,
+            stateLabel: triageRuleStateLabel(this.i18n, rule.state),
+            tone: triageRuleStateTone(rule.state),
+            typeLabel: findingTypeLabel(this.i18n, rule.finding_type),
+            decisionText: triageStatusLabel(this.i18n, rule.decision),
+            scopeText: this.scopes.describe(rule.repository_id, rule.project_id)
+        }))
+    );
+
+    /**
      * La ligne en cours de revue, et ce que le formulaire porte. Signals, so that `incomplete` can be
      * a computed: a plain field written by the form would leave it reading the value it first saw.
      */
@@ -142,9 +167,17 @@ export class Exceptions {
             next: (data) => {
                 this.register.set(data);
                 this.loaded.update((rows) => (cursor ? [...rows, ...data.entries] : data.entries));
+                if (!cursor) this.showRules(data);
             },
             error: (failure) => this.error.set(messageOf(failure, this.i18n.t('exceptions.load_failed')))
         });
+    }
+
+    /** The scopes are named only when there is a rule to name them for: no read on a register without one. */
+    private showRules(data: ExceptionsRegister): void {
+        const rules = data.rules ?? [];
+        this.rules.set(rules);
+        if (rules.length > 0) this.scopes.load();
     }
 
     openReview(entry: ExceptionEntry): void {
@@ -190,6 +223,7 @@ export class Exceptions {
                     // do.
                     this.register.set(data);
                     this.loaded.set(data.entries);
+                    this.showRules(data);
                     this.reviewing.set(null);
                     this.busy.set(false);
                 },

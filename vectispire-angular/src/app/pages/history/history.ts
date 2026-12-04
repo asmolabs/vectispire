@@ -1,5 +1,6 @@
 import { DatePipe, LowerCasePipe } from '@angular/common';
 import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { ButtonModule } from '@openng/optimus-ui/button';
 import { CardModule } from '@openng/optimus-ui/card';
 import { MessageModule } from '@openng/optimus-ui/message';
@@ -59,6 +60,7 @@ import { IssueStatePipe, ScanStatusPipe } from '@/app/shared/scan-status';
     imports: [
         DatePipe,
         LowerCasePipe,
+        RouterLink,
         CardModule,
         TableModule,
         TagModule,
