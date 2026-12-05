@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 05/12/2026, `ead0c7924` sur `rust-2` + 30 fichier(s) non commités.
+État au 05/12/2026, `004ea4d9b` sur `rust-2` + 1 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -35,6 +35,8 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | 02/12/2026 | MySQL 8.4 LTS : l'ajouter à la campagne Rust (seul 9.4 tourne aujourd'hui) ? | produit | La campagne Java tourne 8.4 et 9.x. |
 
 ## Prochaines étapes
+
+_En cours (05/12/2026), deux agents en parallèle : **le triage et les écrans** (triage des issues avec son verrou de révision et l'expiration des acceptations, écrans Dioxus du backlog, du détail d'une issue et des scans) et **l'administration** côté serveur (comptes, équipes et leurs droits, clés d'API, sources SARIF ; les écrans suivront)._
 
 1. **Les écrans du cœur** : backlog et triage des issues, cibles (création, édition, suppression), scans — sur les routes désormais servies.
 2. **Comptes, équipes, clés d'API et sources SARIF** (administration), puis MFA et SSO.
@@ -238,6 +240,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-05 | `004ea4d9b` | feat(rust): the CI/CD imports and exports, and the gate's verdict register |
 | 2026-12-05 | `ead0c7924` | docs(rust): the dashboard — the CI/CD imports and exports in progress |
 | 2026-12-04 | `9326d6ba4` | feat(rust): the SIEM export, and the CI/CD API's first block with integration keys |
 | 2026-12-04 | `6f9154e5c` | docs(rust): the dashboard — the SIEM export and the CI/CD API in progress |
