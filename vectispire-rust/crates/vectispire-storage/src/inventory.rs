@@ -86,6 +86,55 @@ pub async fn components_in<'t, 'c: 't>(
     }
 }
 
+/// Completes the repository's newest completed scan with the newest build SBOM that may speak for it
+/// — `BuildSbomInventory.completeNewest` — in the caller's transaction, and answers that scan; `None`
+/// when the repository has no completed scan, or when that scan kept no inventory (neither its SBOM
+/// nor a component row): **the build's word completes a scanner's inventory, it does not stand in for
+/// a scan that did not look** (decision 0007). Newest is the highest id. Asked when nothing moved, it
+/// writes nothing — the rewrite is [`completion::recomplete`]'s, the same a scan's result applies.
+pub async fn complete_newest_in<'t, 'c: 't>(
+    transaction: impl Into<InTransaction<'t, 'c>>,
+    repository: RepositoryId,
+) -> Result<Option<i64>> {
+    #[derive(sqlx::FromRow)]
+    struct Newest {
+        id: i64,
+        sbom_stored: i64,
+        components: i64,
+    }
+    let mut tx = transaction.into();
+    let newest: Option<Newest> = within!(&mut tx, |conn, engine| {
+        let text = format!(
+            "select s.id, {} as sbom_stored,
+                    (select {} from t_component c where c.scan_id = s.id) as components
+               from t_scan s where s.repo_id = ? and s.status = 'completed'
+              order by s.id desc limit 1",
+            engine.as_bigint("case when s.sbom is null then 0 else 1 end"),
+            engine.as_bigint("count(*)"),
+        );
+        sqlx::query_as::<_, Newest>(&engine.sql(&text))
+            .bind(repository.0)
+            .fetch_optional(&mut *conn)
+            .await?
+    });
+    // The SBOM stored, or the rows it left: the retention purges the payload and keeps the inventory,
+    // which the component rules go on reading — a scan purged after indexing is completed as well.
+    let Some(newest) = newest.filter(|n| n.sbom_stored != 0 || n.components != 0) else {
+        return Ok(None);
+    };
+    let scan = scan_facts(&mut tx, newest.id).await?;
+    let build = newest_build(&mut tx, repository.0, &scan.branch).await?;
+    let stored = lock_rows(&mut tx, newest.id).await?;
+    if let Some(rewrite) = completion::recomplete(stored, build.as_ref()) {
+        remove_rows(&mut tx, &rewrite.remove).await?;
+        for (id, row) in &rewrite.update {
+            update_row(&mut tx, *id, row).await?;
+        }
+        insert_components(&mut tx, &scan, &rewrite.add).await?;
+    }
+    Ok(Some(newest.id))
+}
+
 /// Records what the scan discovered of its repository's API surface — `ApiInventoryService.record` —
 /// in the caller's transaction. **Each half is replaced only when its analyzer ran**: `None` leaves
 /// that half's rows alone, `Some(&[])` clears them. The two arrive as the result carried them, never

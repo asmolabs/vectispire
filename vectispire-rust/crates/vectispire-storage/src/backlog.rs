@@ -23,15 +23,15 @@
 
 pub use crate::InTransaction;
 use crate::{Database, Engine, StorageError, flag, on, within};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use time::OffsetDateTime;
 use vectispire_domain::backlog::{
-    Filed, Grouped, Issue, MissingToolKey, ResolutionScope, Triage, TriageEntry, TriageOrigin,
-    describe, resolution_seconds,
+    Filed, Grouped, ImportObservation, Issue, MissingToolKey, ResolutionScope, Triage, TriageEntry,
+    TriageOrigin, describe, resolution_seconds,
 };
 use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::{FindingType, IssueState, Severity, TriageStatus};
-use vectispire_domain::observation::{Observation, Reconciliation};
+use vectispire_domain::observation::{Observation, ObservedFinding, Reconciliation};
 use vectispire_domain::target::ScanTarget;
 
 /// Fingerprints per lookup, and tools per resolution query: far under every engine's ceiling of bind
@@ -109,8 +109,68 @@ pub async fn fold_in<'t, 'c: 't>(
     observation: &Observation,
     now: Instant,
 ) -> Result<Fold, FoldError> {
-    let mut tx = transaction.into();
-    let grouped = Grouped::of(observation)?;
+    fold_sighting(
+        transaction.into(),
+        &Sighting {
+            target: observation.target,
+            findings: &observation.findings,
+            scope: ResolutionScope::of(observation),
+            descriptions: &observation.descriptions,
+            scan_id: Some(observation.scan_id),
+            import_source: None,
+        },
+        now,
+    )
+    .await
+}
+
+/// Folds a declared source's import into its repository's issues, in the caller's transaction —
+/// Java's `IssueSyncService.syncImport`. The issues it opens name no scan, every issue it touches
+/// carries the source's slug (`import_source`), and **only the tools it carried are resolved**: an
+/// issue of another tool, of a plugin or of a scan is never closed by an import.
+///
+/// On [`FoldError::changed_meanwhile`] roll the transaction back and run the whole write again, as
+/// for a scan: a person's triage committed meanwhile is kept, never put back.
+pub async fn fold_import_in<'t, 'c: 't>(
+    transaction: impl Into<InTransaction<'t, 'c>>,
+    import: &ImportObservation,
+    now: Instant,
+) -> Result<Fold, FoldError> {
+    let none = BTreeMap::new();
+    fold_sighting(
+        transaction.into(),
+        &Sighting {
+            target: import.target,
+            findings: &import.findings,
+            scope: ResolutionScope::of_tools(&import.tools),
+            descriptions: &none,
+            scan_id: None,
+            import_source: Some(&import.source),
+        },
+        now,
+    )
+    .await
+}
+
+/// What one sighting brings to the fold — a scan's or an import's.
+struct Sighting<'a> {
+    target: ScanTarget,
+    findings: &'a [ObservedFinding],
+    scope: ResolutionScope<'a>,
+    descriptions: &'a BTreeMap<String, String>,
+    /// `None` for an import: no scan saw it.
+    scan_id: Option<i64>,
+    /// The declared source an import came from, kept on every issue it touches; `None` for a scan,
+    /// which leaves the column as it was.
+    import_source: Option<&'a str>,
+}
+
+async fn fold_sighting(
+    mut tx: InTransaction<'_, '_>,
+    observation: &Sighting<'_>,
+    now: Instant,
+) -> Result<Fold, FoldError> {
+    let grouped = Grouped::of_findings(observation.target, observation.findings)?;
     let fingerprints: Vec<&str> = grouped
         .distinct
         .iter()
@@ -123,7 +183,7 @@ pub async fn fold_in<'t, 'c: 't>(
     let mut reopenings = Vec::new();
     let mut ids: HashMap<&str, i64> = HashMap::with_capacity(grouped.distinct.len());
     for (fingerprint, finding) in &grouped.distinct {
-        let description = describe(finding, &observation.descriptions);
+        let description = describe(finding, observation.descriptions);
         let filed = if let Some(Read {
             mut filed,
             revision,
@@ -132,7 +192,7 @@ pub async fn fold_in<'t, 'c: 't>(
             let reopened = filed
                 .issue
                 .seen_again(finding, description, observation.scan_id, now);
-            update_seen(&mut tx, &filed, revision).await?;
+            update_seen(&mut tx, &filed, revision, observation.import_source).await?;
             if let Some(reopened) = reopened {
                 reopenings.push(reopened.entry(&filed, observation.scan_id, now));
                 reopened_issues.push(filed.clone());
@@ -148,7 +208,7 @@ pub async fn fold_in<'t, 'c: 't>(
                 now,
             );
             let filed = Filed {
-                id: insert(&mut tx, &issue).await?,
+                id: insert(&mut tx, &issue, observation.import_source).await?,
                 issue,
             };
             new_issues.push(filed.clone());
@@ -162,14 +222,8 @@ pub async fn fold_in<'t, 'c: 't>(
     }
 
     let seen: HashSet<&str> = fingerprints.iter().copied().collect();
-    let resolved = resolve_disappeared(
-        &mut tx,
-        observation.target,
-        &ResolutionScope::of(observation),
-        &seen,
-        now,
-    )
-    .await?;
+    let resolved =
+        resolve_disappeared(&mut tx, observation.target, &observation.scope, &seen, now).await?;
 
     let issue_ids = grouped
         .per_finding
@@ -228,6 +282,39 @@ async fn fold_once(
         let mut transaction = pool.begin().await?;
         // Dropped without a commit on failure: sqlx rolls it back.
         let fold = fold_in(&mut transaction, observation, now).await?;
+        transaction.commit().await?;
+        Ok(fold)
+    })
+}
+
+/// [`fold_import_in`] in a transaction of its own, committed — folded again, up to
+/// [`WRITE_ATTEMPTS`] times, when an issue changed meanwhile.
+pub async fn fold_import(
+    db: &Database,
+    import: &ImportObservation,
+    now: Instant,
+) -> Result<Fold, FoldError> {
+    let mut attempt = 1;
+    loop {
+        match fold_import_once(db, import, now).await {
+            Err(conflict) if conflict.changed_meanwhile() && attempt < WRITE_ATTEMPTS => {
+                tracing::info!(source = %import.source, attempt = attempt + 1, error = %conflict,
+                    "an issue the import folds changed meanwhile; folding again");
+                attempt += 1;
+            }
+            outcome => return outcome,
+        }
+    }
+}
+
+async fn fold_import_once(
+    db: &Database,
+    import: &ImportObservation,
+    now: Instant,
+) -> Result<Fold, FoldError> {
+    on!(db, |pool, _engine| {
+        let mut transaction = pool.begin().await?;
+        let fold = fold_import_in(&mut transaction, import, now).await?;
         transaction.commit().await?;
         Ok(fold)
     })
@@ -451,12 +538,12 @@ const INSERT: &str = "insert into t_issue (repo_id, container_id, fingerprint, t
         package_version, file_path, line, is_direct_dependency, severity, owasp_category, source, epss_score,
         cvss_score, cvss_vector, fix_state, fix_versions, link, is_kev, tool, tool_name, tool_version, description,
         state, first_seen_at, last_seen_at, first_seen_scan_id, last_seen_scan_id, times_seen, triage_status,
-        reachability, revision)
-    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UNKNOWN', 0)";
+        import_source, reachability, revision)
+    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UNKNOWN', 0)";
 
 /// The binds of [`INSERT`], the same on both engines.
 macro_rules! bind_new {
-    ($query:expr, $issue:expr, $target:expr) => {{
+    ($query:expr, $issue:expr, $target:expr, $import_source:expr) => {{
         let issue: &Issue = $issue;
         let (repo, container) = match $target {
             ScanTarget::Repository(id) => (Some(id.0), None),
@@ -495,11 +582,16 @@ macro_rules! bind_new {
             .bind(issue.last_seen_scan_id)
             .bind(issue.times_seen)
             .bind(issue.triage.status.wire_name())
+            .bind($import_source)
     }};
 }
 
 /// Files a new issue; its id — `last_insert_id` on MySQL, `returning id` on PostgreSQL.
-async fn insert(tx: &mut InTransaction<'_, '_>, issue: &Issue) -> Result<i64, FoldError> {
+async fn insert(
+    tx: &mut InTransaction<'_, '_>,
+    issue: &Issue,
+    import_source: Option<&str>,
+) -> Result<i64, FoldError> {
     let created_meanwhile = |error: sqlx::Error| match error.as_database_error() {
         Some(database) if database.is_unique_violation() => FoldError::IssueCreated {
             fingerprint: issue.fingerprint.clone(),
@@ -508,7 +600,7 @@ async fn insert(tx: &mut InTransaction<'_, '_>, issue: &Issue) -> Result<i64, Fo
     };
     match tx {
         InTransaction::MySql(transaction) => {
-            let done = bind_new!(sqlx::query(INSERT), issue, issue.target)
+            let done = bind_new!(sqlx::query(INSERT), issue, issue.target, import_source)
                 .execute(&mut ***transaction)
                 .await
                 .map_err(created_meanwhile)?;
@@ -517,10 +609,15 @@ async fn insert(tx: &mut InTransaction<'_, '_>, issue: &Issue) -> Result<i64, Fo
         }
         InTransaction::Postgres(transaction) => {
             let sql = format!("{} returning id", Engine::Postgres.sql(INSERT));
-            bind_new!(sqlx::query_scalar::<_, i64>(&sql), issue, issue.target)
-                .fetch_one(&mut ***transaction)
-                .await
-                .map_err(created_meanwhile)
+            bind_new!(
+                sqlx::query_scalar::<_, i64>(&sql),
+                issue,
+                issue.target,
+                import_source
+            )
+            .fetch_one(&mut ***transaction)
+            .await
+            .map_err(created_meanwhile)
         }
     }
 }
@@ -530,6 +627,7 @@ async fn update_seen(
     tx: &mut InTransaction<'_, '_>,
     filed: &Filed,
     revision: i64,
+    import_source: Option<&str>,
 ) -> Result<(), FoldError> {
     let issue = &filed.issue;
     let updated = within!(tx, |conn, engine| {
@@ -538,7 +636,8 @@ async fn update_seen(
                 source = ?, epss_score = ?, cvss_score = ?, cvss_vector = ?, fix_state = ?, fix_versions = ?, link = ?,
                 is_kev = ?, tool_name = ?, tool_version = ?, description = ?, state = ?, last_seen_at = ?,
                 last_seen_scan_id = ?, times_seen = ?, resolved_at = ?, resolution_seconds = ?, triage_status = ?,
-                triage_justification = ?, triaged_by = ?, triaged_at = ?, revision = revision + 1
+                triage_justification = ?, triaged_by = ?, triaged_at = ?,
+                import_source = coalesce(?, import_source), revision = revision + 1
           where id = ? and revision = ?",
     ))
     .bind(&issue.package_version)
@@ -567,6 +666,9 @@ async fn update_seen(
     .bind(&issue.triage.justification)
     .bind(&issue.triage.triaged_by)
     .bind(issue.triage.triaged_at.map(Instant::offset_date_time))
+    // A scan leaves the source that last imported the issue; an import names itself (Java sets it only
+    // when non-null).
+    .bind(import_source)
     .bind(filed.id)
     .bind(revision)
     .execute(&mut *conn)

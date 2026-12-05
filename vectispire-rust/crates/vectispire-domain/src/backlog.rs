@@ -13,7 +13,7 @@ use crate::issue::{FindingIdentity, FindingType, Fingerprint, IssueState, Severi
 use crate::observation::{Observation, ObservedFinding};
 use crate::target::ScanTarget;
 use crate::text::{non_blank, truncate_utf16};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// The ceiling of free text in a `text` column — Java's `BoundedText.TEXT_MAX`: 16,000 UTF-16 units
 /// is at most 48,000 bytes, which always fits MySQL's 65,535-byte `TEXT`.
@@ -91,14 +91,21 @@ pub struct Grouped<'a> {
 
 impl<'a> Grouped<'a> {
     pub fn of(observation: &'a Observation) -> Result<Self, MissingToolKey> {
-        let per_finding = observation
-            .findings
+        Self::of_findings(observation.target, &observation.findings)
+    }
+
+    /// `findings` of `target`, a scan's or an import's.
+    pub fn of_findings(
+        target: ScanTarget,
+        findings: &'a [ObservedFinding],
+    ) -> Result<Self, MissingToolKey> {
+        let per_finding = findings
             .iter()
-            .map(|finding| fingerprint_of(observation.target, finding))
+            .map(|finding| fingerprint_of(target, finding))
             .collect::<Result<Vec<_>, _>>()?;
         let mut first: HashMap<&Fingerprint, usize> = HashMap::new();
         let mut distinct = Vec::new();
-        for (fingerprint, finding) in per_finding.iter().zip(&observation.findings) {
+        for (fingerprint, finding) in per_finding.iter().zip(findings) {
             if !first.contains_key(fingerprint) {
                 first.insert(fingerprint, distinct.len());
                 distinct.push((fingerprint.clone(), finding));
@@ -286,7 +293,7 @@ impl Issue {
         fingerprint: &Fingerprint,
         finding: &ObservedFinding,
         description: Option<String>,
-        scan_id: i64,
+        scan_id: Option<i64>,
         now: Instant,
     ) -> Self {
         let clipped = Clipped::from(finding);
@@ -320,20 +327,20 @@ impl Issue {
             last_seen_at: now,
             resolved_at: None,
             resolution_seconds: None,
-            first_seen_scan_id: Some(scan_id),
-            last_seen_scan_id: Some(scan_id),
+            first_seen_scan_id: scan_id,
+            last_seen_scan_id: scan_id,
             times_seen: 1,
             triage: Triage::under_review(),
         }
     }
 
-    /// Seen again by a scan — Java's reopening then `refresh`. What the reopening left behind when
-    /// the issue was resolved, `None` when it was open.
+    /// Seen again by a scan — or by an import, which names no scan (`None`): Java's reopening then
+    /// `refresh`. What the reopening left behind when the issue was resolved, `None` when it was open.
     pub fn seen_again(
         &mut self,
         finding: &ObservedFinding,
         description: Option<String>,
-        scan_id: i64,
+        scan_id: Option<i64>,
         now: Instant,
     ) -> Option<Reopened> {
         let reopened = (self.state == IssueState::Resolved).then(|| {
@@ -368,7 +375,7 @@ impl Issue {
     /// tell direct from transitive, and an older agent does not send the OWASP category. The package
     /// version is refreshed although it is not in the fingerprint — one outdated dependency across
     /// three bumps is one issue whose displayed version follows.
-    fn refresh(&mut self, finding: &ObservedFinding, scan_id: i64, now: Instant) {
+    fn refresh(&mut self, finding: &ObservedFinding, scan_id: Option<i64>, now: Instant) {
         let clipped = Clipped::from(finding);
         keep_unless_given(&mut self.package_version, clipped.package_version);
         keep_unless_given(&mut self.line, finding.line);
@@ -388,7 +395,9 @@ impl Issue {
         // second scan arriving before it would stop the gate failing on it.
         self.kev |= finding.kev;
         self.last_seen_at = now;
-        self.last_seen_scan_id = Some(scan_id);
+        // An import names no scan, and Java writes its `null` over the last scan's: the import's own
+        // record is the sighting's evidence.
+        self.last_seen_scan_id = scan_id;
         self.times_seen = self.times_seen.saturating_add(1);
         self.state = IssueState::Open;
         self.resolved_at = None;
@@ -430,7 +439,7 @@ impl Reopened {
     /// `fixed`, or a judgement that survives unchanged), the one the issue now carries, the
     /// resolution it ended, and the scan that saw the issue again. Nobody decided: no actor.
     #[must_use]
-    pub fn entry(&self, issue: &Filed, scan_id: i64, now: Instant) -> TriageEntry {
+    pub fn entry(&self, issue: &Filed, scan_id: Option<i64>, now: Instant) -> TriageEntry {
         TriageEntry {
             issue_id: issue.id,
             from_status: self.triage_before,
@@ -439,9 +448,23 @@ impl Reopened {
             origin: TriageOrigin::Reopening,
             occurred_at: now,
             previous_resolved_at: self.resolved_before,
-            scan_id: Some(scan_id),
+            scan_id,
         }
     }
+}
+
+/// What a declared source's import observed — Java's `IssueSyncService.syncImport`: **no scan**
+/// (the issues it opens name none; the import's own row is the evidence), the source's slug kept on
+/// every issue it touches as provenance (`import_source`), and **only its own tools resolved**: an
+/// issue of another tool, of a plugin or of a scan is never closed by an import.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImportObservation {
+    pub target: ScanTarget,
+    /// The declared source's slug.
+    pub source: String,
+    pub findings: Vec<ObservedFinding>,
+    /// The tool keys (`import:<source>/<tool>`) whose runs the import carried.
+    pub tools: BTreeSet<String>,
 }
 
 /// What a scan may resolve when it did not see an issue again (decision 0007): the types it looked
@@ -474,6 +497,20 @@ impl<'a> ResolutionScope<'a> {
         }
     }
 
+    /// An import's: no type, only the tools whose runs it carried — Java's `syncImport`, which passes
+    /// no scanned type at all.
+    #[must_use]
+    pub fn of_tools(tools: &'a BTreeSet<String>) -> Self {
+        Self {
+            types: Vec::new(),
+            tools: tools
+                .iter()
+                .map(String::as_str)
+                .filter(|tool| non_blank(Some(tool)).is_some())
+                .collect(),
+        }
+    }
+
     /// Nothing at all when the scan looked at nothing — the guard that makes a malformed call
     /// harmless rather than destructive.
     #[must_use]
@@ -497,7 +534,6 @@ mod tests {
     use super::*;
     use crate::issue::{ToolKey, tool_fingerprint};
     use crate::target::{ContainerId, RepositoryId};
-    use std::collections::BTreeSet;
 
     const REPO: ScanTarget = ScanTarget::Repository(RepositoryId(3));
 
@@ -545,7 +581,7 @@ mod tests {
 
     fn opened(f: &ObservedFinding) -> Issue {
         let fingerprint = fingerprint_of(REPO, f).unwrap_or_else(|e| panic!("{e}"));
-        Issue::opened(REPO, &fingerprint, f, None, 7, now())
+        Issue::opened(REPO, &fingerprint, f, None, Some(7), now())
     }
 
     #[test]
@@ -663,7 +699,7 @@ mod tests {
         again.package_version = Some("1.1".to_owned());
         again.severity = Severity::Critical;
         let later = now() + crate::instant::Duration::hours(1);
-        assert_eq!(issue.seen_again(&again, None, 8, later), None);
+        assert_eq!(issue.seen_again(&again, None, Some(8), later), None);
         assert_eq!(issue.epss_score, Some(0.97));
         assert!(
             issue.kev,
@@ -682,8 +718,8 @@ mod tests {
     fn a_description_is_given_only_to_an_issue_without_one() {
         let f = finding(FindingType::Vulnerability, "CVE-1");
         let mut issue = opened(&f);
-        issue.seen_again(&f, Some("first".to_owned()), 8, now());
-        issue.seen_again(&f, Some("second".to_owned()), 9, now());
+        issue.seen_again(&f, Some("first".to_owned()), Some(8), now());
+        issue.seen_again(&f, Some("second".to_owned()), Some(9), now());
         assert_eq!(issue.description.as_deref(), Some("first"));
     }
 
@@ -706,7 +742,7 @@ mod tests {
                 triaged_at: Some(now()),
             };
             issue.resolve_at(resolved_at);
-            let reopened = issue.seen_again(&f, None, 9, back);
+            let reopened = issue.seen_again(&f, None, Some(9), back);
             assert_eq!(
                 reopened,
                 Some(Reopened {
@@ -730,7 +766,7 @@ mod tests {
                             id: 41,
                             issue: issue.clone(),
                         },
-                        9,
+                        Some(9),
                         back,
                     )
                 })
@@ -784,5 +820,44 @@ mod tests {
         let mut critical = finding(FindingType::Vulnerability, "CVE-1");
         critical.severity = Severity::Critical;
         assert!(!opened(&critical).is_leak());
+    }
+
+    #[test]
+    fn an_import_names_no_scan_and_resolves_only_its_own_tools() {
+        let tools: BTreeSet<String> = ["import:ci/semgrep".to_owned(), " ".to_owned()].into();
+        let scope = ResolutionScope::of_tools(&tools);
+        assert!(scope.types.is_empty());
+        assert_eq!(scope.tools, ["import:ci/semgrep"]);
+        let mut f = finding(FindingType::Imported, "python.eval");
+        f.tool = Some("import:ci/semgrep".to_owned());
+        let fingerprint = fingerprint_of(REPO, &f).expect("fingerprint");
+        let mut issue = Issue::opened(REPO, &fingerprint, &f, None, None, now());
+        assert_eq!(
+            (issue.first_seen_scan_id, issue.last_seen_scan_id),
+            (None, None)
+        );
+        let mut scanned = issue.clone();
+        scanned.seen_again(&f, None, Some(4), now());
+        assert_eq!(scanned.last_seen_scan_id, Some(4));
+        scanned.seen_again(&f, None, None, now());
+        assert_eq!(
+            scanned.last_seen_scan_id, None,
+            "an import writes Java's null over the scan"
+        );
+        issue.resolve_at(now() + crate::instant::Duration::seconds(5));
+        let reopened = issue.seen_again(&f, None, None, now()).expect("reopened");
+        assert_eq!(
+            reopened
+                .entry(
+                    &Filed {
+                        id: 1,
+                        issue: issue.clone()
+                    },
+                    None,
+                    now()
+                )
+                .scan_id,
+            None
+        );
     }
 }

@@ -32,6 +32,14 @@ required-features = ["db-tests"]
 name = "siem"
 required-features = ["db-tests"]
 
+[[test]]
+name = "exports"
+required-features = ["db-tests"]
+
+[[test]]
+name = "imports"
+required-features = ["db-tests"]
+
 [[bin]]
 name = "vectispire"
 path = "src/main.rs"

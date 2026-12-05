@@ -51,6 +51,10 @@ hex = "0.4"
 hkdf = "0.12"
 hmac = "0.12"
 http = "1"
+# The imports' readers (`vectispire_domain::imports`): XML that resolves nothing — no DTD, no entity —
+# and a zip read entry by entry, inflated through a counter. Pure Rust, no default features.
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
+quick-xml = { version = "0.42", default-features = false }
 rand_core = { version = "0.6", features = ["getrandom"] }
 scrypt = { version = "0.11", default-features = false }
 regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "unicode-case"] }

@@ -9,6 +9,9 @@ publish.workspace = true
 
 [dependencies]
 time.workspace = true
+crc32fast.workspace = true
+miniz_oxide.workspace = true
+quick-xml.workspace = true
 hex.workspace = true
 hmac.workspace = true
 regex.workspace = true

@@ -17,9 +17,12 @@ pub mod agents;
 pub mod api_keys;
 pub mod audit;
 pub mod backlog;
+pub mod exports;
 #[cfg(feature = "db-tests")]
 pub mod fixtures;
 pub mod gate;
+pub mod gate_register;
+pub mod imports;
 pub mod inventory;
 pub mod issues;
 pub mod migrate;

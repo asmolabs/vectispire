@@ -1,0 +1,427 @@
+//! The exported documents — **CI/CD contracts** (`@AcceptsApiKey(EXPORT)`): a target's backlog as SARIF,
+//! CSV, CSAF and OpenVEX (`/api/v1/targets/{kind}/{id}/…`), a scan's and the estate's as CSAF, OpenVEX and
+//! CycloneDX, and a project's consolidated CycloneDX SBOM. Java's paths, problems, content types,
+//! attachment names and bytes; no ETag and no audit entry, as in Java.
+//!
+//! **An export is the widest read in the API** — a whole backlog in one file, reached by guessing a
+//! number. A target or a scan the caller may not see is refused exactly as an absent one (404); an
+//! aggregate is read through the caller's visibility, never filtered after the read.
+
+use crate::auth::{AnyAccount, Caller, ExportScope};
+use crate::error::{ApiError, ApiResult};
+use crate::extract::Params;
+use crate::state::AppState;
+use axum::extract::{Path, State};
+use axum::http::{HeaderValue, header};
+use axum::response::{IntoResponse, Response};
+use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
+use vectispire_domain::exports::csaf::{CsafDocument, CsafOptions};
+use vectispire_domain::exports::cyclonedx::{
+    ConsolidatedInventory, CycloneDxDocument, Produced, ProjectNotFound, VisibleScope,
+};
+use vectispire_domain::exports::exportable::ExportableIssue;
+use vectispire_domain::exports::java::{present, to_jackson_vec};
+use vectispire_domain::exports::openvex::{OpenVexDocument, OpenVexOptions};
+use vectispire_domain::exports::sarif::{SarifLog, SarifOptions};
+use vectispire_domain::exports::{FindingRecord, csv};
+use vectispire_domain::query_param::{self, Unconvertible};
+use vectispire_domain::scan_view::ScanRecord;
+use vectispire_domain::target::{ScanTarget, TargetKind};
+use vectispire_storage::{exports as store, scans, targets};
+
+/// The version every document states about its producer: this build's.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The author a VEX document names when the caller names none — `vectispire.exports.vex-author`:
+/// `VECTISPIRE_VEX_AUTHOR`, else the brand's name, else `Vectispire`. Read once.
+fn vex_author() -> &'static str {
+    static AUTHOR: OnceLock<String> = OnceLock::new();
+    AUTHOR.get_or_init(|| {
+        [
+            "VECTISPIRE_VEX_AUTHOR",
+            "VECTISPIRE_BRAND_NAME",
+            "VECTISPIRE_BRANDING_NAME",
+        ]
+        .iter()
+        .find_map(|name| std::env::var(name).ok())
+        .unwrap_or_else(|| "Vectispire".to_owned())
+    })
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AuthorQuery {
+    author: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct StateQuery {
+    state: Option<String>,
+}
+
+impl From<ProjectNotFound> for ApiError {
+    fn from(refusal: ProjectNotFound) -> Self {
+        Self::not_found(refusal.to_string())
+    }
+}
+
+/// A `long` path variable, refused in Spring's words under its own name.
+fn path_long(name: &'static str, value: &str) -> Result<i64, Unconvertible> {
+    query_param::long(name, Some(value))?.ok_or_else(|| Unconvertible {
+        name,
+        value: value.chars().take(256).collect(),
+    })
+}
+
+/// The document as an attachment. The file name is built from the kind and the numeric id, never from
+/// a target's name: operator-supplied text in `Content-Disposition` is a header-injection point.
+fn attachment(body: Vec<u8>, content_type: &'static str, filename: &str) -> ApiResult<Response> {
+    let disposition = HeaderValue::from_str(&format!("attachment; filename=\"{filename}\""))
+        .map_err(|e| ApiError::internal(&e))?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_static(content_type)),
+            (header::CONTENT_DISPOSITION, disposition),
+        ],
+        body,
+    )
+        .into_response())
+}
+
+fn json<T: Serialize>(document: &T) -> ApiResult<Vec<u8>> {
+    to_jackson_vec(document).map_err(|e| ApiError::internal(&e))
+}
+
+/// A target the caller may see, with its name — refused in Java's order: the id, the kind, the
+/// visibility (404 "Target not found.", whether absent or hidden), then existence for a caller who
+/// sees everything ("No repository with id 7.").
+async fn visible_target(
+    state: &AppState,
+    caller: &Caller<AnyAccount, ExportScope>,
+    kind: &str,
+    id: &str,
+) -> ApiResult<(ScanTarget, String)> {
+    let id = query_param::path_id(id)?;
+    let kind = TargetKind::from_wire(kind).ok_or_else(|| {
+        ApiError::bad_request(format!(
+            "Unknown target kind: {kind}. Expected \"repository\" or \"container\"."
+        ))
+    })?;
+    let target = ScanTarget::of(kind, id);
+    caller.allowance(state).await?.visibility.require(target)?;
+    let names = targets::names(&state.db).await?;
+    let name = match target {
+        ScanTarget::Repository(_) => names.repositories.get(&id),
+        ScanTarget::Container(_) => names.containers.get(&id),
+    };
+    let name = name
+        .cloned()
+        .ok_or_else(|| ApiError::not_found(format!("No {} with id {id}.", kind.wire_name())))?;
+    Ok((target, name))
+}
+
+async fn exportable(
+    state: &AppState,
+    target: ScanTarget,
+    state_filter: Option<&str>,
+) -> ApiResult<Vec<ExportableIssue>> {
+    Ok(store::target_issues(&state.db, target, state_filter)
+        .await?
+        .iter()
+        .map(ExportableIssue::from)
+        .collect())
+}
+
+/// The file names of the per-target documents: `vectispire-<kind>-<id>.<extension>`.
+fn target_file(target: ScanTarget, extension: &str) -> String {
+    format!(
+        "vectispire-{}-{}.{extension}",
+        target.kind().wire_name(),
+        target.id()
+    )
+}
+
+/// `GET /api/v1/targets/{kind}/{id}/issues.sarif`: the open backlog, triaged issues as suppressions.
+pub async fn target_sarif(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount, ExportScope>,
+    Path((kind, id)): Path<(String, String)>,
+) -> ApiResult<Response> {
+    let (target, name) = visible_target(&state, &caller, &kind, &id).await?;
+    let issues = exportable(&state, target, None).await?;
+    let log = SarifLog::build(
+        &issues,
+        SarifOptions {
+            target_name: &name,
+            tool_version: Some(VERSION),
+            information_uri: state.scanning.public_url.as_deref(),
+        },
+    );
+    attachment(
+        json(&log)?,
+        "application/sarif+json",
+        &target_file(target, "sarif"),
+    )
+}
+
+/// `GET /api/v1/targets/{kind}/{id}/vex`: the triage decisions as OpenVEX; the caller may name the author.
+pub async fn target_vex(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount, ExportScope>,
+    Path((kind, id)): Path<(String, String)>,
+    Params(query): Params<AuthorQuery>,
+) -> ApiResult<Response> {
+    let (target, name) = visible_target(&state, &caller, &kind, &id).await?;
+    let issues = exportable(&state, target, None).await?;
+    let document_id = format!(
+        "{}/vex/{}/{}",
+        state
+            .scanning
+            .public_url
+            .as_deref()
+            .unwrap_or("urn:vectispire"),
+        target.kind().wire_name(),
+        target.id()
+    );
+    let document = OpenVexDocument::for_target(
+        &issues,
+        OpenVexOptions {
+            author: present(query.author.as_deref()).unwrap_or(vex_author()),
+            product_id: &name,
+            document_id: &document_id,
+            timestamp: state.clock.now(),
+        },
+    );
+    attachment(
+        json(&document)?,
+        "application/json",
+        &target_file(target, "openvex.json"),
+    )
+}
+
+/// `GET /api/v1/targets/{kind}/{id}/issues.csaf.json`: the triage decisions as CSAF 2.0 (VEX profile).
+pub async fn target_csaf(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount, ExportScope>,
+    Path((kind, id)): Path<(String, String)>,
+    Params(query): Params<AuthorQuery>,
+) -> ApiResult<Response> {
+    let (target, name) = visible_target(&state, &caller, &kind, &id).await?;
+    let issues = exportable(&state, target, None).await?;
+    let document = CsafDocument::for_target(
+        &issues,
+        CsafOptions {
+            target_name: &name,
+            author: present(query.author.as_deref()).unwrap_or(vex_author()),
+            tool_version: Some(VERSION),
+            namespace: state.scanning.public_url.as_deref(),
+            generated_at: state.clock.now(),
+        },
+    );
+    attachment(
+        json(&document)?,
+        // Spring writes the parsed media type back without the space.
+        "application/vnd.oasis.csaf+json;version=2.0",
+        &target_file(target, "csaf.json"),
+    )
+}
+
+/// `GET /api/v1/targets/{kind}/{id}/issues.csv`: every issue (`state`: one triage state, or `all`), one row
+/// each, formulas neutralised.
+pub async fn target_csv(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount, ExportScope>,
+    Path((kind, id)): Path<(String, String)>,
+    Params(query): Params<StateQuery>,
+) -> ApiResult<Response> {
+    let (target, _) = visible_target(&state, &caller, &kind, &id).await?;
+    // `all`, blank or absent: every state; anything else compared as the column compares.
+    let filter = present(query.state.as_deref()).filter(|s| *s != "all");
+    let issues = exportable(&state, target, filter).await?;
+    attachment(
+        csv::build(&issues).into_bytes(),
+        "text/csv;charset=utf-8",
+        &target_file(target, "csv"),
+    )
+}
+
+/// A scan and its findings, or "Scan not found." — absent and hidden alike: ids are sequential, and two
+/// wordings would let a restricted reader enumerate every scan.
+async fn visible_scan(
+    state: &AppState,
+    caller: &Caller<AnyAccount, ExportScope>,
+    scan_id: &str,
+) -> ApiResult<(ScanRecord, Vec<FindingRecord>)> {
+    let id = path_long("scanId", scan_id)?;
+    let visible = caller.allowance(state).await?.visibility;
+    let scan = scans::find(&state.db, id)
+        .await?
+        .filter(|scan| visible.permits_row(scan.target()))
+        .ok_or_else(|| ApiError::not_found("Scan not found."))?;
+    let findings = store::scan_findings(&state.db, id).await?;
+    Ok((scan, findings))
+}
+
+/// The estate's CVE issues within what the caller may see — narrowed in the statement, before anything
+/// is built.
+async fn visible_cves(
+    state: &AppState,
+    caller: &Caller<AnyAccount, ExportScope>,
+) -> ApiResult<Vec<vectispire_domain::exports::exportable::IssueRecord>> {
+    let visible = caller.allowance(state).await?.visibility;
+    Ok(store::cve_issues(&state.db, &visible).await?)
+}
+
+fn produced(state: &AppState) -> Produced<'static> {
+    Produced {
+        serial: uuid::Uuid::new_v4(),
+        at: state.clock.now(),
+        tool_version: Some(VERSION),
+    }
+}
+
+/// `GET /api/v1/csaf/scans/{scanId}/csaf.json`.
+pub async fn scan_csaf(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount, ExportScope>,
+    Path(scan_id): Path<String>,
+) -> ApiResult<Response> {
+    let (scan, findings) = visible_scan(&state, &caller, &scan_id).await?;
+    let document = CsafDocument::for_scan(&scan, &findings, Some(VERSION));
+    attachment(
+        json(&document)?,
+        "application/json",
+        &format!("scan-{}-csaf.json", scan.id),
+    )
+}
+
+/// `GET /api/v1/csaf/aggregate.json`.
+pub async fn aggregate_csaf(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount, ExportScope>,
+) -> ApiResult<Response> {
+    let issues = visible_cves(&state, &caller).await?;
+    let document = CsafDocument::aggregate(&issues, state.clock.now(), Some(VERSION));
+    attachment(
+        json(&document)?,
+        "application/json",
+        "vectispire-aggregate-csaf.json",
+    )
+}
+
+/// `GET /api/v1/vex/scans/{scanId}/openvex.json`.
+pub async fn scan_openvex(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount, ExportScope>,
+    Path(scan_id): Path<String>,
+) -> ApiResult<Response> {
+    let (scan, findings) = visible_scan(&state, &caller, &scan_id).await?;
+    let document = OpenVexDocument::for_scan(&scan, &findings);
+    attachment(
+        json(&document)?,
+        "application/json",
+        &format!("scan-{}-openvex.json", scan.id),
+    )
+}
+
+/// `GET /api/v1/vex/aggregate.json`.
+pub async fn aggregate_openvex(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount, ExportScope>,
+) -> ApiResult<Response> {
+    let issues = visible_cves(&state, &caller).await?;
+    let document = OpenVexDocument::aggregate(&issues, state.clock.now());
+    attachment(
+        json(&document)?,
+        "application/json",
+        "vectispire-aggregate-openvex.json",
+    )
+}
+
+/// `GET /api/v1/cyclonedx/scans/{scanId}/cyclonedx-vex.json`: each finding analysed from the issue of the
+/// scan's target that carries its identifier.
+pub async fn scan_cyclonedx(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount, ExportScope>,
+    Path(scan_id): Path<String>,
+) -> ApiResult<Response> {
+    let (scan, findings) = visible_scan(&state, &caller, &scan_id).await?;
+    // One lookup per identifier, as Java asks per finding; the scan's target bounds what it may find.
+    let mut analyses = std::collections::HashMap::new();
+    for finding in &findings {
+        let Some(identifier) = finding.identifier.as_deref() else {
+            continue;
+        };
+        if !vectispire_domain::exports::java::is_cve(Some(identifier))
+            || analyses.contains_key(identifier)
+        {
+            continue;
+        }
+        let issue =
+            store::issue_of_scan_target(&state.db, identifier, scan.repo_id, scan.container_id)
+                .await?;
+        analyses.insert(
+            identifier,
+            issue.as_ref().map(CycloneDxDocument::analysis_of),
+        );
+    }
+    let document = CycloneDxDocument::for_scan(
+        &scan,
+        &findings,
+        |identifier| analyses.get(identifier).cloned().flatten(),
+        produced(&state),
+    );
+    attachment(
+        json(&document)?,
+        "application/json",
+        &format!("scan-{}-cyclonedx-vex.json", scan.id),
+    )
+}
+
+/// `GET /api/v1/cyclonedx/aggregate.json`.
+pub async fn aggregate_cyclonedx(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount, ExportScope>,
+) -> ApiResult<Response> {
+    let issues = visible_cves(&state, &caller).await?;
+    let document = CycloneDxDocument::aggregate(&issues, produced(&state));
+    attachment(
+        json(&document)?,
+        "application/json",
+        "vectispire-aggregate-cyclonedx-vex.json",
+    )
+}
+
+/// `GET /api/v1/cyclonedx/projects/{projectId}/cyclonedx-vex.json`: the project's consolidated SBOM — the
+/// newest completed scan of each target the caller sees, merged — with its CVE issues. "Project not
+/// found." for a project absent and for one the caller sees nothing of.
+pub async fn project_cyclonedx(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount, ExportScope>,
+    Path(project_id): Path<String>,
+) -> ApiResult<Response> {
+    let id = path_long("projectId", &project_id)?;
+    let allowance = caller.allowance(&state).await?;
+    let (name, filed) = match store::project(&state.db, id).await? {
+        Some((name, filed)) => (Some(name), filed),
+        None => (None, std::collections::BTreeSet::new()),
+    };
+    let scope = VisibleScope::require(
+        id,
+        name,
+        &filed,
+        &allowance.visibility,
+        allowance.granted_projects.contains(&id),
+    )?;
+    let newest = store::newest_completed(&state.db, &scope.targets).await?;
+    let scans: Vec<i64> = newest.values().map(|scan| scan.scan_id).collect();
+    let listed = store::components_of(&state.db, &scans).await?;
+    let inventory = ConsolidatedInventory::of(&scope, &newest, &listed);
+    let issues = store::cve_issues(&state.db, &scope.visibility()).await?;
+    let document = CycloneDxDocument::for_project(&scope, &inventory, &issues, produced(&state));
+    attachment(
+        json(&document)?,
+        "application/json",
+        &format!("project-{id}-cyclonedx-vex.json"),
+    )
+}

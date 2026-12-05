@@ -784,3 +784,116 @@ pub async fn triage_event(
         Ok(())
     })
 }
+
+/// A verdict in the gate's register, written as a restore would write it — any pair of target columns,
+/// neither included.
+#[derive(Debug, Clone, Copy)]
+pub struct VerdictFixture<'a> {
+    pub id: &'a str,
+    pub repository: Option<i64>,
+    pub container: Option<i64>,
+    pub passed: bool,
+    /// Critical, high, medium, low.
+    pub counts: [i64; 4],
+    pub decided_at: Instant,
+    pub decided_by: Option<&'a str>,
+}
+
+pub async fn verdict(db: &Database, verdict: &VerdictFixture<'_>) -> Result<()> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql(
+            "insert into t_gate_verdict (id, repo_id, container_id, passed, evaluated, violations, critical_count,
+                                         high_count, medium_count, low_count, fail_on_severity, policy_source,
+                                         policy_version, relaxations_ignored, decided_at, decided_by)
+             values (?, ?, ?, ?, 5, ?, ?, ?, ?, ?, 'high', 'GLOBAL', 3, ?, ?, ?)",
+        ))
+        .bind(verdict.id)
+        .bind(verdict.repository)
+        .bind(verdict.container)
+        .bind(verdict.passed)
+        .bind(if verdict.passed { 0_i32 } else { 1_i32 })
+        .bind(verdict.counts[0])
+        .bind(verdict.counts[1])
+        .bind(verdict.counts[2])
+        .bind(verdict.counts[3])
+        .bind(false)
+        .bind(verdict.decided_at.offset_date_time())
+        .bind(verdict.decided_by)
+        .execute(pool)
+        .await?;
+        Ok(())
+    })
+}
+
+/// One timestamp column of one row (`id`), bound — for a suite that dates a triage or a sighting the
+/// fixtures above leave empty.
+pub async fn set_instant(
+    db: &Database,
+    table: &str,
+    column: &str,
+    id: i64,
+    at: Option<Instant>,
+) -> Result<()> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql(&format!("update {table} set {column} = ? where id = ?")))
+            .bind(at.map(Instant::offset_date_time))
+            .bind(id)
+            .execute(pool)
+            .await?;
+        Ok(())
+    })
+}
+
+/// A source the platform governor declared (`t_sarif_source`): its key, kinds, SARIF tools and the one
+/// project or repository it reports on — what the sources' administration writes; its id.
+#[derive(Debug, Clone, Copy)]
+pub struct SourceFixture<'a> {
+    pub slug: &'a str,
+    pub api_key_id: &'a str,
+    pub project: Option<i64>,
+    pub repository: Option<i64>,
+    /// Stored as declared: stripped, lowercased, comma-separated.
+    pub tools: &'a str,
+    /// Comma-separated wire names.
+    pub kinds: &'a str,
+    pub enabled: bool,
+}
+
+pub async fn sarif_source(db: &Database, source: &SourceFixture<'_>, now: Instant) -> Result<i64> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql(
+            "insert into t_sarif_source (slug, name, api_key_id, project_id, repository_id, tools, kinds, enabled,
+                                         created_at, created_by)
+             values (?, 'Team CI', ?, ?, ?, ?, ?, ?, ?, 'governor')",
+        ))
+        .bind(source.slug)
+        .bind(source.api_key_id)
+        .bind(source.project)
+        .bind(source.repository)
+        .bind(source.tools)
+        .bind(source.kinds)
+        .bind(source.enabled)
+        .bind(now.offset_date_time())
+        .execute(pool)
+        .await?;
+        Ok::<_, crate::StorageError>(())
+    })?;
+    scalar(db, "select max(id) from t_sarif_source").await
+}
+
+/// The scanner's inventory of a scan, written from its SBOM as a result writes it — in a transaction
+/// of its own, completed by the newest build SBOM of its branch.
+pub async fn scanned_inventory(
+    db: &Database,
+    scan_id: i64,
+    sbom: &vectispire_domain::scan_artifacts::Sbom,
+) -> Result<Option<usize>> {
+    let graph = vectispire_domain::dependency_graph::DependencyGraph::of_sbom(Some(sbom));
+    on!(db, |pool, _engine| {
+        let mut transaction = pool.begin().await?;
+        let written =
+            crate::inventory::components_in(&mut transaction, scan_id, Some(sbom), &graph).await?;
+        transaction.commit().await?;
+        Ok(written)
+    })
+}

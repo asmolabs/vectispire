@@ -6,13 +6,16 @@ mod agents_admin;
 mod audit;
 mod auth;
 mod containers;
+mod exports;
 mod gate;
 mod health;
+mod imports;
 mod issues;
 mod repositories;
 mod scan_trigger;
 mod scans;
 mod siem;
+mod verdicts;
 
 use crate::error::ApiError;
 use crate::headers::security_headers;
@@ -58,6 +61,26 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
         .route("/api/v1/scans/{id}/sbom", get(scans::sbom))
         .route("/api/v1/issues", get(issues::list))
         .route("/api/v1/issues/{id}", get(issues::detail))
+        .route(
+            "/api/v1/repositories/{id}/sarif-imports",
+            imports::bounded::<{ imports::SARIF_LIMIT }>(post(imports::import_sarif))
+                .get(imports::sarif_history),
+        )
+        .route(
+            "/api/v1/repositories/{id}/coverage-imports",
+            imports::bounded::<{ imports::COVERAGE_LIMIT }>(post(imports::import_coverage))
+                .get(imports::coverage_history),
+        )
+        .route(
+            "/api/v1/repositories/{id}/test-report-imports",
+            imports::bounded::<{ imports::TEST_REPORT_LIMIT }>(post(imports::import_test_report))
+                .get(imports::test_report_history),
+        )
+        .route(
+            "/api/v1/repositories/{id}/build-sbom-imports",
+            imports::bounded::<{ imports::SBOM_LIMIT }>(post(imports::import_build_sbom))
+                .get(imports::build_sbom_history),
+        )
         .route("/api/v1/agent/hello", post(agent::hello))
         .route("/api/v1/agent/jobs", get(agent::claim_job))
         .route(
@@ -110,6 +133,45 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
         .route(
             "/api/v1/gate/policies/{kind}/{id}",
             axum::routing::put(gate::store_for_target).delete(gate::clear),
+        )
+        .route("/api/v1/gate/verdicts", get(verdicts::register))
+        .route(
+            "/api/v1/targets/{kind}/{id}/issues.sarif",
+            get(exports::target_sarif),
+        )
+        .route(
+            "/api/v1/targets/{kind}/{id}/issues.csv",
+            get(exports::target_csv),
+        )
+        .route(
+            "/api/v1/targets/{kind}/{id}/issues.csaf.json",
+            get(exports::target_csaf),
+        )
+        .route("/api/v1/targets/{kind}/{id}/vex", get(exports::target_vex))
+        .route(
+            "/api/v1/csaf/scans/{scan_id}/csaf.json",
+            get(exports::scan_csaf),
+        )
+        .route("/api/v1/csaf/aggregate.json", get(exports::aggregate_csaf))
+        .route(
+            "/api/v1/vex/scans/{scan_id}/openvex.json",
+            get(exports::scan_openvex),
+        )
+        .route(
+            "/api/v1/vex/aggregate.json",
+            get(exports::aggregate_openvex),
+        )
+        .route(
+            "/api/v1/cyclonedx/scans/{scan_id}/cyclonedx-vex.json",
+            get(exports::scan_cyclonedx),
+        )
+        .route(
+            "/api/v1/cyclonedx/projects/{project_id}/cyclonedx-vex.json",
+            get(exports::project_cyclonedx),
+        )
+        .route(
+            "/api/v1/cyclonedx/aggregate.json",
+            get(exports::aggregate_cyclonedx),
         )
         .route("/api/v1/siem/config", get(siem::config).put(siem::save))
         .route("/api/v1/siem/test", post(siem::test))

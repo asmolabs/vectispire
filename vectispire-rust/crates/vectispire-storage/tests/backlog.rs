@@ -1311,3 +1311,240 @@ async fn an_issue_created_by_a_concurrent_scan_is_a_conflict_to_retry() {
     assert_eq!(retried.reconciliation.still_open, 1);
     assert_eq!(only(&db, repo).await.issue.times_seen, 2);
 }
+
+// ---- a declared source's import (`syncImport`) ---------------------------------------------------
+
+fn imported(tool: &str, rule: &str, file: &str, version: &str) -> ObservedFinding {
+    ObservedFinding {
+        kind: FindingType::Imported,
+        source: tool.to_owned(),
+        package_name: None,
+        package_version: None,
+        file_path: Some(file.to_owned()),
+        line: Some(3),
+        description: Some("from CI".to_owned()),
+        tool: Some(format!("import:ci/{}", tool.to_lowercase())),
+        tool_name: Some(tool.to_owned()),
+        tool_version: Some(version.to_owned()),
+        ..vulnerability(rule)
+    }
+}
+
+fn import(
+    target: ScanTarget,
+    tools: &[&str],
+    findings: Vec<ObservedFinding>,
+) -> vectispire_domain::backlog::ImportObservation {
+    vectispire_domain::backlog::ImportObservation {
+        target,
+        source: "ci".to_owned(),
+        findings,
+        tools: tools.iter().map(|t| format!("import:ci/{t}")).collect(),
+    }
+}
+
+async fn import_source(db: &Database, id: i64) -> Vec<String> {
+    fixtures::texts(
+        db,
+        &format!("select coalesce(import_source, '-') from t_issue where id = {id}"),
+    )
+    .await
+    .expect("import source")
+}
+
+#[tokio::test]
+async fn an_import_opens_issues_that_name_no_scan_and_keep_their_source() {
+    let (db, repo, neighbour) = estate("import_opens").await;
+    let fold = backlog::fold_import(
+        &db,
+        &import(
+            repo,
+            &["semgrep"],
+            vec![
+                imported("Semgrep", "python.eval", "src/app.py", "1.90.0"),
+                imported("Semgrep", "python.exec", "src/run.py", "1.90.0"),
+            ],
+        ),
+        at(1),
+    )
+    .await
+    .expect("the import's fold");
+    assert_eq!(fold.reconciliation.created, 2);
+    for filed in issues(&db, repo).await {
+        assert_eq!(filed.issue.kind, FindingType::Imported);
+        assert_eq!(filed.issue.tool.as_deref(), Some("import:ci/semgrep"));
+        assert_eq!(filed.issue.tool_name.as_deref(), Some("Semgrep"));
+        assert_eq!(
+            filed.issue.first_seen_scan_id, None,
+            "no scan: the import's row is the evidence"
+        );
+        assert_eq!(filed.issue.last_seen_scan_id, None);
+        assert_eq!(import_source(&db, filed.id).await, ["ci"]);
+    }
+    assert!(issues(&db, neighbour).await.is_empty());
+}
+
+/// The tool scope: a later report resolves what its own tool no longer reports, never another tool's,
+/// a plugin's or a scan's — even for the same rule and file.
+#[tokio::test]
+async fn an_import_resolves_only_its_own_tools_issues() {
+    let (db, repo, _) = estate("import_scope").await;
+    reconcile(
+        &db,
+        repo,
+        Seen {
+            findings: vec![
+                plugin("semgrep", "python.eval", "src/app.py", "1.0"),
+                vulnerability("CVE-1"),
+            ],
+            types: vec![FindingType::Vulnerability],
+            tools: vec!["plugin:semgrep".to_owned()],
+        },
+        at(1),
+    )
+    .await;
+    backlog::fold_import(
+        &db,
+        &import(
+            repo,
+            &["semgrep", "sonarqube"],
+            vec![
+                imported("Semgrep", "python.eval", "src/app.py", "1.90.0"),
+                imported("Semgrep", "python.exec", "src/run.py", "1.90.0"),
+                imported("SonarQube", "S2076", "src/app.py", "10.6"),
+            ],
+        ),
+        at(2),
+    )
+    .await
+    .expect("first import");
+
+    // Semgrep again, a version later, one finding fixed: the other keeps its identity.
+    let again = backlog::fold_import(
+        &db,
+        &import(
+            repo,
+            &["semgrep"],
+            vec![imported("semgrep", "python.eval", "src/app.py", "1.91.0")],
+        ),
+        at(3),
+    )
+    .await
+    .expect("second import");
+    assert_eq!(again.reconciliation.resolved, 1);
+    assert_eq!(again.reconciliation.created, 0);
+    assert_eq!(
+        open_identifiers(&db, repo).await,
+        ["CVE-1", "S2076", "python.eval", "python.eval"],
+        "SonarQube's, the plugin's and the scan's issues are untouched"
+    );
+    let eval = issues(&db, repo)
+        .await
+        .into_iter()
+        .find(|f| {
+            f.issue.tool.as_deref() == Some("import:ci/semgrep")
+                && f.issue.identifier.as_deref() == Some("python.eval")
+        })
+        .expect("the imported python.eval");
+    assert_eq!(eval.issue.times_seen, 2);
+    assert_eq!(eval.issue.tool_version.as_deref(), Some("1.91.0"));
+
+    // An empty import resolves its own tool, and nothing else.
+    let empty = backlog::fold_import(&db, &import(repo, &["sonarqube"], vec![]), at(4))
+        .await
+        .expect("empty import");
+    assert_eq!(empty.reconciliation.resolved, 1);
+    assert_eq!(
+        open_identifiers(&db, repo).await,
+        ["CVE-1", "python.eval", "python.eval"]
+    );
+}
+
+#[tokio::test]
+async fn an_import_reopens_with_no_scan_in_the_history_and_a_scan_leaves_the_source() {
+    let (db, repo, _) = estate("import_reopen").await;
+    let finding = imported("Semgrep", "python.eval", "src/app.py", "1.0");
+    backlog::fold_import(
+        &db,
+        &import(repo, &["semgrep"], vec![finding.clone()]),
+        at(1),
+    )
+    .await
+    .expect("import");
+    backlog::fold_import(&db, &import(repo, &["semgrep"], vec![]), at(2))
+        .await
+        .expect("clean import");
+    let back = backlog::fold_import(
+        &db,
+        &import(repo, &["semgrep"], vec![finding.clone()]),
+        at(3),
+    )
+    .await
+    .expect("import again");
+    assert_eq!(back.reconciliation.reopened, 1);
+    let id = back.reopened_issues[0].id;
+    let history = backlog::triage_history(&db, id).await.expect("history");
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].origin, TriageOrigin::Reopening);
+    assert_eq!(history[0].scan_id, None);
+
+    // A scan of a plugin carrying the same key would be a defect upstream; a scan's fold never names a
+    // source, and the column keeps the import's.
+    let scan_id = scan(&db, repo).await;
+    backlog::fold(
+        &db,
+        &observation(
+            scan_id,
+            repo,
+            Seen {
+                findings: vec![finding],
+                types: vec![],
+                tools: vec![],
+            },
+        ),
+        at(4),
+    )
+    .await
+    .expect("scan fold");
+    assert_eq!(import_source(&db, id).await, ["ci"]);
+}
+
+/// A person's triage committed while the import writes: the import folds again from what is
+/// committed, and the decision stands — `SarifImportDuringTriageRoutesTest`'s race, on the fold.
+#[tokio::test]
+async fn an_import_folds_again_after_a_triage_and_keeps_it() {
+    let (db, repo, _) = estate("import_refold").await;
+    let finding = imported("Semgrep", "python.eval", "src/app.py", "1.0");
+    let first = backlog::fold_import(
+        &db,
+        &import(repo, &["semgrep"], vec![finding.clone()]),
+        at(1),
+    )
+    .await
+    .expect("import");
+    let id = first.new_issues[0].id;
+
+    let held = fixtures::triage_held(&db, id, "affected", "alice")
+        .await
+        .expect("held");
+    let folding = {
+        let db = db.clone();
+        let again = import(repo, &["semgrep"], vec![finding]);
+        tokio::spawn(async move { backlog::fold_import(&db, &again, at(2)).await })
+    };
+    until_blocked(&db).await;
+    held.commit().await.expect("the person's triage commits");
+
+    let fold = folding.await.expect("the task").expect("folded again");
+    assert_eq!(fold.reconciliation.created, 0);
+    let issue = only(&db, repo).await;
+    assert_eq!(
+        issue.issue.triage.status,
+        TriageStatus::Affected,
+        "the person's decision"
+    );
+    assert_eq!(
+        issue.issue.times_seen, 2,
+        "counted once, by the fold that committed"
+    );
+}
