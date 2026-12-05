@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 04/12/2026, `6f9154e5c` sur `rust-2` + 56 fichier(s) non commités.
+État au 05/12/2026, `9326d6ba4` sur `rust-2` + 1 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -34,6 +34,8 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | 02/12/2026 | MySQL 8.4 LTS : l'ajouter à la campagne Rust (seul 9.4 tourne aujourd'hui) ? | produit | La campagne Java tourne 8.4 et 9.x. |
 
 ## Prochaines étapes
+
+_En cours (05/12/2026), deux agents en parallèle sur la suite de l'API CI/CD : **les imports** (SARIF avec le chemin d'import du backlog, SBOM de build, couverture, rapports de tests — 8 routes) et **les exports** (SARIF, CSV, CSAF, OpenVEX, CycloneDX-VEX par cible, par scan et agrégés, et le registre des verdicts du gate — 11 routes)._
 
 1. **La suite de l'API CI/CD** : imports (SARIF, SBOM de build, couverture, rapports de tests), exports (SARIF, CSV, CSAF, OpenVEX, CycloneDX-VEX), lecture des verdicts du gate.
 2. **Les écrans du cœur** : backlog et triage des issues, cibles (création, édition), scans — sur les routes désormais servies.
@@ -234,6 +236,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-04 | `9326d6ba4` | feat(rust): the SIEM export, and the CI/CD API's first block with integration keys |
 | 2026-12-04 | `6f9154e5c` | docs(rust): the dashboard — the SIEM export and the CI/CD API in progress |
 | 2026-12-04 | `5e6b32d92` | feat(rust): licences, end of life and the inventory on agent results; the agents' administration |
 | 2026-12-04 | `4904a96ba` | docs(rust): the dashboard — licences, end of life and the inventory in progress |
