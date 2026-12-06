@@ -531,3 +531,428 @@ fn a_scan_reads_what_it_observed_in_both_languages() {
         "{fr}"
     );
 }
+
+/// Renders a component taking only the language, in a runtime — an event handler is made in one.
+fn render_with(lang: Lang, component: fn(LangProps) -> Element) -> String {
+    let mut dom = VirtualDom::new_with_props(component, LangProps { lang });
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+#[derive(Props, Clone, PartialEq)]
+struct LangProps {
+    lang: Lang,
+}
+
+fn accounts_listing() -> vectispire_domain::account_admin::AccountListing {
+    // As the server sends it: the caller (id 1, an administrator), a governor, and a federated account
+    // owing a password change with a second factor enrolled.
+    serde_json::from_value(serde_json::json!({
+        "accounts": [
+            {"id": 1, "username": "alice", "email": "alice@corp.example", "displayName": "Alice A.", "role": "ADMIN",
+             "active": true, "mustChangePassword": false, "federated": false, "createdAt": "2026-01-02T03:04:05Z",
+             "activeSessions": 2, "mfaEnabled": false, "scimManaged": false},
+            {"id": 2, "username": "root", "email": null, "displayName": null, "role": "SUPERUSER",
+             "active": true, "mustChangePassword": false, "federated": false, "createdAt": "2026-01-01T00:00:00Z",
+             "activeSessions": 0, "mfaEnabled": false, "scimManaged": false},
+            {"id": 3, "username": "bob", "email": "bob@corp.example", "displayName": null, "role": "USER",
+             "active": false, "mustChangePassword": true, "federated": true, "createdAt": "2026-03-04T00:00:00Z",
+             "activeSessions": 0, "mfaEnabled": true, "scimManaged": true}
+        ],
+        "currentAccountId": 1,
+        "total": 3
+    }))
+    .expect("listing")
+}
+
+#[test]
+fn the_accounts_offer_only_what_the_caller_may_do() {
+    use vectispire_domain::role::Role;
+    use vectispire_ui::pages::AccountTable;
+
+    #[allow(non_snake_case)]
+    fn AsAdmin(props: LangProps) -> Element {
+        rsx! { AccountTable { lang: props.lang, listing: accounts_listing(), caller: Some(Role::Admin), on_action: move |_| {} } }
+    }
+    #[allow(non_snake_case)]
+    fn AsGovernor(props: LangProps) -> Element {
+        rsx! { AccountTable { lang: props.lang, listing: accounts_listing(), caller: Some(Role::Superuser), on_action: move |_| {} } }
+    }
+    let en = render_with(Lang::En, AsAdmin);
+    for expected in [
+        "alice",
+        "(you)",
+        "Alice A.",
+        "Must change its password",
+        "Signs in through the identity provider",
+        "Second factor enrolled",
+        "Written by the SCIM directory",
+        "Re-enable bob",
+        "Lift the password-change requirement of bob",
+        "Reset the second factor of bob",
+        "Delete bob",
+        "2026-03-04",
+    ] {
+        assert!(en.contains(expected), "{expected} missing from {en}");
+    }
+    // One's own account and a governor's (to an administrator) offer no gesture.
+    for absent in [
+        "Delete alice",
+        "Disable alice",
+        "Delete root",
+        "Disable root",
+        "Reset the password of root",
+    ] {
+        assert!(!en.contains(absent), "{absent} offered in {en}");
+    }
+    // The governor's role is listed on the governor's row, and offered nowhere else to an administrator.
+    assert_eq!(
+        en.matches(r#"<option value="SUPERUSER""#).count(),
+        1,
+        "{en}"
+    );
+    // An address the directory writes is not edited here.
+    assert!(
+        en.contains(r#"aria-label="Change the e-mail address of bob" disabled=true"#),
+        "{en}"
+    );
+    // The roles of one's own account and of a governor's are shown, not changed.
+    assert!(
+        en.contains(r#"<select aria-label="Role — alice" disabled=true"#)
+            && en.contains(r#"<select aria-label="Role — root" disabled=true"#)
+            && en.contains(r#"<select aria-label="Role — bob" value"#),
+        "{en}"
+    );
+
+    // A governor administers the governor's account — still never its own.
+    let governor = render_with(Lang::En, AsGovernor);
+    assert!(
+        governor.contains("Delete root") && !governor.contains("Delete alice"),
+        "{governor}"
+    );
+    assert_eq!(governor.matches(r#"<option value="SUPERUSER""#).count(), 3);
+
+    let fr = render_with(Lang::Fr, AsAdmin);
+    for expected in [
+        "(vous)",
+        "Doit changer son mot de passe",
+        "Réactiver bob",
+        "Administrateur",
+        "Utilisateur",
+    ] {
+        assert!(fr.contains(expected), "{expected} missing from {fr}");
+    }
+}
+
+fn team() -> vectispire_domain::team::TeamSummary {
+    serde_json::from_value(serde_json::json!({
+        "id": 4, "name": "Backend", "description": "Payments and ledger", "createdAt": "2026-02-01T00:00:00Z",
+        "memberCount": 3, "targetCount": 1, "notified": true
+    }))
+    .expect("team")
+}
+
+#[test]
+fn the_teams_read_in_both_languages_and_a_deletion_says_what_it_takes() {
+    use vectispire_ui::pages::{TeamTable, deletion_consequence};
+
+    #[allow(non_snake_case)]
+    fn Table(props: LangProps) -> Element {
+        let mut idle = team();
+        idle.id = 5;
+        idle.name = "Ops".into();
+        idle.description = None;
+        idle.target_count = 0;
+        idle.notified = false;
+        rsx! { TeamTable { lang: props.lang, rows: vec![team(), idle], on_action: move |_| {} } }
+    }
+    let en = render_with(Lang::En, Table);
+    for expected in [
+        "Backend",
+        "Payments and ledger",
+        "own channel",
+        "global webhook",
+        "grants nothing",
+        "Rename Backend",
+        "Delete Ops",
+    ] {
+        assert!(en.contains(expected), "{expected} missing from {en}");
+    }
+    let fr = render_with(Lang::Fr, Table);
+    assert!(
+        fr.contains("canal propre") && fr.contains("Supprimer Ops"),
+        "{fr}"
+    );
+
+    assert_eq!(
+        deletion_consequence(Lang::En, &team()),
+        "Backend and its access go together: its 3 members immediately lose the 1 target it owned, \
+         unless something else grants that access."
+    );
+    let mut one = team();
+    one.member_count = 1;
+    one.target_count = 2;
+    assert!(
+        deletion_consequence(Lang::Fr, &one)
+            .contains("1 membre perd immédiatement l'accès aux 2 cibles qu'elle possédait")
+    );
+}
+
+fn keys() -> Vec<vectispire_domain::api_key_admin::ApiKeySummary> {
+    serde_json::from_value(serde_json::json!([
+        {"id": "1b4e28ba-2fa1-11d2-883f-0016d3cca427", "name": "ci-runner", "prefix": "vsk_ab12", "scopes": ["read", "scan"],
+         "targetKind": null, "targetId": null, "targetLabel": null, "owner": "alice",
+         "createdAt": "2026-01-01T00:00:00Z", "lastUsedAt": null, "expiresAt": "2026-02-01T00:00:00Z", "expired": true},
+        {"id": "1b4e28ba-2fa1-11d2-883f-0016d3cca428", "name": "sonar", "prefix": "vsk_cd34", "scopes": ["sarif_import", "quantum"],
+         "targetKind": "repository", "targetId": 4, "targetLabel": "payments", "owner": null,
+         "createdAt": "2026-01-01T00:00:00Z", "lastUsedAt": "2026-03-05T10:00:00Z", "expiresAt": null, "expired": false}
+    ]))
+    .expect("keys")
+}
+
+#[test]
+fn the_keys_read_in_both_languages_with_no_secret_anywhere() {
+    use vectispire_ui::pages::ApiKeyTable;
+
+    #[allow(non_snake_case)]
+    fn Table(props: LangProps) -> Element {
+        rsx! { ApiKeyTable { lang: props.lang, rows: keys(), on_revoke: move |_| {} } }
+    }
+    let en = render_with(Lang::En, Table);
+    for expected in [
+        "ci-runner",
+        "vsk_ab12",
+        "Read, Trigger a scan",
+        "SARIF import, quantum",
+        "All targets",
+        "payments",
+        "No account — inactive",
+        "Never",
+        "Expired",
+        "2026-03-05",
+        "Revoke sonar",
+    ] {
+        assert!(en.contains(expected), "{expected} missing from {en}");
+    }
+    let fr = render_with(Lang::Fr, Table);
+    assert!(
+        fr.contains("Toutes les cibles") && fr.contains("Expirée") && fr.contains("Révoquer sonar"),
+        "{fr}"
+    );
+}
+
+#[test]
+fn the_issue_form_never_offers_the_agent_scope_and_starts_on_the_defaults() {
+    use vectispire_domain::api_key_admin::{KeyTargetOption, KeyTargets};
+    use vectispire_ui::pages::IssueKeyForm;
+
+    #[allow(non_snake_case)]
+    fn Form(props: LangProps) -> Element {
+        let targets = KeyTargets {
+            repositories: vec![KeyTargetOption {
+                id: 4,
+                label: "payments".into(),
+            }],
+            containers: vec![KeyTargetOption {
+                id: 9,
+                label: "nginx:1.27".into(),
+            }],
+        };
+        rsx! { IssueKeyForm { lang: props.lang, targets, on_issue: move |_| {} } }
+    }
+    let en = render_with(Lang::En, Form);
+    assert!(!en.contains("Agent"), "{en}");
+    for expected in [
+        "Read",
+        "Trigger a scan",
+        "Export",
+        "SARIF import",
+        "Report import",
+        r#"value="repository:4""#,
+        "Repository — payments",
+        r#"value="container:9""#,
+        "Container — nginx:1.27",
+        "Issue a key",
+    ] {
+        assert!(en.contains(expected), "{expected} missing from {en}");
+    }
+    // Read, scan and export ticked; the two imports not.
+    assert_eq!(en.matches("checked=true").count(), 3, "{en}");
+    let fr = render_with(Lang::Fr, Form);
+    assert!(
+        fr.contains("Émettre une clé") && fr.contains("Lecture"),
+        "{fr}"
+    );
+}
+
+#[test]
+fn a_secret_is_shown_once_behind_its_warning() {
+    use vectispire_ui::pages::SecretOnce;
+
+    #[allow(non_snake_case)]
+    fn Shown(props: LangProps) -> Element {
+        rsx! { SecretOnce { lang: props.lang, title: "API Key Created".to_owned(),
+        warning: "Save this token now.".to_owned(), secret: "vsk_ab12.secret".to_owned(), on_dismiss: move |()| {} } }
+    }
+    let en = render_with(Lang::En, Shown);
+    assert!(
+        en.contains(r#"role="alert""#)
+            && en.contains("Save this token now.")
+            && en.contains("vsk_ab12.secret")
+            && en.contains("Close"),
+        "{en}"
+    );
+    assert!(render_with(Lang::Fr, Shown).contains("Fermer"));
+}
+
+fn sources() -> Vec<vectispire_domain::sarif_sources::SarifSourceView> {
+    serde_json::from_value(serde_json::json!([
+        {"id": 1, "slug": "team-ci", "name": "Team CI", "apiKeyId": "1b4e28ba-2fa1-11d2-883f-0016d3cca428",
+         "apiKeyName": "sonar", "projectId": null, "repositoryId": 4, "tools": ["semgrep oss"],
+         "kinds": ["sarif", "coverage"], "enabled": true, "createdAt": "2026-04-01T00:00:00Z", "createdBy": "root"},
+        {"id": 2, "slug": "old-ci", "name": "Old CI", "apiKeyId": "1b4e28ba-2fa1-11d2-883f-0016d3cca429",
+         "apiKeyName": null, "projectId": 7, "repositoryId": null, "tools": [],
+         "kinds": ["test_report"], "enabled": false, "createdAt": "2026-04-02T00:00:00Z", "createdBy": "root"}
+    ]))
+    .expect("sources")
+}
+
+#[test]
+fn the_sources_offer_their_actions_to_the_governor_alone() {
+    use std::collections::BTreeMap;
+    use vectispire_ui::pages::SourceTable;
+
+    fn table(lang: Lang, governs: bool) -> String {
+        #[derive(Props, Clone, PartialEq)]
+        struct P {
+            lang: Lang,
+            governs: bool,
+        }
+        #[allow(non_snake_case)]
+        fn T(props: P) -> Element {
+            let names = BTreeMap::from([(4, "payments".to_owned())]);
+            rsx! { SourceTable { lang: props.lang, rows: sources(), repositories: names, governs: props.governs, on_action: move |_| {} } }
+        }
+        let mut dom = VirtualDom::new_with_props(T, P { lang, governs });
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    }
+    let reader = table(Lang::En, false);
+    for expected in [
+        "team-ci",
+        "SARIF, Coverage",
+        "semgrep oss",
+        "Repository payments",
+        "Project #7",
+        "sonar",
+        "Key revoked",
+        "Enabled",
+        "Disabled",
+        "Test reports",
+    ] {
+        assert!(
+            reader.contains(expected),
+            "{expected} missing from {reader}"
+        );
+    }
+    assert!(
+        !reader.contains("Remove source") && !reader.contains(">Disable<"),
+        "{reader}"
+    );
+    let governor = table(Lang::En, true);
+    assert!(
+        governor.contains("Remove source team-ci")
+            && governor.contains(">Disable<")
+            && governor.contains(">Enable<"),
+        "{governor}"
+    );
+    let fr = table(Lang::Fr, true);
+    assert!(
+        fr.contains("Clé révoquée") && fr.contains("Retirer la source old-ci"),
+        "{fr}"
+    );
+}
+
+#[test]
+fn a_source_is_declared_only_with_a_key_that_can_upload_its_kinds() {
+    use vectispire_domain::imports::source::SourceKind;
+    use vectispire_ui::pages::usable_keys;
+
+    let mut all = keys();
+    // The first key acts for alice and now holds sarif_import too — but it has expired: refused for
+    // that alone. The second holds it and acts for alice.
+    all[0].scopes.push("sarif_import".into());
+    all[1].owner = Some("alice".into());
+    let names = |keys: &[vectispire_domain::api_key_admin::ApiKeySummary], kinds: &[SourceKind]| {
+        usable_keys(keys, kinds)
+            .into_iter()
+            .map(|k| k.name)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&all, &[SourceKind::Sarif]), ["sonar"]);
+    // Coverage needs report_import too, which no key holds.
+    assert!(names(&all, &[SourceKind::Sarif, SourceKind::Coverage]).is_empty());
+    // Acting for nobody: refused by the server, so not offered.
+    all[1].owner = None;
+    assert!(names(&all, &[SourceKind::Sarif]).is_empty());
+}
+
+#[test]
+fn the_grant_editor_keeps_what_no_list_names() {
+    use vectispire_domain::api_key_admin::{KeyTargetOption, KeyTargets};
+    use vectispire_domain::grants::{Grant, GrantKind, TargetGrant};
+    use vectispire_ui::pages::GrantEditor;
+
+    #[allow(non_snake_case)]
+    fn Editor(props: LangProps) -> Element {
+        let options = KeyTargets {
+            repositories: vec![
+                KeyTargetOption {
+                    id: 4,
+                    label: "payments".into(),
+                },
+                KeyTargetOption {
+                    id: 5,
+                    label: "ledger".into(),
+                },
+            ],
+            containers: Vec::new(),
+        };
+        let held = vec![
+            TargetGrant {
+                kind: GrantKind::Repository,
+                id: 4,
+                name: "payments".into(),
+            },
+            TargetGrant {
+                kind: GrantKind::Project,
+                id: 7,
+                name: "Billing".into(),
+            },
+            TargetGrant {
+                kind: GrantKind::Repository,
+                id: 99,
+                name: "deleted target".into(),
+            },
+        ];
+        let chosen = held.iter().map(Grant::from).collect();
+        rsx! { GrantEditor { lang: props.lang, options, held, chosen, on_toggle: move |_| {} } }
+    }
+    let en = render_with(Lang::En, Editor);
+    for expected in [
+        "payments",
+        "ledger",
+        "Project — Billing",
+        "Repository — deleted target",
+        "Project id",
+    ] {
+        assert!(en.contains(expected), "{expected} missing from {en}");
+    }
+    // payments, the project and the deleted target ticked; ledger not.
+    assert_eq!(en.matches("checked=true").count(), 3, "{en}");
+    let fr = render_with(Lang::Fr, Editor);
+    assert!(
+        fr.contains("Projet — Billing") && fr.contains("Identifiant du projet"),
+        "{fr}"
+    );
+}

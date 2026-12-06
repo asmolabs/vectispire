@@ -40,6 +40,12 @@ impl Session {
         self.role().is_some_and(Role::is_administrative)
     }
 
+    /// The platform governor: declares the sources that may deposit reports.
+    #[must_use]
+    pub fn governs_platform(&self) -> bool {
+        self.role().is_some_and(Role::governs_platform)
+    }
+
     /// May record a triage decision — the auditor and the governor observe and do not decide.
     #[must_use]
     pub fn can_triage(&self) -> bool {

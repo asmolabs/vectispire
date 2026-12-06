@@ -1,16 +1,24 @@
 //! The screens.
 
+mod accounts;
+mod admin;
 mod agents;
+mod api_keys;
 mod audit_log;
 mod auth;
 mod dashboard;
 mod gate_policies;
 mod issues;
 mod repositories;
+mod sarif_sources;
 mod scans;
+mod teams;
 mod words;
 
+pub use accounts::{AccountAction, AccountTable, Accounts};
+pub use admin::{Confirm, GrantEditor, Grantee, GrantsPanel, SecretOnce};
 pub use agents::{AgentAction, AgentTable, Agents};
+pub use api_keys::{ApiKeyTable, ApiKeys, IssueKeyForm};
 pub use audit_log::AuditLog;
 pub use auth::{ChangePassword, Login};
 pub use dashboard::Dashboard;
@@ -19,7 +27,9 @@ pub use issues::{
     IssueAction, IssueDetail, IssueSheet, IssueTable, Issues, TriageDraft, TriageForm,
 };
 pub use repositories::Repositories;
+pub use sarif_sources::{DeclareSourceForm, SarifSources, SourceAction, SourceTable, usable_keys};
 pub use scans::{FindingTable, ScanDetail, ScanSheet, ScanTable, Scans};
+pub use teams::{TeamAction, TeamTable, Teams, deletion_consequence};
 
 use crate::api::ApiFailure;
 use crate::app::{Route, use_lang};

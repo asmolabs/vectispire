@@ -588,6 +588,402 @@ pub enum Text {
     ScansDownloadSbom,
     /// `quality.no_finding`
     QualityNoFinding,
+    /// new, no Angular key
+    AdminFederated,
+    /// new, no Angular key
+    AdminOtherGrants,
+    /// new, no Angular key
+    AdminProjectId,
+    /// new, no Angular key
+    AdminScimManaged,
+    /// new, no Angular key
+    AdminSecondFactorEnrolled,
+    /// `api_keys.aria_revoke`
+    ApiKeysAriaRevoke,
+    /// `api_keys.delete_confirm`
+    ApiKeysDeleteConfirm,
+    /// `api_keys.error_issue`
+    ApiKeysErrorIssue,
+    /// `api_keys.error_load`
+    ApiKeysErrorLoad,
+    /// `api_keys.error_revoke`
+    ApiKeysErrorRevoke,
+    /// `api_keys.expiration`
+    ApiKeysExpiration,
+    /// `api_keys.expired_badge`
+    ApiKeysExpiredBadge,
+    /// `api_keys.expires_label`
+    ApiKeysExpiresLabel,
+    /// `api_keys.issue_btn`
+    ApiKeysIssueBtn,
+    /// `api_keys.last_used`
+    ApiKeysLastUsed,
+    /// `api_keys.modal_title`
+    ApiKeysModalTitle,
+    /// `api_keys.name`
+    ApiKeysName,
+    /// `api_keys.name_label`
+    ApiKeysNameLabel,
+    /// `api_keys.name_placeholder`
+    ApiKeysNamePlaceholder,
+    /// `api_keys.never`
+    ApiKeysNever,
+    /// `api_keys.no_keys`
+    ApiKeysNoKeys,
+    /// `api_keys.no_owner`
+    ApiKeysNoOwner,
+    /// `api_keys.owner`
+    ApiKeysOwner,
+    /// `api_keys.prefix`
+    ApiKeysPrefix,
+    /// `api_keys.scopes`
+    ApiKeysScopes,
+    /// `api_keys.scopes_label`
+    ApiKeysScopesLabel,
+    /// `api_keys.scopes_list.agent`
+    ApiKeysScopesListAgent,
+    /// `api_keys.scopes_list.agent_hint`
+    ApiKeysScopesListAgentHint,
+    /// `api_keys.scopes_list.export`
+    ApiKeysScopesListExport,
+    /// `api_keys.scopes_list.export_hint`
+    ApiKeysScopesListExportHint,
+    /// `api_keys.scopes_list.read`
+    ApiKeysScopesListRead,
+    /// `api_keys.scopes_list.read_hint`
+    ApiKeysScopesListReadHint,
+    /// `api_keys.scopes_list.report_import`
+    ApiKeysScopesListReportImport,
+    /// `api_keys.scopes_list.report_import_hint`
+    ApiKeysScopesListReportImportHint,
+    /// `api_keys.scopes_list.sarif_import`
+    ApiKeysScopesListSarifImport,
+    /// `api_keys.scopes_list.sarif_import_hint`
+    ApiKeysScopesListSarifImportHint,
+    /// `api_keys.scopes_list.scan`
+    ApiKeysScopesListScan,
+    /// `api_keys.scopes_list.scan_hint`
+    ApiKeysScopesListScanHint,
+    /// `api_keys.subtitle`
+    ApiKeysSubtitle,
+    /// `api_keys.target`
+    ApiKeysTarget,
+    /// `api_keys.target_all`
+    ApiKeysTargetAll,
+    /// `api_keys.target_container_prefix`
+    ApiKeysTargetContainerPrefix,
+    /// `api_keys.target_label`
+    ApiKeysTargetLabel,
+    /// `api_keys.target_repository_prefix`
+    ApiKeysTargetRepositoryPrefix,
+    /// `api_keys.title`
+    ApiKeysTitle,
+    /// `api_keys.token_modal_desc`
+    ApiKeysTokenModalDesc,
+    /// `api_keys.token_modal_title`
+    ApiKeysTokenModalTitle,
+    /// `common.actions`
+    CommonActions,
+    /// `common.active`
+    CommonActive,
+    /// `common.add`
+    CommonAdd,
+    /// `common.close`
+    CommonClose,
+    /// `common.confirm`
+    CommonConfirm,
+    /// `common.delete`
+    CommonDelete,
+    /// `common.disabled`
+    CommonDisabled,
+    /// `common.optional`
+    CommonOptional,
+    /// `menu.api_keys`
+    MenuApiKeys,
+    /// `menu.sarif_sources`
+    MenuSarifSources,
+    /// `menu.teams`
+    MenuTeams,
+    /// `menu.users`
+    MenuUsers,
+    /// `roles.admin`
+    RolesAdmin,
+    /// `roles.auditor`
+    RolesAuditor,
+    /// `roles.ciso`
+    RolesCiso,
+    /// `roles.security_champion`
+    RolesSecurityChampion,
+    /// `roles.superuser`
+    RolesSuperuser,
+    /// `roles.user`
+    RolesUser,
+    /// `sarif_sources.aria_remove`
+    SarifSourcesAriaRemove,
+    /// `sarif_sources.col_declared`
+    SarifSourcesColDeclared,
+    /// `sarif_sources.col_key`
+    SarifSourcesColKey,
+    /// `sarif_sources.col_kinds`
+    SarifSourcesColKinds,
+    /// `sarif_sources.col_scope`
+    SarifSourcesColScope,
+    /// `sarif_sources.col_slug`
+    SarifSourcesColSlug,
+    /// `sarif_sources.col_state`
+    SarifSourcesColState,
+    /// `sarif_sources.col_tools`
+    SarifSourcesColTools,
+    /// `sarif_sources.declare_btn`
+    SarifSourcesDeclareBtn,
+    /// `sarif_sources.declared_notice`
+    SarifSourcesDeclaredNotice,
+    /// `sarif_sources.disable_btn`
+    SarifSourcesDisableBtn,
+    /// `sarif_sources.disabled`
+    SarifSourcesDisabled,
+    /// `sarif_sources.enable_btn`
+    SarifSourcesEnableBtn,
+    /// `sarif_sources.enabled`
+    SarifSourcesEnabled,
+    /// `sarif_sources.error_change`
+    SarifSourcesErrorChange,
+    /// `sarif_sources.error_declare`
+    SarifSourcesErrorDeclare,
+    /// `sarif_sources.error_load`
+    SarifSourcesErrorLoad,
+    /// `sarif_sources.field_name`
+    SarifSourcesFieldName,
+    /// `sarif_sources.header_declare`
+    SarifSourcesHeaderDeclare,
+    /// `sarif_sources.header_remove`
+    SarifSourcesHeaderRemove,
+    /// `sarif_sources.internal_only`
+    SarifSourcesInternalOnly,
+    /// `sarif_sources.key_hint`
+    SarifSourcesKeyHint,
+    /// `sarif_sources.key_placeholder`
+    SarifSourcesKeyPlaceholder,
+    /// `sarif_sources.key_revoked`
+    SarifSourcesKeyRevoked,
+    /// `sarif_sources.kind_coverage`
+    SarifSourcesKindCoverage,
+    /// `sarif_sources.kind_sarif`
+    SarifSourcesKindSarif,
+    /// `sarif_sources.kind_sbom`
+    SarifSourcesKindSbom,
+    /// `sarif_sources.kind_test_report`
+    SarifSourcesKindTestReport,
+    /// `sarif_sources.kinds_hint`
+    SarifSourcesKindsHint,
+    /// `sarif_sources.no_key`
+    SarifSourcesNoKey,
+    /// `sarif_sources.no_kind`
+    SarifSourcesNoKind,
+    /// `sarif_sources.none`
+    SarifSourcesNone,
+    /// `sarif_sources.remove_consequence`
+    SarifSourcesRemoveConsequence,
+    /// `sarif_sources.removed_notice`
+    SarifSourcesRemovedNotice,
+    /// `sarif_sources.scope_hint`
+    SarifSourcesScopeHint,
+    /// `sarif_sources.scope_placeholder`
+    SarifSourcesScopePlaceholder,
+    /// `sarif_sources.scope_project`
+    SarifSourcesScopeProject,
+    /// `sarif_sources.scope_project_named`
+    SarifSourcesScopeProjectNamed,
+    /// `sarif_sources.scope_repository`
+    SarifSourcesScopeRepository,
+    /// `sarif_sources.scope_repository_named`
+    SarifSourcesScopeRepositoryNamed,
+    /// `sarif_sources.slug_hint`
+    SarifSourcesSlugHint,
+    /// `sarif_sources.slug_placeholder`
+    SarifSourcesSlugPlaceholder,
+    /// `sarif_sources.subtitle`
+    SarifSourcesSubtitle,
+    /// `sarif_sources.title`
+    SarifSourcesTitle,
+    /// `sarif_sources.tools_hint`
+    SarifSourcesToolsHint,
+    /// `sarif_sources.tools_placeholder`
+    SarifSourcesToolsPlaceholder,
+    /// `sarif_sources.upload_hint`
+    SarifSourcesUploadHint,
+    /// `teams.access`
+    TeamsAccess,
+    /// `teams.aria_delete`
+    TeamsAriaDelete,
+    /// `teams.aria_rename`
+    TeamsAriaRename,
+    /// `teams.col_members`
+    TeamsColMembers,
+    /// `teams.col_notifications`
+    TeamsColNotifications,
+    /// `teams.col_targets`
+    TeamsColTargets,
+    /// `teams.col_team`
+    TeamsColTeam,
+    /// `teams.create_team`
+    TeamsCreateTeam,
+    /// `teams.delete_consequence_one`
+    TeamsDeleteConsequenceOne,
+    /// `teams.delete_consequence_other`
+    TeamsDeleteConsequenceOther,
+    /// `teams.delete_consequence_targets_one`
+    TeamsDeleteConsequenceTargetsOne,
+    /// `teams.delete_consequence_targets_other`
+    TeamsDeleteConsequenceTargetsOther,
+    /// `teams.delete_header`
+    TeamsDeleteHeader,
+    /// `teams.empty`
+    TeamsEmpty,
+    /// `teams.error_delete`
+    TeamsErrorDelete,
+    /// `teams.error_load`
+    TeamsErrorLoad,
+    /// `teams.error_read_members`
+    TeamsErrorReadMembers,
+    /// `teams.error_save`
+    TeamsErrorSave,
+    /// `teams.error_save_members`
+    TeamsErrorSaveMembers,
+    /// `teams.global_webhook`
+    TeamsGlobalWebhook,
+    /// `teams.grants_nothing`
+    TeamsGrantsNothing,
+    /// `teams.header_access`
+    TeamsHeaderAccess,
+    /// `teams.header_create`
+    TeamsHeaderCreate,
+    /// `teams.header_rename`
+    TeamsHeaderRename,
+    /// `teams.members_hint`
+    TeamsMembersHint,
+    /// `teams.nobody_yet`
+    TeamsNobodyYet,
+    /// `teams.own_channel`
+    TeamsOwnChannel,
+    /// `teams.subtitle`
+    TeamsSubtitle,
+    /// `teams.targets_hint`
+    TeamsTargetsHint,
+    /// `teams.title`
+    TeamsTitle,
+    /// `users.access_for`
+    UsersAccessFor,
+    /// `users.access_help`
+    UsersAccessHelp,
+    /// `users.access_none`
+    UsersAccessNone,
+    /// `users.access_read_failed`
+    UsersAccessReadFailed,
+    /// `users.access_role_global`
+    UsersAccessRoleGlobal,
+    /// `users.access_save_failed`
+    UsersAccessSaveFailed,
+    /// `users.add_user`
+    UsersAddUser,
+    /// `users.aria_delete`
+    UsersAriaDelete,
+    /// `users.aria_disable`
+    UsersAriaDisable,
+    /// `users.aria_edit_email`
+    UsersAriaEditEmail,
+    /// `users.aria_lift_requirement`
+    UsersAriaLiftRequirement,
+    /// `users.aria_reenable`
+    UsersAriaReenable,
+    /// `users.aria_reset_password`
+    UsersAriaResetPassword,
+    /// `users.aria_reset_second_factor`
+    UsersAriaResetSecondFactor,
+    /// `users.col_created`
+    UsersColCreated,
+    /// `users.col_sessions`
+    UsersColSessions,
+    /// `users.col_state`
+    UsersColState,
+    /// `users.create_header`
+    UsersCreateHeader,
+    /// `users.delete_consequence`
+    UsersDeleteConsequence,
+    /// `users.delete_header`
+    UsersDeleteHeader,
+    /// `users.display_name`
+    UsersDisplayName,
+    /// `users.email`
+    UsersEmail,
+    /// `users.email_change_hint`
+    UsersEmailChangeHint,
+    /// `users.email_header`
+    UsersEmailHeader,
+    /// `users.email_hint`
+    UsersEmailHint,
+    /// `users.email_managed_by_directory`
+    UsersEmailManagedByDirectory,
+    /// `users.empty`
+    UsersEmpty,
+    /// `users.error_create`
+    UsersErrorCreate,
+    /// `users.error_delete`
+    UsersErrorDelete,
+    /// `users.error_email`
+    UsersErrorEmail,
+    /// `users.error_lift`
+    UsersErrorLift,
+    /// `users.error_load`
+    UsersErrorLoad,
+    /// `users.error_operation`
+    UsersErrorOperation,
+    /// `users.error_reset`
+    UsersErrorReset,
+    /// `users.error_second_factor`
+    UsersErrorSecondFactor,
+    /// `users.initial_password`
+    UsersInitialPassword,
+    /// `users.initial_password_hint`
+    UsersInitialPasswordHint,
+    /// `users.lift`
+    UsersLift,
+    /// `users.lift_consequence`
+    UsersLiftConsequence,
+    /// `users.lift_header`
+    UsersLiftHeader,
+    /// `users.must_change_its_password`
+    UsersMustChangeItsPassword,
+    /// `users.reset`
+    UsersReset,
+    /// `users.reset_header`
+    UsersResetHeader,
+    /// `users.reset_hint`
+    UsersResetHint,
+    /// `users.reset_new_password_for`
+    UsersResetNewPasswordFor,
+    /// `users.role`
+    UsersRole,
+    /// `users.second_factor_consequence`
+    UsersSecondFactorConsequence,
+    /// `users.second_factor_header`
+    UsersSecondFactorHeader,
+    /// `users.second_factor_reset`
+    UsersSecondFactorReset,
+    /// `users.subtitle`
+    UsersSubtitle,
+    /// `users.target_image`
+    UsersTargetImage,
+    /// `users.target_project`
+    UsersTargetProject,
+    /// `users.target_repository`
+    UsersTargetRepository,
+    /// `users.title`
+    UsersTitle,
+    /// `users.username`
+    UsersUsername,
+    /// `users.you`
+    UsersYou,
 }
 
 impl Text {
@@ -1352,6 +1748,556 @@ impl Text {
             (Self::ScansDownloadSbom, Lang::Fr) => "Télécharger le SBOM",
             (Self::QualityNoFinding, Lang::En) => "No finding.",
             (Self::QualityNoFinding, Lang::Fr) => "Aucun constat.",
+            (Self::AdminFederated, Lang::En) => "Signs in through the identity provider",
+            (Self::AdminFederated, Lang::Fr) => "Se connecte par le fournisseur d'identité",
+            (Self::AdminOtherGrants, Lang::En) => "Projects and other grants",
+            (Self::AdminOtherGrants, Lang::Fr) => "Projets et autres accès",
+            (Self::AdminProjectId, Lang::En) => "Project id",
+            (Self::AdminProjectId, Lang::Fr) => "Identifiant du projet",
+            (Self::AdminScimManaged, Lang::En) => "Written by the SCIM directory",
+            (Self::AdminScimManaged, Lang::Fr) => "Écrit par l'annuaire SCIM",
+            (Self::AdminSecondFactorEnrolled, Lang::En) => "Second factor enrolled",
+            (Self::AdminSecondFactorEnrolled, Lang::Fr) => "Second facteur enrôlé",
+            (Self::ApiKeysAriaRevoke, Lang::En) => "Revoke {{name}}",
+            (Self::ApiKeysAriaRevoke, Lang::Fr) => "Révoquer {{name}}",
+            (Self::ApiKeysDeleteConfirm, Lang::En) => {
+                "Are you sure you want to revoke this API key?"
+            }
+            (Self::ApiKeysDeleteConfirm, Lang::Fr) => {
+                "Êtes-vous sûr de vouloir révoquer cette clé API ?"
+            }
+            (Self::ApiKeysErrorIssue, Lang::En) => "Could not issue this key.",
+            (Self::ApiKeysErrorIssue, Lang::Fr) => "Impossible d'émettre cette clé.",
+            (Self::ApiKeysErrorLoad, Lang::En) => "Could not load the key list.",
+            (Self::ApiKeysErrorLoad, Lang::Fr) => "Impossible de charger la liste des clés.",
+            (Self::ApiKeysErrorRevoke, Lang::En) => "The revocation failed.",
+            (Self::ApiKeysErrorRevoke, Lang::Fr) => "La révocation a échoué.",
+            (Self::ApiKeysExpiration, Lang::En) => "Expiration",
+            (Self::ApiKeysExpiration, Lang::Fr) => "Expiration",
+            (Self::ApiKeysExpiredBadge, Lang::En) => "Expired",
+            (Self::ApiKeysExpiredBadge, Lang::Fr) => "Expirée",
+            (Self::ApiKeysExpiresLabel, Lang::En) => "Expires in (days)",
+            (Self::ApiKeysExpiresLabel, Lang::Fr) => "Expire dans (jours)",
+            (Self::ApiKeysIssueBtn, Lang::En) => "Issue a key",
+            (Self::ApiKeysIssueBtn, Lang::Fr) => "Émettre une clé",
+            (Self::ApiKeysLastUsed, Lang::En) => "Last used",
+            (Self::ApiKeysLastUsed, Lang::Fr) => "Dernière utilisation",
+            (Self::ApiKeysModalTitle, Lang::En) => "Issue an API key",
+            (Self::ApiKeysModalTitle, Lang::Fr) => "Émettre une clé API",
+            (Self::ApiKeysName, Lang::En) => "Name",
+            (Self::ApiKeysName, Lang::Fr) => "Nom",
+            (Self::ApiKeysNameLabel, Lang::En) => "Name",
+            (Self::ApiKeysNameLabel, Lang::Fr) => "Nom",
+            (Self::ApiKeysNamePlaceholder, Lang::En) => "ci-gitlab-runner",
+            (Self::ApiKeysNamePlaceholder, Lang::Fr) => "ci-gitlab-runner",
+            (Self::ApiKeysNever, Lang::En) => "Never",
+            (Self::ApiKeysNever, Lang::Fr) => "Jamais",
+            (Self::ApiKeysNoKeys, Lang::En) => "No API key issued yet.",
+            (Self::ApiKeysNoKeys, Lang::Fr) => "Aucune clé API émise pour le moment.",
+            (Self::ApiKeysNoOwner, Lang::En) => "No account — inactive",
+            (Self::ApiKeysNoOwner, Lang::Fr) => "Aucun compte — inactive",
+            (Self::ApiKeysOwner, Lang::En) => "Acts for",
+            (Self::ApiKeysOwner, Lang::Fr) => "Agit pour",
+            (Self::ApiKeysPrefix, Lang::En) => "Prefix",
+            (Self::ApiKeysPrefix, Lang::Fr) => "Préfixe",
+            (Self::ApiKeysScopes, Lang::En) => "Scopes",
+            (Self::ApiKeysScopes, Lang::Fr) => "Portées (Scopes)",
+            (Self::ApiKeysScopesLabel, Lang::En) => "Scopes",
+            (Self::ApiKeysScopesLabel, Lang::Fr) => "Permissions",
+            (Self::ApiKeysScopesListAgent, Lang::En) => "Agent",
+            (Self::ApiKeysScopesListAgent, Lang::Fr) => "Agent",
+            (Self::ApiKeysScopesListAgentHint, Lang::En) => {
+                "Claim and run scans. This scope executes code: grant it only to an agent."
+            }
+            (Self::ApiKeysScopesListAgentHint, Lang::Fr) => {
+                "Réclamer et exécuter des scans. Cette portée exécute du code : ne l'accordez qu'à un agent."
+            }
+            (Self::ApiKeysScopesListExport, Lang::En) => "Export",
+            (Self::ApiKeysScopesListExport, Lang::Fr) => "Export",
+            (Self::ApiKeysScopesListExportHint, Lang::En) => "Retrieve SARIF, OpenVEX, SBOM.",
+            (Self::ApiKeysScopesListExportHint, Lang::Fr) => "Récupérer SARIF, OpenVEX, SBOM.",
+            (Self::ApiKeysScopesListRead, Lang::En) => "Read",
+            (Self::ApiKeysScopesListRead, Lang::Fr) => "Lecture",
+            (Self::ApiKeysScopesListReadHint, Lang::En) => "View findings, scans and reports.",
+            (Self::ApiKeysScopesListReadHint, Lang::Fr) => {
+                "Consulter les constats, les scans et les rapports."
+            }
+            (Self::ApiKeysScopesListReportImport, Lang::En) => "Report import",
+            (Self::ApiKeysScopesListReportImport, Lang::Fr) => "Import de rapports",
+            (Self::ApiKeysScopesListReportImportHint, Lang::En) => {
+                "Deposit an internal pipeline's coverage or test report, or its build's SBOM, for a repository — a figure or a component a checklist reads, never a finding. Never granted by default, and not enough on its own: the platform governor must also declare this key as a source delivering coverage, test reports or SBOMs, bound to one project or repository. Issue it from an account that can act — not an auditor."
+            }
+            (Self::ApiKeysScopesListReportImportHint, Lang::Fr) => {
+                "Déposer le rapport de couverture ou de tests d'un pipeline interne, ou le SBOM de son build, pour un dépôt — un chiffre ou un composant qu'une checklist lit, jamais un constat. Jamais accordé par défaut, et insuffisant seul : le gouverneur de la plateforme doit aussi déclarer cette clé comme source livrant de la couverture, des rapports de tests ou des SBOM, liée à un projet ou à un dépôt. Émettez-la depuis un compte qui peut agir — pas un auditeur."
+            }
+            (Self::ApiKeysScopesListSarifImport, Lang::En) => "SARIF import",
+            (Self::ApiKeysScopesListSarifImport, Lang::Fr) => "Import SARIF",
+            (Self::ApiKeysScopesListSarifImportHint, Lang::En) => {
+                "Deposit an internal tool's SARIF report into a repository's backlog. Never granted by default, and not enough on its own: the platform governor must also declare this key as a SARIF source, bound to one project or repository. Issue it from an account that can act — not an auditor."
+            }
+            (Self::ApiKeysScopesListSarifImportHint, Lang::Fr) => {
+                "Déposer le rapport SARIF d'un outil interne dans le backlog d'un dépôt. Jamais accordé par défaut, et insuffisant seul : le gouverneur de la plateforme doit aussi déclarer cette clé comme source SARIF, liée à un projet ou à un dépôt. Émettez-la depuis un compte qui peut agir — pas un auditeur."
+            }
+            (Self::ApiKeysScopesListScan, Lang::En) => "Trigger a scan",
+            (Self::ApiKeysScopesListScan, Lang::Fr) => "Déclencher un scan",
+            (Self::ApiKeysScopesListScanHint, Lang::En) => "Queue a scan on an existing target.",
+            (Self::ApiKeysScopesListScanHint, Lang::Fr) => {
+                "Mettre en file un scan sur une cible existante."
+            }
+            (Self::ApiKeysSubtitle, Lang::En) => "The keys that authenticate automated calls.",
+            (Self::ApiKeysSubtitle, Lang::Fr) => {
+                "Jetons d'authentification programmatique pour pipelines CI/CD et scanners externes."
+            }
+            (Self::ApiKeysTarget, Lang::En) => "Target",
+            (Self::ApiKeysTarget, Lang::Fr) => "Cible",
+            (Self::ApiKeysTargetAll, Lang::En) => "All targets",
+            (Self::ApiKeysTargetAll, Lang::Fr) => "Toutes les cibles",
+            (Self::ApiKeysTargetContainerPrefix, Lang::En) => "Container",
+            (Self::ApiKeysTargetContainerPrefix, Lang::Fr) => "Conteneur",
+            (Self::ApiKeysTargetLabel, Lang::En) => "Target restriction (optional)",
+            (Self::ApiKeysTargetLabel, Lang::Fr) => "Restriction de cible (optionnel)",
+            (Self::ApiKeysTargetRepositoryPrefix, Lang::En) => "Repository",
+            (Self::ApiKeysTargetRepositoryPrefix, Lang::Fr) => "Dépôt",
+            (Self::ApiKeysTitle, Lang::En) => "API keys",
+            (Self::ApiKeysTitle, Lang::Fr) => "Clés API",
+            (Self::ApiKeysTokenModalDesc, Lang::En) => {
+                "Save this token now. For security reasons, it cannot be viewed again."
+            }
+            (Self::ApiKeysTokenModalDesc, Lang::Fr) => {
+                "Conservez précieusement ce jeton. Pour des raisons de sécurité, il ne pourra plus jamais être affiché."
+            }
+            (Self::ApiKeysTokenModalTitle, Lang::En) => "API Key Created",
+            (Self::ApiKeysTokenModalTitle, Lang::Fr) => "Clé API générée",
+            (Self::CommonActions, Lang::En) => "Actions",
+            (Self::CommonActions, Lang::Fr) => "Actions",
+            (Self::CommonActive, Lang::En) => "Active",
+            (Self::CommonActive, Lang::Fr) => "Actif",
+            (Self::CommonAdd, Lang::En) => "Add",
+            (Self::CommonAdd, Lang::Fr) => "Ajouter",
+            (Self::CommonClose, Lang::En) => "Close",
+            (Self::CommonClose, Lang::Fr) => "Fermer",
+            (Self::CommonConfirm, Lang::En) => "Confirm",
+            (Self::CommonConfirm, Lang::Fr) => "Confirmer",
+            (Self::CommonDelete, Lang::En) => "Delete",
+            (Self::CommonDelete, Lang::Fr) => "Supprimer",
+            (Self::CommonDisabled, Lang::En) => "Disabled",
+            (Self::CommonDisabled, Lang::Fr) => "Désactivé",
+            (Self::CommonOptional, Lang::En) => "optional",
+            (Self::CommonOptional, Lang::Fr) => "optionnel",
+            (Self::MenuApiKeys, Lang::En) => "API keys",
+            (Self::MenuApiKeys, Lang::Fr) => "Clés API",
+            (Self::MenuSarifSources, Lang::En) => "Declared sources",
+            (Self::MenuSarifSources, Lang::Fr) => "Sources déclarées",
+            (Self::MenuTeams, Lang::En) => "Teams",
+            (Self::MenuTeams, Lang::Fr) => "Équipes",
+            (Self::MenuUsers, Lang::En) => "Users",
+            (Self::MenuUsers, Lang::Fr) => "Utilisateurs",
+            (Self::RolesAdmin, Lang::En) => "Administrator",
+            (Self::RolesAdmin, Lang::Fr) => "Administrateur",
+            (Self::RolesAuditor, Lang::En) => "Auditor (read-only)",
+            (Self::RolesAuditor, Lang::Fr) => "Auditeur (lecture seule)",
+            (Self::RolesCiso, Lang::En) => "CISO / Security Lead",
+            (Self::RolesCiso, Lang::Fr) => "Responsable Sécurité / CISO",
+            (Self::RolesSecurityChampion, Lang::En) => "Security Champion",
+            (Self::RolesSecurityChampion, Lang::Fr) => "Référent sécurité",
+            (Self::RolesSuperuser, Lang::En) => "Superuser",
+            (Self::RolesSuperuser, Lang::Fr) => "Super-administrateur",
+            (Self::RolesUser, Lang::En) => "User",
+            (Self::RolesUser, Lang::Fr) => "Utilisateur",
+            (Self::SarifSourcesAriaRemove, Lang::En) => "Remove source {{slug}}",
+            (Self::SarifSourcesAriaRemove, Lang::Fr) => "Retirer la source {{slug}}",
+            (Self::SarifSourcesColDeclared, Lang::En) => "Declared",
+            (Self::SarifSourcesColDeclared, Lang::Fr) => "Déclarée",
+            (Self::SarifSourcesColKey, Lang::En) => "Integration key",
+            (Self::SarifSourcesColKey, Lang::Fr) => "Clé d'intégration",
+            (Self::SarifSourcesColKinds, Lang::En) => "Delivers",
+            (Self::SarifSourcesColKinds, Lang::Fr) => "Livre",
+            (Self::SarifSourcesColScope, Lang::En) => "Scope",
+            (Self::SarifSourcesColScope, Lang::Fr) => "Portée",
+            (Self::SarifSourcesColSlug, Lang::En) => "Slug",
+            (Self::SarifSourcesColSlug, Lang::Fr) => "Identifiant",
+            (Self::SarifSourcesColState, Lang::En) => "State",
+            (Self::SarifSourcesColState, Lang::Fr) => "État",
+            (Self::SarifSourcesColTools, Lang::En) => "Tools",
+            (Self::SarifSourcesColTools, Lang::Fr) => "Outils",
+            (Self::SarifSourcesDeclareBtn, Lang::En) => "Declare a source",
+            (Self::SarifSourcesDeclareBtn, Lang::Fr) => "Déclarer une source",
+            (Self::SarifSourcesDeclaredNotice, Lang::En) => "{{slug}} declared.",
+            (Self::SarifSourcesDeclaredNotice, Lang::Fr) => "{{slug}} déclarée.",
+            (Self::SarifSourcesDisableBtn, Lang::En) => "Disable",
+            (Self::SarifSourcesDisableBtn, Lang::Fr) => "Désactiver",
+            (Self::SarifSourcesDisabled, Lang::En) => "Disabled",
+            (Self::SarifSourcesDisabled, Lang::Fr) => "Désactivée",
+            (Self::SarifSourcesEnableBtn, Lang::En) => "Enable",
+            (Self::SarifSourcesEnableBtn, Lang::Fr) => "Activer",
+            (Self::SarifSourcesEnabled, Lang::En) => "Enabled",
+            (Self::SarifSourcesEnabled, Lang::Fr) => "Activée",
+            (Self::SarifSourcesErrorChange, Lang::En) => "The source could not be changed.",
+            (Self::SarifSourcesErrorChange, Lang::Fr) => "La source n'a pas pu être modifiée.",
+            (Self::SarifSourcesErrorDeclare, Lang::En) => "The source could not be declared.",
+            (Self::SarifSourcesErrorDeclare, Lang::Fr) => "La source n'a pas pu être déclarée.",
+            (Self::SarifSourcesErrorLoad, Lang::En) => "Could not load the declared sources.",
+            (Self::SarifSourcesErrorLoad, Lang::Fr) => {
+                "Impossible de charger les sources déclarées."
+            }
+            (Self::SarifSourcesFieldName, Lang::En) => "Name",
+            (Self::SarifSourcesFieldName, Lang::Fr) => "Nom",
+            (Self::SarifSourcesHeaderDeclare, Lang::En) => "Declare a source",
+            (Self::SarifSourcesHeaderDeclare, Lang::Fr) => "Déclarer une source",
+            (Self::SarifSourcesHeaderRemove, Lang::En) => "Remove the source",
+            (Self::SarifSourcesHeaderRemove, Lang::Fr) => "Retirer la source",
+            (Self::SarifSourcesInternalOnly, Lang::En) => {
+                "Declare only a producer inside the organisation, which already has the code. For SARIF, the tool list is compared with each run's tool.driver.name: a report from any other tool is refused."
+            }
+            (Self::SarifSourcesInternalOnly, Lang::Fr) => {
+                "Ne déclarez qu'un producteur interne à l'organisation, qui a déjà le code. Pour le SARIF, la liste d'outils est comparée au tool.driver.name de chaque run : un rapport d'un autre outil est refusé."
+            }
+            (Self::SarifSourcesKeyHint, Lang::En) => {
+                "One key, one source: the key names the source when it uploads."
+            }
+            (Self::SarifSourcesKeyHint, Lang::Fr) => {
+                "Une clé, une source : la clé désigne la source lorsqu'elle envoie."
+            }
+            (Self::SarifSourcesKeyPlaceholder, Lang::En) => {
+                "Choose a key holding the scopes the chosen kinds need"
+            }
+            (Self::SarifSourcesKeyPlaceholder, Lang::Fr) => {
+                "Choisir une clé portant les portées des types choisis"
+            }
+            (Self::SarifSourcesKeyRevoked, Lang::En) => "Key revoked",
+            (Self::SarifSourcesKeyRevoked, Lang::Fr) => "Clé révoquée",
+            (Self::SarifSourcesKindCoverage, Lang::En) => "Coverage",
+            (Self::SarifSourcesKindCoverage, Lang::Fr) => "Couverture",
+            (Self::SarifSourcesKindSarif, Lang::En) => "SARIF",
+            (Self::SarifSourcesKindSarif, Lang::Fr) => "SARIF",
+            (Self::SarifSourcesKindSbom, Lang::En) => "Build SBOMs",
+            (Self::SarifSourcesKindSbom, Lang::Fr) => "SBOM de build",
+            (Self::SarifSourcesKindTestReport, Lang::En) => "Test reports",
+            (Self::SarifSourcesKindTestReport, Lang::Fr) => "Rapports de tests",
+            (Self::SarifSourcesKindsHint, Lang::En) => {
+                "SARIF needs a key holding sarif_import and the tools it may deliver; coverage, test reports and build SBOMs need report_import — figures and components a checklist and the inventory read, never findings."
+            }
+            (Self::SarifSourcesKindsHint, Lang::Fr) => {
+                "Le SARIF exige une clé portant sarif_import et les outils qu'elle peut livrer ; la couverture, les rapports de tests et les SBOM de build exigent report_import — des chiffres et des composants que lisent une checklist et l'inventaire, jamais des constats."
+            }
+            (Self::SarifSourcesNoKey, Lang::En) => {
+                "No usable key holds the scopes the chosen kinds need — sarif_import for SARIF, report_import for coverage, test reports and build SBOMs. Issue one on the API keys screen, from an account that can act."
+            }
+            (Self::SarifSourcesNoKey, Lang::Fr) => {
+                "Aucune clé utilisable ne porte les portées qu'exigent les types choisis — sarif_import pour le SARIF, report_import pour la couverture, les rapports de tests et les SBOM de build. Émettez-en une sur l'écran des clés d'API, depuis un compte qui peut agir."
+            }
+            (Self::SarifSourcesNoKind, Lang::En) => "Choose at least one kind of report.",
+            (Self::SarifSourcesNoKind, Lang::Fr) => "Choisissez au moins un type de rapport.",
+            (Self::SarifSourcesNone, Lang::En) => "No source declared.",
+            (Self::SarifSourcesNone, Lang::Fr) => "Aucune source déclarée.",
+            (Self::SarifSourcesRemoveConsequence, Lang::En) => {
+                "{{slug}} will no longer be able to import. What it imported stays — issues, coverage and test reports — and keeps {{slug}} as its source."
+            }
+            (Self::SarifSourcesRemoveConsequence, Lang::Fr) => {
+                "{{slug}} ne pourra plus importer. Ce qu'elle a importé reste — constats, couverture et rapports de tests — et garde {{slug}} comme source."
+            }
+            (Self::SarifSourcesRemovedNotice, Lang::En) => "{{slug}} removed.",
+            (Self::SarifSourcesRemovedNotice, Lang::Fr) => "{{slug}} retirée.",
+            (Self::SarifSourcesScopeHint, Lang::En) => {
+                "Exactly one scope — a project or a repository, never the whole estate."
+            }
+            (Self::SarifSourcesScopeHint, Lang::Fr) => {
+                "Exactement une portée — un projet ou un dépôt, jamais tout le parc."
+            }
+            (Self::SarifSourcesScopePlaceholder, Lang::En) => "Choose",
+            (Self::SarifSourcesScopePlaceholder, Lang::Fr) => "Choisir",
+            (Self::SarifSourcesScopeProject, Lang::En) => "Project",
+            (Self::SarifSourcesScopeProject, Lang::Fr) => "Projet",
+            (Self::SarifSourcesScopeProjectNamed, Lang::En) => "Project {{name}}",
+            (Self::SarifSourcesScopeProjectNamed, Lang::Fr) => "Projet {{name}}",
+            (Self::SarifSourcesScopeRepository, Lang::En) => "Repository",
+            (Self::SarifSourcesScopeRepository, Lang::Fr) => "Dépôt",
+            (Self::SarifSourcesScopeRepositoryNamed, Lang::En) => "Repository {{name}}",
+            (Self::SarifSourcesScopeRepositoryNamed, Lang::Fr) => "Dépôt {{name}}",
+            (Self::SarifSourcesSlugHint, Lang::En) => {
+                "Part of every imported issue's identity: name the producer, not the key. Declaring the same slug again with a new key continues the same backlog."
+            }
+            (Self::SarifSourcesSlugHint, Lang::Fr) => {
+                "Fait partie de l'identité de chaque issue importée : nommez le producteur, pas la clé. Redéclarer le même identifiant avec une nouvelle clé prolonge le même backlog."
+            }
+            (Self::SarifSourcesSlugPlaceholder, Lang::En) => "payments-ci",
+            (Self::SarifSourcesSlugPlaceholder, Lang::Fr) => "payments-ci",
+            (Self::SarifSourcesSubtitle, Lang::En) => {
+                "The internal tools allowed to deposit reports for a repository — SARIF into its backlog, coverage and test reports as figures a checklist reads. An on-premise SonarQube, your own CI; never a hosted service outside the organisation. Only the platform governor declares one."
+            }
+            (Self::SarifSourcesSubtitle, Lang::Fr) => {
+                "Les outils internes autorisés à déposer des rapports pour un dépôt — du SARIF dans son backlog, de la couverture et des rapports de tests comme chiffres qu'une checklist lit. Un SonarQube sur site, votre propre CI ; jamais un service hébergé hors de l'organisation. Seul le gouverneur de la plateforme en déclare une."
+            }
+            (Self::SarifSourcesTitle, Lang::En) => "Declared sources",
+            (Self::SarifSourcesTitle, Lang::Fr) => "Sources déclarées",
+            (Self::SarifSourcesToolsHint, Lang::En) => {
+                "Separated by commas, compared without regard to case."
+            }
+            (Self::SarifSourcesToolsHint, Lang::Fr) => {
+                "Séparés par des virgules, comparés sans tenir compte de la casse."
+            }
+            (Self::SarifSourcesToolsPlaceholder, Lang::En) => "Semgrep OSS, SonarQube",
+            (Self::SarifSourcesToolsPlaceholder, Lang::Fr) => "Semgrep OSS, SonarQube",
+            (Self::SarifSourcesUploadHint, Lang::En) => {
+                "A source uploads with its key — SARIF to POST /api/v1/repositories/{id}/sarif-imports, coverage to …/coverage-imports, test reports to …/test-report-imports; a session cannot import."
+            }
+            (Self::SarifSourcesUploadHint, Lang::Fr) => {
+                "Une source dépose avec sa clé — le SARIF par POST /api/v1/repositories/{id}/sarif-imports, la couverture par …/coverage-imports, les rapports de tests par …/test-report-imports ; une session ne peut pas importer."
+            }
+            (Self::TeamsAccess, Lang::En) => "Access",
+            (Self::TeamsAccess, Lang::Fr) => "Accès",
+            (Self::TeamsAriaDelete, Lang::En) => "Delete {{name}}",
+            (Self::TeamsAriaDelete, Lang::Fr) => "Supprimer {{name}}",
+            (Self::TeamsAriaRename, Lang::En) => "Rename {{name}}",
+            (Self::TeamsAriaRename, Lang::Fr) => "Renommer {{name}}",
+            (Self::TeamsColMembers, Lang::En) => "Members",
+            (Self::TeamsColMembers, Lang::Fr) => "Membres",
+            (Self::TeamsColNotifications, Lang::En) => "Notifications",
+            (Self::TeamsColNotifications, Lang::Fr) => "Notifications",
+            (Self::TeamsColTargets, Lang::En) => "Targets",
+            (Self::TeamsColTargets, Lang::Fr) => "Cibles",
+            (Self::TeamsColTeam, Lang::En) => "Team",
+            (Self::TeamsColTeam, Lang::Fr) => "Équipe",
+            (Self::TeamsCreateTeam, Lang::En) => "Create Team",
+            (Self::TeamsCreateTeam, Lang::Fr) => "Créer une équipe",
+            (Self::TeamsDeleteConsequenceOne, Lang::En) => {
+                "and its access go together: its {{count}} member immediately loses {{targets}}, unless something else grants that access."
+            }
+            (Self::TeamsDeleteConsequenceOne, Lang::Fr) => {
+                "et ses accès disparaissent ensemble : {{count}} membre perd immédiatement l'accès {{targets}}, sauf si autre chose le lui accorde."
+            }
+            (Self::TeamsDeleteConsequenceOther, Lang::En) => {
+                "and its access go together: its {{count}} members immediately lose {{targets}}, unless something else grants that access."
+            }
+            (Self::TeamsDeleteConsequenceOther, Lang::Fr) => {
+                "et ses accès disparaissent ensemble : ses {{count}} membres perdent immédiatement l'accès {{targets}}, sauf si autre chose le leur accorde."
+            }
+            (Self::TeamsDeleteConsequenceTargetsOne, Lang::En) => "the {{count}} target it owned",
+            (Self::TeamsDeleteConsequenceTargetsOne, Lang::Fr) => {
+                "à {{count}} cible qu'elle possédait"
+            }
+            (Self::TeamsDeleteConsequenceTargetsOther, Lang::En) => {
+                "the {{count}} targets it owned"
+            }
+            (Self::TeamsDeleteConsequenceTargetsOther, Lang::Fr) => {
+                "aux {{count}} cibles qu'elle possédait"
+            }
+            (Self::TeamsDeleteHeader, Lang::En) => "Delete this team?",
+            (Self::TeamsDeleteHeader, Lang::Fr) => "Supprimer cette équipe ?",
+            (Self::TeamsEmpty, Lang::En) => {
+                "No team yet. Until a target belongs to one, visibility is decided account by account."
+            }
+            (Self::TeamsEmpty, Lang::Fr) => {
+                "Aucune équipe pour l'instant. Tant qu'une cible n'appartient à aucune, la visibilité se décide compte par compte."
+            }
+            (Self::TeamsErrorDelete, Lang::En) => "Could not delete the team.",
+            (Self::TeamsErrorDelete, Lang::Fr) => "Impossible de supprimer l'équipe.",
+            (Self::TeamsErrorLoad, Lang::En) => "Could not load the teams.",
+            (Self::TeamsErrorLoad, Lang::Fr) => "Impossible de charger les équipes.",
+            (Self::TeamsErrorReadMembers, Lang::En) => "Could not read the current membership.",
+            (Self::TeamsErrorReadMembers, Lang::Fr) => "Impossible de lire les membres actuels.",
+            (Self::TeamsErrorSave, Lang::En) => "Could not save the team.",
+            (Self::TeamsErrorSave, Lang::Fr) => "Impossible d'enregistrer l'équipe.",
+            (Self::TeamsErrorSaveMembers, Lang::En) => "Could not save the membership.",
+            (Self::TeamsErrorSaveMembers, Lang::Fr) => "Impossible d'enregistrer les membres.",
+            (Self::TeamsGlobalWebhook, Lang::En) => "global webhook",
+            (Self::TeamsGlobalWebhook, Lang::Fr) => "webhook global",
+            (Self::TeamsGrantsNothing, Lang::En) => "grants nothing",
+            (Self::TeamsGrantsNothing, Lang::Fr) => "n'accorde rien",
+            (Self::TeamsHeaderAccess, Lang::En) => "Access — {{name}}",
+            (Self::TeamsHeaderAccess, Lang::Fr) => "Accès — {{name}}",
+            (Self::TeamsHeaderCreate, Lang::En) => "Create a team",
+            (Self::TeamsHeaderCreate, Lang::Fr) => "Créer une équipe",
+            (Self::TeamsHeaderRename, Lang::En) => "Rename the team",
+            (Self::TeamsHeaderRename, Lang::Fr) => "Renommer l'équipe",
+            (Self::TeamsMembersHint, Lang::En) => {
+                "An administrator is never restricted, so adding one changes nothing for them."
+            }
+            (Self::TeamsMembersHint, Lang::Fr) => {
+                "Un administrateur n'est jamais restreint : l'ajouter ne change rien pour lui."
+            }
+            (Self::TeamsNobodyYet, Lang::En) => "Nobody yet",
+            (Self::TeamsNobodyYet, Lang::Fr) => "Personne pour l'instant",
+            (Self::TeamsOwnChannel, Lang::En) => "own channel",
+            (Self::TeamsOwnChannel, Lang::Fr) => "canal propre",
+            (Self::TeamsSubtitle, Lang::En) => {
+                "Group monitored targets and delegate visibility by team."
+            }
+            (Self::TeamsSubtitle, Lang::Fr) => {
+                "Regrouper les cibles surveillées et déléguer la visibilité par équipe."
+            }
+            (Self::TeamsTargetsHint, Lang::En) => {
+                "Every member sees each of these, and only administrators can change the list. A project covers the repositories filed in it at the time of each request, those filed later included."
+            }
+            (Self::TeamsTargetsHint, Lang::Fr) => {
+                "Chaque membre voit chacune de ces cibles, et seuls les administrateurs peuvent modifier la liste. Un projet couvre les dépôts qui y sont rangés au moment de chaque requête, y compris ceux rangés plus tard."
+            }
+            (Self::TeamsTitle, Lang::En) => "Teams & Target Assignment",
+            (Self::TeamsTitle, Lang::Fr) => "Équipes & Attribution des cibles",
+            (Self::UsersAccessFor, Lang::En) => "Visibility of",
+            (Self::UsersAccessFor, Lang::Fr) => "Visibilité de",
+            (Self::UsersAccessHelp, Lang::En) => {
+                "This account sees these targets, plus those of its teams — the two sets add up. No target ticked means it sees nothing. A project covers the repositories filed in it at the time of each request, those filed later included."
+            }
+            (Self::UsersAccessHelp, Lang::Fr) => {
+                "Ce compte voit ces cibles, plus celles de ses équipes — les deux ensembles s'additionnent. Aucune cible cochée veut dire qu'il ne voit rien. Un projet couvre les dépôts qui y sont rangés au moment de chaque requête, y compris ceux rangés plus tard."
+            }
+            (Self::UsersAccessNone, Lang::En) => "None",
+            (Self::UsersAccessNone, Lang::Fr) => "Aucune",
+            (Self::UsersAccessReadFailed, Lang::En) => {
+                "This account's current targets could not be read."
+            }
+            (Self::UsersAccessReadFailed, Lang::Fr) => {
+                "Les cibles actuelles de ce compte n'ont pas pu être lues."
+            }
+            (Self::UsersAccessRoleGlobal, Lang::En) => {
+                "This role sees the whole estate without any assignment — the counterpart of its right to read governance. Ticking targets here will change nothing for it."
+            }
+            (Self::UsersAccessRoleGlobal, Lang::Fr) => {
+                "Ce rôle voit tout le parc sans affectation — c'est la contrepartie de son droit de lire la gouvernance. Cocher des cibles ici ne changera rien pour lui."
+            }
+            (Self::UsersAccessSaveFailed, Lang::En) => "The targets could not be saved.",
+            (Self::UsersAccessSaveFailed, Lang::Fr) => "Les cibles n'ont pas pu être enregistrées.",
+            (Self::UsersAddUser, Lang::En) => "Create User Account",
+            (Self::UsersAddUser, Lang::Fr) => "Créer un utilisateur",
+            (Self::UsersAriaDelete, Lang::En) => "Delete {{name}}",
+            (Self::UsersAriaDelete, Lang::Fr) => "Supprimer {{name}}",
+            (Self::UsersAriaDisable, Lang::En) => "Disable {{name}}",
+            (Self::UsersAriaDisable, Lang::Fr) => "Désactiver {{name}}",
+            (Self::UsersAriaEditEmail, Lang::En) => "Change the e-mail address of {{name}}",
+            (Self::UsersAriaEditEmail, Lang::Fr) => "Modifier l’adresse e-mail de {{name}}",
+            (Self::UsersAriaLiftRequirement, Lang::En) => {
+                "Lift the password-change requirement of {{name}}"
+            }
+            (Self::UsersAriaLiftRequirement, Lang::Fr) => {
+                "Lever l'obligation de changer de mot de passe de {{name}}"
+            }
+            (Self::UsersAriaReenable, Lang::En) => "Re-enable {{name}}",
+            (Self::UsersAriaReenable, Lang::Fr) => "Réactiver {{name}}",
+            (Self::UsersAriaResetPassword, Lang::En) => "Reset the password of {{name}}",
+            (Self::UsersAriaResetPassword, Lang::Fr) => "Réinitialiser le mot de passe de {{name}}",
+            (Self::UsersAriaResetSecondFactor, Lang::En) => "Reset the second factor of {{name}}",
+            (Self::UsersAriaResetSecondFactor, Lang::Fr) => {
+                "Réinitialiser le second facteur de {{name}}"
+            }
+            (Self::UsersColCreated, Lang::En) => "Created",
+            (Self::UsersColCreated, Lang::Fr) => "Créé le",
+            (Self::UsersColSessions, Lang::En) => "Sessions",
+            (Self::UsersColSessions, Lang::Fr) => "Sessions",
+            (Self::UsersColState, Lang::En) => "State",
+            (Self::UsersColState, Lang::Fr) => "État",
+            (Self::UsersCreateHeader, Lang::En) => "Create an account",
+            (Self::UsersCreateHeader, Lang::Fr) => "Créer un compte",
+            (Self::UsersDeleteConsequence, Lang::En) => {
+                "and its sessions will be deleted. This is permanent."
+            }
+            (Self::UsersDeleteConsequence, Lang::Fr) => {
+                "et ses sessions seront supprimées. C'est définitif."
+            }
+            (Self::UsersDeleteHeader, Lang::En) => "Delete this account?",
+            (Self::UsersDeleteHeader, Lang::Fr) => "Supprimer ce compte ?",
+            (Self::UsersDisplayName, Lang::En) => "Display name",
+            (Self::UsersDisplayName, Lang::Fr) => "Nom affiché",
+            (Self::UsersEmail, Lang::En) => "E-mail address",
+            (Self::UsersEmail, Lang::Fr) => "Adresse e-mail",
+            (Self::UsersEmailChangeHint, Lang::En) => {
+                "Where checklist contact reminders are mailed. Leave it empty to clear it."
+            }
+            (Self::UsersEmailChangeHint, Lang::Fr) => {
+                "L’adresse où sont envoyés les rappels aux contacts des checklists. Laissez le champ vide pour l’effacer."
+            }
+            (Self::UsersEmailHeader, Lang::En) => "Change the e-mail address",
+            (Self::UsersEmailHeader, Lang::Fr) => "Modifier l’adresse e-mail",
+            (Self::UsersEmailHint, Lang::En) => "Where checklist contact reminders are mailed.",
+            (Self::UsersEmailHint, Lang::Fr) => {
+                "L’adresse où sont envoyés les rappels aux contacts des checklists."
+            }
+            (Self::UsersEmailManagedByDirectory, Lang::En) => {
+                "The SCIM directory writes this account and would replace its address at its next synchronisation: change it in the directory."
+            }
+            (Self::UsersEmailManagedByDirectory, Lang::Fr) => {
+                "L’annuaire SCIM écrit ce compte et remplacerait son adresse à sa prochaine synchronisation : modifiez-la dans l’annuaire."
+            }
+            (Self::UsersEmpty, Lang::En) => "No account.",
+            (Self::UsersEmpty, Lang::Fr) => "Aucun compte.",
+            (Self::UsersErrorCreate, Lang::En) => "Could not create this account.",
+            (Self::UsersErrorCreate, Lang::Fr) => "Impossible de créer ce compte.",
+            (Self::UsersErrorDelete, Lang::En) => "The deletion failed.",
+            (Self::UsersErrorDelete, Lang::Fr) => "La suppression a échoué.",
+            (Self::UsersErrorEmail, Lang::En) => "The e-mail address could not be saved.",
+            (Self::UsersErrorEmail, Lang::Fr) => "L’adresse e-mail n’a pas pu être enregistrée.",
+            (Self::UsersErrorLift, Lang::En) => "The requirement could not be lifted.",
+            (Self::UsersErrorLift, Lang::Fr) => "L'obligation n'a pas pu être levée.",
+            (Self::UsersErrorLoad, Lang::En) => "Could not load the account list.",
+            (Self::UsersErrorLoad, Lang::Fr) => "Impossible de charger la liste des comptes.",
+            (Self::UsersErrorOperation, Lang::En) => "The operation failed.",
+            (Self::UsersErrorOperation, Lang::Fr) => "L'opération a échoué.",
+            (Self::UsersErrorReset, Lang::En) => "The reset failed.",
+            (Self::UsersErrorReset, Lang::Fr) => "La réinitialisation a échoué.",
+            (Self::UsersErrorSecondFactor, Lang::En) => "The second factor could not be reset.",
+            (Self::UsersErrorSecondFactor, Lang::Fr) => {
+                "Le second facteur n'a pas pu être réinitialisé."
+            }
+            (Self::UsersInitialPassword, Lang::En) => "Initial password",
+            (Self::UsersInitialPassword, Lang::Fr) => "Mot de passe initial",
+            (Self::UsersInitialPasswordHint, Lang::En) => {
+                "At least 12 characters. Shown because you have to pass it on: it stands in for a one-time pass, and the account will have to change it at first sign-in."
+            }
+            (Self::UsersInitialPasswordHint, Lang::Fr) => {
+                "Au moins 12 caractères. Affiché parce que vous devez le transmettre : il tient lieu de code à usage unique, et le compte devra le changer à sa première connexion."
+            }
+            (Self::UsersLift, Lang::En) => "Lift",
+            (Self::UsersLift, Lang::Fr) => "Lever",
+            (Self::UsersLiftConsequence, Lang::En) => {
+                "{{name}} signs in through the identity provider: the password it was given stops working, and its open sessions close — it signs in again through the provider. The audit log records who lifted it."
+            }
+            (Self::UsersLiftConsequence, Lang::Fr) => {
+                "{{name}} se connecte par le fournisseur d'identité : le mot de passe qu'il a reçu cesse de fonctionner et ses sessions ouvertes se ferment — il se reconnecte par le fournisseur. Le journal d'audit enregistre qui l'a levée."
+            }
+            (Self::UsersLiftHeader, Lang::En) => "Lift the password-change requirement?",
+            (Self::UsersLiftHeader, Lang::Fr) => "Lever l'obligation de changer de mot de passe ?",
+            (Self::UsersMustChangeItsPassword, Lang::En) => "Must change its password",
+            (Self::UsersMustChangeItsPassword, Lang::Fr) => "Doit changer son mot de passe",
+            (Self::UsersReset, Lang::En) => "Reset",
+            (Self::UsersReset, Lang::Fr) => "Réinitialiser",
+            (Self::UsersResetHeader, Lang::En) => "Reset the password",
+            (Self::UsersResetHeader, Lang::Fr) => "Réinitialiser le mot de passe",
+            (Self::UsersResetHint, Lang::En) => {
+                "The account will have to change it at its next sign-in."
+            }
+            (Self::UsersResetHint, Lang::Fr) => {
+                "Le compte devra le changer à sa prochaine connexion."
+            }
+            (Self::UsersResetNewPasswordFor, Lang::En) => "New password for",
+            (Self::UsersResetNewPasswordFor, Lang::Fr) => "Nouveau mot de passe pour",
+            (Self::UsersRole, Lang::En) => "Role",
+            (Self::UsersRole, Lang::Fr) => "Rôle",
+            (Self::UsersSecondFactorConsequence, Lang::En) => {
+                "{{name}} signs in with its password alone until it enrols a new second factor, and its open sessions close. Its API keys stay: if the account may be compromised, reset its password too. The audit log records who reset it."
+            }
+            (Self::UsersSecondFactorConsequence, Lang::Fr) => {
+                "{{name}} se connecte avec son seul mot de passe jusqu'à ce qu'il enrôle un nouveau second facteur, et ses sessions ouvertes se ferment. Ses clés d'API restent : si le compte a pu être compromis, réinitialisez aussi son mot de passe. Le journal d'audit consigne qui l'a réinitialisé."
+            }
+            (Self::UsersSecondFactorHeader, Lang::En) => "Reset the second factor?",
+            (Self::UsersSecondFactorHeader, Lang::Fr) => "Réinitialiser le second facteur ?",
+            (Self::UsersSecondFactorReset, Lang::En) => "Reset",
+            (Self::UsersSecondFactorReset, Lang::Fr) => "Réinitialiser",
+            (Self::UsersSubtitle, Lang::En) => "Manage user accounts, RBAC roles and permissions.",
+            (Self::UsersSubtitle, Lang::Fr) => {
+                "Gestion des comptes d'accès, rôles RBAC et autorisations."
+            }
+            (Self::UsersTargetImage, Lang::En) => "Image",
+            (Self::UsersTargetImage, Lang::Fr) => "Image",
+            (Self::UsersTargetProject, Lang::En) => "Project",
+            (Self::UsersTargetProject, Lang::Fr) => "Projet",
+            (Self::UsersTargetRepository, Lang::En) => "Repository",
+            (Self::UsersTargetRepository, Lang::Fr) => "Dépôt",
+            (Self::UsersTitle, Lang::En) => "User Management",
+            (Self::UsersTitle, Lang::Fr) => "Gestion des utilisateurs",
+            (Self::UsersUsername, Lang::En) => "Username",
+            (Self::UsersUsername, Lang::Fr) => "Nom d'utilisateur",
+            (Self::UsersYou, Lang::En) => "you",
+            (Self::UsersYou, Lang::Fr) => "vous",
         }
     }
 }
@@ -1433,6 +2379,11 @@ fn french_problem(code: &str) -> Option<&'static str> {
             "Échec inattendu. Référence à transmettre à votre administrateur : {{correlationId}}"
         }
         "unavailable" => "Service momentanément indisponible : réessayez dans quelques minutes.",
+        // Not an outage: four-eyes holds a change that makes an approver, and this build files no
+        // account request — retrying answers the same.
+        "four-eyes-held" => {
+            "La double validation est active : ce changement fait un approbateur et attend l'approbation d'un autre administrateur. Ce plan de contrôle ne dépose pas encore de demandes de compte : rien n'a été changé."
+        }
         "issue-changed-meanwhile" => {
             "Le constat a changé pendant l'enregistrement de cette décision — une analyse ou une autre personne l'a modifié avant. Rien n'a été enregistré : rechargez le constat et reprenez la décision."
         }
@@ -1468,6 +2419,13 @@ mod tests {
         assert_eq!(
             problem(Lang::Fr, Some("a-code-of-tomorrow"), "detail", &[]),
             "detail"
+        );
+        // The four-eyes hold is its own refusal, never the outage's "try again in a few minutes".
+        let held = problem(Lang::Fr, Some("four-eyes-held"), "Under four-eyes…", &[]);
+        assert!(held.contains("double validation") && !held.contains("réessayez"));
+        assert_eq!(
+            problem(Lang::En, Some("four-eyes-held"), "Under four-eyes…", &[]),
+            "Under four-eyes…"
         );
         assert_eq!(
             fill("{{a}} and {{b}}", &[("a", "1"), ("b", "2")]),

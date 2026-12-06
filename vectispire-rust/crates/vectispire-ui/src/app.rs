@@ -3,8 +3,8 @@
 use crate::api::Api;
 use crate::i18n::{Lang, Text};
 use crate::pages::{
-    Agents, AuditLog, ChangePassword, Dashboard, GatePolicies, IssueDetail, Issues, Login,
-    NotFound, Repositories, ScanDetail, Scans,
+    Accounts, Agents, ApiKeys, AuditLog, ChangePassword, Dashboard, GatePolicies, IssueDetail,
+    Issues, Login, NotFound, Repositories, SarifSources, ScanDetail, Scans, Teams,
 };
 use crate::session::{Session, SessionSignal, use_session};
 use dioxus::prelude::*;
@@ -31,6 +31,14 @@ pub enum Route {
         GatePolicies {},
         #[route("/agents")]
         Agents {},
+        #[route("/users")]
+        Accounts {},
+        #[route("/teams")]
+        Teams {},
+        #[route("/api-keys")]
+        ApiKeys {},
+        #[route("/sarif-sources")]
+        SarifSources {},
     #[end_layout]
     #[route("/:..segments")]
     NotFound { segments: Vec<String> },
@@ -86,9 +94,13 @@ fn Shell() -> Element {
                 if signed_in.can_read_governance() {
                     Link { to: Route::GatePolicies {}, {Text::MenuGatePolicies.get(l)} }
                     Link { to: Route::AuditLog {}, {Text::MenuAuditLog.get(l)} }
+                    Link { to: Route::SarifSources {}, {Text::MenuSarifSources.get(l)} }
                 }
                 if signed_in.can_administer() {
                     Link { to: Route::Agents {}, {Text::MenuAgents.get(l)} }
+                    Link { to: Route::Accounts {}, {Text::MenuUsers.get(l)} }
+                    Link { to: Route::Teams {}, {Text::MenuTeams.get(l)} }
+                    Link { to: Route::ApiKeys {}, {Text::MenuApiKeys.get(l)} }
                 }
                 span { class: "spacer" }
                 button {

@@ -913,7 +913,7 @@ async fn four_eyes_holds_what_this_build_cannot_file() {
         .await;
     assert_eq!(
         (carol.status, carol.code()),
-        (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
+        (StatusCode::SERVICE_UNAVAILABLE, "four-eyes-held"),
         "{}",
         carol.text
     );
@@ -939,7 +939,10 @@ async fn four_eyes_holds_what_this_build_cannot_file() {
             json!({"role": "SECURITY_CHAMPION"}),
         )
         .await;
-    assert_eq!(raise.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        (raise.status, raise.code()),
+        (StatusCode::SERVICE_UNAVAILABLE, "four-eyes-held")
+    );
     assert_eq!(
         app.count(&format!(
             "select count(*) from t_user where id = {dave} and role = 'AUDITOR'"

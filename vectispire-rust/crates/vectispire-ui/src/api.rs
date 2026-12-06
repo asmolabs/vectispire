@@ -2,6 +2,9 @@
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use vectispire_domain::account_admin::{
+    AccountListing, AccountSummary, CreateAccountRequest, UpdateAccountRequest,
+};
 use vectispire_domain::agent::AgentId;
 use vectispire_domain::agent_admin::{
     AgentSummary, ChangeRequest, DeclareRequest, DeclaredAgent, PinnedSigningKey, SigningKeyRequest,
@@ -11,8 +14,12 @@ use vectispire_domain::api::{
     AuditEntryView, AuditVerification, ChangePasswordRequest, LoginRequest, LoginResponse, Page,
     PasswordChanged, Problem, RepositorySummary, UserSummary,
 };
+use vectispire_domain::api_key_admin::{ApiKeySummary, IssuedKey, KeyRequest, KeyTargets};
+use vectispire_domain::grants::{Grant, GrantRequest, TargetGrant};
 use vectispire_domain::issue_view::{IssueDetail, IssuePage, IssueView};
+use vectispire_domain::sarif_sources::{DeclarationRequest, EnabledRequest, SarifSourceView};
 use vectispire_domain::scan_view::{ScanDetail, ScanSummary};
+use vectispire_domain::team::{TeamRequest, TeamSummary};
 use vectispire_domain::triage::{BulkTriageRequest, TriageRequest};
 
 /// The backlog's filters, as the list screen holds them: each absent or `false` is no filter, and is not
@@ -170,6 +177,32 @@ impl Api {
 
     async fn get<T: DeserializeOwned>(&self, path: &str, token: &str) -> ApiResult<T> {
         self.send(self.http.get(self.url(path)), Some(token)).await
+    }
+
+    async fn put<B: Serialize + ?Sized, T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &B,
+        token: &str,
+    ) -> ApiResult<T> {
+        self.send(self.http.put(self.url(path)).json(body), Some(token))
+            .await
+    }
+
+    async fn patch<B: Serialize, T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &B,
+        token: &str,
+    ) -> ApiResult<T> {
+        self.send(self.http.patch(self.url(path)).json(body), Some(token))
+            .await
+    }
+
+    /// A deletion answered `204` — or, for the lifts, with the account as it now stands.
+    async fn delete<T: DeserializeOwned>(&self, path: &str, token: &str) -> ApiResult<T> {
+        self.send(self.http.delete(self.url(path)), Some(token))
+            .await
     }
 
     pub async fn login(&self, username: String, password: String) -> ApiResult<LoginResponse> {
@@ -345,5 +378,182 @@ impl Api {
 
     pub async fn scan(&self, token: &str, id: i64) -> ApiResult<ScanDetail> {
         self.get(&format!("/api/v1/scans/{id}"), token).await
+    }
+
+    /// One page of the accounts, with the total and the caller's own id.
+    pub async fn accounts(
+        &self,
+        token: &str,
+        limit: u32,
+        offset: u32,
+    ) -> ApiResult<AccountListing> {
+        self.get(
+            &format!("/api/v1/users?limit={limit}&offset={offset}"),
+            token,
+        )
+        .await
+    }
+
+    /// Every account — for a team's members, which are picked among all of them.
+    pub async fn all_accounts(&self, token: &str) -> ApiResult<AccountListing> {
+        self.get("/api/v1/users", token).await
+    }
+
+    pub async fn create_account(
+        &self,
+        token: &str,
+        request: &CreateAccountRequest,
+    ) -> ApiResult<AccountSummary> {
+        self.post("/api/v1/users", request, Some(token)).await
+    }
+
+    pub async fn update_account(
+        &self,
+        token: &str,
+        id: i64,
+        request: &UpdateAccountRequest,
+    ) -> ApiResult<AccountSummary> {
+        self.patch(&format!("/api/v1/users/{id}"), request, token)
+            .await
+    }
+
+    pub async fn delete_account(&self, token: &str, id: i64) -> ApiResult<()> {
+        self.delete(&format!("/api/v1/users/{id}"), token).await
+    }
+
+    pub async fn lift_password_requirement(
+        &self,
+        token: &str,
+        id: i64,
+    ) -> ApiResult<AccountSummary> {
+        self.delete(
+            &format!("/api/v1/users/{id}/password-change-requirement"),
+            token,
+        )
+        .await
+    }
+
+    pub async fn reset_second_factor(&self, token: &str, id: i64) -> ApiResult<AccountSummary> {
+        self.delete(&format!("/api/v1/users/{id}/second-factor"), token)
+            .await
+    }
+
+    pub async fn account_grants(&self, token: &str, id: i64) -> ApiResult<Vec<TargetGrant>> {
+        self.get(&format!("/api/v1/users/{id}/targets"), token)
+            .await
+    }
+
+    /// Wholesale: every grant kept is sent again, and one left out is revoked.
+    pub async fn replace_account_grants(
+        &self,
+        token: &str,
+        id: i64,
+        grants: &[Grant],
+    ) -> ApiResult<Vec<TargetGrant>> {
+        let body: Vec<GrantRequest> = grants.iter().copied().map(GrantRequest::from).collect();
+        self.put(&format!("/api/v1/users/{id}/targets"), &body, token)
+            .await
+    }
+
+    pub async fn teams(&self, token: &str) -> ApiResult<Vec<TeamSummary>> {
+        self.get("/api/v1/teams", token).await
+    }
+
+    pub async fn create_team(&self, token: &str, request: &TeamRequest) -> ApiResult<TeamSummary> {
+        self.post("/api/v1/teams", request, Some(token)).await
+    }
+
+    pub async fn change_team(
+        &self,
+        token: &str,
+        id: i64,
+        request: &TeamRequest,
+    ) -> ApiResult<TeamSummary> {
+        self.patch(&format!("/api/v1/teams/{id}"), request, token)
+            .await
+    }
+
+    pub async fn delete_team(&self, token: &str, id: i64) -> ApiResult<()> {
+        self.delete(&format!("/api/v1/teams/{id}"), token).await
+    }
+
+    pub async fn team_members(&self, token: &str, id: i64) -> ApiResult<Vec<i64>> {
+        self.get(&format!("/api/v1/teams/{id}/members"), token)
+            .await
+    }
+
+    pub async fn replace_team_members(
+        &self,
+        token: &str,
+        id: i64,
+        members: &[i64],
+    ) -> ApiResult<Vec<i64>> {
+        self.put(&format!("/api/v1/teams/{id}/members"), members, token)
+            .await
+    }
+
+    pub async fn team_grants(&self, token: &str, id: i64) -> ApiResult<Vec<TargetGrant>> {
+        self.get(&format!("/api/v1/teams/{id}/targets"), token)
+            .await
+    }
+
+    pub async fn replace_team_grants(
+        &self,
+        token: &str,
+        id: i64,
+        grants: &[Grant],
+    ) -> ApiResult<Vec<TargetGrant>> {
+        let body: Vec<GrantRequest> = grants.iter().copied().map(GrantRequest::from).collect();
+        self.put(&format!("/api/v1/teams/{id}/targets"), &body, token)
+            .await
+    }
+
+    pub async fn api_keys(&self, token: &str) -> ApiResult<Vec<ApiKeySummary>> {
+        self.get("/api/v1/api-keys", token).await
+    }
+
+    /// The only answer that carries the key's secret.
+    pub async fn issue_api_key(&self, token: &str, request: &KeyRequest) -> ApiResult<IssuedKey> {
+        self.post("/api/v1/api-keys", request, Some(token)).await
+    }
+
+    /// The repositories and images a key — or a grant — may name.
+    pub async fn key_targets(&self, token: &str) -> ApiResult<KeyTargets> {
+        self.get("/api/v1/api-keys/targets", token).await
+    }
+
+    pub async fn revoke_api_key(&self, token: &str, id: uuid::Uuid) -> ApiResult<()> {
+        self.delete(&format!("/api/v1/api-keys/{id}"), token).await
+    }
+
+    pub async fn sarif_sources(&self, token: &str) -> ApiResult<Vec<SarifSourceView>> {
+        self.get("/api/v1/sarif-sources", token).await
+    }
+
+    pub async fn declare_source(
+        &self,
+        token: &str,
+        request: &DeclarationRequest,
+    ) -> ApiResult<SarifSourceView> {
+        self.post("/api/v1/sarif-sources", request, Some(token))
+            .await
+    }
+
+    pub async fn set_source_enabled(
+        &self,
+        token: &str,
+        id: i64,
+        enabled: bool,
+    ) -> ApiResult<SarifSourceView> {
+        let body = EnabledRequest {
+            enabled: Some(enabled),
+        };
+        self.put(&format!("/api/v1/sarif-sources/{id}/enabled"), &body, token)
+            .await
+    }
+
+    pub async fn remove_source(&self, token: &str, id: i64) -> ApiResult<()> {
+        self.delete(&format!("/api/v1/sarif-sources/{id}"), token)
+            .await
     }
 }

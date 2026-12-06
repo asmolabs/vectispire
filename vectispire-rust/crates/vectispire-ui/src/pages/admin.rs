@@ -1,0 +1,274 @@
+//! What the administration screens share: a role's name, a confirmation, a secret shown once, and the
+//! editor of what an account or a team is granted.
+
+use super::failure_text;
+use crate::api::Api;
+use crate::i18n::{Lang, Text};
+use crate::session::use_session;
+use dioxus::prelude::*;
+use vectispire_domain::api_key_admin::KeyTargets;
+use vectispire_domain::grants::{Grant, GrantKind, TargetGrant};
+use vectispire_domain::role::Role;
+
+#[must_use]
+pub(crate) const fn role_label(lang: Lang, role: Role) -> &'static str {
+    match role {
+        Role::Superuser => Text::RolesSuperuser,
+        Role::Admin => Text::RolesAdmin,
+        Role::Ciso => Text::RolesCiso,
+        Role::SecurityChampion => Text::RolesSecurityChampion,
+        Role::Auditor => Text::RolesAuditor,
+        Role::User => Text::RolesUser,
+    }
+    .get(lang)
+}
+
+#[must_use]
+pub(crate) const fn grant_kind_label(lang: Lang, kind: GrantKind) -> &'static str {
+    match kind {
+        GrantKind::Repository => Text::UsersTargetRepository,
+        GrantKind::Container => Text::UsersTargetImage,
+        GrantKind::Project => Text::UsersTargetProject,
+    }
+    .get(lang)
+}
+
+/// An irreversible gesture, asked once more on the page with what it will cost.
+#[component]
+pub fn Confirm(
+    lang: Lang,
+    question: String,
+    consequence: String,
+    action: String,
+    on_confirm: EventHandler<()>,
+    on_cancel: EventHandler<()>,
+) -> Element {
+    rsx! {
+        aside { class: "confirm", role: "alertdialog", aria_label: "{question}",
+            h2 { "{question}" }
+            p { "{consequence}" }
+            button { r#type: "button", class: "danger", onclick: move |_| on_confirm.call(()), "{action}" }
+            button { r#type: "button", onclick: move |_| on_cancel.call(()), {Text::CommonCancel.get(lang)} }
+        }
+    }
+}
+
+/// A secret the server answers once. The page holds it only until this is dismissed, then forgets it:
+/// nothing keeps a copy — not the list, which is read again from the server and carries no secret.
+#[component]
+pub fn SecretOnce(
+    lang: Lang,
+    title: String,
+    warning: String,
+    secret: String,
+    on_dismiss: EventHandler<()>,
+) -> Element {
+    rsx! {
+        aside { class: "secret", role: "alert",
+            h2 { "{title}" }
+            p { class: "warning", strong { "{warning}" } }
+            code { "{secret}" }
+            button { r#type: "button", onclick: move |_| on_dismiss.call(()), {Text::CommonClose.get(lang)} }
+        }
+    }
+}
+
+/// The picker of grants — a pure component: what is ticked is the caller's, each tick an event.
+///
+/// Repositories and images are offered by name; a project, which no list here holds, is added by its
+/// id. A grant already held whose target is in no list — a project, a target since deleted — stays
+/// listed under the name the server gave it, so it can be kept or removed rather than silently dropped
+/// by the wholesale replacement.
+#[component]
+pub fn GrantEditor(
+    lang: Lang,
+    options: KeyTargets,
+    held: Vec<TargetGrant>,
+    chosen: Vec<Grant>,
+    on_toggle: EventHandler<Grant>,
+) -> Element {
+    let l = lang;
+    let mut project = use_signal(String::new);
+    let offered = |kind: GrantKind, id: i64| match kind {
+        GrantKind::Repository => options.repositories.iter().any(|o| o.id == id),
+        GrantKind::Container => options.containers.iter().any(|o| o.id == id),
+        GrantKind::Project => false,
+    };
+    // Held or newly added, and in no list: named by the server, or by kind and id when just added.
+    let mut others: Vec<(Grant, String)> = held
+        .iter()
+        .map(|g| (Grant::from(g), g.name.clone()))
+        .filter(|(g, _)| !offered(g.kind, g.id))
+        .collect();
+    for grant in chosen.iter().filter(|g| !offered(g.kind, g.id)) {
+        if !others.iter().any(|(g, _)| g == grant) {
+            others.push((*grant, format!("#{}", grant.id)));
+        }
+    }
+    let lists = [
+        (
+            GrantKind::Repository,
+            Text::UsersTargetRepository,
+            options.repositories.clone(),
+        ),
+        (
+            GrantKind::Container,
+            Text::UsersTargetImage,
+            options.containers.clone(),
+        ),
+    ];
+    let already = chosen.clone();
+    let add_project = move |_| {
+        if let Ok(id) = project().trim().parse::<i64>() {
+            let grant = Grant {
+                kind: GrantKind::Project,
+                id,
+            };
+            if !already.contains(&grant) {
+                on_toggle.call(grant);
+            }
+            project.set(String::new());
+        }
+    };
+    rsx! {
+        div { class: "grants",
+            for (kind, legend, list) in lists {
+                fieldset { key: "{kind}",
+                    legend { {legend.get(l)} }
+                    if list.is_empty() {
+                        p { {Text::UsersAccessNone.get(l)} }
+                    }
+                    for option in list {
+                        {
+                            let grant = Grant { kind, id: option.id };
+                            rsx! {
+                                label { key: "{option.id}",
+                                    input { r#type: "checkbox", checked: chosen.contains(&grant),
+                                        onchange: move |_| on_toggle.call(grant) }
+                                    "{option.label}"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            fieldset {
+                legend { {Text::AdminOtherGrants.get(l)} }
+                for (grant, name) in others {
+                    label { key: "{grant.kind}-{grant.id}",
+                        input { r#type: "checkbox", checked: chosen.contains(&grant),
+                            onchange: move |_| on_toggle.call(grant) }
+                        {format!("{} — {name}", grant_kind_label(l, grant.kind))}
+                    }
+                }
+                label { {Text::AdminProjectId.get(l)}
+                    input { r#type: "number", min: "1", value: "{project}", oninput: move |e| project.set(e.value()) }
+                }
+                button { r#type: "button", onclick: add_project, {Text::CommonAdd.get(l)} }
+            }
+        }
+    }
+}
+
+/// Whose grants a [`GrantsPanel`] edits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Grantee {
+    Account(i64),
+    Team(i64),
+}
+
+/// Reads the grants and the targets on offer, edits a draft, and replaces the grants wholesale on save.
+#[component]
+pub fn GrantsPanel(
+    lang: Lang,
+    grantee: Grantee,
+    title: String,
+    hints: Vec<&'static str>,
+    on_close: EventHandler<()>,
+    on_saved: EventHandler<()>,
+) -> Element {
+    let l = lang;
+    let session = use_session();
+    let api = use_context::<Api>();
+    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let loaded = use_resource({
+        let api = api.clone();
+        move || {
+            let api = api.clone();
+            let token = token();
+            async move {
+                let held = match grantee {
+                    Grantee::Account(id) => api.account_grants(&token, id).await,
+                    Grantee::Team(id) => api.team_grants(&token, id).await,
+                }?;
+                let options = api.key_targets(&token).await?;
+                Ok::<_, crate::api::ApiFailure>((held, options))
+            }
+        }
+    });
+    let mut draft = use_signal(|| None::<Vec<Grant>>);
+    let mut error = use_signal(|| None::<String>);
+
+    let content = match &*loaded.read() {
+        None => rsx! { p { {Text::CommonLoading.get(l)} } },
+        Some(Err(failure)) => rsx! {
+            p { class: "error", role: "alert", {Text::UsersAccessReadFailed.get(l)} " " "{failure_text(l, failure)}" }
+        },
+        Some(Ok((held, options))) => {
+            let base: Vec<Grant> = held.iter().map(Grant::from).collect();
+            let chosen = draft().unwrap_or_else(|| base.clone());
+            let toggle = move |grant: Grant| {
+                let mut next = draft().unwrap_or_else(|| base.clone());
+                if let Some(at) = next.iter().position(|g| *g == grant) {
+                    next.remove(at);
+                } else {
+                    next.push(grant);
+                }
+                draft.set(Some(next));
+            };
+            let save = {
+                let api = api.clone();
+                let chosen = chosen.clone();
+                move |_| {
+                    let api = api.clone();
+                    let chosen = chosen.clone();
+                    spawn(async move {
+                        let saved = match grantee {
+                            Grantee::Account(id) => {
+                                api.replace_account_grants(&token(), id, &chosen).await
+                            }
+                            Grantee::Team(id) => {
+                                api.replace_team_grants(&token(), id, &chosen).await
+                            }
+                        };
+                        match saved {
+                            Ok(_) => on_saved.call(()),
+                            Err(failure) => error.set(Some(format!(
+                                "{} {}",
+                                Text::UsersAccessSaveFailed.get(l),
+                                failure_text(l, &failure)
+                            ))),
+                        }
+                    });
+                }
+            };
+            rsx! {
+                GrantEditor { lang: l, options: options.clone(), held: held.clone(), chosen, on_toggle: toggle }
+                button { r#type: "button", onclick: save, {Text::CommonSave.get(l)} }
+            }
+        }
+    };
+    rsx! {
+        section { class: "panel", aria_label: "{title}",
+            h2 { "{title}" }
+            for hint in hints {
+                p { class: "hint", "{hint}" }
+            }
+            if let Some(message) = error() {
+                p { class: "error", role: "alert", "{message}" }
+            }
+            {content}
+            button { r#type: "button", onclick: move |_| on_close.call(()), {Text::CommonClose.get(l)} }
+        }
+    }
+}

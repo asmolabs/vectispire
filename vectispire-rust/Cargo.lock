@@ -4138,6 +4138,7 @@ dependencies = [
  "serde",
  "serde_json",
  "time",
+ "uuid",
  "vectispire-domain",
  "web-sys",
 ]

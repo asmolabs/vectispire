@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 06/12/2026, `ea939dfa0` sur `rust-2` + 45 fichier(s) non commités.
+État au 06/12/2026, `26b0fe4f2` sur `rust-2` + 19 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -20,8 +20,8 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | Contrats externes (agent, CI/CD, entrants) | 40 / 67 | ████████████░░░░░░░░ 60 % |
 | Exigences ASVS niveau 2 implémentées | 118 / 194 applicables | ████████████░░░░░░░░ 61 % |
 | Exigences ASVS partielles / à faire | 24 / 47 | |
-| Tests (déclarés) | 865 | |
-| Lignes de Rust (`src/`) | 63616 | |
+| Tests (déclarés) | 876 | |
+| Lignes de Rust (`src/`) | 66718 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -36,9 +36,9 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 
 ## Prochaines étapes
 
-_Fait (06/12/2026) : **le triage** (une issue ou plusieurs, la file des quatre yeux, le verrou de révision, l'expiration horaire démarrée par `maintenance::spawn` et vérifiée en démarrant les tâches), **les écrans** du backlog, du détail d'une issue et des scans, et **l'administration côté serveur** (comptes, équipes et leurs droits, clés d'API, sources SARIF)._
+_Fait (06/12/2026), à commiter : **les écrans d'administration** — comptes (rôles proposés selon la règle du gouverneur, réinitialisations confirmées), équipes (membres, droits), clés d'API (secret montré une fois puis oublié), sources SARIF (actions réservées au gouverneur), un éditeur de droits commun qui garde les droits hors liste ; le refus des quatre yeux porte son propre code `four-eyes-held`. Vérifiés par rendu `dioxus-ssr` et mutations ; jamais ouverts dans un navigateur._
 
-1. **Les écrans d'administration** : comptes, équipes, clés d'API, sources SARIF ; l'écran des cibles (création, édition, suppression).
+1. **L'écran des cibles** (création, édition, suppression) et le choix d'un projet par son nom dans l'éditeur de droits.
 2. **Les demandes de compte des quatre yeux** (un changement qui crée un approbateur répond 503 en attendant), puis MFA et SSO.
 3. **Projets et conformité** : `/projects/*`, `/solutions/*`, `/compliance/*`, avec les checklists et le rapport OWASP (et les réactions après un scan).
 4. **Les intégrations entrantes** : SCIM, webhook des tickets, badge publié.
@@ -156,7 +156,7 @@ intégrations — et qui doit répondre exactement comme Java.
 | Module Java | État | Détail |
 |---|---|---|
 | schema (Flyway) | ✅ done, both engines | history and schema identical to Flyway 12.4.0's on MySQL and on PostgreSQL (`tests/database.rs`), a Flyway-migrated database opens unchanged, and Flyway validates what this migrator wrote |
-| access — sign-in, sessions, password change, roles, visibility, integration API keys | 🟡 partial | password sign-in, `me`, sign-out, password change (sessions closed, API keys revoked), bootstrap account, visibility by grants, teams and projects. **Integration API keys** (decision 0024): `Authorization: Bearer` or `X-API-Key`, one resolution shared with the agent protocol (prefix, Argon2id, expiry, `last_used_at`); the key acts for its active owner, its restriction intersected with the owner's visibility; Java's order of refusals — 401 when the key is nobody (unknown, expired, no owner, owner deactivated), 403 `password-change-required`, 403 `credential-not-accepted` (an agent's key, a route that names no scope, a missing scope), 429 past 600 requests a minute, 403 `forbidden` and `ACCESS_DENIED` audited under `user (API key name)`. **Administration** (`routes::accounts`, `teams`, `api_keys`, `sarif_sources`): accounts (list, create, change, deactivate, delete, lift the password requirement, reset the second factor, grants — a deactivation, a reset and a role change close the sessions in the same transaction, a reset revokes the keys), teams (members, grants, read with the account's own by the visibility), integration keys (issued with their secret shown once, restricted, revoked; an agent's key is not this screen's), SARIF sources (the platform governor's) — Java's rules, refusals and audit sentences. Missing: MFA (an MFA account is refused, fail closed), SSO/OIDC, SCIM, the account requests of four-eyes (503 meanwhile), the administration screens, the database-backed throttle, the ceiling on refused bearer tokens (`BearerRateLimitFilter`), `VECTISPIRE_API_KEY_REQUESTS_PER_MINUTE` (600, fixed) |
+| access — sign-in, sessions, password change, roles, visibility, integration API keys | 🟡 partial | password sign-in, `me`, sign-out, password change (sessions closed, API keys revoked), bootstrap account, visibility by grants, teams and projects. **Integration API keys** (decision 0024): `Authorization: Bearer` or `X-API-Key`, one resolution shared with the agent protocol (prefix, Argon2id, expiry, `last_used_at`); the key acts for its active owner, its restriction intersected with the owner's visibility; Java's order of refusals — 401 when the key is nobody (unknown, expired, no owner, owner deactivated), 403 `password-change-required`, 403 `credential-not-accepted` (an agent's key, a route that names no scope, a missing scope), 429 past 600 requests a minute, 403 `forbidden` and `ACCESS_DENIED` audited under `user (API key name)`. **Administration** (`routes::accounts`, `teams`, `api_keys`, `sarif_sources`): accounts (list, create, change, deactivate, delete, lift the password requirement, reset the second factor, grants — a deactivation, a reset and a role change close the sessions in the same transaction, a reset revokes the keys), teams (members, grants, read with the account's own by the visibility), integration keys (issued with their secret shown once, restricted, revoked; an agent's key is not this screen's), SARIF sources (the platform governor's) — Java's rules, refusals and audit sentences. Missing: MFA (an MFA account is refused, fail closed), SSO/OIDC, SCIM, the account requests of four-eyes (503 `four-eyes-held` meanwhile), a team's notification channel route, the database-backed throttle, the ceiling on refused bearer tokens (`BearerRateLimitFilter`), `VECTISPIRE_API_KEY_REQUESTS_PER_MINUTE` (600, fixed) |
 | audit | ✅ done but the mirror | append under the chain lock, list, operation types, verify. No file mirror yet (`mirrored: false`) |
 | crypto | ✅ done for what is stored | SecretCipher v2 (opens what the JVM sealed), EncryptionKey, Argon2id, session tokens, the agent report attestation (Ed25519, JVM-signed vectors), the sealed envelope and the sealing key's announcement (JVM bytes). Missing: cosign |
 | gate | 🟡 verdict and policies done | `POST /gate` (recorded), `GET/PUT/DELETE /gate/policies…`, on both engines. Missing: the security overview, the SIEM event of a refusal, and the coverage rule (a stored policy asking for it answers 503, fail closed) |
@@ -173,7 +173,7 @@ intégrations — et qui doit répondre exactement comme Java.
 | exports | ✅ done but the PDFs | per target, per scan, per project and aggregated; `GET /gate/verdicts`. Missing: posture.pdf, the compliance PDF and evidence bundle, `/vex/ingest` |
 | imports | ✅ done | SARIF, build SBOM, coverage and test reports, GET and POST, on both engines; Java's ceilings and refusals. Missing: the sources' administration route (the governor's), the build SBOMs' purge, the checklists' reaction to an import |
 | checklists, compliance, forges, reportplugins, posture, threatintel, tickets, platform, exports, rules, settings (routes), ai, reporting, maintenance | ⬜ to do |  |
-| interface | 🟡 shell | sign-in, password change, repositories, audit log, gate policies (read), the backlog with its filters, an issue's detail with its triage and decisions, the scans and a scan's detail, the agents' administration (declare with the key shown once, enable, require signed results with the seed shown once, forget the sealing key, delete after a confirmation), menu by role, English and French. Checked by `dioxus-ssr` renders; the browser build is not yet run here |
+| interface | 🟡 shell | sign-in, password change, repositories, audit log, gate policies (read), the backlog with its filters, an issue's detail with its triage and decisions, the scans and a scan's detail, the agents' administration (declare with the key shown once, enable, require signed results with the seed shown once, forget the sealing key, delete after a confirmation), **the administration screens** — accounts (`/users`: paged by `ListWindow`, create, role, deactivate and re-enable, password reset, address, lift the password requirement, reset the second factor, delete, each irreversible gesture confirmed with its consequence; own account and a governor's to a non-governor not offered, by the domain's `refuse_governor_administration`; a four-eyes hold shown as its refusal), teams (`/teams`: create, rename and describe, delete with the members and targets it takes away, members, grants), integration keys (`/api-keys`: issue with scopes — never the agent's —, a restriction from `GET /api-keys/targets` and a lifetime, the secret shown once behind a warning and forgotten on close, revoke after a confirmation), declared sources (`/sarif-sources`: governance readers list; declare, suspend and remove for the platform governor only, by `Role::governs_platform`; the key offered only when it can upload the chosen kinds) — and one grant editor for accounts and teams (`pages::admin::GrantEditor`: repositories and images by name, a project by id, a held grant no list names kept visible so the wholesale replacement cannot drop it silently), menu by role, English and French. Checked by `dioxus-ssr` renders, each role guard mutation-checked; the browser build is not yet run here (no wasm32 target, no `dx`) |
 
 _Lu dans le tableau des modules d'`ARCHITECTURE.md`: c'est là qu'un état se met à jour._
 <!-- /generated:modules -->
@@ -212,10 +212,10 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 |---|---|---|
 | `agent` | 5 | 285 |
 | `crypto` | 17 | 1438 |
-| `domain` | 553 | 36610 |
-| `server` | 204 | 9628 |
+| `domain` | 554 | 36654 |
+| `server` | 204 | 9636 |
 | `storage` | 74 | 11635 |
-| `ui` | 12 | 4020 |
+| `ui` | 22 | 7070 |
 
 _Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
 <!-- /generated:tests -->
@@ -236,6 +236,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-04 | `6f9154e5c+` | 40 (+11) | 20 (+8) | 118 / 24 / 47 | 634 (+130) | 42603 (+8687) |
 | 2026-12-05 | `ead0c7924+` | 60 (+20) | 40 (+20) | 118 / 24 / 47 | 810 (+176) | 55391 (+12788) |
 | 2026-12-06 | `ea939dfa0+` | 85 (+25) | 40 (+0) | 118 / 24 / 47 | 865 (+55) | 63616 (+8225) |
+| 2026-12-06 | `26b0fe4f2+` | 85 (+0) | 40 (+0) | 118 / 24 / 47 | 876 (+11) | 66718 (+3102) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -243,6 +244,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-06 | `26b0fe4f2` | feat(rust): triage, the backlog and scans screens, and the administration server side |
 | 2026-12-05 | `ea939dfa0` | docs(rust): the dashboard — triage, screens and the administration in progress |
 | 2026-12-05 | `004ea4d9b` | feat(rust): the CI/CD imports and exports, and the gate's verdict register |
 | 2026-12-05 | `ead0c7924` | docs(rust): the dashboard — the CI/CD imports and exports in progress |

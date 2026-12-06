@@ -76,6 +76,9 @@ fn not_found() -> ApiError {
     ApiError::not_found("Account not found.")
 }
 
+/// The problem code of a change four-eyes holds and this build cannot file.
+const FOUR_EYES_HELD: &str = "four-eyes-held";
+
 #[derive(Debug, Deserialize)]
 pub struct ListQuery {
     pub(super) limit: Option<i64>,
@@ -122,12 +125,17 @@ async fn four_eyes(state: &AppState, acting: i64, role: Role) -> ApiResult<&'sta
     if alone {
         Ok(APPLIED_ALONE)
     } else {
-        Err(ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            ProblemCode::Unavailable,
-            "Under four-eyes, this change makes an approver and waits for another administrator's approval; \
-             this control plane does not file account requests yet, so nothing was changed.",
-        ))
+        // A code of its own: `unavailable` alone is also a database that is down, and the screen would
+        // tell the administrator to try again in a few minutes — which would answer the same, forever.
+        Err(ApiError {
+            code: FOUR_EYES_HELD.to_owned(),
+            ..ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                ProblemCode::Unavailable,
+                "Under four-eyes, this change makes an approver and waits for another administrator's approval; \
+                 this control plane does not file account requests yet, so nothing was changed.",
+            )
+        })
     }
 }
 

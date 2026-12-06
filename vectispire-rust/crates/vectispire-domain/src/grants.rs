@@ -58,6 +58,26 @@ impl From<crate::target::ScanTarget> for Grant {
     }
 }
 
+/// A grant as the screen sends it back: the replacement is wholesale, so every grant kept is sent again.
+impl From<Grant> for GrantRequest {
+    fn from(grant: Grant) -> Self {
+        Self {
+            kind: Some(grant.kind.wire_name().to_owned()),
+            id: Some(grant.id),
+        }
+    }
+}
+
+/// The grant a listed one stands for — what the screen ticks and sends back.
+impl From<&TargetGrant> for Grant {
+    fn from(listed: &TargetGrant) -> Self {
+        Self {
+            kind: listed.kind,
+            id: listed.id,
+        }
+    }
+}
+
 /// A kind nobody wrote. The kind is quoted as sent — `null` when it was missing, as Java prints it.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("Unknown target kind \"{0}\". Expected: repository, container, project.")]
@@ -117,6 +137,30 @@ pub struct TargetGrant {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_grant_sent_back_reads_as_the_same_grant() {
+        let grant = Grant {
+            kind: GrantKind::Project,
+            id: 7,
+        };
+        assert_eq!(
+            requested(&[Some(GrantRequest::from(grant))]),
+            Ok(vec![grant])
+        );
+        let listed = TargetGrant {
+            kind: GrantKind::Container,
+            id: 3,
+            name: "nginx".into(),
+        };
+        assert_eq!(
+            Grant::from(&listed),
+            Grant {
+                kind: GrantKind::Container,
+                id: 3
+            }
+        );
+    }
 
     #[test]
     fn kinds_are_read_trimmed_and_folded_and_refused_otherwise() {
