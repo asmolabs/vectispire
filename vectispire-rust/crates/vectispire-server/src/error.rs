@@ -15,6 +15,7 @@ pub struct ApiError {
     pub detail: String,
     pub retry_after_seconds: Option<u64>,
     pub correlation_id: Option<String>,
+    pub existing_repository_id: Option<i64>,
 }
 
 impl ApiError {
@@ -26,6 +27,7 @@ impl ApiError {
             detail: detail.into(),
             retry_after_seconds: None,
             correlation_id: None,
+            existing_repository_id: None,
         }
     }
 
@@ -109,6 +111,7 @@ impl IntoResponse for ApiError {
             code: Some(self.code),
             retry_after_seconds: self.retry_after_seconds,
             correlation_id: self.correlation_id,
+            existing_repository_id: self.existing_repository_id,
         };
         let mut response = (self.status, Json(problem)).into_response();
         let headers = response.headers_mut();

@@ -1,0 +1,189 @@
+//! The container images the caller sees. An administrator files one, changes it — the schedule
+//! included, which once could only be corrected by deleting the image and its triaged backlog —, has it
+//! scanned and deletes it after a confirmation saying what goes with it.
+
+use super::Confirm;
+use super::failure_text;
+use super::targets::{ContainerTable, ImageDraft, ImageForm, TargetAction, deletion_body};
+use crate::api::Api;
+use crate::app::use_lang;
+use crate::i18n::{Text, fill};
+use crate::session::use_session;
+use dioxus::prelude::*;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Editing {
+    New,
+    Existing(i64),
+}
+
+#[component]
+pub fn Containers() -> Element {
+    let l = use_lang()();
+    let session = use_session();
+    let api = use_context::<Api>();
+    let administers = session().is_some_and(|s| s.can_administer());
+    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let mut list = use_resource({
+        let api = api.clone();
+        move || {
+            let api = api.clone();
+            let token = token();
+            async move { api.containers(&token).await }
+        }
+    });
+    let mut editing = use_signal(|| None::<Editing>);
+    let mut draft = use_signal(ImageDraft::default);
+    let mut confirming = use_signal(|| None::<i64>);
+    let mut error = use_signal(|| None::<String>);
+    let mut notice = use_signal(|| None::<String>);
+    let rows = list
+        .read()
+        .as_ref()
+        .and_then(|r| r.as_ref().ok())
+        .cloned()
+        .unwrap_or_default();
+
+    let submit = {
+        let api = api.clone();
+        move |()| {
+            let Some(mode) = editing() else { return };
+            let request = match draft().request(matches!(mode, Editing::Existing(_))) {
+                Ok(request) => request,
+                Err(text) => {
+                    error.set(Some(text.get(l).to_owned()));
+                    return;
+                }
+            };
+            let api = api.clone();
+            spawn(async move {
+                let outcome = match mode {
+                    Editing::New => api.create_container(&token(), &request).await,
+                    Editing::Existing(id) => api.change_container(&token(), id, &request).await,
+                };
+                match outcome {
+                    Ok(_) => {
+                        error.set(None);
+                        editing.set(None);
+                        list.restart();
+                    }
+                    Err(failure) => {
+                        let what = match mode {
+                            Editing::New => Text::ContainersAddFailed,
+                            Editing::Existing(_) => Text::ContainersSaveFailed,
+                        };
+                        error.set(Some(format!(
+                            "{} {}",
+                            what.get(l),
+                            failure_text(l, &failure)
+                        )));
+                    }
+                }
+            });
+        }
+    };
+
+    let act = {
+        let api = api.clone();
+        let rows = rows.clone();
+        move |action: TargetAction| {
+            notice.set(None);
+            match action {
+                TargetAction::Edit(id) => {
+                    if let Some(row) = rows.iter().find(|r| r.id == id) {
+                        draft.set(ImageDraft::from(row));
+                        editing.set(Some(Editing::Existing(id)));
+                    }
+                }
+                TargetAction::Delete(id) => confirming.set(Some(id)),
+                TargetAction::Scan(id) => {
+                    let reference = rows
+                        .iter()
+                        .find(|r| r.id == id)
+                        .map(|r| r.reference.clone())
+                        .unwrap_or_default();
+                    let api = api.clone();
+                    spawn(async move {
+                        match api.scan_container(&token(), id).await {
+                            Ok(_) => {
+                                error.set(None);
+                                notice.set(Some(fill(
+                                    Text::ContainersScanQueued.get(l),
+                                    &[("reference", &reference)],
+                                )));
+                                list.restart();
+                            }
+                            Err(failure) => error.set(Some(format!(
+                                "{} {}",
+                                Text::ContainersScanQueueFailed.get(l),
+                                failure_text(l, &failure)
+                            ))),
+                        }
+                    });
+                }
+            }
+        }
+    };
+
+    let delete = {
+        let api = api.clone();
+        move |id: i64| {
+            confirming.set(None);
+            let api = api.clone();
+            spawn(async move {
+                match api.delete_container(&token(), id).await {
+                    Ok(()) => {
+                        error.set(None);
+                        list.restart();
+                    }
+                    Err(failure) => error.set(Some(format!(
+                        "{} {}",
+                        Text::ContainersDeleteFailed.get(l),
+                        failure_text(l, &failure)
+                    ))),
+                }
+            });
+        }
+    };
+
+    rsx! {
+        section {
+            h1 { {Text::ContainersTitle.get(l)} }
+            if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
+            if let Some(message) = notice() { p { class: "notice", role: "status", "{message}" } }
+            if administers && editing().is_none() {
+                button { r#type: "button",
+                    onclick: move |_| { draft.set(ImageDraft::default()); editing.set(Some(Editing::New)); },
+                    {Text::ContainersAddBtn.get(l)}
+                }
+            }
+            if let Some(mode) = editing() {
+                ImageForm { lang: l, draft: draft(), editing: matches!(mode, Editing::Existing(_)),
+                    on_change: move |next| draft.set(next),
+                    on_submit: submit.clone(),
+                    on_cancel: move |()| { editing.set(None); error.set(None); },
+                }
+            }
+            if let Some(id) = confirming() {
+                if let Some(row) = rows.iter().find(|r| r.id == id) {
+                    Confirm { lang: l,
+                        question: Text::ContainersDeleteHeader.get(l).to_owned(),
+                        consequence: deletion_body(l, &row.reference, row.open_issues),
+                        action: Text::CommonDelete.get(l).to_owned(),
+                        on_confirm: { let mut delete = delete.clone(); move |()| delete(id) },
+                        on_cancel: move |()| confirming.set(None),
+                    }
+                }
+            }
+            match &*list.read() {
+                None => rsx! { p { {Text::CommonLoading.get(l)} } },
+                Some(Err(failure)) => rsx! {
+                    p { class: "error", role: "alert", {Text::ContainersLoadFailed.get(l)} " " "{failure_text(l, failure)}" }
+                },
+                Some(Ok(rows)) => rsx! {
+                    ContainerTable { lang: l, rows: rows.clone(), administers, on_action: act.clone() }
+                },
+            }
+        }
+    }
+}

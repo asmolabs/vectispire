@@ -18,7 +18,10 @@ use vectispire_domain::api_key_admin::{ApiKeySummary, IssuedKey, KeyRequest, Key
 use vectispire_domain::grants::{Grant, GrantRequest, TargetGrant};
 use vectispire_domain::issue_view::{IssueDetail, IssuePage, IssueView};
 use vectispire_domain::sarif_sources::{DeclarationRequest, EnabledRequest, SarifSourceView};
+use vectispire_domain::scan_view::QueuedScan;
 use vectispire_domain::scan_view::{ScanDetail, ScanSummary};
+use vectispire_domain::target_admin::{ContainerRequest, CredentialChoices, RepositoryRequest};
+use vectispire_domain::target_view::ContainerSummary;
 use vectispire_domain::team::{TeamRequest, TeamSummary};
 use vectispire_domain::triage::{BulkTriageRequest, TriageRequest};
 
@@ -242,6 +245,71 @@ impl Api {
 
     pub async fn repositories(&self, token: &str) -> ApiResult<Vec<RepositorySummary>> {
         self.get("/api/v1/repositories", token).await
+    }
+
+    pub async fn credential_choices(&self, token: &str) -> ApiResult<CredentialChoices> {
+        self.get("/api/v1/repositories/credentials", token).await
+    }
+
+    pub async fn create_repository(
+        &self,
+        token: &str,
+        request: &RepositoryRequest,
+    ) -> ApiResult<RepositorySummary> {
+        self.post("/api/v1/repositories", request, Some(token))
+            .await
+    }
+
+    pub async fn change_repository(
+        &self,
+        token: &str,
+        id: i64,
+        request: &RepositoryRequest,
+    ) -> ApiResult<RepositorySummary> {
+        self.patch(&format!("/api/v1/repositories/{id}"), request, token)
+            .await
+    }
+
+    pub async fn delete_repository(&self, token: &str, id: i64) -> ApiResult<()> {
+        self.delete(&format!("/api/v1/repositories/{id}"), token)
+            .await
+    }
+
+    pub async fn scan_repository(&self, token: &str, id: i64) -> ApiResult<QueuedScan> {
+        self.post(&format!("/api/v1/repositories/{id}/scan"), &(), Some(token))
+            .await
+    }
+
+    pub async fn containers(&self, token: &str) -> ApiResult<Vec<ContainerSummary>> {
+        self.get("/api/v1/containers", token).await
+    }
+
+    pub async fn create_container(
+        &self,
+        token: &str,
+        request: &ContainerRequest,
+    ) -> ApiResult<ContainerSummary> {
+        self.post("/api/v1/containers", request, Some(token)).await
+    }
+
+    pub async fn change_container(
+        &self,
+        token: &str,
+        id: i64,
+        request: &ContainerRequest,
+    ) -> ApiResult<ContainerSummary> {
+        self.patch(&format!("/api/v1/containers/{id}"), request, token)
+            .await
+    }
+
+    pub async fn delete_container(&self, token: &str, id: i64) -> ApiResult<()> {
+        self.delete(&format!("/api/v1/containers/{id}"), token)
+            .await
+    }
+
+    pub async fn scan_container(&self, token: &str, id: i64) -> ApiResult<QueuedScan> {
+        self.post(&format!("/api/v1/containers/{id}/scan"), &(), Some(token))
+            .await
     }
 
     pub async fn audit_log(

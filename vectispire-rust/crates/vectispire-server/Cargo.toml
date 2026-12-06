@@ -45,7 +45,15 @@ name = "triage"
 required-features = ["db-tests"]
 
 [[test]]
+name = "inbound"
+required-features = ["db-tests"]
+
+[[test]]
 name = "administration"
+required-features = ["db-tests"]
+
+[[test]]
+name = "targets"
 required-features = ["db-tests"]
 
 [[bin]]

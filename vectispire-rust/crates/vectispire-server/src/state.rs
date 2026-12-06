@@ -30,6 +30,8 @@ pub struct Inner {
     pub queue: vectispire_domain::queue::Policy,
     pub scanning: Scanning,
     pub throttle: LoginThrottle,
+    /// The tracker webhook's ceilings and its suspension notices.
+    pub inbound: crate::inbound::Inbound,
     /// Each integration key's request budget: a leaked or looping key cannot flood the control plane.
     pub key_budget: crate::auth::KeyBudget,
     /// Every outbound destination is checked by it: the policy on private addresses, the metadata
@@ -125,6 +127,7 @@ impl AppState {
             queue: vectispire_domain::queue::Policy::default(),
             scanning,
             throttle: LoginThrottle::default(),
+            inbound: crate::inbound::Inbound::default(),
             key_budget: crate::auth::KeyBudget::default(),
             outbound: outbound.guard,
             git_hosts: outbound.git_hosts,

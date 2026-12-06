@@ -984,6 +984,152 @@ pub enum Text {
     UsersUsername,
     /// `users.you`
     UsersYou,
+    /// `menu.containers`
+    MenuContainers,
+    /// `repositories.add_btn`
+    RepositoriesAddBtn,
+    /// `repositories.header_add`
+    RepositoriesHeaderAdd,
+    /// `repositories.header_edit`
+    RepositoriesHeaderEdit,
+    /// `repositories.url_hint`
+    RepositoriesUrlHint,
+    /// `repositories.url_carries_secret`
+    RepositoriesUrlCarriesSecret,
+    /// `repositories.name_label`
+    RepositoriesNameLabel,
+    /// `repositories.subpath_label`
+    RepositoriesSubpathLabel,
+    /// `repositories.subpath_hint_before`
+    RepositoriesSubpathHintBefore,
+    /// `repositories.agent_label`
+    RepositoriesAgentLabel,
+    /// `repositories.agent_hint`
+    RepositoriesAgentHint,
+    /// `repositories.target_tier`
+    RepositoriesTargetTier,
+    /// `repositories.tier_option_1`
+    RepositoriesTierOption1,
+    /// `repositories.tier_option_2`
+    RepositoriesTierOption2,
+    /// `repositories.tier_option_3`
+    RepositoriesTierOption3,
+    /// `repositories.tier_1_badge`
+    RepositoriesTier1Badge,
+    /// `repositories.tier_2_badge`
+    RepositoriesTier2Badge,
+    /// `repositories.tier_3_badge`
+    RepositoriesTier3Badge,
+    /// `repositories.credential_label`
+    RepositoriesCredentialLabel,
+    /// `repositories.credential_none`
+    RepositoriesCredentialNone,
+    /// `repositories.credential_ssh`
+    RepositoriesCredentialSsh,
+    /// `repositories.credential_https`
+    RepositoriesCredentialHttps,
+    /// `repositories.ssh_key_label`
+    RepositoriesSshKeyLabel,
+    /// `repositories.https_token_label`
+    RepositoriesHttpsTokenLabel,
+    /// `repositories.https_token_placeholder`
+    RepositoriesHttpsTokenPlaceholder,
+    /// `repositories.https_token_hint`
+    RepositoriesHttpsTokenHint,
+    /// `repositories.delete_confirm`
+    RepositoriesDeleteConfirm,
+    /// `repositories.error_add`
+    RepositoriesErrorAdd,
+    /// `repositories.error_save`
+    RepositoriesErrorSave,
+    /// `repositories.error_delete`
+    RepositoriesErrorDelete,
+    /// `repositories.error_scan`
+    RepositoriesErrorScan,
+    /// `repositories.scan_queued`
+    RepositoriesScanQueued,
+    /// `repositories.aria_edit`
+    RepositoriesAriaEdit,
+    /// `repositories.aria_delete`
+    RepositoriesAriaDelete,
+    /// `repositories.aria_scan`
+    RepositoriesAriaScan,
+    /// `repositories.outstanding`
+    RepositoriesOutstanding,
+    /// `repositories.nothing_outstanding`
+    RepositoriesNothingOutstanding,
+    /// `repositories.project`
+    RepositoriesProject,
+    /// `containers.title`
+    ContainersTitle,
+    /// `containers.add_btn`
+    ContainersAddBtn,
+    /// `containers.header_add`
+    ContainersHeaderAdd,
+    /// `containers.header_edit`
+    ContainersHeaderEdit,
+    /// `containers.empty`
+    ContainersEmpty,
+    /// `containers.load_failed`
+    ContainersLoadFailed,
+    /// `containers.save_failed`
+    ContainersSaveFailed,
+    /// `containers.add_failed`
+    ContainersAddFailed,
+    /// `containers.delete_failed`
+    ContainersDeleteFailed,
+    /// `containers.registry`
+    ContainersRegistry,
+    /// `containers.registry_hint`
+    ContainersRegistryHint,
+    /// `containers.image_name_label`
+    ContainersImageNameLabel,
+    /// `containers.tag`
+    ContainersTag,
+    /// `containers.tag_hint`
+    ContainersTagHint,
+    /// `containers.delete_header`
+    ContainersDeleteHeader,
+    /// `containers.scan_queued`
+    ContainersScanQueued,
+    /// `containers.aria_edit`
+    ContainersAriaEdit,
+    /// `containers.aria_delete`
+    ContainersAriaDelete,
+    /// `containers.aria_scan`
+    ContainersAriaScan,
+    /// `containers.scan_queue_failed`
+    ContainersScanQueueFailed,
+    /// `schedule.interval_label`
+    ScheduleIntervalLabel,
+    /// `schedule.interval_hint`
+    ScheduleIntervalHint,
+    /// `schedule.cron_label`
+    ScheduleCronLabel,
+    /// `schedule.cron_hint`
+    ScheduleCronHint,
+    /// `schedule.manual_only_label`
+    ScheduleManualOnlyLabel,
+    /// `schedule.label_manual`
+    ScheduleLabelManual,
+    /// `schedule.label_cron`
+    ScheduleLabelCron,
+    /// `schedule.every_minutes`
+    ScheduleEveryMinutes,
+    /// `schedule.label_default`
+    ScheduleLabelDefault,
+    /// `schedule.label_no_default`
+    ScheduleLabelNoDefault,
+    /// `schedule.cron_wins_warning`
+    ScheduleCronWinsWarning,
+    /// `repositories.https_token_none_for_host`
+    RepositoriesHttpsTokenNoneForHost,
+    /// `repositories.no_key_host_ssh`
+    RepositoriesSshKeyNone,
+    /// `repositories.delete_body_one`
+    TargetsDeleteBodyOne,
+    /// `repositories.delete_body_other`
+    TargetsDeleteBodyOther,
 }
 
 impl Text {
@@ -2298,6 +2444,232 @@ impl Text {
             (Self::UsersUsername, Lang::Fr) => "Nom d'utilisateur",
             (Self::UsersYou, Lang::En) => "you",
             (Self::UsersYou, Lang::Fr) => "vous",
+            (Self::MenuContainers, Lang::En) => "Containers",
+            (Self::MenuContainers, Lang::Fr) => "Conteneurs",
+            (Self::RepositoriesAddBtn, Lang::En) => "Add Repository",
+            (Self::RepositoriesAddBtn, Lang::Fr) => "Ajouter un dépôt",
+            (Self::RepositoriesHeaderAdd, Lang::En) => "Add a repository",
+            (Self::RepositoriesHeaderAdd, Lang::Fr) => "Ajouter un dépôt",
+            (Self::RepositoriesHeaderEdit, Lang::En) => "Edit this repository",
+            (Self::RepositoriesHeaderEdit, Lang::Fr) => "Modifier ce dépôt",
+            (Self::RepositoriesUrlHint, Lang::En) => "https://…, ssh://… or git@host:path",
+            (Self::RepositoriesUrlHint, Lang::Fr) => "https://…, ssh://… ou git@hôte:chemin",
+            (Self::RepositoriesUrlCarriesSecret, Lang::En) => {
+                "This URL carries a password or token. A new repository with credentials in its URL is refused: create an HTTPS token for this host and use the URL without them."
+            }
+            (Self::RepositoriesUrlCarriesSecret, Lang::Fr) => {
+                "Cette URL contient un mot de passe ou un jeton. Un nouveau dépôt dont l’URL porte des identifiants est refusé : créez un jeton HTTPS pour cet hôte et utilisez l’URL sans eux."
+            }
+            (Self::RepositoriesNameLabel, Lang::En) => "Display name",
+            (Self::RepositoriesNameLabel, Lang::Fr) => "Nom affiché",
+            (Self::RepositoriesSubpathLabel, Lang::En) => "Sub-path",
+            (Self::RepositoriesSubpathLabel, Lang::Fr) => "Sous-chemin",
+            (Self::RepositoriesSubpathHintBefore, Lang::En) => {
+                "The directory to analyse, when only part of the repository is a project. Leave empty for the whole thing."
+            }
+            (Self::RepositoriesSubpathHintBefore, Lang::Fr) => {
+                "Le répertoire à analyser, quand seule une partie du dépôt est un projet. Laissez vide pour l'ensemble."
+            }
+            (Self::RepositoriesAgentLabel, Lang::En) => "Required agent",
+            (Self::RepositoriesAgentLabel, Lang::Fr) => "Agent requis",
+            (Self::RepositoriesAgentHint, Lang::En) => {
+                "The label an agent must carry to scan this target — and therefore to receive its deployment key. Left empty, any agent may take it."
+            }
+            (Self::RepositoriesAgentHint, Lang::Fr) => {
+                "L'étiquette qu'un agent doit porter pour analyser cette cible — et donc pour recevoir sa clé de déploiement. Laissée vide, n'importe quel agent peut la prendre."
+            }
+            (Self::RepositoriesTargetTier, Lang::En) => "Business Criticality Tier",
+            (Self::RepositoriesTargetTier, Lang::Fr) => "Palier de criticité métier",
+            (Self::RepositoriesTierOption1, Lang::En) => {
+                "🔴 Tier 1 — Mission Critical (SLA: Critical 3d | High 14d)"
+            }
+            (Self::RepositoriesTierOption1, Lang::Fr) => {
+                "🔴 Palier 1 — Vital (SLA : critique 3 j | élevée 14 j)"
+            }
+            (Self::RepositoriesTierOption2, Lang::En) => {
+                "🟡 Tier 2 — Business Operational (SLA: Critical 14d | High 30d)"
+            }
+            (Self::RepositoriesTierOption2, Lang::Fr) => {
+                "🟡 Palier 2 — Opérationnel (SLA : critique 14 j | élevée 30 j)"
+            }
+            (Self::RepositoriesTierOption3, Lang::En) => {
+                "🟢 Tier 3 — Internal / Lab (SLA: Critical 30d | High 60d)"
+            }
+            (Self::RepositoriesTierOption3, Lang::Fr) => {
+                "🟢 Palier 3 — Interne / labo (SLA : critique 30 j | élevée 60 j)"
+            }
+            (Self::RepositoriesTier1Badge, Lang::En) => "Tier 1 · Mission Critical",
+            (Self::RepositoriesTier1Badge, Lang::Fr) => "Palier 1 · Vital",
+            (Self::RepositoriesTier2Badge, Lang::En) => "Tier 2 · Operational",
+            (Self::RepositoriesTier2Badge, Lang::Fr) => "Palier 2 · Opérationnel",
+            (Self::RepositoriesTier3Badge, Lang::En) => "Tier 3 · Internal",
+            (Self::RepositoriesTier3Badge, Lang::Fr) => "Palier 3 · Interne",
+            (Self::RepositoriesCredentialLabel, Lang::En) => "Clone credential",
+            (Self::RepositoriesCredentialLabel, Lang::Fr) => "Identifiant de clonage",
+            (Self::RepositoriesCredentialNone, Lang::En) => {
+                "None — public repository, or this machine’s own configuration"
+            }
+            (Self::RepositoriesCredentialNone, Lang::Fr) => {
+                "Aucun — dépôt public, ou configuration propre à cette machine"
+            }
+            (Self::RepositoriesCredentialSsh, Lang::En) => "SSH key",
+            (Self::RepositoriesCredentialSsh, Lang::Fr) => "Clé SSH",
+            (Self::RepositoriesCredentialHttps, Lang::En) => "HTTPS token",
+            (Self::RepositoriesCredentialHttps, Lang::Fr) => "Jeton HTTPS",
+            (Self::RepositoriesSshKeyLabel, Lang::En) => "Deployment key",
+            (Self::RepositoriesSshKeyLabel, Lang::Fr) => "Clé de déploiement",
+            (Self::RepositoriesHttpsTokenLabel, Lang::En) => "HTTPS token",
+            (Self::RepositoriesHttpsTokenLabel, Lang::Fr) => "Jeton HTTPS",
+            (Self::RepositoriesHttpsTokenPlaceholder, Lang::En) => "Choose a token",
+            (Self::RepositoriesHttpsTokenPlaceholder, Lang::Fr) => "Choisir un jeton",
+            (Self::RepositoriesHttpsTokenHint, Lang::En) => {
+                "Only the tokens bound to this URL’s host are offered: a token is never sent to another host."
+            }
+            (Self::RepositoriesHttpsTokenHint, Lang::Fr) => {
+                "Seuls les jetons liés à l’hôte de cette URL sont proposés : un jeton n’est jamais envoyé à un autre hôte."
+            }
+            (Self::RepositoriesDeleteConfirm, Lang::En) => "Delete this repository?",
+            (Self::RepositoriesDeleteConfirm, Lang::Fr) => "Supprimer ce dépôt ?",
+            (Self::RepositoriesErrorAdd, Lang::En) => "Could not add this repository.",
+            (Self::RepositoriesErrorAdd, Lang::Fr) => "Impossible d'ajouter ce dépôt.",
+            (Self::RepositoriesErrorSave, Lang::En) => "Could not save this repository.",
+            (Self::RepositoriesErrorSave, Lang::Fr) => "Impossible d'enregistrer ce dépôt.",
+            (Self::RepositoriesErrorDelete, Lang::En) => "The deletion failed.",
+            (Self::RepositoriesErrorDelete, Lang::Fr) => "La suppression a échoué.",
+            (Self::RepositoriesErrorScan, Lang::En) => "Could not queue this scan.",
+            (Self::RepositoriesErrorScan, Lang::Fr) => {
+                "Impossible de mettre cette analyse en file."
+            }
+            (Self::RepositoriesScanQueued, Lang::En) => {
+                "Scan queued for {{name}}. It will start as soon as a worker is available."
+            }
+            (Self::RepositoriesScanQueued, Lang::Fr) => {
+                "Analyse mise en file pour {{name}}. Elle démarrera dès qu'un worker sera disponible."
+            }
+            (Self::RepositoriesAriaEdit, Lang::En) => "Edit {{name}}",
+            (Self::RepositoriesAriaEdit, Lang::Fr) => "Modifier {{name}}",
+            (Self::RepositoriesAriaDelete, Lang::En) => "Delete {{name}}",
+            (Self::RepositoriesAriaDelete, Lang::Fr) => "Supprimer {{name}}",
+            (Self::RepositoriesAriaScan, Lang::En) => "Run a scan of {{name}}",
+            (Self::RepositoriesAriaScan, Lang::Fr) => "Lancer un scan de {{name}}",
+            (Self::RepositoriesOutstanding, Lang::En) => "{{count}} outstanding",
+            (Self::RepositoriesOutstanding, Lang::Fr) => "{{count}} en cours",
+            (Self::RepositoriesNothingOutstanding, Lang::En) => "nothing outstanding",
+            (Self::RepositoriesNothingOutstanding, Lang::Fr) => "rien en cours",
+            (Self::RepositoriesProject, Lang::En) => "Project:",
+            (Self::RepositoriesProject, Lang::Fr) => "Projet :",
+            (Self::ContainersTitle, Lang::En) => "Container Images",
+            (Self::ContainersTitle, Lang::Fr) => "Images Conteneurs",
+            (Self::ContainersAddBtn, Lang::En) => "Add Container Image",
+            (Self::ContainersAddBtn, Lang::Fr) => "Ajouter un conteneur",
+            (Self::ContainersHeaderAdd, Lang::En) => "Add an image",
+            (Self::ContainersHeaderAdd, Lang::Fr) => "Ajouter une image",
+            (Self::ContainersHeaderEdit, Lang::En) => "Edit this image",
+            (Self::ContainersHeaderEdit, Lang::Fr) => "Modifier cette image",
+            (Self::ContainersEmpty, Lang::En) => "No monitored image.",
+            (Self::ContainersEmpty, Lang::Fr) => "Aucune image surveillée.",
+            (Self::ContainersLoadFailed, Lang::En) => "Could not load the container list.",
+            (Self::ContainersLoadFailed, Lang::Fr) => {
+                "Impossible de charger la liste des conteneurs."
+            }
+            (Self::ContainersSaveFailed, Lang::En) => "Could not save this image.",
+            (Self::ContainersSaveFailed, Lang::Fr) => "Impossible d’enregistrer cette image.",
+            (Self::ContainersAddFailed, Lang::En) => "Could not add this image.",
+            (Self::ContainersAddFailed, Lang::Fr) => "Impossible d’ajouter cette image.",
+            (Self::ContainersDeleteFailed, Lang::En) => "The deletion failed.",
+            (Self::ContainersDeleteFailed, Lang::Fr) => "La suppression a échoué.",
+            (Self::ContainersRegistry, Lang::En) => "Registry",
+            (Self::ContainersRegistry, Lang::Fr) => "Registre",
+            (Self::ContainersRegistryHint, Lang::En) => "Empty for the default registry.",
+            (Self::ContainersRegistryHint, Lang::Fr) => "Vide pour le registre par défaut.",
+            (Self::ContainersImageNameLabel, Lang::En) => "Image name",
+            (Self::ContainersImageNameLabel, Lang::Fr) => "Nom de l'image",
+            (Self::ContainersTag, Lang::En) => "Tag",
+            (Self::ContainersTag, Lang::Fr) => "Tag",
+            (Self::ContainersTagHint, Lang::En) => {
+                "A tag, or a \"sha256:…\" digest to pin the version that gets scanned."
+            }
+            (Self::ContainersTagHint, Lang::Fr) => {
+                "Un tag, ou un condensé « sha256:… » pour figer la version analysée."
+            }
+            (Self::ContainersDeleteHeader, Lang::En) => "Delete this image?",
+            (Self::ContainersDeleteHeader, Lang::Fr) => "Supprimer cette image ?",
+            (Self::ContainersScanQueued, Lang::En) => {
+                "Scan queued for {{reference}}. It will start as soon as a worker is available."
+            }
+            (Self::ContainersScanQueued, Lang::Fr) => {
+                "Analyse mise en file pour {{reference}}. Elle démarrera dès qu’un worker sera disponible."
+            }
+            (Self::ContainersAriaEdit, Lang::En) => "Edit {{name}}",
+            (Self::ContainersAriaEdit, Lang::Fr) => "Modifier {{name}}",
+            (Self::ContainersAriaDelete, Lang::En) => "Delete {{name}}",
+            (Self::ContainersAriaDelete, Lang::Fr) => "Supprimer {{name}}",
+            (Self::ContainersAriaScan, Lang::En) => "Run a scan of {{name}}",
+            (Self::ContainersAriaScan, Lang::Fr) => "Lancer un scan de {{name}}",
+            (Self::ContainersScanQueueFailed, Lang::En) => "Could not queue this scan.",
+            (Self::ContainersScanQueueFailed, Lang::Fr) => {
+                "Impossible de mettre cette analyse en file."
+            }
+            (Self::ScheduleIntervalLabel, Lang::En) => "Interval between scans (minutes)",
+            (Self::ScheduleIntervalLabel, Lang::Fr) => "Intervalle entre deux scans (minutes)",
+            (Self::ScheduleIntervalHint, Lang::En) => {
+                "Counted from the last scheduled round, so it drifts: use a cron expression when the hour matters. Zero or empty: the installation's default."
+            }
+            (Self::ScheduleIntervalHint, Lang::Fr) => {
+                "Compté à partir du dernier passage programmé, il dérive : préférez une expression cron si l'heure compte. Zéro ou vide : le défaut de l'installation."
+            }
+            (Self::ScheduleCronLabel, Lang::En) => "Cron expression",
+            (Self::ScheduleCronLabel, Lang::Fr) => "Expression cron",
+            (Self::ScheduleCronHint, Lang::En) => {
+                "Five fields — minute, hour, day of month, month, day of week. 0 2 * * * is every day at 02:00, 0 */6 * * * every six hours. The server refuses an expression it cannot read, so a mistake here is reported rather than saved."
+            }
+            (Self::ScheduleCronHint, Lang::Fr) => {
+                "Cinq champs — minute, heure, jour du mois, mois, jour de la semaine. 0 2 * * * correspond à chaque jour à 02h00, 0 */6 * * * toutes les 6 heures. Les erreurs sont signalées immédiatement."
+            }
+            (Self::ScheduleManualOnlyLabel, Lang::En) => "Manual only — never rescan automatically",
+            (Self::ScheduleManualOnlyLabel, Lang::Fr) => {
+                "Manuel uniquement — jamais de réanalyse automatique"
+            }
+            (Self::ScheduleLabelManual, Lang::En) => "manual only",
+            (Self::ScheduleLabelManual, Lang::Fr) => "manuel uniquement",
+            (Self::ScheduleLabelCron, Lang::En) => "cron {{cron}}",
+            (Self::ScheduleLabelCron, Lang::Fr) => "cron {{cron}}",
+            (Self::ScheduleEveryMinutes, Lang::En) => "every {{n}} min",
+            (Self::ScheduleEveryMinutes, Lang::Fr) => "toutes les {{n}} min",
+            (Self::ScheduleLabelDefault, Lang::En) => "{{every}} (default)",
+            (Self::ScheduleLabelDefault, Lang::Fr) => "{{every}} (par défaut)",
+            (Self::ScheduleLabelNoDefault, Lang::En) => "not rescanned (no default)",
+            (Self::ScheduleLabelNoDefault, Lang::Fr) => "pas de réanalyse (aucun défaut)",
+            (Self::ScheduleCronWinsWarning, Lang::En) => {
+                "Both are set: the cron schedule wins and the interval is ignored."
+            }
+            (Self::ScheduleCronWinsWarning, Lang::Fr) => {
+                "Les deux sont renseignés : la planification cron l'emporte, l'intervalle est ignoré."
+            }
+            (Self::RepositoriesHttpsTokenNoneForHost, Lang::En) => {
+                "No HTTPS token is bound to {{host}}. Declare one for this host first."
+            }
+            (Self::RepositoriesHttpsTokenNoneForHost, Lang::Fr) => {
+                "Aucun jeton HTTPS n’est lié à {{host}}. Déclarez-en d’abord un pour cet hôte."
+            }
+            (Self::RepositoriesSshKeyNone, Lang::En) => {
+                "No key — use this machine’s own SSH configuration"
+            }
+            (Self::RepositoriesSshKeyNone, Lang::Fr) => {
+                "Aucune clé — utiliser la configuration SSH de cette machine"
+            }
+            (Self::TargetsDeleteBodyOne, Lang::En) => {
+                "{{name}} and its whole history — scans, findings and {{count}} outstanding issue — will be deleted, with the grants and the API keys restricted to it. This is permanent."
+            }
+            (Self::TargetsDeleteBodyOne, Lang::Fr) => {
+                "{{name}} et tout son historique — analyses, constats et {{count}} constat en cours — seront supprimés, avec les accès et les clés d’API qui lui sont restreints. C'est définitif."
+            }
+            (Self::TargetsDeleteBodyOther, Lang::En) => {
+                "{{name}} and its whole history — scans, findings and {{count}} outstanding issues — will be deleted, with the grants and the API keys restricted to it. This is permanent."
+            }
+            (Self::TargetsDeleteBodyOther, Lang::Fr) => {
+                "{{name}} et tout son historique — analyses, constats et {{count}} constats en cours — seront supprimés, avec les accès et les clés d’API qui lui sont restreints. C'est définitif."
+            }
         }
     }
 }
@@ -2349,6 +2721,9 @@ fn french_problem(code: &str) -> Option<&'static str> {
         "not-acceptable" => "Cette route ne peut pas répondre dans le format demandé.",
         "unsupported-media-type" => "Cette route ne lit pas un corps dans ce format.",
         "conflict" => "L'état actuel refuse cette action — le serveur précise : {{detail}}",
+        "target-already-registered" => {
+            "Ce dépôt est déjà une cible, sur la même branche et le même sous-chemin — le serveur précise : {{detail}}"
+        }
         "already-queued" => "Une analyse de cette cible est déjà en file d'attente.",
         "not-attestable" => "Cette analyse n'a rien à attester — le serveur précise : {{detail}}",
         "solution-not-empty" => "Cette solution contient encore des projets.",

@@ -567,6 +567,10 @@ impl KeyBudget {
 /// that answers an anonymous request with anything but 401 and is not here.
 pub const ANONYMOUS: &[(Method, &str)] = &[
     (Method::GET, "/actuator/health"),
+    // A tracker calling back holds no session: the webhook secret is its whole authentication.
+    (Method::POST, "/api/v1/tickets/webhook/{provider}"),
+    // A README's image is fetched by a browser with no session: the token is the reader's allowance.
+    (Method::GET, "/api/v1/scorecards/badges/{file}"),
     (Method::POST, "/api/v1/auth/login"),
     (Method::GET, "/api/v1/auth/methods"),
 ];

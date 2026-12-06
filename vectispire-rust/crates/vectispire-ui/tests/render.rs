@@ -956,3 +956,198 @@ fn the_grant_editor_keeps_what_no_list_names() {
         "{fr}"
     );
 }
+
+fn repository_rows() -> Vec<vectispire_domain::api::RepositorySummary> {
+    serde_json::from_value(serde_json::json!([
+        {"id": 7, "url": "https://***@github.com/org/private.git", "branch": "main", "name": "Billing",
+         "subPath": "services/billing", "displayName": "Billing", "scanIntervalMinutes": null, "scanCron": "0 2 * * *",
+         "scanManualOnly": false, "schedule": {"mode": "cron", "intervalMinutes": null}, "requiredAgentLabel": null,
+         "sshKeyId": null, "httpsTokenId": "22222222-2222-4222-8222-222222222222", "lastScheduledScanAt": null,
+         "lastScan": null, "openIssues": 1, "tier": "TIER_1_MISSION_CRITICAL", "projectId": null, "projectName": null,
+         "detectedLanguages": null},
+        {"id": 8, "url": "git@example.com:team/api.git", "branch": "develop", "name": null, "subPath": null,
+         "displayName": "team/api", "scanIntervalMinutes": null, "scanCron": null, "scanManualOnly": true,
+         "schedule": {"mode": "manual", "intervalMinutes": null}, "requiredAgentLabel": "linux",
+         "sshKeyId": "11111111-1111-4111-8111-111111111111", "httpsTokenId": null, "lastScheduledScanAt": null,
+         "lastScan": null, "openIssues": 0, "tier": "TIER_3_INTERNAL", "projectId": null, "projectName": null,
+         "detectedLanguages": null}
+    ]))
+    .expect("rows")
+}
+
+fn credential_choices() -> vectispire_domain::target_admin::CredentialChoices {
+    serde_json::from_value(serde_json::json!({
+        "sshKeys": [{"id": "11111111-1111-4111-8111-111111111111", "name": "deploy"}],
+        "httpsTokens": [
+            {"id": "22222222-2222-4222-8222-222222222222", "name": "forge", "host": "github.com"},
+            {"id": "33333333-3333-4333-8333-333333333333", "name": "corp", "host": "gitlab.corp.example"}
+        ]
+    }))
+    .expect("choices")
+}
+
+#[derive(Props, Clone, PartialEq)]
+struct RepositoriesProps {
+    lang: Lang,
+    administers: bool,
+}
+
+#[allow(non_snake_case)]
+fn RepositoriesHost(props: RepositoriesProps) -> Element {
+    use vectispire_ui::pages::RepositoryTable;
+    rsx! { RepositoryTable { lang: props.lang, rows: repository_rows(), choices: credential_choices(), administers: props.administers, on_action: move |_| {} } }
+}
+
+fn repositories(lang: Lang, administers: bool) -> String {
+    let mut dom =
+        VirtualDom::new_with_props(RepositoriesHost, RepositoriesProps { lang, administers });
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+#[test]
+fn the_repository_table_names_credentials_and_offers_actions_to_an_administrator_only() {
+    let en = repositories(Lang::En, true);
+    for expected in [
+        "Billing",
+        "services/billing",
+        "https://***@github.com/org/private.git",
+        "cron 0 2 * * *",
+        "manual only",
+        "HTTPS token: forge",
+        "SSH key: deploy",
+        "Tier 1 · Mission Critical",
+        "1 outstanding",
+        "nothing outstanding",
+        "Edit Billing",
+        "Delete team/api",
+        "Run a scan of Billing",
+    ] {
+        assert!(en.contains(expected), "{expected} missing from {en}");
+    }
+    let fr = repositories(Lang::Fr, true);
+    for expected in [
+        "manuel uniquement",
+        "Jeton HTTPS : forge",
+        "Palier 1 · Vital",
+        "1 en cours",
+        "Modifier Billing",
+    ] {
+        let expected = expected.replace(" : ", ": ");
+        assert!(fr.contains(&expected), "{expected} missing from {fr}");
+    }
+    let reader = repositories(Lang::En, false);
+    assert!(reader.contains("Billing"));
+    for absent in ["Edit Billing", "Delete team/api", "Run a scan of Billing"] {
+        assert!(!reader.contains(absent), "{absent} offered to a reader");
+    }
+}
+
+#[derive(Props, Clone, PartialEq)]
+struct RepositoryFormProps {
+    lang: Lang,
+    draft: vectispire_ui::pages::RepositoryDraft,
+}
+
+#[allow(non_snake_case)]
+fn RepositoryFormHost(props: RepositoryFormProps) -> Element {
+    use vectispire_ui::pages::RepositoryForm;
+    rsx! { RepositoryForm { lang: props.lang, draft: props.draft, choices: credential_choices(), editing: true,
+    on_change: move |_| {}, on_submit: move |()| {}, on_cancel: move |()| {} } }
+}
+
+fn repository_form(lang: Lang, draft: vectispire_ui::pages::RepositoryDraft) -> String {
+    let mut dom =
+        VirtualDom::new_with_props(RepositoryFormHost, RepositoryFormProps { lang, draft });
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+#[test]
+fn the_repository_form_offers_only_the_credentials_the_url_can_carry() {
+    use vectispire_ui::pages::{CredentialKind, RepositoryDraft};
+    let rows = repository_rows();
+    let https = RepositoryDraft::from(&rows[0]);
+    assert_eq!(https.credential, CredentialKind::Https);
+    let html = repository_form(Lang::En, https.clone());
+    assert!(html.contains("forge (github.com)"), "{html}");
+    // A token bound to another host is not offered, and an SSH key is not a choice over HTTPS.
+    assert!(!html.contains("corp (gitlab.corp.example)"), "{html}");
+    assert!(!html.contains(">SSH key<"), "{html}");
+    // The masked URL is the one shown, and sent back as it is.
+    assert!(html.contains("https://***@github.com/org/private.git"));
+    assert_eq!(
+        https.request(true).expect("request").url.as_deref(),
+        Some("https://***@github.com/org/private.git")
+    );
+    // No token for the URL's host: said, with the host.
+    let elsewhere = RepositoryDraft {
+        url: "https://bitbucket.org/a/b.git".to_owned(),
+        ..https
+    };
+    let html = repository_form(Lang::Fr, elsewhere);
+    assert!(
+        html.contains("Aucun jeton HTTPS n’est lié à bitbucket.org"),
+        "{html}"
+    );
+
+    let ssh = RepositoryDraft::from(&rows[1]);
+    let html = repository_form(Lang::En, ssh);
+    assert!(html.contains("deploy"), "{html}");
+    assert!(!html.contains(">HTTPS token<"), "{html}");
+    assert!(html.contains("Manual only"), "{html}");
+}
+
+#[test]
+fn the_image_table_reads_in_both_languages() {
+    use vectispire_domain::target_view::ContainerSummary;
+    use vectispire_ui::pages::ContainerTable;
+    let rows: Vec<ContainerSummary> = serde_json::from_value(serde_json::json!([
+        {"id": 3, "registry": "ghcr.io", "imageName": "org/app", "tag": "1.0", "reference": "ghcr.io/org/app:1.0",
+         "displayName": "org/app:1.0", "scanIntervalMinutes": 60, "scanCron": null, "scanManualOnly": false,
+         "schedule": {"mode": "interval", "intervalMinutes": 60}, "requiredAgentLabel": null, "lastScheduledScanAt": null,
+         "lastScan": null, "openIssues": 2, "tier": "TIER_2_BUSINESS_OPERATIONAL", "projectId": null, "projectName": null}
+    ]))
+    .expect("rows");
+    #[derive(Props, Clone, PartialEq)]
+    struct ImagesProps {
+        lang: Lang,
+        rows: Vec<ContainerSummary>,
+        administers: bool,
+    }
+    #[allow(non_snake_case)]
+    fn Images(props: ImagesProps) -> Element {
+        rsx! { ContainerTable { lang: props.lang, rows: props.rows, administers: props.administers, on_action: move |_| {} } }
+    }
+    let render = |lang, administers| {
+        let mut dom = VirtualDom::new_with_props(
+            Images,
+            ImagesProps {
+                lang,
+                rows: rows.clone(),
+                administers,
+            },
+        );
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    };
+    let en = render(Lang::En, true);
+    for expected in [
+        "ghcr.io/org/app:1.0",
+        "every 60 min",
+        "2 outstanding",
+        "Edit org/app:1.0",
+        "Tier 2 · Operational",
+    ] {
+        assert!(en.contains(expected), "{expected} missing from {en}");
+    }
+    let fr = render(Lang::Fr, false);
+    for expected in ["toutes les 60 min", "2 en cours", "Palier 2 · Opérationnel"] {
+        assert!(fr.contains(expected), "{expected} missing from {fr}");
+    }
+    assert!(!fr.contains("Modifier org/app:1.0"));
+    assert!(
+        vectispire_ui::pages::deletion_body(Lang::En, "org/app:1.0", 1)
+            .contains("1 outstanding issue —")
+    );
+}

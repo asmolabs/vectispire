@@ -1,0 +1,715 @@
+//! What the repositories and images screens share: the tables, the forms' drafts, and the words for a
+//! schedule and a tier. Pure — rendered by the tests without a server.
+//!
+//! **A credential is never in the screen.** A repository shows which SSH key or HTTPS token it uses by
+//! name, from `GET /repositories/credentials`, which carries no secret; and a token is offered only for
+//! the host of the URL typed, so the server's refusal of a token sent elsewhere is never the first word.
+
+use crate::i18n::{Lang, Text, fill};
+use dioxus::prelude::*;
+use vectispire_domain::api::RepositorySummary;
+use vectispire_domain::repository_url;
+use vectispire_domain::schedule::ScheduleMode;
+use vectispire_domain::target_admin::{ContainerRequest, CredentialChoices, RepositoryRequest};
+use vectispire_domain::target_view::{ContainerSummary, ScheduleInForce};
+
+/// The schedule in force, in words: `manual only`, `cron 0 2 * * *`, `every 60 min`, `… (default)`.
+#[must_use]
+pub fn schedule_label(lang: Lang, schedule: &ScheduleInForce, cron: Option<&str>) -> String {
+    let every = |minutes: i64| {
+        fill(
+            Text::ScheduleEveryMinutes.get(lang),
+            &[("n", &minutes.to_string())],
+        )
+    };
+    match schedule.mode {
+        ScheduleMode::Manual => Text::ScheduleLabelManual.get(lang).to_owned(),
+        ScheduleMode::Cron => fill(
+            Text::ScheduleLabelCron.get(lang),
+            &[("cron", cron.unwrap_or_default())],
+        ),
+        ScheduleMode::Interval => every(schedule.interval_minutes.unwrap_or_default()),
+        ScheduleMode::Default => match schedule.interval_minutes {
+            Some(minutes) => fill(
+                Text::ScheduleLabelDefault.get(lang),
+                &[("every", &every(minutes))],
+            ),
+            None => Text::ScheduleLabelNoDefault.get(lang).to_owned(),
+        },
+    }
+}
+
+/// A stored tier, in words; an unknown one as stored.
+#[must_use]
+pub fn tier_label(lang: Lang, tier: &str) -> String {
+    match tier {
+        "TIER_1_MISSION_CRITICAL" => Text::RepositoriesTier1Badge.get(lang).to_owned(),
+        "TIER_2_BUSINESS_OPERATIONAL" => Text::RepositoriesTier2Badge.get(lang).to_owned(),
+        "TIER_3_INTERNAL" => Text::RepositoriesTier3Badge.get(lang).to_owned(),
+        other => other.to_owned(),
+    }
+}
+
+/// `n outstanding`, or `nothing outstanding`.
+fn outstanding(lang: Lang, count: i64) -> String {
+    if count == 0 {
+        Text::RepositoriesNothingOutstanding.get(lang).to_owned()
+    } else {
+        fill(
+            Text::RepositoriesOutstanding.get(lang),
+            &[("count", &count.to_string())],
+        )
+    }
+}
+
+/// What a deletion takes, said before it is confirmed.
+#[must_use]
+pub fn deletion_body(lang: Lang, name: &str, open_issues: i64) -> String {
+    let template = if open_issues == 1 {
+        Text::TargetsDeleteBodyOne
+    } else {
+        Text::TargetsDeleteBodyOther
+    };
+    fill(
+        template.get(lang),
+        &[("name", name), ("count", &open_issues.to_string())],
+    )
+}
+
+/// What a row's button asks of the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetAction {
+    Edit(i64),
+    Scan(i64),
+    Delete(i64),
+}
+
+/// The repositories' table. The actions are an administrator's, and offered only to one.
+#[component]
+pub fn RepositoryTable(
+    lang: Lang,
+    rows: Vec<RepositorySummary>,
+    choices: CredentialChoices,
+    administers: bool,
+    on_action: EventHandler<TargetAction>,
+) -> Element {
+    let l = lang;
+    let credential = move |row: &RepositorySummary| -> String {
+        let by_id = |id: &Option<String>, names: Vec<(String, String)>| {
+            id.as_ref().map(|id| {
+                names
+                    .into_iter()
+                    .find(|(known, _)| known == id)
+                    .map_or_else(|| id.clone(), |(_, name)| name)
+            })
+        };
+        let keys = choices
+            .ssh_keys
+            .iter()
+            .map(|k| (k.id.to_string(), k.name.clone()))
+            .collect();
+        let tokens = choices
+            .https_tokens
+            .iter()
+            .map(|t| (t.id.to_string(), t.name.clone()))
+            .collect();
+        by_id(&row.ssh_key_id, keys)
+            .map(|name| format!("{}: {name}", Text::RepositoriesCredentialSsh.get(l)))
+            .or_else(|| {
+                by_id(&row.https_token_id, tokens)
+                    .map(|name| format!("{}: {name}", Text::RepositoriesCredentialHttps.get(l)))
+            })
+            .unwrap_or_else(|| "—".to_owned())
+    };
+    rsx! {
+        if rows.is_empty() {
+            p { {Text::RepositoriesNoRepo.get(l)} }
+        } else {
+            table {
+                thead { tr {
+                    th { {Text::CommonName.get(l)} }
+                    th { {Text::RepositoriesUrlLabel.get(l)} }
+                    th { {Text::RepositoriesBranch.get(l)} }
+                    th { {Text::RepositoriesTargetTier.get(l)} }
+                    th { {Text::ScheduleCronLabel.get(l)} }
+                    th { {Text::RepositoriesCredentialLabel.get(l)} }
+                    th { {Text::CommonStatus.get(l)} }
+                    if administers { th { {Text::CommonActions.get(l)} } }
+                } }
+                tbody {
+                    for row in rows.iter() {
+                        tr { key: "{row.id}",
+                            td {
+                                strong { "{row.display_name}" }
+                                if let Some(sub) = &row.sub_path { br {} small { "{sub}" } }
+                                if let Some(project) = &row.project_name { br {} small { {Text::RepositoriesProject.get(l)} " {project}" } }
+                            }
+                            td { "{row.url}" }
+                            td { "{row.branch}" }
+                            td { {tier_label(l, &row.tier)} }
+                            td { {schedule_label(l, &row.schedule, row.scan_cron.as_deref())} }
+                            td { {credential(row)} }
+                            td {
+                                {row.last_scan.as_ref().map(|s| s.status.clone()).unwrap_or_default()}
+                                br {}
+                                small { {outstanding(l, row.open_issues)} }
+                            }
+                            if administers {
+                                td { class: "actions",
+                                    {
+                                        let (id, name) = (row.id, row.display_name.clone());
+                                        rsx! {
+                                            button { r#type: "button",
+                                                aria_label: fill(Text::RepositoriesAriaScan.get(l), &[("name", &name)]),
+                                                onclick: move |_| on_action.call(TargetAction::Scan(id)), "▶"
+                                            }
+                                            button { r#type: "button",
+                                                aria_label: fill(Text::RepositoriesAriaEdit.get(l), &[("name", &name)]),
+                                                onclick: move |_| on_action.call(TargetAction::Edit(id)), "✎"
+                                            }
+                                            button { r#type: "button", class: "danger",
+                                                aria_label: fill(Text::RepositoriesAriaDelete.get(l), &[("name", &name)]),
+                                                onclick: move |_| on_action.call(TargetAction::Delete(id)), "✕"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The images' table.
+#[component]
+pub fn ContainerTable(
+    lang: Lang,
+    rows: Vec<ContainerSummary>,
+    administers: bool,
+    on_action: EventHandler<TargetAction>,
+) -> Element {
+    let l = lang;
+    rsx! {
+        if rows.is_empty() {
+            p { {Text::ContainersEmpty.get(l)} }
+        } else {
+            table {
+                thead { tr {
+                    th { {Text::CommonName.get(l)} }
+                    th { {Text::ContainersRegistry.get(l)} }
+                    th { {Text::RepositoriesTargetTier.get(l)} }
+                    th { {Text::ScheduleCronLabel.get(l)} }
+                    th { {Text::RepositoriesAgentLabel.get(l)} }
+                    th { {Text::CommonStatus.get(l)} }
+                    if administers { th { {Text::CommonActions.get(l)} } }
+                } }
+                tbody {
+                    for row in rows.iter() {
+                        tr { key: "{row.id}",
+                            td {
+                                strong { "{row.reference}" }
+                                if let Some(project) = &row.project_name { br {} small { {Text::RepositoriesProject.get(l)} " {project}" } }
+                            }
+                            td { {row.registry.clone().unwrap_or_else(|| "—".to_owned())} }
+                            td { {tier_label(l, &row.tier)} }
+                            td { {schedule_label(l, &row.schedule, row.scan_cron.as_deref())} }
+                            td { {row.required_agent_label.clone().unwrap_or_else(|| "—".to_owned())} }
+                            td {
+                                {row.last_scan.as_ref().map(|s| s.status.clone()).unwrap_or_default()}
+                                br {}
+                                small { {outstanding(l, row.open_issues)} }
+                            }
+                            if administers {
+                                td { class: "actions",
+                                    {
+                                        let (id, name) = (row.id, row.display_name.clone());
+                                        rsx! {
+                                            button { r#type: "button",
+                                                aria_label: fill(Text::ContainersAriaScan.get(l), &[("name", &name)]),
+                                                onclick: move |_| on_action.call(TargetAction::Scan(id)), "▶"
+                                            }
+                                            button { r#type: "button",
+                                                aria_label: fill(Text::ContainersAriaEdit.get(l), &[("name", &name)]),
+                                                onclick: move |_| on_action.call(TargetAction::Edit(id)), "✎"
+                                            }
+                                            button { r#type: "button", class: "danger",
+                                                aria_label: fill(Text::ContainersAriaDelete.get(l), &[("name", &name)]),
+                                                onclick: move |_| on_action.call(TargetAction::Delete(id)), "✕"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// How a repository is cloned: no credential, a deployment key, or an HTTPS token.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CredentialKind {
+    #[default]
+    None,
+    Ssh,
+    Https,
+}
+
+/// The schedule fields as typed.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ScheduleDraft {
+    pub interval: String,
+    pub cron: String,
+    pub manual_only: bool,
+}
+
+impl ScheduleDraft {
+    fn of(interval: Option<i32>, cron: Option<&str>, manual_only: bool) -> Self {
+        Self {
+            interval: interval.map(|m| m.to_string()).unwrap_or_default(),
+            cron: cron.unwrap_or_default().to_owned(),
+            manual_only,
+        }
+    }
+
+    /// `(manual only, interval, expression)` as the routes read them. Manual only sends the clearing
+    /// values beside it, which the server refuses otherwise; on a change an emptied interval is `0` —
+    /// "absent" would leave it — and on a filing it is absent.
+    ///
+    /// # Errors
+    /// An interval that is not a whole number of minutes.
+    #[allow(clippy::type_complexity)]
+    fn request(&self, editing: bool) -> Result<(Option<bool>, Option<i32>, Option<String>), Text> {
+        if self.manual_only {
+            return Ok((Some(true), editing.then_some(0), Some(String::new())));
+        }
+        let interval = match self.interval.trim() {
+            "" => editing.then_some(0),
+            typed => Some(
+                typed
+                    .parse::<i32>()
+                    .map_err(|_| Text::ScheduleIntervalHint)?,
+            ),
+        };
+        Ok((Some(false), interval, Some(self.cron.trim().to_owned())))
+    }
+}
+
+/// A repository's form as typed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepositoryDraft {
+    pub url: String,
+    pub branch: String,
+    pub name: String,
+    pub sub_path: String,
+    pub tier: String,
+    pub label: String,
+    pub credential: CredentialKind,
+    pub ssh_key_id: String,
+    pub https_token_id: String,
+    pub schedule: ScheduleDraft,
+}
+
+impl Default for RepositoryDraft {
+    fn default() -> Self {
+        Self {
+            url: String::new(),
+            branch: String::new(),
+            name: String::new(),
+            sub_path: String::new(),
+            tier: "TIER_2_BUSINESS_OPERATIONAL".to_owned(),
+            label: String::new(),
+            credential: CredentialKind::None,
+            ssh_key_id: String::new(),
+            https_token_id: String::new(),
+            schedule: ScheduleDraft::default(),
+        }
+    }
+}
+
+impl From<&RepositorySummary> for RepositoryDraft {
+    /// The URL as the list shows it — masked when it carries an old credential, which the server keeps
+    /// when the mask comes back untouched.
+    fn from(row: &RepositorySummary) -> Self {
+        Self {
+            url: row.url.clone(),
+            branch: row.branch.clone(),
+            name: row.name.clone().unwrap_or_default(),
+            sub_path: row.sub_path.clone().unwrap_or_default(),
+            tier: row.tier.clone(),
+            label: row.required_agent_label.clone().unwrap_or_default(),
+            credential: if row.https_token_id.is_some() {
+                CredentialKind::Https
+            } else if row.ssh_key_id.is_some() {
+                CredentialKind::Ssh
+            } else {
+                CredentialKind::None
+            },
+            ssh_key_id: row.ssh_key_id.clone().unwrap_or_default(),
+            https_token_id: row.https_token_id.clone().unwrap_or_default(),
+            schedule: ScheduleDraft::of(
+                row.scan_interval_minutes,
+                row.scan_cron.as_deref(),
+                row.scan_manual_only,
+            ),
+        }
+    }
+}
+
+impl RepositoryDraft {
+    /// The kinds of credential the URL can use: a token only over HTTPS, a key only otherwise.
+    #[must_use]
+    pub fn credential_kinds(&self) -> [CredentialKind; 2] {
+        if repository_url::is_https(&self.url) {
+            [CredentialKind::None, CredentialKind::Https]
+        } else {
+            [CredentialKind::None, CredentialKind::Ssh]
+        }
+    }
+
+    /// The body to send. Every field is sent — the empty string clears — and the credential the kind does
+    /// not use is sent empty, so a switch from key to token is one save.
+    ///
+    /// # Errors
+    /// An interval that is not a number.
+    pub fn request(&self, editing: bool) -> Result<RepositoryRequest, Text> {
+        let (manual_only, interval, cron) = self.schedule.request(editing)?;
+        let kind = if self.credential_kinds().contains(&self.credential) {
+            self.credential
+        } else {
+            CredentialKind::None
+        };
+        Ok(RepositoryRequest {
+            url: Some(self.url.clone()),
+            branch: Some(self.branch.clone()),
+            name: Some(self.name.clone()),
+            sub_path: Some(self.sub_path.clone()),
+            scan_interval_minutes: interval,
+            scan_cron: cron,
+            scan_manual_only: manual_only,
+            required_agent_label: Some(self.label.clone()),
+            ssh_key_id: Some(if kind == CredentialKind::Ssh {
+                self.ssh_key_id.clone()
+            } else {
+                String::new()
+            }),
+            https_token_id: Some(if kind == CredentialKind::Https {
+                self.https_token_id.clone()
+            } else {
+                String::new()
+            }),
+            tier: Some(self.tier.clone()),
+        })
+    }
+}
+
+/// An image's form as typed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageDraft {
+    pub registry: String,
+    pub image_name: String,
+    pub tag: String,
+    pub tier: String,
+    pub label: String,
+    pub schedule: ScheduleDraft,
+}
+
+impl Default for ImageDraft {
+    fn default() -> Self {
+        Self {
+            registry: String::new(),
+            image_name: String::new(),
+            tag: String::new(),
+            tier: "TIER_2_BUSINESS_OPERATIONAL".to_owned(),
+            label: String::new(),
+            schedule: ScheduleDraft::default(),
+        }
+    }
+}
+
+impl From<&ContainerSummary> for ImageDraft {
+    fn from(row: &ContainerSummary) -> Self {
+        Self {
+            registry: row.registry.clone().unwrap_or_default(),
+            image_name: row.image_name.clone(),
+            tag: row.tag.clone(),
+            tier: row.tier.clone(),
+            label: row.required_agent_label.clone().unwrap_or_default(),
+            schedule: ScheduleDraft::of(
+                row.scan_interval_minutes,
+                row.scan_cron.as_deref(),
+                row.scan_manual_only,
+            ),
+        }
+    }
+}
+
+impl ImageDraft {
+    /// # Errors
+    /// An interval that is not a number.
+    pub fn request(&self, editing: bool) -> Result<ContainerRequest, Text> {
+        let (manual_only, interval, cron) = self.schedule.request(editing)?;
+        Ok(ContainerRequest {
+            registry: Some(self.registry.clone()),
+            image_name: Some(self.image_name.clone()),
+            tag: Some(self.tag.clone()),
+            scan_interval_minutes: interval,
+            scan_cron: cron,
+            scan_manual_only: manual_only,
+            required_agent_label: Some(self.label.clone()),
+            tier: Some(self.tier.clone()),
+        })
+    }
+}
+
+/// The tier, the agent label and the schedule: the fields both forms share.
+#[component]
+pub fn CommonTargetFields(
+    lang: Lang,
+    tier: String,
+    label: String,
+    schedule: ScheduleDraft,
+    on_tier: EventHandler<String>,
+    on_label: EventHandler<String>,
+    on_schedule: EventHandler<ScheduleDraft>,
+) -> Element {
+    let l = lang;
+    let (s1, s2, s3) = (schedule.clone(), schedule.clone(), schedule.clone());
+    rsx! {
+        label { {Text::RepositoriesTargetTier.get(l)}
+            select { value: "{tier}", onchange: move |e| on_tier.call(e.value()),
+                option { value: "TIER_1_MISSION_CRITICAL", selected: tier == "TIER_1_MISSION_CRITICAL", {Text::RepositoriesTierOption1.get(l)} }
+                option { value: "TIER_2_BUSINESS_OPERATIONAL", selected: tier == "TIER_2_BUSINESS_OPERATIONAL", {Text::RepositoriesTierOption2.get(l)} }
+                option { value: "TIER_3_INTERNAL", selected: tier == "TIER_3_INTERNAL", {Text::RepositoriesTierOption3.get(l)} }
+            }
+        }
+        label { {Text::RepositoriesAgentLabel.get(l)} " " small { "(" {Text::CommonOptional.get(l)} ")" }
+            input { value: "{label}", placeholder: "customer-network", oninput: move |e| on_label.call(e.value()) }
+            small { {Text::RepositoriesAgentHint.get(l)} }
+        }
+        label {
+            input { r#type: "checkbox", checked: schedule.manual_only,
+                onchange: move |e| on_schedule.call(ScheduleDraft { manual_only: e.checked(), ..s1.clone() }) }
+            " " {Text::ScheduleManualOnlyLabel.get(l)}
+        }
+        if !schedule.manual_only {
+            label { {Text::ScheduleIntervalLabel.get(l)}
+                input { r#type: "number", min: "0", value: "{schedule.interval}",
+                    oninput: move |e| on_schedule.call(ScheduleDraft { interval: e.value(), ..s2.clone() }) }
+                small { {Text::ScheduleIntervalHint.get(l)} }
+            }
+            label { {Text::ScheduleCronLabel.get(l)}
+                input { value: "{schedule.cron}", placeholder: "0 2 * * *",
+                    oninput: move |e| on_schedule.call(ScheduleDraft { cron: e.value(), ..s3.clone() }) }
+                small { {Text::ScheduleCronHint.get(l)} }
+            }
+            if !schedule.cron.trim().is_empty() && !schedule.interval.trim().is_empty() && schedule.interval.trim() != "0" {
+                p { class: "warning", {Text::ScheduleCronWinsWarning.get(l)} }
+            }
+        }
+    }
+}
+
+/// A repository's form — a pure component: the page holds the draft and sends it.
+#[component]
+pub fn RepositoryForm(
+    lang: Lang,
+    draft: RepositoryDraft,
+    choices: CredentialChoices,
+    editing: bool,
+    on_change: EventHandler<RepositoryDraft>,
+    on_submit: EventHandler<()>,
+    on_cancel: EventHandler<()>,
+) -> Element {
+    let l = lang;
+    let d = draft.clone();
+    let tokens: Vec<(String, String)> = choices
+        .tokens_for(&draft.url)
+        .into_iter()
+        .map(|t| (t.id.to_string(), format!("{} ({})", t.name, t.host)))
+        .collect();
+    let host = repository_url::host(&draft.url).unwrap_or_default();
+    let field = move |set: fn(&mut RepositoryDraft, String)| {
+        let d = d.clone();
+        move |e: FormEvent| {
+            let mut next = d.clone();
+            set(&mut next, e.value());
+            on_change.call(next);
+        }
+    };
+    let kinds = draft.credential_kinds();
+    let kind_value = |kind: CredentialKind| match kind {
+        CredentialKind::None => "none",
+        CredentialKind::Ssh => "ssh",
+        CredentialKind::Https => "https",
+    };
+    let (dt, dl, ds) = (draft.clone(), draft.clone(), draft.clone());
+    rsx! {
+        form { class: "target-form", onsubmit: move |e: FormEvent| { e.prevent_default(); on_submit.call(()); },
+            h2 { {if editing { Text::RepositoriesHeaderEdit.get(l) } else { Text::RepositoriesHeaderAdd.get(l) }} }
+            label { {Text::RepositoriesUrlLabel.get(l)}
+                input { required: true, value: "{draft.url}", placeholder: "https://github.com/org/repo.git",
+                    oninput: field(|d, v| d.url = v) }
+                small { {Text::RepositoriesUrlHint.get(l)} }
+            }
+            if repository_url::carries_credential(&draft.url) && !draft.url.contains("***@") {
+                p { class: "warning", role: "alert", {Text::RepositoriesUrlCarriesSecret.get(l)} }
+            }
+            label { {Text::RepositoriesBranch.get(l)}
+                input { value: "{draft.branch}", placeholder: "main", oninput: field(|d, v| d.branch = v) } }
+            label { {Text::RepositoriesNameLabel.get(l)} " " small { "(" {Text::CommonOptional.get(l)} ")" }
+                input { value: "{draft.name}", oninput: field(|d, v| d.name = v) } }
+            label { {Text::RepositoriesSubpathLabel.get(l)} " " small { "(" {Text::CommonOptional.get(l)} ")" }
+                input { value: "{draft.sub_path}", placeholder: "services/billing", oninput: field(|d, v| d.sub_path = v) }
+                small { {Text::RepositoriesSubpathHintBefore.get(l)} } }
+            label { {Text::RepositoriesCredentialLabel.get(l)}
+                select {
+                    onchange: field(|d, v| d.credential = match v.as_str() { "ssh" => CredentialKind::Ssh, "https" => CredentialKind::Https, _ => CredentialKind::None }),
+                    for kind in kinds {
+                        option { value: kind_value(kind), selected: draft.credential == kind,
+                            {match kind {
+                                CredentialKind::None => Text::RepositoriesCredentialNone.get(l),
+                                CredentialKind::Ssh => Text::RepositoriesCredentialSsh.get(l),
+                                CredentialKind::Https => Text::RepositoriesCredentialHttps.get(l),
+                            }}
+                        }
+                    }
+                }
+            }
+            if draft.credential == CredentialKind::Ssh && kinds.contains(&CredentialKind::Ssh) {
+                label { {Text::RepositoriesSshKeyLabel.get(l)}
+                    select { onchange: field(|d, v| d.ssh_key_id = v),
+                        option { value: "", selected: draft.ssh_key_id.is_empty(), {Text::RepositoriesSshKeyNone.get(l)} }
+                        for key in choices.ssh_keys.iter() {
+                            option { value: "{key.id}", selected: draft.ssh_key_id == key.id.to_string(), "{key.name}" }
+                        }
+                    }
+                }
+            }
+            if draft.credential == CredentialKind::Https && kinds.contains(&CredentialKind::Https) {
+                label { {Text::RepositoriesHttpsTokenLabel.get(l)}
+                    select { onchange: field(|d, v| d.https_token_id = v),
+                        option { value: "", selected: draft.https_token_id.is_empty(), {Text::RepositoriesHttpsTokenPlaceholder.get(l)} }
+                        for (id, name) in tokens.iter() {
+                            option { value: "{id}", selected: draft.https_token_id == *id, "{name}" }
+                        }
+                    }
+                    if tokens.is_empty() {
+                        small { {fill(Text::RepositoriesHttpsTokenNoneForHost.get(l), &[("host", &host)])} }
+                    } else {
+                        small { {Text::RepositoriesHttpsTokenHint.get(l)} }
+                    }
+                }
+            }
+            CommonTargetFields { lang: l, tier: draft.tier.clone(), label: draft.label.clone(), schedule: draft.schedule.clone(),
+                on_tier: move |tier| on_change.call(RepositoryDraft { tier, ..dt.clone() }),
+                on_label: move |label| on_change.call(RepositoryDraft { label, ..dl.clone() }),
+                on_schedule: move |schedule| on_change.call(RepositoryDraft { schedule, ..ds.clone() }),
+            }
+            button { r#type: "submit", {if editing { Text::CommonSave.get(l) } else { Text::CommonAdd.get(l) }} }
+            button { r#type: "button", onclick: move |_| on_cancel.call(()), {Text::CommonCancel.get(l)} }
+        }
+    }
+}
+
+/// An image's form.
+#[component]
+pub fn ImageForm(
+    lang: Lang,
+    draft: ImageDraft,
+    editing: bool,
+    on_change: EventHandler<ImageDraft>,
+    on_submit: EventHandler<()>,
+    on_cancel: EventHandler<()>,
+) -> Element {
+    let l = lang;
+    let d = draft.clone();
+    let field = move |set: fn(&mut ImageDraft, String)| {
+        let d = d.clone();
+        move |e: FormEvent| {
+            let mut next = d.clone();
+            set(&mut next, e.value());
+            on_change.call(next);
+        }
+    };
+    let (dt, dl, ds) = (draft.clone(), draft.clone(), draft.clone());
+    rsx! {
+        form { class: "target-form", onsubmit: move |e: FormEvent| { e.prevent_default(); on_submit.call(()); },
+            h2 { {if editing { Text::ContainersHeaderEdit.get(l) } else { Text::ContainersHeaderAdd.get(l) }} }
+            label { {Text::ContainersRegistry.get(l)} " " small { "(" {Text::CommonOptional.get(l)} ")" }
+                input { value: "{draft.registry}", placeholder: "ghcr.io", oninput: field(|d, v| d.registry = v) }
+                small { {Text::ContainersRegistryHint.get(l)} } }
+            label { {Text::ContainersImageNameLabel.get(l)}
+                input { required: true, value: "{draft.image_name}", placeholder: "org/service", oninput: field(|d, v| d.image_name = v) } }
+            label { {Text::ContainersTag.get(l)}
+                input { value: "{draft.tag}", placeholder: "latest", oninput: field(|d, v| d.tag = v) }
+                small { {Text::ContainersTagHint.get(l)} } }
+            CommonTargetFields { lang: l, tier: draft.tier.clone(), label: draft.label.clone(), schedule: draft.schedule.clone(),
+                on_tier: move |tier| on_change.call(ImageDraft { tier, ..dt.clone() }),
+                on_label: move |label| on_change.call(ImageDraft { label, ..dl.clone() }),
+                on_schedule: move |schedule| on_change.call(ImageDraft { schedule, ..ds.clone() }),
+            }
+            button { r#type: "submit", {if editing { Text::CommonSave.get(l) } else { Text::CommonAdd.get(l) }} }
+            button { r#type: "button", onclick: move |_| on_cancel.call(()), {Text::CommonCancel.get(l)} }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_draft_sends_every_field_and_the_unused_credential_empty() {
+        let draft = RepositoryDraft {
+            url: "https://github.com/org/app.git".to_owned(),
+            credential: CredentialKind::Ssh,
+            ssh_key_id: "k".to_owned(),
+            https_token_id: "t".to_owned(),
+            ..RepositoryDraft::default()
+        };
+        // An SSH key over HTTPS is not a choice the URL allows: none is sent.
+        let request = draft.request(true).expect("request");
+        assert_eq!(request.ssh_key_id.as_deref(), Some(""));
+        assert_eq!(request.https_token_id.as_deref(), Some(""));
+        let https = RepositoryDraft {
+            credential: CredentialKind::Https,
+            ..draft
+        };
+        let request = https.request(true).expect("request");
+        assert_eq!(request.https_token_id.as_deref(), Some("t"));
+        assert_eq!(request.ssh_key_id.as_deref(), Some(""));
+    }
+
+    #[test]
+    fn an_emptied_interval_clears_on_a_change_and_is_absent_on_a_filing() {
+        let draft = ScheduleDraft::default();
+        assert_eq!(
+            draft.request(true),
+            Ok((Some(false), Some(0), Some(String::new())))
+        );
+        assert_eq!(
+            draft.request(false),
+            Ok((Some(false), None, Some(String::new())))
+        );
+        let manual = ScheduleDraft {
+            manual_only: true,
+            interval: "60".to_owned(),
+            cron: "0 2 * * *".to_owned(),
+        };
+        assert_eq!(
+            manual.request(true),
+            Ok((Some(true), Some(0), Some(String::new())))
+        );
+        let typo = ScheduleDraft {
+            interval: "sixty".to_owned(),
+            ..ScheduleDraft::default()
+        };
+        assert_eq!(typo.request(true), Err(Text::ScheduleIntervalHint));
+    }
+}

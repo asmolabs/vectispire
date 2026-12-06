@@ -205,6 +205,31 @@ pub async fn list_containers(
         .collect())
 }
 
+/// One repository as the list shows it — read through the list, so what a filing or a change answers is
+/// exactly the row the inventory will show, and the visibility decides it the same way.
+pub async fn repository_summary(
+    db: &Database,
+    visible: &Visibility,
+    id: RepositoryId,
+) -> Result<Option<RepositorySummary>> {
+    let only = visible
+        .clone()
+        .and(Visibility::only([ScanTarget::Repository(id)]));
+    Ok(list_repositories(db, &only, None).await?.into_iter().next())
+}
+
+/// One image as the list shows it.
+pub async fn container_summary(
+    db: &Database,
+    visible: &Visibility,
+    id: ContainerId,
+) -> Result<Option<ContainerSummary>> {
+    let only = visible
+        .clone()
+        .and(Visibility::only([ScanTarget::Container(id)]));
+    Ok(list_containers(db, &only, None).await?.into_iter().next())
+}
+
 fn cut<T>(rows: Vec<T>, window: Option<ListWindow>) -> Vec<T> {
     match window {
         Some(window) => rows

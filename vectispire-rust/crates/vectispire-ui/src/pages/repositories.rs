@@ -1,53 +1,209 @@
-//! The repositories the caller sees — the server narrows the list; this screen shows what it got.
+//! The repositories the caller sees — the server narrows the list. An administrator files one, changes
+//! it, has it scanned and deletes it, after a confirmation saying what goes with it: what the Angular
+//! screen let one do, minus its CI/CD snippets, imports and scorecard dialogs, which come with their
+//! routes.
 
+use super::Confirm;
 use super::failure_text;
+use super::targets::{
+    RepositoryDraft, RepositoryForm, RepositoryTable, TargetAction, deletion_body,
+};
 use crate::api::Api;
 use crate::app::use_lang;
-use crate::i18n::Text;
+use crate::i18n::{Text, fill};
 use crate::session::use_session;
 use dioxus::prelude::*;
+use vectispire_domain::target_admin::CredentialChoices;
+
+/// The form open on the page: a new repository, or one being changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Editing {
+    New,
+    Existing(i64),
+}
 
 #[component]
 pub fn Repositories() -> Element {
     let l = use_lang()();
     let session = use_session();
     let api = use_context::<Api>();
-    let list = use_resource(move || {
+    let administers = session().is_some_and(|s| s.can_administer());
+    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let mut list = use_resource({
         let api = api.clone();
-        let token = session().map(|s| s.token).unwrap_or_default();
-        async move { api.repositories(&token).await }
+        move || {
+            let api = api.clone();
+            let token = token();
+            async move { api.repositories(&token).await }
+        }
     });
+    // Asked only of an administrator, who alone may attach one; never a secret in it.
+    let choices = use_resource({
+        let api = api.clone();
+        move || {
+            let api = api.clone();
+            let token = token();
+            async move {
+                if administers {
+                    api.credential_choices(&token).await.unwrap_or_default()
+                } else {
+                    CredentialChoices::default()
+                }
+            }
+        }
+    });
+    let mut editing = use_signal(|| None::<Editing>);
+    let mut draft = use_signal(RepositoryDraft::default);
+    let mut confirming = use_signal(|| None::<i64>);
+    let mut error = use_signal(|| None::<String>);
+    let mut notice = use_signal(|| None::<String>);
+    let rows = list
+        .read()
+        .as_ref()
+        .and_then(|r| r.as_ref().ok())
+        .cloned()
+        .unwrap_or_default();
+    let choices_now = choices.read().clone().unwrap_or_default();
+
+    let submit = {
+        let api = api.clone();
+        move |()| {
+            let Some(mode) = editing() else { return };
+            let request = match draft().request(matches!(mode, Editing::Existing(_))) {
+                Ok(request) => request,
+                Err(text) => {
+                    error.set(Some(text.get(l).to_owned()));
+                    return;
+                }
+            };
+            let api = api.clone();
+            spawn(async move {
+                let outcome = match mode {
+                    Editing::New => api.create_repository(&token(), &request).await,
+                    Editing::Existing(id) => api.change_repository(&token(), id, &request).await,
+                };
+                match outcome {
+                    Ok(_) => {
+                        error.set(None);
+                        editing.set(None);
+                        list.restart();
+                    }
+                    Err(failure) => {
+                        let what = match mode {
+                            Editing::New => Text::RepositoriesErrorAdd,
+                            Editing::Existing(_) => Text::RepositoriesErrorSave,
+                        };
+                        error.set(Some(format!(
+                            "{} {}",
+                            what.get(l),
+                            failure_text(l, &failure)
+                        )));
+                    }
+                }
+            });
+        }
+    };
+
+    let act = {
+        let api = api.clone();
+        let rows = rows.clone();
+        move |action: TargetAction| {
+            notice.set(None);
+            match action {
+                TargetAction::Edit(id) => {
+                    if let Some(row) = rows.iter().find(|r| r.id == id) {
+                        draft.set(RepositoryDraft::from(row));
+                        editing.set(Some(Editing::Existing(id)));
+                    }
+                }
+                TargetAction::Delete(id) => confirming.set(Some(id)),
+                TargetAction::Scan(id) => {
+                    let name = rows
+                        .iter()
+                        .find(|r| r.id == id)
+                        .map(|r| r.display_name.clone())
+                        .unwrap_or_default();
+                    let api = api.clone();
+                    spawn(async move {
+                        match api.scan_repository(&token(), id).await {
+                            Ok(_) => {
+                                error.set(None);
+                                notice.set(Some(fill(
+                                    Text::RepositoriesScanQueued.get(l),
+                                    &[("name", &name)],
+                                )));
+                                list.restart();
+                            }
+                            Err(failure) => error.set(Some(format!(
+                                "{} {}",
+                                Text::RepositoriesErrorScan.get(l),
+                                failure_text(l, &failure)
+                            ))),
+                        }
+                    });
+                }
+            }
+        }
+    };
+
+    let delete = {
+        let api = api.clone();
+        move |id: i64| {
+            confirming.set(None);
+            let api = api.clone();
+            spawn(async move {
+                match api.delete_repository(&token(), id).await {
+                    Ok(()) => {
+                        error.set(None);
+                        list.restart();
+                    }
+                    Err(failure) => error.set(Some(format!(
+                        "{} {}",
+                        Text::RepositoriesErrorDelete.get(l),
+                        failure_text(l, &failure)
+                    ))),
+                }
+            });
+        }
+    };
 
     rsx! {
         section {
             h1 { {Text::RepositoriesTitle.get(l)} }
+            if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
+            if let Some(message) = notice() { p { class: "notice", role: "status", "{message}" } }
+            if administers && editing().is_none() {
+                button { r#type: "button",
+                    onclick: move |_| { draft.set(RepositoryDraft::default()); editing.set(Some(Editing::New)); },
+                    {Text::RepositoriesAddBtn.get(l)}
+                }
+            }
+            if let Some(mode) = editing() {
+                RepositoryForm { lang: l, draft: draft(), choices: choices_now.clone(),
+                    editing: matches!(mode, Editing::Existing(_)),
+                    on_change: move |next| draft.set(next),
+                    on_submit: submit.clone(),
+                    on_cancel: move |()| { editing.set(None); error.set(None); },
+                }
+            }
+            if let Some(id) = confirming() {
+                if let Some(row) = rows.iter().find(|r| r.id == id) {
+                    Confirm { lang: l,
+                        question: Text::RepositoriesDeleteConfirm.get(l).to_owned(),
+                        consequence: deletion_body(l, &row.display_name, row.open_issues),
+                        action: Text::CommonDelete.get(l).to_owned(),
+                        on_confirm: { let mut delete = delete.clone(); move |()| delete(id) },
+                        on_cancel: move |()| confirming.set(None),
+                    }
+                }
+            }
             match &*list.read() {
                 None => rsx! { p { {Text::CommonLoading.get(l)} } },
                 Some(Err(failure)) => rsx! {
                     p { class: "error", role: "alert", {Text::RepositoriesErrorLoad.get(l)} " " "{failure_text(l, failure)}" }
                 },
-                Some(Ok(rows)) if rows.is_empty() => rsx! { p { {Text::RepositoriesNoRepo.get(l)} } },
                 Some(Ok(rows)) => rsx! {
-                    table {
-                        thead { tr {
-                            th { {Text::CommonName.get(l)} }
-                            th { {Text::RepositoriesUrlLabel.get(l)} }
-                            th { {Text::RepositoriesBranch.get(l)} }
-                            th { {Text::CommonStatus.get(l)} }
-                            th { "#" }
-                        } }
-                        tbody {
-                            for repository in rows.iter() {
-                                tr { key: "{repository.id}",
-                                    td { "{repository.display_name}" }
-                                    td { "{repository.url}" }
-                                    td { "{repository.branch}" }
-                                    td { {repository.last_scan.as_ref().map(|s| s.status.clone()).unwrap_or_default()} }
-                                    td { "{repository.open_issues}" }
-                                }
-                            }
-                        }
-                    }
+                    RepositoryTable { lang: l, rows: rows.clone(), choices: choices_now.clone(), administers, on_action: act.clone() }
                 },
             }
         }

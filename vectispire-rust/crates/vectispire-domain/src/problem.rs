@@ -17,6 +17,8 @@ wire_enum! {
         NotAcceptable => "not-acceptable",
         Conflict => "conflict",
         AlreadyQueued => "already-queued",
+        /// The same repository, branch and sub-path filed a second time.
+        TargetAlreadyRegistered => "target-already-registered",
         NotAttestable => "not-attestable",
         SolutionNotEmpty => "solution-not-empty",
         PluginConflict => "plugin-conflict",
@@ -79,6 +81,10 @@ pub struct Problem {
     /// Quoted by a 500 so the operator can find the failure in the log, which the client never sees.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub correlation_id: Option<String>,
+    /// Beside `target-already-registered`, when the caller sees the target already filed: the screen
+    /// leads to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub existing_repository_id: Option<i64>,
 }
 
 fn about_blank() -> String {

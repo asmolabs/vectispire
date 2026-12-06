@@ -36,6 +36,7 @@ pub use reserved::{
 
 use crate::net::{self, HostAddress};
 use crate::repository_url::java_uri;
+use crate::text::java_equals_ignore_case;
 use std::cell::OnceCell;
 use std::fmt;
 use std::net::IpAddr;
@@ -436,31 +437,6 @@ fn refusal(address: IpAddr, policy: Policy) -> Option<Unsafe> {
 fn unbracketed(host: &str) -> &str {
     let host = host.strip_prefix('[').unwrap_or(host);
     host.strip_suffix(']').unwrap_or(host)
-}
-
-/// `String.equalsIgnoreCase`: the same length in UTF-16 units, and each character equal, or equal
-/// upper-cased, or equal lower-cased after that — Java's simple (one-to-one) case mappings, so `ß`
-/// is not `SS` and the Kelvin sign is `k`. Approximated by the full mappings where they are one
-/// character: the characters whose full upper case is longer and whose simple one is another
-/// character (Greek with a subscript iota) compare as themselves here.
-fn java_equals_ignore_case(a: &str, b: &str) -> bool {
-    fn simple(mut mapped: impl Iterator<Item = char>, c: char) -> char {
-        match (mapped.next(), mapped.next()) {
-            (Some(single), None) => single,
-            _ => c,
-        }
-    }
-    let upper = |c: char| simple(c.to_uppercase(), c);
-    // `İ` is the one character whose full lower-case mapping is longer than its simple one (`i`).
-    let lower = |c: char| match c {
-        '\u{130}' => 'i',
-        c => simple(c.to_lowercase(), c),
-    };
-    a.encode_utf16().count() == b.encode_utf16().count()
-        && a.chars().count() == b.chars().count()
-        && a.chars()
-            .zip(b.chars())
-            .all(|(x, y)| x == y || upper(x) == upper(y) || lower(upper(x)) == lower(upper(y)))
 }
 
 /// The guard's reserved endpoints as the repository host list asks for them — the refusal Java's

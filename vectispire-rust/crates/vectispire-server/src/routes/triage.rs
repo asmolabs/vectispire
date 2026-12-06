@@ -34,7 +34,7 @@ impl From<InvalidTriage> for ApiError {
 impl From<Refusal> for ApiError {
     fn from(refusal: Refusal) -> Self {
         match refusal {
-            Refusal::Invalid(_) | Refusal::SamePerson { .. } => {
+            Refusal::Invalid(_) | Refusal::SamePerson { .. } | Refusal::NotAnApprover => {
                 Self::bad_request(refusal.to_string())
             }
             Refusal::NotFound => Self::not_found(refusal.to_string()),

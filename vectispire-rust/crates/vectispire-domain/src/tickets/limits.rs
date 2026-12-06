@@ -1,0 +1,155 @@
+//! The two ceilings in front of the anonymous webhook: how many deliveries an address may send
+//! (`WebhookRateLimitFilter`) and which refusals earn an audit entry (`WebhookRefusals`). Pure — the
+//! moment is a parameter; the server holds one of each behind a lock.
+
+use crate::instant::{Duration, Instant};
+use std::collections::HashMap;
+use std::net::IpAddr;
+
+/// Addresses either map remembers: the map must not itself be the attack.
+const MAX_ADDRESSES: usize = 10_000;
+
+/// Drops the eldest entry before a new key would take the map past [`MAX_ADDRESSES`].
+fn make_room<V>(map: &mut HashMap<String, V>, key: &str, age: impl Fn(&V) -> Instant) {
+    if map.contains_key(key) || map.len() < MAX_ADDRESSES {
+        return;
+    }
+    if let Some(eldest) = map
+        .iter()
+        .min_by_key(|(_, value)| age(value))
+        .map(|(key, _)| key.clone())
+    {
+        map.remove(&eldest);
+    }
+}
+
+/// `ClientBuckets.of`: which budget an address spends — itself in IPv4 (an IPv4-mapped IPv6 address
+/// included), its /64 in IPv6, where one host picks addresses in a whole /64 at will. Anything that is
+/// not an address literal is its own bucket.
+#[must_use]
+pub fn client_bucket(address: &str) -> String {
+    match address.parse::<IpAddr>() {
+        Ok(IpAddr::V4(v4)) => v4.to_string(),
+        Ok(IpAddr::V6(v6)) => match v6.to_ipv4_mapped() {
+            Some(v4) => v4.to_string(),
+            None => format!("{}::/64", hex::encode(&v6.octets()[..8])),
+        },
+        Err(_) => address.to_owned(),
+    }
+}
+
+/// Deliveries per address — bucket4j's greedy refill: `capacity` at most, refilled continuously at
+/// `capacity` per window. **Per process**, like the sign-in throttle: Java also counts them in
+/// `t_rate_window` across instances.
+#[derive(Debug)]
+pub struct DeliveryBudget {
+    capacity: f64,
+    window: Duration,
+    buckets: HashMap<String, Bucket>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Bucket {
+    tokens: f64,
+    refilled_at: Instant,
+}
+
+impl Default for DeliveryBudget {
+    /// `SecurityLimits`' shipped values: 300 a minute — a bulk edit in a tracker is a few hundred
+    /// deliveries in a minute from one of its addresses, and a refused one is lost unless retried.
+    fn default() -> Self {
+        Self::new(300, Duration::minutes(1))
+    }
+}
+
+impl DeliveryBudget {
+    #[must_use]
+    pub fn new(capacity: u32, window: Duration) -> Self {
+        Self {
+            capacity: f64::from(capacity),
+            window,
+            buckets: HashMap::new(),
+        }
+    }
+
+    /// Spends one delivery of `bucket`'s, or answers how many whole seconds to wait — at least one.
+    pub fn spend(&mut self, bucket: &str, now: Instant) -> Result<(), u64> {
+        // The least recently refilled goes, as an access-ordered map drops its eldest.
+        make_room(&mut self.buckets, bucket, |b| b.refilled_at);
+        let per_second = self.capacity / self.window.as_seconds_f64();
+        let capacity = self.capacity;
+        let entry = self.buckets.entry(bucket.to_owned()).or_insert(Bucket {
+            tokens: capacity,
+            refilled_at: now,
+        });
+        let elapsed = (now - entry.refilled_at).as_seconds_f64().max(0.0);
+        entry.tokens = (entry.tokens + elapsed * per_second).min(capacity);
+        entry.refilled_at = now;
+        if entry.tokens >= 1.0 {
+            entry.tokens -= 1.0;
+            return Ok(());
+        }
+        // `nanosToWaitForRefill / 1e9`, truncated, then at least one.
+        let wait = ((1.0 - entry.tokens) / per_second).floor();
+        Err(if wait >= 1.0 { wait as u64 } else { 1 })
+    }
+}
+
+/// `WebhookRefusals`: the **first** refusal from an address in ten minutes, once more when it reaches
+/// twenty, and never more than a hundred entries a window across every address — every refusal used
+/// to write a row into the chained, never-purged audit log, so anybody who could reach the port could
+/// write to it as fast as they could send.
+#[derive(Debug)]
+pub struct RefusalTally {
+    tallies: HashMap<String, (Instant, u32)>,
+    budget_since: Instant,
+    budget_spent: u32,
+}
+
+const WINDOW_MINUTES: i64 = 10;
+const CEILING: u32 = 20;
+const GLOBAL_BUDGET: u32 = 100;
+
+impl Default for RefusalTally {
+    fn default() -> Self {
+        Self {
+            tallies: HashMap::new(),
+            budget_since: Instant::EPOCH,
+            budget_spent: 0,
+        }
+    }
+}
+
+impl RefusalTally {
+    /// Counts one refusal from `address` (the full address, as the audit log keeps it) and answers
+    /// what to append to the entry's description, or `None` when no entry is written.
+    pub fn refused(&mut self, address: &str, now: Instant) -> Option<String> {
+        let window = Duration::minutes(WINDOW_MINUTES);
+        make_room(&mut self.tallies, address, |(start, _)| *start);
+        let tally = self.tallies.entry(address.to_owned()).or_insert((now, 0));
+        if now >= tally.0 + window {
+            *tally = (now, 0);
+        }
+        tally.1 += 1;
+        let note = match tally.1 {
+            1 => format!(
+                " (first in {WINDOW_MINUTES} min from this address; more are counted, not recorded)"
+            ),
+            CEILING => format!(" ({CEILING} refusals from this address in {WINDOW_MINUTES} min)"),
+            _ => return None,
+        };
+        if now >= self.budget_since + window {
+            self.budget_since = now;
+            self.budget_spent = 0;
+        }
+        if self.budget_spent >= GLOBAL_BUDGET {
+            return None;
+        }
+        self.budget_spent += 1;
+        Some(if self.budget_spent == GLOBAL_BUDGET {
+            format!("{note}; webhook refusals are not recorded again for {WINDOW_MINUTES} min")
+        } else {
+            note
+        })
+    }
+}

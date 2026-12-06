@@ -162,6 +162,13 @@ const ROUTES: &[(Method, &str)] = &[
     (Method::GET, "/api/v1/audit-log/operation-types"),
     (Method::GET, "/api/v1/audit-log/verify"),
     (Method::GET, "/api/v1/repositories"),
+    (Method::POST, "/api/v1/repositories"),
+    (Method::GET, "/api/v1/repositories/credentials"),
+    (Method::PATCH, "/api/v1/repositories/1"),
+    (Method::DELETE, "/api/v1/repositories/1"),
+    (Method::POST, "/api/v1/containers"),
+    (Method::PATCH, "/api/v1/containers/1"),
+    (Method::DELETE, "/api/v1/containers/1"),
     (Method::GET, "/actuator/health"),
     (Method::POST, "/api/v1/gate"),
     (Method::GET, "/api/v1/gate/policies"),
@@ -249,7 +256,26 @@ const ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/v1/sarif-sources"),
     (Method::PUT, "/api/v1/sarif-sources/1/enabled"),
     (Method::DELETE, "/api/v1/sarif-sources/1"),
+    (Method::POST, "/api/v1/tickets/webhook/jira"),
+    (
+        Method::GET,
+        "/api/v1/scorecards/badges/aTokenNobodyIssued.svg",
+    ),
+    (Method::GET, "/api/v1/scorecards/repositories/1/badge"),
+    (Method::POST, "/api/v1/scorecards/repositories/1/badge"),
+    (Method::DELETE, "/api/v1/scorecards/repositories/1/badge"),
 ];
+
+/// Whether `path` is a path of the route `pattern` (`{name}` matches one segment).
+fn routes_to(pattern: &str, path: &str) -> bool {
+    let (pattern, path): (Vec<&str>, Vec<&str>) =
+        (pattern.split('/').collect(), path.split('/').collect());
+    pattern.len() == path.len()
+        && pattern
+            .iter()
+            .zip(&path)
+            .all(|(p, s)| p == s || (p.starts_with('{') && p.ends_with('}')))
+}
 
 #[tokio::test]
 async fn every_route_refuses_the_anonymous_unless_listed() {
@@ -257,7 +283,9 @@ async fn every_route_refuses_the_anonymous_unless_listed() {
     for (method, path) in ROUTES {
         let body = (*method == Method::POST || *method == Method::PUT).then(|| json!({}));
         let (status, headers, problem) = app.call(method.clone(), path, None, body).await;
-        let listed = ANONYMOUS.iter().any(|(m, p)| m == method && p == path);
+        let listed = ANONYMOUS
+            .iter()
+            .any(|(m, p)| m == method && routes_to(p, path));
         let unauthenticated = problem["detail"]
             .as_str()
             .is_some_and(|d| d.starts_with("Authentication required"));

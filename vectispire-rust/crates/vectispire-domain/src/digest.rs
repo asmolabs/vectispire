@@ -35,6 +35,28 @@ pub fn hmac_sha256_hex(key: &[u8], message: &str) -> String {
     hex::encode(mac.finalize().into_bytes())
 }
 
+/// `MessageDigest.isEqual`, the comparison Java makes of a presented secret: equal bytes, in a time that
+/// depends on the length of `expected` alone — never on where the first difference is, nor on how long
+/// the guess is, so a caller measuring the answer learns nothing byte by byte.
+#[must_use]
+pub fn constant_time_equals(expected: &[u8], presented: &[u8]) -> bool {
+    if presented.is_empty() {
+        return expected.is_empty();
+    }
+    // Every byte of `expected` is read, each against a byte of `presented` (the first one once the
+    // guess is shorter), and the lengths' difference folded in: one pass, whatever the guess.
+    let mut difference = expected.len() ^ presented.len();
+    for (index, byte) in expected.iter().enumerate() {
+        let other = presented
+            .get(index)
+            .or(presented.first())
+            .copied()
+            .unwrap_or_default();
+        difference |= usize::from(byte ^ other);
+    }
+    difference == 0
+}
+
 /// An ordered list of fields, NUL-separated, hashed.
 ///
 /// `None` and `Some("")` are deliberately the same: both mean "no value", and telling them apart

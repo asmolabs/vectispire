@@ -30,6 +30,9 @@ pub async fn security_headers(request: Request, next: Next) -> Response {
     let api = request.uri().path().starts_with("/api/");
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
+    // Spring Security's cache writer leaves a response that set its own `Cache-Control` alone — the
+    // published badge's `max-age=300, public` — and adds no `Pragma` beside it.
+    let cached_by_its_route = headers.contains_key(header::CACHE_CONTROL);
     let mut set = |name: HeaderName, value: &'static str| {
         // A route that set its own (the published badge) keeps it.
         headers
@@ -56,7 +59,7 @@ pub async fn security_headers(request: Request, next: Next) -> Response {
         HeaderName::from_static("cross-origin-resource-policy"),
         "same-origin",
     );
-    if api {
+    if api && !cached_by_its_route {
         // An API answer is about one caller at one moment: no cache keeps it.
         set(
             header::CACHE_CONTROL,

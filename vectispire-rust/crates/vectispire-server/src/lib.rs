@@ -12,6 +12,7 @@ pub mod dispatch;
 pub mod error;
 pub mod extract;
 pub mod headers;
+pub mod inbound;
 pub mod maintenance;
 pub mod notify;
 pub mod outbound;

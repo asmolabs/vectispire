@@ -3,8 +3,8 @@
 use crate::api::Api;
 use crate::i18n::{Lang, Text};
 use crate::pages::{
-    Accounts, Agents, ApiKeys, AuditLog, ChangePassword, Dashboard, GatePolicies, IssueDetail,
-    Issues, Login, NotFound, Repositories, SarifSources, ScanDetail, Scans, Teams,
+    Accounts, Agents, ApiKeys, AuditLog, ChangePassword, Containers, Dashboard, GatePolicies,
+    IssueDetail, Issues, Login, NotFound, Repositories, SarifSources, ScanDetail, Scans, Teams,
 };
 use crate::session::{Session, SessionSignal, use_session};
 use dioxus::prelude::*;
@@ -17,6 +17,8 @@ pub enum Route {
         Dashboard {},
         #[route("/repositories")]
         Repositories {},
+        #[route("/containers")]
+        Containers {},
         #[route("/issues")]
         Issues {},
         #[route("/issues/:id")]
@@ -89,6 +91,7 @@ fn Shell() -> Element {
             nav { class: "menu", aria_label: "Menu",
                 Link { to: Route::Dashboard {}, {Text::MenuDashboard.get(l)} }
                 Link { to: Route::Repositories {}, {Text::MenuRepositories.get(l)} }
+                Link { to: Route::Containers {}, {Text::MenuContainers.get(l)} }
                 Link { to: Route::Issues {}, {Text::MenuIssues.get(l)} }
                 Link { to: Route::Scans {}, {Text::HistoryScans.get(l)} }
                 if signed_in.can_read_governance() {

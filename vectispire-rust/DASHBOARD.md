@@ -12,16 +12,16 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 06/12/2026, `26b0fe4f2` sur `rust-2` + 19 fichier(s) non commités.
+État au 06/12/2026, `3bcdf0197` sur `rust-2` + 54 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
-| Routes Java servies par Rust | 85 / 322 | █████░░░░░░░░░░░░░░░ 26 % |
-| Contrats externes (agent, CI/CD, entrants) | 40 / 67 | ████████████░░░░░░░░ 60 % |
+| Routes Java servies par Rust | 95 / 322 | ██████░░░░░░░░░░░░░░ 30 % |
+| Contrats externes (agent, CI/CD, entrants) | 41 / 67 | ████████████░░░░░░░░ 61 % |
 | Exigences ASVS niveau 2 implémentées | 118 / 194 applicables | ████████████░░░░░░░░ 61 % |
 | Exigences ASVS partielles / à faire | 24 / 47 | |
-| Tests (déclarés) | 876 | |
-| Lignes de Rust (`src/`) | 66718 | |
+| Tests (déclarés) | 969 | |
+| Lignes de Rust (`src/`) | 74448 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -31,23 +31,26 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | 02/12/2026 | Durcir l'acceptation des URL de dépôt côté Java, Rust suivant ? `https://0169.254.169.254/x` et `git@169.254.169.254.:a/b` passent (lus comme des noms, rattrapés par le DNS au clone), `https://github.com:99999/a` passe avec le port 99999. | équipe Java | Reproduit à l'identique en Rust : c'est un contrat. |
 | 02/12/2026 | Le garde sortant Java laisse passer `http://docker_proxy:2375/` (hôte lu `docker_proxy:2375`, port 80) ; une URL de base sans `jdbc:` est recopiée dans le refus (un mot de passe y serait affiché) ; le refus d'un `KUBERNETES_SERVICE_PORT` illisible nomme `KUBERNETES_SERVICE_HOST`. Corriger côté Java ? | équipe Java | Reproduit à l'identique en Rust. |
 | 05/12/2026 | Le curseur du registre des verdicts (`GET /gate/verdicts`) porte des millisecondes alors que la colonne garde des microsecondes : à la page suivante, des verdicts de la même milliseconde que la ligne frontière sont sautés. Corriger dans les deux plans de contrôle ensemble (un client peut envoyer le curseur à l'un ou l'autre) ? | équipe Java | Reproduit à l'identique en Rust. |
+| 06/12/2026 | ✅ **Décidé** : Rust a son propre schéma, migration unique depuis Java 1.0 final, bascule hors ligne sans cohabitation (retour = restauration de la sauvegarde). | utilisateur | `ARCHITECTURE.md`, « The switch ». Java est à 1.0.0-rc.3 (V106), le portage lit encore V102. |
 | 01/12/2026 | Amender la décision 0043 §3 : PostgreSQL est testé et supporté par Rust (17.6, 19.0), hors 1.0 côté Java. | produit | Écart noté dans `ARCHITECTURE.md`. |
 | 02/12/2026 | MySQL 8.4 LTS : l'ajouter à la campagne Rust (seul 9.4 tourne aujourd'hui) ? | produit | La campagne Java tourne 8.4 et 9.x. |
 
 ## Prochaines étapes
 
-_Fait (06/12/2026), à commiter : **les écrans d'administration** — comptes (rôles proposés selon la règle du gouverneur, réinitialisations confirmées), équipes (membres, droits), clés d'API (secret montré une fois puis oublié), sources SARIF (actions réservées au gouverneur), un éditeur de droits commun qui garde les droits hors liste ; le refus des quatre yeux porte son propre code `four-eyes-held`. Vérifiés par rendu `dioxus-ssr` et mutations ; jamais ouverts dans un navigateur._
+_En cours (06/12/2026), deux agents en parallèle : **les identifiants de dépôt** (clés SSH et jetons HTTPS, chiffrés au format de Java), le rattachement d'une cible à un projet et le planificateur cron ; **SCIM** (contrat externe, provisionnement des comptes et des groupes). Les cibles et les intégrations entrantes hors SCIM sont commitées._
 
-1. **L'écran des cibles** (création, édition, suppression) et le choix d'un projet par son nom dans l'éditeur de droits.
+1. **Les identifiants de dépôt** (clés SSH, jetons HTTPS : leur administration, où un chiffré s'écrit), le rattachement d'une cible à un projet, le planificateur des expressions cron.
 2. **Les demandes de compte des quatre yeux** (un changement qui crée un approbateur répond 503 en attendant), puis MFA et SSO.
 3. **Projets et conformité** : `/projects/*`, `/solutions/*`, `/compliance/*`, avec les checklists et le rapport OWASP (et les réactions après un scan).
-4. **Les intégrations entrantes** : SCIM, webhook des tickets, badge publié.
+4. **Les intégrations entrantes** : SCIM ; le côté sortant des tickets (ouverture, fermeture, balayage) et les routes de scorecard.
 5. **L'agent Rust** : types du domaine, annonce de sa clé de scellement, signature de ses rapports, exécution.
 6. Les PDF (posture, conformité), le mail (SMTP), le miroir d'audit, l'autorité de certification épinglée (`PinnedCa`).
+7. **Le schéma Rust et la migration depuis Java 1.0 final** (décidé le 06/12/2026) : un schéma propre à Rust, une migration unique hors ligne, sans cohabitation. Le schéma se conçoit d'un seul tenant, une fois les modules portés ; la migration se teste sur une base migrée par le vrai Java 1.0, qui doit donc être publié.
 
 ## Points d'attention
 
-- **Les notifications par mail ne partent pas côté Rust** : aucune ligne mail n'est mise en file ; une installation qui en dépend garde Java pour elles (étape 3).
+- **Les notifications par mail ne partent pas côté Rust** : aucune ligne mail n'est mise en file (étape 6) — sans cohabitation, ce manque bloque la bascule.
+- **Le portage lit encore le schéma Java V102** alors que Java est à V106 : sans conséquence tant que le schéma Rust et la migration (étape 7) remplacent cette lecture.
 - **Le magasin de confiance TLS sortant est webpki** (pas le `cacerts` de la JVM) : une destination signée par une AC interne est refusée tant que `PinnedCa` n'est pas porté.
 - **Le plafond de requêtes par clé d'API est fixe (600/min)** : `VECTISPIRE_API_KEY_REQUESTS_PER_MINUTE` n'est pas lu, et le plafond par adresse sur les jetons refusés (`BearerRateLimitFilter`) n'est pas porté.
 - **Un changement de compte qui crée un approbateur, sous quatre yeux, répond 503** tant que les demandes de compte ne sont pas portées (refus fermé, rien n'est changé).
@@ -67,7 +70,7 @@ intégrations — et qui doit répondre exactement comme Java.
 |---|---|---|
 | Protocole agent | 9 / 9 | ████████████████████ 100 % |
 | API CI/CD et intégrations | 30 / 43 | ██████████████░░░░░░ 70 % |
-| Intégrations entrantes | 1 / 15 | █░░░░░░░░░░░░░░░░░░░ 7 % |
+| Intégrations entrantes | 2 / 15 | ███░░░░░░░░░░░░░░░░░ 13 % |
 
 <details><summary>Le détail, route par route</summary>
 
@@ -143,7 +146,7 @@ intégrations — et qui doit répondre exactement comme Java.
 - ⬜ `PUT /scim/v2/Groups/{}`
 - ⬜ `PATCH /scim/v2/Groups/{}`
 - ⬜ `DELETE /scim/v2/Groups/{}`
-- ⬜ `POST /api/v1/tickets/webhook/{}`
+- ✅ `POST /api/v1/tickets/webhook/{}`
 - ⬜ `GET /api/v1/scorecards/badges/{}.svg`
 - ✅ `GET /actuator/health`
 
@@ -161,7 +164,7 @@ intégrations — et qui doit répondre exactement comme Java.
 | crypto | ✅ done for what is stored | SecretCipher v2 (opens what the JVM sealed), EncryptionKey, Argon2id, session tokens, the agent report attestation (Ed25519, JVM-signed vectors), the sealed envelope and the sealing key's announcement (JVM bytes). Missing: cosign |
 | gate | 🟡 verdict and policies done | `POST /gate` (recorded), `GET/PUT/DELETE /gate/policies…`, on both engines. Missing: the security overview, the SIEM event of a refusal, and the coverage rule (a stored policy asking for it answers 503, fail closed) |
 | issues | 🟡 scan fold done | (both engines, a real race in the tests). **`GET /issues` and `GET /issues/{id}` done** (CI/CD contracts, session or `read` key, both engines). The import fold (`fold_import_in`) is done. **Triage done** (`routes::triage`, `domain::triage`, `storage::triage`): one issue or several, the caller's visibility passed to the write (404), the four-eyes queue read from the settings, the revision lock against a concurrent fold, audited with its SOC signal; decisions past their review date returned under review hourly by `maintenance::spawn`, which `main` starts and a test runs against the database. **Screens**: the backlog, an issue's detail with its decisions, the scans. Missing: the notifications of a fold |
-| targets | 🟡 lists and scan triggers done | `GET /repositories`, `GET /containers` (session or `read` key, narrowed by visibility before the window), `POST /repositories/{id}/scan` and `POST /containers/{id}/scan` (an administrator, or a `scan` key whose account is one; 404 for a hidden or absent target, 409 while one waits, the branch, sub-path and label copied, `SCAN_TRIGGERED` audited); the URL rules done with JVM values (90 URLs, 15 allow-lists). Creation, edition, deletion, duplicates to do |
+| targets | ✅ done but the duplicates list | `GET /repositories`, `GET /containers` (session or `read` key, narrowed by visibility before the window), `POST /repositories/{id}/scan` and `POST /containers/{id}/scan` (an administrator, or a `scan` key whose account is one; 404 for a hidden or absent target, 409 while one waits, the branch, sub-path and label copied, `SCAN_TRIGGERED` audited); the URL rules done with JVM values (90 URLs, 15 allow-lists). **Filing, changing, deleting** (screen routes, administrators, session only): absent leaves a field and empty clears it; the URL checked on entry and on a change by the clone's rules, the credential-in-URL refusal and the host list with Vectispire's own endpoints; the masked URL sent back keeps the stored one; an SSH key or an HTTPS token of the URL's kind, a token only towards its host; a twin (same repository, branch and sub-path) refused 409 `target-already-registered` with `existingRepositoryId` when the caller sees it — checked before the write, and a raced write read back as the same 409 (eight filings at once: one row); a row filed twice before the rule editable with no guard; a deletion in one transaction with the target's row locked — grants, the keys restricted to it (each audited `API_KEY_DELETED`), imports, SARIF sources, build SBOMs, forge links, OWASP weeks, gate policies, tickets, triage events, findings, issues, components, AI reviews, scans — audited as Java (`SETTING_UPDATED`, signalling `ACCESS_GRANT_CHANGED` when grants went). Both engines (`tests/targets.rs`). Missing: `GET /repositories/duplicates`, the SSH keys' and HTTPS tokens' own administration (adding one seals it with `vectispire-crypto`), the project filing routes |
 | agents | 🟡 protocol, server side: every route | agent authentication by integration key (`Authorization: Bearer` or `X-API-Key`, scope `agent`, Argon2id, expiry, disabled agent named), `POST /agent/hello`, `PUT /agent/executors`, `POST /agent/jobs/{id}/heartbeat`, `POST /agent/jobs/{id}/failure` (Ed25519 attestation when the key is pinned, scrubbed reason, retry or fail, audited) — Java's answers, on both engines. `GET /agent/jobs` (long-poll up to 30 s, one re-check a second, the limit in `X-Vectispire-Max-Concurrent`, labels, announced executors, the delay before a retry, the take within the limit behind the agent's row lock, an undelivered scan put back) — image and repository scans: the URL rules and the guarded host list again before each task, the active rule set and the SAST languages it reads, the project's plugins, the credential decrypted only for a `delegated` agent and sealed for its verified key (X25519, HKDF, AES-GCM, JVM bytes), a scan carrying one kept from an agent that cannot be handed it, and 412 when only those are left. `POST /agent/sealing-key` (signed by the pinned key, never older; 400/412/403/409, audited). `POST /agent/jobs/{id}/result` (attested when the key is pinned, read as Jackson reads `ScanArtifacts`, enriched from the stored EPSS and KEV feeds before the transaction, then in one transaction: the claim held, the backlog folded, the findings filed, the scan completed; 256 MB ceiling; audited), `GET /agent/rules/{hash}`. Licences (the blocklist, read from a catalogue SBOM) and end of life (endoflife.date through the pinned GET, a day's cache, absent on any lookup failure) are examined exactly when Java examines them, and the inventory (components, the build SBOM's completion, APIs) is written in the result's transaction. Missing: the post-scan reactions, the activity and queue views. The administration (`routes::agents_admin`): list, declare with the agent's own key (scope `agent`, shown once), change (enabled, labels, concurrency — each move audited), pin a signing key or have one generated, reset the sealing key, delete with the key revoked — refused while it runs scans. The lapsed-lease sweep runs every fifteen seconds (`dispatch::reclaim_lapsed`: back to the queue with the transient wait, or failed once the attempts are spent). The agent binary: configuration, `hello`; claims nothing yet |
 | outbound | 🟡 guard done, asked by the claim | `validate`, `validate_endpoint`, `unsafe_reason`, `reserved_reason` with Java's sentences (JVM values: 362 cases, `tests/java_parity.rs`), every `OutboundUrlGuardTest` and `OutboundGuardWiringTest` case carried. Asked by the claim before every repository task (`state.git_hosts.refusal(url)`). **The pinned sender** (`pinned`: `PinnedSender`, `OutboundPost`, held as `AppState::http: Arc<dyn send::JsonPost>`, a test's own through `AppState::assembled`): the guard asked again at every send on a blocking thread, its refusal as `UnsafeUrlException`'s `label: reason`; one client per request whose resolver knows the checked name and its checked addresses and refuses every other; an address literal held against the guard's host and addresses (hyper never resolves a literal); no redirect, no proxy from the environment, no retry; 10 s connect and read, the exchange abandoned at twice that; the answer read to 4 MiB and dropped there, never drained; `Read timed out`, `Connect to … failed: …` without the URL's path (`tests/outbound_send.rs`, against sockets on 127.0.0.1). `OutboundJson.get` done (a 404 is no answer, the guard asked at every call). Missing: `OutboundDownload`, `OutboundJson`'s `Answer` and pager, the pinned CA (`PinnedCa`), the response headers and `rateLimited`, the syslog sender |
 | plugins | 🟡 the agent's fetch done | `GET /agent/plugins/{id}/{digest}` answers the stored manifest only while it still hashes to the digest named (a row edited in place is a 404), Java's 404 sentence, on both engines. Missing: registration, update, enabling, the signature waiver, activations (the governor's and security lead's routes), `validated()`, `ImageDigest`, the signer's PEM checks |
@@ -172,8 +175,10 @@ intégrations — et qui doit répondre exactement comme Java.
 | siem | ✅ done but the collector CA | an audit entry signals its event in its own transaction (`Record::signalling`), a refused gate with its verdict, a secret found with the scan's result, a throttled sign-in, a broken chain on verification. Missing: a pinned collector CA (refused, 503), the KEV, SLA, triage and MFA events (their modules), the governor's switch route |
 | exports | ✅ done but the PDFs | per target, per scan, per project and aggregated; `GET /gate/verdicts`. Missing: posture.pdf, the compliance PDF and evidence bundle, `/vex/ingest` |
 | imports | ✅ done | SARIF, build SBOM, coverage and test reports, GET and POST, on both engines; Java's ceilings and refusals. Missing: the sources' administration route (the governor's), the build SBOMs' purge, the checklists' reaction to an import |
-| checklists, compliance, forges, reportplugins, posture, threatintel, tickets, platform, exports, rules, settings (routes), ai, reporting, maintenance | ⬜ to do |  |
-| interface | 🟡 shell | sign-in, password change, repositories, audit log, gate policies (read), the backlog with its filters, an issue's detail with its triage and decisions, the scans and a scan's detail, the agents' administration (declare with the key shown once, enable, require signed results with the seed shown once, forget the sealing key, delete after a confirmation), **the administration screens** — accounts (`/users`: paged by `ListWindow`, create, role, deactivate and re-enable, password reset, address, lift the password requirement, reset the second factor, delete, each irreversible gesture confirmed with its consequence; own account and a governor's to a non-governor not offered, by the domain's `refuse_governor_administration`; a four-eyes hold shown as its refusal), teams (`/teams`: create, rename and describe, delete with the members and targets it takes away, members, grants), integration keys (`/api-keys`: issue with scopes — never the agent's —, a restriction from `GET /api-keys/targets` and a lifetime, the secret shown once behind a warning and forgotten on close, revoke after a confirmation), declared sources (`/sarif-sources`: governance readers list; declare, suspend and remove for the platform governor only, by `Role::governs_platform`; the key offered only when it can upload the chosen kinds) — and one grant editor for accounts and teams (`pages::admin::GrantEditor`: repositories and images by name, a project by id, a held grant no list names kept visible so the wholesale replacement cannot drop it silently), menu by role, English and French. Checked by `dioxus-ssr` renders, each role guard mutation-checked; the browser build is not yet run here (no wasm32 target, no `dx`) |
+| tickets (the tracker webhook) | 🟡 webhook done, both engines | `POST /api/v1/tickets/webhook/{provider}` with Java's order of refusals (429, 413, 400, 403, 401), replay, suspension (decision 0040 §3), queue for approval, contradiction (`TRIAGE_CONTRADICTED_BY_TRACKER`, `VECTI-SEC-037`), sparing audit of refusals; HMAC, the replay hash (the JDK's UTF-8 decoding of malformed bytes) and the comment's clipping are JVM values (`parity/Inbound.java`). Missing: opening and closing tickets, the sweep, the token checks, the tracker settings' routes (`TicketService`) |
+| posture (the published badge) | 🟡 badge done, both engines | `GET /api/v1/scorecards/badges/{token}.svg` (anonymous; Java's bytes, `Cache-Control: max-age=300, public`, `Cross-Origin-Resource-Policy: cross-origin`, 404 for an unknown and a revoked token alike), and the screen's `GET/POST/DELETE /api/v1/scorecards/repositories/{id}/badge` (visibility first, `BADGE_PUBLISHED` once per decision). Missing: the scorecards themselves (`/scorecards/repositories/{id}`, `/containers/{id}`, `/global`, the simulation), the badge's place on the repositories screen |
+| checklists, compliance, forges, reportplugins, posture (the rest), threatintel, tickets (the rest), platform, exports, rules, settings (routes), ai, reporting, maintenance | ⬜ to do |  |
+| interface | 🟡 shell | sign-in, password change, **repositories and images** (`/repositories`, `/containers`: the list for everyone, and for an administrator file, change, scan and delete — the deletion confirmed with the outstanding issues it takes; a credential chosen by name, a token offered only for the URL's host, the masked URL shown and sent back as it is, the schedule's four choices), audit log, gate policies (read), the backlog with its filters, an issue's detail with its triage and decisions, the scans and a scan's detail, the agents' administration (declare with the key shown once, enable, require signed results with the seed shown once, forget the sealing key, delete after a confirmation), **the administration screens** — accounts (`/users`: paged by `ListWindow`, create, role, deactivate and re-enable, password reset, address, lift the password requirement, reset the second factor, delete, each irreversible gesture confirmed with its consequence; own account and a governor's to a non-governor not offered, by the domain's `refuse_governor_administration`; a four-eyes hold shown as its refusal), teams (`/teams`: create, rename and describe, delete with the members and targets it takes away, members, grants), integration keys (`/api-keys`: issue with scopes — never the agent's —, a restriction from `GET /api-keys/targets` and a lifetime, the secret shown once behind a warning and forgotten on close, revoke after a confirmation), declared sources (`/sarif-sources`: governance readers list; declare, suspend and remove for the platform governor only, by `Role::governs_platform`; the key offered only when it can upload the chosen kinds) — and one grant editor for accounts and teams (`pages::admin::GrantEditor`: repositories and images by name, a project by id, a held grant no list names kept visible so the wholesale replacement cannot drop it silently), menu by role, English and French. Checked by `dioxus-ssr` renders, each role guard mutation-checked; the browser build is not yet run here (no wasm32 target, no `dx`) |
 
 _Lu dans le tableau des modules d'`ARCHITECTURE.md`: c'est là qu'un état se met à jour._
 <!-- /generated:modules -->
@@ -212,10 +217,10 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 |---|---|---|
 | `agent` | 5 | 285 |
 | `crypto` | 17 | 1438 |
-| `domain` | 554 | 36654 |
-| `server` | 204 | 9636 |
-| `storage` | 74 | 11635 |
-| `ui` | 22 | 7070 |
+| `domain` | 606 | 40994 |
+| `server` | 240 | 10581 |
+| `storage` | 74 | 12567 |
+| `ui` | 27 | 8583 |
 
 _Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
 <!-- /generated:tests -->
@@ -237,6 +242,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-05 | `ead0c7924+` | 60 (+20) | 40 (+20) | 118 / 24 / 47 | 810 (+176) | 55391 (+12788) |
 | 2026-12-06 | `ea939dfa0+` | 85 (+25) | 40 (+0) | 118 / 24 / 47 | 865 (+55) | 63616 (+8225) |
 | 2026-12-06 | `26b0fe4f2+` | 85 (+0) | 40 (+0) | 118 / 24 / 47 | 876 (+11) | 66718 (+3102) |
+| 2026-12-06 | `3bcdf0197+` | 95 (+10) | 41 (+1) | 118 / 24 / 47 | 969 (+93) | 74448 (+7730) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -244,6 +250,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-06 | `3bcdf0197` | feat(rust): the administration screens — accounts, teams, API keys, SARIF sources |
 | 2026-12-06 | `26b0fe4f2` | feat(rust): triage, the backlog and scans screens, and the administration server side |
 | 2026-12-05 | `ea939dfa0` | docs(rust): the dashboard — triage, screens and the administration in progress |
 | 2026-12-05 | `004ea4d9b` | feat(rust): the CI/CD imports and exports, and the gate's verdict register |

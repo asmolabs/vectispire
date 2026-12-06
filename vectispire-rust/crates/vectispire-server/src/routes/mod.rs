@@ -7,6 +7,7 @@ mod agents_admin;
 mod api_keys;
 mod audit;
 mod auth;
+mod badges;
 mod containers;
 mod exports;
 mod gate;
@@ -18,7 +19,9 @@ mod sarif_sources;
 mod scan_trigger;
 mod scans;
 mod siem;
+mod target_admin;
 mod teams;
+mod tickets;
 mod triage;
 mod verdicts;
 
@@ -51,12 +54,32 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
             get(audit::operation_types),
         )
         .route("/api/v1/audit-log/verify", get(audit::verify))
-        .route("/api/v1/repositories", get(repositories::list))
+        .route(
+            "/api/v1/repositories",
+            get(repositories::list).post(target_admin::create_repository),
+        )
+        .route(
+            "/api/v1/repositories/credentials",
+            get(target_admin::credentials),
+        )
+        .route(
+            "/api/v1/repositories/{id}",
+            axum::routing::patch(target_admin::change_repository)
+                .delete(target_admin::delete_repository),
+        )
         .route(
             "/api/v1/repositories/{id}/scan",
             post(repositories::trigger_scan),
         )
-        .route("/api/v1/containers", get(containers::list))
+        .route(
+            "/api/v1/containers",
+            get(containers::list).post(target_admin::create_container),
+        )
+        .route(
+            "/api/v1/containers/{id}",
+            axum::routing::patch(target_admin::change_container)
+                .delete(target_admin::delete_container),
+        )
         .route(
             "/api/v1/containers/{id}/scan",
             post(containers::trigger_scan),
@@ -235,6 +258,17 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
         .route(
             "/api/v1/sarif-sources/{id}/enabled",
             axum::routing::put(sarif_sources::set_enabled),
+        )
+        .route(
+            "/api/v1/tickets/webhook/{provider}",
+            imports::bounded::<{ vectispire_domain::tickets::BODY_LIMIT }>(post(tickets::webhook)),
+        )
+        .route("/api/v1/scorecards/badges/{file}", get(badges::published))
+        .route(
+            "/api/v1/scorecards/repositories/{id}/badge",
+            get(badges::state_of)
+                .post(badges::publish)
+                .delete(badges::revoke),
         )
         .route("/actuator/health", get(health::health))
         // An unmapped API path, in Vectispire's words: deny by default.

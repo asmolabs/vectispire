@@ -83,12 +83,33 @@ pub async fn decide(
             ids,
             visible,
             queued,
-            approver,
+            Some(approver),
             four_eyes,
         )
         .await?;
         transaction.commit().await?;
         Ok(triaged)
+    })
+}
+
+/// A request from no account — a tracker's word, queued for a person to approve (`IssueTriageService.triage`
+/// with `canApprove = false`, as the webhook calls it). Every issue is in reach: the integration's secret
+/// is its whole allowance. A decision that would approve a request is refused: a tracker is not an approver.
+pub async fn request(db: &Database, id: i64, queued: &Queued) -> Result<Triaged, TriageFailure> {
+    let four_eyes = four_eyes(db).await?;
+    on!(db, |pool, _engine| {
+        let mut transaction = pool.begin().await?;
+        let mut triaged = decide_in(
+            &mut (&mut transaction).into(),
+            &[id],
+            &Visibility::Everything,
+            queued,
+            None,
+            four_eyes,
+        )
+        .await?;
+        transaction.commit().await?;
+        triaged.pop().ok_or_else(|| Refusal::NotFound.into())
     })
 }
 
@@ -142,7 +163,7 @@ async fn decide_in(
     ids: &[i64],
     visible: &Visibility,
     queued: &Queued,
-    approver: Approver<'_>,
+    approver: Option<Approver<'_>>,
     four_eyes: FourEyes,
 ) -> Result<Vec<Triaged>, TriageFailure> {
     if ids.is_empty() {
@@ -178,6 +199,7 @@ async fn decide_in(
     for issue in held {
         let transition = Transition::of(&issue.current, queued);
         if transition.origin == TriageOrigin::Approval {
+            let approver = approver.ok_or(Refusal::NotAnApprover)?;
             require_an_independent_approver(tx, &issue, approver, four_eyes, transition.at).await?;
             require_as_requested(&issue.current, transition.status)?;
         }

@@ -1,6 +1,6 @@
 ---
 name: rust-rewriter
-description: Works on the Rust implementation of Vectispire in vectispire-rust/ — six crates (domain, crypto, storage on MySQL and PostgreSQL, server, agent, and the Dioxus 0.7 interface replacing vectispire-angular/), written as idiomatic Rust, identical to vectispire-java/ only where an external contract requires it (the agent protocol, the CI/CD and integration API, the stored data), and held to OWASP ASVS level 2. Use for any change there.
+description: Works on the Rust implementation of Vectispire in vectispire-rust/ — six crates (domain, crypto, storage on MySQL and PostgreSQL, server, agent, and the Dioxus 0.7 interface replacing vectispire-angular/), written as idiomatic Rust, identical to vectispire-java/ only where an external contract requires it (the agent protocol, the CI/CD and integration API, the values a migration from Java 1.0 carries over), and held to OWASP ASVS level 2. Use for any change there.
 tools: Bash, Read, Edit, Write, Grep, Glob
 model: opus
 ---
@@ -30,9 +30,13 @@ skill (its Rust section) and the `owasp-asvs` checklist — which keeps the gene
    SARIF/SBOM/coverage/test imports, the SARIF/CSAF/VEX/CycloneDX exports, the read routes pipelines
    and the shipped CLI and GitLab template call.
 3. **The integrations that call in** — SCIM, tracker webhooks, the published badge, the probe.
-4. **The data** — the schema (Flyway's migrations), and every stored or hashed value: fingerprints,
-   the audit chain, ciphertexts, password hashes, session hashes, setting values. Java and Rust open
-   the same database.
+4. **The values a migration carries over** — Rust gets its own schema and a one-shot, offline
+   migration from Java 1.0 final's (decided 06/12/2026, `ARCHITECTURE.md` "The switch"); no
+   coexistence. What stays identical is what a person or a client still recognises after it: the issue
+   fingerprint (or every triage is lost), password and API key hashes and prefixes, the ciphertexts'
+   format unless the migration re-encrypts, the audit chain's verifiability. **Until the schema step
+   lands, storage still reads Java's schema in place** — port new modules on it, and do not add a
+   Java-only quirk to a new table's design.
 
 `vectispire-rust/contracts/external-routes.txt` lists the routes of 1–3, and
 `server/tests/contracts.rs` checks the list against Java's `openapi.json`. **A route in that list keeps
@@ -101,10 +105,14 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   copied. The migrator writes Flyway's history and checksum, so Java and Rust open each other's
   databases; it handles placeholders in every directory, `DELIMITER //` (MySQL's V65) and dollar quotes.
   V1–V39 are never edited.
-- **A queue both control planes read is shared during a switch** (`t_outbox_message`, `t_scan`): take
+- **(Until the schema step) a queue both control planes read is shared** (`t_outbox_message`, `t_scan`): take
   only what this build can carry through. The relay reads only the message types it delivers — a Java
   scan notification taken here only to fail would spend its attempts and be abandoned.
 - **Bound parameters only**; `sqlx` is banned outside `vectispire-storage` by `deny.toml`.
+  One exception, and only this shape: MySQL fails a *prepared* `delete from t_scan` with error 1615 when
+  its table-definition cache is full (a server of many schemas), so the target purge
+  (`storage::target_admin::statement`) is sent as text — with nothing but an `i64` id and compile-time
+  constants written in, and the transaction retried on 1615. Never a string a caller supplied.
 - **`in (…)` with an empty list is guarded by an `if`**: on some engines it matches every row — the
   whole estate shown to an account with no grant.
 - **Time is UTC**; the domain takes its `Instant` as a parameter; the server reads it from its `Clock`.

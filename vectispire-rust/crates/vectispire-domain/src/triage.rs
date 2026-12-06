@@ -366,6 +366,9 @@ pub enum Refusal {
         requested: String,
         granted: TriageStatus,
     },
+    /// A decision from no account — a tracker's — that would approve a request waiting for a person.
+    #[error("A tracker is not an approver: this request waits for a person to approve it.")]
+    NotAnApprover,
     #[error(
         "The issue changed while this decision was being recorded — a scan or another person wrote it first. Nothing was recorded: read the issue again and repeat the decision."
     )]
@@ -377,7 +380,7 @@ impl Refusal {
     #[must_use]
     pub const fn code(&self) -> &'static str {
         match self {
-            Self::Invalid(_) | Self::SamePerson { .. } => "invalid-request",
+            Self::Invalid(_) | Self::SamePerson { .. } | Self::NotAnApprover => "invalid-request",
             Self::NotFound => "not-found",
             Self::NotIndependent { .. } => "approver-not-independent",
             Self::ApprovalDiffers { .. } => "triage-approval-differs",
