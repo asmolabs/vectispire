@@ -3,7 +3,8 @@
 use crate::api::Api;
 use crate::i18n::{Lang, Text};
 use crate::pages::{
-    Agents, AuditLog, ChangePassword, Dashboard, GatePolicies, Login, NotFound, Repositories,
+    Agents, AuditLog, ChangePassword, Dashboard, GatePolicies, IssueDetail, Issues, Login,
+    NotFound, Repositories, ScanDetail, Scans,
 };
 use crate::session::{Session, SessionSignal, use_session};
 use dioxus::prelude::*;
@@ -16,6 +17,14 @@ pub enum Route {
         Dashboard {},
         #[route("/repositories")]
         Repositories {},
+        #[route("/issues")]
+        Issues {},
+        #[route("/issues/:id")]
+        IssueDetail { id: i64 },
+        #[route("/scans")]
+        Scans {},
+        #[route("/scans/:id")]
+        ScanDetail { id: i64 },
         #[route("/audit-log")]
         AuditLog {},
         #[route("/gate-policies")]
@@ -72,6 +81,8 @@ fn Shell() -> Element {
             nav { class: "menu", aria_label: "Menu",
                 Link { to: Route::Dashboard {}, {Text::MenuDashboard.get(l)} }
                 Link { to: Route::Repositories {}, {Text::MenuRepositories.get(l)} }
+                Link { to: Route::Issues {}, {Text::MenuIssues.get(l)} }
+                Link { to: Route::Scans {}, {Text::HistoryScans.get(l)} }
                 if signed_in.can_read_governance() {
                     Link { to: Route::GatePolicies {}, {Text::MenuGatePolicies.get(l)} }
                     Link { to: Route::AuditLog {}, {Text::MenuAuditLog.get(l)} }

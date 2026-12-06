@@ -1,0 +1,137 @@
+//! Triage — a person's decision about one issue, or the same decision on several. **A screen's
+//! routes**: the body in camelCase, an unknown status or justification named in the refusal; the rules,
+//! the four-eyes queue, the refusals' sentences, the audit entry and the SOC's signal are Java's
+//! (`IssuesController.triage`/`triageMany`, `IssueDecisionService`, `IssueTriageService`).
+//!
+//! **Who may decide is two questions.** `Caller<Writer>` says the role may cause effects; which issues
+//! the caller may decide on is the caller's visibility, resolved per request and passed to the write,
+//! which answers an issue outside it as absent — 404, never 403. Whether the decision settles or waits
+//! for a second person is the four-eyes rule, read from the settings at each decision.
+
+use crate::auth::{Caller, Writer};
+use crate::error::{ApiError, ApiResult};
+use crate::extract::Body;
+use crate::state::AppState;
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use vectispire_domain::audit::AuditOperation;
+use vectispire_domain::issue_view::IssueView;
+use vectispire_domain::problem::ProblemCode;
+use vectispire_domain::query_param;
+use vectispire_domain::triage::{
+    self, BulkTriageRequest, Decision, InvalidTriage, Refusal, TriageRequest,
+};
+use vectispire_storage::issues;
+use vectispire_storage::triage::{self as store, Approver, TriageFailure, Triaged};
+
+impl From<InvalidTriage> for ApiError {
+    fn from(error: InvalidTriage) -> Self {
+        Self::bad_request(error.to_string())
+    }
+}
+
+impl From<Refusal> for ApiError {
+    fn from(refusal: Refusal) -> Self {
+        match refusal {
+            Refusal::Invalid(_) | Refusal::SamePerson { .. } => {
+                Self::bad_request(refusal.to_string())
+            }
+            Refusal::NotFound => Self::not_found(refusal.to_string()),
+            // A 409 naming its cause, so a screen offers what the server accepts rather than parse a
+            // sentence: the request is well formed, and the same body succeeds elsewhere or later.
+            Refusal::NotIndependent { .. }
+            | Refusal::ApprovalDiffers { .. }
+            | Refusal::ChangedMeanwhile => Self {
+                code: refusal.code().to_owned(),
+                ..Self::new(
+                    StatusCode::CONFLICT,
+                    ProblemCode::Conflict,
+                    refusal.to_string(),
+                )
+            },
+        }
+    }
+}
+
+impl From<TriageFailure> for ApiError {
+    fn from(failure: TriageFailure) -> Self {
+        match failure {
+            TriageFailure::Refused(refusal) => refusal.into(),
+            TriageFailure::Storage(error) => error.into(),
+        }
+    }
+}
+
+/// `POST /api/v1/issues/{id}/triage`: the issue as the decision left it.
+pub async fn decide(
+    State(state): State<AppState>,
+    caller: Caller<Writer>,
+    Path(id): Path<String>,
+    Body(request): Body<TriageRequest>,
+) -> ApiResult<Json<IssueView>> {
+    let id = query_param::path_id(&id)?;
+    let decision = Decision::decide(&request, &caller.actor(), state.clock.now())?;
+    // One id, one issue decided: `decide` answers every id or refuses.
+    for issue in written(&state, &caller, &[id], decision).await? {
+        // A triage can dismiss a finding: a security decision, recorded with what it asked for.
+        let mut record = caller.record(
+            AuditOperation::IssueTriaged,
+            issue.id.to_string(),
+            triage::audit_description(issue.status, issue.requested, issue.justification),
+        );
+        if let Some(event) = triage::signal([issue.previous.as_str()], issue.status) {
+            record = record.signalling(event);
+        }
+        state.audit(record).await;
+    }
+    let mut views = issues::find_all(&state.db, &[id]).await?;
+    views
+        .pop()
+        .map(Json)
+        .ok_or_else(|| ApiError::not_found(Refusal::NotFound.to_string()))
+}
+
+/// `POST /api/v1/triage`: the same decision on every issue named, or on none — each checked before
+/// the first is written. One audit entry for the action; each issue's history holds its transition.
+pub async fn decide_many(
+    State(state): State<AppState>,
+    caller: Caller<Writer>,
+    Body(request): Body<BulkTriageRequest>,
+) -> ApiResult<Json<Vec<IssueView>>> {
+    let ids = triage::selection(&request.ids)?;
+    let decision = Decision::decide(&request.decision, &caller.actor(), state.clock.now())?;
+    let (asked, justification) = (decision.status, decision.justification);
+    let triaged = written(&state, &caller, &ids, decision).await?;
+    let mut record = caller.record(
+        AuditOperation::IssueTriaged,
+        format!("{} issues", ids.len()),
+        triage::bulk_audit_description(asked, ids.len(), justification),
+    );
+    if let Some(result) = triaged.first().map(|t| t.status)
+        && let Some(event) = triage::signal(triaged.iter().map(|t| t.previous.as_str()), result)
+    {
+        record = record.signalling(event);
+    }
+    state.audit(record).await;
+    Ok(Json(issues::find_all(&state.db, &ids).await?))
+}
+
+/// The decision written on `ids`, queued for approval when the four-eyes rule says the caller cannot
+/// settle — in one transaction, every issue checked against the caller's visibility before the first
+/// is written.
+async fn written(
+    state: &AppState,
+    caller: &Caller<Writer>,
+    ids: &[i64],
+    decision: Decision,
+) -> ApiResult<Vec<Triaged>> {
+    let four_eyes = store::four_eyes(&state.db).await?;
+    let queued = decision.queued(four_eyes.can_approve(caller.account.role));
+    let visible = caller.allowance(state).await?.visibility;
+    let approver = Approver {
+        id: caller.account.id,
+        username: &caller.account.username,
+    };
+    Ok(store::decide(&state.db, ids, &visible, &queued, approver, four_eyes).await?)
+}

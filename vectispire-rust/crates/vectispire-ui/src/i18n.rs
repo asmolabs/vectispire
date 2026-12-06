@@ -258,6 +258,336 @@ pub enum Text {
     AgentsStatusIdle,
     /// `agents.status_busy`
     AgentsStatusBusy,
+    /// `menu.issues`
+    MenuIssues,
+    /// `history.scans`
+    HistoryScans,
+    /// `issues.title`
+    IssuesTitle,
+    /// `issues.subtitle`
+    IssuesSubtitle,
+    /// `issues.filter_state`
+    IssuesFilterState,
+    /// `issues.filter_severity`
+    IssuesFilterSeverity,
+    /// `issues.filter_type`
+    IssuesFilterType,
+    /// `issues.col_type`
+    IssuesColType,
+    /// `issues.col_triage`
+    IssuesColTriage,
+    /// `issues.col_issue`
+    IssuesColIssue,
+    /// `issues.col_target`
+    IssuesColTarget,
+    /// `issues.component`
+    IssuesComponent,
+    /// `issues.col_history`
+    IssuesColHistory,
+    /// `issues.col_deadline`
+    IssuesColDeadline,
+    /// `issues.col_scan`
+    IssuesColScan,
+    /// `issues.col_when`
+    IssuesColWhen,
+    /// `issues.states.open`
+    IssuesStatesOpen,
+    /// `issues.states.resolved`
+    IssuesStatesResolved,
+    /// `issues.states.all`
+    IssuesStatesAll,
+    /// `issues.search_placeholder`
+    IssuesSearchPlaceholder,
+    /// `issues.search_label`
+    IssuesSearchLabel,
+    /// `issues.filter_kev_label`
+    IssuesFilterKevLabel,
+    /// `issues.filter_overdue`
+    IssuesFilterOverdue,
+    /// `issues.filter_unsettled`
+    IssuesFilterUnsettled,
+    /// `issues.filter_unsettled_hint`
+    IssuesFilterUnsettledHint,
+    /// `issues.filter_direct`
+    IssuesFilterDirect,
+    /// `issues.filter_direct_hint`
+    IssuesFilterDirectHint,
+    /// `issues.bulk_hint_decide`
+    IssuesBulkHintDecide,
+    /// `issues.bulk_hint_request`
+    IssuesBulkHintRequest,
+    /// `issues.reads_only`
+    IssuesReadsOnly,
+    /// `issues.aria_select`
+    IssuesAriaSelect,
+    /// `issues.aria_select_page`
+    IssuesAriaSelectPage,
+    /// `issues.this_issue`
+    IssuesThisIssue,
+    /// `issues.kind_image`
+    IssuesKindImage,
+    /// `issues.kind_repository`
+    IssuesKindRepository,
+    /// `issues.seen_times`
+    IssuesSeenTimes,
+    /// `issues.seen_once`
+    IssuesSeenOnce,
+    /// `issues.seen_many`
+    IssuesSeenMany,
+    /// `issues.triaged_by`
+    IssuesTriagedBy,
+    /// `issues.review_on`
+    IssuesReviewOn,
+    /// `issues.requested_status`
+    IssuesRequestedStatus,
+    /// `issues.empty_filtered`
+    IssuesEmptyFiltered,
+    /// `issues.triage_action`
+    IssuesTriageAction,
+    /// `issues.triage_request`
+    IssuesTriageRequest,
+    /// `issues.sla_late_today`
+    IssuesSlaLateToday,
+    /// `issues.sla_late_one`
+    IssuesSlaLateOne,
+    /// `issues.sla_late_many`
+    IssuesSlaLateMany,
+    /// `issues.sla_due_today`
+    IssuesSlaDueToday,
+    /// `issues.sla_due_one`
+    IssuesSlaDueOne,
+    /// `issues.sla_due_many`
+    IssuesSlaDueMany,
+    /// `severities.critical`
+    SeveritiesCritical,
+    /// `severities.high`
+    SeveritiesHigh,
+    /// `severities.medium`
+    SeveritiesMedium,
+    /// `severities.low`
+    SeveritiesLow,
+    /// `severities.negligible`
+    SeveritiesNegligible,
+    /// `severities.unknown`
+    SeveritiesUnknown,
+    /// `issues.types.vulnerability`
+    IssuesTypesVulnerability,
+    /// `issues.types.secret`
+    IssuesTypesSecret,
+    /// `issues.types.iac`
+    IssuesTypesIac,
+    /// `issues.types.license`
+    IssuesTypesLicense,
+    /// `issues.types.eol`
+    IssuesTypesEol,
+    /// `issues.types.sast`
+    IssuesTypesSast,
+    /// `issues.types.quality`
+    IssuesTypesQuality,
+    /// `issues.types.plugin`
+    IssuesTypesPlugin,
+    /// `issues.types.imported`
+    IssuesTypesImported,
+    /// `issues.types.ai_review`
+    IssuesTypesAiReview,
+    /// `issues.triage_status.under_review`
+    IssuesTriageStatusUnderReview,
+    /// `issues.triage_status.pending_approval`
+    IssuesTriageStatusPendingApproval,
+    /// `issues.triage_status.affected`
+    IssuesTriageStatusAffected,
+    /// `issues.triage_status.not_affected`
+    IssuesTriageStatusNotAffected,
+    /// `issues.triage_status.will_not_fix`
+    IssuesTriageStatusWillNotFix,
+    /// `issues.triage_status.fixed`
+    IssuesTriageStatusFixed,
+    /// `issues.vex.component_not_present`
+    IssuesVexComponentNotPresent,
+    /// `issues.vex.vulnerable_code_not_present`
+    IssuesVexVulnerableCodeNotPresent,
+    /// `issues.vex.vulnerable_code_not_in_execute_path`
+    IssuesVexVulnerableCodeNotInExecutePath,
+    /// `issues.vex.vulnerable_code_cannot_be_controlled_by_adversary`
+    IssuesVexVulnerableCodeCannotBeControlledByAdversary,
+    /// `issues.vex.inline_mitigations_already_exist`
+    IssuesVexInlineMitigationsAlreadyExist,
+    /// `issues.triage_dialog_title`
+    IssuesTriageDialogTitle,
+    /// `issues.triage_reason`
+    IssuesTriageReason,
+    /// `issues.choose`
+    IssuesChoose,
+    /// `issues.justification_hint`
+    IssuesJustificationHint,
+    /// `issues.comment`
+    IssuesComment,
+    /// `issues.triage_expires`
+    IssuesTriageExpires,
+    /// `issues.expires_hint`
+    IssuesExpiresHint,
+    /// `issues.will_not_fix_hint`
+    IssuesWillNotFixHint,
+    /// `issues.triage_header_bulk_one`
+    IssuesTriageHeaderBulkOne,
+    /// `issues.triage_header_bulk_other`
+    IssuesTriageHeaderBulkOther,
+    /// `issues.triage_header_single`
+    IssuesTriageHeaderSingle,
+    /// `issues.triage_refused`
+    IssuesTriageRefused,
+    /// `issues.bulk_triage_refused_one`
+    IssuesBulkTriageRefusedOne,
+    /// `issues.bulk_triage_refused_other`
+    IssuesBulkTriageRefusedOther,
+    /// `issues.bulk_triage_not_visible`
+    IssuesBulkTriageNotVisible,
+    /// `issues.triage_requested_hint`
+    IssuesTriageRequestedHint,
+    /// `common.cancel`
+    CommonCancel,
+    /// `common.save`
+    CommonSave,
+    /// `issues.back_to_issues`
+    IssuesBackToIssues,
+    /// `issues.what_it_is`
+    IssuesWhatItIs,
+    /// `issues.location`
+    IssuesLocation,
+    /// `issues.dependency`
+    IssuesDependency,
+    /// `issues.declared_direct`
+    IssuesDeclaredDirect,
+    /// `issues.transitive_dep`
+    IssuesTransitiveDep,
+    /// `issues.cvss`
+    IssuesCvss,
+    /// `issues.epss`
+    IssuesEpss,
+    /// `issues.cisa_kev_badge`
+    IssuesCisaKevBadge,
+    /// `issues.first_seen`
+    IssuesFirstSeen,
+    /// `issues.last_seen`
+    IssuesLastSeen,
+    /// `issues.fix_none_published`
+    IssuesFixNonePublished,
+    /// `issues.detail_load_failed`
+    IssuesDetailLoadFailed,
+    /// `issues.sightings_title`
+    IssuesSightingsTitle,
+    /// `issues.sightings_subtitle`
+    IssuesSightingsSubtitle,
+    /// `issues.sightings_empty`
+    IssuesSightingsEmpty,
+    /// `issues.ticket`
+    IssuesTicket,
+    /// `issues.ticket_none`
+    IssuesTicketNone,
+    /// `issues.provenance`
+    IssuesProvenance,
+    /// `issues.provenance_plugin`
+    IssuesProvenancePlugin,
+    /// `issues.provenance_imported`
+    IssuesProvenanceImported,
+    /// `history.branch`
+    HistoryBranch,
+    /// `history.version`
+    HistoryVersion,
+    /// `history.decisions`
+    HistoryDecisions,
+    /// `history.triage`
+    HistoryTriage,
+    /// `history.by`
+    HistoryBy,
+    /// `history.expired_auto`
+    HistoryExpiredAuto,
+    /// `history.reopened`
+    HistoryReopened,
+    /// `history.no_decision_recorded`
+    HistoryNoDecisionRecorded,
+    /// `history.unknown_version`
+    HistoryUnknownVersion,
+    /// `dashboard.recent_scans`
+    DashboardRecentScans,
+    /// `dashboard.no_scans_run`
+    DashboardNoScansRun,
+    /// `scans.scan_title`
+    ScansScanTitle,
+    /// `scans.issues`
+    ScansIssues,
+    /// `scans.new_issues`
+    ScansNewIssues,
+    /// `scans.resolved_issues`
+    ScansResolvedIssues,
+    /// `scans.state`
+    ScansState,
+    /// `scans.status_queued`
+    ScansStatusQueued,
+    /// `scans.status_running`
+    ScansStatusRunning,
+    /// `scans.status_completed`
+    ScansStatusCompleted,
+    /// `scans.status_failed`
+    ScansStatusFailed,
+    /// `scans.status_cancelled`
+    ScansStatusCancelled,
+    /// `scans.retry_at`
+    ScansRetryAt,
+    /// `scans.error_not_found`
+    ScansErrorNotFound,
+    /// `scans.error_load`
+    ScansErrorLoad,
+    /// `scans.findings_title`
+    ScansFindingsTitle,
+    /// `scans.findings_subtitle`
+    ScansFindingsSubtitle,
+    /// `scans.col_identifier`
+    ScansColIdentifier,
+    /// `scans.findings_truncated`
+    ScansFindingsTruncated,
+    /// `scans.fixed_in`
+    ScansFixedIn,
+    /// `scans.examined_title`
+    ScansExaminedTitle,
+    /// `scans.examined_explain`
+    ScansExaminedExplain,
+    /// `scans.examined_steps`
+    ScansExaminedSteps,
+    /// `scans.not_examined_steps`
+    ScansNotExaminedSteps,
+    /// `scans.examined_none`
+    ScansExaminedNone,
+    /// `scans.examined_unrecorded`
+    ScansExaminedUnrecorded,
+    /// `scans.plugins_title`
+    ScansPluginsTitle,
+    /// `scans.plugins_explain`
+    ScansPluginsExplain,
+    /// `scans.plugin_state.produced`
+    ScansPluginStateProduced,
+    /// `scans.plugin_state.not_applicable`
+    ScansPluginStateNotApplicable,
+    /// `scans.plugin_state.absent`
+    ScansPluginStateAbsent,
+    /// `scans.plugin_state.refused`
+    ScansPluginStateRefused,
+    /// `scans.plugin_findings_one`
+    ScansPluginFindingsOne,
+    /// `scans.plugin_findings_other`
+    ScansPluginFindingsOther,
+    /// `scans.plugin_not_applicable_detail`
+    ScansPluginNotApplicableDetail,
+    /// `scans.plugin_absent_no_reason`
+    ScansPluginAbsentNoReason,
+    /// `scans.plugin_refused_no_reason`
+    ScansPluginRefusedNoReason,
+    /// `scans.reported_by`
+    ScansReportedBy,
+    /// `scans.download_sbom`
+    ScansDownloadSbom,
+    /// `quality.no_finding`
+    QualityNoFinding,
 }
 
 impl Text {
@@ -578,6 +908,450 @@ impl Text {
             (Self::AgentsStatusIdle, Lang::Fr) => "Disponible",
             (Self::AgentsStatusBusy, Lang::En) => "Scanning",
             (Self::AgentsStatusBusy, Lang::Fr) => "En cours d'analyse",
+            (Self::MenuIssues, Lang::En) => "Issues",
+            (Self::MenuIssues, Lang::Fr) => "Vulnérabilités",
+            (Self::HistoryScans, Lang::En) => "Scans",
+            (Self::HistoryScans, Lang::Fr) => "Analyses",
+            (Self::IssuesTitle, Lang::En) => "Vulnerability Issues",
+            (Self::IssuesTitle, Lang::Fr) => "Vulnérabilités",
+            (Self::IssuesSubtitle, Lang::En) => {
+                "Continuous backlog triage and remediation tracking."
+            }
+            (Self::IssuesSubtitle, Lang::Fr) => {
+                "Arbitrage continu du backlog et suivi de remédiation."
+            }
+            (Self::IssuesFilterState, Lang::En) => "State",
+            (Self::IssuesFilterState, Lang::Fr) => "État",
+            (Self::IssuesFilterSeverity, Lang::En) => "Severity",
+            (Self::IssuesFilterSeverity, Lang::Fr) => "Gravité",
+            (Self::IssuesFilterType, Lang::En) => "Finding Type",
+            (Self::IssuesFilterType, Lang::Fr) => "Type de constat",
+            (Self::IssuesColType, Lang::En) => "Type",
+            (Self::IssuesColType, Lang::Fr) => "Type",
+            (Self::IssuesColTriage, Lang::En) => "Triage",
+            (Self::IssuesColTriage, Lang::Fr) => "Triage",
+            (Self::IssuesColIssue, Lang::En) => "Issue",
+            (Self::IssuesColIssue, Lang::Fr) => "Constat",
+            (Self::IssuesColTarget, Lang::En) => "Target",
+            (Self::IssuesColTarget, Lang::Fr) => "Cible",
+            (Self::IssuesComponent, Lang::En) => "Component",
+            (Self::IssuesComponent, Lang::Fr) => "Composant",
+            (Self::IssuesColHistory, Lang::En) => "History",
+            (Self::IssuesColHistory, Lang::Fr) => "Historique",
+            (Self::IssuesColDeadline, Lang::En) => "Deadline",
+            (Self::IssuesColDeadline, Lang::Fr) => "Échéance",
+            (Self::IssuesColScan, Lang::En) => "Scan",
+            (Self::IssuesColScan, Lang::Fr) => "Scan",
+            (Self::IssuesColWhen, Lang::En) => "When",
+            (Self::IssuesColWhen, Lang::Fr) => "Quand",
+            (Self::IssuesStatesOpen, Lang::En) => "Open",
+            (Self::IssuesStatesOpen, Lang::Fr) => "Ouvert",
+            (Self::IssuesStatesResolved, Lang::En) => "Resolved",
+            (Self::IssuesStatesResolved, Lang::Fr) => "Résolu",
+            (Self::IssuesStatesAll, Lang::En) => "All",
+            (Self::IssuesStatesAll, Lang::Fr) => "Tous",
+            (Self::IssuesSearchPlaceholder, Lang::En) => "Identifier, package, file",
+            (Self::IssuesSearchPlaceholder, Lang::Fr) => "Identifiant, paquet, fichier",
+            (Self::IssuesSearchLabel, Lang::En) => "Search the issues",
+            (Self::IssuesSearchLabel, Lang::Fr) => "Rechercher dans les vulnérabilités",
+            (Self::IssuesFilterKevLabel, Lang::En) => "Actively exploited (KEV)",
+            (Self::IssuesFilterKevLabel, Lang::Fr) => "Exploité activement (KEV)",
+            (Self::IssuesFilterOverdue, Lang::En) => "Past its deadline",
+            (Self::IssuesFilterOverdue, Lang::Fr) => "Échéance dépassée",
+            (Self::IssuesFilterUnsettled, Lang::En) => "Hide settled triage",
+            (Self::IssuesFilterUnsettled, Lang::Fr) => "Masquer le triage réglé",
+            (Self::IssuesFilterUnsettledHint, Lang::En) => {
+                "Leaves out what was argued not affected or marked fixed — what the dashboard counts."
+            }
+            (Self::IssuesFilterUnsettledHint, Lang::Fr) => {
+                "Écarte ce qui a été jugé non affecté ou marqué corrigé — ce que compte le tableau de bord."
+            }
+            (Self::IssuesFilterDirect, Lang::En) => "Declared dependencies only",
+            (Self::IssuesFilterDirect, Lang::Fr) => "Dépendances déclarées uniquement",
+            (Self::IssuesFilterDirectHint, Lang::En) => {
+                "Hides transitive ones — and, on a target with no dependency graph, everything: an issue whose nature is unknown is not a direct one."
+            }
+            (Self::IssuesFilterDirectHint, Lang::Fr) => {
+                "Masque les transitives — et, sur une cible sans graphe de dépendances, tout : un constat dont la nature est inconnue n'est pas un constat direct."
+            }
+            (Self::IssuesBulkHintDecide, Lang::En) => {
+                "One decision, written to every selected issue — or to none of them."
+            }
+            (Self::IssuesBulkHintDecide, Lang::Fr) => {
+                "Une seule décision, inscrite sur chaque constat sélectionné — ou sur aucun."
+            }
+            (Self::IssuesBulkHintRequest, Lang::En) => {
+                "Your decision goes for approval: a security champion or a CISO will validate it."
+            }
+            (Self::IssuesBulkHintRequest, Lang::Fr) => {
+                "Votre décision part en approbation : un référent sécurité ou un CISO la validera."
+            }
+            (Self::IssuesReadsOnly, Lang::En) => {
+                "This account observes and does not decide — triage belongs to the teams that own the targets."
+            }
+            (Self::IssuesReadsOnly, Lang::Fr) => {
+                "Ce compte constate et ne décide pas — le triage appartient aux équipes qui portent les cibles."
+            }
+            (Self::IssuesAriaSelect, Lang::En) => "Select {{name}}",
+            (Self::IssuesAriaSelect, Lang::Fr) => "Sélectionner {{name}}",
+            (Self::IssuesAriaSelectPage, Lang::En) => "Select every issue on this page",
+            (Self::IssuesAriaSelectPage, Lang::Fr) => {
+                "Sélectionner tous les constats de cette page"
+            }
+            (Self::IssuesThisIssue, Lang::En) => "this issue",
+            (Self::IssuesThisIssue, Lang::Fr) => "ce constat",
+            (Self::IssuesKindImage, Lang::En) => "image",
+            (Self::IssuesKindImage, Lang::Fr) => "image",
+            (Self::IssuesKindRepository, Lang::En) => "repository",
+            (Self::IssuesKindRepository, Lang::Fr) => "dépôt",
+            (Self::IssuesSeenTimes, Lang::En) => "seen {{count}}×",
+            (Self::IssuesSeenTimes, Lang::Fr) => "vu {{count}}×",
+            (Self::IssuesSeenOnce, Lang::En) => "seen once",
+            (Self::IssuesSeenOnce, Lang::Fr) => "vu une fois",
+            (Self::IssuesSeenMany, Lang::En) => "seen {{count}} times",
+            (Self::IssuesSeenMany, Lang::Fr) => "vu {{count}} fois",
+            (Self::IssuesTriagedBy, Lang::En) => "by {{name}}",
+            (Self::IssuesTriagedBy, Lang::Fr) => "par {{name}}",
+            (Self::IssuesReviewOn, Lang::En) => "review {{date}}",
+            (Self::IssuesReviewOn, Lang::Fr) => "réexamen le {{date}}",
+            (Self::IssuesRequestedStatus, Lang::En) => "asks for: {{status}}",
+            (Self::IssuesRequestedStatus, Lang::Fr) => "demande : {{status}}",
+            (Self::IssuesEmptyFiltered, Lang::En) => "No issue matches these filters.",
+            (Self::IssuesEmptyFiltered, Lang::Fr) => "Aucun constat ne correspond à ces filtres.",
+            (Self::IssuesTriageAction, Lang::En) => "Triage",
+            (Self::IssuesTriageAction, Lang::Fr) => "Trier",
+            (Self::IssuesTriageRequest, Lang::En) => "Send for approval",
+            (Self::IssuesTriageRequest, Lang::Fr) => "Envoyer pour approbation",
+            (Self::IssuesSlaLateToday, Lang::En) => "late today",
+            (Self::IssuesSlaLateToday, Lang::Fr) => "en retard aujourd’hui",
+            (Self::IssuesSlaLateOne, Lang::En) => "{{count}} day late",
+            (Self::IssuesSlaLateOne, Lang::Fr) => "{{count}} jour de retard",
+            (Self::IssuesSlaLateMany, Lang::En) => "{{count}} days late",
+            (Self::IssuesSlaLateMany, Lang::Fr) => "{{count}} jours de retard",
+            (Self::IssuesSlaDueToday, Lang::En) => "due today",
+            (Self::IssuesSlaDueToday, Lang::Fr) => "échéance aujourd’hui",
+            (Self::IssuesSlaDueOne, Lang::En) => "due in {{count}} day",
+            (Self::IssuesSlaDueOne, Lang::Fr) => "échéance dans {{count}} jour",
+            (Self::IssuesSlaDueMany, Lang::En) => "due in {{count}} days",
+            (Self::IssuesSlaDueMany, Lang::Fr) => "échéance dans {{count}} jours",
+            (Self::SeveritiesCritical, Lang::En) => "Critical",
+            (Self::SeveritiesCritical, Lang::Fr) => "Critique",
+            (Self::SeveritiesHigh, Lang::En) => "High",
+            (Self::SeveritiesHigh, Lang::Fr) => "Élevée",
+            (Self::SeveritiesMedium, Lang::En) => "Medium",
+            (Self::SeveritiesMedium, Lang::Fr) => "Moyenne",
+            (Self::SeveritiesLow, Lang::En) => "Low",
+            (Self::SeveritiesLow, Lang::Fr) => "Faible",
+            (Self::SeveritiesNegligible, Lang::En) => "Negligible",
+            (Self::SeveritiesNegligible, Lang::Fr) => "Négligeable",
+            (Self::SeveritiesUnknown, Lang::En) => "Unknown",
+            (Self::SeveritiesUnknown, Lang::Fr) => "Inconnue",
+            (Self::IssuesTypesVulnerability, Lang::En) => "Vulnerability",
+            (Self::IssuesTypesVulnerability, Lang::Fr) => "Vulnérabilité",
+            (Self::IssuesTypesSecret, Lang::En) => "Exposed secret",
+            (Self::IssuesTypesSecret, Lang::Fr) => "Secret exposé",
+            (Self::IssuesTypesIac, Lang::En) => "Infrastructure configuration",
+            (Self::IssuesTypesIac, Lang::Fr) => "Configuration d'infrastructure",
+            (Self::IssuesTypesLicense, Lang::En) => "License",
+            (Self::IssuesTypesLicense, Lang::Fr) => "Licence",
+            (Self::IssuesTypesEol, Lang::En) => "End of life",
+            (Self::IssuesTypesEol, Lang::Fr) => "Fin de support",
+            (Self::IssuesTypesSast, Lang::En) => "Vulnerable code",
+            (Self::IssuesTypesSast, Lang::Fr) => "Code vulnérable",
+            (Self::IssuesTypesQuality, Lang::En) => "Code quality",
+            (Self::IssuesTypesQuality, Lang::Fr) => "Qualité du code",
+            (Self::IssuesTypesPlugin, Lang::En) => "Plugin (analysed by Vectispire)",
+            (Self::IssuesTypesPlugin, Lang::Fr) => "Plugin (analysé par Vectispire)",
+            (Self::IssuesTypesImported, Lang::En) => "Imported (declared by CI)",
+            (Self::IssuesTypesImported, Lang::Fr) => "Importé (déclaré par la CI)",
+            (Self::IssuesTypesAiReview, Lang::En) => "Model review",
+            (Self::IssuesTypesAiReview, Lang::Fr) => "Revue du modèle",
+            (Self::IssuesTriageStatusUnderReview, Lang::En) => "Under review",
+            (Self::IssuesTriageStatusUnderReview, Lang::Fr) => "En cours d'examen",
+            (Self::IssuesTriageStatusPendingApproval, Lang::En) => "Pending approval",
+            (Self::IssuesTriageStatusPendingApproval, Lang::Fr) => "En attente d'approbation",
+            (Self::IssuesTriageStatusAffected, Lang::En) => "Affected",
+            (Self::IssuesTriageStatusAffected, Lang::Fr) => "Affecté",
+            (Self::IssuesTriageStatusNotAffected, Lang::En) => "Not affected",
+            (Self::IssuesTriageStatusNotAffected, Lang::Fr) => "Non affecté",
+            (Self::IssuesTriageStatusWillNotFix, Lang::En) => "Will not fix — risk accepted",
+            (Self::IssuesTriageStatusWillNotFix, Lang::Fr) => {
+                "Ne sera pas corrigé — risque accepté"
+            }
+            (Self::IssuesTriageStatusFixed, Lang::En) => "Fixed",
+            (Self::IssuesTriageStatusFixed, Lang::Fr) => "Corrigé",
+            (Self::IssuesVexComponentNotPresent, Lang::En) => "Component not present",
+            (Self::IssuesVexComponentNotPresent, Lang::Fr) => "Composant absent",
+            (Self::IssuesVexVulnerableCodeNotPresent, Lang::En) => "Vulnerable code not present",
+            (Self::IssuesVexVulnerableCodeNotPresent, Lang::Fr) => "Code vulnérable absent",
+            (Self::IssuesVexVulnerableCodeNotInExecutePath, Lang::En) => {
+                "Vulnerable code not in the execute path"
+            }
+            (Self::IssuesVexVulnerableCodeNotInExecutePath, Lang::Fr) => {
+                "Code vulnérable hors du chemin d'exécution"
+            }
+            (Self::IssuesVexVulnerableCodeCannotBeControlledByAdversary, Lang::En) => {
+                "Not controllable by an adversary"
+            }
+            (Self::IssuesVexVulnerableCodeCannotBeControlledByAdversary, Lang::Fr) => {
+                "Non contrôlable par un adversaire"
+            }
+            (Self::IssuesVexInlineMitigationsAlreadyExist, Lang::En) => {
+                "Inline mitigations already exist"
+            }
+            (Self::IssuesVexInlineMitigationsAlreadyExist, Lang::Fr) => {
+                "Des mesures d'atténuation existent déjà"
+            }
+            (Self::IssuesTriageDialogTitle, Lang::En) => "Triage Vulnerability Issue",
+            (Self::IssuesTriageDialogTitle, Lang::Fr) => "Arbitrage de la vulnérabilité",
+            (Self::IssuesTriageReason, Lang::En) => "Justification Rationale",
+            (Self::IssuesTriageReason, Lang::Fr) => "Justification de la décision",
+            (Self::IssuesChoose, Lang::En) => "Choose",
+            (Self::IssuesChoose, Lang::Fr) => "Choisir",
+            (Self::IssuesJustificationHint, Lang::En) => {
+                "Required by the VEX standard: without it the exported statement would carry no information."
+            }
+            (Self::IssuesJustificationHint, Lang::Fr) => {
+                "Exigée par le standard VEX : sans elle, la déclaration exportée ne porterait aucune information."
+            }
+            (Self::IssuesComment, Lang::En) => "Comment",
+            (Self::IssuesComment, Lang::Fr) => "Commentaire",
+            (Self::IssuesTriageExpires, Lang::En) => "Review Expiry (Days)",
+            (Self::IssuesTriageExpires, Lang::Fr) => "Échéance de réévaluation (jours)",
+            (Self::IssuesExpiresHint, Lang::En) => {
+                "A decision is a statement about a context, and contexts change. Leave empty to schedule no review."
+            }
+            (Self::IssuesExpiresHint, Lang::Fr) => {
+                "Une décision porte sur un contexte, et les contextes changent. Laissez vide pour ne programmer aucun réexamen."
+            }
+            (Self::IssuesWillNotFixHint, Lang::En) => {
+                "Accepting a risk needs a review date, from 1 to 3650 days. It carries no VEX justification, and exports as affected, not as fixed."
+            }
+            (Self::IssuesWillNotFixHint, Lang::Fr) => {
+                "Accepter un risque demande une date de réexamen, de 1 à 3650 jours. Il ne porte aucune justification VEX, et s'exporte comme affecté, non comme corrigé."
+            }
+            (Self::IssuesTriageHeaderBulkOne, Lang::En) => "Triage {{count}} selected issue",
+            (Self::IssuesTriageHeaderBulkOne, Lang::Fr) => "Trier {{count}} constat sélectionné",
+            (Self::IssuesTriageHeaderBulkOther, Lang::En) => "Triage {{count}} selected issues",
+            (Self::IssuesTriageHeaderBulkOther, Lang::Fr) => {
+                "Trier {{count}} constats sélectionnés"
+            }
+            (Self::IssuesTriageHeaderSingle, Lang::En) => "Triage this issue",
+            (Self::IssuesTriageHeaderSingle, Lang::Fr) => "Trier ce constat",
+            (Self::IssuesTriageRefused, Lang::En) => "The triage was refused.",
+            (Self::IssuesTriageRefused, Lang::Fr) => "Le tri a été refusé.",
+            (Self::IssuesBulkTriageRefusedOne, Lang::En) => {
+                "The selected issue was not triaged: the batch is refused as a whole."
+            }
+            (Self::IssuesBulkTriageRefusedOne, Lang::Fr) => {
+                "Le constat sélectionné n’a pas été trié : le lot est refusé dans son ensemble."
+            }
+            (Self::IssuesBulkTriageRefusedOther, Lang::En) => {
+                "None of the {{count}} selected issues were triaged: the batch is refused as a whole."
+            }
+            (Self::IssuesBulkTriageRefusedOther, Lang::Fr) => {
+                "Aucun des {{count}} constats sélectionnés n’a été trié : le lot est refusé dans son ensemble."
+            }
+            (Self::IssuesBulkTriageNotVisible, Lang::En) => {
+                "One of them is no longer visible to you — reload the list and select again."
+            }
+            (Self::IssuesBulkTriageNotVisible, Lang::Fr) => {
+                "L’un d’eux n’est plus visible pour ce compte — rechargez la liste et sélectionnez à nouveau."
+            }
+            (Self::IssuesTriageRequestedHint, Lang::En) => {
+                "This request asks for “{{status}}”. Grant it as asked, or turn it down — under review or affected — and record your own decision afterwards."
+            }
+            (Self::IssuesTriageRequestedHint, Lang::Fr) => {
+                "Cette demande porte sur « {{status}} ». Accordez-la telle quelle, ou refusez-la — en cours d'examen ou affecté — puis enregistrez votre propre décision."
+            }
+            (Self::CommonCancel, Lang::En) => "Cancel",
+            (Self::CommonCancel, Lang::Fr) => "Annuler",
+            (Self::CommonSave, Lang::En) => "Save",
+            (Self::CommonSave, Lang::Fr) => "Enregistrer",
+            (Self::IssuesBackToIssues, Lang::En) => "← Issues",
+            (Self::IssuesBackToIssues, Lang::Fr) => "← Vulnérabilités",
+            (Self::IssuesWhatItIs, Lang::En) => "What it is",
+            (Self::IssuesWhatItIs, Lang::Fr) => "Description du constat",
+            (Self::IssuesLocation, Lang::En) => "Location",
+            (Self::IssuesLocation, Lang::Fr) => "Emplacement",
+            (Self::IssuesDependency, Lang::En) => "Dependency",
+            (Self::IssuesDependency, Lang::Fr) => "Dépendance",
+            (Self::IssuesDeclaredDirect, Lang::En) => "declared by this project",
+            (Self::IssuesDeclaredDirect, Lang::Fr) => "déclaré par ce projet (direct)",
+            (Self::IssuesTransitiveDep, Lang::En) => "pulled in by something else",
+            (Self::IssuesTransitiveDep, Lang::Fr) => "importé par une autre dépendance (transitif)",
+            (Self::IssuesCvss, Lang::En) => "CVSS",
+            (Self::IssuesCvss, Lang::Fr) => "Score CVSS",
+            (Self::IssuesEpss, Lang::En) => "EPSS",
+            (Self::IssuesEpss, Lang::Fr) => "Score EPSS",
+            (Self::IssuesCisaKevBadge, Lang::En) => "Actively exploited (CISA KEV)",
+            (Self::IssuesCisaKevBadge, Lang::Fr) => "Exploité activement (CISA KEV)",
+            (Self::IssuesFirstSeen, Lang::En) => "First Seen",
+            (Self::IssuesFirstSeen, Lang::Fr) => "Première détection",
+            (Self::IssuesLastSeen, Lang::En) => "Last Seen",
+            (Self::IssuesLastSeen, Lang::Fr) => "Dernière détection",
+            (Self::IssuesFixNonePublished, Lang::En) => "none published",
+            (Self::IssuesFixNonePublished, Lang::Fr) => "aucun correctif publié",
+            (Self::IssuesDetailLoadFailed, Lang::En) => "This issue could not be loaded.",
+            (Self::IssuesDetailLoadFailed, Lang::Fr) => "Ce constat n’a pas pu être chargé.",
+            (Self::IssuesSightingsTitle, Lang::En) => "Seen by",
+            (Self::IssuesSightingsTitle, Lang::Fr) => "Vu par",
+            (Self::IssuesSightingsSubtitle, Lang::En) => {
+                "— which scan, on which version of the project"
+            }
+            (Self::IssuesSightingsSubtitle, Lang::Fr) => {
+                "— quel scan, sur quelle version du projet"
+            }
+            (Self::IssuesSightingsEmpty, Lang::En) => "No sighting recorded.",
+            (Self::IssuesSightingsEmpty, Lang::Fr) => "Aucune détection enregistrée.",
+            (Self::IssuesTicket, Lang::En) => "Ticket",
+            (Self::IssuesTicket, Lang::Fr) => "Ticket",
+            (Self::IssuesTicketNone, Lang::En) => "No ticket attached.",
+            (Self::IssuesTicketNone, Lang::Fr) => "Aucun ticket rattaché.",
+            (Self::IssuesProvenance, Lang::En) => "Provenance",
+            (Self::IssuesProvenance, Lang::Fr) => "Provenance",
+            (Self::IssuesProvenancePlugin, Lang::En) => {
+                "Analysed by Vectispire: a plugin registered by the platform governor ran on a tree Vectispire cloned, under the scanners' confinement."
+            }
+            (Self::IssuesProvenancePlugin, Lang::Fr) => {
+                "Analysé par Vectispire : un plugin enregistré par le gouverneur de la plateforme s'est exécuté sur un arbre cloné par Vectispire, sous le confinement des scanners."
+            }
+            (Self::IssuesProvenanceImported, Lang::En) => {
+                "Declared by a CI: a SARIF report sent by a declared internal source with its integration key. Vectispire did not run this tool; the import, with the document's SHA-256, is in the repository's SARIF import history."
+            }
+            (Self::IssuesProvenanceImported, Lang::Fr) => {
+                "Déclaré par une CI : un rapport SARIF envoyé par une source interne déclarée avec sa clé d'intégration. Vectispire n'a pas exécuté cet outil ; l'import, avec l'empreinte SHA-256 du document, figure dans l'historique des imports SARIF du dépôt."
+            }
+            (Self::HistoryBranch, Lang::En) => "Branch",
+            (Self::HistoryBranch, Lang::Fr) => "Branche",
+            (Self::HistoryVersion, Lang::En) => "Version",
+            (Self::HistoryVersion, Lang::Fr) => "Version",
+            (Self::HistoryDecisions, Lang::En) => "Decisions",
+            (Self::HistoryDecisions, Lang::Fr) => "Décisions",
+            (Self::HistoryTriage, Lang::En) => "Triage",
+            (Self::HistoryTriage, Lang::Fr) => "Arbitrage",
+            (Self::HistoryBy, Lang::En) => "by",
+            (Self::HistoryBy, Lang::Fr) => "par",
+            (Self::HistoryExpiredAuto, Lang::En) => "expired automatically",
+            (Self::HistoryExpiredAuto, Lang::Fr) => "expiré automatiquement",
+            (Self::HistoryReopened, Lang::En) => "reopened — found again by a scan or an import",
+            (Self::HistoryReopened, Lang::Fr) => "rouvert — retrouvé par une analyse ou un import",
+            (Self::HistoryNoDecisionRecorded, Lang::En) => "no decision recorded",
+            (Self::HistoryNoDecisionRecorded, Lang::Fr) => "aucune décision enregistrée",
+            (Self::HistoryUnknownVersion, Lang::En) => "unknown",
+            (Self::HistoryUnknownVersion, Lang::Fr) => "inconnue",
+            (Self::DashboardRecentScans, Lang::En) => "Recent scans",
+            (Self::DashboardRecentScans, Lang::Fr) => "Dernières analyses",
+            (Self::DashboardNoScansRun, Lang::En) => "No scan has been run yet.",
+            (Self::DashboardNoScansRun, Lang::Fr) => "Aucune analyse exécutée pour le moment.",
+            (Self::ScansScanTitle, Lang::En) => "Scan",
+            (Self::ScansScanTitle, Lang::Fr) => "Analyse",
+            (Self::ScansIssues, Lang::En) => "Issues",
+            (Self::ScansIssues, Lang::Fr) => "Issues",
+            (Self::ScansNewIssues, Lang::En) => "New issues",
+            (Self::ScansNewIssues, Lang::Fr) => "Nouvelles issues",
+            (Self::ScansResolvedIssues, Lang::En) => "Resolved issues",
+            (Self::ScansResolvedIssues, Lang::Fr) => "Issues résolues",
+            (Self::ScansState, Lang::En) => "State",
+            (Self::ScansState, Lang::Fr) => "État",
+            (Self::ScansStatusQueued, Lang::En) => "Queued",
+            (Self::ScansStatusQueued, Lang::Fr) => "En attente",
+            (Self::ScansStatusRunning, Lang::En) => "Scanning",
+            (Self::ScansStatusRunning, Lang::Fr) => "En cours d'analyse",
+            (Self::ScansStatusCompleted, Lang::En) => "Completed",
+            (Self::ScansStatusCompleted, Lang::Fr) => "Terminé",
+            (Self::ScansStatusFailed, Lang::En) => "Failed",
+            (Self::ScansStatusFailed, Lang::Fr) => "Échoué",
+            (Self::ScansStatusCancelled, Lang::En) => "Cancelled",
+            (Self::ScansStatusCancelled, Lang::Fr) => "Annulé",
+            (Self::ScansRetryAt, Lang::En) => {
+                "Its last attempt could not run: the next may start at {{time}}."
+            }
+            (Self::ScansRetryAt, Lang::Fr) => {
+                "Sa dernière tentative n'a pas pu s'exécuter : la suivante peut démarrer à {{time}}."
+            }
+            (Self::ScansErrorNotFound, Lang::En) => "This scan does not exist.",
+            (Self::ScansErrorNotFound, Lang::Fr) => "Cette analyse n'existe pas.",
+            (Self::ScansErrorLoad, Lang::En) => "Could not load this scan.",
+            (Self::ScansErrorLoad, Lang::Fr) => "Impossible de charger cette analyse.",
+            (Self::ScansFindingsTitle, Lang::En) => "Occurrences in this scan",
+            (Self::ScansFindingsTitle, Lang::Fr) => "Occurrences dans ce scan",
+            (Self::ScansFindingsSubtitle, Lang::En) => {
+                "— one row per place a tool reported, so an issue found in several places has several rows; what this scan observed, not the target's backlog"
+            }
+            (Self::ScansFindingsSubtitle, Lang::Fr) => {
+                "— une ligne par endroit signalé par un outil, si bien qu'une issue trouvée à plusieurs endroits a plusieurs lignes ; ce que ce scan a observé, et non le backlog de la cible"
+            }
+            (Self::ScansColIdentifier, Lang::En) => "Identifier",
+            (Self::ScansColIdentifier, Lang::Fr) => "Identifiant",
+            (Self::ScansFindingsTruncated, Lang::En) => {
+                "{{total}} occurrences in total; the first {{shown}} are shown."
+            }
+            (Self::ScansFindingsTruncated, Lang::Fr) => {
+                "{{total}} occurrences au total ; les {{shown}} premières sont affichées."
+            }
+            (Self::ScansFixedIn, Lang::En) => "fixed in {{versions}}",
+            (Self::ScansFixedIn, Lang::Fr) => "corrigé en {{versions}}",
+            (Self::ScansExaminedTitle, Lang::En) => "What this scan examined",
+            (Self::ScansExaminedTitle, Lang::Fr) => "Ce que ce scan a examiné",
+            (Self::ScansExaminedExplain, Lang::En) => {
+                "A step that produced examined the tree: a type with no finding here was looked for and not found, and its open issues on this target were resolved. A step that did not produce did not look — it failed, or this scan did not run it — and its issues were left as they were. Plugins are listed below, in their own three states."
+            }
+            (Self::ScansExaminedExplain, Lang::Fr) => {
+                "Une étape qui a produit a examiné l'arbre : un type sans constat ici a été recherché et non trouvé, et ses issues ouvertes sur cette cible ont été résolues. Une étape qui n'a pas produit n'a pas regardé — elle a échoué, ou ce scan ne l'a pas lancée — et ses issues sont restées en l'état. Les plugins sont listés plus bas, dans leurs trois états."
+            }
+            (Self::ScansExaminedSteps, Lang::En) => "Examined",
+            (Self::ScansExaminedSteps, Lang::Fr) => "Examiné",
+            (Self::ScansNotExaminedSteps, Lang::En) => "Not examined",
+            (Self::ScansNotExaminedSteps, Lang::Fr) => "Non examiné",
+            (Self::ScansExaminedNone, Lang::En) => "No step examined the tree in this scan.",
+            (Self::ScansExaminedNone, Lang::Fr) => "Aucune étape n'a examiné l'arbre dans ce scan.",
+            (Self::ScansExaminedUnrecorded, Lang::En) => {
+                "Not recorded: this scan predates the version that records which steps examined the tree. The next scan of this target records it."
+            }
+            (Self::ScansExaminedUnrecorded, Lang::Fr) => {
+                "Non enregistré : ce scan est antérieur à la version qui enregistre les étapes ayant examiné l'arbre. Le prochain scan de cette cible l'enregistrera."
+            }
+            (Self::ScansPluginsTitle, Lang::En) => "Plugins",
+            (Self::ScansPluginsTitle, Lang::Fr) => "Plugins",
+            (Self::ScansPluginsExplain, Lang::En) => {
+                "Not applicable is not a failure: none of the plugin's languages is in this tree, it was not started, and its issues are left as they were. Absent is a failure: the plugin should have run and gave no usable report; its issues are left as they were and the scan lists the failure. Refused is a failure too: the executor would not start the plugin — its image is not signed and no waiver covers it, or the signer it declares did not verify it."
+            }
+            (Self::ScansPluginsExplain, Lang::Fr) => {
+                "Non applicable n'est pas un échec : aucun des langages du plugin n'est présent dans cet arbre, il n'a pas été lancé, et ses issues restent en l'état. Absent est un échec : le plugin aurait dû s'exécuter et n'a rendu aucun rapport exploitable ; ses issues restent en l'état et le scan signale l'échec. Refusé est aussi un échec : l’exécuteur n’a pas démarré le plugin — son image n’est pas signée et aucune dérogation ne le couvre, ou le signataire déclaré ne l’a pas vérifiée."
+            }
+            (Self::ScansPluginStateProduced, Lang::En) => "Produced",
+            (Self::ScansPluginStateProduced, Lang::Fr) => "Produit",
+            (Self::ScansPluginStateNotApplicable, Lang::En) => "Not applicable",
+            (Self::ScansPluginStateNotApplicable, Lang::Fr) => "Non applicable",
+            (Self::ScansPluginStateAbsent, Lang::En) => "Absent — failed",
+            (Self::ScansPluginStateAbsent, Lang::Fr) => "Absent — échec",
+            (Self::ScansPluginStateRefused, Lang::En) => "Refused",
+            (Self::ScansPluginStateRefused, Lang::Fr) => "Refusé",
+            (Self::ScansPluginFindingsOne, Lang::En) => "{{count}} finding in its report",
+            (Self::ScansPluginFindingsOne, Lang::Fr) => "{{count}} constat dans son rapport",
+            (Self::ScansPluginFindingsOther, Lang::En) => "{{count}} findings in its report",
+            (Self::ScansPluginFindingsOther, Lang::Fr) => "{{count}} constats dans son rapport",
+            (Self::ScansPluginNotApplicableDetail, Lang::En) => {
+                "looked for {{languages}}, none present"
+            }
+            (Self::ScansPluginNotApplicableDetail, Lang::Fr) => {
+                "cherchait {{languages}}, aucun présent"
+            }
+            (Self::ScansPluginAbsentNoReason, Lang::En) => "no usable report, no reason recorded",
+            (Self::ScansPluginAbsentNoReason, Lang::Fr) => {
+                "aucun rapport exploitable, aucune raison enregistrée"
+            }
+            (Self::ScansPluginRefusedNoReason, Lang::En) => "not started, no reason recorded",
+            (Self::ScansPluginRefusedNoReason, Lang::Fr) => {
+                "non démarré, aucune raison enregistrée"
+            }
+            (Self::ScansReportedBy, Lang::En) => "reported by {{tool}}",
+            (Self::ScansReportedBy, Lang::Fr) => "signalé par {{tool}}",
+            (Self::ScansDownloadSbom, Lang::En) => "Download SBOM",
+            (Self::ScansDownloadSbom, Lang::Fr) => "Télécharger le SBOM",
+            (Self::QualityNoFinding, Lang::En) => "No finding.",
+            (Self::QualityNoFinding, Lang::Fr) => "Aucun constat.",
         }
     }
 }
@@ -659,6 +1433,15 @@ fn french_problem(code: &str) -> Option<&'static str> {
             "Échec inattendu. Référence à transmettre à votre administrateur : {{correlationId}}"
         }
         "unavailable" => "Service momentanément indisponible : réessayez dans quelques minutes.",
+        "issue-changed-meanwhile" => {
+            "Le constat a changé pendant l'enregistrement de cette décision — une analyse ou une autre personne l'a modifié avant. Rien n'a été enregistré : rechargez le constat et reprenez la décision."
+        }
+        "triage-approval-differs" => {
+            "Cette demande ne peut être accordée que telle qu'elle a été demandée. Accordez-la, ou refusez-la (en cours d'examen ou affecté) puis enregistrez votre propre décision. Le serveur précise : {{detail}}"
+        }
+        "approver-not-independent" => {
+            "Vous ne pouvez pas approuver cette demande : son auteur a administré votre compte récemment (création, réinitialisation du mot de passe ou changement de rôle). Une autre personne doit l'approuver. Le serveur précise : {{detail}}"
+        }
         _ => return None,
     })
 }

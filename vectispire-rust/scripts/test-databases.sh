@@ -72,5 +72,7 @@ docker run --rm --network "container:$name" -v "$migrations:/m:ro" "$flyway" \
 IFS="$old_ifs"
 
 cd "$here"
-VECTISPIRE_TEST_DB_URL="$url" cargo test --locked -p vectispire-storage -p vectispire-server \
+# No incremental cache here, as in CI: these builds are rebuilt per engine and per feature set, and
+# their incremental directories were what filled the disk (17 GB) for no speed anyone waited on.
+CARGO_INCREMENTAL=0 VECTISPIRE_TEST_DB_URL="$url" cargo test --locked -p vectispire-storage -p vectispire-server \
   --features vectispire-server/db-tests "$@"

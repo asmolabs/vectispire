@@ -1,0 +1,809 @@
+//! The backlog and one issue — what Angular's issues screen let a person do: narrow the backlog, read an
+//! issue with where it was seen and what was decided, and decide — on one issue, or the same decision on
+//! every issue ticked on the page.
+//!
+//! **The decision is the server's to judge.** The form prevents what VEX refuses (a dismissal without a
+//! justification, an acceptance without a review date) because preventing beats explaining, but the
+//! queue, the approval and the visibility are decided by the route, and its refusal is shown as it came.
+//! The button says what most likely happens: "Triage" for an account that approves, "Send for approval"
+//! for one that does not — the information arriving before the decision rather than after it.
+
+use super::failure_text;
+use super::words::{
+    day, deadline, finding_type, issue_state, justification, minute, safe_href, severity,
+    triage_status,
+};
+use crate::api::{Api, ApiFailure, BacklogFilter};
+use crate::app::{Route, use_lang};
+use crate::i18n::{Lang, Text, fill};
+use crate::session::use_session;
+use dioxus::prelude::*;
+use vectispire_domain::exports::disposition::VexJustification;
+use vectispire_domain::issue::{FindingType, Severity, TriageStatus};
+use vectispire_domain::issue_view::{
+    BacklogEntry, IssueDetail as IssueDetailView, IssueView, TriageDecision,
+};
+use vectispire_domain::triage::{BulkTriageRequest, MAX_REVIEW_DAYS, TriageRequest};
+
+/// A page of the backlog: the server's default, well inside its ceiling.
+const PAGE: u32 = 50;
+
+/// What a row of the table asks of the page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IssueAction {
+    Open(i64),
+    Toggle(i64),
+    TogglePage,
+    Triage(i64),
+}
+
+/// The form's fields, as typed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TriageDraft {
+    pub status: String,
+    pub justification: Option<String>,
+    pub comment: String,
+    pub days: String,
+    /// What the request being answered asked for, when the form opened on one.
+    pub requested: Option<String>,
+}
+
+impl TriageDraft {
+    /// A batch has no single current status: the form opens on the defaults, never on one row's
+    /// decision presented as the state of all of them.
+    #[must_use]
+    pub fn fresh() -> Self {
+        Self {
+            status: TriageStatus::UnderReview.wire_name().to_owned(),
+            justification: None,
+            comment: String::new(),
+            days: String::new(),
+            requested: None,
+        }
+    }
+
+    /// On a request awaiting approval, the form opens on **what was asked** — the status and the
+    /// review delay the requester proposed — since the server grants that or refuses.
+    #[must_use]
+    pub fn of(issue: &IssueView) -> Self {
+        let pending = issue.triage_status == TriageStatus::PendingApproval.wire_name();
+        let requested = issue.triage_requested_status.clone().filter(|_| pending);
+        let status = requested
+            .clone()
+            .unwrap_or_else(|| issue.triage_status.clone());
+        let delay = match (pending, issue.triaged_at, issue.triage_expires_at) {
+            (true, Some(at), Some(until)) => {
+                let days = (until - at).whole_days();
+                (1..=MAX_REVIEW_DAYS)
+                    .contains(&days)
+                    .then(|| days.to_string())
+            }
+            _ => None,
+        };
+        Self {
+            justification: issue
+                .triage_justification
+                .clone()
+                .filter(|_| status != TriageStatus::WillNotFix.wire_name()),
+            comment: issue.triage_comment.clone().unwrap_or_default(),
+            days: delay.unwrap_or_default(),
+            requested,
+            status,
+        }
+    }
+
+    fn needs_justification(&self) -> bool {
+        self.status == TriageStatus::NotAffected.wire_name()
+            || self.status == TriageStatus::PendingApproval.wire_name()
+    }
+
+    fn accepts_risk(&self) -> bool {
+        self.status == TriageStatus::WillNotFix.wire_name()
+    }
+
+    fn delay(&self) -> Option<i64> {
+        self.days.trim().parse().ok()
+    }
+
+    /// Preventing the submission beats explaining a refusal afterwards.
+    #[must_use]
+    pub fn submittable(&self) -> bool {
+        if self.accepts_risk() {
+            return self
+                .delay()
+                .is_some_and(|d| (1..=MAX_REVIEW_DAYS).contains(&d));
+        }
+        !self.needs_justification() || self.justification.is_some()
+    }
+
+    #[must_use]
+    pub fn request(&self) -> TriageRequest {
+        TriageRequest {
+            status: Some(self.status.clone()),
+            // Never with an accepted risk: the server refuses a justification there.
+            justification: self.justification.clone().filter(|_| !self.accepts_risk()),
+            comment: Some(self.comment.clone()).filter(|c| !c.trim().is_empty()),
+            expires_in_days: self.delay(),
+        }
+    }
+}
+
+/// The triage form — one issue or the selection, the same VEX rules either way.
+#[component]
+pub fn TriageForm(
+    lang: Lang,
+    heading: String,
+    draft: TriageDraft,
+    can_approve: bool,
+    error: Option<String>,
+    on_submit: EventHandler<TriageRequest>,
+    on_cancel: EventHandler<()>,
+) -> Element {
+    let l = lang;
+    let mut form = use_signal(|| draft.clone());
+    let current = form();
+    let submit_label = if can_approve {
+        Text::CommonSave.get(l)
+    } else {
+        Text::IssuesTriageRequest.get(l)
+    };
+    rsx! {
+        form { class: "triage",
+            onsubmit: move |event: FormEvent| {
+                event.prevent_default();
+                if form().submittable() {
+                    on_submit.call(form().request());
+                }
+            },
+            h2 { "{heading}" }
+            label { {Text::IssuesTriageDialogTitle.get(l)}
+                select { value: "{current.status}",
+                    onchange: move |e| {
+                        let status = e.value();
+                        let mut next = form();
+                        // A justification left from a moment earlier must not ride along, hidden, and be refused.
+                        if status == TriageStatus::WillNotFix.wire_name() {
+                            next.justification = None;
+                        }
+                        next.status = status;
+                        form.set(next);
+                    },
+                    for status in TriageStatus::ALL.iter().copied() {
+                        option { value: status.wire_name(), selected: current.status == status.wire_name(),
+                            {triage_status(l, status.wire_name())} }
+                    }
+                }
+            }
+            if let Some(requested) = &current.requested {
+                small { class: "hint", {fill(Text::IssuesTriageRequestedHint.get(l), &[("status", &triage_status(l, requested))])} }
+            }
+            if current.needs_justification() {
+                label { {Text::IssuesTriageReason.get(l)} " *"
+                    select {
+                        onchange: move |e| {
+                            let mut next = form();
+                            next.justification = Some(e.value()).filter(|v| !v.is_empty());
+                            form.set(next);
+                        },
+                        option { value: "", selected: current.justification.is_none(), {Text::IssuesChoose.get(l)} }
+                        for reason in VexJustification::ALL.iter().copied() {
+                            option { value: reason.wire_name(), selected: current.justification.as_deref() == Some(reason.wire_name()),
+                                {justification(l, reason)} }
+                        }
+                    }
+                    small { {Text::IssuesJustificationHint.get(l)} }
+                }
+            }
+            label { {Text::IssuesComment.get(l)}
+                textarea { rows: "3", value: "{current.comment}",
+                    oninput: move |e| { let mut next = form(); next.comment = e.value(); form.set(next); } }
+            }
+            if current.status != TriageStatus::UnderReview.wire_name() {
+                label { {Text::IssuesTriageExpires.get(l)} if current.accepts_risk() { " *" }
+                    input { r#type: "number", min: "1", max: "{MAX_REVIEW_DAYS}", value: "{current.days}",
+                        required: current.accepts_risk(),
+                        oninput: move |e| { let mut next = form(); next.days = e.value(); form.set(next); } }
+                    small {
+                        if current.accepts_risk() { {Text::IssuesWillNotFixHint.get(l)} } else { {Text::IssuesExpiresHint.get(l)} }
+                    }
+                }
+            }
+            if let Some(message) = &error {
+                p { class: "error", role: "alert", "{message}" }
+            }
+            div { class: "actions",
+                button { r#type: "button", onclick: move |_| on_cancel.call(()), {Text::CommonCancel.get(l)} }
+                button { r#type: "submit", disabled: !current.submittable(), "{submit_label}" }
+            }
+        }
+    }
+}
+
+/// The triage cell: the status, what a waiting request asks, who decided, until when, the ticket.
+fn triage_cell(l: Lang, issue: &IssueView) -> Element {
+    let requested = issue
+        .triage_requested_status
+        .as_deref()
+        .filter(|_| issue.triage_status == TriageStatus::PendingApproval.wire_name());
+    rsx! {
+        span { class: "tag triage-{issue.triage_status}", {triage_status(l, &issue.triage_status)} }
+        if let Some(requested) = requested {
+            div { {fill(Text::IssuesRequestedStatus.get(l), &[("status", &triage_status(l, requested))])} }
+        }
+        if let Some(by) = &issue.triaged_by {
+            div { class: "muted", {fill(Text::IssuesTriagedBy.get(l), &[("name", by)])} }
+        }
+        if let Some(until) = issue.triage_expires_at {
+            div { {fill(Text::IssuesReviewOn.get(l), &[("date", &day(until))])} }
+        }
+        if let Some(reference) = &issue.ticket_ref {
+            div {
+                match safe_href(issue.ticket_url.as_deref()) {
+                    Some(href) => rsx! { a { href: "{href}", target: "_blank", rel: "noopener noreferrer", "{reference}" } },
+                    None => rsx! { span { class: "muted", "{reference}" } },
+                }
+            }
+        }
+    }
+}
+
+/// The backlog's page — a pure component, rendered in the tests without a server.
+#[component]
+pub fn IssueTable(
+    lang: Lang,
+    rows: Vec<BacklogEntry>,
+    selected: Vec<i64>,
+    can_triage: bool,
+    can_approve: bool,
+    on_action: EventHandler<IssueAction>,
+) -> Element {
+    let l = lang;
+    let action = if can_approve {
+        Text::IssuesTriageAction
+    } else {
+        Text::IssuesTriageRequest
+    };
+    let all_ticked = !rows.is_empty() && rows.iter().all(|r| selected.contains(&r.issue.id));
+    rsx! {
+        div { class: "table-scroll",
+            table {
+                thead { tr {
+                    if can_triage {
+                        th { input { r#type: "checkbox", checked: all_ticked,
+                            aria_label: Text::IssuesAriaSelectPage.get(l),
+                            onchange: move |_| on_action.call(IssueAction::TogglePage) } }
+                    }
+                    th { {Text::IssuesColIssue.get(l)} }
+                    th { {Text::IssuesColType.get(l)} }
+                    th { {Text::IssuesColTarget.get(l)} }
+                    th { {Text::IssuesFilterSeverity.get(l)} }
+                    th { {Text::IssuesComponent.get(l)} }
+                    th { {Text::IssuesColHistory.get(l)} }
+                    th { {Text::IssuesColDeadline.get(l)} }
+                    th { {Text::IssuesColTriage.get(l)} }
+                    th {}
+                } }
+                tbody {
+                    if rows.is_empty() {
+                        tr { td { colspan: "10", class: "empty", {Text::IssuesEmptyFiltered.get(l)} } }
+                    }
+                    for entry in rows.iter().cloned() {
+                        tr { key: "{entry.issue.id}",
+                            {
+                                let issue = entry.issue.clone();
+                                let id = issue.id;
+                                let name = issue.identifier.clone().unwrap_or_else(|| Text::IssuesThisIssue.get(l).to_owned());
+                                rsx! {
+                                    if can_triage {
+                                        td { input { r#type: "checkbox", checked: selected.contains(&id),
+                                            aria_label: fill(Text::IssuesAriaSelect.get(l), &[("name", &name)]),
+                                            onchange: move |_| on_action.call(IssueAction::Toggle(id)) } }
+                                    }
+                                    td {
+                                        // The identifier is the handle: what somebody reads the row for opens it.
+                                        a { href: "/issues/{id}",
+                                            onclick: move |event: MouseEvent| { event.prevent_default(); on_action.call(IssueAction::Open(id)); },
+                                            {issue.identifier.clone().unwrap_or_else(|| "—".to_owned())} }
+                                        if issue.is_kev { span { class: "tag danger", "KEV" } }
+                                        div { class: "muted path", {issue.file_path.clone().unwrap_or_else(|| "—".to_owned())} }
+                                    }
+                                    td { {finding_type(l, &issue.kind)} }
+                                    td {
+                                        div { "{entry.target_name}" }
+                                        small { class: "muted",
+                                            {if entry.target_kind == "container" { Text::IssuesKindImage.get(l) } else { Text::IssuesKindRepository.get(l) }} }
+                                    }
+                                    td { span { class: "tag severity-{issue.severity.clone().unwrap_or_default()}", {severity(l, issue.severity.as_deref())} } }
+                                    td {
+                                        {issue.package_name.clone().unwrap_or_else(|| "—".to_owned())}
+                                        if let Some(version) = &issue.package_version { span { class: "muted", " {version}" } }
+                                    }
+                                    td { class: "muted", {fill(Text::IssuesSeenTimes.get(l), &[("count", &issue.times_seen.to_string())])} }
+                                    td {
+                                        if let Some(text) = deadline(l, entry.sla_state.as_deref(), entry.sla_days) {
+                                            span { class: "tag sla-{entry.sla_state.clone().unwrap_or_default()}", "{text}" }
+                                        }
+                                    }
+                                    td { {triage_cell(l, &issue)} }
+                                    td {
+                                        if can_triage {
+                                            button { r#type: "button", onclick: move |_| on_action.call(IssueAction::Triage(id)), {action.get(l)} }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The filters above the table: each change is handed to the page, which reads the first page again
+/// and drops the selection.
+#[component]
+fn Filters(
+    lang: Lang,
+    filter: Signal<BacklogFilter>,
+    on_change: EventHandler<BacklogFilter>,
+) -> Element {
+    let l = lang;
+    let current = filter();
+    let edit = move |change: &dyn Fn(&mut BacklogFilter)| {
+        let mut next = filter();
+        change(&mut next);
+        on_change.call(next);
+    };
+    let pick = |value: String| Some(value).filter(|v| !v.is_empty());
+    rsx! {
+        div { class: "filters",
+            select { aria_label: Text::IssuesFilterState.get(l),
+                onchange: move |e| edit(&|f| f.state = e.value()),
+                for (value, text) in [("open", Text::IssuesStatesOpen), ("resolved", Text::IssuesStatesResolved), ("all", Text::IssuesStatesAll)] {
+                    option { value, selected: current.state == value, {text.get(l)} }
+                }
+            }
+            select { aria_label: Text::IssuesFilterSeverity.get(l),
+                onchange: move |e| edit(&|f| f.severity = pick(e.value())),
+                option { value: "", {Text::IssuesFilterSeverity.get(l)} }
+                for value in Severity::ALL.iter().map(|s| s.wire_name()) {
+                    option { value, selected: current.severity.as_deref() == Some(value), {severity(l, Some(value))} }
+                }
+            }
+            select { aria_label: Text::IssuesColType.get(l),
+                onchange: move |e| edit(&|f| f.kind = pick(e.value())),
+                option { value: "", {Text::IssuesColType.get(l)} }
+                for value in FindingType::ALL.iter().map(|t| t.wire_name()) {
+                    option { value, selected: current.kind.as_deref() == Some(value), {finding_type(l, value)} }
+                }
+            }
+            select { aria_label: Text::IssuesColTriage.get(l),
+                onchange: move |e| edit(&|f| f.triage_status = pick(e.value())),
+                option { value: "", {Text::IssuesColTriage.get(l)} }
+                for value in TriageStatus::ALL.iter().map(|t| t.wire_name()) {
+                    option { value, selected: current.triage_status.as_deref() == Some(value), {triage_status(l, value)} }
+                }
+            }
+            input { r#type: "search", value: "{current.search}", maxlength: "200",
+                placeholder: Text::IssuesSearchPlaceholder.get(l), aria_label: Text::IssuesSearchLabel.get(l),
+                onchange: move |e| edit(&|f| f.search = e.value()) }
+        }
+        div { class: "switches",
+            label { input { r#type: "checkbox", checked: current.only_kev,
+                onchange: move |e| edit(&|f| f.only_kev = e.checked()) }
+                {Text::IssuesFilterKevLabel.get(l)} }
+            label { input { r#type: "checkbox", checked: current.overdue,
+                onchange: move |e| edit(&|f| f.overdue = e.checked()) }
+                {Text::IssuesFilterOverdue.get(l)} }
+            label { input { r#type: "checkbox", checked: current.unsettled,
+                onchange: move |e| edit(&|f| f.unsettled = e.checked()) }
+                {Text::IssuesFilterUnsettled.get(l)} " " small { {Text::IssuesFilterUnsettledHint.get(l)} } }
+            label { input { r#type: "checkbox", checked: current.only_direct,
+                onchange: move |e| edit(&|f| f.only_direct = e.checked()) }
+                {Text::IssuesFilterDirect.get(l)} " " small { {Text::IssuesFilterDirectHint.get(l)} } }
+        }
+    }
+}
+
+/// What the form decides on.
+#[derive(Debug, Clone, PartialEq)]
+enum Deciding {
+    One(Box<IssueView>),
+    Selection,
+}
+
+/// A refused decision, in the reader's language — a batch says it was refused whole.
+fn refused(l: Lang, failure: &ApiFailure, batch: Option<usize>) -> String {
+    let lead = match batch {
+        None => Text::IssuesTriageRefused.get(l).to_owned(),
+        Some(1) => Text::IssuesBulkTriageRefusedOne.get(l).to_owned(),
+        Some(count) => fill(
+            Text::IssuesBulkTriageRefusedOther.get(l),
+            &[("count", &count.to_string())],
+        ),
+    };
+    let hidden = if batch.is_some() && failure.status == 404 {
+        format!(" {}", Text::IssuesBulkTriageNotVisible.get(l))
+    } else {
+        String::new()
+    };
+    format!("{lead}{hidden} {}", failure_text(l, failure))
+}
+
+#[component]
+pub fn Issues() -> Element {
+    let l = use_lang()();
+    let session = use_session();
+    let api = use_context::<Api>();
+    let navigator = use_navigator();
+    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let can_triage = session().is_some_and(|s| s.can_triage());
+    let can_approve = session().is_some_and(|s| s.can_approve_triage());
+    let mut filter = use_signal(|| BacklogFilter {
+        state: "open".to_owned(),
+        ..BacklogFilter::default()
+    });
+    let mut offset = use_signal(|| 0_u32);
+    let mut selected = use_signal(Vec::<i64>::new);
+    let mut deciding = use_signal(|| None::<Deciding>);
+    let mut error = use_signal(|| None::<String>);
+    let mut page = use_resource({
+        let api = api.clone();
+        move || {
+            let api = api.clone();
+            let (token, filter, offset) = (token(), filter(), offset());
+            async move { api.issues(&token, &filter, PAGE, offset).await }
+        }
+    });
+    let rows = match &*page.read() {
+        Some(Ok(found)) => found.items.clone(),
+        _ => Vec::new(),
+    };
+    let total = match &*page.read() {
+        Some(Ok(found)) => found.total,
+        _ => 0,
+    };
+
+    let act = {
+        let rows = rows.clone();
+        move |action: IssueAction| match action {
+            IssueAction::Open(id) => {
+                navigator.push(Route::IssueDetail { id });
+            }
+            IssueAction::Toggle(id) => {
+                let mut ticked = selected();
+                if let Some(at) = ticked.iter().position(|t| *t == id) {
+                    ticked.remove(at);
+                } else {
+                    ticked.push(id);
+                }
+                selected.set(ticked);
+            }
+            IssueAction::TogglePage => {
+                let page: Vec<i64> = rows.iter().map(|r| r.issue.id).collect();
+                let all = page.iter().all(|id| selected().contains(id));
+                selected.set(if all { Vec::new() } else { page });
+            }
+            IssueAction::Triage(id) => {
+                error.set(None);
+                deciding.set(
+                    rows.iter()
+                        .find(|r| r.issue.id == id)
+                        .map(|r| Deciding::One(Box::new(r.issue.clone()))),
+                );
+            }
+        }
+    };
+
+    let submit = {
+        let api = api.clone();
+        move |request: TriageRequest| {
+            let api = api.clone();
+            let target = deciding();
+            let ticked = selected();
+            spawn(async move {
+                let outcome = match &target {
+                    Some(Deciding::One(issue)) => api
+                        .triage(&token(), issue.id, &request)
+                        .await
+                        .map(drop)
+                        .map_err(|f| refused(l, &f, None)),
+                    Some(Deciding::Selection) => api
+                        .triage_many(
+                            &token(),
+                            &BulkTriageRequest {
+                                ids: ticked.clone(),
+                                decision: request,
+                            },
+                        )
+                        .await
+                        .map(drop)
+                        .map_err(|f| refused(l, &f, Some(ticked.len()))),
+                    None => Ok(()),
+                };
+                match outcome {
+                    Ok(()) => {
+                        deciding.set(None);
+                        selected.set(Vec::new());
+                        error.set(None);
+                        page.restart();
+                    }
+                    Err(message) => error.set(Some(message)),
+                }
+            });
+        }
+    };
+
+    let heading = match deciding() {
+        Some(Deciding::Selection) => {
+            let count = selected().len();
+            let template = if count == 1 {
+                Text::IssuesTriageHeaderBulkOne
+            } else {
+                Text::IssuesTriageHeaderBulkOther
+            };
+            fill(template.get(l), &[("count", &count.to_string())])
+        }
+        _ => Text::IssuesTriageHeaderSingle.get(l).to_owned(),
+    };
+    let draft = match deciding() {
+        Some(Deciding::One(issue)) => TriageDraft::of(&issue),
+        _ => TriageDraft::fresh(),
+    };
+    let form_key = match deciding() {
+        Some(Deciding::One(issue)) => format!("one-{}", issue.id),
+        _ => "selection".to_owned(),
+    };
+    let action = if can_approve {
+        Text::IssuesTriageAction
+    } else {
+        Text::IssuesTriageRequest
+    };
+    let first = if total == 0 {
+        0
+    } else {
+        i64::from(offset()) + 1
+    };
+    let last = (i64::from(offset()) + i64::try_from(rows.len()).unwrap_or(0)).min(total);
+
+    rsx! {
+        section {
+            h1 { {Text::IssuesTitle.get(l)} }
+            p { class: "muted", {Text::IssuesSubtitle.get(l)} }
+            Filters { lang: l, filter,
+                on_change: move |next: BacklogFilter| {
+                    // Dropped before the request: a bulk decision taken meanwhile would land on whatever
+                    // was ticked under the previous filter.
+                    selected.set(Vec::new());
+                    offset.set(0);
+                    filter.set(next);
+                } }
+            if !selected().is_empty() {
+                div { class: "bulk",
+                    if can_triage {
+                        button { r#type: "button",
+                            onclick: move |_| { error.set(None); deciding.set(Some(Deciding::Selection)); },
+                            "{action.get(l)} ({selected().len()})" }
+                        span { class: "muted",
+                            {if can_approve { Text::IssuesBulkHintDecide.get(l) } else { Text::IssuesBulkHintRequest.get(l) }} }
+                    } else {
+                        span { class: "muted", {Text::IssuesReadsOnly.get(l)} }
+                    }
+                }
+            }
+            if deciding().is_some() && can_triage {
+                TriageForm { key: "{form_key}", lang: l, heading, draft, can_approve, error: error(),
+                    on_submit: submit, on_cancel: move |()| { deciding.set(None); error.set(None); } }
+            }
+            match &*page.read() {
+                None => rsx! { p { {Text::CommonLoading.get(l)} } },
+                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", "{failure_text(l, failure)}" } },
+                Some(Ok(_)) => rsx! {
+                    IssueTable { lang: l, rows: rows.clone(), selected: selected(), can_triage, can_approve, on_action: act.clone() }
+                    div { class: "pager",
+                        span { {fill(Text::CommonPageRange.get(l), &[("from", &first.to_string()), ("to", &last.to_string()), ("total", &total.to_string())])} }
+                        button { r#type: "button", disabled: offset() == 0,
+                            onclick: move |_| { selected.set(Vec::new()); offset.set(offset().saturating_sub(PAGE)); },
+                            {Text::CommonPrevious.get(l)} }
+                        button { r#type: "button", disabled: i64::from(offset() + PAGE) >= total,
+                            onclick: move |_| { selected.set(Vec::new()); offset.set(offset() + PAGE); },
+                            {Text::CommonNext.get(l)} }
+                    }
+                },
+            }
+        }
+    }
+}
+
+/// One line of an issue's history: who moved it from what to what, why, and until when.
+fn decision_line(l: Lang, decision: &TriageDecision) -> String {
+    let to = decision.to_status.as_deref().unwrap_or("—");
+    let mut line = format!(
+        "{} → {}",
+        triage_status(l, decision.from_status.as_deref().unwrap_or("—")),
+        triage_status(l, to)
+    );
+    match decision.origin.as_deref() {
+        Some("expiry") => line.push_str(&format!(" — {}", Text::HistoryExpiredAuto.get(l))),
+        Some("reopen") => line.push_str(&format!(" — {}", Text::HistoryReopened.get(l))),
+        _ => {}
+    }
+    if let Some(actor) = &decision.actor {
+        line.push_str(&format!(" {} {actor}", Text::HistoryBy.get(l)));
+    }
+    if let Some(reason) = decision
+        .justification
+        .as_deref()
+        .and_then(VexJustification::from_wire)
+    {
+        line.push_str(&format!(" ({})", justification(l, reason)));
+    }
+    if let Some(until) = decision.expires_at {
+        line.push_str(&format!(
+            " · {}",
+            fill(Text::IssuesReviewOn.get(l), &[("date", &day(until))])
+        ));
+    }
+    line
+}
+
+/// An issue's detail — a pure component: what it is, where it was seen, what was decided.
+#[component]
+pub fn IssueSheet(lang: Lang, detail: IssueDetailView) -> Element {
+    let l = lang;
+    let issue = &detail.issue;
+    let seen = if issue.times_seen == 1 {
+        Text::IssuesSeenOnce.get(l).to_owned()
+    } else {
+        fill(
+            Text::IssuesSeenMany.get(l),
+            &[("count", &issue.times_seen.to_string())],
+        )
+    };
+    let link = safe_href(issue.link.as_deref());
+    rsx! {
+        h1 { {issue.identifier.clone().unwrap_or_else(|| issue.kind.clone())} }
+        p { class: "muted", "{detail.target_name} · {finding_type(l, &issue.kind)} · {seen}" }
+        dl { class: "facts",
+            dt { {Text::IssuesFilterSeverity.get(l)} } dd { {severity(l, issue.severity.as_deref())} }
+            dt { {Text::IssuesFilterState.get(l)} } dd { {issue_state(l, &issue.state)} }
+            dt { {Text::HistoryTriage.get(l)} } dd { {triage_cell(l, issue)} }
+            dt { "Fix" } dd { {issue.fix_versions.clone().unwrap_or_else(|| Text::IssuesFixNonePublished.get(l).to_owned())} }
+        }
+        h2 { {Text::IssuesWhatItIs.get(l)} }
+        if let Some(description) = &issue.description { p { "{description}" } }
+        ul { class: "facts",
+            if let Some(name) = &issue.package_name {
+                li { {Text::IssuesComponent.get(l)} " · {name} {issue.package_version.clone().unwrap_or_default()}" }
+            }
+            if let Some(path) = &issue.file_path {
+                li { {Text::IssuesLocation.get(l)} " · {path}" if let Some(line) = issue.line { ":{line}" } }
+            }
+            if let Some(direct) = issue.is_direct_dependency {
+                li { {Text::IssuesDependency.get(l)} " · "
+                    {if direct { Text::IssuesDeclaredDirect.get(l) } else { Text::IssuesTransitiveDep.get(l) }} }
+            }
+            if let Some(score) = issue.cvss_score { li { {Text::IssuesCvss.get(l)} " · {score}" } }
+            if let Some(score) = issue.epss_score { li { {Text::IssuesEpss.get(l)} " · {score}" } }
+            if issue.is_kev { li { class: "danger", {Text::IssuesCisaKevBadge.get(l)} } }
+            li { {Text::IssuesFirstSeen.get(l)} " · {minute(issue.first_seen_at)}" }
+            li { {Text::IssuesLastSeen.get(l)} " · {minute(issue.last_seen_at)}" }
+        }
+        if let Some(href) = link {
+            p { a { href: "{href}", target: "_blank", rel: "noopener noreferrer", "{href}" } }
+        }
+        if issue.kind == FindingType::Plugin.wire_name() || issue.kind == FindingType::Imported.wire_name() {
+            h2 { {Text::IssuesProvenance.get(l)} }
+            p { {if issue.kind == FindingType::Plugin.wire_name() { Text::IssuesProvenancePlugin.get(l) } else { Text::IssuesProvenanceImported.get(l) }} }
+        }
+        h2 { {Text::IssuesTicket.get(l)} }
+        if issue.ticket_ref.is_none() { p { class: "muted", {Text::IssuesTicketNone.get(l)} } }
+        h2 { {Text::IssuesSightingsTitle.get(l)} small { class: "muted", " {Text::IssuesSightingsSubtitle.get(l)}" } }
+        if detail.sightings.is_empty() {
+            p { class: "muted", {Text::IssuesSightingsEmpty.get(l)} }
+        } else {
+            table {
+                thead { tr {
+                    th { {Text::IssuesColScan.get(l)} }
+                    th { {Text::IssuesColWhen.get(l)} }
+                    th { {Text::HistoryBranch.get(l)} }
+                    th { {Text::HistoryVersion.get(l)} }
+                    th { {Text::IssuesFilterSeverity.get(l)} }
+                } }
+                tbody {
+                    for sighting in detail.sightings.iter() {
+                        tr { key: "{sighting.scan_id}",
+                            td { "#{sighting.scan_id}" }
+                            td { {minute(sighting.scanned_at)} }
+                            td { "{sighting.branch}" }
+                            td { {sighting.version.clone().unwrap_or_else(|| Text::HistoryUnknownVersion.get(l).to_owned())} }
+                            td { {severity(l, sighting.severity.as_deref())} }
+                        }
+                    }
+                }
+            }
+        }
+        h2 { {Text::HistoryDecisions.get(l)} }
+        if detail.decisions.is_empty() {
+            p { class: "muted", {Text::HistoryNoDecisionRecorded.get(l)} }
+        } else {
+            ol { class: "history",
+                for decision in detail.decisions.iter() {
+                    li {
+                        span { class: "muted", {decision.occurred_at.map(minute).unwrap_or_default()} " " }
+                        {decision_line(l, decision)}
+                        if let Some(comment) = &decision.comment { blockquote { "{comment}" } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn IssueDetail(id: i64) -> Element {
+    let l = use_lang()();
+    let session = use_session();
+    let api = use_context::<Api>();
+    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let can_triage = session().is_some_and(|s| s.can_triage());
+    let can_approve = session().is_some_and(|s| s.can_approve_triage());
+    let mut deciding = use_signal(|| false);
+    let mut error = use_signal(|| None::<String>);
+    let mut detail = use_resource({
+        let api = api.clone();
+        move || {
+            let api = api.clone();
+            let token = token();
+            async move { api.issue(&token, id).await }
+        }
+    });
+    let submit = {
+        let api = api.clone();
+        move |request: TriageRequest| {
+            let api = api.clone();
+            spawn(async move {
+                match api.triage(&token(), id, &request).await {
+                    Ok(_) => {
+                        deciding.set(false);
+                        error.set(None);
+                        detail.restart();
+                    }
+                    Err(failure) => error.set(Some(refused(l, &failure, None))),
+                }
+            });
+        }
+    };
+    let action = if can_approve {
+        Text::IssuesTriageAction
+    } else {
+        Text::IssuesTriageRequest
+    };
+    rsx! {
+        section {
+            Link { to: Route::Issues {}, {Text::IssuesBackToIssues.get(l)} }
+            match &*detail.read() {
+                None => rsx! { p { {Text::CommonLoading.get(l)} } },
+                Some(Err(failure)) => rsx! {
+                    p { class: "error", role: "alert", {Text::IssuesDetailLoadFailed.get(l)} " " "{failure_text(l, failure)}" }
+                },
+                Some(Ok(found)) => rsx! {
+                    IssueSheet { lang: l, detail: found.clone() }
+                    if can_triage {
+                        if deciding() {
+                            TriageForm { key: "{found.issue.triage_status}-{found.decisions.len()}", lang: l,
+                                heading: Text::IssuesTriageHeaderSingle.get(l).to_owned(),
+                                draft: TriageDraft::of(&found.issue), can_approve, error: error(),
+                                on_submit: submit.clone(), on_cancel: move |()| { deciding.set(false); error.set(None); } }
+                        } else {
+                            button { r#type: "button", onclick: move |_| deciding.set(true), {action.get(l)} }
+                        }
+                    } else {
+                        p { class: "muted", {Text::IssuesReadsOnly.get(l)} }
+                    }
+                },
+            }
+        }
+    }
+}

@@ -50,10 +50,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
-    // The outbox's relay, on every instance: the claim keeps two of them off one message.
-    vectispire_server::relay::spawn(state.clone());
-    // A scan whose agent died goes back to the queue, or fails once its attempts are spent.
-    vectispire_server::dispatch::spawn_reclaim(state.clone());
+    for job in vectispire_server::maintenance::spawn(&state) {
+        tracing::debug!(job = job.name, "background task started");
+    }
     tracing::info!(address = %config.listen, "listening");
     axum::serve(
         listener,

@@ -5,14 +5,21 @@ mod audit_log;
 mod auth;
 mod dashboard;
 mod gate_policies;
+mod issues;
 mod repositories;
+mod scans;
+mod words;
 
 pub use agents::{AgentAction, AgentTable, Agents};
 pub use audit_log::AuditLog;
 pub use auth::{ChangePassword, Login};
 pub use dashboard::Dashboard;
 pub use gate_policies::{GatePolicies, PolicyTable};
+pub use issues::{
+    IssueAction, IssueDetail, IssueSheet, IssueTable, Issues, TriageDraft, TriageForm,
+};
 pub use repositories::Repositories;
+pub use scans::{FindingTable, ScanDetail, ScanSheet, ScanTable, Scans};
 
 use crate::api::ApiFailure;
 use crate::app::{Route, use_lang};

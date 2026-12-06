@@ -12,8 +12,10 @@
 //! out, once per engine, next to the reason. The schema is Flyway's ([`migrate`]) on both: a
 //! database migrated by the Java control plane opens here unchanged, and the reverse.
 
+pub mod accounts;
 pub mod agent_admin;
 pub mod agents;
+pub mod api_key_admin;
 pub mod api_keys;
 pub mod audit;
 pub mod backlog;
@@ -22,6 +24,7 @@ pub mod exports;
 pub mod fixtures;
 pub mod gate;
 pub mod gate_register;
+pub mod grants;
 pub mod imports;
 pub mod inventory;
 pub mod issues;
@@ -32,13 +35,16 @@ pub mod outbox;
 pub mod plugins;
 pub mod queue;
 pub mod results;
+pub mod sarif_sources;
 pub mod scans;
 pub mod sessions;
 pub mod settings;
 pub mod siem;
 pub mod targets;
 pub mod tasks;
+pub mod teams;
 pub mod threat_intel;
+pub mod triage;
 pub mod users;
 pub mod visibility;
 

@@ -1,0 +1,385 @@
+//! A person's triage written, and a decision past its review date returned under review — Java's
+//! `IssueTriageService.triage`, `triageVisible` and `expireStale`, over `t_issue` and
+//! `t_issue_triage_event`; the approver's independence (`ApproverIndependence.require`) over
+//! `t_account_administration`.
+//!
+//! **One transaction per decision, the rows checked are the rows written.** The issues are read once,
+//! every one checked against the caller's visibility before the first is written, and each written back
+//! `where revision = ?` (V89): a scan or a person who wrote one of them since it was read refuses the
+//! whole decision ([`Refusal::ChangedMeanwhile`]), its history rows with it. Raising the revision is
+//! also what makes a scan's fold read the issue again rather than put a triage back.
+
+use crate::{Database, InTransaction, Result, StorageError, on, settings, within};
+use vectispire_domain::exports::disposition::VexJustification;
+use vectispire_domain::instant::Instant;
+use vectispire_domain::issue::TriageStatus;
+use vectispire_domain::target::ScanTarget;
+use vectispire_domain::text::java_trim;
+use vectispire_domain::triage::{
+    AccountGesture, Current, FOUR_EYES_REQUIRED, FourEyes, INDEPENDENCE_DAYS, Queued, Refusal,
+    Transition, TriageOrigin, is_expired, require_as_requested, require_second_pair,
+};
+use vectispire_domain::visibility::Visibility;
+
+/// Why a decision was not written: refused by a rule, or the database failed.
+#[derive(Debug, thiserror::Error)]
+pub enum TriageFailure {
+    #[error(transparent)]
+    Refused(#[from] Refusal),
+    #[error(transparent)]
+    Storage(#[from] StorageError),
+}
+
+impl From<sqlx::Error> for TriageFailure {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Storage(error.into())
+    }
+}
+
+/// The account deciding.
+#[derive(Debug, Clone, Copy)]
+pub struct Approver<'a> {
+    pub id: i64,
+    pub username: &'a str,
+}
+
+/// One issue decided: the status it had, and what it has now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Triaged {
+    pub id: i64,
+    /// As stored before the decision.
+    pub previous: String,
+    pub status: TriageStatus,
+    pub requested: Option<TriageStatus>,
+    pub justification: Option<VexJustification>,
+}
+
+/// The four-eyes rule as the settings hold it now.
+pub async fn four_eyes(db: &Database) -> Result<FourEyes> {
+    let required = settings::get(db, FOUR_EYES_REQUIRED).await?;
+    let days = settings::get(db, INDEPENDENCE_DAYS).await?;
+    Ok(FourEyes::from_settings(
+        required.as_deref(),
+        days.as_deref(),
+    ))
+}
+
+/// Records `queued` on every issue of `ids` — each id once, in that order — or on none: an issue
+/// absent or outside `visible` is [`Refusal::NotFound`] before anything is written, and any refusal
+/// rolls the whole decision back.
+pub async fn decide(
+    db: &Database,
+    ids: &[i64],
+    visible: &Visibility,
+    queued: &Queued,
+    approver: Approver<'_>,
+    four_eyes: FourEyes,
+) -> Result<Vec<Triaged>, TriageFailure> {
+    on!(db, |pool, _engine| {
+        let mut transaction = pool.begin().await?;
+        // Dropped without a commit on a refusal: sqlx rolls it back, history rows included.
+        let triaged = decide_in(
+            &mut (&mut transaction).into(),
+            ids,
+            visible,
+            queued,
+            approver,
+            four_eyes,
+        )
+        .await?;
+        transaction.commit().await?;
+        Ok(triaged)
+    })
+}
+
+#[derive(sqlx::FromRow)]
+struct HeldRow {
+    id: i64,
+    revision: i64,
+    repo_id: Option<i64>,
+    container_id: Option<i64>,
+    triage_status: Option<String>,
+    triage_justification: Option<String>,
+    triage_requested_status: Option<String>,
+    triage_expires_at: Option<time::OffsetDateTime>,
+    last_seen_scan_id: Option<i64>,
+}
+
+/// An issue as a decision read it, and the revision its write must name.
+struct Held {
+    id: i64,
+    revision: i64,
+    target: Option<ScanTarget>,
+    current: Current,
+    justification: Option<String>,
+    expires_at: Option<Instant>,
+    last_seen_scan_id: Option<i64>,
+}
+
+impl From<HeldRow> for Held {
+    fn from(row: HeldRow) -> Self {
+        Self {
+            id: row.id,
+            revision: row.revision,
+            target: ScanTarget::of_columns(row.repo_id, row.container_id),
+            current: Current {
+                status: row.triage_status.unwrap_or_default(),
+                requested_status: row.triage_requested_status,
+            },
+            justification: row.triage_justification,
+            expires_at: row.triage_expires_at.map(Instant::from),
+            last_seen_scan_id: row.last_seen_scan_id,
+        }
+    }
+}
+
+const HELD_COLUMNS: &str =
+    "id, revision, repo_id, container_id, triage_status, triage_justification,
+    triage_requested_status, triage_expires_at, last_seen_scan_id";
+
+async fn decide_in(
+    tx: &mut InTransaction<'_, '_>,
+    ids: &[i64],
+    visible: &Visibility,
+    queued: &Queued,
+    approver: Approver<'_>,
+    four_eyes: FourEyes,
+) -> Result<Vec<Triaged>, TriageFailure> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<HeldRow> = within!(tx, |conn, engine| {
+        let sql = format!(
+            "select {HELD_COLUMNS} from t_issue where id in ({})",
+            vec!["?"; ids.len()].join(", ")
+        );
+        let text = engine.sql(&sql);
+        let mut query = sqlx::query_as::<_, HeldRow>(&text);
+        for id in ids {
+            query = query.bind(*id);
+        }
+        query.fetch_all(&mut *conn).await?
+    });
+    let mut read: std::collections::HashMap<i64, Held> = rows
+        .into_iter()
+        .map(|row| (row.id, Held::from(row)))
+        .collect();
+    // Every one checked before the first is written: a batch with one hidden issue must not triage the
+    // ones before it and then answer 404.
+    let mut held = Vec::with_capacity(ids.len());
+    for id in ids {
+        let issue = read
+            .remove(id)
+            .filter(|issue| visible.permits_row(issue.target))
+            .ok_or(Refusal::NotFound)?;
+        held.push(issue);
+    }
+    let mut triaged = Vec::with_capacity(held.len());
+    for issue in held {
+        let transition = Transition::of(&issue.current, queued);
+        if transition.origin == TriageOrigin::Approval {
+            require_an_independent_approver(tx, &issue, approver, four_eyes, transition.at).await?;
+            require_as_requested(&issue.current, transition.status)?;
+        }
+        write(tx, &issue, &transition).await?;
+        record(tx, issue.id, issue.last_seen_scan_id, &transition).await?;
+        triaged.push(Triaged {
+            id: issue.id,
+            previous: issue.current.status,
+            status: transition.status,
+            requested: transition.requested,
+            justification: transition.justification,
+        });
+    }
+    Ok(triaged)
+}
+
+/// Four eyes counted as two people — and, under four-eyes, as two people the requester did not make:
+/// an account the requester created, reset the password of or changed the role of within the window
+/// is refused as the approver (`ApproverIndependence.require`, one way, as a triage asks it).
+async fn require_an_independent_approver(
+    tx: &mut InTransaction<'_, '_>,
+    issue: &Held,
+    approver: Approver<'_>,
+    four_eyes: FourEyes,
+    now: Instant,
+) -> Result<(), TriageFailure> {
+    // The issue's `triaged_by` is overwritten by each decision; the history alone remembers who asked.
+    let requester: Option<Option<String>> = within!(tx, |conn, engine| {
+        sqlx::query_scalar(&engine.sql(
+            "select actor from t_issue_triage_event where issue_id = ? and to_status = ?
+              order by occurred_at desc, id desc limit 1",
+        ))
+        .bind(issue.id)
+        .bind(TriageStatus::PendingApproval.wire_name())
+        .fetch_optional(&mut *conn)
+        .await?
+    });
+    let requester = requester.flatten();
+    require_second_pair(requester.as_deref(), approver.username)?;
+    let (Some(requester), Some(window)) = (requester, four_eyes.independence_window()) else {
+        return Ok(());
+    };
+    // By name, as the history records its requester; a name that is no account any more administered
+    // nothing this table can show.
+    let made: Vec<(String, String)> = within!(tx, |conn, engine| {
+        sqlx::query_as(&engine.sql(
+            "select a.gesture, u.username from t_account_administration a join t_user u on u.id = a.administrator_id
+              where a.account_id = ? and u.username = ? and a.administrator_id <> a.account_id and a.occurred_at >= ?
+              order by a.occurred_at desc, a.id desc",
+        ))
+        .bind(approver.id)
+        .bind(java_trim(&requester))
+        .bind((now - window).offset_date_time())
+        .fetch_all(&mut *conn)
+        .await?
+    });
+    match made
+        .into_iter()
+        .find_map(|(gesture, name)| AccountGesture::from_wire(&gesture).map(|g| (g, name)))
+    {
+        Some((gesture, requester)) => Err(Refusal::NotIndependent {
+            requester,
+            gesture,
+            window_days: four_eyes.independence_days,
+        }
+        .into()),
+        None => Ok(()),
+    }
+}
+
+/// The decision onto the row, if nobody wrote it since it was read.
+async fn write(
+    tx: &mut InTransaction<'_, '_>,
+    issue: &Held,
+    transition: &Transition,
+) -> Result<(), TriageFailure> {
+    let updated = within!(tx, |conn, engine| {
+        sqlx::query(&engine.sql(
+            "update t_issue set triage_status = ?, triage_justification = ?, triage_comment = ?, triaged_by = ?,
+                    triaged_at = ?, triage_expires_at = ?, triage_requested_status = ?, revision = revision + 1
+              where id = ? and revision = ?",
+        ))
+        .bind(transition.status.wire_name())
+        .bind(transition.justification.map(|j| j.wire_name()))
+        .bind(&transition.comment)
+        .bind(&transition.actor)
+        .bind(transition.at.offset_date_time())
+        .bind(transition.expires_at.map(Instant::offset_date_time))
+        .bind(transition.requested.map(TriageStatus::wire_name))
+        .bind(issue.id)
+        .bind(issue.revision)
+        .execute(&mut *conn)
+        .await?
+        .rows_affected()
+    });
+    // The revision always moves, so MySQL's affected rows (changed, not matched) is one exactly when
+    // the row matched.
+    if updated == 1 {
+        Ok(())
+    } else {
+        Err(Refusal::ChangedMeanwhile.into())
+    }
+}
+
+/// The history row: the version the decision was taken against is the scan that last saw the issue.
+async fn record(
+    tx: &mut InTransaction<'_, '_>,
+    issue_id: i64,
+    scan_id: Option<i64>,
+    transition: &Transition,
+) -> Result<(), TriageFailure> {
+    within!(tx, |conn, engine| {
+        sqlx::query(&engine.sql(
+            "insert into t_issue_triage_event (issue_id, from_status, to_status, justification, comment, actor, origin,
+                                               occurred_at, expires_at, scan_id, requested_status)
+             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ))
+        .bind(issue_id)
+        .bind(&transition.from_status)
+        .bind(transition.status.wire_name())
+        .bind(transition.justification.map(|j| j.wire_name()))
+        .bind(&transition.comment)
+        .bind(&transition.actor)
+        .bind(transition.origin.wire_name())
+        .bind(transition.at.offset_date_time())
+        .bind(transition.expires_at.map(Instant::offset_date_time))
+        .bind(scan_id)
+        .bind(transition.requested.map(TriageStatus::wire_name))
+        .execute(&mut *conn)
+        .await?;
+    });
+    Ok(())
+}
+
+/// Brings every decision that reached its review date back under review, now — the hourly
+/// maintenance task's work. The justification, the comment and who decided are **kept**: whoever
+/// re-examines the decision needs its reason. A request that waited past its date lapses with it.
+/// The history records each as an expiry, with no actor: nobody decided, and inventing a "system"
+/// user would put a person who does not exist in a compliance report.
+///
+/// An issue written by somebody else between the read and the write is left as they wrote it: their
+/// decision is newer than the date that lapsed, and the next pass reads it again. The ids expired.
+pub async fn expire_stale(db: &Database, now: Instant) -> Result<Vec<i64>> {
+    on!(db, |pool, _engine| {
+        let mut transaction = pool.begin().await?;
+        let expired = expire_in(&mut (&mut transaction).into(), now).await?;
+        transaction.commit().await?;
+        Ok(expired)
+    })
+}
+
+async fn expire_in(tx: &mut InTransaction<'_, '_>, now: Instant) -> Result<Vec<i64>> {
+    // Selected on the date alone; the rule that decides what counts as expired is the domain's.
+    let rows: Vec<HeldRow> = within!(tx, |conn, engine| {
+        sqlx::query_as::<_, HeldRow>(&engine.sql(&format!(
+            "select {HELD_COLUMNS} from t_issue where triage_expires_at is not null and triage_expires_at <= ?
+              order by id"
+        )))
+        .bind(now.offset_date_time())
+        .fetch_all(&mut *conn)
+        .await?
+    });
+    let mut expired = Vec::new();
+    for issue in rows.into_iter().map(Held::from) {
+        let status = TriageStatus::lenient(&issue.current.status);
+        if !is_expired(status, issue.expires_at, now) {
+            // Already under review: rewriting it would move nothing but the revision.
+            continue;
+        }
+        let updated = within!(tx, |conn, engine| {
+            sqlx::query(&engine.sql(
+                "update t_issue set triage_status = ?, triage_expires_at = null, triage_requested_status = null,
+                        revision = revision + 1
+                  where id = ? and revision = ?",
+            ))
+            .bind(TriageStatus::UnderReview.wire_name())
+            .bind(issue.id)
+            .bind(issue.revision)
+            .execute(&mut *conn)
+            .await?
+            .rows_affected()
+        });
+        if updated != 1 {
+            continue;
+        }
+        within!(tx, |conn, engine| {
+            sqlx::query(&engine.sql(
+                "insert into t_issue_triage_event (issue_id, from_status, to_status, justification, comment, actor,
+                                                   origin, occurred_at, expires_at, scan_id)
+                 values (?, ?, ?, ?, null, null, ?, ?, null, ?)",
+            ))
+            .bind(issue.id)
+            .bind(issue.current.from_status())
+            .bind(TriageStatus::UnderReview.wire_name())
+            .bind(&issue.justification)
+            .bind(TriageOrigin::Expiry.wire_name())
+            .bind(now.offset_date_time())
+            .bind(issue.last_seen_scan_id)
+            .execute(&mut *conn)
+            .await?;
+        });
+        expired.push(issue.id);
+    }
+    Ok(expired)
+}

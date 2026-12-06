@@ -39,6 +39,19 @@ impl Session {
     pub fn can_administer(&self) -> bool {
         self.role().is_some_and(Role::is_administrative)
     }
+
+    /// May record a triage decision — the auditor and the governor observe and do not decide.
+    #[must_use]
+    pub fn can_triage(&self) -> bool {
+        self.role().is_some_and(Role::can_cause_effects)
+    }
+
+    /// A settling decision settles rather than waiting for a second person — when four-eyes is on,
+    /// which the server decides; the screen only words the button for what most likely happens.
+    #[must_use]
+    pub fn can_approve_triage(&self) -> bool {
+        self.role().is_some_and(Role::can_approve_triage)
+    }
 }
 
 /// The signal every screen reads; `None` when signed out.

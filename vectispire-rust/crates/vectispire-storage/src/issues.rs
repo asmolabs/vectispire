@@ -458,6 +458,33 @@ pub async fn find(db: &Database, id: i64) -> Result<Option<IssueView>> {
     Ok(row.map(IssueView::from))
 }
 
+/// The issues of `ids` that exist, in the order named — what a decision answers with, read after its
+/// commit. At most a backlog page's 500, inside every engine's bind limit.
+pub async fn find_all(db: &Database, ids: &[i64]) -> Result<Vec<IssueView>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<IssueRow> = on!(db, |pool, engine| {
+        let flag_of = |column: &str| engine.flag(column);
+        let sql = format!(
+            "{} where i.id in ({})",
+            select_issue(&flag_of),
+            vec!["?"; ids.len()].join(", ")
+        );
+        let text = engine.sql(&sql);
+        let mut query = sqlx::query_as::<_, IssueRow>(&text);
+        for id in ids {
+            query = query.bind(*id);
+        }
+        query.fetch_all(pool).await?
+    });
+    let mut by_id: BTreeMap<i64, IssueView> = rows
+        .into_iter()
+        .map(|row| (row.id, IssueView::from(row)))
+        .collect();
+    Ok(ids.iter().filter_map(|id| by_id.remove(id)).collect())
+}
+
 #[derive(sqlx::FromRow)]
 struct SightingRow {
     scan_id: i64,

@@ -1,0 +1,223 @@
+//! `/api/v1/teams` — the teams' administration screen, administrators only. **A screen's routes**:
+//! camelCase, `ListWindow` paging; the rules, the refusals and the audit sentences are Java's
+//! (`TeamAdministrationService`, `TeamRules`). A team's grants are read by the visibility with the
+//! account's own, unioned.
+
+use super::accounts::{ListQuery, path_id, require_grantable};
+use crate::auth::{Administrator, Caller};
+use crate::error::{ApiError, ApiResult};
+use crate::extract::{Body, Params};
+use crate::state::AppState;
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use vectispire_domain::audit::AuditOperation;
+use vectispire_domain::grants::{self, GrantRequest, TargetGrant};
+use vectispire_domain::paging::ListWindow;
+use vectispire_domain::team::{
+    self, TeamChange, TeamInputError, TeamName, TeamRequest, TeamSummary,
+};
+use vectispire_storage::{grants as grant_store, teams};
+
+impl From<TeamInputError> for ApiError {
+    fn from(error: TeamInputError) -> Self {
+        Self::bad_request(error.to_string())
+    }
+}
+
+fn not_found() -> ApiError {
+    ApiError::not_found("Team not found.")
+}
+
+async fn team(state: &AppState, raw: &str) -> ApiResult<TeamSummary> {
+    let id = path_id(raw, "team")?;
+    teams::find(&state.db, id).await?.ok_or_else(not_found)
+}
+
+async fn refuse_taken(state: &AppState, name: &TeamName, except: Option<i64>) -> ApiResult<()> {
+    if teams::name_taken(&state.db, name, except).await? {
+        return Err(ApiError::bad_request(format!(
+            "A team named \"{}\" already exists.",
+            name.as_str()
+        )));
+    }
+    Ok(())
+}
+
+/// `GET /api/v1/teams`: by name whatever its casing, all of them or one page.
+pub async fn list(
+    State(state): State<AppState>,
+    _caller: Caller<Administrator>,
+    Params(query): Params<ListQuery>,
+) -> ApiResult<Json<Vec<TeamSummary>>> {
+    let window = ListWindow::requested(query.limit, query.offset)?;
+    let every = teams::list(&state.db).await?;
+    Ok(Json(
+        window.map_or(every.clone(), |window| window.cut(&every)),
+    ))
+}
+
+/// `POST /api/v1/teams`.
+pub async fn create(
+    State(state): State<AppState>,
+    caller: Caller<Administrator>,
+    Body(body): Body<TeamRequest>,
+) -> ApiResult<(StatusCode, Json<TeamSummary>)> {
+    let name = TeamName::try_from(body.name.as_deref().unwrap_or(""))?;
+    refuse_taken(&state, &name, None).await?;
+    let description = body.description.as_deref().and_then(team::description);
+    let id = teams::create(&state.db, &name, description.as_deref(), state.clock.now()).await?;
+    state
+        .audit(caller.record(
+            AuditOperation::TeamUpdated,
+            id.to_string(),
+            format!("Team created: {}", name.as_str()),
+        ))
+        .await;
+    let created = teams::find(&state.db, id).await?.ok_or_else(not_found)?;
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
+/// `PATCH /api/v1/teams/{id}`: either member may be left out, which leaves it as it is.
+pub async fn change(
+    State(state): State<AppState>,
+    caller: Caller<Administrator>,
+    Path(raw): Path<String>,
+    Body(body): Body<TeamRequest>,
+) -> ApiResult<Json<TeamSummary>> {
+    let held = team(&state, &raw).await?;
+    let change = TeamChange::try_from(&body)?;
+    if let Some(name) = &change.name {
+        refuse_taken(&state, name, Some(held.id)).await?;
+    }
+    teams::update(
+        &state.db,
+        held.id,
+        change.name.as_ref(),
+        change.description.as_ref().map(Option::as_deref),
+    )
+    .await?;
+    let after = teams::find(&state.db, held.id)
+        .await?
+        .ok_or_else(not_found)?;
+    let renamed = if after.name == held.name {
+        String::new()
+    } else {
+        format!(" → {}", after.name)
+    };
+    state
+        .audit(caller.record(
+            AuditOperation::TeamUpdated,
+            held.id.to_string(),
+            format!("Team {} updated{renamed}", held.name),
+        ))
+        .await;
+    Ok(Json(after))
+}
+
+/// `DELETE /api/v1/teams/{id}`: every member loses, at once, everything the team owned — the entry names
+/// the counts, since "deleted team Backend" and "deleted Backend, 11 people, 40 repositories" are not the
+/// same sentence to whoever reads the log afterwards.
+pub async fn remove(
+    State(state): State<AppState>,
+    caller: Caller<Administrator>,
+    Path(raw): Path<String>,
+) -> ApiResult<StatusCode> {
+    let held = team(&state, &raw).await?;
+    teams::delete(&state.db, held.id).await?;
+    state
+        .audit(caller.record(
+            AuditOperation::TeamUpdated,
+            held.id.to_string(),
+            format!(
+                "Team deleted: {} ({} member(s), {} target(s))",
+                held.name, held.member_count, held.target_count
+            ),
+        ))
+        .await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `GET /api/v1/teams/{id}/members`: the members' account ids, ascending, all of them or one page.
+pub async fn members(
+    State(state): State<AppState>,
+    _caller: Caller<Administrator>,
+    Path(raw): Path<String>,
+    Params(query): Params<ListQuery>,
+) -> ApiResult<Json<Vec<i64>>> {
+    let held = team(&state, &raw).await?;
+    let window = ListWindow::requested(query.limit, query.offset)?;
+    let every = teams::members(&state.db, held.id).await?;
+    Ok(Json(
+        window.map_or(every.clone(), |window| window.cut(&every)),
+    ))
+}
+
+/// `PUT /api/v1/teams/{id}/members`: wholesale. An id that is no account is refused rather than
+/// skipped: a screen sending one is out of date, and dropping it silently makes the result differ from
+/// what was sent without anybody being told.
+pub async fn replace_members(
+    State(state): State<AppState>,
+    caller: Caller<Administrator>,
+    Path(raw): Path<String>,
+    Body(body): Body<Vec<Option<i64>>>,
+) -> ApiResult<Json<Vec<i64>>> {
+    let held = team(&state, &raw).await?;
+    let wanted = team::members(&body);
+    let existing = teams::existing_accounts(&state.db, &wanted).await?;
+    let unknown: Vec<i64> = wanted
+        .iter()
+        .copied()
+        .filter(|id| !existing.contains(id))
+        .collect();
+    if !unknown.is_empty() {
+        return Err(TeamInputError::UnknownAccounts(unknown).into());
+    }
+    teams::replace_members(&state.db, held.id, &wanted).await?;
+    state
+        .audit(caller.record(
+            AuditOperation::TeamAccessChanged,
+            held.id.to_string(),
+            format!("Members of {}: {}", held.name, wanted.len()),
+        ))
+        .await;
+    Ok(Json(wanted))
+}
+
+/// `GET /api/v1/teams/{id}/targets`: what the team owns, each named — a project grant included.
+pub async fn grants(
+    State(state): State<AppState>,
+    _caller: Caller<Administrator>,
+    Path(raw): Path<String>,
+    Params(query): Params<ListQuery>,
+) -> ApiResult<Json<Vec<TargetGrant>>> {
+    let held = team(&state, &raw).await?;
+    let window = ListWindow::requested(query.limit, query.offset)?;
+    let every = teams::grants(&state.db, held.id).await?;
+    let page = window.map_or(every.clone(), |window| window.cut(&every));
+    Ok(Json(grant_store::named(&state.db, &page).await?))
+}
+
+/// `PUT /api/v1/teams/{id}/targets`: wholesale, each new grant checked against what exists and what
+/// the granter sees.
+pub async fn replace_grants(
+    State(state): State<AppState>,
+    caller: Caller<Administrator>,
+    Path(raw): Path<String>,
+    Body(body): Body<Vec<Option<GrantRequest>>>,
+) -> ApiResult<Json<Vec<TargetGrant>>> {
+    let held = team(&state, &raw).await?;
+    let owned = teams::grants(&state.db, held.id).await?;
+    let wanted = grants::requested(&body)?;
+    let granter = caller.allowance(&state).await?.visibility;
+    require_grantable(&state, &wanted, &owned, &granter).await?;
+    teams::replace_grants(&state.db, held.id, &wanted).await?;
+    state
+        .audit(caller.record(
+            AuditOperation::TeamAccessChanged,
+            held.id.to_string(),
+            format!("Targets of {}: {}", held.name, wanted.len()),
+        ))
+        .await;
+    Ok(Json(grant_store::named(&state.db, &wanted).await?))
+}

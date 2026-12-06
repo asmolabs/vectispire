@@ -82,6 +82,16 @@ webpki-roots = "1"
 x25519-dalek = { version = "3", features = ["static_secrets"] }
 zeroize = { version = "1", features = ["derive"] }
 
+# Line tables only for our crates, nothing for the dependencies — CI's settings: a backtrace keeps its
+# lines, and the build directory no longer grows by full DWARF for some 400 crates at every rebuild
+# (it reached 51 GB and filled the disk). A step-through debugger sees less; set `debug = true` locally
+# for that session.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 codegen-units = 1
 lto = "fat"

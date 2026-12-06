@@ -1,8 +1,10 @@
 //! The router: every route, its requirement carried by its handler's `Caller<R>`.
 
+mod accounts;
 mod agent;
 mod agent_plugins;
 mod agents_admin;
+mod api_keys;
 mod audit;
 mod auth;
 mod containers;
@@ -12,9 +14,12 @@ mod health;
 mod imports;
 mod issues;
 mod repositories;
+mod sarif_sources;
 mod scan_trigger;
 mod scans;
 mod siem;
+mod teams;
+mod triage;
 mod verdicts;
 
 use crate::error::ApiError;
@@ -61,6 +66,8 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
         .route("/api/v1/scans/{id}/sbom", get(scans::sbom))
         .route("/api/v1/issues", get(issues::list))
         .route("/api/v1/issues/{id}", get(issues::detail))
+        .route("/api/v1/issues/{id}/triage", post(triage::decide))
+        .route("/api/v1/triage", post(triage::decide_many))
         .route(
             "/api/v1/repositories/{id}/sarif-imports",
             imports::bounded::<{ imports::SARIF_LIMIT }>(post(imports::import_sarif))
@@ -175,6 +182,60 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
         )
         .route("/api/v1/siem/config", get(siem::config).put(siem::save))
         .route("/api/v1/siem/test", post(siem::test))
+        .route("/api/v1/users", get(accounts::list).post(accounts::create))
+        .route(
+            "/api/v1/users/{id}",
+            axum::routing::patch(accounts::update).delete(accounts::remove),
+        )
+        .route(
+            "/api/v1/users/{id}/password-change-requirement",
+            axum::routing::delete(accounts::lift_password_requirement),
+        )
+        .route(
+            "/api/v1/users/{id}/second-factor",
+            axum::routing::delete(accounts::reset_second_factor),
+        )
+        .route(
+            "/api/v1/users/{id}/targets",
+            get(accounts::grants).put(accounts::replace_grants),
+        )
+        .route("/api/v1/teams", get(teams::list).post(teams::create))
+        .route(
+            "/api/v1/teams/{id}",
+            axum::routing::patch(teams::change).delete(teams::remove),
+        )
+        .route(
+            "/api/v1/teams/{id}/members",
+            get(teams::members).put(teams::replace_members),
+        )
+        .route(
+            "/api/v1/teams/{id}/targets",
+            get(teams::grants).put(teams::replace_grants),
+        )
+        .route(
+            "/api/v1/api-keys",
+            get(api_keys::list).post(api_keys::issue),
+        )
+        .route(
+            "/api/v1/api-keys/targets",
+            get(api_keys::restriction_targets),
+        )
+        .route(
+            "/api/v1/api-keys/{id}",
+            axum::routing::delete(api_keys::revoke),
+        )
+        .route(
+            "/api/v1/sarif-sources",
+            get(sarif_sources::list).post(sarif_sources::declare),
+        )
+        .route(
+            "/api/v1/sarif-sources/{id}",
+            axum::routing::delete(sarif_sources::remove),
+        )
+        .route(
+            "/api/v1/sarif-sources/{id}/enabled",
+            axum::routing::put(sarif_sources::set_enabled),
+        )
         .route("/actuator/health", get(health::health))
         // An unmapped API path, in Vectispire's words: deny by default.
         .route("/api/{*rest}", axum::routing::any(no_such_route))

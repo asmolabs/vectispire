@@ -11,6 +11,60 @@ use vectispire_domain::api::{
     AuditEntryView, AuditVerification, ChangePasswordRequest, LoginRequest, LoginResponse, Page,
     PasswordChanged, Problem, RepositorySummary, UserSummary,
 };
+use vectispire_domain::issue_view::{IssueDetail, IssuePage, IssueView};
+use vectispire_domain::scan_view::{ScanDetail, ScanSummary};
+use vectispire_domain::triage::{BulkTriageRequest, TriageRequest};
+
+/// The backlog's filters, as the list screen holds them: each absent or `false` is no filter, and is not
+/// sent — the server acts on `true` alone for the switches.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BacklogFilter {
+    /// `open`, `resolved` or `all`.
+    pub state: String,
+    pub severity: Option<String>,
+    pub kind: Option<String>,
+    pub triage_status: Option<String>,
+    pub search: String,
+    pub only_kev: bool,
+    pub overdue: bool,
+    pub unsettled: bool,
+    pub only_direct: bool,
+}
+
+impl BacklogFilter {
+    /// The query string's pairs, bound by the client rather than spliced into a URL.
+    #[must_use]
+    pub fn pairs(&self, limit: u32, offset: u32) -> Vec<(&'static str, String)> {
+        let mut pairs = vec![
+            ("state", self.state.clone()),
+            ("limit", limit.to_string()),
+            ("offset", offset.to_string()),
+        ];
+        for (name, value) in [
+            ("severity", &self.severity),
+            ("type", &self.kind),
+            ("triage_status", &self.triage_status),
+        ] {
+            if let Some(value) = value {
+                pairs.push((name, value.clone()));
+            }
+        }
+        if !self.search.trim().is_empty() {
+            pairs.push(("search", self.search.trim().to_owned()));
+        }
+        for (name, on) in [
+            ("is_kev", self.only_kev),
+            ("overdue", self.overdue),
+            ("unsettled", self.unsettled),
+            ("only_direct", self.only_direct),
+        ] {
+            if on {
+                pairs.push((name, "true".to_owned()));
+            }
+        }
+        pairs
+    }
+}
 
 /// A refusal or a failure, as the screens show it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -241,5 +295,55 @@ impl Api {
             Some(token),
         )
         .await
+    }
+
+    pub async fn issues(
+        &self,
+        token: &str,
+        filter: &BacklogFilter,
+        limit: u32,
+        offset: u32,
+    ) -> ApiResult<IssuePage> {
+        self.send(
+            self.http
+                .get(self.url("/api/v1/issues"))
+                .query(&filter.pairs(limit, offset)),
+            Some(token),
+        )
+        .await
+    }
+
+    pub async fn issue(&self, token: &str, id: i64) -> ApiResult<IssueDetail> {
+        self.get(&format!("/api/v1/issues/{id}"), token).await
+    }
+
+    pub async fn triage(
+        &self,
+        token: &str,
+        id: i64,
+        request: &TriageRequest,
+    ) -> ApiResult<IssueView> {
+        self.post(&format!("/api/v1/issues/{id}/triage"), request, Some(token))
+            .await
+    }
+
+    pub async fn triage_many(
+        &self,
+        token: &str,
+        request: &BulkTriageRequest,
+    ) -> ApiResult<Vec<IssueView>> {
+        self.post("/api/v1/triage", request, Some(token)).await
+    }
+
+    pub async fn scans(&self, token: &str, limit: u32, offset: u32) -> ApiResult<Vec<ScanSummary>> {
+        self.get(
+            &format!("/api/v1/scans?limit={limit}&offset={offset}"),
+            token,
+        )
+        .await
+    }
+
+    pub async fn scan(&self, token: &str, id: i64) -> ApiResult<ScanDetail> {
+        self.get(&format!("/api/v1/scans/{id}"), token).await
     }
 }

@@ -897,3 +897,27 @@ pub async fn scanned_inventory(
         Ok(written)
     })
 }
+
+/// What an administrator did to an account (`t_account_administration`), as the accounts'
+/// administration records it — for a suite that needs an approver the requester made.
+pub async fn account_gesture(
+    db: &Database,
+    account: i64,
+    administrator: i64,
+    gesture: &str,
+    at: Instant,
+) -> Result<()> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql(
+            "insert into t_account_administration (account_id, administrator_id, gesture, held_role, occurred_at)
+             values (?, ?, ?, null, ?)",
+        ))
+        .bind(account)
+        .bind(administrator)
+        .bind(gesture)
+        .bind(at.offset_date_time())
+        .execute(pool)
+        .await?;
+        Ok(())
+    })
+}

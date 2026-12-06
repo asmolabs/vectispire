@@ -1,0 +1,504 @@
+//! A person's decision about an issue — Java's `Triage`, `IssueTriageService`'s rules, the four-eyes
+//! queue (`queueIfNotApprover`, `requireASecondPairOfEyes`, `contradictsTheRequest`), `TriageSignals`
+//! and the expiry of a decision at its review date.
+//!
+//! **Pure.** The moment, the actor, the issue as read and the requester the history names are
+//! parameters; the transaction that reads and writes them is `vectispire_storage::triage`'s. These rules
+//! are what a VEX document exports, so they are testable with no database.
+//!
+//! **The screen's input, parsed once.** [`TriageRequest`] is what the screen sends (camelCase, its own
+//! route); [`Decision::decide`] turns it into a decision or refuses it with a sentence meant to be shown
+//! as it stands — the person triaging is the one who has to know why.
+
+pub use crate::account_admin::AccountGesture;
+use crate::exports::disposition::VexJustification;
+use crate::instant::{Duration, Instant};
+use crate::issue::TriageStatus;
+use crate::siem::SecurityEventType;
+use crate::text::{java_trim, non_blank};
+use serde::{Deserialize, Serialize};
+
+/// The longest review delay, in days: ten years, as for an API key's lifetime.
+pub const MAX_REVIEW_DAYS: i64 = 3650;
+/// A comment lands in two `text` columns: 16,000 characters always fit MySQL's 65,535 bytes.
+pub const MAX_COMMENT_LENGTH: usize = 16_000;
+/// The backlog page's ceiling: a screen that can show 500 rows can decide on 500 rows.
+pub const MAX_BULK: usize = 500;
+/// `Setting.FOUR_EYES_APPROVAL_REQUIRED`: `"true"` unless a row says otherwise.
+pub const FOUR_EYES_REQUIRED: &str = "triage_four_eyes_required";
+/// `Setting.FOUR_EYES_INDEPENDENCE_DAYS`: thirty unless a row says otherwise.
+pub const INDEPENDENCE_DAYS: &str = "four_eyes_independence_days";
+const DEFAULT_INDEPENDENCE_DAYS: i64 = 30;
+/// `Setting.MAX_INDEPENDENCE_DAYS`.
+pub const MAX_INDEPENDENCE_DAYS: i64 = 3650;
+
+wire_enum! {
+    /// What wrote an entry of an issue's triage history (`t_issue_triage_event.origin`) — Java's
+    /// `TriageOrigin`. The origin separates a person's decision from a deadline that passed.
+    pub enum TriageOrigin {
+        /// Somebody decided.
+        Manual => "manual",
+        /// A second person approved a decision that waited for it (four-eyes).
+        Approval => "approval",
+        /// A review date passed: nobody decided, and the actor is null.
+        Expiry => "expiry",
+        /// A periodic review of an exception, which may change nothing.
+        Review => "review",
+        /// A resolved issue was found again.
+        Reopening => "reopen",
+    }
+}
+
+/// `ApproverNotIndependentException.done`: what the requester did to an account, in a sentence.
+fn done(gesture: AccountGesture, account: &str) -> String {
+    match gesture {
+        AccountGesture::Created => format!("created {account}"),
+        AccountGesture::PasswordReset => format!("reset the password of {account}"),
+        AccountGesture::RoleChanged => format!("changed the role of {account}"),
+    }
+}
+
+/// `POST /api/v1/issues/{id}/triage`, as the screen sends it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TriageRequest {
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub justification: Option<String>,
+    #[serde(default)]
+    pub comment: Option<String>,
+    /// The review delay; absent is "no review date".
+    #[serde(default)]
+    pub expires_in_days: Option<i64>,
+}
+
+/// `POST /api/v1/triage`: the same decision on several issues.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BulkTriageRequest {
+    #[serde(default)]
+    pub ids: Vec<i64>,
+    #[serde(flatten)]
+    pub decision: TriageRequest,
+}
+
+/// A triage request that cannot be recorded, in the words the person deciding reads.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum InvalidTriage {
+    #[error("A triage decision needs a status.")]
+    NoStatus,
+    #[error(
+        "\"{0}\" is not a triage status: under_review, affected, pending_approval, not_affected, will_not_fix or fixed."
+    )]
+    UnknownStatus(String),
+    #[error(
+        "\"{0}\" is not a VEX justification: component_not_present, vulnerable_code_not_present, vulnerable_code_not_in_execute_path, vulnerable_code_cannot_be_controlled_by_adversary or inline_mitigations_already_exist."
+    )]
+    UnknownJustification(String),
+    #[error("A justification is required for this triage status (VEX requirement).")]
+    JustificationRequired,
+    #[error(
+        "A risk accepted carries no VEX justification: it is not an argument that the product is not affected."
+    )]
+    AcceptanceJustified,
+    #[error("A risk accepted needs a review date.")]
+    AcceptanceUndated,
+    #[error("The comment is longer than {MAX_COMMENT_LENGTH} characters.")]
+    CommentTooLong,
+    #[error("The review delay must be at least one day.")]
+    DelayTooShort,
+    #[error(
+        "The review delay is at most {MAX_REVIEW_DAYS} days. Leave it empty for no review date."
+    )]
+    DelayTooLong,
+    #[error("Select at least one issue to triage.")]
+    NoIssue,
+    #[error("Too many issues at once: {0}, the limit is {MAX_BULK}.")]
+    TooMany(usize),
+}
+
+/// A decision, validated, as it is written — Java's `Triage.Decision`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Decision {
+    pub status: TriageStatus,
+    pub justification: Option<VexJustification>,
+    /// `None` for an absent or blank comment; otherwise the text as typed.
+    pub comment: Option<String>,
+    pub triaged_by: String,
+    pub triaged_at: Instant,
+    pub expires_at: Option<Instant>,
+}
+
+impl Decision {
+    /// Validates a request and computes what has to be written — Java's `Triage.decide`, its order
+    /// of refusals kept. **Stricter than Java on spelling**: an unknown status or justification is
+    /// named in the refusal, where Java read it as absent.
+    pub fn decide(
+        request: &TriageRequest,
+        actor: &str,
+        now: Instant,
+    ) -> Result<Self, InvalidTriage> {
+        let status = match non_blank(request.status.as_deref()) {
+            None => return Err(InvalidTriage::NoStatus),
+            Some(spelled) => TriageStatus::from_wire(spelled)
+                .ok_or_else(|| InvalidTriage::UnknownStatus(cut(spelled)))?,
+        };
+        let justification = match non_blank(request.justification.as_deref()) {
+            None => None,
+            Some(spelled) => Some(
+                VexJustification::from_wire(spelled)
+                    .ok_or_else(|| InvalidTriage::UnknownJustification(cut(spelled)))?,
+            ),
+        };
+        // VEX requires a justification for `not_affected`: without one the statement carries no
+        // information, and an exported document containing it would be invalid.
+        if matches!(
+            status,
+            TriageStatus::NotAffected | TriageStatus::PendingApproval
+        ) && justification.is_none()
+        {
+            return Err(InvalidTriage::JustificationRequired);
+        }
+        // An accepted risk is not an argument about the product, and it does not last (decision 0041).
+        if status == TriageStatus::WillNotFix {
+            if justification.is_some() {
+                return Err(InvalidTriage::AcceptanceJustified);
+            }
+            if request.expires_in_days.is_none() {
+                return Err(InvalidTriage::AcceptanceUndated);
+            }
+        }
+        if request
+            .comment
+            .as_deref()
+            .is_some_and(|c| c.chars().count() > MAX_COMMENT_LENGTH)
+        {
+            return Err(InvalidTriage::CommentTooLong);
+        }
+        Ok(Self {
+            status,
+            justification,
+            comment: request
+                .comment
+                .clone()
+                .filter(|c| non_blank(Some(c)).is_some()),
+            triaged_by: actor.to_owned(),
+            triaged_at: now,
+            expires_at: expiry_from(status, request.expires_in_days, now)?,
+        })
+    }
+
+    /// Sends a settling decision to the approval queue when its author cannot approve — **both**
+    /// settling statuses and the acceptance, asked of [`TriageStatus::is_settled`] rather than listed.
+    /// The status asked for travels with the queue, so the approver grants it or turns it down.
+    #[must_use]
+    pub fn queued(self, can_approve: bool) -> Queued {
+        if can_approve || !self.status.is_settled() {
+            return Queued {
+                decision: self,
+                requested: None,
+            };
+        }
+        let requested = self.status;
+        Queued {
+            decision: Self {
+                status: TriageStatus::PendingApproval,
+                ..self
+            },
+            requested: Some(requested),
+        }
+    }
+}
+
+/// The value a refusal quotes, cut: the answer must not be as large as the request.
+fn cut(value: &str) -> String {
+    value.chars().take(64).collect()
+}
+
+/// A review date, or none — Java's `Triage.expiryFrom`. Returning an issue under review clears any
+/// date: it is already in the queue. Calendar days in UTC, where a day is always 24 hours.
+pub fn expiry_from(
+    status: TriageStatus,
+    days: Option<i64>,
+    now: Instant,
+) -> Result<Option<Instant>, InvalidTriage> {
+    let Some(days) = days else { return Ok(None) };
+    if status == TriageStatus::UnderReview {
+        return Ok(None);
+    }
+    // Zero or negative is arithmetic gone wrong; read as "never" it would hide the mistake behind a
+    // suppression that never expires.
+    if days < 1 {
+        return Err(InvalidTriage::DelayTooShort);
+    }
+    // A date no engine stores (MySQL's DATETIME ends in 9999) failed at the write, as a 500.
+    if days > MAX_REVIEW_DAYS {
+        return Err(InvalidTriage::DelayTooLong);
+    }
+    Ok(Some(now + Duration::days(days)))
+}
+
+/// Is a decision past its review date? An issue under review has nothing to expire.
+#[must_use]
+pub fn is_expired(status: Option<TriageStatus>, expires_at: Option<Instant>, now: Instant) -> bool {
+    match (status, expires_at) {
+        (Some(TriageStatus::UnderReview), _) | (_, None) => false,
+        (_, Some(at)) => now >= at,
+    }
+}
+
+/// The ids of a bulk decision, each once, in the order first named — refused when there are none or
+/// more than [`MAX_BULK`]. A repeated id is one issue, decided once.
+pub fn selection(ids: &[i64]) -> Result<Vec<i64>, InvalidTriage> {
+    if ids.is_empty() {
+        return Err(InvalidTriage::NoIssue);
+    }
+    if ids.len() > MAX_BULK {
+        return Err(InvalidTriage::TooMany(ids.len()));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    Ok(ids.iter().copied().filter(|id| seen.insert(*id)).collect())
+}
+
+/// A decision as it is written, and — when it was queued for approval — the settled status it asked
+/// for, which stays on the issue and on the history row until somebody answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Queued {
+    pub decision: Decision,
+    pub requested: Option<TriageStatus>,
+}
+
+/// Who may settle directly: the four-eyes rule and its independence window, from the settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FourEyes {
+    pub required: bool,
+    /// Days during which an administrator's gesture on an account keeps it from approving that
+    /// administrator's requests; zero is off.
+    pub independence_days: i64,
+}
+
+impl FourEyes {
+    /// From the stored values: no row is the catalogue's default (`true`, 30 days); `isEnabled` is
+    /// exactly `"true"`, so a cleared value is off; an unreadable window is the default, and one
+    /// outside 0–3650 is brought to its bound.
+    #[must_use]
+    pub fn from_settings(required: Option<&str>, independence_days: Option<&str>) -> Self {
+        Self {
+            required: required.is_none_or(|v| v == "true"),
+            independence_days: independence_days
+                .and_then(|v| java_trim(v).parse::<i32>().ok())
+                .map_or(DEFAULT_INDEPENDENCE_DAYS, i64::from)
+                .clamp(0, MAX_INDEPENDENCE_DAYS),
+        }
+    }
+
+    /// With four-eyes on, only a role that approves settles directly.
+    #[must_use]
+    pub fn can_approve(self, role: crate::role::Role) -> bool {
+        !self.required || role.can_approve_triage()
+    }
+
+    /// The window an approval is checked over, `None` when the check is off.
+    #[must_use]
+    pub fn independence_window(self) -> Option<Duration> {
+        (self.required && self.independence_days > 0)
+            .then(|| Duration::days(self.independence_days))
+    }
+}
+
+/// The issue as the decision reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Current {
+    /// As stored: a value this version does not know is kept, never coerced.
+    pub status: String,
+    pub requested_status: Option<String>,
+}
+
+impl Current {
+    /// Whether a settling decision on this issue answers a request waiting for approval.
+    #[must_use]
+    pub fn origin_of(&self, decision: &Decision) -> TriageOrigin {
+        if self.status == TriageStatus::PendingApproval.wire_name() && decision.status.is_settled()
+        {
+            TriageOrigin::Approval
+        } else {
+            TriageOrigin::Manual
+        }
+    }
+
+    /// The status the history says the issue left: a row that never had one behaved as under review.
+    #[must_use]
+    pub fn from_status(&self) -> String {
+        if non_blank(Some(&self.status)).is_none() {
+            TriageStatus::UnderReview.wire_name().to_owned()
+        } else {
+            self.status.clone()
+        }
+    }
+}
+
+/// Why a decision about one issue is refused, beyond its input.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum Refusal {
+    #[error(transparent)]
+    Invalid(#[from] InvalidTriage),
+    /// Absent or hidden alike: a refusal must not confirm the issue exists.
+    #[error("Issue not found.")]
+    NotFound,
+    #[error(
+        "Four-eyes approval: this exemption was requested by {requester}, so it has to be approved by somebody else."
+    )]
+    SamePerson { requester: String },
+    #[error(
+        "{requester} {} within the last {window_days} days, so you cannot approve what {requester} asked for: four-eyes needs an approver {requester} did not administer. Somebody else has to approve it.",
+        done(*.gesture, "your account")
+    )]
+    NotIndependent {
+        requester: String,
+        gesture: AccountGesture,
+        window_days: i64,
+    },
+    #[error(
+        "This request asks for {requested}: approve it as {requested}, or turn it down (under_review or affected) and record your own decision. It cannot be granted as {granted}."
+    )]
+    ApprovalDiffers {
+        requested: String,
+        granted: TriageStatus,
+    },
+    #[error(
+        "The issue changed while this decision was being recorded — a scan or another person wrote it first. Nothing was recorded: read the issue again and repeat the decision."
+    )]
+    ChangedMeanwhile,
+}
+
+impl Refusal {
+    /// The problem code a screen translates.
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::Invalid(_) | Self::SamePerson { .. } => "invalid-request",
+            Self::NotFound => "not-found",
+            Self::NotIndependent { .. } => "approver-not-independent",
+            Self::ApprovalDiffers { .. } => "triage-approval-differs",
+            Self::ChangedMeanwhile => "issue-changed-meanwhile",
+        }
+    }
+}
+
+/// Four eyes counted as two people: the requester — the last actor the history shows putting the
+/// issue into the queue — cannot approve. An unknown requester (a request older than this check) is
+/// admitted rather than stranded.
+pub fn require_second_pair(requester: Option<&str>, approver: &str) -> Result<(), Refusal> {
+    let Some(requester) = requester.filter(|r| non_blank(Some(r)).is_some()) else {
+        return Ok(());
+    };
+    // `String.trim` and `equalsIgnoreCase`, as Java compares the two names.
+    if java_trim(requester).to_lowercase() == java_trim(approver).to_lowercase() {
+        return Err(Refusal::SamePerson {
+            requester: requester.to_owned(),
+        });
+    }
+    Ok(())
+}
+
+/// Granted as asked, or turned down: an approval naming another settling status than the one the
+/// request recorded is refused. A request that recorded nothing is granted as the approver chooses.
+pub fn require_as_requested(current: &Current, granted: TriageStatus) -> Result<(), Refusal> {
+    match &current.requested_status {
+        Some(requested)
+            if current.status == TriageStatus::PendingApproval.wire_name()
+                && granted.is_settled()
+                && requested != granted.wire_name() =>
+        {
+            Err(Refusal::ApprovalDiffers {
+                requested: requested.clone(),
+                granted,
+            })
+        }
+        _ => Ok(()),
+    }
+}
+
+/// What one decision writes onto one issue and into its history.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Transition {
+    pub from_status: String,
+    pub origin: TriageOrigin,
+    pub status: TriageStatus,
+    pub justification: Option<VexJustification>,
+    pub comment: Option<String>,
+    pub actor: String,
+    pub at: Instant,
+    pub expires_at: Option<Instant>,
+    /// Kept while the issue waits, cleared by any other decision.
+    pub requested: Option<TriageStatus>,
+}
+
+impl Transition {
+    #[must_use]
+    pub fn of(current: &Current, queued: &Queued) -> Self {
+        let decision = &queued.decision;
+        Self {
+            from_status: current.from_status(),
+            origin: current.origin_of(decision),
+            status: decision.status,
+            justification: decision.justification,
+            comment: decision.comment.clone(),
+            actor: decision.triaged_by.clone(),
+            at: decision.triaged_at,
+            expires_at: decision.expires_at,
+            requested: queued.requested,
+        }
+    }
+}
+
+/// Which decisions a SOC hears about — Java's `TriageSignals.of`: a settling status reached directly
+/// or as an approval, and a request sent back to a status that settles nothing.
+#[must_use]
+pub fn signal<'a>(
+    previous: impl IntoIterator<Item = &'a str>,
+    result: TriageStatus,
+) -> Option<SecurityEventType> {
+    let answers_a_request = previous
+        .into_iter()
+        .any(|p| TriageStatus::lenient(p) == Some(TriageStatus::PendingApproval));
+    if result.is_settled() {
+        return Some(if answers_a_request {
+            SecurityEventType::TriageApproved
+        } else {
+            SecurityEventType::TriageSettled
+        });
+    }
+    (answers_a_request && result != TriageStatus::PendingApproval)
+        .then_some(SecurityEventType::TriageRefused)
+}
+
+/// The audit entry's sentence for one decision — Java's, word for word.
+#[must_use]
+pub fn audit_description(
+    status: TriageStatus,
+    requested: Option<TriageStatus>,
+    justification: Option<VexJustification>,
+) -> String {
+    let asking = requested.map_or_else(String::new, |r| format!(" asking for \"{r}\""));
+    let why = justification.map_or_else(String::new, |j| format!(" ({j})"));
+    format!("Triage \"{status}\"{asking}{why}")
+}
+
+/// The one entry of a bulk decision: the audit log is never purged, and six hundred entries would
+/// bury every other one; each issue keeps its own transition in its history.
+#[must_use]
+pub fn bulk_audit_description(
+    status: TriageStatus,
+    count: usize,
+    justification: Option<VexJustification>,
+) -> String {
+    let why = justification.map_or_else(String::new, |j| format!(" ({j})"));
+    format!(
+        "Bulk triage \"{status}\" on {count} issues{why} — per-issue transitions are in each issue's triage history"
+    )
+}
+
+#[cfg(test)]
+mod tests;
