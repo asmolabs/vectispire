@@ -44,6 +44,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         config.keys,
         config.scanning,
         outbound,
+    )?
+    .with_access(
+        config.scim,
+        vectispire_domain::bearer_ceiling::FailureCeiling::new(
+            config.bearer_failures.0,
+            config.bearer_failures.1,
+        ),
     )?;
     if let Some((username, password)) = &config.bootstrap {
         bootstrap(&state, username, password).await?;

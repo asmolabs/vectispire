@@ -3,8 +3,9 @@
 use crate::api::Api;
 use crate::i18n::{Lang, Text};
 use crate::pages::{
-    Accounts, Agents, ApiKeys, AuditLog, ChangePassword, Containers, Dashboard, GatePolicies,
-    IssueDetail, Issues, Login, NotFound, Repositories, SarifSources, ScanDetail, Scans, Teams,
+    Accounts, Agents, ApiKeys, AuditLog, ChangePassword, Containers, Credentials, Dashboard,
+    GatePolicies, IssueDetail, Issues, Login, NotFound, Repositories, SarifSources, ScanDetail,
+    Scans, Teams,
 };
 use crate::session::{Session, SessionSignal, use_session};
 use dioxus::prelude::*;
@@ -19,6 +20,8 @@ pub enum Route {
         Repositories {},
         #[route("/containers")]
         Containers {},
+        #[route("/credentials")]
+        Credentials {},
         #[route("/issues")]
         Issues {},
         #[route("/issues/:id")]
@@ -104,6 +107,7 @@ fn Shell() -> Element {
                     Link { to: Route::Accounts {}, {Text::MenuUsers.get(l)} }
                     Link { to: Route::Teams {}, {Text::MenuTeams.get(l)} }
                     Link { to: Route::ApiKeys {}, {Text::MenuApiKeys.get(l)} }
+                    Link { to: Route::Credentials {}, {Text::MenuCredentials.get(l)} }
                 }
                 span { class: "spacer" }
                 button {

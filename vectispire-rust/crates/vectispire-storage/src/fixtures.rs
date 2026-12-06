@@ -430,6 +430,25 @@ impl HeldTriage {
     }
 }
 
+/// A statement run in a transaction left open — another instance's write, holding its row locks until
+/// `commit`. No parameters: a test's literal, spelled for the engine.
+pub async fn held_statement(db: &Database, sql: &str) -> Result<HeldTriage> {
+    Ok(match db.pool() {
+        Pool::MySql(pool) => {
+            let mut transaction = pool.begin().await?;
+            sqlx::raw_sql(sql).execute(&mut *transaction).await?;
+            HeldTriage::MySql(transaction)
+        }
+        Pool::Postgres(pool) => {
+            let mut transaction = pool.begin().await?;
+            sqlx::raw_sql(&Engine::Postgres.sql(sql))
+                .execute(&mut *transaction)
+                .await?;
+            HeldTriage::Postgres(transaction)
+        }
+    })
+}
+
 /// How many statements on this database wait for a row lock — to know a racing writer has read and is
 /// now blocked, rather than sleeping and hoping. Narrowed to this database: the server is shared.
 pub async fn lock_waits(db: &Database) -> Result<i64> {

@@ -14,7 +14,7 @@ Several ASVS requirements ask not for a control but for a document: this one. Ea
 | OIDC single sign-on | not ported — `GET /api/v1/auth/methods` answers `configured: false` | — |
 | Integration API keys | not ported — no route accepts them | — |
 | Agent keys → `/api/v1/agent/*` | **in service** — an integration key with the `agent` scope, belonging to an enabled agent, as `Authorization: Bearer` or `X-API-Key`; looked up by its 12-character prefix, verified by Argon2id, refused when expired; every refusal one 401 sentence, a disabled agent named | `crates/vectispire-server/src/agent_auth.rs` |
-| SCIM (provisioning) | not ported | — |
+| SCIM token → `/scim/v2/*` | **in service** while `VECTISPIRE_SCIM_ENABLED` is on with a token of at least 32 characters — compared in constant time, recognised on the SCIM routes and nowhere else (every other route is 401 to it); a session or a key on `/scim` is 403 and audited `ACCESS_DENIED` | `crates/vectispire-server/src/scim_auth.rs` |
 
 No other pathway exists: the only routes reachable without a session are listed in `ANONYMOUS`
 (`crates/vectispire-server/src/auth.rs`) — health, sign-in, sign-in methods — and a test calls every route
@@ -29,6 +29,7 @@ without a credential to check it.
 | Sign-in failures of an account from one client | 5 / 15 min | per account **and** per typed name (case folded), per address | 429, `Retry-After`, `retryAfterSeconds` |
 | Sign-in failures of an account from everywhere | 50 / 15 min | per account and per typed name | same |
 | Sign-in failures of a client, all accounts | 20 / 15 min | per address | same |
+| Refused bearer credentials (session tokens, API keys, the SCIM token) | 60 / 5 min (`VECTISPIRE_BEARER_FAILURES_PER_WINDOW`, `_WINDOW`); only failures, only requests carrying one | per address (/64 in IPv6) | 429, `Retry-After`, `retryAfterSeconds`; one `ACCESS_DENIED` entry when the budget empties, signalled to the SIEM (`BEARER_TOKEN_THROTTLED`) |
 | Concurrent Argon2 derivations | 4, 10 s wait | process | 503, `Retry-After: 5` |
 | Request body | 1 MiB | every route | 413 |
 | Page size | 1 to 500 on a page boundary (`ListWindow`), on every list — anything else refused, never cut | route | 400 |

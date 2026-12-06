@@ -56,6 +56,9 @@ impl FromRequestParts<AppState> for AgentCaller {
         let agent = agents::agent_for_key(&state.db, &key.id)
             .await?
             .ok_or_else(unauthorized)?;
+        // An agent, enabled or not, is somebody for the bearer ceiling — as Java's filter finds it. A refusal
+        // above is left for the ceiling to classify, since a session on this route is somebody too.
+        crate::bearer_ceiling::resolved(parts, true);
         if !agent.enabled {
             return Err(ApiError::unauthorized(format!(
                 "Agent \"{}\" is disabled.",

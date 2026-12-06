@@ -56,6 +56,18 @@ required-features = ["db-tests"]
 name = "targets"
 required-features = ["db-tests"]
 
+[[test]]
+name = "credentials"
+required-features = ["db-tests"]
+
+[[test]]
+name = "scheduler"
+required-features = ["db-tests"]
+
+[[test]]
+name = "scim"
+required-features = ["db-tests"]
+
 [[bin]]
 name = "vectispire"
 path = "src/main.rs"

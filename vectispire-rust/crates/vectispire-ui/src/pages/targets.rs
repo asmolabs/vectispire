@@ -10,7 +10,9 @@ use dioxus::prelude::*;
 use vectispire_domain::api::RepositorySummary;
 use vectispire_domain::repository_url;
 use vectispire_domain::schedule::ScheduleMode;
-use vectispire_domain::target_admin::{ContainerRequest, CredentialChoices, RepositoryRequest};
+use vectispire_domain::target_admin::{
+    ContainerRequest, CredentialChoices, ProjectChoice, RepositoryRequest,
+};
 use vectispire_domain::target_view::{ContainerSummary, ScheduleInForce};
 
 /// The schedule in force, in words: `manual only`, `cron 0 2 * * *`, `every 60 min`, `… (default)`.
@@ -81,7 +83,60 @@ pub fn deletion_body(lang: Lang, name: &str, open_issues: i64) -> String {
 pub enum TargetAction {
     Edit(i64),
     Scan(i64),
+    /// Into a project, out of one, or from one to another.
+    File(i64),
     Delete(i64),
+}
+
+/// Filing a target into a project — an access change, said as one: whoever holds a project's grant sees
+/// what is filed in it. Pure: the choice is the form's, each gesture an event.
+#[component]
+pub fn ProjectFiling(
+    lang: Lang,
+    name: String,
+    current: Option<i64>,
+    current_name: Option<String>,
+    projects: Vec<ProjectChoice>,
+    on_file: EventHandler<i64>,
+    on_remove: EventHandler<i64>,
+    on_cancel: EventHandler<()>,
+) -> Element {
+    let l = lang;
+    let others: Vec<ProjectChoice> = projects
+        .into_iter()
+        .filter(|project| Some(project.id) != current)
+        .collect();
+    let mut chosen = use_signal(|| others.first().map(|p| p.id));
+    rsx! {
+        aside { class: "filing", aria_label: fill(Text::FilingTitle.get(l), &[("name", &name)]),
+            h2 { {fill(Text::FilingTitle.get(l), &[("name", &name)])} }
+            p {
+                match (current, current_name.as_deref()) {
+                    (Some(_), Some(project)) => fill(Text::FilingCurrent.get(l), &[("project", project)]),
+                    _ => Text::FilingNone.get(l).to_owned(),
+                }
+            }
+            p { small { {Text::FilingHint.get(l)} } }
+            if others.is_empty() {
+                p { {Text::FilingNoProjects.get(l)} }
+            } else {
+                label { {Text::FilingChoose.get(l)}
+                    select { onchange: move |e| chosen.set(e.value().parse().ok()),
+                        for project in others.iter() {
+                            option { key: "{project.id}", value: "{project.id}", selected: chosen() == Some(project.id), "{project.name}" }
+                        }
+                    }
+                }
+                button { r#type: "button", onclick: move |_| if let Some(project) = chosen() { on_file.call(project) },
+                    {Text::FilingFileBtn.get(l)} }
+            }
+            if let (Some(project), Some(project_name)) = (current, current_name.clone()) {
+                button { r#type: "button", class: "danger", onclick: move |_| on_remove.call(project),
+                    {fill(Text::FilingRemoveBtn.get(l), &[("project", &project_name)])} }
+            }
+            button { r#type: "button", onclick: move |_| on_cancel.call(()), {Text::CommonCancel.get(l)} }
+        }
+    }
 }
 
 /// The repositories' table. The actions are an administrator's, and offered only to one.
@@ -167,6 +222,10 @@ pub fn RepositoryTable(
                                                 aria_label: fill(Text::RepositoriesAriaEdit.get(l), &[("name", &name)]),
                                                 onclick: move |_| on_action.call(TargetAction::Edit(id)), "✎"
                                             }
+                                            button { r#type: "button",
+                                                aria_label: fill(Text::FilingAria.get(l), &[("name", &name)]),
+                                                onclick: move |_| on_action.call(TargetAction::File(id)), "⇄"
+                                            }
                                             button { r#type: "button", class: "danger",
                                                 aria_label: fill(Text::RepositoriesAriaDelete.get(l), &[("name", &name)]),
                                                 onclick: move |_| on_action.call(TargetAction::Delete(id)), "✕"
@@ -234,6 +293,10 @@ pub fn ContainerTable(
                                             button { r#type: "button",
                                                 aria_label: fill(Text::ContainersAriaEdit.get(l), &[("name", &name)]),
                                                 onclick: move |_| on_action.call(TargetAction::Edit(id)), "✎"
+                                            }
+                                            button { r#type: "button",
+                                                aria_label: fill(Text::FilingAria.get(l), &[("name", &name)]),
+                                                onclick: move |_| on_action.call(TargetAction::File(id)), "⇄"
                                             }
                                             button { r#type: "button", class: "danger",
                                                 aria_label: fill(Text::ContainersAriaDelete.get(l), &[("name", &name)]),

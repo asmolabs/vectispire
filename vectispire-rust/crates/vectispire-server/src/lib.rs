@@ -6,6 +6,7 @@
 
 pub mod agent_auth;
 pub mod auth;
+pub mod bearer_ceiling;
 pub mod clock;
 pub mod config;
 pub mod dispatch;
@@ -20,6 +21,8 @@ pub mod pinned;
 pub mod prepare;
 pub mod relay;
 pub mod routes;
+pub mod scheduler;
+pub mod scim_auth;
 pub mod send;
 pub mod siem;
 pub mod state;

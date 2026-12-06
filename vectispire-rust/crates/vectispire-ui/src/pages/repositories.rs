@@ -6,13 +6,14 @@
 use super::Confirm;
 use super::failure_text;
 use super::targets::{
-    RepositoryDraft, RepositoryForm, RepositoryTable, TargetAction, deletion_body,
+    ProjectFiling, RepositoryDraft, RepositoryForm, RepositoryTable, TargetAction, deletion_body,
 };
 use crate::api::Api;
 use crate::app::use_lang;
 use crate::i18n::{Text, fill};
 use crate::session::use_session;
 use dioxus::prelude::*;
+use vectispire_domain::target::{RepositoryId, ScanTarget};
 use vectispire_domain::target_admin::CredentialChoices;
 
 /// The form open on the page: a new repository, or one being changed.
@@ -55,6 +56,22 @@ pub fn Repositories() -> Element {
     let mut editing = use_signal(|| None::<Editing>);
     let mut draft = use_signal(RepositoryDraft::default);
     let mut confirming = use_signal(|| None::<i64>);
+    // The projects a target may be filed into, asked only of an administrator.
+    let projects = use_resource({
+        let api = api.clone();
+        move || {
+            let api = api.clone();
+            let token = token();
+            async move {
+                if administers {
+                    api.projects(&token).await.unwrap_or_default()
+                } else {
+                    Vec::new()
+                }
+            }
+        }
+    });
+    let mut filing = use_signal(|| None::<i64>);
     let mut error = use_signal(|| None::<String>);
     let mut notice = use_signal(|| None::<String>);
     let rows = list
@@ -117,6 +134,7 @@ pub fn Repositories() -> Element {
                     }
                 }
                 TargetAction::Delete(id) => confirming.set(Some(id)),
+                TargetAction::File(id) => filing.set(Some(id)),
                 TargetAction::Scan(id) => {
                     let name = rows
                         .iter()
@@ -143,6 +161,47 @@ pub fn Repositories() -> Element {
                     });
                 }
             }
+        }
+    };
+
+    // Into a project (`Some`), or out of the one it is in (`None` after the project left).
+    let refile = {
+        let api = api.clone();
+        move |(id, project, into, name): (i64, i64, bool, String)| {
+            filing.set(None);
+            let api = api.clone();
+            let project_name = projects
+                .read()
+                .as_ref()
+                .and_then(|all| all.iter().find(|p| p.id == project).map(|p| p.name.clone()))
+                .unwrap_or_default();
+            spawn(async move {
+                let target = ScanTarget::Repository(RepositoryId(id));
+                let outcome = if into {
+                    api.file_into_project(&token(), project, target).await
+                } else {
+                    api.remove_from_project(&token(), project, target).await
+                };
+                match outcome {
+                    Ok(()) => {
+                        error.set(None);
+                        notice.set(Some(if into {
+                            fill(
+                                Text::FilingDone.get(l),
+                                &[("name", &name), ("project", &project_name)],
+                            )
+                        } else {
+                            fill(Text::FilingRemoved.get(l), &[("name", &name)])
+                        }));
+                        list.restart();
+                    }
+                    Err(failure) => error.set(Some(format!(
+                        "{} {}",
+                        Text::FilingError.get(l),
+                        failure_text(l, &failure)
+                    ))),
+                }
+            });
         }
     };
 
@@ -184,6 +243,17 @@ pub fn Repositories() -> Element {
                     on_change: move |next| draft.set(next),
                     on_submit: submit.clone(),
                     on_cancel: move |()| { editing.set(None); error.set(None); },
+                }
+            }
+            if let Some(id) = filing() {
+                if let Some(row) = rows.iter().find(|r| r.id == id) {
+                    ProjectFiling { lang: l, name: row.display_name.clone(), current: row.project_id,
+                        current_name: row.project_name.clone(),
+                        projects: projects.read().clone().unwrap_or_default(),
+                        on_file: { let mut refile = refile.clone(); let name = row.display_name.clone(); move |project| refile((id, project, true, name.clone())) },
+                        on_remove: { let mut refile = refile.clone(); let name = row.display_name.clone(); move |project| refile((id, project, false, name.clone())) },
+                        on_cancel: move |()| filing.set(None),
+                    }
                 }
             }
             if let Some(id) = confirming() {

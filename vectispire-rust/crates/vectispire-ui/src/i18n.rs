@@ -1130,6 +1130,128 @@ pub enum Text {
     TargetsDeleteBodyOne,
     /// `repositories.delete_body_other`
     TargetsDeleteBodyOther,
+    /// `menu.credentials` (this interface's)
+    MenuCredentials,
+    /// `ssh_keys.title`
+    SshKeysTitle,
+    /// `ssh_keys.subtitle`
+    SshKeysSubtitle,
+    /// `ssh_keys.add_key_btn`
+    SshKeysAddKeyBtn,
+    /// `ssh_keys.modal_title`
+    SshKeysModalTitle,
+    /// `ssh_keys.name_placeholder`
+    SshKeysNamePlaceholder,
+    /// `ssh_keys.private_key_label`
+    SshKeysPrivateKeyLabel,
+    /// `ssh_keys.private_key_hint`
+    SshKeysPrivateKeyHint,
+    /// `ssh_keys.private_key_placeholder`
+    SshKeysPrivateKeyPlaceholder,
+    /// `ssh_keys.public_key_label`
+    SshKeysPublicKeyLabel,
+    /// `ssh_keys.public_key_hint`
+    SshKeysPublicKeyHint,
+    /// `ssh_keys.generation_notice`
+    SshKeysGenerationNotice,
+    /// `ssh_keys.no_keys`
+    SshKeysNoKeys,
+    /// `ssh_keys.added`
+    SshKeysAdded,
+    /// `ssh_keys.encryption`
+    SshKeysEncryption,
+    /// `ssh_keys.repositories`
+    SshKeysRepositories,
+    /// `ssh_keys.aria_delete`
+    SshKeysAriaDelete,
+    /// this interface's
+    SshKeysDeleteQuestion,
+    /// `ssh_keys.delete_confirm`, said once nothing uses it
+    SshKeysDeleteConsequence,
+    /// `ssh_keys.error_load`
+    SshKeysErrorLoad,
+    /// `ssh_keys.error_add`
+    SshKeysErrorAdd,
+    /// `ssh_keys.error_delete`
+    SshKeysErrorDelete,
+    /// `ssh_keys.encryption_status.current`
+    SshKeysEncryptionCurrent,
+    /// `ssh_keys.encryption_status.rotate`
+    SshKeysEncryptionRotate,
+    /// `ssh_keys.encryption_status.unreadable`
+    SshKeysEncryptionUnreadable,
+    /// `ssh_keys.encryption_status.current_hint`
+    SshKeysCurrentHint,
+    /// `ssh_keys.encryption_status.previous_key_hint`
+    SshKeysPreviousKeyHint,
+    /// `ssh_keys.encryption_status.unreadable_hint`
+    SshKeysUnreadableHint,
+    /// this interface's
+    CredentialsInUse,
+    /// this interface's
+    CredentialsAdded,
+    /// `git_tokens.title`
+    GitTokensTitle,
+    /// `git_tokens.subtitle`
+    GitTokensSubtitle,
+    /// `git_tokens.add_btn`
+    GitTokensAddBtn,
+    /// `git_tokens.modal_title`
+    GitTokensModalTitle,
+    /// `git_tokens.name_placeholder`
+    GitTokensNamePlaceholder,
+    /// `git_tokens.host`
+    GitTokensHost,
+    /// `git_tokens.host_hint`
+    GitTokensHostHint,
+    /// `git_tokens.username`
+    GitTokensUsername,
+    /// `git_tokens.username_hint`
+    GitTokensUsernameHint,
+    /// `git_tokens.token`
+    GitTokensToken,
+    /// `git_tokens.token_hint`
+    GitTokensTokenHint,
+    /// `git_tokens.none`
+    GitTokensNone,
+    /// this interface's
+    GitTokensDeleteQuestion,
+    /// `git_tokens.delete_confirm`, said once nothing uses it
+    GitTokensDeleteConsequence,
+    /// `git_tokens.error_load`
+    GitTokensErrorLoad,
+    /// `git_tokens.error_add`
+    GitTokensErrorAdd,
+    /// `git_tokens.error_delete`
+    GitTokensErrorDelete,
+    /// `git_tokens.encryption_status.previous_key_hint`
+    GitTokensPreviousKeyHint,
+    /// `git_tokens.encryption_status.unreadable_hint`
+    GitTokensUnreadableHint,
+    /// this interface's
+    FilingAria,
+    /// this interface's
+    FilingTitle,
+    /// this interface's
+    FilingCurrent,
+    /// this interface's
+    FilingNone,
+    /// this interface's
+    FilingChoose,
+    /// this interface's
+    FilingFileBtn,
+    /// this interface's
+    FilingRemoveBtn,
+    /// this interface's
+    FilingHint,
+    /// this interface's
+    FilingNoProjects,
+    /// this interface's
+    FilingError,
+    /// this interface's
+    FilingDone,
+    /// this interface's
+    FilingRemoved,
 }
 
 impl Text {
@@ -2670,6 +2792,196 @@ impl Text {
             (Self::TargetsDeleteBodyOther, Lang::Fr) => {
                 "{{name}} et tout son historique — analyses, constats et {{count}} constats en cours — seront supprimés, avec les accès et les clés d’API qui lui sont restreints. C'est définitif."
             }
+            (Self::MenuCredentials, Lang::En) => "Clone credentials",
+            (Self::MenuCredentials, Lang::Fr) => "Identifiants de clonage",
+            (Self::SshKeysTitle, Lang::En) => "SSH keys",
+            (Self::SshKeysTitle, Lang::Fr) => "Clés SSH",
+            (Self::SshKeysSubtitle, Lang::En) => {
+                "The deployment keys used to clone private repositories."
+            }
+            (Self::SshKeysSubtitle, Lang::Fr) => {
+                "Clés de déploiement chiffrées utilisées pour cloner les dépôts Git privés."
+            }
+            (Self::SshKeysAddKeyBtn, Lang::En) => "Add a key",
+            (Self::SshKeysAddKeyBtn, Lang::Fr) => "Ajouter une clé",
+            (Self::SshKeysModalTitle, Lang::En) => "Add an SSH key",
+            (Self::SshKeysModalTitle, Lang::Fr) => "Ajouter une clé SSH",
+            (Self::SshKeysNamePlaceholder, Lang::En) => "deploy-github",
+            (Self::SshKeysNamePlaceholder, Lang::Fr) => "deploy-github",
+            (Self::SshKeysPrivateKeyLabel, Lang::En) => "Private key (OpenSSH format)",
+            (Self::SshKeysPrivateKeyLabel, Lang::Fr) => "Clé privée (Format OpenSSH)",
+            (Self::SshKeysPrivateKeyHint, Lang::En) => {
+                "Encrypted with AES-256-GCM before writing to the database, under ENCRYPTION_KEY. The clear key is never stored and never returned over this API."
+            }
+            (Self::SshKeysPrivateKeyHint, Lang::Fr) => {
+                "Chiffrée en AES-256-GCM avant écriture en base avec ENCRYPTION_KEY. La clé en clair n'est jamais stockée ni retournée par l'API."
+            }
+            (Self::SshKeysPrivateKeyPlaceholder, Lang::En) => "-----BEGIN OPENSSH PRIVATE KEY-----",
+            (Self::SshKeysPrivateKeyPlaceholder, Lang::Fr) => "-----BEGIN OPENSSH PRIVATE KEY-----",
+            (Self::SshKeysPublicKeyLabel, Lang::En) => "Public key",
+            (Self::SshKeysPublicKeyLabel, Lang::Fr) => "Clé publique",
+            (Self::SshKeysPublicKeyHint, Lang::En) => {
+                "Optional, but recommended: it allows Vectispire to display the key's fingerprint without having to decrypt its private half."
+            }
+            (Self::SshKeysPublicKeyHint, Lang::Fr) => {
+                "Optionnelle mais recommandée : permet à Vectispire d'afficher l'empreinte sans avoir à déchiffrer la partie privée."
+            }
+            (Self::SshKeysGenerationNotice, Lang::En) => {
+                "Generating a pair from the interface is not ported yet. Generate one with ssh-keygen -t ed25519, then paste the private half here."
+            }
+            (Self::SshKeysGenerationNotice, Lang::Fr) => {
+                "La génération de biclé depuis l'interface n'est pas encore portée. Générez-en une avec ssh-keygen -t ed25519, puis collez la clé privée ici."
+            }
+            (Self::SshKeysNoKeys, Lang::En) => "No key registered.",
+            (Self::SshKeysNoKeys, Lang::Fr) => "Aucune clé enregistrée.",
+            (Self::SshKeysAdded, Lang::En) => "Added",
+            (Self::SshKeysAdded, Lang::Fr) => "Ajoutée le",
+            (Self::SshKeysEncryption, Lang::En) => "Encryption",
+            (Self::SshKeysEncryption, Lang::Fr) => "Chiffrement",
+            (Self::SshKeysRepositories, Lang::En) => "Repositories",
+            (Self::SshKeysRepositories, Lang::Fr) => "Dépôts",
+            (Self::SshKeysAriaDelete, Lang::En) => "Delete {{name}}",
+            (Self::SshKeysAriaDelete, Lang::Fr) => "Supprimer {{name}}",
+            (Self::SshKeysDeleteQuestion, Lang::En) => "Delete the SSH key {{name}}?",
+            (Self::SshKeysDeleteQuestion, Lang::Fr) => "Supprimer la clé SSH {{name}} ?",
+            (Self::SshKeysDeleteConsequence, Lang::En) => {
+                "No repository uses it. Its encrypted private half is deleted and cannot be recovered."
+            }
+            (Self::SshKeysDeleteConsequence, Lang::Fr) => {
+                "Aucun dépôt ne l'utilise. Sa partie privée chiffrée est supprimée et ne peut pas être récupérée."
+            }
+            (Self::SshKeysErrorLoad, Lang::En) => "Could not load the key list.",
+            (Self::SshKeysErrorLoad, Lang::Fr) => "Impossible de charger la liste des clés.",
+            (Self::SshKeysErrorAdd, Lang::En) => "Could not add this key.",
+            (Self::SshKeysErrorAdd, Lang::Fr) => "Impossible d'ajouter cette clé.",
+            (Self::SshKeysErrorDelete, Lang::En) => "The deletion failed.",
+            (Self::SshKeysErrorDelete, Lang::Fr) => "La suppression a échoué.",
+            (Self::SshKeysEncryptionCurrent, Lang::En) => "OK",
+            (Self::SshKeysEncryptionCurrent, Lang::Fr) => "OK",
+            (Self::SshKeysEncryptionRotate, Lang::En) => "Rotate",
+            (Self::SshKeysEncryptionRotate, Lang::Fr) => "À faire tourner",
+            (Self::SshKeysEncryptionUnreadable, Lang::En) => "Unreadable",
+            (Self::SshKeysEncryptionUnreadable, Lang::Fr) => "Illisible",
+            (Self::SshKeysCurrentHint, Lang::En) => "Encrypted with the current encryption key.",
+            (Self::SshKeysCurrentHint, Lang::Fr) => "Chiffrée avec la clé de chiffrement actuelle.",
+            (Self::SshKeysPreviousKeyHint, Lang::En) => {
+                "Encrypted with a previous encryption key. Add it again to move it under ENCRYPTION_KEY, move the repositories to the new key, and delete this one — and if it dates from the default key published in the repository, its private half is public: generate a new pair."
+            }
+            (Self::SshKeysPreviousKeyHint, Lang::Fr) => {
+                "Chiffrée avec une clé de chiffrement précédente. Ajoutez-la à nouveau pour la passer sous ENCRYPTION_KEY, déplacez les dépôts vers la nouvelle et supprimez celle-ci — et si elle date de la clé par défaut publiée dans le dépôt, sa moitié privée est publique : générez une nouvelle paire."
+            }
+            (Self::SshKeysUnreadableHint, Lang::En) => {
+                "No configured key decrypts this value: the next clone that needs it will fail. Add the previous key to VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS, or replace this SSH key."
+            }
+            (Self::SshKeysUnreadableHint, Lang::Fr) => {
+                "Aucune clé configurée ne déchiffre cette valeur : le prochain clone qui en a besoin échouera. Ajoutez la clé précédente à VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS, ou remplacez cette clé SSH."
+            }
+            (Self::CredentialsInUse, Lang::En) => {
+                "Used by {{count}} repository(ies): detach it from them before deleting it."
+            }
+            (Self::CredentialsInUse, Lang::Fr) => {
+                "Utilisé par {{count}} dépôt(s) : détachez-le de ces dépôts avant de le supprimer."
+            }
+            (Self::CredentialsAdded, Lang::En) => {
+                "{{name}} added. Its secret is stored encrypted and will not be shown again."
+            }
+            (Self::CredentialsAdded, Lang::Fr) => {
+                "{{name}} ajouté. Son secret est stocké chiffré et ne sera plus jamais affiché."
+            }
+            (Self::GitTokensTitle, Lang::En) => "HTTPS tokens",
+            (Self::GitTokensTitle, Lang::Fr) => "Jetons HTTPS",
+            (Self::GitTokensSubtitle, Lang::En) => {
+                "Access tokens repositories clone with over HTTPS. Each is bound to one host and is sent to no other."
+            }
+            (Self::GitTokensSubtitle, Lang::Fr) => {
+                "Les jetons d’accès avec lesquels les dépôts sont clonés en HTTPS. Chacun est lié à un hôte et n’est envoyé à aucun autre."
+            }
+            (Self::GitTokensAddBtn, Lang::En) => "Add a token",
+            (Self::GitTokensAddBtn, Lang::Fr) => "Ajouter un jeton",
+            (Self::GitTokensModalTitle, Lang::En) => "Add an HTTPS token",
+            (Self::GitTokensModalTitle, Lang::Fr) => "Ajouter un jeton HTTPS",
+            (Self::GitTokensNamePlaceholder, Lang::En) => "gitlab-ci-read",
+            (Self::GitTokensNamePlaceholder, Lang::Fr) => "gitlab-ci-lecture",
+            (Self::GitTokensHost, Lang::En) => "Host",
+            (Self::GitTokensHost, Lang::Fr) => "Hôte",
+            (Self::GitTokensHostHint, Lang::En) => {
+                "The bare host name, as in the repository URL: gitlab.example.com — no scheme, port or path. The token is only ever sent to this host."
+            }
+            (Self::GitTokensHostHint, Lang::Fr) => {
+                "Le nom d’hôte seul, tel qu’il figure dans l’URL du dépôt : gitlab.example.com — sans schéma, port ni chemin. Le jeton n’est jamais envoyé qu’à cet hôte."
+            }
+            (Self::GitTokensUsername, Lang::En) => "Username",
+            (Self::GitTokensUsername, Lang::Fr) => "Nom d’utilisateur",
+            (Self::GitTokensUsernameHint, Lang::En) => {
+                "Some providers expect a particular username with a token (Bitbucket, some GitLab setups). Left empty, the provider default is used."
+            }
+            (Self::GitTokensUsernameHint, Lang::Fr) => {
+                "Certains hébergeurs attendent un nom d’utilisateur précis avec un jeton (Bitbucket, certaines installations GitLab). Laissé vide, celui par défaut de l’hébergeur est utilisé."
+            }
+            (Self::GitTokensToken, Lang::En) => "Token",
+            (Self::GitTokensToken, Lang::Fr) => "Jeton",
+            (Self::GitTokensTokenHint, Lang::En) => {
+                "A read-only token is enough to clone. It is stored encrypted and never shown again."
+            }
+            (Self::GitTokensTokenHint, Lang::Fr) => {
+                "Un jeton en lecture seule suffit pour cloner. Il est stocké chiffré et n’est plus jamais affiché."
+            }
+            (Self::GitTokensNone, Lang::En) => "No HTTPS token yet.",
+            (Self::GitTokensNone, Lang::Fr) => "Aucun jeton HTTPS pour l’instant.",
+            (Self::GitTokensDeleteQuestion, Lang::En) => "Delete the HTTPS token {{name}}?",
+            (Self::GitTokensDeleteQuestion, Lang::Fr) => "Supprimer le jeton HTTPS {{name}} ?",
+            (Self::GitTokensDeleteConsequence, Lang::En) => {
+                "No repository uses it. The encrypted token is deleted and cannot be recovered; revoke it at its forge too."
+            }
+            (Self::GitTokensDeleteConsequence, Lang::Fr) => {
+                "Aucun dépôt ne l’utilise. Le jeton chiffré est supprimé et ne peut pas être récupéré ; révoquez-le aussi chez son hébergeur."
+            }
+            (Self::GitTokensErrorLoad, Lang::En) => "Could not load the HTTPS tokens.",
+            (Self::GitTokensErrorLoad, Lang::Fr) => "Impossible de charger les jetons HTTPS.",
+            (Self::GitTokensErrorAdd, Lang::En) => "Could not add the token.",
+            (Self::GitTokensErrorAdd, Lang::Fr) => "Impossible d’ajouter le jeton.",
+            (Self::GitTokensErrorDelete, Lang::En) => "Could not delete the token.",
+            (Self::GitTokensErrorDelete, Lang::Fr) => "Impossible de supprimer le jeton.",
+            (Self::GitTokensPreviousKeyHint, Lang::En) => {
+                "Encrypted with a previous encryption key. Add it again to move it under ENCRYPTION_KEY, then delete this one."
+            }
+            (Self::GitTokensPreviousKeyHint, Lang::Fr) => {
+                "Chiffré avec une clé de chiffrement précédente. Ajoutez-le à nouveau pour le placer sous ENCRYPTION_KEY, puis supprimez celui-ci."
+            }
+            (Self::GitTokensUnreadableHint, Lang::En) => {
+                "No configured key decrypts this token: the next clone that needs it will fail. Add the previous key to VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS, or replace this token."
+            }
+            (Self::GitTokensUnreadableHint, Lang::Fr) => {
+                "Aucune clé configurée ne déchiffre ce jeton : le prochain clonage qui en a besoin échouera. Ajoutez l’ancienne clé à VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS, ou remplacez ce jeton."
+            }
+            (Self::FilingAria, Lang::En) => "File {{name}} into a project",
+            (Self::FilingAria, Lang::Fr) => "Classer {{name}} dans un projet",
+            (Self::FilingTitle, Lang::En) => "Project of {{name}}",
+            (Self::FilingTitle, Lang::Fr) => "Projet de {{name}}",
+            (Self::FilingCurrent, Lang::En) => "Filed in {{project}}.",
+            (Self::FilingCurrent, Lang::Fr) => "Classé dans {{project}}.",
+            (Self::FilingNone, Lang::En) => "In no project.",
+            (Self::FilingNone, Lang::Fr) => "Dans aucun projet.",
+            (Self::FilingChoose, Lang::En) => "Project",
+            (Self::FilingChoose, Lang::Fr) => "Projet",
+            (Self::FilingFileBtn, Lang::En) => "File here",
+            (Self::FilingFileBtn, Lang::Fr) => "Classer ici",
+            (Self::FilingRemoveBtn, Lang::En) => "Remove from {{project}}",
+            (Self::FilingRemoveBtn, Lang::Fr) => "Retirer de {{project}}",
+            (Self::FilingHint, Lang::En) => {
+                "Whoever holds a project's grant sees what is filed in it: filing, moving or removing a target changes who sees it, at once."
+            }
+            (Self::FilingHint, Lang::Fr) => {
+                "Qui détient l’accès à un projet voit ce qui y est classé : classer, déplacer ou retirer une cible change aussitôt qui la voit."
+            }
+            (Self::FilingNoProjects, Lang::En) => "No project exists yet.",
+            (Self::FilingNoProjects, Lang::Fr) => "Aucun projet n’existe encore.",
+            (Self::FilingError, Lang::En) => "The filing failed.",
+            (Self::FilingError, Lang::Fr) => "Le classement a échoué.",
+            (Self::FilingDone, Lang::En) => "{{name}} filed into {{project}}.",
+            (Self::FilingDone, Lang::Fr) => "{{name}} classé dans {{project}}.",
+            (Self::FilingRemoved, Lang::En) => "{{name}} removed from its project.",
+            (Self::FilingRemoved, Lang::Fr) => "{{name}} retiré de son projet.",
         }
     }
 }

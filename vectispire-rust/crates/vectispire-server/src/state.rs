@@ -34,6 +34,11 @@ pub struct Inner {
     pub inbound: crate::inbound::Inbound,
     /// Each integration key's request budget: a leaked or looping key cannot flood the control plane.
     pub key_budget: crate::auth::KeyBudget,
+    /// SCIM provisioning's token and its binding rule ([`crate::scim_auth`]).
+    pub scim: crate::scim_auth::ScimSettings,
+    /// The refused bearer tokens each client has spent ([`crate::bearer_ceiling`]). Per process, as the
+    /// sign-in throttle is.
+    pub bearer_failures: std::sync::Mutex<vectispire_domain::bearer_ceiling::FailureCeiling>,
     /// Every outbound destination is checked by it: the policy on private addresses, the metadata
     /// ranges, and Vectispire's own endpoints (the daemon, the database, the cluster's API).
     pub outbound: OutboundGuard,
@@ -53,6 +58,11 @@ pub struct Inner {
     /// password takes: no account-existence oracle in the timing.
     stand_in_hash: String,
 }
+
+/// [`AppState::with_access`] on a state already handed out.
+#[derive(Debug, thiserror::Error)]
+#[error("the access settings are set before the state is shared")]
+pub struct AlreadyShared;
 
 /// How long a sign-in waits for a derivation permit before answering 503.
 const DERIVATION_WAIT: Duration = Duration::from_secs(10);
@@ -129,6 +139,8 @@ impl AppState {
             throttle: LoginThrottle::default(),
             inbound: crate::inbound::Inbound::default(),
             key_budget: crate::auth::KeyBudget::default(),
+            scim: crate::scim_auth::ScimSettings::default(),
+            bearer_failures: std::sync::Mutex::default(),
             outbound: outbound.guard,
             git_hosts: outbound.git_hosts,
             http,
@@ -138,6 +150,20 @@ impl AppState {
                 "stand-in: no account has this password",
             )?,
         })))
+    }
+
+    /// The access settings a deployment configures beside the defaults — SCIM's token, the bearer ceiling.
+    /// Called on a state nothing else holds yet, right after it is built: refused once it is shared, since a
+    /// router serving it would keep the settings it started with.
+    pub fn with_access(
+        mut self,
+        scim: crate::scim_auth::ScimSettings,
+        ceiling: vectispire_domain::bearer_ceiling::FailureCeiling,
+    ) -> Result<Self, AlreadyShared> {
+        let inner = std::sync::Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?;
+        inner.scim = scim;
+        inner.bearer_failures = std::sync::Mutex::new(ceiling);
+        Ok(self)
     }
 
     /// Verifies on a blocking thread under the derivation bound. `None` as `hash` verifies the

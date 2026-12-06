@@ -1151,3 +1151,146 @@ fn the_image_table_reads_in_both_languages() {
             .contains("1 outstanding issue —")
     );
 }
+
+fn ssh_keys() -> Vec<vectispire_domain::credentials::SshKeySummary> {
+    serde_json::from_value(serde_json::json!([
+        {"id": "1b4e28ba-2fa1-11d2-883f-0016d3cca427", "name": "deploy-github", "publicKey": "ssh-ed25519 AAAA deploy",
+         "createdAt": "2026-03-01T10:00:00Z", "encryptionState": "current", "usedByRepositories": 2},
+        {"id": "1b4e28ba-2fa1-11d2-883f-0016d3cca428", "name": "old-ci", "publicKey": null,
+         "createdAt": "2025-11-02T10:00:00Z", "encryptionState": "previous_key", "usedByRepositories": 0}
+    ]))
+    .expect("keys")
+}
+
+fn git_tokens() -> Vec<vectispire_domain::credentials::GitTokenSummary> {
+    serde_json::from_value(serde_json::json!([
+        {"id": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "name": "gitlab-ci-read", "host": "gitlab.example.com",
+         "username": null, "createdAt": "2026-03-01T10:00:00Z", "encryptionState": "unreadable", "usedByRepositories": 0}
+    ]))
+    .expect("tokens")
+}
+
+#[test]
+fn the_credentials_read_in_both_languages_and_offer_deletion_only_when_unused() {
+    use vectispire_ui::pages::{GitTokenTable, SshKeyTable};
+
+    #[allow(non_snake_case)]
+    fn Tables(props: LangProps) -> Element {
+        rsx! {
+            SshKeyTable { lang: props.lang, rows: ssh_keys(), on_delete: move |_| {} }
+            GitTokenTable { lang: props.lang, rows: git_tokens(), on_delete: move |_| {} }
+        }
+    }
+    let en = render_with(Lang::En, Tables);
+    for expected in [
+        "deploy-github",
+        "ssh-ed25519 AAAA deploy",
+        "2026-03-01",
+        "OK",
+        "Rotate",
+        "Used by 2 repository(ies): detach it from them before deleting it.",
+        "Delete old-ci",
+        "gitlab.example.com",
+        "Unreadable",
+        "VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS",
+        "Delete gitlab-ci-read",
+    ] {
+        assert!(en.contains(expected), "{expected} missing from {en}");
+    }
+    // A key in use offers no deletion: the server would refuse it.
+    assert!(!en.contains("Delete deploy-github"), "{en}");
+    let fr = render_with(Lang::Fr, Tables);
+    for expected in [
+        "À faire tourner",
+        "Illisible",
+        "Utilisé par 2 dépôt(s)",
+        "Supprimer old-ci",
+    ] {
+        assert!(fr.contains(expected), "{expected} missing from {fr}");
+    }
+}
+
+#[test]
+fn a_credential_is_typed_once_in_its_form() {
+    use vectispire_ui::pages::{AddGitTokenForm, AddSshKeyForm};
+
+    #[allow(non_snake_case)]
+    fn Forms(props: LangProps) -> Element {
+        rsx! {
+            AddSshKeyForm { lang: props.lang, on_add: move |_| {} }
+            AddGitTokenForm { lang: props.lang, on_add: move |_| {} }
+        }
+    }
+    let en = render_with(Lang::En, Forms);
+    for expected in [
+        "Add an SSH key",
+        "Private key (OpenSSH format)",
+        "never returned over this API",
+        "Add an HTTPS token",
+        r#"type="password""#,
+        r#"autocomplete="new-password""#,
+        "never shown again",
+    ] {
+        assert!(en.contains(expected), "{expected} missing from {en}");
+    }
+    let fr = render_with(Lang::Fr, Forms);
+    assert!(
+        fr.contains("Ajouter une clé SSH") && fr.contains("Ajouter un jeton HTTPS"),
+        "{fr}"
+    );
+}
+
+#[test]
+fn filing_says_where_the_target_is_and_offers_the_other_projects() {
+    use vectispire_domain::target_admin::ProjectChoice;
+    use vectispire_ui::pages::ProjectFiling;
+
+    fn projects() -> Vec<ProjectChoice> {
+        vec![
+            ProjectChoice {
+                id: 1,
+                name: "Payments / API".into(),
+            },
+            ProjectChoice {
+                id: 2,
+                name: "Payments / Web".into(),
+            },
+        ]
+    }
+    #[allow(non_snake_case)]
+    fn Filed(props: LangProps) -> Element {
+        rsx! { ProjectFiling { lang: props.lang, name: "org/app".to_owned(), current: Some(1),
+        current_name: Some("Payments / API".to_owned()), projects: projects(),
+        on_file: move |_| {}, on_remove: move |_| {}, on_cancel: move |()| {} } }
+    }
+    #[allow(non_snake_case)]
+    fn Unfiled(props: LangProps) -> Element {
+        rsx! { ProjectFiling { lang: props.lang, name: "org/app".to_owned(), current: None,
+        current_name: None, projects: Vec::new(),
+        on_file: move |_| {}, on_remove: move |_| {}, on_cancel: move |()| {} } }
+    }
+    let en = render_with(Lang::En, Filed);
+    for expected in [
+        "Project of org/app",
+        "Filed in Payments / API.",
+        "Remove from Payments / API",
+        r#"value="2""#,
+        "File here",
+        "changes who sees it",
+    ] {
+        assert!(en.contains(expected), "{expected} missing from {en}");
+    }
+    // The project it is in is not offered again.
+    assert!(!en.contains(r#"value="1""#), "{en}");
+    let none = render_with(Lang::En, Unfiled);
+    assert!(
+        none.contains("In no project.") && none.contains("No project exists yet."),
+        "{none}"
+    );
+    assert!(!none.contains("Remove from"), "{none}");
+    let fr = render_with(Lang::Fr, Filed);
+    assert!(
+        fr.contains("Classé dans Payments / API.") && fr.contains("Retirer de Payments / API"),
+        "{fr}"
+    );
+}

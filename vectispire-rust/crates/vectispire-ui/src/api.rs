@@ -15,12 +15,18 @@ use vectispire_domain::api::{
     PasswordChanged, Problem, RepositorySummary, UserSummary,
 };
 use vectispire_domain::api_key_admin::{ApiKeySummary, IssuedKey, KeyRequest, KeyTargets};
+use vectispire_domain::credentials::{
+    GitTokenRequest, GitTokenSummary, SshKeyRequest, SshKeySummary,
+};
 use vectispire_domain::grants::{Grant, GrantRequest, TargetGrant};
 use vectispire_domain::issue_view::{IssueDetail, IssuePage, IssueView};
 use vectispire_domain::sarif_sources::{DeclarationRequest, EnabledRequest, SarifSourceView};
 use vectispire_domain::scan_view::QueuedScan;
 use vectispire_domain::scan_view::{ScanDetail, ScanSummary};
-use vectispire_domain::target_admin::{ContainerRequest, CredentialChoices, RepositoryRequest};
+use vectispire_domain::target::ScanTarget;
+use vectispire_domain::target_admin::{
+    ContainerRequest, CredentialChoices, ProjectChoice, RepositoryRequest,
+};
 use vectispire_domain::target_view::ContainerSummary;
 use vectispire_domain::team::{TeamRequest, TeamSummary};
 use vectispire_domain::triage::{BulkTriageRequest, TriageRequest};
@@ -304,6 +310,82 @@ impl Api {
 
     pub async fn delete_container(&self, token: &str, id: i64) -> ApiResult<()> {
         self.delete(&format!("/api/v1/containers/{id}"), token)
+            .await
+    }
+
+    /// The SSH keys — never a private half.
+    pub async fn ssh_keys(&self, token: &str) -> ApiResult<Vec<SshKeySummary>> {
+        self.get("/api/v1/ssh-keys", token).await
+    }
+
+    /// Sends the private key once; the answer does not carry it.
+    pub async fn add_ssh_key(
+        &self,
+        token: &str,
+        request: &SshKeyRequest,
+    ) -> ApiResult<SshKeySummary> {
+        self.post("/api/v1/ssh-keys", request, Some(token)).await
+    }
+
+    pub async fn delete_ssh_key(&self, token: &str, id: uuid::Uuid) -> ApiResult<()> {
+        self.delete(&format!("/api/v1/ssh-keys/{id}"), token).await
+    }
+
+    /// The HTTPS tokens — never a token.
+    pub async fn git_tokens(&self, token: &str) -> ApiResult<Vec<GitTokenSummary>> {
+        self.get("/api/v1/git-tokens", token).await
+    }
+
+    /// Sends the token once; the answer does not carry it.
+    pub async fn add_git_token(
+        &self,
+        token: &str,
+        request: &GitTokenRequest,
+    ) -> ApiResult<GitTokenSummary> {
+        self.post("/api/v1/git-tokens", request, Some(token)).await
+    }
+
+    pub async fn delete_git_token(&self, token: &str, id: uuid::Uuid) -> ApiResult<()> {
+        self.delete(&format!("/api/v1/git-tokens/{id}"), token)
+            .await
+    }
+
+    /// The projects a target may be filed into.
+    pub async fn projects(&self, token: &str) -> ApiResult<Vec<ProjectChoice>> {
+        self.get("/api/v1/projects", token).await
+    }
+
+    fn filing_path(project: i64, target: ScanTarget) -> String {
+        match target {
+            ScanTarget::Repository(id) => {
+                format!("/api/v1/projects/{project}/repositories/{}", id.0)
+            }
+            ScanTarget::Container(id) => format!("/api/v1/projects/{project}/containers/{}", id.0),
+        }
+    }
+
+    /// Files the target into the project, out of any other.
+    pub async fn file_into_project(
+        &self,
+        token: &str,
+        project: i64,
+        target: ScanTarget,
+    ) -> ApiResult<()> {
+        self.send(
+            self.http.put(self.url(&Self::filing_path(project, target))),
+            Some(token),
+        )
+        .await
+    }
+
+    /// Takes the target out of the project, back to none.
+    pub async fn remove_from_project(
+        &self,
+        token: &str,
+        project: i64,
+        target: ScanTarget,
+    ) -> ApiResult<()> {
+        self.delete(&Self::filing_path(project, target), token)
             .await
     }
 

@@ -108,6 +108,11 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
 - **(Until the schema step) a queue both control planes read is shared** (`t_outbox_message`, `t_scan`): take
   only what this build can carry through. The relay reads only the message types it delivers — a Java
   scan notification taken here only to fail would spend its attempts and be abandoned.
+- **A mutation restored with its old timestamp is not rebuilt**: cargo compares modification times, so
+  copying the original back with `cp -p` (or a tool that keeps mtimes) leaves the *mutant* in the test
+  binary, and every later run tests it. Restore with a plain write, or `touch` the file.
+- **Never `pkill -f test-databases.sh`** (or any pattern broader than your own PID): several sessions run
+  campaigns on this machine at once, and the pattern kills theirs too. Stop what you started by its PID.
 - **Bound parameters only**; `sqlx` is banned outside `vectispire-storage` by `deny.toml`.
   One exception, and only this shape: MySQL fails a *prepared* `delete from t_scan` with error 1615 when
   its table-definition cache is full (a server of many schemas), so the target purge

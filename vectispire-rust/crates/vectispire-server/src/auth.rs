@@ -36,9 +36,9 @@ use vectispire_storage::audit::Record;
 use vectispire_storage::users::Account;
 use vectispire_storage::{agents, sessions, users, visibility};
 
-const UNAUTHENTICATED: &str =
+pub(crate) const UNAUTHENTICATED: &str =
     "Authentication required: sign in, or send a valid credential as a bearer token.";
-const FORBIDDEN: &str = "This credential is not allowed to call this route.";
+pub(crate) const FORBIDDEN: &str = "This credential is not allowed to call this route.";
 const PASSWORD_CHANGE: &str = "A password change is required before any other action.";
 const NO_AGENT_KEY: &str = "This route does not accept an agent key.";
 const NO_API_KEY: &str = "This route does not accept an API key.";
@@ -298,7 +298,7 @@ impl<R: Requirement, A: Admission> Caller<R, A> {
     }
 }
 
-fn actor_name(username: &str, key_name: Option<&str>) -> String {
+pub(crate) fn actor_name(username: &str, key_name: Option<&str>) -> String {
     key_name.map_or_else(
         || username.to_owned(),
         |name| java_attribution(username, name),
@@ -306,12 +306,14 @@ fn actor_name(username: &str, key_name: Option<&str>) -> String {
 }
 
 /// Who a request's credential turned out to be, before the route has a say.
-enum Presented {
+pub(crate) enum Presented {
     Session(Account, Session),
     /// An integration key whose account is active.
     Key(Account, IntegrationKey, vectispire_domain::api_key::Scopes),
-    /// An agent's key: authenticated, and kept on the agent protocol.
-    Agent,
+    /// An agent's key, by its agent's name: authenticated, and kept on the agent protocol.
+    Agent(String),
+    /// The SCIM token — looked for only by `scim_auth::ScimClient`, the SCIM routes' extractor.
+    Scim,
 }
 
 impl<R: Requirement, A: Admission> FromRequestParts<AppState> for Caller<R, A> {
@@ -322,14 +324,16 @@ impl<R: Requirement, A: Admission> FromRequestParts<AppState> for Caller<R, A> {
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
         let client = client_of(parts);
-        let presented = present(&parts.headers, state)
-            .await?
-            .ok_or_else(|| ApiError::unauthorized(UNAUTHENTICATED))?;
+        let presented = present(&parts.headers, state, None).await?;
+        crate::bearer_ceiling::resolved(parts, presented.is_some());
+        let presented = presented.ok_or_else(|| ApiError::unauthorized(UNAUTHENTICATED))?;
 
         // Java's order: the password change (an interceptor), then the credential's confinement (an
         // interceptor), then the role (method security, at the handler).
         let (account, credential, key_scopes) = match presented {
-            Presented::Agent => return Err(not_accepted(NO_AGENT_KEY)),
+            Presented::Agent(_) => return Err(not_accepted(NO_AGENT_KEY)),
+            // Never: no SCIM token was handed to `present`, so none was looked for.
+            Presented::Scim => return Err(ApiError::unauthorized(UNAUTHENTICATED)),
             Presented::Session(account, session) => (account, Admitted::Session(session), None),
             Presented::Key(account, key, scopes) => (account, Admitted::Key(key), Some(scopes)),
         };
@@ -394,7 +398,14 @@ fn not_accepted(detail: impl Into<String>) -> ApiError {
 /// The one reading of the request's credential (`BearerAuthenticationFilter`): `Authorization: Bearer`
 /// is a session if one has that token, a key otherwise; with no `Authorization` header at all,
 /// `X-API-Key` is a key. `None`: nobody — the route answers 401.
-async fn present(headers: &HeaderMap, state: &AppState) -> ApiResult<Option<Presented>> {
+///
+/// `scim`: the SCIM token, handed in by the SCIM routes' extractor alone — compared after the session, before
+/// any key, as Java's filter does on `/scim`; every other route passes `None`, so the token is nobody there.
+pub(crate) async fn present(
+    headers: &HeaderMap,
+    state: &AppState,
+    scim: Option<&crate::scim_auth::ScimToken>,
+) -> ApiResult<Option<Presented>> {
     let header_value = |name: header::HeaderName| headers.get(name).and_then(|v| v.to_str().ok());
     let key_token = match headers.get(header::AUTHORIZATION) {
         Some(value) => {
@@ -403,6 +414,9 @@ async fn present(headers: &HeaderMap, state: &AppState) -> ApiResult<Option<Pres
             };
             if let Some(session) = session(state, token).await? {
                 return Ok(Some(session));
+            }
+            if scim.is_some_and(|expected| expected.matches(token)) {
+                return Ok(Some(Presented::Scim));
             }
             token
         }
@@ -420,7 +434,7 @@ async fn present(headers: &HeaderMap, state: &AppState) -> ApiResult<Option<Pres
         // An agent's key is its agent's, never an account's; without an agent it is nobody.
         return Ok(agents::agent_for_key(&state.db, &key.id)
             .await?
-            .map(|_| Presented::Agent));
+            .map(|agent| Presented::Agent(agent.name)));
     }
     // A key issued before keys had an owner, or whose account is gone or deactivated, is nobody: a key
     // must not outlive the account whose authority it borrows.

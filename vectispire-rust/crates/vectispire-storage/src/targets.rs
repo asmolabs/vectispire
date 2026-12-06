@@ -13,8 +13,7 @@ use vectispire_domain::api::{LastScan, RepositorySummary};
 use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::rules::Language;
-use vectispire_domain::schedule::{DEFAULT_INTERVAL_SETTING, Schedulable};
-use vectispire_domain::sla::java_parse_int;
+use vectispire_domain::schedule::{self, DEFAULT_INTERVAL_SETTING, Schedulable};
 use vectispire_domain::target::{
     ContainerId, RepositoryId, ScanTarget, image_display_name, redact_url, repository_display_name,
 };
@@ -241,13 +240,14 @@ fn cut<T>(rows: Vec<T>, window: Option<ListWindow>) -> Vec<T> {
     }
 }
 
-/// The installation's default rescan interval (`scan_default_interval_days`, `0` by default: none).
-async fn default_interval(db: &Database) -> Result<Duration> {
-    let days = settings::get(db, DEFAULT_INTERVAL_SETTING)
-        .await?
-        .and_then(|value| java_parse_int(&value))
-        .unwrap_or(0);
-    Ok(Duration::days(days))
+/// The installation's default rescan interval (`scan_default_interval_days`): no row is the catalogue's
+/// week, `0` is none.
+pub async fn default_interval(db: &Database) -> Result<Duration> {
+    Ok(schedule::default_interval(
+        settings::get(db, DEFAULT_INTERVAL_SETTING)
+            .await?
+            .as_deref(),
+    ))
 }
 
 /// Open issues per target, counted for the estate in one grouped query.

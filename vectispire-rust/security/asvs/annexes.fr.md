@@ -14,7 +14,7 @@ décrit ce que fait **cette version** du code ; ce qui n'est pas porté est dit 
 | Authentification unique OIDC | non portée — `GET /api/v1/auth/methods` répond `configured: false` | — |
 | Clés d'API d'intégration | non portées — aucune route ne les accepte | — |
 | Clés d'agent → `/api/v1/agent/*` | **en service** — une clé d'intégration de portée `agent`, appartenant à un agent actif, en `Authorization: Bearer` ou `X-API-Key` ; cherchée par son préfixe de 12 caractères, vérifiée par Argon2id, refusée une fois expirée ; tout refus est une même phrase 401, un agent désactivé est nommé | `crates/vectispire-server/src/agent_auth.rs` |
-| SCIM (provisionnement) | non porté | — |
+| Jeton SCIM → `/scim/v2/*` | **en service** tant que `VECTISPIRE_SCIM_ENABLED` est actif avec un jeton d'au moins 32 caractères — comparé en temps constant, reconnu sur les routes SCIM et nulle part ailleurs (toute autre route lui répond 401) ; une session ou une clé sur `/scim` reçoit 403, audité `ACCESS_DENIED` | `crates/vectispire-server/src/scim_auth.rs` |
 
 Aucun autre parcours n'existe : les seules routes atteignables sans session sont listées dans
 `ANONYMOUS` (`crates/vectispire-server/src/auth.rs`) — santé, connexion, méthodes de connexion — et un
@@ -29,6 +29,7 @@ test appelle chaque route sans identifiant pour le vérifier.
 | Échecs de connexion d'un compte depuis un client | 5 / 15 min | par compte **et** par nom saisi (casse repliée), par adresse | 429, `Retry-After`, `retryAfterSeconds` |
 | Échecs de connexion d'un compte depuis partout | 50 / 15 min | par compte et par nom saisi | idem |
 | Échecs de connexion d'un client, tous comptes | 20 / 15 min | par adresse | idem |
+| Identifiants porteurs refusés (jetons de session, clés d'API, jeton SCIM) | 60 / 5 min (`VECTISPIRE_BEARER_FAILURES_PER_WINDOW`, `_WINDOW`) ; seuls les échecs, seules les requêtes qui en portent un | par adresse (/64 en IPv6) | 429, `Retry-After`, `retryAfterSeconds` ; une entrée `ACCESS_DENIED` quand le budget est épuisé, signalée au SIEM (`BEARER_TOKEN_THROTTLED`) |
 | Dérivations Argon2 simultanées | 4, attente 10 s | processus | 503, `Retry-After: 5` |
 | Corps de requête | 1 Mio | chaque route | 413 |
 | Taille d'une page | 1 à 500 sur une limite de page (`ListWindow`), sur toute liste — le reste est refusé, jamais tronqué | route | 400 |

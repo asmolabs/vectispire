@@ -24,6 +24,23 @@ public class Golden {
         byte[] out=c.doFinal("secret".getBytes(StandardCharsets.UTF_8));
         byte[] all=new byte[12+out.length]; System.arraycopy(out,0,all,12,out.length);
         System.out.println("SEALED v2:"+Base64.getEncoder().encodeToString(all));
+        // SecretCipher.encrypt as the credentials' administration calls it: privateKeyContext and gitTokenContext
+        // naming the row, a PEM with its line breaks and a non-ASCII comment, nonce 0..11.
+        String[][] credentials = {
+            {"ssh_key:0b4e7c1a-3f2d-4e5b-9a8c-1d2e3f4a5b6c:private_key",
+                "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\nécrit à la main\n-----END OPENSSH PRIVATE KEY-----"},
+            {"git_token:7c9e6679-7425-40de-944b-e07fc1f90ae7:token", "glpat-Abc_123-xyz"},
+        };
+        for (String[] credential : credentials) {
+            byte[] counting = new byte[12]; for (int i = 0; i < 12; i++) counting[i] = (byte) i;
+            Cipher sealer = Cipher.getInstance("AES/GCM/NoPadding");
+            sealer.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, counting));
+            sealer.updateAAD(credential[0].getBytes(StandardCharsets.UTF_8));
+            byte[] body = sealer.doFinal(credential[1].getBytes(StandardCharsets.UTF_8));
+            byte[] whole = new byte[12 + body.length];
+            System.arraycopy(counting, 0, whole, 0, 12); System.arraycopy(body, 0, whole, 12, body.length);
+            System.out.println("SEALED_CREDENTIAL " + credential[0] + " v2:" + Base64.getEncoder().encodeToString(whole));
+        }
         System.out.println("FINGERPRINT "+fields("repo:42","vulnerability","CVE-2024-1","pkg:npm/a","package-lock.json"));
         System.out.println("FINGERPRINT_UNICODE "+fields("container:7","secret","generic-api-key",null,"src/é/中文.env"));
         DateTimeFormatter f=new DateTimeFormatterBuilder().appendInstant(3).toFormatter();

@@ -7,6 +7,7 @@ mod api_keys;
 mod audit_log;
 mod auth;
 mod containers;
+mod credentials;
 mod dashboard;
 mod gate_policies;
 mod issues;
@@ -24,6 +25,10 @@ pub use api_keys::{ApiKeyTable, ApiKeys, IssueKeyForm};
 pub use audit_log::AuditLog;
 pub use auth::{ChangePassword, Login};
 pub use containers::Containers;
+pub use credentials::{
+    AddGitTokenForm, AddSshKeyForm, Credential, Credentials, GitTokenTable, SshKeyTable,
+    encryption_words,
+};
 pub use dashboard::Dashboard;
 pub use gate_policies::{GatePolicies, PolicyTable};
 pub use issues::{
@@ -33,8 +38,8 @@ pub use repositories::Repositories;
 pub use sarif_sources::{DeclareSourceForm, SarifSources, SourceAction, SourceTable, usable_keys};
 pub use scans::{FindingTable, ScanDetail, ScanSheet, ScanTable, Scans};
 pub use targets::{
-    ContainerTable, CredentialKind, ImageDraft, ImageForm, RepositoryDraft, RepositoryForm,
-    RepositoryTable, ScheduleDraft, TargetAction, deletion_body, schedule_label,
+    ContainerTable, CredentialKind, ImageDraft, ImageForm, ProjectFiling, RepositoryDraft,
+    RepositoryForm, RepositoryTable, ScheduleDraft, TargetAction, deletion_body, schedule_label,
 };
 pub use teams::{TeamAction, TeamTable, Teams, deletion_consequence};
 

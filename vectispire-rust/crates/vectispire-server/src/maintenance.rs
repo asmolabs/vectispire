@@ -32,5 +32,11 @@ pub fn spawn(state: &AppState) -> Vec<Job> {
             name: "triage-expiry",
             handle: crate::triage::spawn(state.clone()),
         },
+        // The periodic rescan: the lease elects one instance, and each target is taken up under its row
+        // lock, so two instances queue it once.
+        Job {
+            name: "scan-scheduler",
+            handle: crate::scheduler::spawn(state.clone()),
+        },
     ]
 }

@@ -260,16 +260,12 @@ pub async fn trigger(db: &Database, target: ScanTarget, now: Instant) -> Result<
             ScanTarget::Repository(_) => (
                 "select url, branch, sub_path, required_agent_label from t_repository where id = ? for update",
                 "select count(id) from t_scan where status = ? and repo_id = ?",
-                "insert into t_scan (repo_id, branch, sub_path, required_agent_label, status, created_at,
-                                     findings_count, new_issues_count, resolved_issues_count, attempts)
-                 values (?, ?, ?, ?, ?, ?, 0, 0, 0, 0)",
+                INSERT_REPOSITORY_SCAN,
             ),
             ScanTarget::Container(_) => (
                 "select image_name, tag, registry, required_agent_label from t_container where id = ? for update",
                 "select count(id) from t_scan where status = ? and container_id = ?",
-                "insert into t_scan (container_id, branch, sub_path, required_agent_label, status, created_at,
-                                     findings_count, new_issues_count, resolved_issues_count, attempts)
-                 values (?, ?, ?, ?, ?, ?, 0, 0, 0, 0)",
+                INSERT_CONTAINER_SCAN,
             ),
         };
         let row: Option<(String, String, Option<String>, Option<String>)> =
@@ -322,16 +318,32 @@ pub async fn trigger(db: &Database, target: ScanTarget, now: Instant) -> Result<
     })
 }
 
-struct NewScan<'a> {
-    target: ScanTarget,
-    branch: &'a str,
-    sub_path: Option<&'a str>,
-    label: Option<&'a str>,
-    now: Instant,
+/// A pending scan of a repository, as a manual trigger and the scheduler write it.
+pub(crate) const INSERT_REPOSITORY_SCAN: &str =
+    "insert into t_scan (repo_id, branch, sub_path, required_agent_label, status, created_at,
+                         findings_count, new_issues_count, resolved_issues_count, attempts)
+     values (?, ?, ?, ?, ?, ?, 0, 0, 0, 0)";
+
+/// A pending scan of an image.
+pub(crate) const INSERT_CONTAINER_SCAN: &str =
+    "insert into t_scan (container_id, branch, sub_path, required_agent_label, status, created_at,
+                         findings_count, new_issues_count, resolved_issues_count, attempts)
+     values (?, ?, ?, ?, ?, ?, 0, 0, 0, 0)";
+
+pub(crate) struct NewScan<'a> {
+    pub(crate) target: ScanTarget,
+    pub(crate) branch: &'a str,
+    pub(crate) sub_path: Option<&'a str>,
+    pub(crate) label: Option<&'a str>,
+    pub(crate) now: Instant,
 }
 
 /// The new scan's id — `last_insert_id` on MySQL, `returning id` on PostgreSQL.
-async fn insert_scan(tx: InTransaction<'_, '_>, insert: &str, scan: &NewScan<'_>) -> Result<i64> {
+pub(crate) async fn insert_scan(
+    tx: InTransaction<'_, '_>,
+    insert: &str,
+    scan: &NewScan<'_>,
+) -> Result<i64> {
     macro_rules! bound {
         ($query:expr) => {
             $query

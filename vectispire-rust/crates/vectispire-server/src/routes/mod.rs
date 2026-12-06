@@ -9,15 +9,18 @@ mod audit;
 mod auth;
 mod badges;
 mod containers;
+mod credentials;
 mod exports;
 mod gate;
 mod health;
 mod imports;
 mod issues;
+mod projects;
 mod repositories;
 mod sarif_sources;
 mod scan_trigger;
 mod scans;
+mod scim;
 mod siem;
 mod target_admin;
 mod teams;
@@ -42,6 +45,7 @@ pub use crate::auth::ANONYMOUS;
 pub const DEFAULT_BODY_LIMIT: usize = 1024 * 1024;
 
 pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
+    let ceiling = state.clone();
     let api = Router::new()
         .route("/api/v1/auth/login", post(auth::login))
         .route("/api/v1/auth/methods", get(auth::methods))
@@ -248,6 +252,31 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
             axum::routing::delete(api_keys::revoke),
         )
         .route(
+            "/api/v1/ssh-keys",
+            get(credentials::list_ssh_keys).post(credentials::add_ssh_key),
+        )
+        .route(
+            "/api/v1/ssh-keys/{id}",
+            axum::routing::delete(credentials::remove_ssh_key),
+        )
+        .route(
+            "/api/v1/git-tokens",
+            get(credentials::list_git_tokens).post(credentials::add_git_token),
+        )
+        .route(
+            "/api/v1/git-tokens/{id}",
+            axum::routing::delete(credentials::remove_git_token),
+        )
+        .route("/api/v1/projects", get(projects::list))
+        .route(
+            "/api/v1/projects/{id}/repositories/{repository_id}",
+            axum::routing::put(projects::file_repository).delete(projects::unfile_repository),
+        )
+        .route(
+            "/api/v1/projects/{id}/containers/{container_id}",
+            axum::routing::put(projects::file_container).delete(projects::unfile_container),
+        )
+        .route(
             "/api/v1/sarif-sources",
             get(sarif_sources::list).post(sarif_sources::declare),
         )
@@ -270,6 +299,28 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
                 .post(badges::publish)
                 .delete(badges::revoke),
         )
+        .route(
+            "/scim/v2/Users",
+            get(scim::list_users).post(scim::create_user),
+        )
+        .route(
+            "/scim/v2/Users/{id}",
+            get(scim::get_user)
+                .put(scim::replace_user)
+                .patch(scim::patch_user)
+                .delete(scim::delete_user),
+        )
+        .route(
+            "/scim/v2/Groups",
+            get(scim::list_groups).post(scim::create_group),
+        )
+        .route(
+            "/scim/v2/Groups/{id}",
+            get(scim::get_group)
+                .put(scim::replace_group)
+                .patch(scim::patch_group)
+                .delete(scim::delete_group),
+        )
         .route("/actuator/health", get(health::health))
         // An unmapped API path, in Vectispire's words: deny by default.
         .route("/api/{*rest}", axum::routing::any(no_such_route))
@@ -283,6 +334,11 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
         None => api.fallback(no_such_route),
     };
     app.layer(DefaultBodyLimit::max(DEFAULT_BODY_LIMIT))
+        // Every route, the interface's files included, as Java's chain filter sees every request.
+        .layer(axum::middleware::from_fn_with_state(
+            ceiling,
+            crate::bearer_ceiling::bearer_ceiling,
+        ))
         .layer(axum::middleware::from_fn(security_headers))
 }
 

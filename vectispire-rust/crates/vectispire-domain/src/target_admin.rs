@@ -414,6 +414,15 @@ impl CredentialChoices {
     }
 }
 
+/// A project a target may be filed into, as the targets screen offers it: its id and `Solution / Project`
+/// — a project's name is unique only within its solution.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectChoice {
+    pub id: i64,
+    pub name: String,
+}
+
 /// A repository URL a form may file: within its column, readable by the clone's rules, and carrying no
 /// credential. Whether the operator's host list allows it is asked by the server, which resolves names.
 #[derive(Debug, Clone, PartialEq, Eq)]

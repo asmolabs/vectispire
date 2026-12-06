@@ -47,6 +47,12 @@ pub struct Config {
     /// Vectispire's own endpoints, refused to every outbound door, and the hosts repositories may be
     /// cloned from.
     pub outbound: OutboundSettings,
+    /// SCIM provisioning: its token (`VECTISPIRE_SCIM_ENABLED`, `VECTISPIRE_SCIM_TOKEN[_FILE]`) and whether
+    /// the directory may bind a privileged account (`VECTISPIRE_OIDC_LINK_PRIVILEGED_ACCOUNTS`).
+    pub scim: crate::scim_auth::ScimSettings,
+    /// Refused bearer tokens a client may present per window (`VECTISPIRE_BEARER_FAILURES_PER_WINDOW`,
+    /// `VECTISPIRE_BEARER_FAILURE_WINDOW`).
+    pub bearer_failures: (u32, vectispire_domain::instant::Duration),
 }
 
 impl std::fmt::Debug for Config {
@@ -58,6 +64,8 @@ impl std::fmt::Debug for Config {
             .field("bootstrap", &self.bootstrap.as_ref().map(|(user, _)| user))
             .field("ui_dir", &self.ui_dir)
             .field("outbound", &self.outbound)
+            .field("scim", &self.scim)
+            .field("bearer_failures", &self.bearer_failures)
             .finish_non_exhaustive()
     }
 }
@@ -157,8 +165,128 @@ impl Config {
                     .filter(|u| !u.is_empty()),
             },
             outbound,
+            scim: scim_settings(env, read_file)?,
+            bearer_failures: bearer_failures(env)?,
         })
     }
+}
+
+/// Spring's reading of a boolean setting (`StringToBooleanConverter`): `true`, `on`, `yes`, `1` and their
+/// opposites, case aside; unset or blank is `default`; anything else stops the start, naming the setting.
+fn boolean(
+    env: &dyn Fn(&str) -> Option<String>,
+    name: &'static str,
+    default: bool,
+) -> Result<bool, ConfigError> {
+    let Some(value) = env(name).filter(|v| !v.trim().is_empty()) else {
+        return Ok(default);
+    };
+    match value.trim().to_ascii_lowercase().as_str() {
+        "true" | "on" | "yes" | "1" => Ok(true),
+        "false" | "off" | "no" | "0" => Ok(false),
+        _ => Err(ConfigError::Invalid {
+            name,
+            reason: format!("{value:?} is not a boolean"),
+        }),
+    }
+}
+
+/// `ScimProperties`: the token file wins over the variable (`SecretFile.read`, trimmed), and while SCIM is
+/// enabled a token shorter than 32 characters stops the start. Switched off, nothing is checked and nothing
+/// is accepted — a token left behind authenticates nobody.
+fn scim_settings(
+    env: &dyn Fn(&str) -> Option<String>,
+    read_file: &dyn Fn(&str) -> Option<String>,
+) -> Result<crate::scim_auth::ScimSettings, ConfigError> {
+    const FILE: &str = "VECTISPIRE_SCIM_TOKEN_FILE";
+    let link_privileged_accounts = boolean(env, "VECTISPIRE_OIDC_LINK_PRIVILEGED_ACCOUNTS", false)?;
+    if !boolean(env, "VECTISPIRE_SCIM_ENABLED", false)? {
+        return Ok(crate::scim_auth::ScimSettings {
+            token: None,
+            link_privileged_accounts,
+        });
+    }
+    let token = match env(FILE)
+        .map(|p| p.trim().to_owned())
+        .filter(|p| !p.is_empty())
+    {
+        Some(path) => {
+            let content = read_file(&path).ok_or_else(|| ConfigError::Invalid {
+                name: FILE,
+                reason: format!("{path} cannot be read"),
+            })?;
+            let secret = vectispire_domain::text::java_trim(&content).to_owned();
+            if secret.is_empty() {
+                return Err(ConfigError::Invalid {
+                    name: FILE,
+                    reason: format!("{path} is empty"),
+                });
+            }
+            Some(secret)
+        }
+        None => env("VECTISPIRE_SCIM_TOKEN").or_else(|| {
+            read_file("/run/secrets/VECTISPIRE_SCIM_TOKEN")
+                .map(|v| v.trim_end_matches(['\r', '\n']).to_owned())
+        }),
+    };
+    let token = token
+        .map(crate::scim_auth::ScimToken::new)
+        .transpose()
+        .map_err(|short| ConfigError::Invalid {
+            name: "VECTISPIRE_SCIM_TOKEN",
+            reason: short.to_string(),
+        })?;
+    Ok(crate::scim_auth::ScimSettings {
+        token,
+        link_privileged_accounts,
+    })
+}
+
+/// `SecurityLimits.bearerFailuresPerWindow` and `bearerFailureWindow`: sixty in five minutes unless set. A
+/// window is written as Spring Boot reads a `Duration` — ISO-8601 (`PT5M`) or a number with a unit (`300s`,
+/// `5m`; milliseconds without one).
+fn bearer_failures(
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<(u32, vectispire_domain::instant::Duration), ConfigError> {
+    use vectispire_domain::bearer_ceiling::{DEFAULT_CAPACITY, DEFAULT_WINDOW};
+    use vectispire_domain::instant::Duration;
+    let capacity =
+        match env("VECTISPIRE_BEARER_FAILURES_PER_WINDOW").filter(|v| !v.trim().is_empty()) {
+            None => DEFAULT_CAPACITY,
+            Some(value) => value
+                .trim()
+                .parse::<u32>()
+                .map_err(|_| ConfigError::Invalid {
+                    name: "VECTISPIRE_BEARER_FAILURES_PER_WINDOW",
+                    reason: format!("{value:?} is not a number of failures"),
+                })?,
+        };
+    let window = match env("VECTISPIRE_BEARER_FAILURE_WINDOW").filter(|v| !v.trim().is_empty()) {
+        None => DEFAULT_WINDOW,
+        Some(value) => {
+            let text = value.trim();
+            let millis = if text.starts_with(['P', 'p', '-', '+']) {
+                vectispire_domain::scan_artifacts::ScanDuration::from_iso8601(text)
+                    .map(|d| d.millis())
+            } else {
+                let digits = text.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+                let amount = digits.parse::<i64>().ok();
+                match (&text[digits.len()..], amount) {
+                    ("" | "ms", Some(n)) => Some(n),
+                    ("s", Some(n)) => n.checked_mul(1_000),
+                    ("m", Some(n)) => n.checked_mul(60_000),
+                    ("h", Some(n)) => n.checked_mul(3_600_000),
+                    ("d", Some(n)) => n.checked_mul(86_400_000),
+                    _ => None,
+                }
+            };
+            Duration::milliseconds(millis.ok_or_else(|| ConfigError::Invalid {
+                name: "VECTISPIRE_BEARER_FAILURE_WINDOW",
+                reason: format!("{value:?} is not a duration"),
+            })?)
+        }
+    };
+    Ok((capacity, window))
 }
 
 /// Java's `OutboundGuardConfiguration`: the daemon (`VECTISPIRE_DOCKER_HOST`, else `DOCKER_HOST`, as
@@ -275,6 +403,138 @@ mod tests {
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect();
         Config::from_lookup(&|n| vars.get(n).cloned(), &|p| files.get(p).cloned())
+    }
+
+    /// `ScimPropertiesTest`, and the switch: off, a token left behind is not even checked.
+    #[test]
+    fn the_scim_token_is_read_as_scim_properties_reads_it() {
+        let long = "x".repeat(32);
+        let short = "x".repeat(31);
+        let scim =
+            |vars: &[(&str, &str)], files: &[(&str, &str)]| config(vars, files).map(|c| c.scim);
+        assert!(
+            scim(&[("VECTISPIRE_SCIM_TOKEN", &long)], &[])
+                .expect("off")
+                .token
+                .is_none()
+        );
+        assert!(
+            scim(
+                &[
+                    ("VECTISPIRE_SCIM_ENABLED", "false"),
+                    ("VECTISPIRE_SCIM_TOKEN", &short)
+                ],
+                &[]
+            )
+            .is_ok()
+        );
+        let on = scim(
+            &[
+                ("VECTISPIRE_SCIM_ENABLED", "TRUE"),
+                ("VECTISPIRE_SCIM_TOKEN", &long),
+            ],
+            &[],
+        )
+        .expect("on");
+        assert!(on.token.is_some_and(|t| t.matches(&long)));
+        assert!(!on.link_privileged_accounts);
+        assert!(
+            scim(
+                &[
+                    ("VECTISPIRE_SCIM_ENABLED", "true"),
+                    ("VECTISPIRE_SCIM_TOKEN", &short)
+                ],
+                &[]
+            )
+            .err()
+            .is_some_and(|e| e.to_string().contains("at least 32 are required"))
+        );
+        // Enabled with no token: nobody is authenticated, and the start goes on.
+        assert!(
+            scim(&[("VECTISPIRE_SCIM_ENABLED", "true")], &[])
+                .expect("on")
+                .token
+                .is_none()
+        );
+        // The file wins over the variable, trimmed; a short one is refused too; an empty one stops the start.
+        let file = scim(
+            &[
+                ("VECTISPIRE_SCIM_ENABLED", "on"),
+                ("VECTISPIRE_SCIM_TOKEN", "ignored"),
+                ("VECTISPIRE_SCIM_TOKEN_FILE", "/s/scim"),
+            ],
+            &[("/s/scim", &format!("  {long}\n"))],
+        )
+        .expect("file");
+        assert!(file.token.is_some_and(|t| t.matches(&long)));
+        assert!(
+            scim(
+                &[
+                    ("VECTISPIRE_SCIM_ENABLED", "1"),
+                    ("VECTISPIRE_SCIM_TOKEN_FILE", "/s/scim")
+                ],
+                &[("/s/scim", &short)]
+            )
+            .is_err()
+        );
+        assert!(
+            scim(
+                &[
+                    ("VECTISPIRE_SCIM_ENABLED", "1"),
+                    ("VECTISPIRE_SCIM_TOKEN_FILE", "/s/scim")
+                ],
+                &[("/s/scim", " \n")]
+            )
+            .is_err()
+        );
+        assert!(
+            scim(
+                &[
+                    ("VECTISPIRE_SCIM_ENABLED", "1"),
+                    ("VECTISPIRE_SCIM_TOKEN_FILE", "/s/none")
+                ],
+                &[]
+            )
+            .is_err()
+        );
+        assert!(scim(&[("VECTISPIRE_SCIM_ENABLED", "maybe")], &[]).is_err());
+        assert!(
+            scim(&[("VECTISPIRE_OIDC_LINK_PRIVILEGED_ACCOUNTS", "yes")], &[])
+                .expect("on")
+                .link_privileged_accounts
+        );
+    }
+
+    #[test]
+    fn the_bearer_ceiling_is_read_as_spring_boot_reads_it() {
+        let ceiling = |vars: &[(&str, &str)]| config(vars, &[]).map(|c| c.bearer_failures);
+        let minutes = vectispire_domain::instant::Duration::minutes;
+        assert_eq!(ceiling(&[]).ok(), Some((60, minutes(5))));
+        assert_eq!(
+            ceiling(&[
+                ("VECTISPIRE_BEARER_FAILURES_PER_WINDOW", "10"),
+                ("VECTISPIRE_BEARER_FAILURE_WINDOW", "PT1M")
+            ])
+            .ok(),
+            Some((10, minutes(1)))
+        );
+        for (written, expected) in [
+            ("90s", 90_000),
+            ("2m", 120_000),
+            ("1h", 3_600_000),
+            ("1500", 1_500),
+            ("750ms", 750),
+        ] {
+            assert_eq!(
+                ceiling(&[("VECTISPIRE_BEARER_FAILURE_WINDOW", written)])
+                    .ok()
+                    .map(|c| c.1.whole_milliseconds()),
+                Some(expected),
+                "{written}"
+            );
+        }
+        assert!(ceiling(&[("VECTISPIRE_BEARER_FAILURE_WINDOW", "soon")]).is_err());
+        assert!(ceiling(&[("VECTISPIRE_BEARER_FAILURES_PER_WINDOW", "-1")]).is_err());
     }
 
     #[test]

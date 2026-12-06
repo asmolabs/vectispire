@@ -106,6 +106,16 @@ pub fn seal(
     }
     let mut nonce = [0_u8; NONCE_BYTES];
     crate::token::fill_random(&mut nonce)?;
+    Ok(seal_with_nonce(key, plain, context, nonce))
+}
+
+/// The layout, apart from the random nonce — so that a test holds it against the JVM's bytes.
+fn seal_with_nonce(
+    key: &EncryptionKey,
+    plain: &str,
+    context: &Context,
+    nonce: [u8; NONCE_BYTES],
+) -> String {
     let cipher = Aes256Gcm::new(key.material().into());
     let sealed = cipher
         .encrypt(
@@ -119,7 +129,7 @@ pub fn seal(
     let mut combined = Vec::with_capacity(NONCE_BYTES + sealed.len());
     combined.extend_from_slice(&nonce);
     combined.extend_from_slice(&sealed);
-    Ok(format!("{FORMAT_PREFIX}{}", STANDARD.encode(combined)))
+    format!("{FORMAT_PREFIX}{}", STANDARD.encode(combined))
 }
 
 /// `None` when this key does not open this value — **never an error**. During a rotation failing
@@ -150,6 +160,18 @@ pub enum SecretState {
     Current,
     PreviousKey,
     Unreadable,
+}
+
+/// What the credentials' screen says of a stored secret: `current`, `previous_key`, `unreadable` —
+/// `SecretState.name().toLowerCase()`.
+impl From<SecretState> for vectispire_domain::credentials::EncryptionState {
+    fn from(state: SecretState) -> Self {
+        match state {
+            SecretState::Current => Self::Current,
+            SecretState::PreviousKey => Self::PreviousKey,
+            SecretState::Unreadable => Self::Unreadable,
+        }
+    }
 }
 
 /// The plain text and which key opened it. `Debug` hides the text.
@@ -244,5 +266,30 @@ mod tests {
             Some("secret")
         );
         assert_eq!(open(&key(1), sealed, &Context::git_token("b")), None);
+    }
+
+    /// Sealed by the JVM's AES-GCM (`java parity/Golden.java`, `SEALED_CREDENTIAL`): key all ones, nonce
+    /// 0..11, the contexts `SecretCipher.privateKeyContext` and `gitTokenContext` give a row. The bytes are
+    /// the same both ways: what the credentials' screen seals here, Java opens, and the reverse.
+    #[test]
+    fn credentials_are_sealed_as_the_jvm_seals_them() {
+        let nonce: [u8; NONCE_BYTES] = std::array::from_fn(|i| u8::try_from(i).unwrap_or(0));
+        let pem = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\nécrit à la main\n-----END OPENSSH PRIVATE KEY-----";
+        let cases = [
+            (
+                Context::ssh_private_key("0b4e7c1a-3f2d-4e5b-9a8c-1d2e3f4a5b6c"),
+                pem,
+                "v2:AAECAwQFBgcICQoLlou4Cw28Qz63JMeLcCyG8P2OS1qn2BNBJY8Yy+TeEJ9//veuE/BQxGg5Su+QQ7HxDK87UyLJMsSFvptBy5WkwSlmi+luOE5eF6QST1hratQnVFzJseq5ggjIkaU1V6N2A+GFwx0NlpStkvKDWoWYPOa19X+cCjxRxdZeyuXWCZ0=",
+            ),
+            (
+                Context::git_token("7c9e6679-7425-40de-944b-e07fc1f90ae7"),
+                "glpat-Abc_123-xyz",
+                "v2:AAECAwQFBgcICQoL3MrlR1TTRxudNdb2E0Sw2tTQoQlRP5GOP2i3uoQ0U9FZ",
+            ),
+        ];
+        for (context, plain, jvm) in cases {
+            assert_eq!(seal_with_nonce(&key(1), plain, &context, nonce), jvm);
+            assert_eq!(open(&key(1), jvm, &context).as_deref(), Some(plain));
+        }
     }
 }
