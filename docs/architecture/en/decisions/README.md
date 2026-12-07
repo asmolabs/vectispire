@@ -53,6 +53,7 @@ This directory contains the structural Architecture Decision Records (ADRs) for 
 | [0047](0047-patch-releases-carry-no-migration.md) | A patch release carries no migration | accepted |
 | [0049](0049-each-scan-keeps-its-evidence.md) | Each scan keeps a signed record of how its scanners ran, with their raw output | accepted |
 | [0050](0050-a-standing-triage-rule-decides-new-issues-it-never-hides-a-finding.md) | A standing triage rule decides the new issues it matches when they are created, approved like the decision it repeats; it never hides a finding | accepted |
+| [0051](0051-asvs-is-a-checklist-template-a-model-suggests-a-person-answers.md) | OWASP ASVS 5 ships as generated checklist templates; a model may suggest an answer, with checked citations, and never gives one; a project's checklists show their progress across revisions | proposed |
 
 **On length.** ADRs [0004](0004-sqlite-and-postgresql-only.md),
 [0008](0008-postgresql-and-mysql.md) and [0011](0011-liquibase-rather-than-flyway.md) are short
