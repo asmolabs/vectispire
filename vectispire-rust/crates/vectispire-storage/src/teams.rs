@@ -263,3 +263,69 @@ pub async fn replace_grants(db: &Database, id: i64, grants: &[Grant]) -> Result<
         Ok(())
     })
 }
+
+/// How a channel's write ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChannelWrite {
+    Done,
+    /// The team went meanwhile.
+    NoTeam,
+    /// `notification.webhook` is off — switched off since it was asked, or never on.
+    ChannelOff,
+}
+
+/// Sets the team's own channel, **holding `notification.webhook`'s switch for the write** (decision 0040,
+/// lot I6): its row read `for share`, so a governor switching the channel off meanwhile waits for this
+/// write and then finds the channel in use. The team's row is locked first, so a deletion racing it is
+/// answered as one rather than as a foreign key's 500.
+pub async fn set_webhook(db: &Database, id: i64, url: &str) -> Result<ChannelWrite> {
+    use vectispire_domain::notifications::ChannelKind;
+    on!(db, |pool, engine| {
+        let mut transaction = pool.begin().await?;
+        let team: Option<i64> =
+            sqlx::query_scalar(&engine.sql("select id from t_team where id = ? for update"))
+                .bind(id)
+                .fetch_optional(&mut *transaction)
+                .await?;
+        if team.is_none() {
+            return Ok(ChannelWrite::NoTeam);
+        }
+        let enabled: Option<i64> = sqlx::query_scalar(&engine.sql(&format!(
+            "select {} from t_integration where integration_key = ? for share",
+            engine.flag("enabled")
+        )))
+        .bind(ChannelKind::Webhook.integration_key())
+        .fetch_optional(&mut *transaction)
+        .await?;
+        if !enabled.is_some_and(crate::flag) {
+            return Ok(ChannelWrite::ChannelOff);
+        }
+        let upsert = match engine {
+            Engine::MySql => {
+                "insert into t_team_webhook (team_id, url) values (?, ?) on duplicate key update url = values(url)"
+            }
+            Engine::Postgres => {
+                "insert into t_team_webhook (team_id, url) values ($1, $2) on conflict (team_id) do update set url = excluded.url"
+            }
+        };
+        sqlx::query(upsert)
+            .bind(id)
+            .bind(url)
+            .execute(&mut *transaction)
+            .await?;
+        transaction.commit().await?;
+        Ok(ChannelWrite::Done)
+    })
+}
+
+/// Removes the team's own channel: it falls back to the global webhook. Always accepted, the channel on
+/// or off.
+pub async fn clear_webhook(db: &Database, id: i64) -> Result<()> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql("delete from t_team_webhook where team_id = ?"))
+            .bind(id)
+            .execute(pool)
+            .await?;
+        Ok(())
+    })
+}

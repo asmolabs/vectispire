@@ -83,6 +83,59 @@ impl Schedulable<'_> {
     }
 }
 
+/// How far ahead a cron expression is walked to judge its cadence (`Schedules.CADENCE_STEPS`).
+const CADENCE_STEPS: usize = 20_000;
+
+impl Schedulable<'_> {
+    /// `Schedules.runsAtLeastEvery`: whether the schedule in force runs the target at least once per
+    /// `period` — manual only never; a cron expression when no two of its occurrences over twice the period
+    /// (62 days at least) are further apart; an interval or the default when it is no longer than it.
+    #[must_use]
+    pub fn runs_at_least_every(
+        self,
+        default_interval: Duration,
+        period: Duration,
+        now: Instant,
+    ) -> bool {
+        if !period.is_positive() {
+            return false;
+        }
+        let in_force = self.in_force(default_interval);
+        match in_force.mode {
+            ScheduleMode::Manual => false,
+            ScheduleMode::Interval | ScheduleMode::Default => in_force
+                .interval
+                .is_some_and(|interval| interval.is_positive() && interval <= period),
+            ScheduleMode::Cron => {
+                let Some(cron) = self.cron.and_then(CronSchedule::parse) else {
+                    return false;
+                };
+                let span = period + period;
+                let horizon = now
+                    + if span < Duration::days(62) {
+                        Duration::days(62)
+                    } else {
+                        span
+                    };
+                let mut from = now;
+                for _ in 0..CADENCE_STEPS {
+                    let Some(next) = cron.next_after(from) else {
+                        return false;
+                    };
+                    if next - from > period {
+                        return false;
+                    }
+                    if next > horizon {
+                        return true;
+                    }
+                    from = next;
+                }
+                false
+            }
+        }
+    }
+}
+
 /// A target as the scheduler judges it: which one (it decides the default interval's slot), its schedule,
 /// and when the scheduler last took it up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

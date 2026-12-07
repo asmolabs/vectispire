@@ -91,6 +91,32 @@ pub struct Response {
     pub status: u16,
     /// Read as UTF-8, an invalid sequence replaced.
     pub body: String,
+    /// Every header, its name in lower case, in the order received — a forge's token expiry, its rate
+    /// limit and its next page are said there.
+    pub headers: Vec<(String, String)>,
+}
+
+impl Response {
+    /// The first value of a header, by name in any case.
+    #[must_use]
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(found, _)| found.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
+
+    /// Every value of a header joined by commas, as one list-valued header reads — `Link` split over lines.
+    #[must_use]
+    pub fn joined(&self, name: &str) -> Option<String> {
+        let values: Vec<&str> = self
+            .headers
+            .iter()
+            .filter(|(found, _)| found.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+            .collect();
+        (!values.is_empty()).then(|| values.join(","))
+    }
 }
 
 /// Opens the connection to the checked addresses only, follows no redirect, retries nothing, uses no
@@ -107,6 +133,19 @@ impl PinnedSender {
     /// exchange past its deadline, an answer past the ceiling. A non-2xx status is an answer, not an
     /// error, here.
     pub async fn send(&self, exchange: Exchange<'_>) -> Result<Response, SendError> {
+        self.send_trusting(exchange, None).await
+    }
+
+    /// [`Self::send`], the server's certificate verified against `root` instead of the webpki roots — the
+    /// real-socket tests' certificate authority, as [`crate::siem::SyslogSender::trusting`] takes one.
+    ///
+    /// # Errors
+    /// As [`Self::send`].
+    pub async fn send_trusting(
+        &self,
+        exchange: Exchange<'_>,
+        root: Option<&reqwest::Certificate>,
+    ) -> Result<Response, SendError> {
         let label = exchange.label;
         let transport = |reason: String| SendError::Transport {
             label: label.to_owned(),
@@ -125,7 +164,7 @@ impl PinnedSender {
         let url = reqwest::Url::parse(&destination.url).map_err(|e| transport(e.to_string()))?;
         let pin =
             Pinned::of(&url, destination).map_err(|unchecked| transport(unchecked.sentence()))?;
-        let client = client(pin, exchange.timeout).map_err(|e| transport(describe(e)))?;
+        let client = client(pin, exchange.timeout, root).map_err(|e| transport(describe(e)))?;
         let request = request(&client, url, &exchange).map_err(transport)?;
 
         let deadline = exchange.timeout.saturating_mul(DEADLINE_IN_TIMEOUTS);
@@ -282,6 +321,85 @@ impl OutboundJson {
     }
 }
 
+/// One call through the outbound door — any verb, the caller's headers — whatever answers: what a tracker
+/// and a forge are spoken to with, a `401` or a `404` meaning something of their own there. Java's
+/// `OutboundPost.send` and `OutboundJson.answer`.
+#[derive(Debug, Clone)]
+pub struct Call<'a> {
+    pub method: Method,
+    pub url: &'a str,
+    pub policy: Policy,
+    /// What the destination is, in every refusal and log line: "GitLab", "Jira".
+    pub label: &'a str,
+    pub headers: &'a [(String, String)],
+    /// A JSON body; ignored for a `GET`.
+    pub body: Option<&'a str>,
+}
+
+/// The door every call to a tracker or a forge goes through: the guard asked at **every** call — a name may
+/// resolve elsewhere since it was saved — the connection pinned to the addresses it checked, no redirect, no
+/// proxy, bounded in time and size. A refusal of the guard is [`SendError::Refused`], nothing sent.
+#[derive(Debug, Clone)]
+pub struct OutboundHttp {
+    guard: OutboundGuard,
+    sender: PinnedSender,
+    timeout: Duration,
+    /// The real-socket tests' authority; `None` — the webpki roots — in every deployment.
+    root: Option<reqwest::Certificate>,
+}
+
+impl OutboundHttp {
+    #[must_use]
+    pub const fn new(guard: OutboundGuard) -> Self {
+        Self::with_timeout(guard, TIMEOUT)
+    }
+
+    /// A test's shorter bound.
+    #[must_use]
+    pub const fn with_timeout(guard: OutboundGuard, timeout: Duration) -> Self {
+        Self {
+            guard,
+            sender: PinnedSender,
+            timeout,
+            root: None,
+        }
+    }
+
+    /// The door with the server's certificate verified against `root_pem` alone — for the tests that stand
+    /// up a forge or a tracker over TLS on 127.0.0.1. Nothing in a deployment builds one.
+    ///
+    /// # Errors
+    /// The PEM is not a certificate.
+    pub fn trusting(guard: OutboundGuard, root_pem: &str) -> reqwest::Result<Self> {
+        Ok(Self {
+            root: Some(reqwest::Certificate::from_pem(root_pem.as_bytes())?),
+            ..Self::new(guard)
+        })
+    }
+
+    /// Sends the call and answers whatever status came back.
+    ///
+    /// # Errors
+    /// [`SendError::Refused`] when the guard refuses the URL, [`SendError::Transport`] for no answer.
+    pub async fn call(&self, call: Call<'_>) -> Result<Response, SendError> {
+        let destination = checked(&self.guard, call.url, call.policy, call.label).await?;
+        self.sender
+            .send_trusting(
+                Exchange {
+                    method: call.method,
+                    destination: &destination,
+                    headers: call.headers,
+                    body: call.body,
+                    timeout: self.timeout,
+                    label: call.label,
+                    max_body_bytes: DEFAULT_MAX_BODY_BYTES,
+                },
+                self.root.as_ref(),
+            )
+            .await
+    }
+}
+
 impl JsonPost for OutboundPost {
     fn post_json<'a>(
         &'a self,
@@ -407,8 +525,18 @@ impl reqwest::dns::Resolve for Pinned {
     }
 }
 
-fn client(pin: Pinned, timeout: Duration) -> reqwest::Result<reqwest::Client> {
-    reqwest::Client::builder()
+fn client(
+    pin: Pinned,
+    timeout: Duration,
+    root: Option<&reqwest::Certificate>,
+) -> reqwest::Result<reqwest::Client> {
+    let builder = match root {
+        Some(root) => reqwest::Client::builder()
+            .tls_built_in_root_certs(false)
+            .add_root_certificate(root.clone()),
+        None => reqwest::Client::builder(),
+    };
+    builder
         .dns_resolver(Arc::new(pin))
         // **Redirects refused, not followed.** A guard that checks a URL and then follows a 302 has
         // checked nothing; and a `Location` naming an address literal would pass no resolver at all.
@@ -463,6 +591,16 @@ async fn read(
 ) -> Result<Response, String> {
     let mut response = client.execute(request).await.map_err(describe)?;
     let status = response.status().as_u16();
+    let headers: Vec<(String, String)> = response
+        .headers()
+        .iter()
+        .map(|(name, value)| {
+            (
+                name.as_str().to_ascii_lowercase(),
+                String::from_utf8_lossy(value.as_bytes()).into_owned(),
+            )
+        })
+        .collect();
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(describe)? {
         let within = u64::try_from(body.len().saturating_add(chunk.len()))
@@ -477,6 +615,7 @@ async fn read(
     Ok(Response {
         status,
         body: String::from_utf8_lossy(&body).into_owned(),
+        headers,
     })
 }
 

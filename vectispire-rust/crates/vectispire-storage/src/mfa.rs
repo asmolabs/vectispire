@@ -1,0 +1,262 @@
+//! The second factor's rows: an account's sealed TOTP secret, its sealed backup codes and the last time
+//! step it used (`t_user`), and the challenges waiting between a password and its code
+//! (`t_mfa_challenge`) — Java's `UserRepository` and `MfaChallengeRepository` statements.
+//!
+//! **Every write that decides is conditional, and its row count is the answer.** A code is accepted only
+//! if the step it matched is past the last one used (`advance_step`): of two sign-ins presenting the same
+//! code at once, one advances the step and the other finds it taken — the replay refused. A backup code is
+//! spent only if the codes are still the ones read (`replace_backup_codes`). A challenge's tries are
+//! counted by the database (`count_attempt`), never read, incremented and written back.
+
+use crate::{Database, Result, flag, on};
+use vectispire_domain::instant::Instant;
+use vectispire_domain::text::truncate_utf16;
+
+/// An account's second factor as stored: sealed values, opened by the caller with its keys.
+#[derive(Clone, PartialEq, Eq)]
+pub struct StoredFactor {
+    pub enabled: bool,
+    pub secret: Option<String>,
+    pub backup_codes: Option<String>,
+}
+
+impl std::fmt::Debug for StoredFactor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StoredFactor")
+            .field("enabled", &self.enabled)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct FactorRow {
+    enabled: i64,
+    totp_secret: Option<String>,
+    mfa_backup_codes: Option<String>,
+}
+
+pub async fn factor(db: &Database, account: i64) -> Result<Option<StoredFactor>> {
+    let row: Option<FactorRow> = on!(db, |pool, engine| {
+        sqlx::query_as::<_, FactorRow>(&engine.sql(&format!(
+            "select {} as enabled, totp_secret, mfa_backup_codes from t_user where id = ?",
+            engine.flag("mfa_enabled")
+        )))
+        .bind(account)
+        .fetch_optional(pool)
+        .await?
+    });
+    Ok(row.map(|row| StoredFactor {
+        enabled: flag(row.enabled),
+        secret: row.totp_secret,
+        backup_codes: row.mfa_backup_codes,
+    }))
+}
+
+/// Enrols: the factor on, its sealed secret and codes, and the step that proved it — **that code opens
+/// no sign-in after**. Only over an account with none: `false` when another enrolment got there first,
+/// which Java, reading then saving, let replace silently.
+pub async fn enable(
+    db: &Database,
+    account: i64,
+    sealed_secret: &str,
+    sealed_codes: &str,
+    proved_step: i64,
+    now: Instant,
+) -> Result<bool> {
+    on!(db, |pool, engine| {
+        let done = sqlx::query(&engine.sql(
+            "update t_user set mfa_enabled = true, totp_secret = ?, mfa_backup_codes = ?, totp_last_step = ?, updated_at = ?
+              where id = ? and mfa_enabled = false",
+        ))
+        .bind(sealed_secret)
+        .bind(sealed_codes)
+        .bind(proved_step)
+        .bind(now.offset_date_time())
+        .bind(account)
+        .execute(pool)
+        .await?;
+        Ok(done.rows_affected() == 1)
+    })
+}
+
+/// Disarms: nothing of the factor is kept.
+pub async fn disable(db: &Database, account: i64, now: Instant) -> Result<()> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql(
+            "update t_user set mfa_enabled = false, totp_secret = null, mfa_backup_codes = null, totp_last_step = null,
+                    updated_at = ? where id = ?",
+        ))
+        .bind(now.offset_date_time())
+        .bind(account)
+        .execute(pool)
+        .await?;
+        Ok(())
+    })
+}
+
+/// `advanceTotpStep`: records `step` as used, **only past the last one** — `false` for a code already
+/// used, or one older than a code used since: it is the replay.
+pub async fn advance_step(db: &Database, account: i64, step: i64) -> Result<bool> {
+    on!(db, |pool, engine| {
+        let done = sqlx::query(&engine.sql(
+            "update t_user set totp_last_step = ?
+              where id = ? and (totp_last_step is null or totp_last_step < ?)",
+        ))
+        .bind(step)
+        .bind(account)
+        .bind(step)
+        .execute(pool)
+        .await?;
+        Ok(done.rows_affected() == 1)
+    })
+}
+
+/// `replaceTotpSecret`: a secret re-sealed under the current key, only if it is still the value read.
+pub async fn replace_secret(
+    db: &Database,
+    account: i64,
+    expected: &str,
+    replacement: &str,
+) -> Result<bool> {
+    on!(db, |pool, engine| {
+        let done = sqlx::query(
+            &engine.sql("update t_user set totp_secret = ? where id = ? and totp_secret = ?"),
+        )
+        .bind(replacement)
+        .bind(account)
+        .bind(expected)
+        .execute(pool)
+        .await?;
+        Ok(done.rows_affected() == 1)
+    })
+}
+
+/// `replaceBackupCodes`: the codes replaced — one spent, or re-sealed — only if they are still the ones
+/// read. `false`: another sign-in spent one in between, perhaps this very code.
+pub async fn replace_backup_codes(
+    db: &Database,
+    account: i64,
+    expected: &str,
+    replacement: &str,
+    now: Instant,
+) -> Result<bool> {
+    on!(db, |pool, engine| {
+        let done = sqlx::query(&engine.sql(
+            "update t_user set mfa_backup_codes = ?, updated_at = ? where id = ? and mfa_backup_codes = ?",
+        ))
+        .bind(replacement)
+        .bind(now.offset_date_time())
+        .bind(account)
+        .bind(expected)
+        .execute(pool)
+        .await?;
+        Ok(done.rows_affected() == 1)
+    })
+}
+
+/// A challenge waiting for its code. Its token is held as its SHA-256, as a session's is: a reader of the
+/// table holds nothing they can present.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct Challenge {
+    pub user_id: i64,
+    #[sqlx(try_from = "time::OffsetDateTime")]
+    pub expires_at: Instant,
+    pub attempts: i64,
+    pub user_agent: Option<String>,
+    pub ip_address: Option<String>,
+}
+
+/// Where the password was presented from: the session the code opens is recorded as opened from there.
+#[derive(Debug, Clone, Copy)]
+pub struct ChallengeOrigin<'a> {
+    pub user_agent: Option<&'a str>,
+    pub ip_address: Option<&'a str>,
+}
+
+/// `rememberChallenge`: sweeps what nobody came back for, then stores the challenge unless `cap` live ones
+/// already wait — `false`, and nothing stored. **In the database, so any instance answers the code.**
+pub async fn remember_challenge(
+    db: &Database,
+    token_hash: &str,
+    account: i64,
+    expires_at: Instant,
+    origin: ChallengeOrigin<'_>,
+    cap: i64,
+    now: Instant,
+) -> Result<bool> {
+    let live: i64 = on!(db, |pool, engine| {
+        sqlx::query(&engine.sql("delete from t_mfa_challenge where expires_at < ?"))
+            .bind(now.offset_date_time())
+            .execute(pool)
+            .await?;
+        sqlx::query_scalar(&engine.sql(&format!(
+            "select {} from t_mfa_challenge where expires_at > ?",
+            engine.as_bigint("count(*)")
+        )))
+        .bind(now.offset_date_time())
+        .fetch_one(pool)
+        .await?
+    });
+    if live >= cap {
+        return Ok(false);
+    }
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql(
+            "insert into t_mfa_challenge (token_hash, user_id, expires_at, attempts, user_agent, ip_address)
+             values (?, ?, ?, 0, ?, ?)",
+        ))
+        .bind(token_hash)
+        .bind(account)
+        .bind(expires_at.offset_date_time())
+        // Clipped to the columns, as a session's are: a User-Agent past 255 failed the insert after the
+        // password had been accepted — a 500 for an account with a second factor.
+        .bind(origin.user_agent.map(|v| truncate_utf16(v, 255)))
+        .bind(origin.ip_address.map(|v| truncate_utf16(v, 64)))
+        .execute(pool)
+        .await?;
+        Ok(true)
+    })
+}
+
+pub async fn challenge(db: &Database, token_hash: &str) -> Result<Option<Challenge>> {
+    on!(db, |pool, engine| {
+        Ok(sqlx::query_as::<_, Challenge>(&engine.sql(&format!(
+            "select user_id, expires_at, {} as attempts, user_agent, ip_address from t_mfa_challenge where token_hash = ?",
+            engine.as_bigint("attempts")
+        )))
+        .bind(token_hash)
+        .fetch_optional(pool)
+        .await?)
+    })
+}
+
+/// Counts one presentation **before the code is checked**, by the database, and reads the count back:
+/// codes sent together each see the ones before them. `None` when the challenge is gone meanwhile.
+pub async fn count_attempt(db: &Database, token_hash: &str) -> Result<Option<i64>> {
+    on!(db, |pool, engine| {
+        sqlx::query(
+            &engine.sql("update t_mfa_challenge set attempts = attempts + 1 where token_hash = ?"),
+        )
+        .bind(token_hash)
+        .execute(pool)
+        .await?;
+        Ok(sqlx::query_scalar(&engine.sql(&format!(
+            "select {} from t_mfa_challenge where token_hash = ?",
+            engine.as_bigint("attempts")
+        )))
+        .bind(token_hash)
+        .fetch_optional(pool)
+        .await?)
+    })
+}
+
+/// Destroys one challenge.
+pub async fn discard(db: &Database, token_hash: &str) -> Result<()> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql("delete from t_mfa_challenge where token_hash = ?"))
+            .bind(token_hash)
+            .execute(pool)
+            .await?;
+        Ok(())
+    })
+}

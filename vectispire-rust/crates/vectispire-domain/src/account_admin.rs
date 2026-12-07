@@ -553,6 +553,54 @@ impl DecidedChange {
     }
 }
 
+/// The administrator making a change: who — a change to one's own account is judged differently — and
+/// with which role, since who may administer the governor's role depends on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Acting {
+    pub id: i64,
+    pub role: Role,
+}
+
+/// What a change asks, every member read: `None` keeps the stored value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asked {
+    pub email: EmailRequest,
+    pub role: Option<Role>,
+    pub active: Option<bool>,
+    pub password_hash: Option<String>,
+}
+
+/// The guard rails of a change, judged on the account as the lock found it — `refuseInvalidChange`, in
+/// Java's order: the governor's role, the lockout, one's own role. `other_active_administrators` counts the
+/// administrators other than this account. The same rules for the requester who files a change and for the
+/// approver who applies it, each acting in turn.
+pub fn decide(
+    before: &AdministeredAccount,
+    other_active_administrators: i64,
+    acting: Acting,
+    asked: Asked,
+) -> Result<DecidedChange, AccountRefusal> {
+    let next_role = asked.role.unwrap_or(before.role);
+    let next_active = asked.active.unwrap_or(before.active);
+    let is_self = acting.id == before.id;
+    refuse_governor_administration(acting.role, Some(before.role), Some(next_role))?;
+    refuse_lockout(Lockout {
+        is_self,
+        was_administrator: before.administers(),
+        will_administer: next_role.is_administrative(),
+        will_be_active: next_active,
+        other_active_administrators,
+    })?;
+    refuse_own_role_change(is_self, before.role, next_role)?;
+    Ok(DecidedChange {
+        role: next_role,
+        role_sent: asked.role.is_some(),
+        active: next_active,
+        password_hash: asked.password_hash,
+        email: EmailOutcome::of(&asked.email, before.email.as_deref()),
+    })
+}
+
 /// What the audit sentence adds when four-eyes would have held the change back and nobody else could
 /// approve it: the one case in which an administrator makes an approver alone, said where it is read.
 pub const APPLIED_ALONE: &str =

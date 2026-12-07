@@ -18,6 +18,11 @@ pub const PER_ACCOUNT_FROM_CLIENT: usize = 5;
 pub const PER_ACCOUNT: usize = 50;
 pub const PER_CLIENT: usize = 20;
 pub const WINDOW: Duration = Duration::minutes(15);
+/// Wrong second-factor codes an account may absorb per window, **across challenges** — Java's
+/// `MAX_SECOND_FACTOR_FAILURES`. A challenge dies after three; this counter belongs to the account,
+/// survives the password, and only a right code clears it: otherwise whoever holds the password signs in
+/// again and brings three fresh guesses each time.
+pub const SECOND_FACTOR_FAILURES: usize = 5;
 
 #[derive(Debug, Default)]
 pub struct LoginThrottle {
@@ -54,7 +59,79 @@ impl Keys {
     }
 }
 
+impl Keys {
+    /// The account's budget of wrong second-factor codes — the challenge's, the disabling's, one counter.
+    #[must_use]
+    pub fn second_factor(account: i64) -> Self {
+        Self {
+            counted: vec![(format!("second-factor:{account}"), SECOND_FACTOR_FAILURES)],
+            from_this_client: Vec::new(),
+        }
+    }
+}
+
+/// An attempt counted before it is checked: its failure is written first, so attempts arriving together
+/// each see the ones before them and at most the ceiling are admitted. Kept, it is the failure; a success
+/// takes it back ([`LoginThrottle::release`]).
+#[derive(Debug)]
+#[must_use]
+pub struct Reservation {
+    keys: Vec<String>,
+    at: Instant,
+}
+
 impl LoginThrottle {
+    /// Counts the attempt and admits it, or answers the wait — **in one step under the lock**: a check
+    /// then a count would let codes sent at once all read "under the ceiling" (Java's
+    /// `AuthService.reserve`). A refused attempt counts nothing, so being refused does not extend the
+    /// lockout.
+    pub fn reserve(&self, keys: &Keys, now: Instant) -> Result<Reservation, Duration> {
+        let mut failures = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
+        let wait = keys
+            .counted
+            .iter()
+            .filter_map(|(key, ceiling)| {
+                let window = failures.get_mut(key)?;
+                window.retain(|at| *at + WINDOW > now);
+                (window.len() >= *ceiling).then(|| {
+                    window
+                        .first()
+                        .map_or(WINDOW, |earliest| *earliest + WINDOW - now)
+                })
+            })
+            .max();
+        if let Some(wait) = wait {
+            return Err(wait);
+        }
+        for (key, _) in &keys.counted {
+            failures.entry(key.clone()).or_default().push(now);
+        }
+        Ok(Reservation {
+            keys: keys.counted.iter().map(|(key, _)| key.clone()).collect(),
+            at: now,
+        })
+    }
+
+    /// Takes a reservation back: the attempt was not a failure.
+    pub fn release(&self, reservation: Reservation) {
+        let mut failures = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
+        for key in &reservation.keys {
+            if let Some(window) = failures.get_mut(key)
+                && let Some(position) = window.iter().rposition(|at| *at == reservation.at)
+            {
+                window.remove(position);
+            }
+        }
+    }
+
+    /// Empties every counter of `keys` — the second factor's, which only a right code clears.
+    pub fn clear(&self, keys: &Keys) {
+        let mut failures = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
+        for (key, _) in &keys.counted {
+            failures.remove(key);
+        }
+    }
+
     /// How long to wait before trying again, or `None` when the attempt may proceed.
     pub fn wait(&self, keys: &Keys, now: Instant) -> Option<Duration> {
         let mut failures = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
@@ -92,6 +169,32 @@ impl LoginThrottle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reservation_counts_first_and_a_success_takes_it_back() {
+        let throttle = LoginThrottle::default();
+        let now = Instant::from_unix_millis(1_000_000_000).expect("instant");
+        let keys = Keys::second_factor(7);
+        let mut kept = Vec::new();
+        for _ in 0..SECOND_FACTOR_FAILURES {
+            kept.push(throttle.reserve(&keys, now).expect("admitted"));
+        }
+        assert_eq!(
+            throttle.reserve(&keys, now).map(|_| ()),
+            Err(WINDOW),
+            "the sixth is refused"
+        );
+        throttle.release(kept.pop().expect("one"));
+        let admitted = throttle.reserve(&keys, now);
+        assert!(admitted.is_ok(), "a released attempt frees its place");
+        assert!(throttle.reserve(&keys, now).is_err());
+        throttle.clear(&keys);
+        assert!(throttle.reserve(&keys, now).is_ok(), "a right code clears");
+        assert!(
+            throttle.reserve(&Keys::second_factor(8), now).is_ok(),
+            "another account's budget"
+        );
+    }
 
     #[test]
     fn five_from_one_client_then_wait_and_success_clears_only_this_client() {

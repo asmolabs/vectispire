@@ -1,5 +1,7 @@
 //! The screens.
 
+mod account;
+mod account_requests;
 mod accounts;
 mod admin;
 mod agents;
@@ -10,12 +12,16 @@ mod compliance;
 mod containers;
 mod credentials;
 mod dashboard;
+mod forges;
 mod gate_policies;
+mod integrations;
+mod issue_tickets;
 mod issues;
 mod licenses;
 mod plugins;
 mod project;
 mod repositories;
+mod repository_apis;
 mod rule_sets;
 mod sarif_sources;
 mod scans;
@@ -25,12 +31,14 @@ mod targets;
 mod teams;
 mod words;
 
+pub use account::{Enrolment, MyAccount, SecondFactorPanel, grouped};
+pub use account_requests::{PendingRequests, RequestAction, RequestTable, described};
 pub use accounts::{AccountAction, AccountTable, Accounts};
 pub use admin::{Confirm, GrantEditor, Grantee, GrantsPanel, SecretOnce};
 pub use agents::{AgentAction, AgentTable, Agents};
 pub use api_keys::{ApiKeyTable, ApiKeys, IssueKeyForm};
 pub use audit_log::AuditLog;
-pub use auth::{ChangePassword, Login};
+pub use auth::{ChangePassword, Login, SecondStep, SecondStepForm, second_step_refusal};
 pub use compliance::{
     Compliance, ComplianceMatrix, FrameworkControls, StatementOfApplicability, StatementTable,
 };
@@ -40,7 +48,13 @@ pub use credentials::{
     encryption_words,
 };
 pub use dashboard::Dashboard;
+pub use forges::{
+    CandidateTable, DiscoverySummary, ForgeAction, ForgeConnectionTable, ForgeConnections,
+    NewConnectionForm, PreviewSummary,
+};
 pub use gate_policies::{GatePolicies, PolicyTable};
+pub use integrations::{IntegrationTable, Integrations};
+pub use issue_tickets::{IssueTickets, TicketLinkTable};
 pub use issues::{
     IssueAction, IssueDetail, IssueSheet, IssueTable, Issues, TriageDraft, TriageForm,
 };
@@ -50,6 +64,7 @@ pub use project::{
     ComponentTable, ProjectHeader, ProjectPage, TargetInventoryList, filtered, inventory_words,
 };
 pub use repositories::Repositories;
+pub use repository_apis::{DuplicateGroups, Duplicates, EndpointTable, RepositoryApisPage};
 pub use rule_sets::{RuleSetTable, RuleSets, coverage_line, impact_line};
 pub use sarif_sources::{DeclareSourceForm, SarifSources, SourceAction, SourceTable, usable_keys};
 pub use scans::{FindingTable, ScanDetail, ScanSheet, ScanTable, Scans};
@@ -59,7 +74,7 @@ pub use targets::{
     ContainerTable, CredentialKind, ImageDraft, ImageForm, ProjectFiling, RepositoryDraft,
     RepositoryForm, RepositoryTable, ScheduleDraft, TargetAction, deletion_body, schedule_label,
 };
-pub use teams::{TeamAction, TeamTable, Teams, deletion_consequence};
+pub use teams::{ChannelPanel, TeamAction, TeamTable, Teams, deletion_consequence};
 
 use crate::api::ApiFailure;
 use crate::app::{Route, use_lang};

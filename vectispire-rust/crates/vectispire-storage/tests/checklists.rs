@@ -1,0 +1,369 @@
+//! The checklists' storage against a real server (`VECTISPIRE_TEST_DB_URL`): what each conditional write's
+//! own condition holds — the revision or edition its writer read, the template's row lock, the project's
+//! keys — when another write came first, which no HTTP test reaches. Fails without the URL.
+
+#![allow(clippy::expect_used)]
+
+use vectispire_domain::checklists::answers::{ProofKind, TemplateVersionStatus};
+use vectispire_domain::instant::Instant;
+use vectispire_storage::checklists::{
+    self as store, DraftEdit, Drafted, ItemsEdit, LineWrite, NewAnswer, NewImport, NewProof,
+    Opened, Opening, Person, Written,
+};
+use vectispire_storage::fixtures;
+use vectispire_storage::{Database, migrate};
+
+fn now() -> Instant {
+    Instant::utc(2026, 10, 1, 10, 0, 0).expect("instant")
+}
+
+async fn migrated(name: &str) -> Database {
+    let url = std::env::var("VECTISPIRE_TEST_DB_URL")
+        .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
+    let db = fixtures::fresh_database(&url, &format!("vectispire_rust_checklists_store_{name}"))
+        .await
+        .expect("a fresh database");
+    migrate::migrate(&db).await.expect("migrate");
+    db
+}
+
+fn import<'a>(slug: &'a str, bytes: &'a [u8]) -> NewImport<'a> {
+    NewImport {
+        slug,
+        name: None,
+        label: None,
+        bytes,
+        sha256: "0000000000000000000000000000000000000000000000000000000000000000",
+        authors: "[{\"accountId\":1,\"username\":\"lead\"}]",
+        by: "lead",
+        now: now(),
+    }
+}
+
+/// Two imports of one template at once — a new one, then an existing one: one draft is made, the other is
+/// answered "has a draft", never a storage failure.
+#[tokio::test]
+async fn two_imports_at_once_make_one_draft() {
+    let db = migrated("imports").await;
+    for slug in ["fresh", "fresh"] {
+        let (one, two) = (import(slug, b"PK"), import(slug, b"PK"));
+        let (a, b) = tokio::join!(store::import(&db, &one), store::import(&db, &two));
+        let outcomes = [a.expect("first"), b.expect("second")];
+        let made = outcomes
+            .iter()
+            .filter(|o| matches!(o, Drafted::Made { .. }))
+            .count();
+        assert!(made <= 1, "{outcomes:?}");
+        assert!(outcomes.contains(&Drafted::HasDraft), "{outcomes:?}");
+    }
+    let template = store::template(&db, "fresh")
+        .await
+        .expect("read")
+        .expect("template");
+    let versions = store::versions(&db, template.id).await.expect("versions");
+    assert_eq!(versions.len(), 1);
+    assert_eq!(versions[0].status(), Some(TemplateVersionStatus::Draft));
+}
+
+/// An edit or a publication naming a revision the version has left writes nothing.
+#[tokio::test]
+async fn a_stale_revision_changes_nothing() {
+    let db = migrated("revision").await;
+    let Drafted::Made { version_id, .. } = store::import(&db, &import("t", b"PK"))
+        .await
+        .expect("import")
+    else {
+        panic!("a draft");
+    };
+    let edit = DraftEdit {
+        layout: Some("{}"),
+        offers_not_applicable: false,
+        pairs: None,
+        authors: "[]",
+    };
+    assert!(
+        store::edit_draft(&db, version_id, 1, &edit, ItemsEdit::Update(&[]))
+            .await
+            .expect("edit")
+    );
+    assert!(
+        !store::edit_draft(&db, version_id, 1, &edit, ItemsEdit::Update(&[]))
+            .await
+            .expect("stale")
+    );
+    assert!(
+        !store::publish(&db, version_id, 1, "x", now())
+            .await
+            .expect("stale")
+    );
+    assert!(
+        store::publish(&db, version_id, 2, "x", now())
+            .await
+            .expect("publish")
+    );
+    assert!(
+        !store::edit_draft(&db, version_id, 3, &edit, ItemsEdit::Update(&[]))
+            .await
+            .expect("published")
+    );
+    let version = store::version_by_id(&db, version_id)
+        .await
+        .expect("read")
+        .expect("version");
+    assert_eq!(
+        (version.revision, version.status.as_str()),
+        (3, "published")
+    );
+    assert!(
+        !store::retire(
+            &db,
+            version_id,
+            2,
+            TemplateVersionStatus::Published,
+            "x",
+            now()
+        )
+        .await
+        .expect("stale")
+    );
+}
+
+/// A line's write behind an edition another write moved is not written; a withdrawal somebody else made
+/// meanwhile rolls back the edition with it; two revisions opened at once meet at the project's keys.
+#[tokio::test]
+async fn a_moved_edition_writes_nothing_and_two_openings_open_one_revision() {
+    let db = migrated("edition").await;
+    let Drafted::Made { version_id, .. } = store::import(&db, &import("t", b"PK"))
+        .await
+        .expect("import")
+    else {
+        panic!("a draft");
+    };
+    let project = fixtures::project(&db, "Ledger", now())
+        .await
+        .expect("project");
+    let opener = Person {
+        id: 1,
+        name: "lead",
+    };
+    let opening = || Opening {
+        project_id: project,
+        version_id,
+        revision: 1,
+        previous: None,
+        opener,
+        answers: &[],
+        proofs: &[],
+        now: now(),
+    };
+    let (one, two) = (opening(), opening());
+    let (a, b) = tokio::join!(store::open(&db, &one), store::open(&db, &two));
+    let outcomes = [a.expect("first"), b.expect("second")];
+    assert_eq!(
+        outcomes
+            .iter()
+            .filter(|o| matches!(o, Opened::Revision(_)))
+            .count(),
+        1,
+        "{outcomes:?}"
+    );
+    assert!(outcomes.contains(&Opened::Stale));
+    let checklist = store::latest(&db, project)
+        .await
+        .expect("read")
+        .expect("checklist");
+    assert_eq!(checklist.edition, 1);
+
+    let answer = LineWrite::Answer(NewAnswer {
+        item_id: 99,
+        value: "yes",
+        comment: None,
+        by: opener,
+        confirmed_from: None,
+        measurement: None,
+    });
+    assert_eq!(
+        store::write_line(&db, &checklist, &answer, now())
+            .await
+            .expect("write"),
+        Written::Done
+    );
+    // The same read again: the edition it names is gone.
+    assert_eq!(
+        store::write_line(&db, &checklist, &answer, now())
+            .await
+            .expect("stale"),
+        Written::Moved
+    );
+    let at_two = store::checklist(&db, checklist.id)
+        .await
+        .expect("read")
+        .expect("checklist");
+    assert_eq!(at_two.edition, 2);
+    assert_eq!(
+        store::answers(&db, checklist.id)
+            .await
+            .expect("answers")
+            .len(),
+        1
+    );
+
+    let proof = LineWrite::Proof(NewProof {
+        item_id: 99,
+        kind: ProofKind::Link,
+        link: Some("https://wiki.example/x".to_owned()),
+        file: None,
+        performed_on: now(),
+        valid_until: None,
+        by: opener,
+    });
+    assert_eq!(
+        store::write_line(&db, &at_two, &proof, now())
+            .await
+            .expect("proof"),
+        Written::Done
+    );
+    let at_three = store::checklist(&db, checklist.id)
+        .await
+        .expect("read")
+        .expect("checklist");
+    let evidence = store::evidence(&db, checklist.id).await.expect("evidence");
+    let withdrawal = LineWrite::Withdrawal {
+        evidence_id: evidence[0].id,
+        by: opener,
+    };
+    assert_eq!(
+        store::write_line(&db, &at_three, &withdrawal, now())
+            .await
+            .expect("withdraw"),
+        Written::Done
+    );
+    let at_four = store::checklist(&db, checklist.id)
+        .await
+        .expect("read")
+        .expect("checklist");
+    assert_eq!(
+        store::write_line(&db, &at_four, &withdrawal, now())
+            .await
+            .expect("again"),
+        Written::AlreadyWithdrawn
+    );
+    // Rolled back with the refusal: the edition did not move.
+    assert_eq!(
+        store::checklist(&db, checklist.id)
+            .await
+            .expect("read")
+            .expect("checklist")
+            .edition,
+        4
+    );
+}
+
+/// Every kind's facts read on a real server — each query of `checklist_facts` run — and read right: a
+/// coverage import with its packages, a test report with its suites, a SARIF import carrying a tool, a
+/// plugin's run, an SBOM's components, a schedule, a forge's reading.
+#[tokio::test]
+async fn every_kind_s_facts_are_read() {
+    use vectispire_domain::checklists::measurement::{Packages, ScopeFacts};
+    use vectispire_domain::checklists::rule::Rule;
+    use vectispire_storage::checklist_facts::gather;
+    let db = migrated("facts").await;
+    let repository = fixtures::repository(&db, "https://git.example/ledger.git", "ledger")
+        .await
+        .expect("repo");
+    let at = "2026-09-30 08:00:00";
+    for statement in [
+        format!("insert into t_coverage_import (source_id, source_slug, repo_id, format, lines_covered, lines_total, branches_covered, branches_total, document_sha256, imported_at, imported_by, api_key_id, packages_state) values (1, 'ci', {repository}, 'jacoco', 8, 10, 1, 2, 'c', '{at}', 'k', '00000000-0000-0000-0000-000000000000', 'kept')"),
+        "insert into t_coverage_package (import_id, path, lines_covered, lines_total, branches_covered, branches_total) select max(id), 'org/service', 8, 10, null, null from t_coverage_import".to_owned(),
+        format!("insert into t_test_report_import (source_id, source_slug, repo_id, format, documents_count, suites_count, tests_count, failures_count, errors_count, skipped_count, document_sha256, imported_at, imported_by, api_key_id) values (1, 'ci', {repository}, 'junit', 1, 1, 3, 0, 0, 0, 't', '{at}', 'k', '00000000-0000-0000-0000-000000000000')"),
+        "insert into t_test_suite_result (import_id, name, tests_count, failures_count, errors_count, skipped_count) select max(id), 'a.LedgerTest', 3, 0, 0, 0 from t_test_report_import".to_owned(),
+        format!("insert into t_sarif_import (source_id, source_slug, repo_id, tools, tool_keys, document_sha256, results_count, created_count, resolved_count, reopened_count, imported_at, imported_by, api_key_id) values (1, 'quality', {repository}, 'SonarQube', 'import:quality/sonarqube', 's', 0, 0, 0, 0, '{at}', 'k', '00000000-0000-0000-0000-000000000000')"),
+        format!("update t_repository set scan_interval_minutes = 1440 where id = {repository}"),
+    ] {
+        fixtures::execute(&db, &statement).await.expect("fixture");
+    }
+    let scan = fixtures::history_scan(
+        &db,
+        &fixtures::HistoryScan {
+            repository: Some(repository),
+            container: None,
+            status: "completed",
+            created_at: Instant::utc(2026, 9, 30, 8, 0, 0).expect("instant"),
+            sbom: Some("{}"),
+            examined_types: Some("sast,vulnerability"),
+            plugin_steps: Some(
+                "[{\"pluginId\":\"semgrep-pro\",\"state\":\"produced\",\"findings\":0}]",
+            ),
+            version: None,
+            detected_languages: Some("java,yaml"),
+        },
+    )
+    .await
+    .expect("scan");
+    fixtures::execute(&db, &format!(
+        "insert into t_component (scan_id, repo_id, name, version, purl, type) values ({scan}, {repository}, 'ledger', '1.0', 'pkg:maven/com.example/ledger@1.0', 'library')"
+    ))
+    .await
+    .expect("component");
+    let rule = |json: &str| Rule::parse(&serde_json::from_str(json).expect("json")).expect("rule");
+    let repositories = [repository];
+
+    let coverage = gather(&db, &rule(r#"{"kind":"coverage_threshold","maxAgeDays":7,"metric":"line","minimumRatio":0.5,"aggregation":"per_repository","scope":{"include":["**"]}}"#), &repositories, now()).await.expect("coverage");
+    let report = &coverage.coverage[&repository];
+    assert_eq!(
+        (
+            report.lines_covered,
+            report.lines_total,
+            report.branches_total
+        ),
+        (8, 10, Some(2))
+    );
+    assert!(
+        matches!(&report.packages, Packages::Kept { packages } if packages[0].path == "org/service")
+    );
+
+    let tests = gather(&db, &rule(r#"{"kind":"test_suite_passed","maxAgeDays":7,"suitePattern":"*Test","minimumTests":1}"#), &repositories, now()).await.expect("tests");
+    assert_eq!(tests.tests[&repository].suites[0].tests, 3);
+
+    let findings = gather(&db, &rule(r#"{"kind":"findings_threshold","maxAgeDays":7,"scopes":["builtin:sast","plugin:semgrep-pro","import:quality/sonarqube"],"thresholds":{"high":{"maxOpen":0}}}"#), &repositories, now()).await.expect("findings");
+    assert!(matches!(
+        &findings.scopes["builtin:sast"][&repository],
+        ScopeFacts::Scanned {
+            newest_producing: Some(_),
+            sbom_stored: true,
+            ..
+        }
+    ));
+    assert!(
+        matches!(&findings.scopes["plugin:semgrep-pro"][&repository], ScopeFacts::PluginRuns { within_age, scans_within_age: 1, .. } if within_age.len() == 1)
+    );
+    assert!(matches!(
+        &findings.scopes["import:quality/sonarqube"][&repository],
+        ScopeFacts::Imported {
+            newest_producing: Some(_),
+            ..
+        }
+    ));
+    assert!(
+        findings.languages[&scan]
+            .detected
+            .as_ref()
+            .is_some_and(|d| d.len() == 2)
+    );
+
+    let components = gather(&db, &rule(r#"{"kind":"component_present","maxAgeDays":7,"components":[{"purlPrefix":"pkg:maven/com.example"}]}"#), &repositories, now()).await.expect("components");
+    assert_eq!(components.components[&repository].len(), 1);
+
+    let dependencies = gather(
+        &db,
+        &rule(r#"{"kind":"dependency_analysis","maxAgeDays":7,"requireSchedule":true}"#),
+        &repositories,
+        now(),
+    )
+    .await
+    .expect("dependencies");
+    assert_eq!(dependencies.scheduled.get(&repository), Some(&true));
+
+    let reviews = gather(&db, &rule(r#"{"kind":"change_review","maxAgeDays":7,"minimumApprovals":1,"windowDays":30,"minimumRatio":1}"#), &repositories, now()).await.expect("reviews");
+    assert!(reviews.reviews.is_empty());
+}

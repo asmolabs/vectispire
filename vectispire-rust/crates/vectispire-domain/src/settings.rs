@@ -73,7 +73,8 @@ impl Snapshot {
         self.stored.contains_key(setting.key())
     }
 
-    fn integration_on(&self, key: &str) -> bool {
+    #[must_use]
+    pub fn integration_on(&self, key: &str) -> bool {
         self.enabled_integrations.contains(key)
     }
 }

@@ -99,3 +99,38 @@ pub async fn delete_others(db: &Database, user_id: i64, keep: Option<&str>) -> R
         Ok(done.rows_affected())
     })
 }
+
+/// A single sign-on's hand-off as stored: whose, since when, and from where — the session it is traded
+/// for is recorded as opened from there.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct Handoff {
+    pub user_id: i64,
+    #[sqlx(try_from = "time::OffsetDateTime")]
+    pub created_at: Instant,
+    pub user_agent: Option<String>,
+    pub ip_address: Option<String>,
+}
+
+/// The hand-off stored under `hash` — `handoff_hash_of`, a hash the bearer route never computes.
+pub async fn handoff(db: &Database, hash: &str) -> Result<Option<Handoff>> {
+    on!(db, |pool, engine| {
+        Ok(sqlx::query_as::<_, Handoff>(&engine.sql(
+            "select user_id, created_at, user_agent, ip_address from t_session where token_hash = ?",
+        ))
+        .bind(hash)
+        .fetch_optional(pool)
+        .await?)
+    })
+}
+
+/// Deletes the row, **answering whether this call did**: of two exchanges of one hand-off, only the one
+/// whose delete removed it gets a session.
+pub async fn consume(db: &Database, hash: &str) -> Result<bool> {
+    on!(db, |pool, engine| {
+        let done = sqlx::query(&engine.sql("delete from t_session where token_hash = ?"))
+            .bind(hash)
+            .execute(pool)
+            .await?;
+        Ok(done.rows_affected() == 1)
+    })
+}

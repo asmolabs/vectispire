@@ -4058,9 +4058,12 @@ dependencies = [
  "argon2",
  "base64 0.22.1",
  "ed25519-dalek",
+ "hex",
  "hkdf",
+ "hmac",
  "rand_core 0.6.4",
  "scrypt",
+ "sha1",
  "sha2 0.10.9",
  "subtle",
  "thiserror 2.0.21",
@@ -4086,6 +4089,7 @@ dependencies = [
  "sha2 0.10.9",
  "thiserror 2.0.21",
  "time",
+ "unicode-normalization",
  "uuid",
 ]
 
@@ -4120,6 +4124,7 @@ name = "vectispire-storage"
 version = "1.0.0"
 dependencies = [
  "crc32fast",
+ "serde_json",
  "sqlx",
  "thiserror 2.0.21",
  "time",

@@ -11,7 +11,7 @@
 //! counts the others: two administrators demoting each other at once are ordered, and the second sees
 //! the first one's demotion. Java counts without the lock, and the race it leaves can empty the list.
 
-use crate::{Database, Engine, Result, StorageError, flag, on};
+use crate::{Database, Engine, InTransaction, Result, StorageError, flag, on, within};
 use vectispire_domain::account::Username;
 use vectispire_domain::account_admin::{
     AccountGesture, AdministeredAccount, DecidedChange, Email, EmailOutcome,
@@ -258,6 +258,28 @@ pub async fn create(
     administrator: i64,
     now: Instant,
 ) -> Result<i64> {
+    on!(db, |pool, _engine| {
+        let mut transaction = pool.begin().await?;
+        let id = create_in(
+            &mut (&mut transaction).into(),
+            account,
+            &[administrator],
+            now,
+        )
+        .await?;
+        transaction.commit().await?;
+        Ok(id)
+    })
+}
+
+/// [`create`] in the caller's transaction, every account behind it recorded as having created it — the
+/// administrator who applied it, and the requester of an approved request: each knew the password.
+pub(crate) async fn create_in(
+    tx: &mut InTransaction<'_, '_>,
+    account: &Creation<'_>,
+    administrators: &[i64],
+    now: Instant,
+) -> Result<i64> {
     macro_rules! bound {
         ($query:expr) => {
             $query
@@ -270,39 +292,62 @@ pub async fn create(
                 .bind(now.offset_date_time())
         };
     }
-    on!(db, |pool, engine| {
-        let mut transaction = pool.begin().await?;
-        let id: i64 = match engine {
-            Engine::MySql => {
-                bound!(sqlx::query(INSERT))
-                    .execute(&mut *transaction)
-                    .await?;
-                sqlx::query_scalar("select cast(last_insert_id() as signed)")
-                    .fetch_one(&mut *transaction)
-                    .await?
-            }
-            Engine::Postgres => {
-                let text = format!("{} returning id", engine.sql(INSERT));
-                bound!(sqlx::query_scalar(&text))
-                    .fetch_one(&mut *transaction)
-                    .await?
-            }
-        };
-        if administrator != id {
-            sqlx::query(&engine.sql(
-                "insert into t_account_administration (account_id, administrator_id, gesture, held_role, occurred_at)
-                 values (?, ?, ?, null, ?)",
-            ))
-            .bind(id)
-            .bind(administrator)
-            .bind(AccountGesture::Created.wire_name())
-            .bind(now.offset_date_time())
-            .execute(&mut *transaction)
-            .await?;
+    let id: i64 = within!(tx, |connection, engine| match engine {
+        Engine::MySql => {
+            bound!(sqlx::query(INSERT))
+                .execute(&mut *connection)
+                .await?;
+            sqlx::query_scalar("select cast(last_insert_id() as signed)")
+                .fetch_one(&mut *connection)
+                .await?
         }
-        transaction.commit().await?;
-        Ok(id)
-    })
+        Engine::Postgres => {
+            let text = format!("{} returning id", engine.sql(INSERT));
+            bound!(sqlx::query_scalar(&text))
+                .fetch_one(&mut *connection)
+                .await?
+        }
+    });
+    record_gestures(
+        tx,
+        id,
+        None,
+        administrators,
+        &[AccountGesture::Created],
+        now,
+    )
+    .await?;
+    Ok(id)
+}
+
+/// `ApproverIndependence.recorded`: each administrator behind a gesture, each gesture — never an
+/// administrator on their own account, which is no second identity.
+async fn record_gestures(
+    tx: &mut InTransaction<'_, '_>,
+    account: i64,
+    held_role: Option<Role>,
+    administrators: &[i64],
+    made: &[AccountGesture],
+    now: Instant,
+) -> Result<()> {
+    for &administrator in administrators.iter().filter(|&&a| a != account) {
+        for gesture in made {
+            within!(tx, |connection, engine| {
+                sqlx::query(&engine.sql(
+                    "insert into t_account_administration (account_id, administrator_id, gesture, held_role, occurred_at)
+                     values (?, ?, ?, ?, ?)",
+                ))
+                .bind(account)
+                .bind(administrator)
+                .bind(gesture.wire_name())
+                .bind(held_role.map(Role::wire_name))
+                .bind(now.offset_date_time())
+                .execute(&mut *connection)
+                .await?;
+            });
+        }
+    }
+    Ok(())
 }
 
 /// An integration key revoked with its account's password reset — named, for one audit entry each.
@@ -340,41 +385,75 @@ pub async fn change<E>(
     now: Instant,
     decide: impl FnOnce(&AdministeredAccount, i64) -> Result<DecidedChange, E>,
 ) -> Result<Locked<Changed, E>> {
-    on!(db, |pool, engine| {
+    on!(db, |pool, _engine| {
         let mut transaction = pool.begin().await?;
-        let administrators: Vec<(i64, i64)> = sqlx::query_as(&engine.sql(&format!(
+        let mut tx: InTransaction<'_, '_> = (&mut transaction).into();
+        let Some((before, others)) = lock_account(&mut tx, id).await? else {
+            return Ok(Locked::Missing);
+        };
+        let decided = match decide(&before, others) {
+            Ok(decided) => decided,
+            Err(refusal) => return Ok(Locked::Refused(refusal)),
+        };
+        let changed = write_change(&mut tx, before, decided, &[acting], now).await?;
+        transaction.commit().await?;
+        Ok(Locked::Done(changed))
+    })
+}
+
+/// Locks the administrative rows (in id order, so two of these never deadlock) and the account's, and
+/// answers the account and how many **other active** administrators there are — or `None`, no account.
+pub(crate) async fn lock_account(
+    tx: &mut InTransaction<'_, '_>,
+    id: i64,
+) -> Result<Option<(AdministeredAccount, i64)>> {
+    let administrators: Vec<(i64, i64)> = within!(tx, |connection, engine| {
+        sqlx::query_as(&engine.sql(&format!(
             "select id, {} from t_user where role in ({}) order by id for update",
             engine.flag("is_active"),
             administrative_roles()
         )))
-        .fetch_all(&mut *transaction)
-        .await?;
-        let row: Option<Row> = sqlx::query_as::<_, Row>(&select(engine, "where id = ? for update"))
+        .fetch_all(&mut *connection)
+        .await?
+    });
+    let row: Option<Row> = within!(tx, |connection, engine| {
+        sqlx::query_as::<_, Row>(&select(engine, "where id = ? for update"))
             .bind(id)
-            .fetch_optional(&mut *transaction)
-            .await?;
-        let Some(before) = row.map(AdministeredAccount::try_from).transpose()? else {
-            return Ok(Locked::Missing);
-        };
-        let others = administrators
-            .iter()
-            .filter(|(admin, active)| *admin != id && flag(*active))
-            .count();
-        let decided = match decide(&before, i64::try_from(others).unwrap_or(i64::MAX)) {
-            Ok(decided) => decided,
-            Err(refusal) => return Ok(Locked::Refused(refusal)),
-        };
+            .fetch_optional(&mut *connection)
+            .await?
+    });
+    let Some(account) = row.map(AdministeredAccount::try_from).transpose()? else {
+        return Ok(None);
+    };
+    let others = administrators
+        .iter()
+        .filter(|(admin, active)| *admin != id && flag(*active))
+        .count();
+    Ok(Some((account, i64::try_from(others).unwrap_or(i64::MAX))))
+}
 
-        let email = match &decided.email {
-            EmailOutcome::Kept => before.email.clone(),
-            EmailOutcome::Cleared => None,
-            EmailOutcome::Set(email) => Some(email.as_str().to_owned()),
-        };
-        let lowered = if decided.role_sent {
-            None
-        } else {
-            before.scim_lowered_from.clone()
-        };
+/// Writes a decided change over the account as it was locked, in the caller's transaction: the row, a
+/// reset's password and key revocations, the sessions it closes, and the gestures each of
+/// `administrators` made — the one applying it, and the requester of an approved request.
+pub(crate) async fn write_change(
+    tx: &mut InTransaction<'_, '_>,
+    before: AdministeredAccount,
+    decided: DecidedChange,
+    administrators: &[i64],
+    now: Instant,
+) -> Result<Changed> {
+    let id = before.id;
+    let email = match &decided.email {
+        EmailOutcome::Kept => before.email.clone(),
+        EmailOutcome::Cleared => None,
+        EmailOutcome::Set(email) => Some(email.as_str().to_owned()),
+    };
+    let lowered = if decided.role_sent {
+        None
+    } else {
+        before.scim_lowered_from.clone()
+    };
+    within!(tx, |connection, engine| {
         sqlx::query(&engine.sql(
             "update t_user set role = ?, is_active = ?, email = ?, scim_lowered_from = ?, updated_at = ? where id = ?",
         ))
@@ -384,9 +463,11 @@ pub async fn change<E>(
         .bind(&lowered)
         .bind(now.offset_date_time())
         .bind(id)
-        .execute(&mut *transaction)
+        .execute(&mut *connection)
         .await?;
-        if let Some(hash) = &decided.password_hash {
+    });
+    if let Some(hash) = &decided.password_hash {
+        within!(tx, |connection, engine| {
             sqlx::query(
                 &engine.sql(
                     "update t_user set password = ?, must_change_password = true where id = ?",
@@ -394,60 +475,61 @@ pub async fn change<E>(
             )
             .bind(hash)
             .bind(id)
-            .execute(&mut *transaction)
+            .execute(&mut *connection)
             .await?;
-        }
-        if decided.closes_sessions(&before) {
+        });
+    }
+    if decided.closes_sessions(&before) {
+        within!(tx, |connection, engine| {
             sqlx::query(&engine.sql("delete from t_session where user_id = ?"))
                 .bind(id)
-                .execute(&mut *transaction)
+                .execute(&mut *connection)
                 .await?;
-        }
-        // **A reset takes the account's keys too**: one minted by whoever held the stolen password would
-        // outlive the reset meant to shut them out. Read to be named, then deleted by owner, so a key
-        // issued between the two is revoked all the same.
-        let mut revoked_keys = Vec::new();
-        if decided.password_hash.is_some() {
-            revoked_keys = sqlx::query_as::<_, RevokedKey>(&engine.sql(
+        });
+    }
+    // **A reset takes the account's keys too**: one minted by whoever held the stolen password would
+    // outlive the reset meant to shut them out. Read to be named, then deleted by owner, so a key
+    // issued between the two is revoked all the same.
+    let mut revoked_keys = Vec::new();
+    if decided.password_hash.is_some() {
+        revoked_keys = within!(tx, |connection, engine| {
+            sqlx::query_as::<_, RevokedKey>(&engine.sql(
                 "select id, name from t_api_key where owner_user_id = ? order by created_at, id",
             ))
             .bind(id)
-            .fetch_all(&mut *transaction)
-            .await?;
-            for key in &mut revoked_keys {
-                key.id = key.id.trim().to_owned();
-            }
+            .fetch_all(&mut *connection)
+            .await?
+        });
+        for key in &mut revoked_keys {
+            key.id = key.id.trim().to_owned();
+        }
+        within!(tx, |connection, engine| {
             sqlx::query(&engine.sql("delete from t_api_key where owner_user_id = ?"))
                 .bind(id)
-                .execute(&mut *transaction)
+                .execute(&mut *connection)
                 .await?;
-        }
-        if acting != id {
-            for gesture in decided.gestures(&before) {
-                sqlx::query(&engine.sql(
-                    "insert into t_account_administration (account_id, administrator_id, gesture, held_role, occurred_at)
-                     values (?, ?, ?, ?, ?)",
-                ))
-                .bind(id)
-                .bind(acting)
-                .bind(gesture.wire_name())
-                .bind(before.role.wire_name())
-                .bind(now.offset_date_time())
-                .execute(&mut *transaction)
-                .await?;
-            }
-        }
-        let after: Row = sqlx::query_as::<_, Row>(&select(engine, "where id = ?"))
+        });
+    }
+    record_gestures(
+        tx,
+        id,
+        Some(before.role),
+        administrators,
+        &decided.gestures(&before),
+        now,
+    )
+    .await?;
+    let after: Row = within!(tx, |connection, engine| {
+        sqlx::query_as::<_, Row>(&select(engine, "where id = ?"))
             .bind(id)
-            .fetch_one(&mut *transaction)
-            .await?;
-        transaction.commit().await?;
-        Ok(Locked::Done(Changed {
-            before,
-            after: AdministeredAccount::try_from(after)?,
-            decided,
-            revoked_keys,
-        }))
+            .fetch_one(&mut *connection)
+            .await?
+    });
+    Ok(Changed {
+        before,
+        after: AdministeredAccount::try_from(after)?,
+        decided,
+        revoked_keys,
     })
 }
 

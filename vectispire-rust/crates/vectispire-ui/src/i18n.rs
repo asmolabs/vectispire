@@ -5,7 +5,9 @@
 //! English and forgotten in French does not compile. Angular checked this with a spec over two
 //! JSON files; here it is the type checker's.
 
+pub mod access;
 pub mod configuration;
+pub mod integrations;
 pub mod setting_words;
 
 /// The interface's language.
@@ -3763,6 +3765,15 @@ fn french_problem(code: &str) -> Option<&'static str> {
         "integration-disabled" => {
             "L'intégration {{integration}} est désactivée sur cette installation. Un gouverneur de la plateforme la réactive dans Administration → Intégrations ; la même requête réussit alors."
         }
+        "forge-discovery-in-progress" => {
+            "Une découverte de cette connexion est déjà en attente ou en cours : c'est celle-là qu'il faut suivre."
+        }
+        "forge-discovery-not-selectable" => {
+            "Les dépôts se choisissent dans une découverte terminée, ou partielle — pas dans celle-ci."
+        }
+        "forge-discovery-superseded" => {
+            "Une découverte plus récente de cette connexion s'est terminée depuis : choisissez dans celle-là."
+        }
         "integration-in-use" => {
             "L'intégration {{integration}} est encore utilisée et n'a pas été désactivée : modifiez d'abord ce qui l'utilise — le serveur précise : {{detail}}"
         }
@@ -3815,10 +3826,11 @@ fn french_problem(code: &str) -> Option<&'static str> {
             "Échec inattendu. Référence à transmettre à votre administrateur : {{correlationId}}"
         }
         "unavailable" => "Service momentanément indisponible : réessayez dans quelques minutes.",
-        // Not an outage: four-eyes holds a change that makes an approver, and this build files no
-        // account request — retrying answers the same.
-        "four-eyes-held" => {
-            "La double validation est active : ce changement fait un approbateur et attend l'approbation d'un autre administrateur. Ce plan de contrôle ne dépose pas encore de demandes de compte : rien n'a été changé."
+        "own-account-request" => {
+            "Vous avez déposé cette demande : la double validation exige qu'un autre administrateur l'approuve."
+        }
+        "password-known-to-administrator" => {
+            "Ce compte ne peut pas recevoir un rôle qui approuve par cette demande : un administrateur qui la dépose ou l'approuve a créé ce compte ou réinitialisé son mot de passe récemment, et peut le connaître. Le serveur précise : {{detail}}"
         }
         "issue-changed-meanwhile" => {
             "Le constat a changé pendant l'enregistrement de cette décision — une analyse ou une autre personne l'a modifié avant. Rien n'a été enregistré : rechargez le constat et reprenez la décision."
@@ -3872,12 +3884,22 @@ mod tests {
             problem(Lang::Fr, Some("a-code-of-tomorrow"), "detail", &[]),
             "detail"
         );
-        // The four-eyes hold is its own refusal, never the outage's "try again in a few minutes".
-        let held = problem(Lang::Fr, Some("four-eyes-held"), "Under four-eyes…", &[]);
-        assert!(held.contains("double validation") && !held.contains("réessayez"));
+        // Four-eyes refuses an approver who filed the request in its own words, never as a bare conflict.
+        let own = problem(
+            Lang::Fr,
+            Some("own-account-request"),
+            "You filed this request…",
+            &[],
+        );
+        assert!(own.contains("double validation"));
         assert_eq!(
-            problem(Lang::En, Some("four-eyes-held"), "Under four-eyes…", &[]),
-            "Under four-eyes…"
+            problem(
+                Lang::En,
+                Some("own-account-request"),
+                "You filed this request…",
+                &[]
+            ),
+            "You filed this request…"
         );
         assert_eq!(
             fill("{{a}} and {{b}}", &[("a", "1"), ("b", "2")]),

@@ -10,6 +10,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use serde::Deserialize;
 use vectispire_domain::api::RepositorySummary;
+use vectispire_domain::duplicates::{self, DuplicateTarget, Filing};
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::query_param;
 use vectispire_domain::scan_view::QueuedScan;
@@ -59,4 +60,44 @@ pub async fn trigger_scan(
     scan_trigger::queue(&state, &caller, ScanTarget::Repository(RepositoryId(id)))
         .await
         .map(Json)
+}
+
+/// `GET /api/v1/repositories/duplicates`: the repositories filed more than once on one branch and
+/// sub-path, grouped — of those the caller sees — each group oldest first; every group, or one page of
+/// groups, never a group cut in two, which would read as a target filed once. An administrator's: merging
+/// is done by hand.
+pub async fn duplicates(
+    State(state): State<AppState>,
+    caller: Caller<Administrator>,
+    Params(query): Params<super::accounts::ListQuery>,
+) -> ApiResult<Json<Vec<DuplicateTarget>>> {
+    let window = ListWindow::requested(query.limit, query.offset)?;
+    let visibility = caller.allowance(&state).await?.visibility;
+    let seen: Vec<Filing> = vectispire_storage::duplicates::filings(&state.db)
+        .await?
+        .into_iter()
+        .filter(|f| visibility.permits(ScanTarget::Repository(RepositoryId(f.id))))
+        .collect();
+    let every = duplicates::groups(&seen);
+    let groups = window.map_or_else(|| every.clone(), |window| window.cut(&every));
+    if groups.is_empty() {
+        return Ok(Json(Vec::new()));
+    }
+    let mut summaries: std::collections::HashMap<i64, RepositorySummary> =
+        targets::list_repositories(&state.db, &visibility, None)
+            .await?
+            .into_iter()
+            .map(|summary| (summary.id, summary))
+            .collect();
+    Ok(Json(
+        groups
+            .into_iter()
+            .map(|(identity, ids)| DuplicateTarget {
+                repository: identity.repository,
+                branch: identity.branch,
+                sub_path: identity.sub_path,
+                targets: ids.iter().filter_map(|id| summaries.remove(id)).collect(),
+            })
+            .collect(),
+    ))
 }

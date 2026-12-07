@@ -1,0 +1,186 @@
+//! The access screens' pure components, rendered with no browser (`dioxus-ssr`), in both languages: the
+//! sign-in's second step, the second factor's enrolment and removal, the account requests waiting, a
+//! team's channel button. Events, requests and routing are the browser build's.
+
+#![allow(clippy::expect_used)]
+
+use dioxus::prelude::*;
+use vectispire_domain::account_requests::AccountRequestView;
+use vectispire_domain::mfa::MfaSetup;
+use vectispire_domain::team::TeamSummary;
+use vectispire_ui::api::AccountOutcome;
+use vectispire_ui::i18n::Lang;
+use vectispire_ui::pages::{
+    Enrolment, RequestTable, SecondFactorPanel, SecondStep, SecondStepForm, TeamTable, described,
+    grouped, second_step_refusal,
+};
+
+#[derive(Props, Clone, PartialEq)]
+struct Shown {
+    lang: Lang,
+    case: &'static str,
+}
+
+fn requests() -> Vec<AccountRequestView> {
+    serde_json::from_value(serde_json::json!([
+        {"id": 4, "kind": "create", "accountId": null, "username": "carol", "email": null, "displayName": null,
+         "heldRole": null, "requestedRole": "CISO", "passwordReset": true, "requestedById": 1,
+         "requestedBy": "root", "requestedAt": "2026-06-01T12:00:00Z"},
+        {"id": 5, "kind": "change", "accountId": 9, "username": "dave", "email": null, "displayName": null,
+         "heldRole": "AUDITOR", "requestedRole": "SECURITY_CHAMPION", "passwordReset": false, "requestedById": 2,
+         "requestedBy": "second", "requestedAt": "2026-06-02T08:00:00Z"}
+    ]))
+    .expect("requests")
+}
+
+#[allow(non_snake_case)]
+fn Host(props: Shown) -> Element {
+    let l = props.lang;
+    let setup = MfaSetup {
+        secret: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ".into(),
+        qr_code_uri: "otpauth://totp/Vectispire:alice?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+            .into(),
+        issuer: "Vectispire".into(),
+    };
+    match props.case {
+        "second-step" => rsx! {
+            SecondStepForm { lang: l, code: String::new(), error: Some("Invalid MFA verification code.".to_owned()),
+                busy: false, on_code: move |_| {}, on_submit: move |_| {}, on_back: move |()| {} }
+        },
+        "off" => rsx! {
+            SecondFactorPanel { lang: l, enabled: false, enrolment: Enrolment::Idle, error: None,
+                on_start: move |()| {}, on_enable: move |_| {}, on_disable: move |_| {}, on_done: move |()| {} }
+        },
+        "on" => rsx! {
+            SecondFactorPanel { lang: l, enabled: true, enrolment: Enrolment::Idle, error: None,
+                on_start: move |()| {}, on_enable: move |_| {}, on_disable: move |_| {}, on_done: move |()| {} }
+        },
+        "scanning" => rsx! {
+            SecondFactorPanel { lang: l, enabled: false, enrolment: Enrolment::Scanning(setup), error: None,
+                on_start: move |()| {}, on_enable: move |_| {}, on_disable: move |_| {}, on_done: move |()| {} }
+        },
+        "codes" => rsx! {
+            SecondFactorPanel { lang: l, enabled: true,
+                enrolment: Enrolment::Codes(vec!["a1b2-c3d4".into(), "e5f6-g7h8".into()]), error: None,
+                on_start: move |()| {}, on_enable: move |_| {}, on_disable: move |_| {}, on_done: move |()| {} }
+        },
+        "requests" => rsx! {
+            RequestTable { lang: l, rows: requests(), own_id: 1, on_action: move |_| {} }
+        },
+        _ => rsx! {
+            TeamTable { lang: l, rows: vec![TeamSummary {
+                id: 3, name: "Backend".into(), description: None,
+                created_at: vectispire_domain::instant::Instant::utc(2026, 6, 1, 0, 0, 0).expect("instant"),
+                member_count: 2, target_count: 1, notified: true,
+            }], on_action: move |_| {} }
+        },
+    }
+}
+
+fn render(lang: Lang, case: &'static str) -> String {
+    let mut dom = VirtualDom::new_with_props(Host, Shown { lang, case });
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+#[test]
+fn the_second_step_asks_for_a_code_and_offers_the_way_back() {
+    let en = render(Lang::En, "second-step");
+    assert!(en.contains("Two-Factor Authentication"), "{en}");
+    assert!(en.contains("autocomplete=\"one-time-code\""), "{en}");
+    assert!(en.contains("Back to Login"));
+    assert!(en.contains("role=\"alert\""));
+    let fr = render(Lang::Fr, "second-step");
+    assert!(
+        fr.contains("Authentification à deux facteurs") && fr.contains("Retour à la connexion")
+    );
+    // Which refusal sends the person back to the password, and which lets them type the next code.
+    assert_eq!(
+        second_step_refusal("Invalid verification code.", 401),
+        SecondStep::WrongCode
+    );
+    assert_eq!(
+        second_step_refusal(
+            "MFA challenge has expired or is invalid. Please sign in again.",
+            401
+        ),
+        SecondStep::Over
+    );
+    assert_eq!(
+        second_step_refusal("Too many attempts. Try again in 900s.", 429),
+        SecondStep::Other
+    );
+}
+
+#[test]
+fn the_second_factor_is_enrolled_and_removed_as_the_account_screen_did() {
+    let off = render(Lang::En, "off");
+    assert!(
+        off.contains("Off") && off.contains("Turn on the second factor"),
+        "{off}"
+    );
+    assert!(!off.contains("Turn off"), "nothing to turn off");
+    let on = render(Lang::En, "on");
+    assert!(
+        on.contains("Turn off the second factor") && on.contains("backup code"),
+        "{on}"
+    );
+    let scanning = render(Lang::En, "scanning");
+    assert!(
+        scanning.contains("GEZD GNBV GY3T QOJQ GEZD GNBV GY3T QOJQ"),
+        "{scanning}"
+    );
+    assert!(
+        scanning.contains("type=\"password\""),
+        "the password is asked, masked"
+    );
+    assert!(scanning.contains("Verify and turn on"));
+    let codes = render(Lang::Fr, "codes");
+    assert!(
+        codes.contains("a1b2-c3d4") && codes.contains("ne seront plus jamais affichés"),
+        "{codes}"
+    );
+    assert_eq!(grouped("ABCDEFGHIJ"), "ABCD EFGH IJ");
+}
+
+#[test]
+fn a_request_filed_by_the_reader_is_withdrawn_never_approved() {
+    let en = render(Lang::En, "requests");
+    assert!(en.contains("Creation of carol with the role"), "{en}");
+    assert!(en.contains("dave: role"), "{en}");
+    // Request 4 is the reader's own (id 1): withdraw only. Request 5 is another's: approve or reject.
+    assert_eq!(en.matches("Approve").count(), 1, "{en}");
+    assert!(en.contains("Withdraw") && en.contains("Reject"));
+    let fr = render(Lang::Fr, "requests");
+    assert!(
+        fr.contains("Retirer") && fr.contains("Approuver") && fr.contains("Refuser"),
+        "{fr}"
+    );
+    let rows = requests();
+    assert!(described(Lang::Fr, &rows[0]).starts_with("Création de carol"));
+}
+
+#[test]
+fn a_team_row_offers_its_channel() {
+    let en = render(Lang::En, "teams");
+    assert!(en.contains(">Channel<"), "{en}");
+    assert!(en.contains("own channel"));
+    assert!(render(Lang::Fr, "teams").contains(">Canal<"));
+}
+
+/// A 202 is read as the request it is, a 200 or 201 as the account: the screen tells the two apart by
+/// shape, as the server answers them.
+#[test]
+fn an_account_outcome_is_read_by_its_shape() {
+    let filed: AccountOutcome =
+        serde_json::from_value(serde_json::to_value(&requests()[0]).expect("serialized"))
+            .expect("filed");
+    assert!(matches!(filed, AccountOutcome::Filed(_)));
+    let applied: AccountOutcome = serde_json::from_value(serde_json::json!({
+        "id": 1, "username": "alice", "email": null, "displayName": null, "role": "ADMIN", "active": true,
+        "mustChangePassword": false, "federated": false, "createdAt": "2026-01-02T03:04:05Z",
+        "activeSessions": 0, "mfaEnabled": false, "scimManaged": false
+    }))
+    .expect("applied");
+    assert!(matches!(applied, AccountOutcome::Applied(_)));
+}

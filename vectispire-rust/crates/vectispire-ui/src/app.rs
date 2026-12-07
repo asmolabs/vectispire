@@ -1,14 +1,18 @@
 //! The application shell: the routes, the session, the language, the menu.
 
 use crate::api::Api;
+use crate::i18n::access::AccessWords;
 use crate::i18n::configuration::Words;
+use crate::i18n::integrations::Words as IntegrationWords;
 use crate::i18n::{Lang, Text};
+use crate::pages::MyAccount;
 use crate::pages::{
     Accounts, Agents, ApiKeys, AuditLog, ChangePassword, Containers, Credentials, Dashboard,
     GatePolicies, IssueDetail, Issues, Login, NotFound, Repositories, SarifSources, ScanDetail,
     Scans, Teams,
 };
 use crate::pages::{Compliance, StatementOfApplicability};
+use crate::pages::{ForgeConnections, Integrations, RepositoryApisPage};
 use crate::pages::{Licenses, Plugins, RuleSets, Settings};
 use crate::pages::{ProjectPage, Solutions};
 use crate::session::{Session, SessionSignal, use_session};
@@ -22,6 +26,12 @@ pub enum Route {
         Dashboard {},
         #[route("/repositories")]
         Repositories {},
+        #[route("/repositories/:id/apis")]
+        RepositoryApisPage { id: i64 },
+        #[route("/integrations")]
+        Integrations {},
+        #[route("/forge-connections")]
+        ForgeConnections {},
         #[route("/containers")]
         Containers {},
         #[route("/credentials")]
@@ -64,6 +74,8 @@ pub enum Route {
         Licenses {},
         #[route("/sarif-sources")]
         SarifSources {},
+        #[route("/account")]
+        MyAccount {},
     #[end_layout]
     #[route("/:..segments")]
     NotFound { segments: Vec<String> },
@@ -122,6 +134,7 @@ fn Shell() -> Element {
                 Link { to: Route::Licenses {}, {Words::MenuLicenses.get(l)} }
                 Link { to: Route::Plugins {}, {Words::MenuPlugins.get(l)} }
                 Link { to: Route::Settings {}, {Words::MenuSettings.get(l)} }
+                Link { to: Route::Integrations {}, {IntegrationWords::MenuIntegrations.get(l)} }
                 if signed_in.can_read_governance() {
                     Link { to: Route::GatePolicies {}, {Text::MenuGatePolicies.get(l)} }
                     Link { to: Route::StatementOfApplicability {}, {Text::MenuSoa.get(l)} }
@@ -135,6 +148,7 @@ fn Shell() -> Element {
                     Link { to: Route::Teams {}, {Text::MenuTeams.get(l)} }
                     Link { to: Route::ApiKeys {}, {Text::MenuApiKeys.get(l)} }
                     Link { to: Route::Credentials {}, {Text::MenuCredentials.get(l)} }
+                    Link { to: Route::ForgeConnections {}, {IntegrationWords::MenuForges.get(l)} }
                 }
                 span { class: "spacer" }
                 button {
@@ -143,7 +157,8 @@ fn Shell() -> Element {
                     onclick: move |_| lang.set(if l == Lang::En { Lang::Fr } else { Lang::En }),
                     if l == Lang::En { "FR" } else { "EN" }
                 }
-                span { class: "user", "{signed_in.user.username}" }
+                Link { to: Route::MyAccount {}, class: "user", aria_label: AccessWords::MenuAccount.get(l),
+                    "{signed_in.user.username}" }
                 button { r#type: "button", onclick: sign_out, {Text::TopbarSignOut.get(l)} }
             }
             main { Outlet::<Route> {} }

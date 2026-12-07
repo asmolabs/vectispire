@@ -1,6 +1,10 @@
 //! The HTTP client: same origin, bearer token, problems read by their `code`.
 
+mod access;
 mod configuration;
+mod integrations;
+
+pub use access::AccountOutcome;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -639,7 +643,8 @@ impl Api {
         token: &str,
         request: &BulkTriageRequest,
     ) -> ApiResult<Vec<IssueView>> {
-        self.post("/api/v1/triage", request, Some(token)).await
+        self.post("/api/v1/issues/triage", request, Some(token))
+            .await
     }
 
     pub async fn scans(&self, token: &str, limit: u32, offset: u32) -> ApiResult<Vec<ScanSummary>> {
@@ -673,20 +678,22 @@ impl Api {
         self.get("/api/v1/users", token).await
     }
 
+    /// Applied (201) or, under four-eyes, filed for a second administrator (202).
     pub async fn create_account(
         &self,
         token: &str,
         request: &CreateAccountRequest,
-    ) -> ApiResult<AccountSummary> {
+    ) -> ApiResult<AccountOutcome> {
         self.post("/api/v1/users", request, Some(token)).await
     }
 
+    /// Applied (200) or, under four-eyes, filed for a second administrator (202).
     pub async fn update_account(
         &self,
         token: &str,
         id: i64,
         request: &UpdateAccountRequest,
-    ) -> ApiResult<AccountSummary> {
+    ) -> ApiResult<AccountOutcome> {
         self.patch(&format!("/api/v1/users/{id}"), request, token)
             .await
     }

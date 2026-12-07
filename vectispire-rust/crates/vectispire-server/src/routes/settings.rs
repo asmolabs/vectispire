@@ -218,10 +218,10 @@ async fn token_state(state: &AppState, configured: bool) -> ApiResult<TicketToke
     Ok(TicketTokenState::read(configured, &rows, &snapshot))
 }
 
-/// `PUT /api/v1/settings/ticket-token`: what is known of the previous token is forgotten with it.
-///
-/// The tracker is not asked about the new token here — the tracker client is not ported — so the
-/// answer says what is stored: an expiry declared by an administrator, or unknown.
+/// `PUT /api/v1/settings/ticket-token`: what is known of the previous token is forgotten with it, then the
+/// tracker is asked at once what it knows of the new one — GitLab and GitHub report its expiry — and any
+/// change announced (`TicketService.checkTokenNow`). A tracker that does not answer leaves the answer
+/// saying what is stored; a suspended one is not asked.
 pub async fn set_ticket_token(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
@@ -229,6 +229,7 @@ pub async fn set_ticket_token(
 ) -> ApiResult<Json<TicketTokenState>> {
     let credential = NewCredential::parse(Credential::TicketToken, body.token.as_deref())?;
     let configured = store_credential(&state, &caller, credential).await?;
+    crate::tracker::check_token_now(&state).await;
     Ok(Json(token_state(&state, configured).await?))
 }
 

@@ -130,8 +130,13 @@ impl App {
     }
 
     async fn bulk(&self, token: &str, body: Value) -> (StatusCode, Value) {
-        self.call(Method::POST, "/api/v1/triage", Some(token), Some(body))
-            .await
+        self.call(
+            Method::POST,
+            "/api/v1/issues/triage",
+            Some(token),
+            Some(body),
+        )
+        .await
     }
 
     async fn detail(&self, token: &str, id: i64) -> Value {
@@ -354,7 +359,7 @@ async fn each_refusal_falls_on_the_guard_it_names() {
     for (path, body) in [
         (format!("/api/v1/issues/{mine}/triage"), affected.clone()),
         (
-            "/api/v1/triage".to_owned(),
+            "/api/v1/issues/triage".to_owned(),
             json!({"ids": [mine], "status": "affected"}),
         ),
     ] {

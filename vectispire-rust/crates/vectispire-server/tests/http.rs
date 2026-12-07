@@ -260,7 +260,39 @@ const ROUTES: &[(Method, &str)] = &[
     (Method::GET, "/api/v1/repositories/1/test-report-imports"),
     (Method::POST, "/api/v1/repositories/1/test-report-imports"),
     (Method::POST, "/api/v1/issues/1/triage"),
-    (Method::POST, "/api/v1/triage"),
+    (Method::POST, "/api/v1/issues/triage"),
+    (Method::GET, "/api/v1/issues/1/tickets"),
+    (Method::POST, "/api/v1/issues/1/tickets"),
+    (Method::PUT, "/api/v1/issues/1/ticket"),
+    (Method::GET, "/api/v1/integrations"),
+    (Method::PUT, "/api/v1/integrations/forge.gitlab/enabled"),
+    (Method::GET, "/api/v1/repositories/duplicates"),
+    (Method::GET, "/api/v1/repositories/1/apis"),
+    (Method::DELETE, "/api/v1/repositories/1/apis"),
+    (Method::GET, "/api/v1/repositories/1/apis/export/openapi"),
+    (Method::GET, "/api/v1/forge-connections"),
+    (Method::POST, "/api/v1/forge-connections"),
+    (Method::GET, "/api/v1/forge-connections/1"),
+    (Method::PATCH, "/api/v1/forge-connections/1"),
+    (Method::DELETE, "/api/v1/forge-connections/1"),
+    (Method::PUT, "/api/v1/forge-connections/1/token"),
+    (Method::GET, "/api/v1/forge-connections/1/discoveries"),
+    (Method::POST, "/api/v1/forge-connections/1/discoveries"),
+    (Method::GET, "/api/v1/forge-connections/1/discoveries/1"),
+    (
+        Method::GET,
+        "/api/v1/forge-connections/1/discoveries/1/repositories",
+    ),
+    (
+        Method::GET,
+        "/api/v1/forge-connections/1/discoveries/1/selection",
+    ),
+    (
+        Method::POST,
+        "/api/v1/forge-connections/1/discoveries/1/selection",
+    ),
+    (Method::POST, "/api/v1/forge-connections/1/imports/preview"),
+    (Method::POST, "/api/v1/forge-connections/1/imports"),
     (Method::GET, "/api/v1/users"),
     (Method::POST, "/api/v1/users"),
     (Method::PATCH, "/api/v1/users/1"),
@@ -2818,11 +2850,12 @@ async fn a_result_folds_into_the_backlog_and_completes_the_scan() {
         "select count(*) from t_finding f join t_issue i on i.id = f.issue_id where f.scan_id = {first} and f.identifier = 'CVE-2024-0001' and f.is_kev = true and i.is_kev = true"
     );
     assert_eq!(fixtures::scalar(&app.db, &kev).await.expect("kev"), 1);
-    // Queued in the result's transaction, appended by the relay, with the delivery's id.
+    // Queued in the result's transaction, appended by the relay, with the delivery's id — beside the
+    // checklists' answer, delivered too (the repository is in no project: nothing to answer).
     assert!(app.audited("AGENT_RESULT_SUBMITTED").await.is_empty());
     assert_eq!(
         vectispire_server::relay::relay(&app.state, 20).await.sent,
-        1
+        2
     );
     let message = fixtures::texts(&app.db, "select id from t_outbox_message where message_type = 'agent_result_audit' and status = 'sent'").await.expect("message");
     assert_eq!(
@@ -3293,8 +3326,7 @@ async fn a_result_queues_its_notification_with_it_and_the_relay_sends_it_through
     );
 
     // Queued with the result, in its transaction: the audit entry, the scan's notification, and the
-    // checklists' answer a repository's completed scan asks for (left to a Java relay: this one does
-    // not deliver it, and the relay below takes only its own two types).
+    // checklists' answer a repository's completed scan asks for.
     let queued = fixtures::texts(
         &app.db,
         "select message_type from t_outbox_message order by message_type",
@@ -3309,7 +3341,7 @@ async fn a_result_queues_its_notification_with_it_and_the_relay_sends_it_through
     // The relay hands it to the pinned sender, which asks the guard at the send: in this test nothing
     // resolves, so the attempt fails, is recorded with its reason, and waits for the next.
     let relayed = vectispire_server::relay::relay(&app.state, 20).await;
-    assert_eq!((relayed.sent, relayed.failed), (1, 1));
+    assert_eq!((relayed.sent, relayed.failed), (2, 1));
     let row = fixtures::texts(&app.db, "select concat(status, '|', attempts, '|', last_error) from t_outbox_message where message_type = 'scan_delta'").await.expect("row");
     assert!(row[0].starts_with("pending|1|"), "{}", row[0]);
     assert!(

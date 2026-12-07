@@ -11,6 +11,7 @@ mod key;
 mod password;
 pub mod sealing;
 mod token;
+pub mod totp;
 
 pub use cipher::{Context, Decrypted, FORMAT_PREFIX, SecretState, open, open_with_any, seal};
 pub use key::{EncryptionKey, KeyError, MIN_PASSPHRASE_LENGTH};

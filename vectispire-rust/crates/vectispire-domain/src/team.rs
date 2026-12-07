@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 
 pub const MAX_NAME_LENGTH: usize = 100;
 pub const MAX_DESCRIPTION_LENGTH: usize = 255;
+/// The width of `t_team_webhook.url`, in UTF-16 units: the relay reads the value as Java stored it.
+pub const MAX_WEBHOOK_URL_LENGTH: usize = 500;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum TeamInputError {
@@ -22,6 +24,9 @@ pub enum TeamInputError {
     /// `java.util.List.toString` of the ids: `[3, 4]`.
     #[error("No such account(s): [{}]", .0.iter().map(i64::to_string).collect::<Vec<_>>().join(", "))]
     UnknownAccounts(Vec<i64>),
+    /// `BoundedText.within(url, 500, "The webhook URL")`: refused before the guard resolves anything.
+    #[error("The webhook URL is longer than {MAX_WEBHOOK_URL_LENGTH} characters.")]
+    WebhookUrlTooLong,
 }
 
 /// A team's name, trimmed: `"Backend "` and `"Backend"` are one team to whoever reads the screen. Unique
@@ -104,6 +109,59 @@ pub fn members(body: &[Option<i64>]) -> Vec<i64> {
     wanted
 }
 
+/// `PUT /api/v1/teams/{id}/webhook`: the channel, or empty to remove it. **Write-only by construction**:
+/// no route answers it back, so an account that should not hold the capability cannot read it out of the
+/// screen that sets it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct WebhookRequest {
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
+/// What a channel change asks: none of its own — the team falls back to the global webhook, the state it
+/// was in before anybody set one — or this URL, trimmed as `String.trim` trims it.
+#[derive(Clone, PartialEq, Eq)]
+pub enum TeamChannel {
+    Cleared,
+    Set(String),
+}
+
+impl std::fmt::Debug for TeamChannel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Cleared => f.write_str("Cleared"),
+            Self::Set(_) => f.write_str("Set(<capability>)"),
+        }
+    }
+}
+
+impl TryFrom<&WebhookRequest> for TeamChannel {
+    type Error = TeamInputError;
+
+    fn try_from(request: &WebhookRequest) -> Result<Self, Self::Error> {
+        let url = java_trim(request.url.as_deref().unwrap_or(""));
+        if url.is_empty() {
+            Ok(Self::Cleared)
+        } else if url.encode_utf16().count() > MAX_WEBHOOK_URL_LENGTH {
+            Err(TeamInputError::WebhookUrlTooLong)
+        } else {
+            Ok(Self::Set(url.to_owned()))
+        }
+    }
+}
+
+impl TeamChannel {
+    /// The audit sentence — **never the URL**: the log is read by people who may not post in that
+    /// channel, and it is never purged, so a capability copied there outlives its rotation.
+    #[must_use]
+    pub fn described(&self, team: &str) -> String {
+        match self {
+            Self::Cleared => format!("Webhook removed from {team}"),
+            Self::Set(_) => format!("Webhook set on {team}"),
+        }
+    }
+}
+
 /// A team on the screen. **Never its webhook's URL** — a bearer capability: whoever reads it can post in
 /// the channel where the team awaits Vectispire's alerts. Whether it has one, only.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -149,6 +207,34 @@ mod tests {
         assert_eq!(
             description(&straddling),
             Some("y".repeat(MAX_DESCRIPTION_LENGTH - 1))
+        );
+    }
+
+    #[test]
+    fn a_channel_is_trimmed_bounded_and_never_described_with_its_url() {
+        let read = |url: Option<&str>| {
+            TeamChannel::try_from(&WebhookRequest {
+                url: url.map(str::to_owned),
+            })
+        };
+        assert_eq!(read(None), Ok(TeamChannel::Cleared));
+        assert_eq!(read(Some("  ")), Ok(TeamChannel::Cleared));
+        assert_eq!(
+            read(Some(" https://hooks.example/x ")),
+            Ok(TeamChannel::Set("https://hooks.example/x".to_owned()))
+        );
+        let long = format!("https://h.example/{}", "a".repeat(MAX_WEBHOOK_URL_LENGTH));
+        assert_eq!(read(Some(&long)), Err(TeamInputError::WebhookUrlTooLong));
+        assert_eq!(
+            TeamInputError::WebhookUrlTooLong.to_string(),
+            "The webhook URL is longer than 500 characters."
+        );
+        let set = read(Some("https://hooks.example/secret-path")).expect("read");
+        assert_eq!(set.described("Backend"), "Webhook set on Backend");
+        assert!(!format!("{set:?}").contains("secret-path"));
+        assert_eq!(
+            TeamChannel::Cleared.described("Backend"),
+            "Webhook removed from Backend"
         );
     }
 

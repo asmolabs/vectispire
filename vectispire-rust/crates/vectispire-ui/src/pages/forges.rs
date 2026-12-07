@@ -1,0 +1,693 @@
+//! The forge connections (`/forge-connections`, administrators): what the Angular connections, discovery and
+//! import screens let one do, on one page — connect a GitHub or a GitLab with a read-only token, see what the
+//! forge said of it, discover its repositories, tick a selection, preview the import and apply it.
+//!
+//! **The token is typed once**: it lives in the form's field until the form is sent, is emptied then whatever
+//! the answer, and no answer carries it back. **The selection is the screen's**: a set of forge ids it holds
+//! and sends with each gesture, so what is imported is what was ticked.
+
+use super::admin::Confirm;
+use super::failure_text;
+use super::words::day;
+use crate::api::{Api, ApiFailure};
+use crate::app::use_lang;
+use crate::i18n::integrations::Words;
+use crate::i18n::{Lang, fill};
+use crate::session::use_session;
+use dioxus::prelude::*;
+use uuid::Uuid;
+use vectispire_domain::credentials::EncryptionState;
+use vectispire_domain::forges::discovery::{DiscoveryState, ForgeDiscoveryView};
+use vectispire_domain::forges::selection::{
+    ForgeCandidatePage, ForgeImportPreview, ImportRequest, ImportSkip, SelectionChange,
+};
+use vectispire_domain::forges::{
+    ConnectionState, ForgeConnectionChange, ForgeConnectionRequest, ForgeConnectionView,
+};
+
+/// What a row asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ForgeAction {
+    Discover(Uuid),
+    Refresh,
+    Select(Uuid, i64),
+    ReplaceToken(Uuid),
+    Rename(Uuid),
+    Delete(Uuid),
+}
+
+#[must_use]
+pub fn discovery_state(lang: Lang, state: DiscoveryState) -> &'static str {
+    match state {
+        DiscoveryState::Pending => Words::DiscoveryPending,
+        DiscoveryState::Running => Words::DiscoveryRunning,
+        DiscoveryState::Completed => Words::DiscoveryCompleted,
+        DiscoveryState::Partial => Words::DiscoveryPartial,
+        DiscoveryState::Failed => Words::DiscoveryFailed,
+    }
+    .get(lang)
+}
+
+#[must_use]
+pub fn skip_words(lang: Lang, skip: ImportSkip) -> &'static str {
+    match skip {
+        ImportSkip::AlreadyImported => Words::SkipAlreadyImported,
+        ImportSkip::AlreadyPresent => Words::SkipAlreadyPresent,
+        ImportSkip::NoDefaultBranch => Words::SkipNoDefaultBranch,
+        ImportSkip::NoCloneUrl => Words::SkipNoCloneUrl,
+        ImportSkip::DuplicateInSelection => Words::SkipDuplicate,
+    }
+    .get(lang)
+}
+
+/// A run in a few words: its state, its counts, how the snapshot moved, what could not be read.
+#[component]
+pub fn DiscoverySummary(lang: Lang, run: ForgeDiscoveryView) -> Element {
+    let l = lang;
+    let counts = fill(
+        Words::DiscoveryCounts.get(l),
+        &[
+            ("namespaces", &run.namespaces_seen.to_string()),
+            ("repositories", &run.repositories_seen.to_string()),
+            ("requests", &run.requests_made.to_string()),
+        ],
+    );
+    let moves = match (run.new_count, run.changed_count, run.gone_count) {
+        (Some(new), Some(changed), Some(gone)) => Some(fill(
+            Words::DiscoveryMoves.get(l),
+            &[
+                ("new", &new.to_string()),
+                ("changed", &changed.to_string()),
+                ("gone", &gone.to_string()),
+            ],
+        )),
+        (Some(_), Some(_), None) => Some(Words::DiscoveryGoneUnknown.get(l).to_owned()),
+        _ => None,
+    };
+    rsx! {
+        div { class: "discovery",
+            span { class: "badge", {discovery_state(l, run.state)} }
+            " "
+            small { "{counts}" }
+            if let Some(moves) = moves { br {} small { "{moves}" } }
+            if let Some(detail) = run.detail.clone() { br {} small { "{detail}" } }
+            if !run.unreadable_namespaces.is_empty() {
+                p { small { {Words::DiscoveryUnreadable.get(l)} } }
+                ul {
+                    for (i, namespace) in run.unreadable_namespaces.iter().enumerate() {
+                        li { key: "{i}",
+                            code { {namespace.path.clone().unwrap_or_else(|| Words::DiscoveryWithheld.get(l).to_owned())} }
+                            " — {namespace.reason}"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The connections: the forge, what it said of the token — never the token — and the latest discovery.
+#[component]
+pub fn ForgeConnectionTable(
+    lang: Lang,
+    rows: Vec<ForgeConnectionView>,
+    on_action: EventHandler<ForgeAction>,
+) -> Element {
+    let l = lang;
+    rsx! {
+        if rows.is_empty() {
+            p { {Words::ForgesNone.get(l)} }
+        } else {
+            table {
+                thead { tr {
+                    th { {Words::ForgesColName.get(l)} }
+                    th { {Words::ForgesColForge.get(l)} }
+                    th { {Words::ForgesColCredential.get(l)} }
+                    th { {Words::ForgesColDiscovery.get(l)} }
+                    th { {Words::ForgesColImported.get(l)} }
+                    th { {Words::ForgesColActions.get(l)} }
+                } }
+                tbody {
+                    for row in rows.iter() {
+                        tr { key: "{row.id}",
+                            td { strong { "{row.name}" }
+                                if row.state == ConnectionState::Suspended {
+                                    br {} span { class: "badge warning", {fill(Words::ForgesSuspended.get(l), &[("integration", &row.integration)])} }
+                                }
+                            }
+                            td { "{row.base_url}"
+                                if let Some(owner) = &row.owner { " · {owner}" }
+                                if row.internal_network { br {} small { {Words::ForgesInternal.get(l)} } }
+                                if row.ca_pinned { br {} small { class: "warning", {Words::ForgesCaPinned.get(l)} } }
+                            }
+                            td {
+                                code { "{row.credential_kind}" }
+                                br {}
+                                small { {row.scopes.as_ref().map_or_else(|| Words::ForgesScopesUnknown.get(l).to_owned(), |s| s.join(", "))} }
+                                if row.can_write == Some(true) { " " span { class: "badge danger", {Words::ForgesCanWrite.get(l)} } }
+                                if let Some(at) = row.token_expires_at { br {} small { {fill(Words::ForgesExpires.get(l), &[("date", &day(at))])} } }
+                                match row.encryption_state {
+                                    EncryptionState::Current => rsx! {},
+                                    EncryptionState::PreviousKey => rsx! { br {} small { class: "warning", {Words::ForgesPreviousKey.get(l)} } },
+                                    EncryptionState::Unreadable => rsx! { br {} small { class: "error", {Words::ForgesUnreadable.get(l)} } },
+                                }
+                            }
+                            td {
+                                match &row.last_discovery {
+                                    Some(run) => rsx! { DiscoverySummary { lang: l, run: run.clone() } },
+                                    None => rsx! { small { {Words::ForgesNeverDiscovered.get(l)} } },
+                                }
+                            }
+                            td { "{row.imported_targets}" }
+                            td { class: "actions",
+                                {
+                                    let id = row.id;
+                                    let selectable = row.last_discovery.as_ref().filter(|run| run.state.selectable()).map(|run| run.id);
+                                    let active = row.state == ConnectionState::Active;
+                                    rsx! {
+                                        if active {
+                                            button { r#type: "button", onclick: move |_| on_action.call(ForgeAction::Discover(id)), {Words::ForgesDiscover.get(l)} }
+                                        }
+                                        button { r#type: "button", onclick: move |_| on_action.call(ForgeAction::Refresh), {Words::ForgesRefresh.get(l)} }
+                                        if let (Some(run), true) = (selectable, active) {
+                                            button { r#type: "button", onclick: move |_| on_action.call(ForgeAction::Select(id, run)), {Words::ImportApply.get(l)} }
+                                        }
+                                        button { r#type: "button", onclick: move |_| on_action.call(ForgeAction::ReplaceToken(id)), {Words::ForgesReplaceToken.get(l)} }
+                                        button { r#type: "button", onclick: move |_| on_action.call(ForgeAction::Rename(id)), {Words::ForgesRename.get(l)} }
+                                        button { r#type: "button", class: "danger", onclick: move |_| on_action.call(ForgeAction::Delete(id)), {Words::ForgesDelete.get(l)} }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Connecting a forge: the token typed once, emptied when the form is sent.
+#[component]
+pub fn NewConnectionForm(lang: Lang, on_create: EventHandler<ForgeConnectionRequest>) -> Element {
+    let l = lang;
+    let mut name = use_signal(String::new);
+    let mut kind = use_signal(|| "gitlab".to_owned());
+    let mut base_url = use_signal(String::new);
+    let mut owner = use_signal(String::new);
+    let mut internal = use_signal(|| false);
+    let mut token = use_signal(String::new);
+    let submit = move |event: FormEvent| {
+        event.prevent_default();
+        on_create.call(ForgeConnectionRequest {
+            name: Some(name()),
+            kind: Some(kind()),
+            base_url: Some(base_url()),
+            owner: if kind() == "github" {
+                Some(owner())
+            } else {
+                None
+            },
+            internal_network: Some(internal()),
+            ca_pem: None,
+            token: Some(token()),
+        });
+        // Forgotten at once, whatever the server answers: a refused token is pasted again.
+        token.set(String::new());
+    };
+    rsx! {
+        form { class: "credential", onsubmit: submit,
+            h2 { {Words::ForgesFormTitle.get(l)} }
+            label { {Words::ForgesColName.get(l)}
+                input { value: "{name}", required: true, oninput: move |e| name.set(e.value()) } }
+            label { {Words::ForgesKind.get(l)}
+                select { value: "{kind}", onchange: move |e| kind.set(e.value()),
+                    option { value: "gitlab", "GitLab" }
+                    option { value: "github", "GitHub" }
+                } }
+            label { {Words::ForgesBaseUrl.get(l)}
+                input { value: "{base_url}", placeholder: "https://gitlab.example.com", oninput: move |e| base_url.set(e.value()) }
+                small { {Words::ForgesBaseUrlHint.get(l)} } }
+            if kind() == "github" {
+                label { {Words::ForgesOwner.get(l)}
+                    input { value: "{owner}", oninput: move |e| owner.set(e.value()) }
+                    small { {Words::ForgesOwnerHint.get(l)} } }
+            }
+            label {
+                input { r#type: "checkbox", checked: internal(), onchange: move |e| internal.set(e.checked()) }
+                {Words::ForgesInternalNetwork.get(l)}
+                br {} small { {Words::ForgesInternalHint.get(l)} } }
+            label { {Words::ForgesToken.get(l)}
+                input { r#type: "password", value: "{token}", required: true, autocomplete: "new-password",
+                    oninput: move |e| token.set(e.value()) }
+                small { {Words::ForgesTokenHint.get(l)} } }
+            button { r#type: "submit", {Words::ForgesCreate.get(l)} }
+        }
+    }
+}
+
+/// A page of the selection table: what may be ticked, what is not and why, where each would be filed.
+#[component]
+pub fn CandidateTable(
+    lang: Lang,
+    page: ForgeCandidatePage,
+    selected: Vec<String>,
+    on_toggle: EventHandler<String>,
+) -> Element {
+    let l = lang;
+    let unknown = Words::SelectionUnknown.get(l);
+    rsx! {
+        table {
+            thead { tr {
+                th {}
+                th { {Words::SelectionRepository.get(l)} }
+                th { {Words::SelectionVisibility.get(l)} }
+                th { {Words::SelectionLanguage.get(l)} }
+                th { {Words::SelectionActivity.get(l)} }
+                th { {Words::SelectionProposed.get(l)} }
+            } }
+            tbody {
+                for candidate in page.items.iter() {
+                    tr { key: "{candidate.repository.forge_id}",
+                        td {
+                            if candidate.selectable {
+                                {
+                                    let id = candidate.repository.forge_id.clone();
+                                    let ticked = selected.contains(&id);
+                                    rsx! { input { r#type: "checkbox", checked: ticked, aria_label: "{candidate.repository.full_path}",
+                                        onchange: move |_| on_toggle.call(id.clone()) } }
+                                }
+                            } else if let Some(skip) = candidate.not_selectable {
+                                small { {skip_words(l, skip)} }
+                            }
+                        }
+                        td { code { "{candidate.repository.full_path}" }
+                            if candidate.repository.personal { " " span { class: "badge", {Words::SelectionPersonal.get(l)} } } }
+                        td { {candidate.repository.visibility.clone().unwrap_or_else(|| unknown.to_owned())} }
+                        td { {candidate.repository.language.clone().unwrap_or_else(|| unknown.to_owned())} }
+                        td { {candidate.repository.last_activity_at.map_or_else(|| unknown.to_owned(), day)} }
+                        td {
+                            match (&candidate.proposed_solution, &candidate.proposed_project) {
+                                (Some(solution), Some(project)) => rsx! { "{solution} / {project}" },
+                                _ => rsx! { small { {Words::SelectionNoProject.get(l)} } },
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// What an import would do, before it does it.
+#[component]
+pub fn PreviewSummary(lang: Lang, preview: ForgeImportPreview) -> Element {
+    let l = lang;
+    let line = fill(
+        Words::ImportPreviewLine.get(l),
+        &[
+            ("targets", &preview.targets.len().to_string()),
+            ("skipped", &preview.skipped.len().to_string()),
+            ("refused", &preview.refused.len().to_string()),
+        ],
+    );
+    let marked = |name: &str, existing: bool| {
+        format!(
+            "{name} ({})",
+            if existing {
+                Words::ImportReused.get(l)
+            } else {
+                Words::ImportNew.get(l)
+            }
+        )
+    };
+    let places = fill(
+        Words::ImportPlaces.get(l),
+        &[
+            (
+                "solutions",
+                &preview
+                    .solutions
+                    .iter()
+                    .map(|s| marked(&s.name, s.existing_id.is_some()))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            ),
+            (
+                "projects",
+                &preview
+                    .projects
+                    .iter()
+                    .map(|p| {
+                        marked(
+                            &format!("{} / {}", p.solution, p.name),
+                            p.existing_id.is_some(),
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            ),
+        ],
+    );
+    rsx! {
+        div { class: "preview",
+            p { strong { "{line}" } }
+            p { "{places}" }
+            if let Some(first) = preview.targets.first() {
+                p { small { {fill(Words::ImportVisibleTo.get(l), &[("who", &first.visible_to)])} } }
+            }
+            if !preview.refused.is_empty() {
+                p { class: "error", {Words::ImportRefusedTitle.get(l)} }
+                ul { for refused in preview.refused.iter() { li { key: "{refused.forge_id}", code { "{refused.full_path}" } " — {refused.refusal}" } } }
+            }
+            ul {
+                for target in preview.targets.iter().filter(|t| t.warning.is_some()) {
+                    li { key: "{target.forge_id}", class: "warning", code { "{target.full_path}" } " — " {target.warning.clone().unwrap_or_default()} }
+                }
+            }
+        }
+    }
+}
+
+/// The import under way: the connection and discovery chosen, the selection, the preview.
+#[derive(Debug, Clone, PartialEq)]
+struct Importing {
+    connection: Uuid,
+    discovery: i64,
+    page: Option<ForgeCandidatePage>,
+    selected: Vec<String>,
+    first_scan: bool,
+    preview: Option<ForgeImportPreview>,
+}
+
+impl Importing {
+    fn request(&self) -> ImportRequest {
+        ImportRequest {
+            discovery_id: Some(self.discovery),
+            forge_ids: Some(self.selected.clone()),
+            first_scan: Some(self.first_scan),
+            ..ImportRequest::default()
+        }
+    }
+}
+
+/// A gesture asking one more value — a new token, a new name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Asking {
+    Token(Uuid),
+    Name(Uuid),
+    Delete(Uuid, String),
+}
+
+#[component]
+pub fn ForgeConnections() -> Element {
+    let l = use_lang()();
+    let session = use_session();
+    let api = use_context::<Api>();
+    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let mut rows = use_resource({
+        let api = api.clone();
+        move || {
+            let api = api.clone();
+            let token = token();
+            async move { api.forge_connections(&token).await }
+        }
+    });
+    let mut error = use_signal(|| None::<String>);
+    let mut notice = use_signal(|| None::<String>);
+    let mut asking = use_signal(|| None::<Asking>);
+    let mut answer = use_signal(String::new);
+    let mut importing = use_signal(|| None::<Importing>);
+    let mut refused = move |failure: &ApiFailure| {
+        notice.set(None);
+        error.set(Some(format!(
+            "{} {}",
+            Words::ForgesErrorAction.get(l),
+            failure_text(l, failure)
+        )));
+    };
+    let mut said = move |message: String| {
+        error.set(None);
+        notice.set(Some(message));
+    };
+
+    let create = {
+        let api = api.clone();
+        move |request: ForgeConnectionRequest| {
+            let api = api.clone();
+            spawn(async move {
+                match api.create_forge_connection(&token(), &request).await {
+                    Ok(created) => {
+                        said(fill(
+                            Words::ForgesCreated.get(l),
+                            &[("name", &created.name)],
+                        ));
+                        rows.restart();
+                    }
+                    Err(failure) => refused(&failure),
+                }
+            });
+        }
+    };
+    let load_candidates = {
+        let api = api.clone();
+        move |connection: Uuid, discovery: i64| {
+            let api = api.clone();
+            spawn(async move {
+                match api.candidates(&token(), connection, discovery, 0).await {
+                    Ok(page) => {
+                        let offered = page
+                            .items
+                            .iter()
+                            .filter(|c| c.offered)
+                            .map(|c| c.repository.forge_id.clone())
+                            .collect();
+                        importing.set(Some(Importing {
+                            connection,
+                            discovery,
+                            page: Some(page),
+                            selected: offered,
+                            first_scan: false,
+                            preview: None,
+                        }));
+                    }
+                    Err(failure) => refused(&failure),
+                }
+            });
+        }
+    };
+    let act = {
+        let api = api.clone();
+        let load_candidates = load_candidates.clone();
+        move |action: ForgeAction| match action {
+            ForgeAction::Refresh => rows.restart(),
+            ForgeAction::Discover(id) => {
+                let api = api.clone();
+                spawn(async move {
+                    match api.request_discovery(&token(), id).await {
+                        Ok(run) => {
+                            said(fill(
+                                Words::ForgesDiscoveryQueued.get(l),
+                                &[("id", &run.id.to_string())],
+                            ));
+                            rows.restart();
+                        }
+                        Err(failure) => refused(&failure),
+                    }
+                });
+            }
+            ForgeAction::Select(id, run) => load_candidates(id, run),
+            ForgeAction::ReplaceToken(id) => {
+                answer.set(String::new());
+                asking.set(Some(Asking::Token(id)));
+            }
+            ForgeAction::Rename(id) => {
+                answer.set(String::new());
+                asking.set(Some(Asking::Name(id)));
+            }
+            ForgeAction::Delete(id) => {
+                let name = rows
+                    .read()
+                    .as_ref()
+                    .and_then(|r| r.as_ref().ok())
+                    .and_then(|r| r.iter().find(|c| c.id == id).map(|c| c.name.clone()))
+                    .unwrap_or_default();
+                asking.set(Some(Asking::Delete(id, name)));
+            }
+        }
+    };
+    let answered = {
+        let api = api.clone();
+        move |asked: Asking| {
+            let api = api.clone();
+            let value = answer();
+            answer.set(String::new());
+            asking.set(None);
+            spawn(async move {
+                let outcome = match &asked {
+                    Asking::Token(id) => api
+                        .replace_forge_token(&token(), *id, value)
+                        .await
+                        .map(|_| Words::ForgesTokenReplaced),
+                    Asking::Name(id) => api
+                        .change_forge_connection(
+                            &token(),
+                            *id,
+                            &ForgeConnectionChange {
+                                name: Some(value),
+                                ..ForgeConnectionChange::default()
+                            },
+                        )
+                        .await
+                        .map(|_| Words::ForgesRenamed),
+                    Asking::Delete(id, _) => api
+                        .delete_forge_connection(&token(), *id)
+                        .await
+                        .map(|()| Words::ForgesDeleted),
+                };
+                match outcome {
+                    Ok(word) => {
+                        said(word.get(l).to_owned());
+                        rows.restart();
+                    }
+                    Err(failure) => refused(&failure),
+                }
+            });
+        }
+    };
+    let selection_change = {
+        let api = api.clone();
+        move |operation: &'static str| {
+            let api = api.clone();
+            let Some(current) = importing() else { return };
+            spawn(async move {
+                let change = SelectionChange {
+                    selected: Some(current.selected.clone()),
+                    operation: Some(operation.to_owned()),
+                    ..SelectionChange::default()
+                };
+                match api
+                    .change_selection(&token(), current.connection, current.discovery, &change)
+                    .await
+                {
+                    Ok(selection) => importing.set(Some(Importing {
+                        selected: selection.selected,
+                        preview: None,
+                        ..current
+                    })),
+                    Err(failure) => refused(&failure),
+                }
+            });
+        }
+    };
+    let preview = {
+        let api = api.clone();
+        move |()| {
+            let api = api.clone();
+            let Some(current) = importing() else { return };
+            spawn(async move {
+                match api
+                    .preview_import(&token(), current.connection, &current.request())
+                    .await
+                {
+                    Ok(preview) => importing.set(Some(Importing {
+                        preview: Some(preview),
+                        ..current
+                    })),
+                    Err(failure) => refused(&failure),
+                }
+            });
+        }
+    };
+    let apply = {
+        let api = api.clone();
+        move |()| {
+            let api = api.clone();
+            let Some(current) = importing() else { return };
+            spawn(async move {
+                match api
+                    .import(&token(), current.connection, &current.request())
+                    .await
+                {
+                    Ok(result) => {
+                        said(fill(
+                            Words::ImportDone.get(l),
+                            &[("count", &result.created.len().to_string())],
+                        ));
+                        importing.set(None);
+                        rows.restart();
+                    }
+                    Err(failure) => refused(&failure),
+                }
+            });
+        }
+    };
+
+    rsx! {
+        section {
+            h1 { {Words::ForgesTitle.get(l)} }
+            p { {Words::ForgesSubtitle.get(l)} }
+            if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
+            if let Some(message) = notice() { p { class: "notice", role: "status", "{message}" } }
+            match asking() {
+                Some(Asking::Delete(id, name)) => rsx! {
+                    Confirm { lang: l,
+                        question: fill(Words::ForgesDeleteQuestion.get(l), &[("name", &name)]),
+                        consequence: Words::ForgesDeleteConsequence.get(l).to_owned(),
+                        action: Words::ForgesDelete.get(l).to_owned(),
+                        on_confirm: { let mut answered = answered.clone(); move |()| answered(Asking::Delete(id, name.clone())) },
+                        on_cancel: move |()| asking.set(None),
+                    }
+                },
+                Some(asked) => rsx! {
+                    form { class: "credential", onsubmit: { let mut answered = answered.clone(); let asked = asked.clone(); move |e: FormEvent| { e.prevent_default(); answered(asked.clone()); } },
+                        label {
+                            if matches!(asked, Asking::Token(_)) { {Words::ForgesNewToken.get(l)} } else { {Words::ForgesColName.get(l)} }
+                            input { r#type: if matches!(asked, Asking::Token(_)) { "password" } else { "text" }, value: "{answer}", required: true,
+                                autocomplete: "off", oninput: move |e| answer.set(e.value()) }
+                        }
+                        button { r#type: "submit", if matches!(asked, Asking::Token(_)) { {Words::ForgesReplaceToken.get(l)} } else { {Words::ForgesRename.get(l)} } }
+                        button { r#type: "button", onclick: move |_| asking.set(None), "✕" }
+                    }
+                },
+                None => rsx! {},
+            }
+            match &*rows.read() {
+                None => rsx! { p { "…" } },
+                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {Words::ForgesErrorLoad.get(l)} " " "{failure_text(l, failure)}" } },
+                Some(Ok(rows)) => rsx! { ForgeConnectionTable { lang: l, rows: rows.clone(), on_action: act } },
+            }
+            if let Some(current) = importing() {
+                section { class: "import",
+                    h2 { {fill(Words::SelectionTitle.get(l), &[("id", &current.discovery.to_string())])} }
+                    if let Some(page) = current.page.clone() {
+                        p { {fill(Words::SelectionCount.get(l), &[("count", &current.selected.len().to_string()), ("listed", &page.listed.to_string())])} }
+                        button { r#type: "button", onclick: { let change = selection_change.clone(); move |_| change("proposed") }, {Words::SelectionProposedButton.get(l)} }
+                        button { r#type: "button", onclick: { let change = selection_change.clone(); move |_| change("none") }, {Words::SelectionNone.get(l)} }
+                        CandidateTable { lang: l, page, selected: current.selected.clone(),
+                            on_toggle: move |id: String| {
+                                if let Some(mut now) = importing() {
+                                    if let Some(at) = now.selected.iter().position(|s| *s == id) { now.selected.remove(at); } else { now.selected.push(id); }
+                                    now.preview = None;
+                                    importing.set(Some(now));
+                                }
+                            }
+                        }
+                    }
+                    label {
+                        input { r#type: "checkbox", checked: current.first_scan,
+                            onchange: move |e| if let Some(now) = importing() { importing.set(Some(Importing { first_scan: e.checked(), preview: None, ..now })) } }
+                        {Words::ImportFirstScans.get(l)}
+                    }
+                    button { r#type: "button", onclick: { let preview = preview.clone(); move |_| preview(()) }, {Words::ImportPreview.get(l)} }
+                    if let Some(preview) = current.preview.clone() {
+                        PreviewSummary { lang: l, preview: preview.clone() }
+                        if preview.refused.is_empty() && !preview.targets.is_empty() {
+                            button { r#type: "button", onclick: { let apply = apply.clone(); move |_| apply(()) }, {Words::ImportApply.get(l)} }
+                        }
+                    }
+                }
+            }
+            NewConnectionForm { lang: l, on_create: create }
+        }
+    }
+}

@@ -876,10 +876,11 @@ async fn the_governor_and_the_last_administrator() {
     assert!(matches!(allowed, Locked::Done(_)));
 }
 
-/// Under four-eyes a change that makes an approver waits for a second administrator: this build files
-/// no request, so it answers 503 and changes nothing — except when there is nobody else to approve.
+/// Under four-eyes a change that makes an approver waits for a second administrator: it is filed as an
+/// account request (202) and changes nothing yet — except when there is nobody else to approve. The
+/// requests' own decisions are `tests/access.rs`'s.
 #[tokio::test]
-async fn four_eyes_holds_what_this_build_cannot_file() {
+async fn four_eyes_files_what_makes_an_approver() {
     let app = App::with_four_eyes("foureyes").await;
     app.account("root", Role::Superuser).await;
     let token = app.token("root").await;
@@ -903,7 +904,7 @@ async fn four_eyes_holds_what_this_build_cannot_file() {
             account_admin::APPLIED_ALONE
         ))
     );
-    // Now there is another administrator: an approver waits, and this build cannot file it.
+    // Now there is another administrator: an approver waits, filed.
     let carol = app
         .post(
             "/api/v1/users",
@@ -911,12 +912,8 @@ async fn four_eyes_holds_what_this_build_cannot_file() {
             json!({"username": "carol", "password": PASSWORD, "role": "CISO"}),
         )
         .await;
-    assert_eq!(
-        (carol.status, carol.code()),
-        (StatusCode::SERVICE_UNAVAILABLE, "four-eyes-held"),
-        "{}",
-        carol.text
-    );
+    assert_eq!(carol.status, StatusCode::ACCEPTED, "{}", carol.text);
+    assert_eq!(carol.body["kind"], "create");
     assert_eq!(
         app.count("select count(*) from t_user where username = 'carol'")
             .await,
@@ -939,9 +936,13 @@ async fn four_eyes_holds_what_this_build_cannot_file() {
             json!({"role": "SECURITY_CHAMPION"}),
         )
         .await;
+    // root created dave and may know its password: the raise is refused rather than filed (lower,
+    // reset, raise would otherwise hand root an approver).
     assert_eq!(
         (raise.status, raise.code()),
-        (StatusCode::SERVICE_UNAVAILABLE, "four-eyes-held")
+        (StatusCode::CONFLICT, "password-known-to-administrator"),
+        "{}",
+        raise.text
     );
     assert_eq!(
         app.count(&format!(
@@ -968,19 +969,19 @@ async fn four_eyes_holds_what_this_build_cannot_file() {
             json!({"username": "erin", "password": PASSWORD, "role": "ADMIN"}),
         )
         .await;
-    assert_eq!(again.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(again.status, StatusCode::ACCEPTED, "{}", again.text);
     // With four-eyes off, nothing waits.
     settings::put(&app.db, account_admin::FOUR_EYES_SETTING, "false")
         .await
         .expect("setting");
-    let carol = app
+    let frank = app
         .post(
             "/api/v1/users",
             &token,
-            json!({"username": "carol", "password": PASSWORD, "role": "CISO"}),
+            json!({"username": "frank", "password": PASSWORD, "role": "CISO"}),
         )
         .await;
-    assert_eq!(carol.status, StatusCode::CREATED);
+    assert_eq!(frank.status, StatusCode::CREATED);
 }
 
 /// The two lifts of another account's obligation: the password-change requirement of an account that

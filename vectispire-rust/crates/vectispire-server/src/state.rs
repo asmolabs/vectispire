@@ -49,6 +49,9 @@ pub struct Inner {
     /// each send, the connection pinned to the addresses it checked, no redirect, bounded in time and
     /// size ([`crate::pinned`]). A test hands another one to [`AppState::assembled`].
     pub http: Arc<dyn JsonPost>,
+    /// Every call to a tracker or a forge — any verb, the integration's headers, whatever status answers —
+    /// through the same guard and pinning as [`Self::http`] ([`crate::pinned::OutboundHttp`]).
+    pub calls: crate::pinned::OutboundHttp,
     /// The end-of-life catalogue, with its day-long cache: it lives as long as the process does.
     pub end_of_life: Arc<crate::prepare::end_of_life::EndOfLifeLookup>,
     /// Argon2 holds 19 MiB a derivation: a burst of sign-ins without a bound is a way to exhaust
@@ -141,6 +144,7 @@ impl AppState {
             key_budget: crate::auth::KeyBudget::default(),
             scim: crate::scim_auth::ScimSettings::default(),
             bearer_failures: std::sync::Mutex::default(),
+            calls: crate::pinned::OutboundHttp::new(Arc::clone(&outbound.guard)),
             outbound: outbound.guard,
             git_hosts: outbound.git_hosts,
             http,
@@ -163,6 +167,13 @@ impl AppState {
         let inner = std::sync::Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?;
         inner.scim = scim;
         inner.bearer_failures = std::sync::Mutex::new(ceiling);
+        Ok(self)
+    }
+
+    /// The door to trackers and forges replaced — the real-socket tests' own, trusting their authority. Called
+    /// on a state nothing else holds yet, as [`Self::with_access`].
+    pub fn with_calls(mut self, calls: crate::pinned::OutboundHttp) -> Result<Self, AlreadyShared> {
+        Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?.calls = calls;
         Ok(self)
     }
 

@@ -7,15 +7,17 @@
 //! a platform governor's to anyone who is not one, through the domain's own rule
 //! ([`account_admin::refuse_governor_administration`]), never a list of role names here.
 //!
-//! **Four-eyes is shown, not hidden.** A change that makes an approver, while four-eyes holds it and
-//! this build cannot file the request, answers 503 `four-eyes-held`: its sentence is shown as the
-//! refusal it is — not as an outage to retry, and not swallowed.
+//! **Four-eyes is shown, not hidden.** A change that makes an approver, while four-eyes holds it, is filed
+//! for a second administrator (202): the screen says so — nothing has changed yet — and lists the changes
+//! waiting above the accounts, to approve, reject or withdraw ([`super::account_requests`]).
 
+use super::account_requests::PendingRequests;
 use super::admin::{Confirm, Grantee, GrantsPanel, role_label};
 use super::failure_text;
 use super::words::day;
-use crate::api::{Api, ApiFailure};
+use crate::api::{AccountOutcome, Api, ApiFailure};
 use crate::app::use_lang;
+use crate::i18n::access::AccessWords;
 use crate::i18n::{Lang, Text, fill};
 use crate::session::use_session;
 use dioxus::prelude::*;
@@ -227,6 +229,10 @@ pub fn Accounts() -> Element {
         }
     });
     let error = use_signal(|| None::<String>);
+    // Said when a gesture was filed rather than applied: nothing changed yet.
+    let notice = use_signal(|| None::<&'static str>);
+    // Bumped when a request is filed, so the requests' panel reads them again.
+    let filed = use_signal(|| 0_u32);
     let mut pending = use_signal(|| None::<Pending>);
     let mut panel = use_signal(|| None::<Panel>);
 
@@ -239,9 +245,18 @@ pub fn Accounts() -> Element {
 
     // Every outcome reads the list again: a refused role change must show the role the server kept.
     let settle = move |outcome: Result<(), String>| {
-        let (mut error, mut listing) = (error, listing);
+        let (mut error, mut listing, mut notice) = (error, listing, notice);
         error.set(outcome.err());
+        notice.set(None);
         listing.restart();
+    };
+    // A gesture's answer: applied, or filed for a second administrator — said, and the panel reloaded.
+    let answered = move |outcome: AccountOutcome| {
+        let (mut notice, mut filed) = (notice, filed);
+        if let AccountOutcome::Filed(_) = outcome {
+            notice.set(Some(AccessWords::RequestFiled.get(l)));
+            filed.set(filed() + 1);
+        }
     };
 
     let create = {
@@ -258,12 +273,13 @@ pub fn Accounts() -> Element {
             };
             spawn(async move {
                 match api.create_account(&token(), &request).await {
-                    Ok(_) => {
+                    Ok(outcome) => {
                         username.set(String::new());
                         password.set(String::new());
                         email.set(String::new());
                         display_name.set(String::new());
                         settle(Ok(()));
+                        answered(outcome);
                     }
                     Err(failure) => settle(Err(refused(l, Text::UsersErrorCreate, &failure))),
                 }
@@ -276,16 +292,15 @@ pub fn Accounts() -> Element {
         move |id: i64, request: UpdateAccountRequest, what: Text| {
             let api = api.clone();
             spawn(async move {
-                let outcome = api
-                    .update_account(&token(), id, &request)
-                    .await
-                    .map(|_| ())
-                    .map_err(|failure| refused(l, what, &failure));
-                if outcome.is_ok() {
-                    panel.set(None);
-                    typed.set(String::new());
+                match api.update_account(&token(), id, &request).await {
+                    Ok(outcome) => {
+                        panel.set(None);
+                        typed.set(String::new());
+                        settle(Ok(()));
+                        answered(outcome);
+                    }
+                    Err(failure) => settle(Err(refused(l, what, &failure))),
                 }
-                settle(outcome);
             });
         }
     };
@@ -443,6 +458,9 @@ pub fn Accounts() -> Element {
             if let Some(message) = error() {
                 p { class: "error", role: "alert", "{message}" }
             }
+            if let Some(message) = notice() {
+                p { class: "notice", role: "status", "{message}" }
+            }
             {confirmation}
             {side}
             match &*listing.read() {
@@ -453,6 +471,8 @@ pub fn Accounts() -> Element {
                     let to = offset() + page.accounts.len() as u32;
                     let more = u64::from(to) < page.total;
                     rsx! {
+                        PendingRequests { lang: l, own_id: page.current_account_id, generation: filed(),
+                            on_decided: move |()| settle(Ok(())) }
                         AccountTable { lang: l, listing: page.clone(), caller, on_action: act.clone() }
                         if page.total > u64::from(PAGE) {
                             nav { class: "pager",

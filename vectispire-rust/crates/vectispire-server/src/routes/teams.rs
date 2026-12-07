@@ -11,13 +11,20 @@ use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use std::sync::Arc;
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::grants::{self, GrantRequest, TargetGrant};
+use vectispire_domain::notifications::ChannelKind;
+use vectispire_domain::outbound::Policy;
 use vectispire_domain::paging::ListWindow;
+use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::team::{
-    self, TeamChange, TeamInputError, TeamName, TeamRequest, TeamSummary,
+    self, TeamChange, TeamChannel, TeamInputError, TeamName, TeamRequest, TeamSummary,
+    WebhookRequest,
 };
-use vectispire_storage::{grants as grant_store, teams};
+use vectispire_domain::text::java_trim;
+use vectispire_storage::teams::ChannelWrite;
+use vectispire_storage::{grants as grant_store, notifications as notification_store, teams};
 
 impl From<TeamInputError> for ApiError {
     fn from(error: TeamInputError) -> Self {
@@ -220,4 +227,68 @@ pub async fn replace_grants(
         ))
         .await;
     Ok(Json(grant_store::named(&state.db, &wanted).await?))
+}
+
+/// `PUT /api/v1/teams/{id}/webhook`: sets or clears the team's own notification channel; empty falls
+/// back to the global webhook. **Checked against the outbound guard as it is typed** — the policy of the
+/// global webhook, private destinations only when the operator allowed them — and again at every send,
+/// which is what stops a value written straight into the database. Setting one while the governor has
+/// switched `notification.webhook` off is refused (409 `integration-disabled`), before anything is
+/// resolved; removing one is always accepted.
+pub async fn set_webhook(
+    State(state): State<AppState>,
+    caller: Caller<Administrator>,
+    Path(raw): Path<String>,
+    Body(body): Body<WebhookRequest>,
+) -> ApiResult<Json<TeamSummary>> {
+    let held = team(&state, &raw).await?;
+    let off = || super::settings::integration_disabled(ChannelKind::Webhook.integration_key());
+    // Java's order: the switch before the URL's length, and both before the guard resolves anything.
+    let asks_one = !java_trim(body.url.as_deref().unwrap_or("")).is_empty();
+    if asks_one && !notification_store::switched_on(&state.db, ChannelKind::Webhook).await? {
+        return Err(off());
+    }
+    let channel = TeamChannel::try_from(&body)?;
+    match &channel {
+        TeamChannel::Cleared => teams::clear_webhook(&state.db, held.id).await?,
+        TeamChannel::Set(url) => {
+            let policy = if notification_store::settings(&state.db)
+                .await?
+                .allow_private_url
+            {
+                Policy::InternalAllowed
+            } else {
+                Policy::PublicOnly
+            };
+            let guard = Arc::clone(&state.outbound);
+            let typed = url.clone();
+            tokio::task::spawn_blocking(move || guard.validate(&typed, policy, "team webhook URL"))
+                .await
+                .map_err(|failure| ApiError::internal(&failure))?
+                .map_err(|refused| {
+                    ApiError::new(
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        ProblemCode::UnsafeUrl,
+                        refused.to_string(),
+                    )
+                })?;
+            match teams::set_webhook(&state.db, held.id, url).await? {
+                ChannelWrite::Done => {}
+                ChannelWrite::NoTeam => return Err(not_found()),
+                ChannelWrite::ChannelOff => return Err(off()),
+            }
+        }
+    }
+    state
+        .audit(caller.record(
+            AuditOperation::TeamAccessChanged,
+            held.id.to_string(),
+            channel.described(&held.name),
+        ))
+        .await;
+    Ok(Json(
+        teams::find(&state.db, held.id)
+            .await?
+            .ok_or_else(not_found)?,
+    ))
 }

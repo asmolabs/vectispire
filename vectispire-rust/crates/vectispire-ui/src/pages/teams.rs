@@ -1,12 +1,13 @@
 //! The teams — administrators. What the Angular screen let one do: list the teams, create one, rename
 //! it or change its description, delete it with what that takes away said first, choose its members and
-//! the targets it owns. A team's own notification channel has no route in this build: whether it has
-//! one is shown, the channel itself is not edited here yet.
+//! the targets it owns, and set or remove its own notification channel — **write-only**: the field opens
+//! empty, since the URL is never sent back (reading it is enough to post in that channel).
 
 use super::admin::{Confirm, Grantee, GrantsPanel};
 use super::failure_text;
 use crate::api::{Api, ApiFailure};
 use crate::app::use_lang;
+use crate::i18n::access::AccessWords;
 use crate::i18n::{Lang, Text, fill};
 use crate::session::use_session;
 use dioxus::prelude::*;
@@ -18,6 +19,7 @@ pub enum TeamAction {
     Edit(TeamSummary),
     Members(TeamSummary),
     Access(TeamSummary),
+    Channel(TeamSummary),
     Delete(TeamSummary),
 }
 
@@ -65,6 +67,10 @@ pub fn TeamTable(
                                         button { r#type: "button",
                                             onclick: { let t = t.clone(); move |_| on_action.call(TeamAction::Access(t.clone())) },
                                             {Text::TeamsAccess.get(l)}
+                                        }
+                                        button { r#type: "button",
+                                            onclick: { let t = t.clone(); move |_| on_action.call(TeamAction::Channel(t.clone())) },
+                                            {AccessWords::TeamsChannel.get(l)}
                                         }
                                         button { r#type: "button", class: "danger",
                                             aria_label: fill(Text::TeamsAriaDelete.get(l), &[("name", &name)]),
@@ -205,10 +211,61 @@ fn MembersPanel(
     }
 }
 
+/// The team's own channel: a URL typed, sent, and forgotten — the field never shows the one set.
+#[component]
+pub fn ChannelPanel(
+    lang: Lang,
+    team: TeamSummary,
+    on_close: EventHandler<()>,
+    on_saved: EventHandler<()>,
+) -> Element {
+    let l = lang;
+    let session = use_session();
+    let api = use_context::<Api>();
+    let mut url = use_signal(String::new);
+    let mut error = use_signal(|| None::<String>);
+    let id = team.id;
+    let save = move |event: FormEvent| {
+        event.prevent_default();
+        let api = api.clone();
+        let token = session().map(|s| s.token).unwrap_or_default();
+        spawn(async move {
+            match api.set_team_webhook(&token, id, url()).await {
+                Ok(_) => {
+                    url.set(String::new());
+                    on_saved.call(());
+                }
+                Err(failure) => error.set(Some(format!(
+                    "{} {}",
+                    AccessWords::ChannelErrorSave.get(l),
+                    failure_text(l, &failure)
+                ))),
+            }
+        });
+    };
+    rsx! {
+        form { class: "panel", onsubmit: save,
+            h2 { {fill(AccessWords::TeamsChannelHeader.get(l), &[("name", &team.name)])} }
+            p { {if team.notified { Text::TeamsOwnChannel.get(l) } else { Text::TeamsGlobalWebhook.get(l) }} }
+            label { r#for: "team-webhook", {AccessWords::WebhookUrl.get(l)} }
+            input { id: "team-webhook", r#type: "url", autocomplete: "off", maxlength: "500",
+                placeholder: "https://", value: "{url}", oninput: move |e| url.set(e.value()) }
+            p { class: "hint", {AccessWords::WebhookScope.get(l)} " " {AccessWords::WebhookWriteOnly.get(l)} " "
+                strong { {AccessWords::WebhookEmptyRemoves.get(l)} } }
+            if let Some(message) = error() {
+                p { class: "error", role: "alert", "{message}" }
+            }
+            button { r#type: "submit", {Text::CommonSave.get(l)} }
+            button { r#type: "button", onclick: move |_| on_close.call(()), {Text::CommonClose.get(l)} }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 enum Panel {
     Members(TeamSummary),
     Access(TeamSummary),
+    Channel(TeamSummary),
 }
 
 #[component]
@@ -278,6 +335,7 @@ pub fn Teams() -> Element {
         }
         TeamAction::Members(team) => panel.set(Some(Panel::Members(team))),
         TeamAction::Access(team) => panel.set(Some(Panel::Access(team))),
+        TeamAction::Channel(team) => panel.set(Some(Panel::Channel(team))),
         TeamAction::Delete(team) => deleting.set(Some(team)),
     };
 
@@ -307,6 +365,11 @@ pub fn Teams() -> Element {
             GrantsPanel { key: "a{team.id}", lang: l, grantee: Grantee::Team(team.id),
                 title: fill(Text::TeamsHeaderAccess.get(l), &[("name", &team.name)]),
                 hints: vec![Text::TeamsTargetsHint.get(l)],
+                on_close: move |()| panel.set(None),
+                on_saved: move |()| { panel.set(None); settle(Ok(())); } }
+        },
+        Panel::Channel(team) => rsx! {
+            ChannelPanel { key: "c{team.id}", lang: l, team,
                 on_close: move |()| panel.set(None),
                 on_saved: move |()| { panel.set(None); settle(Ok(())); } }
         },

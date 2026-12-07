@@ -20,6 +20,13 @@ case "$engine" in
     image="mysql:9.4.0@sha256:135bc87cce147c3d28cecb9ad270b814cb52805af7ddeea83bfcaf157d05a6b2"
     name=vectispire-rust-test-mysql; port=3317; inner=3306; vendor=mysql
     run_env="-e MYSQL_ROOT_PASSWORD=$password -e MYSQL_DATABASE=vectispire_test"
+    # A test server needs no durability: every suite creates its databases and replays some hundred
+    # migrations, DDL that MySQL otherwise flushes to disk statement by statement — the campaign took
+    # over an hour. Semantics are untouched; the table-definition cache is left at its default, since
+    # its evictions are what showed the purge's error 1615 (storage::target_admin).
+    server_args="--skip-log-bin --innodb-flush-log-at-trx-commit=2 --innodb-doublewrite=DETECT_ONLY"
+    # Applied to a server started before these arguments existed, without restarting it under a run.
+    tune="mysql -uroot -p$password -e \"set persist innodb_flush_log_at_trx_commit=2; set persist sync_binlog=0; set global innodb_doublewrite='DETECT_ONLY'\""
     ready="mysqladmin ping -h 127.0.0.1 -uroot -p$password --silent"
     url="mysql://root:$password@127.0.0.1:$port/vectispire_test"
     jdbc="jdbc:mysql://127.0.0.1:$inner/flyway_oracle?allowPublicKeyRetrieval=true&useSSL=false"
@@ -48,7 +55,7 @@ esac
 if ! docker ps --format '{{.Names}}' | grep -qx "$name"; then
   docker rm -f "$name" >/dev/null 2>&1 || true
   # shellcheck disable=SC2086
-  docker run -d --name "$name" -p "127.0.0.1:$port:$inner" $run_env "$image" >/dev/null
+  docker run -d --name "$name" -p "127.0.0.1:$port:$inner" $run_env "$image" ${server_args:-} >/dev/null
 fi
 tries=0
 until docker exec "$name" sh -c "$ready" >/dev/null 2>&1; do
@@ -57,6 +64,7 @@ until docker exec "$name" sh -c "$ready" >/dev/null 2>&1; do
 done
 sleep 2
 docker exec "$name" sh -c "$create"
+[ -z "${tune:-}" ] || docker exec "$name" sh -c "$tune" >/dev/null 2>&1
 
 # MigrationDialect's placeholders, one argument each.
 if [ "$vendor" = mysql ]; then

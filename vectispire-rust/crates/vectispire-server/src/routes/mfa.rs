@@ -1,0 +1,455 @@
+//! `/api/v1/auth/mfa/*` — the second factor: enrolment (`setup`, then `enable` with the current password
+//! and a first code), its removal with a current code (`disable`), and the second step of a sign-in
+//! (`verify`) — Java's `TotpService` and `AuthenticationFlowService.verify`.
+//!
+//! **Screen routes**, kept in Java's shapes since the sign-in already is (`mfa_token`, `mfa_required`).
+//! The values behind them are a contract: the secret and the backup codes are sealed under Java's
+//! contexts (`user:totp_secret:<id>`, `user:backup_codes:<id>`) and the codes are Java's — JVM-proven in
+//! `vectispire-crypto`'s tests.
+//!
+//! **Every code is counted before it is checked**, against the account's budget of wrong codes
+//! ([`Keys::second_factor`]) and, at sign-in, against the challenge's three tries in the database; a code
+//! is accepted only for a step past the last one used, so a code opens one session, not two.
+
+use super::auth::{open_session, summary};
+use super::credentials::sealed;
+use crate::auth::{AnyAccount, Caller, Client};
+use crate::error::{ApiError, ApiResult};
+use crate::extract::Body;
+use crate::state::AppState;
+use crate::throttle::Keys;
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use vectispire_crypto::totp::{self, ISSUER};
+use vectispire_crypto::{Context, SecretState, open_with_any};
+use vectispire_domain::api::LoginResponse;
+use vectispire_domain::audit::AuditOperation;
+use vectispire_domain::mfa::{
+    self, CHALLENGE_LIFETIME, DISABLE_REFUSED, EnrolmentRefusal, MAX_CHALLENGE_ATTEMPTS,
+    MAX_LIVE_CHALLENGES, MIN_KEY_BITS, MfaDisableRequest, MfaDisabled, MfaEnableRequest,
+    MfaEnabled, MfaInputError, MfaSetup, MfaVerifyRequest, Presented, sentences,
+};
+use vectispire_domain::problem::ProblemCode;
+use vectispire_domain::siem::SecurityEventType;
+use vectispire_domain::text::java_trim;
+use vectispire_storage::audit::Record;
+use vectispire_storage::mfa::{self as store, ChallengeOrigin};
+use vectispire_storage::users::{self, Account};
+
+impl From<MfaInputError> for ApiError {
+    fn from(error: MfaInputError) -> Self {
+        Self::bad_request(error.to_string())
+    }
+}
+
+impl From<EnrolmentRefusal> for ApiError {
+    fn from(error: EnrolmentRefusal) -> Self {
+        Self::bad_request(error.to_string())
+    }
+}
+
+const CHALLENGE_INVALID: &str = "MFA challenge has expired or is invalid. Please sign in again.";
+const WRONG_CODE: &str = "Invalid verification code.";
+const ACCOUNT_MISSING: &str = "Account not found.";
+
+/// What a sign-in owes once the password is right: a challenge, or the refusal that stands in its place.
+pub(super) enum Challenge {
+    Issued(String),
+    /// The account's second factor is locked for this long: no challenge.
+    Locked(vectispire_domain::instant::Duration),
+    /// Ten thousand challenges already wait: refused rather than grown. Transient by construction.
+    Saturated,
+}
+
+/// `rememberChallenge` after the password: a token for the client — 256 random bits, only its hash
+/// stored, as a session's — unless the account's second factor is locked.
+pub(super) async fn challenge(
+    state: &AppState,
+    account: &Account,
+    client: &Client,
+) -> ApiResult<Challenge> {
+    let now = state.clock.now();
+    if let Some(wait) = state.throttle.wait(&Keys::second_factor(account.id), now) {
+        return Ok(Challenge::Locked(wait));
+    }
+    let issued = vectispire_crypto::issue_session_token().map_err(|e| ApiError::internal(&e))?;
+    let stored = store::remember_challenge(
+        &state.db,
+        &issued.hash,
+        account.id,
+        now + CHALLENGE_LIFETIME,
+        ChallengeOrigin {
+            user_agent: client.user_agent.as_deref(),
+            ip_address: Some(&client.address),
+        },
+        MAX_LIVE_CHALLENGES,
+        now,
+    )
+    .await?;
+    Ok(if stored {
+        Challenge::Issued(issued.token)
+    } else {
+        Challenge::Saturated
+    })
+}
+
+pub(super) fn saturated() -> ApiError {
+    ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        ProblemCode::Unavailable,
+        "Too many sign-ins are awaiting verification. Try again in a few minutes.",
+    )
+}
+
+/// `POST /api/v1/auth/mfa/verify`: the second step of a sign-in — anonymous, since it is what issues the
+/// session.
+pub async fn verify(
+    State(state): State<AppState>,
+    client: Client,
+    Body(body): Body<MfaVerifyRequest>,
+) -> ApiResult<Json<LoginResponse>> {
+    let presented = Presented::try_from(body)?;
+    let key = vectispire_crypto::session_hash_of(&presented.token);
+    let now = state.clock.now();
+    let Some(challenge) = store::challenge(&state.db, &key)
+        .await?
+        .filter(|c| now <= c.expires_at)
+    else {
+        store::discard(&state.db, &key).await?;
+        return Err(ApiError::unauthorized(CHALLENGE_INVALID));
+    };
+    // **A deactivated account is refused here too**: the code may arrive minutes after the password,
+    // after an administrator deactivated the account — exactly when no session may be issued.
+    let Some(account) = users::find_by_id(&state.db, challenge.user_id)
+        .await?
+        .filter(|a| a.active)
+    else {
+        store::discard(&state.db, &key).await?;
+        return Err(ApiError::unauthorized(ACCOUNT_MISSING));
+    };
+    // Counted before the code is checked, by the database; a fourth presentation of one token is
+    // refused whatever the timing.
+    let presented_count = store::count_attempt(&state.db, &key)
+        .await?
+        .unwrap_or(MAX_CHALLENGE_ATTEMPTS + 1);
+    if presented_count > MAX_CHALLENGE_ATTEMPTS {
+        store::discard(&state.db, &key).await?;
+        return Err(ApiError::unauthorized(CHALLENGE_INVALID));
+    }
+    let budget = Keys::second_factor(account.id);
+    let reservation = match state.throttle.reserve(&budget, now) {
+        Ok(reservation) => reservation,
+        Err(wait) => {
+            // The challenge goes too: it would outlive the lockout and resume the search where it stopped.
+            store::discard(&state.db, &key).await?;
+            return Err(ApiError::throttled(ProblemCode::RateLimited, wait));
+        }
+    };
+    if !code_matches(&state, &account, &presented.code).await? {
+        // The reservation stays: it is this failure. The challenge dies on its last try — leaving it
+        // alive is what turns six digits into a five-minute exhaustive search.
+        let locked = state.throttle.wait(&budget, now).is_some();
+        let exhausted = presented_count >= MAX_CHALLENGE_ATTEMPTS;
+        if exhausted {
+            store::discard(&state.db, &key).await?;
+        }
+        let mut sentence = if exhausted {
+            sentences::challenge_destroyed()
+        } else {
+            sentences::WRONG_CODE.to_owned()
+        };
+        if locked {
+            sentence.push_str(sentences::LOCKED_SUFFIX);
+        }
+        let entry = Record::new(
+            AuditOperation::LoginFailure,
+            account.username.clone(),
+            sentence,
+        )
+        .by(account.username.clone())
+        .from_client(Some(client.address.clone()), client.user_agent.clone());
+        state
+            .audit(if exhausted || locked {
+                entry.signalling(SecurityEventType::MfaFailureCeiling)
+            } else {
+                entry
+            })
+            .await;
+        // One sentence whether or not that code destroyed the challenge: which of the two it is would
+        // tell an attacker how many tries are left.
+        return Err(ApiError::unauthorized(WRONG_CODE));
+    }
+    state.throttle.release(reservation);
+    store::discard(&state.db, &key).await?;
+    state.throttle.clear(&budget);
+    let issued = open_session(
+        &state,
+        account.id,
+        challenge.user_agent.as_deref(),
+        challenge.ip_address.as_deref(),
+    )
+    .await?;
+    state
+        .audit(
+            Record::new(
+                AuditOperation::LoginSuccess,
+                account.username.clone(),
+                sentences::signed_in(&account.username),
+            )
+            .by(account.username.clone())
+            .from_client(Some(client.address.clone()), client.user_agent.clone()),
+        )
+        .await;
+    Ok(Json(LoginResponse {
+        token: Some(issued.token),
+        expires_at: Some(issued.expires_at),
+        user: Some(summary(&account)),
+        mfa_required: false,
+        mfa_token: None,
+    }))
+}
+
+/// `TotpService.verify`: whether `presented` is the account's current code — a step past the last one
+/// used — or one of its backup codes, which it then spends. A value sealed under a previous key is
+/// re-sealed under the current one as it is read: these are read at sign-in and nowhere else, and left
+/// under the old key they would be lost with it.
+async fn code_matches(state: &AppState, account: &Account, presented: &str) -> ApiResult<bool> {
+    let cleaned = java_trim(presented);
+    let Some(factor) = store::factor(&state.db, account.id)
+        .await?
+        .filter(|f| f.enabled)
+    else {
+        return Ok(false);
+    };
+    if cleaned.is_empty() {
+        return Ok(false);
+    }
+    let now = state.clock.now();
+    let secret_context = Context::totp_secret(account.id);
+    let codes_context = Context::mfa_backup_codes(account.id);
+    let secret = match &factor.secret {
+        Some(stored) => {
+            Some(reseal(state, account.id, stored, &secret_context, Which::Secret).await?)
+        }
+        None => None,
+    };
+    let codes = match &factor.backup_codes {
+        Some(stored) => {
+            Some(reseal(state, account.id, stored, &codes_context, Which::Codes).await?)
+        }
+        None => None,
+    };
+
+    if mfa::reads_as_time_code(cleaned)
+        && let Some(secret) = &secret
+    {
+        let opened = open_with_any(&state.keys, secret, &secret_context);
+        if opened.state != SecretState::Unreadable
+            && let Some(step) = totp::matching_step(&opened.plain, cleaned, now)
+            // A right code already used is refused like a wrong one: it is the replay.
+            && store::advance_step(&state.db, account.id, step).await?
+        {
+            return Ok(true);
+        }
+    }
+
+    let Some(stored) = codes else {
+        return Ok(false);
+    };
+    let opened = open_with_any(&state.keys, &stored, &codes_context);
+    if opened.state == SecretState::Unreadable {
+        return Ok(false);
+    }
+    let held = mfa::split_backup_codes(&opened.plain);
+    let Some(position) = totp::backup_code_position(&held, cleaned) else {
+        return Ok(false);
+    };
+    let remaining: Vec<String> = held
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| *index != position)
+        .map(|(_, code)| (*code).to_owned())
+        .collect();
+    let replacement = sealed(state, &mfa::join_backup_codes(&remaining), &codes_context)?;
+    // Spent only if the codes are still the ones read: otherwise another sign-in spent one meanwhile —
+    // perhaps this one — and a second success would be one code accepted twice.
+    if !store::replace_backup_codes(&state.db, account.id, &stored, &replacement, now).await? {
+        return Ok(false);
+    }
+    state
+        .audit(
+            Record::new(
+                AuditOperation::UserUpdated,
+                account.id.to_string(),
+                sentences::backup_code_used(&account.username),
+            )
+            .by(account.username.clone())
+            .signalling(SecurityEventType::MfaBackupCodeUsed),
+        )
+        .await;
+    Ok(true)
+}
+
+#[derive(Clone, Copy)]
+enum Which {
+    Secret,
+    Codes,
+}
+
+/// The stored value, re-sealed under the current key when a previous key opened it — written only if it
+/// is still the value read; answers what the row now holds.
+async fn reseal(
+    state: &AppState,
+    account: i64,
+    stored: &str,
+    context: &Context,
+    which: Which,
+) -> ApiResult<String> {
+    let opened = open_with_any(&state.keys, stored, context);
+    if opened.state != SecretState::PreviousKey {
+        return Ok(stored.to_owned());
+    }
+    let resealed = sealed(state, &opened.plain, context)?;
+    let replaced = match which {
+        Which::Secret => store::replace_secret(&state.db, account, stored, &resealed).await?,
+        Which::Codes => {
+            store::replace_backup_codes(&state.db, account, stored, &resealed, state.clock.now())
+                .await?
+        }
+    };
+    Ok(if replaced {
+        resealed
+    } else {
+        stored.to_owned()
+    })
+}
+
+/// `POST /api/v1/auth/mfa/setup`: a new secret and the URI an app scans. Nothing is stored: the secret
+/// comes back with `/enable`, proved by a code.
+pub async fn setup(caller: Caller<AnyAccount>) -> ApiResult<Json<MfaSetup>> {
+    let secret = totp::generate_secret().map_err(|e| ApiError::internal(&e))?;
+    Ok(Json(MfaSetup {
+        qr_code_uri: totp::otpauth_uri(&caller.account.username, &secret, ISSUER),
+        secret,
+        issuer: ISSUER.to_owned(),
+    }))
+}
+
+/// `POST /api/v1/auth/mfa/enable`: **the password first** — enrolling with a session alone let whoever
+/// held one put the account's factor on their own phone, and the owner, with no code to disable it, was
+/// locked out. A wrong password spends the sign-in's budget and is recorded, as at the password change.
+pub async fn enable(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount>,
+    Body(body): Body<MfaEnableRequest>,
+) -> ApiResult<Json<MfaEnabled>> {
+    let enrolment = mfa::Enrolment::try_from(body)?;
+    let account = &caller.account;
+    let now = state.clock.now();
+    let keys = Keys::of(&account.username, Some(account.id), &caller.client.address);
+    let resource = account.id.to_string();
+    if let Some(wait) = state.throttle.wait(&keys, now) {
+        let seconds = u64::try_from(wait.whole_seconds()).unwrap_or(0).max(1);
+        state
+            .audit(
+                caller
+                    .record(
+                        AuditOperation::LoginBlocked,
+                        &resource,
+                        sentences::enrolment_throttled(i64::try_from(seconds).unwrap_or(i64::MAX)),
+                    )
+                    .signalling(SecurityEventType::SignInThrottled),
+            )
+            .await;
+        return Err(ApiError::throttled(ProblemCode::RateLimited, wait));
+    }
+    if !state
+        .verify_password(enrolment.password.clone(), account.password_hash.clone())
+        .await?
+    {
+        state.throttle.failed(&keys, now);
+        state
+            .audit(caller.record(
+                AuditOperation::LoginFailure,
+                &resource,
+                sentences::ENROLMENT_WRONG_PASSWORD,
+            ))
+            .await;
+        // 401 and not 400, as at the password change: what is missing is proof of identity.
+        return Err(ApiError::unauthorized("Current password is incorrect."));
+    }
+    state.throttle.succeeded(&keys);
+    if account.mfa_enabled {
+        return Err(EnrolmentRefusal::AlreadyEnabled.into());
+    }
+    let bits = totp::key_bits(&enrolment.secret);
+    if (1..MIN_KEY_BITS).contains(&bits) {
+        return Err(EnrolmentRefusal::WeakSecret.into());
+    }
+    let step = totp::matching_step(&enrolment.secret, &enrolment.code, now)
+        .ok_or(EnrolmentRefusal::WrongCode)?;
+    let codes = totp::backup_codes(totp::BACKUP_CODES).map_err(|e| ApiError::internal(&e))?;
+    let sealed_secret = sealed(&state, &enrolment.secret, &Context::totp_secret(account.id))?;
+    let sealed_codes = sealed(
+        &state,
+        &mfa::join_backup_codes(&codes),
+        &Context::mfa_backup_codes(account.id),
+    )?;
+    // The code that proved the enrolment was seen on this request; it opens no sign-in after.
+    if !store::enable(
+        &state.db,
+        account.id,
+        &sealed_secret,
+        &sealed_codes,
+        step,
+        now,
+    )
+    .await?
+    {
+        return Err(EnrolmentRefusal::AlreadyEnabled.into());
+    }
+    state
+        .audit(caller.record(
+            AuditOperation::UserUpdated,
+            &resource,
+            sentences::enabled(&account.username),
+        ))
+        .await;
+    Ok(Json(MfaEnabled {
+        success: true,
+        backup_codes: codes,
+    }))
+}
+
+/// `POST /api/v1/auth/mfa/disable`: a current code or a backup code — **on the sign-in's budget of wrong
+/// codes**: a session left open could otherwise try codes here for as long as it lived.
+pub async fn disable(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount>,
+    Body(body): Body<MfaDisableRequest>,
+) -> ApiResult<Json<MfaDisabled>> {
+    let code = mfa::disabling_code(body)?;
+    let account = &caller.account;
+    let now = state.clock.now();
+    let budget = Keys::second_factor(account.id);
+    let reservation = state
+        .throttle
+        .reserve(&budget, now)
+        .map_err(|wait| ApiError::throttled(ProblemCode::RateLimited, wait))?;
+    if !code_matches(&state, account, &code).await? {
+        // The reservation stays: it is this failure.
+        return Err(ApiError::bad_request(DISABLE_REFUSED));
+    }
+    state.throttle.release(reservation);
+    state.throttle.clear(&budget);
+    store::disable(&state.db, account.id, now).await?;
+    state
+        .audit(caller.record(
+            AuditOperation::UserUpdated,
+            account.id.to_string(),
+            sentences::disabled(&account.username),
+        ))
+        .await;
+    Ok(Json(MfaDisabled { mfa_enabled: false }))
+}

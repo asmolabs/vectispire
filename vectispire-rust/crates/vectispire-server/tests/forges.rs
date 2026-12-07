@@ -1,0 +1,976 @@
+//! Forge connections, discoveries, the selection and the import against a real server
+//! (`VECTISPIRE_TEST_DB_URL`, MySQL or PostgreSQL) and a forge over TLS on 127.0.0.1 — Java's
+//! `ForgeConnectionServiceTest`, `ForgeConnectionsControllerTest`, `GitLabClientTest`, `GitHubClientTest`,
+//! `DiscoveryExecutionTest`, `GitLabListerTest`, `GitHubListerTest`, `OutboundPagerTest`,
+//! `ForgeSelectionServiceTest` and `ForgeImportServiceTest`, carried: each refusal on the guard it names, the two
+//! that are recorded and signalled, the token sealed and never answered, the run's ends, the next page held to
+//! the forge's origin, the snapshot's comparison, and the import's one transaction. Fails without the URL.
+
+#![allow(clippy::expect_used, clippy::too_many_lines)]
+
+mod common;
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::connect_info::MockConnectInfo;
+use axum::http::{Method, Request, StatusCode, header};
+use common::{Answer, FakeServer, Seen};
+use http_body_util::BodyExt as _;
+use serde_json::{Value, json};
+use std::net::SocketAddr;
+use std::sync::Arc;
+use tower::ServiceExt as _;
+use vectispire_crypto::{Context, EncryptionKey, open};
+use vectispire_domain::instant::Instant;
+use vectispire_domain::role::Role;
+use vectispire_server::clock::Clock;
+use vectispire_server::outbound::Outbound;
+use vectispire_server::pinned::OutboundHttp;
+use vectispire_server::{AppState, router};
+use vectispire_storage::fixtures;
+use vectispire_storage::{Database, migrate, users};
+
+const PASSWORD: &str = "a long enough passphrase";
+const TOKEN: &str = "glpat-read-only-token";
+
+fn now() -> Instant {
+    Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant")
+}
+
+fn key() -> EncryptionKey {
+    EncryptionKey::derive("AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=").expect("key")
+}
+
+struct App {
+    router: Router,
+    db: Database,
+    state: AppState,
+    admin: String,
+}
+
+impl App {
+    async fn new(name: &str) -> Self {
+        let url = std::env::var("VECTISPIRE_TEST_DB_URL")
+            .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
+        let db = fixtures::fresh_database(&url, &format!("vectispire_rust_forges_{name}"))
+            .await
+            .expect("a fresh database");
+        migrate::migrate(&db).await.expect("migrate");
+        let outbound = Outbound::unrestricted();
+        let calls =
+            OutboundHttp::trusting(Arc::clone(&outbound.guard), common::CA).expect("the test CA");
+        let state = AppState::configured(
+            db.clone(),
+            Clock::fixed(now()),
+            vec![key()],
+            Default::default(),
+            outbound,
+        )
+        .expect("state")
+        .with_calls(calls)
+        .expect("calls");
+        let router = router(state.clone(), None)
+            .layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
+        let mut app = Self {
+            router,
+            db,
+            state,
+            admin: String::new(),
+        };
+        app.admin = app.signed_in("admin", Role::Admin).await;
+        app
+    }
+
+    async fn signed_in(&self, name: &str, role: Role) -> String {
+        let hash = vectispire_crypto::hash_password_with(PASSWORD, 64, 1, 1).expect("hash");
+        users::insert(&self.db, name, None, role, &hash, false, now())
+            .await
+            .expect("account");
+        let (status, body) = self
+            .call_as(
+                None,
+                Method::POST,
+                "/api/v1/auth/login",
+                Some(json!({"username": name, "password": PASSWORD})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["token"].as_str().expect("token").to_owned()
+    }
+
+    async fn call_as(
+        &self,
+        token: Option<&str>,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let mut request = Request::builder().method(method).uri(path);
+        if let Some(token) = token {
+            request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        let request = match body {
+            Some(body) => request
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string())),
+            None => request.body(Body::empty()),
+        }
+        .expect("request");
+        let response = self
+            .router
+            .clone()
+            .oneshot(request)
+            .await
+            .expect("response");
+        let status = response.status();
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    async fn call(&self, method: Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+        self.call_as(Some(&self.admin.clone()), method, path, body)
+            .await
+    }
+
+    async fn audited(&self, operation: &str) -> Vec<String> {
+        fixtures::texts(
+            &self.db,
+            &format!("select description from t_audit_log where operation_type = '{operation}' order by timestamp, id"),
+        )
+        .await
+        .expect("audit")
+    }
+
+    async fn count(&self, sql: &str) -> i64 {
+        fixtures::scalar(&self.db, sql).await.expect("count")
+    }
+
+    /// A GitLab connection to `forge`, created through the route.
+    async fn connect(&self, forge: &FakeServer, name: &str) -> String {
+        let (status, body) = self
+            .call(
+                Method::POST,
+                "/api/v1/forge-connections",
+                Some(json!({"name": name, "kind": "gitlab", "baseUrl": forge.secure_origin(), "internalNetwork": true, "token": TOKEN})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        body["id"].as_str().expect("id").to_owned()
+    }
+
+    async fn discover(&self, connection: &str) -> Value {
+        let (status, body) = self
+            .call(
+                Method::POST,
+                &format!("/api/v1/forge-connections/{connection}/discoveries"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+        let id = body["id"].as_i64().expect("id");
+        vectispire_server::forges::worker::drain(&self.state).await;
+        let (_, run) = self
+            .call(
+                Method::GET,
+                &format!("/api/v1/forge-connections/{connection}/discoveries/{id}"),
+                None,
+            )
+            .await;
+        run
+    }
+}
+
+fn project(id: i64, path: &str, personal: bool) -> Value {
+    let namespace = path.rsplit_once('/').map_or("", |(ns, _)| ns);
+    json!({
+        "id": id,
+        "path_with_namespace": path,
+        "name": path.rsplit('/').next().expect("name"),
+        "namespace": {"full_path": namespace, "kind": if personal { "user" } else { "group" }},
+        "default_branch": "main",
+        "archived": false,
+        "visibility": "private",
+        "last_activity_at": "2026-05-30T10:00:00Z",
+        "http_url_to_repo": format!("https://127.0.0.1/{path}.git"),
+        "ssh_url_to_repo": format!("git@127.0.0.1:{path}.git"),
+        "web_url": format!("https://127.0.0.1/{path}")
+    })
+}
+
+/// A GitLab 17 answering a read_api bot token, two groups and three projects over two pages.
+fn gitlab(seen: &Seen) -> Answer {
+    let target = seen.target.as_str();
+    match target {
+        "/api/v4/personal_access_tokens/self" => Answer::json(
+            200,
+            json!({"scopes": ["read_api"], "active": true, "expires_at": "2027-01-01"}),
+        ),
+        "/api/v4/version" => Answer::json(200, json!({"version": "17.2.0"})),
+        "/api/v4/user" => Answer::json(200, json!({"username": "bot", "bot": true})),
+        t if t.starts_with("/api/v4/groups?") => Answer::json(
+            200,
+            json!([{"full_path": "acme"}, {"full_path": "acme/backend"}]),
+        ),
+        t if t.starts_with("/api/v4/projects?") && !t.contains("page_two") => Answer::json(
+            200,
+            json!([
+                project(1, "acme/backend/api", false),
+                project(2, "acme/web", false)
+            ]),
+        )
+        .with_header(
+            "Link",
+            "</api/v4/projects?page_two=1&per_page=100>; rel=\"next\"",
+        ),
+        t if t.starts_with("/api/v4/projects?") => {
+            Answer::json(200, json!([project(3, "alice/dotfiles", true)]))
+        }
+        t if t.starts_with("/api/v4/projects/") && t.ends_with("/languages") => {
+            Answer::json(200, json!({"Rust": 70.5, "Shell": 29.5}))
+        }
+        _ => Answer::json(404, json!({"message": "404 Not found"})),
+    }
+}
+
+#[tokio::test]
+async fn a_connection_is_probed_kept_sealed_and_never_answered_with_its_token() {
+    let app = App::new("create").await;
+    let forge = FakeServer::start_tls(gitlab).await;
+    let (status, body) = app
+        .call(
+            Method::POST,
+            "/api/v1/forge-connections",
+            Some(json!({"name": "Corp GitLab", "kind": "gitlab", "baseUrl": format!("{}/", forge.secure_origin()), "internalNetwork": true, "token": TOKEN})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["edition"], "gitlab_self_managed");
+    assert_eq!(body["credentialKind"], "gitlab_bot");
+    assert_eq!(body["scopes"], json!(["read_api"]));
+    assert_eq!(body["canWrite"], false);
+    assert_eq!(body["forgeVersion"], "17.2.0");
+    assert_eq!(body["tokenExpiresAt"], "2027-01-01T00:00:00Z");
+    assert_eq!(body["encryptionState"], "current");
+    assert_eq!(body["state"], "active");
+    assert!(!body.to_string().contains(TOKEN));
+    let requests = forge.requests();
+    assert_eq!(requests.len(), 3, "{requests:?}");
+    assert!(
+        requests
+            .iter()
+            .all(|r| r.header("private-token") == Some(TOKEN))
+    );
+    // Sealed under the connection's own context, as the JVM seals it.
+    let id = body["id"].as_str().expect("id");
+    let sealed = fixtures::texts(
+        &app.db,
+        &format!("select token from t_forge_connection where id = '{id}'"),
+    )
+    .await
+    .expect("token")
+    .pop()
+    .expect("row");
+    assert_ne!(sealed, TOKEN);
+    assert_eq!(
+        open(&key(), &sealed, &Context::forge_connection(id)).as_deref(),
+        Some(TOKEN)
+    );
+    assert_eq!(
+        open(&key(), &sealed, &Context::forge_connection("another")),
+        None
+    );
+    let changed = app.audited("FORGE_CONNECTION_CHANGED").await;
+    assert_eq!(changed.len(), 1);
+    assert!(changed[0].starts_with("Forge connection created: Corp GitLab (GitLab self-managed or Dedicated at https://127.0.0.1:"), "{}", changed[0]);
+    assert!(
+        changed[0].ends_with("internal network; gitlab bot token, scopes read_api)"),
+        "{}",
+        changed[0]
+    );
+
+    let (_, list) = app
+        .call(Method::GET, "/api/v1/forge-connections", None)
+        .await;
+    assert_eq!(list[0]["name"], "Corp GitLab");
+    assert!(!list.to_string().contains(TOKEN));
+    // The name is unique, case aside.
+    let (status, body) = app
+        .call(
+            Method::POST,
+            "/api/v1/forge-connections",
+            Some(json!({"name": "corp gitlab", "kind": "gitlab", "baseUrl": forge.secure_origin(), "internalNetwork": true, "token": TOKEN})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        body["detail"],
+        "A forge connection named \"corp gitlab\" already exists."
+    );
+}
+
+#[tokio::test]
+async fn each_refusal_is_on_the_guard_it_names_and_two_are_recorded() {
+    let app = App::new("refusals").await;
+    let user = app.signed_in("user", Role::User).await;
+    let forge = FakeServer::start_tls(|seen| match seen.target.as_str() {
+        "/api/v4/personal_access_tokens/self" => {
+            Answer::json(200, json!({"scopes": ["read_api", "api"], "active": true}))
+        }
+        _ => Answer::json(404, json!({})),
+    })
+    .await;
+    let form = |overrides: Value| {
+        let mut body = json!({"name": "c", "kind": "gitlab", "baseUrl": forge.secure_origin(), "internalNetwork": true, "token": TOKEN});
+        if let (Some(body), Some(overrides)) = (body.as_object_mut(), overrides.as_object()) {
+            for (k, v) in overrides {
+                body.insert(k.clone(), v.clone());
+            }
+        }
+        body
+    };
+    let (status, _) = app
+        .call_as(
+            Some(&user),
+            Method::POST,
+            "/api/v1/forge-connections",
+            Some(form(json!({}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    for (overrides, detail) in [
+        (
+            json!({"kind": "bitbucket"}),
+            "The forge must be one of github, gitlab.",
+        ),
+        (
+            json!({"baseUrl": "http://gitlab.corp"}),
+            "The address must start with https:// — the token would otherwise cross the network in the clear.",
+        ),
+        (
+            json!({"owner": "acme"}),
+            "A GitLab connection names no owner: the groups its token can read are discovered.",
+        ),
+        (
+            json!({"token": "Bearer x"}),
+            "The token contains spaces or line breaks: paste the token alone.",
+        ),
+        (
+            json!({"baseUrl": "", "internalNetwork": true}),
+            "gitlab.com is not on your internal network: the statement is for a server you host.",
+        ),
+    ] {
+        let (status, body) = app
+            .call(
+                Method::POST,
+                "/api/v1/forge-connections",
+                Some(form(overrides)),
+            )
+            .await;
+        assert_eq!(
+            (status, body["detail"].as_str()),
+            (StatusCode::BAD_REQUEST, Some(detail))
+        );
+    }
+    let (status, body) = app
+        .call(
+            Method::POST,
+            "/api/v1/forge-connections",
+            Some(form(
+                json!({"caPem": "-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----"}),
+            )),
+        )
+        .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert!(
+        forge.requests().is_empty(),
+        "nothing is presented before the form holds"
+    );
+
+    // A token broader than read-only: refused, recorded, signalled.
+    let (status, body) = app
+        .call(
+            Method::POST,
+            "/api/v1/forge-connections",
+            Some(form(json!({}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        body["detail"]
+            .as_str()
+            .expect("detail")
+            .starts_with("GitLab reports this token with the scope(s) api")
+    );
+    let refused = app.audited("FORGE_CONNECTION_REFUSED").await;
+    assert_eq!(refused.len(), 1);
+    assert!(refused[0].starts_with("Forge connection c refused (scope_refused, GitLab self-managed or Dedicated at https://127.0.0.1:"), "{}", refused[0]);
+    assert_eq!(
+        app.count("select count(*) from t_forge_connection").await,
+        0
+    );
+
+    // An internal address under the public policy: the guard refuses it, recorded, with the hint.
+    let (status, body) = app
+        .call(
+            Method::POST,
+            "/api/v1/forge-connections",
+            Some(form(json!({"internalNetwork": false}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        body["detail"]
+            .as_str()
+            .expect("detail")
+            .ends_with("If this server is on your internal network, say so on the connection."),
+        "{body}"
+    );
+    assert_eq!(app.audited("FORGE_CONNECTION_REFUSED").await.len(), 2);
+
+    // A disabled forge: refused before anything is presented, nothing recorded — and before the form's other
+    // words, so a form that would be refused otherwise is told the forge is off first.
+    let asked = forge.requests().len();
+    fixtures::execute(
+        &app.db,
+        "update t_integration set enabled = false where integration_key = 'forge.gitlab'",
+    )
+    .await
+    .expect("switch");
+    let (status, body) = app
+        .call(
+            Method::POST,
+            "/api/v1/forge-connections",
+            Some(form(json!({}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["integration"], "forge.gitlab");
+    let (status, body) = app
+        .call(
+            Method::POST,
+            "/api/v1/forge-connections",
+            Some(form(json!({"owner": "acme"}))),
+        )
+        .await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (StatusCode::CONFLICT, Some("integration-disabled")),
+        "{body}"
+    );
+    assert_eq!(forge.requests().len(), asked);
+}
+
+#[tokio::test]
+async fn a_rejected_token_is_the_administrators_to_fix_and_nobody_elses_business() {
+    let app = App::new("rejected").await;
+    let forge =
+        FakeServer::start_tls(|_| Answer::json(401, json!({"message": "401 Unauthorized"}))).await;
+    let (status, body) = app
+        .call(
+            Method::POST,
+            "/api/v1/forge-connections",
+            Some(json!({"name": "c", "kind": "gitlab", "baseUrl": forge.secure_origin(), "internalNetwork": true, "token": TOKEN})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        body["detail"],
+        "GitLab rejected this token (HTTP 401): it is wrong, expired or revoked."
+    );
+    assert!(app.audited("FORGE_CONNECTION_REFUSED").await.is_empty());
+}
+
+#[tokio::test]
+async fn a_connection_is_renamed_rotated_and_deleted_without_its_targets() {
+    let app = App::new("lifecycle").await;
+    let forge = FakeServer::start_tls(gitlab).await;
+    let id = app.connect(&forge, "first").await;
+    let (status, body) = app
+        .call(
+            Method::PATCH,
+            &format!("/api/v1/forge-connections/{id}"),
+            Some(json!({"name": "second"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["name"], "second");
+    let probed = forge.requests().len();
+    assert_eq!(probed, 3, "a rename presents nothing");
+    let (status, _) = app
+        .call(
+            Method::PUT,
+            &format!("/api/v1/forge-connections/{id}/token"),
+            Some(json!({"token": "glpat-new"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        forge
+            .requests()
+            .last()
+            .and_then(|r| r.header("private-token").map(str::to_owned))
+            .as_deref(),
+        Some("glpat-new")
+    );
+    let (status, _) = app
+        .call(
+            Method::GET,
+            "/api/v1/forge-connections/00000000-0000-0000-0000-000000000000",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = app
+        .call(
+            Method::DELETE,
+            &format!("/api/v1/forge-connections/{id}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let changed = app.audited("FORGE_CONNECTION_CHANGED").await;
+    assert_eq!(changed.len(), 4, "{changed:?}");
+    assert!(
+        changed[1].starts_with("Forge connection updated: renamed from first; second ("),
+        "{}",
+        changed[1]
+    );
+    assert!(changed[3].starts_with("Forge connection deleted: second ("));
+}
+
+#[tokio::test]
+async fn a_discovery_lists_into_the_snapshot_and_a_second_compares_with_it() {
+    let app = App::new("discovery").await;
+    // The second listing of the projects ends after its first page: the personal project is no longer listed,
+    // and `acme/web` was renamed.
+    let listings = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = Arc::clone(&listings);
+    let forge = FakeServer::start_tls(move |seen| {
+        if seen.target.starts_with("/api/v4/projects?")
+            && !seen.target.contains("page_two")
+            && counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0
+        {
+            return Answer::json(
+                200,
+                json!([
+                    project(1, "acme/backend/api", false),
+                    project(2, "acme/website", false)
+                ]),
+            );
+        }
+        gitlab(seen)
+    })
+    .await;
+    let id = app.connect(&forge, "corp").await;
+    let (status, queued) = app
+        .call(
+            Method::POST,
+            &format!("/api/v1/forge-connections/{id}/discoveries"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!(queued["state"], "pending");
+    // One at a time: the second request is answered with the first.
+    let (status, body) = app
+        .call(
+            Method::POST,
+            &format!("/api/v1/forge-connections/{id}/discoveries"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "forge-discovery-in-progress");
+    assert_eq!(body["discoveryId"], queued["id"]);
+    assert_eq!(app.audited("FORGE_DISCOVERY_REQUESTED").await.len(), 1);
+
+    assert_eq!(
+        vectispire_server::forges::worker::drain(&app.state).await,
+        1
+    );
+    let (_, run) = app
+        .call(
+            Method::GET,
+            &format!(
+                "/api/v1/forge-connections/{id}/discoveries/{}",
+                queued["id"]
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(run["state"], "completed", "{run}");
+    assert_eq!(run["repositoriesSeen"], 3);
+    assert_eq!(run["newCount"], 3);
+    assert_eq!(run["goneCount"], 0);
+    // The listings carry what keeps gitlab.com from listing the whole service.
+    let projects = forge
+        .requests()
+        .into_iter()
+        .find(|r| r.target.starts_with("/api/v4/projects?"))
+        .expect("listed");
+    assert!(
+        projects.target.contains("membership=true")
+            && projects.target.contains("min_access_level=10"),
+        "{}",
+        projects.target
+    );
+    let (_, page) = app
+        .call(
+            Method::GET,
+            &format!(
+                "/api/v1/forge-connections/{id}/discoveries/{}/repositories",
+                queued["id"]
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(page["total"], 3);
+    let api = page["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .find(|r| r["fullPath"] == "acme/backend/api")
+        .cloned()
+        .expect("api");
+    assert_eq!(api["language"], "Rust");
+    assert_eq!(api["fork"], Value::Null, "unknown is not \"not a fork\"");
+    let (status, _) = app
+        .call(
+            Method::GET,
+            &format!(
+                "/api/v1/forge-connections/{id}/discoveries/{}/repositories?change=bogus",
+                queued["id"]
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // A second run that no longer lists the personal project: gone, once completed; the rename is a change.
+    let second = app.discover(&id).await;
+    assert_eq!(second["state"], "completed", "{second}");
+    assert_eq!(second["newCount"], 0);
+    assert_eq!(second["changedCount"], 1);
+    assert_eq!(second["goneCount"], 1);
+    let (_, gone) = app
+        .call(
+            Method::GET,
+            &format!(
+                "/api/v1/forge-connections/{id}/discoveries/{}/repositories?change=gone",
+                second["id"]
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(gone["items"][0]["fullPath"], "alice/dotfiles");
+    let (_, changed) = app
+        .call(
+            Method::GET,
+            &format!(
+                "/api/v1/forge-connections/{id}/discoveries/{}/repositories?change=changed",
+                second["id"]
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(
+        changed["items"][0]["changeSummary"],
+        "renamed or moved from acme/web"
+    );
+    // Gone is a completed run's word only.
+    let (status, body) = app
+        .call(
+            Method::GET,
+            &format!(
+                "/api/v1/forge-connections/{id}/discoveries/{}/repositories?change=gone",
+                queued["id"]
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+#[tokio::test]
+async fn a_next_page_elsewhere_is_never_followed_and_is_recorded() {
+    let app = App::new("cross_origin").await;
+    let forge = FakeServer::start_tls(|seen| match seen.target.as_str() {
+        t if t.starts_with("/api/v4/groups?") => Answer::json(200, json!([])).with_header(
+            "Link",
+            "<https://evil.example/api/v4/groups?page=2>; rel=\"next\"",
+        ),
+        _ => gitlab(seen),
+    })
+    .await;
+    let id = app.connect(&forge, "corp").await;
+    let run = app.discover(&id).await;
+    assert_eq!(run["state"], "failed", "{run}");
+    assert_eq!(run["reason"], "cross_origin_page");
+    assert!(
+        run["detail"]
+            .as_str()
+            .expect("detail")
+            .contains("nothing was sent there"),
+        "{run}"
+    );
+    let refused = app.audited("FORGE_CONNECTION_REFUSED").await;
+    assert_eq!(refused.len(), 1);
+    assert!(
+        refused[0].starts_with(&format!(
+            "Forge discovery {} stopped (cross_origin_page, ",
+            run["id"]
+        )),
+        "{}",
+        refused[0]
+    );
+}
+
+#[tokio::test]
+async fn a_long_rate_limit_ends_the_run_partial_and_says_when_it_lifts() {
+    let app = App::new("rate_limit").await;
+    let forge = FakeServer::start_tls(|seen| match seen.target.as_str() {
+        t if t.starts_with("/api/v4/groups?") => {
+            Answer::json(429, json!({})).with_header("Retry-After", "3600")
+        }
+        _ => gitlab(seen),
+    })
+    .await;
+    let id = app.connect(&forge, "corp").await;
+    let run = app.discover(&id).await;
+    assert_eq!(run["state"], "partial", "{run}");
+    assert_eq!(run["reason"], "rate_limited");
+    assert_eq!(run["rateLimitResetAt"], "2026-06-01T13:00:00Z");
+    assert_eq!(run["goneCount"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_suspended_connection_is_not_discovered_and_its_waiting_run_is_left_waiting() {
+    let app = App::new("suspended").await;
+    let forge = FakeServer::start_tls(gitlab).await;
+    let id = app.connect(&forge, "corp").await;
+    let (status, queued) = app
+        .call(
+            Method::POST,
+            &format!("/api/v1/forge-connections/{id}/discoveries"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    fixtures::execute(
+        &app.db,
+        "update t_integration set enabled = false where integration_key = 'forge.gitlab'",
+    )
+    .await
+    .expect("switch");
+    let asked = forge.requests().len();
+    assert_eq!(
+        vectispire_server::forges::worker::drain(&app.state).await,
+        0
+    );
+    assert_eq!(forge.requests().len(), asked);
+    let (_, run) = app
+        .call(
+            Method::GET,
+            &format!(
+                "/api/v1/forge-connections/{id}/discoveries/{}",
+                queued["id"]
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(run["state"], "pending");
+    assert_eq!(run["attempts"], 0);
+    let (status, _) = app
+        .call(
+            Method::GET,
+            &format!("/api/v1/forge-connections/{id}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn the_selection_proposes_previews_and_imports_once() {
+    let app = App::new("import").await;
+    let forge = FakeServer::start_tls(gitlab).await;
+    let id = app.connect(&forge, "corp").await;
+    let run = app.discover(&id).await;
+    let discovery = run["id"].as_i64().expect("id");
+    let base = format!("/api/v1/forge-connections/{id}");
+
+    let (status, page) = app
+        .call(
+            Method::GET,
+            &format!("{base}/discoveries/{discovery}/selection"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["listed"], 3);
+    let personal = page["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .find(|c| c["repository"]["personal"] == true)
+        .cloned()
+        .expect("personal");
+    assert_eq!(
+        personal["offered"], false,
+        "a personal namespace is offered unticked"
+    );
+    let (status, selection) = app
+        .call(
+            Method::POST,
+            &format!("{base}/discoveries/{discovery}/selection"),
+            Some(json!({"operation": "proposed"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{selection}");
+    assert_eq!(selection["count"], 2);
+    let request = json!({"discoveryId": discovery, "forgeIds": selection["selected"], "firstScan": true, "spacingSeconds": 30});
+
+    let (status, preview) = app
+        .call(
+            Method::POST,
+            &format!("{base}/imports/preview"),
+            Some(request.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["targets"].as_array().expect("targets").len(), 2);
+    assert_eq!(
+        preview["solutions"],
+        json!([{"name": "acme", "existingId": null}])
+    );
+    assert_eq!(
+        app.count("select count(*) from t_repository").await,
+        0,
+        "a preview writes nothing"
+    );
+
+    let (status, result) = app
+        .call(
+            Method::POST,
+            &format!("{base}/imports"),
+            Some(request.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(result["created"].as_array().expect("created").len(), 2);
+    assert_eq!(result["solutionsCreated"], json!(["acme"]));
+    assert_eq!(
+        app.count("select count(*) from t_repository where project_id is not null")
+            .await,
+        2
+    );
+    assert_eq!(
+        app.count("select count(*) from t_forge_import_link").await,
+        2
+    );
+    assert_eq!(
+        app.count(
+            "select count(*) from t_scan where not_before is not null and status = 'pending'"
+        )
+        .await,
+        2
+    );
+    let applied = app.audited("FORGE_IMPORT_APPLIED").await;
+    assert_eq!(applied.len(), 1);
+    assert!(applied[0].starts_with(&format!("Forge import, connection corp, discovery {discovery}: 2 target(s) created, 0 skipped, 1 solution(s) and 2 project(s) created, first scans 2 30 s apart, no grant")), "{}", applied[0]);
+
+    // Replayed: everything is already imported, nothing created.
+    let (status, again) = app
+        .call(Method::POST, &format!("{base}/imports"), Some(request))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["created"], json!([]));
+    assert_eq!(again["skipped"][0]["reason"], "already_imported");
+    assert_eq!(app.count("select count(*) from t_repository").await, 2);
+}
+
+#[tokio::test]
+async fn a_selection_is_read_from_the_latest_ended_discovery_only() {
+    let app = App::new("superseded").await;
+    let forge = FakeServer::start_tls(gitlab).await;
+    let id = app.connect(&forge, "corp").await;
+    let first = app.discover(&id).await["id"].as_i64().expect("id");
+    let second = app.discover(&id).await["id"].as_i64().expect("id");
+    let (status, body) = app
+        .call(
+            Method::GET,
+            &format!("/api/v1/forge-connections/{id}/discoveries/{first}/selection"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["code"], "forge-discovery-superseded");
+    assert_eq!(body["latestDiscoveryId"], second);
+    let (status, body) = app
+        .call(
+            Method::POST,
+            &format!("/api/v1/forge-connections/{id}/imports/preview"),
+            Some(json!({"forgeIds": ["1"]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        body["detail"],
+        "Name the discovery to import from: discoveryId."
+    );
+}
+
+/// The race the claim's filter cannot see: a forge switched off between the claim and the run's start. The run
+/// is given back as it was taken — pending, the attempt not counted — and nothing is presented.
+#[tokio::test]
+async fn a_run_claimed_just_before_its_forge_was_switched_off_is_given_back() {
+    let app = App::new("given_back").await;
+    let forge = FakeServer::start_tls(gitlab).await;
+    let id = app.connect(&forge, "corp").await;
+    let (_, queued) = app
+        .call(
+            Method::POST,
+            &format!("/api/v1/forge-connections/{id}/discoveries"),
+            None,
+        )
+        .await;
+    let discovery = queued["id"].as_i64().expect("id");
+    let at = now();
+    assert!(
+        vectispire_storage::forges::take(
+            &app.db,
+            discovery,
+            "instance-a",
+            at,
+            at + vectispire_domain::instant::Duration::minutes(3)
+        )
+        .await
+        .expect("take")
+    );
+    fixtures::execute(
+        &app.db,
+        "update t_integration set enabled = false where integration_key = 'forge.gitlab'",
+    )
+    .await
+    .expect("switch");
+    let asked = forge.requests().len();
+    vectispire_server::forges::worker::execute(&app.state, discovery, "instance-a").await;
+    assert_eq!(forge.requests().len(), asked);
+    let (_, run) = app
+        .call(
+            Method::GET,
+            &format!("/api/v1/forge-connections/{id}/discoveries/{discovery}"),
+            None,
+        )
+        .await;
+    assert_eq!(run["state"], "pending", "{run}");
+    assert_eq!(run["attempts"], 0);
+}

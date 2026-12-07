@@ -24,12 +24,15 @@ public class Golden {
         byte[] out=c.doFinal("secret".getBytes(StandardCharsets.UTF_8));
         byte[] all=new byte[12+out.length]; System.arraycopy(out,0,all,12,out.length);
         System.out.println("SEALED v2:"+Base64.getEncoder().encodeToString(all));
-        // SecretCipher.encrypt as the credentials' administration calls it: privateKeyContext and gitTokenContext
+        // SecretCipher.encrypt as the credentials' and the forge connections' administrations call it: privateKeyContext,
+        // gitTokenContext and forgeConnectionContext
         // naming the row, a PEM with its line breaks and a non-ASCII comment, nonce 0..11.
         String[][] credentials = {
             {"ssh_key:0b4e7c1a-3f2d-4e5b-9a8c-1d2e3f4a5b6c:private_key",
                 "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\nécrit à la main\n-----END OPENSSH PRIVATE KEY-----"},
             {"git_token:7c9e6679-7425-40de-944b-e07fc1f90ae7:token", "glpat-Abc_123-xyz"},
+            // SecretCipher.forgeConnectionContext: a forge connection's token, bound to the connection's id.
+            {"forge_connection:3f2504e0-4f89-11d3-9a0c-0305e82c3301:token", "github_pat_11ABCDEFG0_é-ünïcode"},
         };
         for (String[] credential : credentials) {
             byte[] counting = new byte[12]; for (int i = 0; i < 12; i++) counting[i] = (byte) i;

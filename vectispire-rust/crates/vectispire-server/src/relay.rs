@@ -9,15 +9,21 @@ use crate::state::AppState;
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::instant::Instant;
 use vectispire_domain::outbox::{self, Status, agent_result_audit};
+use vectispire_domain::tickets::token::{self, TokenAlert};
 use vectispire_storage::audit::Record;
 use vectispire_storage::outbox::{self as store, Message};
 
 /// The types this relay delivers. Only these are claimed: see `vectispire_storage::outbox::due`.
 fn handled() -> Vec<&'static str> {
-    std::iter::once(agent_result_audit::TYPE)
-        .chain(notify::HANDLED.iter().copied())
-        .chain(crate::siem::HANDLED.iter().copied())
-        .collect()
+    [
+        agent_result_audit::TYPE,
+        token::ALERT_AUDIT_TYPE,
+        vectispire_domain::reactions::CHECKLIST_ANSWER,
+    ]
+    .into_iter()
+    .chain(notify::HANDLED.iter().copied())
+    .chain(crate::siem::HANDLED.iter().copied())
+    .collect()
 }
 /// The tick: the shortest retry delay, so a message is never kept waiting past its turn.
 pub const RELAY_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
@@ -134,6 +140,12 @@ async fn deliver(state: &AppState, message: &Message, at: Instant) -> Result<(),
         )
         .await;
     }
+    if message.message_type == token::ALERT_AUDIT_TYPE {
+        return token_alert_audit(state, message, at).await;
+    }
+    if message.message_type == vectispire_domain::reactions::CHECKLIST_ANSWER {
+        return checklist_answer(state, message).await;
+    }
     if message.message_type != agent_result_audit::TYPE {
         let channels = Channels {
             db: &state.db,
@@ -168,6 +180,58 @@ async fn deliver(state: &AppState, message: &Message, at: Instant) -> Result<(),
     state
         .audit
         .append(&state.db, &record, at)
+        .await
+        .map(|_| ())
+        .map_err(|error| Undelivered::Failed {
+            kind: "StorageError",
+            message: error.to_string(),
+        })
+}
+
+/// `TokenAlertAudit`: the audit entry of a token's change of state, queued with the record that it was said.
+/// Its operation is the event's, which the audit log signals to the SIEM; no actor — nobody did this.
+async fn token_alert_audit(
+    state: &AppState,
+    message: &Message,
+    at: Instant,
+) -> Result<(), Undelivered> {
+    let alert: TokenAlert =
+        serde_json::from_str(&message.payload).map_err(|_| Undelivered::Failed {
+            kind: "IllegalStateException",
+            message: format!("Token alert audit {} has an unreadable payload", message.id),
+        })?;
+    let record = Record::new(
+        alert.operation(),
+        alert.reference.clone(),
+        alert.audit_description(&message.id),
+    );
+    state
+        .audit
+        .append(&state.db, &record, at)
+        .await
+        .map(|_| ())
+        .map_err(|error| Undelivered::Failed {
+            kind: "StorageError",
+            message: error.to_string(),
+        })
+}
+
+/// `ChecklistAnswerDelivery`: the draft checklist of the project the repository is filed in, answered by
+/// Vectispire from the new evidence (`crate::checklists::answer_from_evidence`).
+async fn checklist_answer(state: &AppState, message: &Message) -> Result<(), Undelivered> {
+    let payload: serde_json::Value =
+        serde_json::from_str(&message.payload).map_err(|_| Undelivered::Failed {
+            kind: "IllegalStateException",
+            message: format!("Checklist answer {} has an unreadable payload", message.id),
+        })?;
+    let repository = payload
+        .get("repository_id")
+        .and_then(serde_json::Value::as_i64)
+        .ok_or_else(|| Undelivered::Failed {
+            kind: "IllegalStateException",
+            message: format!("Checklist answer {} names no repository", message.id),
+        })?;
+    crate::checklists::answer_from_evidence(state, repository)
         .await
         .map(|_| ())
         .map_err(|error| Undelivered::Failed {

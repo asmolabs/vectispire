@@ -12,25 +12,34 @@
 //! out, once per engine, next to the reason. The schema is Flyway's ([`migrate`]) on both: a
 //! database migrated by the Java control plane opens here unchanged, and the reverse.
 
+pub mod account_requests;
 pub mod accounts;
 pub mod agent_admin;
 pub mod agents;
+pub mod api_inventory;
 pub mod api_key_admin;
 pub mod api_keys;
 pub mod audit;
 pub mod backlog;
+pub mod checklist_facts;
+pub mod checklists;
 pub mod compliance;
 pub mod credentials;
+pub mod duplicates;
 pub mod exports;
 #[cfg(feature = "db-tests")]
 pub mod fixtures;
+pub mod forges;
 pub mod gate;
 pub mod gate_register;
 pub mod grants;
 pub mod imports;
+pub mod integrations;
 pub mod inventory;
+pub mod issue_tickets;
 pub mod issues;
 pub mod licenses;
+pub mod mfa;
 pub mod migrate;
 mod narrowing;
 pub mod notifications;
@@ -58,6 +67,7 @@ pub mod tasks;
 pub mod teams;
 pub mod threat_intel;
 pub mod tickets;
+pub mod tracker_token;
 pub mod triage;
 pub mod users;
 pub mod visibility;

@@ -38,5 +38,17 @@ pub fn spawn(state: &AppState) -> Vec<Job> {
             name: "scan-scheduler",
             handle: crate::scheduler::spawn(state.clone()),
         },
+        // Tickets opened for what would fail a build and closed once resolved, and the tracker token's
+        // expiry read: hourly. The issue's claim keeps two instances off one ticket.
+        Job {
+            name: "ticket-sweep",
+            handle: crate::tracker::spawn(state.clone()),
+        },
+        // The forges' discoveries, on every instance whatever runs the scans: the conditional take gives each run
+        // to one of them, and a run whose instance died is resumed by the next turn of either.
+        Job {
+            name: "forge-discovery",
+            handle: crate::forges::worker::spawn(state.clone()),
+        },
     ]
 }

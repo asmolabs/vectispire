@@ -587,6 +587,10 @@ pub const ANONYMOUS: &[(Method, &str)] = &[
     (Method::GET, "/api/v1/scorecards/badges/{file}"),
     (Method::POST, "/api/v1/auth/login"),
     (Method::GET, "/api/v1/auth/methods"),
+    // The second step of a sign-in holds no session: it is what issues one, on the challenge's token.
+    (Method::POST, "/api/v1/auth/mfa/verify"),
+    // The single sign-on hand-off is traded for a session: its cookie is the whole credential.
+    (Method::POST, "/api/v1/auth/session/exchange"),
 ];
 
 #[cfg(test)]

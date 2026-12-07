@@ -35,6 +35,10 @@ pub enum Unreadable<E> {
 /// Where the inflated bytes go, a chunk at a time; an `Err` stops the inflation at once.
 pub trait Counter<E> {
     fn spend(&mut self, bytes: &[u8]) -> Result<(), E>;
+    /// How many compressed bytes the inflater has consumed of the current entry, told before each
+    /// chunk it hands to [`Counter::spend`] — what a ratio guard judges a deflated entry by (the
+    /// inflater's own count, as Java's `Inflater.getBytesRead`). Nothing by default.
+    fn compressed(&mut self, _consumed: u64) {}
 }
 
 /// One entry's local header.
@@ -56,6 +60,12 @@ impl Header {
     #[must_use]
     pub fn is_directory(&self) -> bool {
         self.name.ends_with('/')
+    }
+
+    /// Kept uncompressed (`STORED`) rather than deflated.
+    #[must_use]
+    pub const fn is_stored(&self) -> bool {
+        self.method == 0
     }
 
     const fn described_after(&self) -> bool {
@@ -237,6 +247,7 @@ fn inflate_counted<E>(
         consumed += step.bytes_consumed;
         let produced = &output[..step.bytes_written];
         if !produced.is_empty() {
+            counter.compressed(consumed as u64);
             counter.spend(produced).map_err(Unreadable::Refused)?;
             crc.update(produced);
             written += produced.len() as u64;

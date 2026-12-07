@@ -25,6 +25,7 @@ uuid.workspace = true
 vectispire-domain.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 tokio.workspace = true
 
 [[test]]
@@ -41,6 +42,10 @@ required-features = ["db-tests"]
 
 [[test]]
 name = "solutions"
+required-features = ["db-tests"]
+
+[[test]]
+name = "checklists"
 required-features = ["db-tests"]
 
 [lints]

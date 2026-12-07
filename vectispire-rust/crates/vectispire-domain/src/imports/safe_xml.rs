@@ -82,6 +82,20 @@ pub trait Handler {
     fn end(&mut self, _name: &str, _depth: usize) -> Result<(), InvalidReport> {
         Ok(())
     }
+    /// Character data inside an element, its references resolved — in pieces, as it comes: a text
+    /// broken by a reference arrives as several calls. Nothing by default: the reports read attributes.
+    fn text(&mut self, _text: &str) -> Result<(), InvalidReport> {
+        Ok(())
+    }
+}
+
+/// What a DOCTYPE does to a document: tolerated when it only names its DTD (JaCoCo and Cobertura open
+/// with one), or refused outright (`SafeXml.Doctype.REFUSED` — a workbook part never carries one, so
+/// one that does was edited by hand to carry it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Doctype {
+    NamedOnly,
+    Refused,
 }
 
 /// Reads one document to its end, calling `handler` on every element. `what` is the document as its
@@ -91,6 +105,17 @@ pub fn read(
     what: &str,
     budget: &mut Budget,
     handler: &mut impl Handler,
+) -> Result<(), InvalidReport> {
+    read_with(document, what, budget, handler, Doctype::NamedOnly)
+}
+
+/// [`read`], with the DOCTYPE treated as `doctype` says.
+pub fn read_with(
+    document: &[u8],
+    what: &str,
+    budget: &mut Budget,
+    handler: &mut impl Handler,
+    doctype: Doctype,
 ) -> Result<(), InvalidReport> {
     let mut reader = Reader::from_reader(document);
     let config = reader.config_mut();
@@ -127,6 +152,11 @@ pub fn read(
             Err(_) => return Err(malformed(&reader)),
         };
         match event {
+            Event::DocType(_) if doctype == Doctype::Refused => {
+                return Err(InvalidReport(format!(
+                    "{what} carries a DOCTYPE, which this document never needs; it is not read."
+                )));
+            }
             Event::DocType(declaration) => {
                 // A public identifier cannot hold `[`: its presence is the subset's opening bracket.
                 if declaration.contains('[') || declaration.contains("<!") {
@@ -165,24 +195,33 @@ pub fn read(
                 depth -= 1;
             }
             Event::Text(text) => {
-                if depth == 0 && !text.chars().all(|c| matches!(c, ' ' | '\t' | '\n' | '\r')) {
-                    return Err(malformed(&reader));
+                if depth == 0 {
+                    if !text.chars().all(|c| matches!(c, ' ' | '\t' | '\n' | '\r')) {
+                        return Err(malformed(&reader));
+                    }
+                } else {
+                    // Line ends normalised as XML 1.0 says, as the JDK's reader hands them on.
+                    handler.text(&text.xml10_content())?;
                 }
             }
-            Event::CData(_) => {
+            Event::CData(data) => {
                 if depth == 0 {
                     return Err(malformed(&reader));
                 }
+                handler.text(&data.xml10_content())?;
             }
             Event::GeneralRef(reference) => {
                 if depth == 0 {
                     return Err(malformed(&reader));
                 }
                 if reference.is_char_ref() {
-                    if !matches!(reference.resolve_char_ref(), Ok(Some(_))) {
+                    let Ok(Some(character)) = reference.resolve_char_ref() else {
                         return Err(malformed(&reader));
-                    }
-                } else if resolve_predefined_entity(&reference).is_none() {
+                    };
+                    handler.text(character.encode_utf8(&mut [0; 4]))?;
+                } else if let Some(entity) = resolve_predefined_entity(&reference) {
+                    handler.text(entity)?;
+                } else {
                     if !named_dtd {
                         return Err(malformed(&reader));
                     }

@@ -1,23 +1,31 @@
 //! The router: every route, its requirement carried by its handler's `Caller<R>`.
 
+mod account_requests;
 mod accounts;
 mod agent;
 mod agent_plugins;
 mod agents_admin;
+mod api_inventory;
 mod api_keys;
 mod audit;
 mod auth;
 mod badges;
+mod checklist_templates;
 mod compliance;
 mod containers;
 mod credentials;
 mod exports;
+mod forges;
 mod gate;
 mod health;
 mod imports;
+mod integrations;
+mod issue_tickets;
 mod issues;
 mod licenses;
+mod mfa;
 mod plugins;
+mod project_checklists;
 mod projects;
 mod report_plugins;
 mod repositories;
@@ -59,6 +67,11 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
         .route("/api/v1/auth/me", get(auth::me))
         .route("/api/v1/auth/session", axum::routing::delete(auth::logout))
         .route("/api/v1/auth/change-password", post(auth::change_password))
+        .route("/api/v1/auth/mfa/setup", post(mfa::setup))
+        .route("/api/v1/auth/mfa/enable", post(mfa::enable))
+        .route("/api/v1/auth/mfa/disable", post(mfa::disable))
+        .route("/api/v1/auth/mfa/verify", post(mfa::verify))
+        .route("/api/v1/auth/session/exchange", post(auth::exchange))
         .route("/api/v1/audit-log", get(audit::page))
         .route(
             "/api/v1/audit-log/operation-types",
@@ -81,6 +94,18 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
         .route(
             "/api/v1/repositories/{id}/scan",
             post(repositories::trigger_scan),
+        )
+        .route(
+            "/api/v1/repositories/duplicates",
+            get(repositories::duplicates),
+        )
+        .route(
+            "/api/v1/repositories/{id}/apis",
+            get(api_inventory::overview).delete(api_inventory::clear),
+        )
+        .route(
+            "/api/v1/repositories/{id}/apis/export/openapi",
+            get(api_inventory::export_openapi),
         )
         .route(
             "/api/v1/containers",
@@ -128,7 +153,15 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
         .route("/api/v1/issues", get(issues::list))
         .route("/api/v1/issues/{id}", get(issues::detail))
         .route("/api/v1/issues/{id}/triage", post(triage::decide))
-        .route("/api/v1/triage", post(triage::decide_many))
+        .route("/api/v1/issues/triage", post(triage::decide_many))
+        .route(
+            "/api/v1/issues/{id}/tickets",
+            get(issue_tickets::list).post(issue_tickets::link),
+        )
+        .route(
+            "/api/v1/issues/{id}/ticket",
+            axum::routing::put(issue_tickets::attach),
+        )
         .route(
             "/api/v1/repositories/{id}/sarif-imports",
             imports::bounded::<{ imports::SARIF_LIMIT }>(post(imports::import_sarif))
@@ -348,6 +381,49 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
                 .delete(report_plugins::deactivate_for_project),
         )
         .route("/api/v1/siem/config", get(siem::config).put(siem::save))
+        .route("/api/v1/integrations", get(integrations::list))
+        .route(
+            "/api/v1/forge-connections",
+            get(forges::list).post(forges::create),
+        )
+        .route(
+            "/api/v1/forge-connections/{id}",
+            get(forges::get_one)
+                .patch(forges::update)
+                .delete(forges::remove),
+        )
+        .route(
+            "/api/v1/forge-connections/{id}/token",
+            axum::routing::put(forges::replace_token),
+        )
+        .route(
+            "/api/v1/forge-connections/{id}/discoveries",
+            get(forges::discoveries).post(forges::request_discovery),
+        )
+        .route(
+            "/api/v1/forge-connections/{id}/discoveries/{discovery_id}",
+            get(forges::discovery),
+        )
+        .route(
+            "/api/v1/forge-connections/{id}/discoveries/{discovery_id}/repositories",
+            get(forges::repositories),
+        )
+        .route(
+            "/api/v1/forge-connections/{id}/discoveries/{discovery_id}/selection",
+            get(forges::candidates).post(forges::select),
+        )
+        .route(
+            "/api/v1/forge-connections/{id}/imports/preview",
+            post(forges::preview),
+        )
+        .route(
+            "/api/v1/forge-connections/{id}/imports",
+            post(forges::import),
+        )
+        .route(
+            "/api/v1/integrations/{key}/enabled",
+            axum::routing::put(integrations::set_enabled),
+        )
         .route("/api/v1/siem/test", post(siem::test))
         .route("/api/v1/users", get(accounts::list).post(accounts::create))
         .route(
@@ -366,7 +442,20 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
             "/api/v1/users/{id}/targets",
             get(accounts::grants).put(accounts::replace_grants),
         )
+        .route("/api/v1/account-requests", get(account_requests::list))
+        .route(
+            "/api/v1/account-requests/{id}/approve",
+            post(account_requests::approve),
+        )
+        .route(
+            "/api/v1/account-requests/{id}/reject",
+            post(account_requests::reject),
+        )
         .route("/api/v1/teams", get(teams::list).post(teams::create))
+        .route(
+            "/api/v1/teams/{id}/webhook",
+            axum::routing::put(teams::set_webhook),
+        )
         .route(
             "/api/v1/teams/{id}",
             axum::routing::patch(teams::change).delete(teams::remove),
@@ -484,6 +573,139 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
                 .put(scim::replace_group)
                 .patch(scim::patch_group)
                 .delete(scim::delete_group),
+        )
+        .route(
+            "/api/v1/checklist-templates",
+            get(checklist_templates::list),
+        )
+        .route(
+            "/api/v1/checklist-templates/{slug}",
+            get(checklist_templates::get_one),
+        )
+        .route(
+            "/api/v1/checklist-templates/{slug}/versions",
+            imports::bounded::<{ vectispire_domain::checklists::template::WORKBOOK_LIMIT }>(post(
+                checklist_templates::import,
+            )),
+        )
+        .route(
+            "/api/v1/checklist-templates/{slug}/versions/{ordinal}",
+            get(checklist_templates::version),
+        )
+        .route(
+            "/api/v1/checklist-templates/{slug}/versions/{ordinal}/preview",
+            get(checklist_templates::preview),
+        )
+        .route(
+            "/api/v1/checklist-templates/{slug}/versions/{ordinal}/layout",
+            axum::routing::put(checklist_templates::confirm_layout),
+        )
+        .route(
+            "/api/v1/checklist-templates/{slug}/versions/{ordinal}/pairs",
+            axum::routing::put(checklist_templates::pair_items),
+        )
+        .route(
+            "/api/v1/checklist-templates/{slug}/versions/{ordinal}/evidence",
+            axum::routing::put(checklist_templates::set_evidence),
+        )
+        .route(
+            "/api/v1/checklist-templates/{slug}/versions/{ordinal}/rules",
+            axum::routing::put(checklist_templates::bind_rules),
+        )
+        .route(
+            "/api/v1/checklist-templates/{slug}/versions/{ordinal}/derive",
+            post(checklist_templates::derive),
+        )
+        .route(
+            "/api/v1/checklist-templates/{slug}/versions/{ordinal}/publish",
+            post(checklist_templates::publish),
+        )
+        .route(
+            "/api/v1/checklist-templates/{slug}/versions/{ordinal}/retire",
+            post(checklist_templates::retire),
+        )
+        .route(
+            "/api/v1/projects/{id}/checklists",
+            get(project_checklists::list).post(project_checklists::open),
+        )
+        .route(
+            "/api/v1/projects/{id}/checklists/contacts",
+            get(project_checklists::contacts),
+        )
+        .route(
+            "/api/v1/projects/{id}/checklists/contacts/candidates",
+            get(project_checklists::contact_candidates),
+        )
+        .route(
+            "/api/v1/projects/{id}/checklists/contacts/{profile}",
+            axum::routing::put(project_checklists::link_contact)
+                .delete(project_checklists::unlink_contact),
+        )
+        .route(
+            "/api/v1/projects/{id}/checklists/context",
+            get(project_checklists::context),
+        )
+        .route(
+            "/api/v1/projects/{id}/checklists/offered",
+            get(project_checklists::offered),
+        )
+        .route(
+            "/api/v1/projects/{id}/checklists/{revision}",
+            get(project_checklists::read),
+        )
+        .route(
+            "/api/v1/projects/{id}/checklists/{revision}/items/{item_id}/history",
+            get(project_checklists::history),
+        )
+        .route(
+            "/api/v1/projects/{id}/checklists/{revision}/measurements",
+            get(project_checklists::measurements),
+        )
+        .route(
+            "/api/v1/projects/{id}/checklists/{revision}/items/{item_id}/answers",
+            post(project_checklists::answer),
+        )
+        .route(
+            "/api/v1/projects/{id}/checklists/{revision}/answers/as-measured",
+            post(project_checklists::answer_as_measured),
+        )
+        .route(
+            "/api/v1/projects/{id}/checklists/{revision}/items/{item_id}/confirmation",
+            post(project_checklists::confirm),
+        )
+        .route(
+            "/api/v1/projects/{id}/checklists/{revision}/items/{item_id}/evidence/links",
+            post(project_checklists::attach_link),
+        )
+        .route(
+            "/api/v1/projects/{id}/checklists/{revision}/items/{item_id}/evidence/files",
+            imports::bounded::<{ project_checklists::EVIDENCE_LIMIT }>(post(
+                project_checklists::attach_file,
+            )),
+        )
+        .route(
+            "/api/v1/projects/{id}/checklists/{revision}/evidence/{evidence_id}/file",
+            get(project_checklists::download),
+        )
+        .route(
+            "/api/v1/projects/{id}/checklists/{revision}/evidence/{evidence_id}/withdrawal",
+            post(project_checklists::withdraw),
+        )
+        .route(
+            "/api/v1/projects/{id}/checklists/{revision}/submission",
+            post(project_checklists::submit),
+        )
+        .route(
+            "/api/v1/projects/{id}/checklists/{revision}/return",
+            post(project_checklists::return_to_authors),
+        )
+        .route(
+            "/api/v1/projects/{id}/checklists/{revision}/sign-off",
+            post(project_checklists::sign_off),
+        )
+        .route(
+            "/api/v1/projects/{id}/checklists/{revision}/reopen",
+            post(project_checklists::reopen),
         )
         .route("/actuator/health", get(health::health))
         // An unmapped API path, in Vectispire's words: deny by default.

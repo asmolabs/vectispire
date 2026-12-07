@@ -6,10 +6,11 @@
 //! written with the change in one transaction ([`accounts::change`]): a deactivation, a password reset and
 //! a role change close the account's sessions, and a reset revokes its integration keys too.
 //!
-//! **Four-eyes is held, not bypassed.** Under four-eyes (on unless the governor switched it off), a change
-//! that makes an approver waits for a second administrator, filed as an account request. This build does
-//! not file account requests yet: such a change answers 503 and changes nothing — fail closed. With no
-//! other administrator to approve, it applies at once and the audit entry says so, as Java does.
+//! **Four-eyes files, it does not bypass.** Under four-eyes (on unless the governor switched it off), a
+//! change that makes an approver — an account created with an approving role, a role raised to one, the
+//! password of an account holding one reset — is filed as an account request and answered 202 with it;
+//! a second administrator applies it ([`super::account_requests`]). With no other administrator to
+//! approve, it applies at once and the audit entry says so, as Java does.
 
 use crate::auth::{Administrator, Caller};
 use crate::error::{ApiError, ApiResult};
@@ -18,12 +19,14 @@ use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use vectispire_domain::account_admin::{
     self, APPLIED_ALONE, AccountChange, AccountInputError, AccountListing, AccountRefusal,
-    AccountSummary, AdministeredAccount, CreateAccountRequest, DecidedChange, Email, EmailOutcome,
-    EmailRequest, Lockout, NewAccount, UpdateAccountRequest,
+    AccountSummary, Acting, AdministeredAccount, Asked, CreateAccountRequest, Email, EmailOutcome,
+    EmailRequest, NewAccount, UpdateAccountRequest,
 };
+use vectispire_domain::account_requests::{AccountRequestView, sentences as request_sentences};
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::grants::{
     self, Grant, GrantKind, GrantRequest, TargetGrant, UngrantableTarget,
@@ -34,9 +37,12 @@ use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::role::Role;
 use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
 use vectispire_domain::visibility::Visibility;
-use vectispire_storage::accounts::{self, Creation, Locked};
+use vectispire_storage::account_requests::{
+    self as requests, Administrator as Person, FiledChange, FiledCreation,
+};
+use vectispire_storage::accounts::{self, Changed, Creation, Locked};
 use vectispire_storage::audit::Record;
-use vectispire_storage::{grants as grant_store, settings};
+use vectispire_storage::{grants as grant_store, settings, triage as four_eyes_store};
 
 impl From<AccountInputError> for ApiError {
     fn from(error: AccountInputError) -> Self {
@@ -76,9 +82,6 @@ fn not_found() -> ApiError {
     ApiError::not_found("Account not found.")
 }
 
-/// The problem code of a change four-eyes holds and this build cannot file.
-const FOUR_EYES_HELD: &str = "four-eyes-held";
-
 #[derive(Debug, Deserialize)]
 pub struct ListQuery {
     pub(super) limit: Option<i64>,
@@ -105,37 +108,107 @@ pub async fn list(
     }))
 }
 
+/// What four-eyes asks of a change that makes an approver.
+enum Hold {
+    /// Applied at once — four-eyes off, a role that approves nothing, or nobody else to approve: the
+    /// audit sentence's suffix says which (empty, or [`APPLIED_ALONE`]).
+    Apply(&'static str),
+    /// Filed for a second administrator.
+    File,
+}
+
 /// Under four-eyes, a change making an approver waits for a second administrator — unless there is
 /// none, when it applies at once and says so (`needsSecondAdministrator`, `appliedAlone`). The other
 /// administrators are counted deactivated ones included, and one lowered within the window counts too:
 /// deactivating or lowering the others must not make an administrator "alone".
-async fn four_eyes(state: &AppState, acting: i64, role: Role) -> ApiResult<&'static str> {
+async fn four_eyes(state: &AppState, acting: i64, role: Role) -> ApiResult<Hold> {
     if !role.approves() {
-        return Ok("");
+        return Ok(Hold::Apply(""));
     }
     let stored = settings::get(&state.db, account_admin::FOUR_EYES_SETTING).await?;
     if !account_admin::four_eyes_enabled(stored.as_deref()) {
-        return Ok("");
+        return Ok(Hold::Apply(""));
     }
     let window = settings::get(&state.db, account_admin::INDEPENDENCE_SETTING).await?;
     let since =
         state.clock.now() - Duration::days(account_admin::lowering_window_days(window.as_deref()));
     let alone = accounts::other_administrators(&state.db, acting).await? == 0
         && !accounts::administrator_lowered_since(&state.db, acting, since).await?;
-    if alone {
-        Ok(APPLIED_ALONE)
+    Ok(if alone {
+        Hold::Apply(APPLIED_ALONE)
     } else {
-        // A code of its own: `unavailable` alone is also a database that is down, and the screen would
-        // tell the administrator to try again in a few minutes — which would answer the same, forever.
-        Err(ApiError {
-            code: FOUR_EYES_HELD.to_owned(),
-            ..ApiError::new(
-                StatusCode::SERVICE_UNAVAILABLE,
-                ProblemCode::Unavailable,
-                "Under four-eyes, this change makes an approver and waits for another administrator's approval; \
-                 this control plane does not file account requests yet, so nothing was changed.",
-            )
-        })
+        Hold::File
+    })
+}
+
+/// What a creation or a change came to: applied — the account — or filed for a second administrator —
+/// the request, answered 202.
+pub enum Outcome {
+    Created(AccountSummary),
+    Changed(AccountSummary),
+    Filed(AccountRequestView),
+}
+
+impl IntoResponse for Outcome {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Created(account) => (StatusCode::CREATED, Json(account)).into_response(),
+            Self::Changed(account) => Json(account).into_response(),
+            Self::Filed(request) => (StatusCode::ACCEPTED, Json(request)).into_response(),
+        }
+    }
+}
+
+/// The filing's own entry, `ACCOUNT_REQUEST_FILED` under the request's id.
+async fn audit_filed(
+    state: &AppState,
+    caller: &Caller<Administrator>,
+    request: &AccountRequestView,
+    description: &str,
+) {
+    state
+        .audit(caller.record(
+            AuditOperation::AccountRequestFiled,
+            request.id.to_string(),
+            request_sentences::filed(description, request.id),
+        ))
+        .await;
+}
+
+/// A change's entries: the account's — its changes, then `suffix` (who asked and approved, or that it was
+/// applied alone) — and one per key a reset revoked, under the key's id: a count on the account's entry
+/// told nobody which pipeline had just started answering 401.
+pub(super) async fn account_entries(
+    state: &AppState,
+    caller: &Caller<Administrator>,
+    changed: &Changed,
+    suffix: &str,
+) {
+    let id = changed.before.id;
+    let username = &changed.before.username;
+    let changes = changed
+        .decided
+        .described(&changed.before, changed.revoked_keys.len());
+    if !changes.is_empty() {
+        state
+            .audit(entry(
+                caller,
+                id,
+                format!("Account {username}: {}{suffix}", changes.join(", ")),
+            ))
+            .await;
+    }
+    for key in &changed.revoked_keys {
+        state
+            .audit(caller.record(
+                AuditOperation::ApiKeyDeleted,
+                key.id.clone(),
+                format!(
+                    "API key revoked with its account's password reset: {} (account {username})",
+                    key.name
+                ),
+            ))
+            .await;
     }
 }
 
@@ -153,12 +226,13 @@ fn entry(caller: &Caller<Administrator>, id: i64, description: impl Into<String>
     caller.record(AuditOperation::UserUpdated, id.to_string(), description)
 }
 
-/// `POST /api/v1/users`: an account that must change its password at its first sign-in.
+/// `POST /api/v1/users`: an account that must change its password at its first sign-in — or, under
+/// four-eyes, the creation of one with an approving role filed for a second administrator.
 pub async fn create(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Body(body): Body<CreateAccountRequest>,
-) -> ApiResult<(StatusCode, Json<AccountSummary>)> {
+) -> ApiResult<Outcome> {
     let account = NewAccount::try_from(body)?;
     account_admin::refuse_governor_administration(caller.account.role, None, Some(account.role))?;
     if accounts::username_taken(&state.db, &account.username).await? {
@@ -170,9 +244,31 @@ pub async fn create(
     if let Some(email) = &account.email {
         refuse_taken_email(&state, email, None).await?;
     }
-    let alone = four_eyes(&state, caller.account.id, account.role).await?;
+    let hold = four_eyes(&state, caller.account.id, account.role).await?;
     let hash = state.hash_password(account.password.into_inner()).await?;
     let now = state.clock.now();
+    let alone = match hold {
+        Hold::Apply(alone) => alone,
+        Hold::File => {
+            let request = requests::file_creation(
+                &state.db,
+                &FiledCreation {
+                    username: &account.username,
+                    email: account.email.as_ref(),
+                    display_name: account.display_name.as_deref(),
+                    role: account.role,
+                    password_hash: &hash,
+                },
+                person(&caller),
+                now,
+            )
+            .await??;
+            let description =
+                request_sentences::creation_requested(account.username.as_str(), account.role);
+            audit_filed(&state, &caller, &request, &description).await;
+            return Ok(Outcome::Filed(request));
+        }
+    };
     let id = accounts::create(
         &state.db,
         &Creation {
@@ -197,17 +293,26 @@ pub async fn create(
         ))
         .await;
     let created = accounts::find(&state.db, id).await?.ok_or_else(not_found)?;
-    Ok((StatusCode::CREATED, Json(AccountSummary::of(&created, 0))))
+    Ok(Outcome::Created(AccountSummary::of(&created, 0)))
+}
+
+fn person(caller: &Caller<Administrator>) -> Person<'_> {
+    Person {
+        id: caller.account.id,
+        username: &caller.account.username,
+        role: caller.account.role,
+    }
 }
 
 /// `PATCH /api/v1/users/{id}`: the role, the activation, a password reset, the address — every member
-/// left out left as it is.
+/// left out left as it is. Under four-eyes, a change that makes an approver is filed; its activation and
+/// its address apply at once all the same — stopping an account must not wait for a second person.
 pub async fn update(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path(raw): Path<String>,
     Body(body): Body<UpdateAccountRequest>,
-) -> ApiResult<Json<AccountSummary>> {
+) -> ApiResult<Outcome> {
     let id = path_id(&raw, "account")?;
     let held = accounts::find(&state.db, id).await?.ok_or_else(not_found)?;
     let change = AccountChange::try_from(body)?;
@@ -245,31 +350,66 @@ pub async fn update(
         ));
     }
     let role = change.role.unwrap_or(held.role);
-    let alone = if account_admin::makes_an_approver(held.role, role, change.password.is_some()) {
+    let hold = if account_admin::makes_an_approver(held.role, role, change.password.is_some()) {
         four_eyes(&state, caller.account.id, role).await?
     } else {
-        ""
+        Hold::Apply("")
     };
     let password_hash = match change.password {
         Some(password) => Some(state.hash_password(password.into_inner()).await?),
         None => None,
     };
+    let alone = match hold {
+        Hold::Apply(alone) => alone,
+        Hold::File => {
+            let four_eyes = four_eyes_store::four_eyes(&state.db).await?;
+            let reset = password_hash.is_some();
+            let filed = requests::file_change(
+                &state.db,
+                id,
+                FiledChange {
+                    email: change.email.clone(),
+                    role: change.role,
+                    active: change.active,
+                    password_hash,
+                },
+                person(&caller),
+                four_eyes,
+                state.clock.now(),
+            )
+            .await??;
+            // What applied at once — an activation, an address — is audited as any change is.
+            if let Some(applied) = &filed.applied {
+                account_entries(&state, &caller, applied, "").await;
+            }
+            let raised = filed.request.requested_role;
+            let description =
+                request_sentences::change_requested(&held.username, held.role, raised, reset);
+            audit_filed(&state, &caller, &filed.request, &description).await;
+            return Ok(Outcome::Filed(filed.request));
+        }
+    };
 
-    let acting = (caller.account.id, caller.account.role);
+    let acting = Acting {
+        id: caller.account.id,
+        role: caller.account.role,
+    };
     let written = accounts::change(
         &state.db,
         id,
-        acting.0,
+        acting.id,
         state.clock.now(),
         |before, others| {
-            decide(
+            account_admin::decide(
                 before,
                 others,
                 acting,
-                &change.email,
-                change.role,
-                change.active,
-                password_hash,
+                Asked {
+                    email: change.email.clone(),
+                    role: change.role,
+                    active: change.active,
+                    password_hash,
+                },
             )
         },
     )
@@ -279,72 +419,16 @@ pub async fn update(
         Locked::Refused(refusal) => return Err(refusal.into()),
         Locked::Done(changed) => changed,
     };
-
-    let username = &changed.before.username;
-    let changes = changed
-        .decided
-        .described(&changed.before, changed.revoked_keys.len());
-    if !changes.is_empty() {
-        state
-            .audit(entry(
-                &caller,
-                id,
-                format!("Account {username}: {}{alone}", changes.join(", ")),
-            ))
-            .await;
-    }
-    // One entry per key, under the key's id: a count on the account's entry told nobody which pipeline
-    // had just started answering 401.
-    for key in &changed.revoked_keys {
-        state
-            .audit(caller.record(
-                AuditOperation::ApiKeyDeleted,
-                key.id.clone(),
-                format!(
-                    "API key revoked with its account's password reset: {} (account {username})",
-                    key.name
-                ),
-            ))
-            .await;
-    }
+    account_entries(&state, &caller, &changed, alone).await;
     let sessions = if changed.decided.closes_sessions(&changed.before) {
         0
     } else {
         accounts::active_sessions(&state.db, id, state.clock.now()).await?
     };
-    Ok(Json(AccountSummary::of(&changed.after, sessions)))
-}
-
-/// The guard rails of a change, judged on the account as the lock found it — `refuseInvalidChange`, in
-/// Java's order: the governor's role, the lockout, one's own role.
-fn decide(
-    before: &AdministeredAccount,
-    other_active_administrators: i64,
-    (acting_id, acting_role): (i64, Role),
-    email: &EmailRequest,
-    role: Option<Role>,
-    active: Option<bool>,
-    password_hash: Option<String>,
-) -> Result<DecidedChange, AccountRefusal> {
-    let next_role = role.unwrap_or(before.role);
-    let next_active = active.unwrap_or(before.active);
-    let is_self = acting_id == before.id;
-    account_admin::refuse_governor_administration(acting_role, Some(before.role), Some(next_role))?;
-    account_admin::refuse_lockout(Lockout {
-        is_self,
-        was_administrator: before.administers(),
-        will_administer: next_role.is_administrative(),
-        will_be_active: next_active,
-        other_active_administrators,
-    })?;
-    account_admin::refuse_own_role_change(is_self, before.role, next_role)?;
-    Ok(DecidedChange {
-        role: next_role,
-        role_sent: role.is_some(),
-        active: next_active,
-        password_hash,
-        email: EmailOutcome::of(email, before.email.as_deref()),
-    })
+    Ok(Outcome::Changed(AccountSummary::of(
+        &changed.after,
+        sessions,
+    )))
 }
 
 /// `DELETE /api/v1/users/{id}`.

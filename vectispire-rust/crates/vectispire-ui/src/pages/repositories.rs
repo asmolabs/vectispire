@@ -9,7 +9,7 @@ use super::targets::{
     ProjectFiling, RepositoryDraft, RepositoryForm, RepositoryTable, TargetAction, deletion_body,
 };
 use crate::api::Api;
-use crate::app::use_lang;
+use crate::app::{Route, use_lang};
 use crate::i18n::{Text, fill};
 use crate::session::use_session;
 use dioxus::prelude::*;
@@ -135,6 +135,9 @@ pub fn Repositories() -> Element {
                 }
                 TargetAction::Delete(id) => confirming.set(Some(id)),
                 TargetAction::File(id) => filing.set(Some(id)),
+                TargetAction::Apis(id) => {
+                    navigator().push(Route::RepositoryApisPage { id });
+                }
                 TargetAction::Scan(id) => {
                     let name = rows
                         .iter()
@@ -276,6 +279,7 @@ pub fn Repositories() -> Element {
                     RepositoryTable { lang: l, rows: rows.clone(), choices: choices_now.clone(), administers, on_action: act.clone() }
                 },
             }
+            if administers { super::Duplicates {} }
         }
     }
 }

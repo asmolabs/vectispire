@@ -162,3 +162,42 @@ bad_request_from!(
     vectispire_domain::backlog_query::BacklogQueryError,
     vectispire_domain::query_param::Unconvertible,
 );
+
+/// A gesture needing an integration the governor switched off: 409 `integration-disabled`, the key in the
+/// member `integration`, so that a screen names it in its own language.
+impl From<vectispire_domain::integrations::IntegrationDisabled> for ApiError {
+    fn from(refused: vectispire_domain::integrations::IntegrationDisabled) -> Self {
+        let mut error = Self {
+            code: "integration-disabled".to_owned(),
+            ..Self::new(
+                StatusCode::CONFLICT,
+                ProblemCode::Conflict,
+                refused.to_string(),
+            )
+        };
+        error
+            .members
+            .insert("integration".to_owned(), refused.0.key().into());
+        error
+    }
+}
+
+/// Switching off an integration a configuration uses: 409 `integration-in-use`, the key in `integration`.
+impl From<vectispire_domain::integrations::IntegrationInUse> for ApiError {
+    fn from(refused: vectispire_domain::integrations::IntegrationInUse) -> Self {
+        let mut error = Self {
+            code: "integration-in-use".to_owned(),
+            ..Self::new(
+                StatusCode::CONFLICT,
+                ProblemCode::Conflict,
+                refused.to_string(),
+            )
+        };
+        error
+            .members
+            .insert("integration".to_owned(), refused.integration.key().into());
+        error
+    }
+}
+
+bad_request_from!(vectispire_domain::integrations::NoState);

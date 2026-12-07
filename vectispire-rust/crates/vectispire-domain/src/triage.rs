@@ -73,7 +73,7 @@ pub struct TriageRequest {
     pub expires_in_days: Option<i64>,
 }
 
-/// `POST /api/v1/triage`: the same decision on several issues.
+/// `POST /api/v1/issues/triage`: the same decision on several issues.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BulkTriageRequest {

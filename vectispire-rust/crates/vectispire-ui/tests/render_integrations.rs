@@ -1,0 +1,280 @@
+//! The integrations screens' pure components render in both languages with no browser (`dioxus-ssr`): the
+//! registry with its switch offered to the governor alone, the forge connections — never a token, a writing
+//! token flagged, a suspended one said so —, the selection table, the import's preview, an issue's links, a
+//! repository's endpoints and the repositories filed twice. Events and requests are the browser build's.
+
+#![allow(clippy::expect_used)]
+
+use dioxus::prelude::*;
+use vectispire_domain::api_inventory::{EndpointView, ShadowStatus};
+use vectispire_domain::credentials::EncryptionState;
+use vectispire_domain::duplicates::DuplicateTarget;
+use vectispire_domain::forges::discovery::{
+    DiscoveryState, ForgeDiscoveryView, ForgeRepositoryView, UnreadableNamespace,
+};
+use vectispire_domain::forges::selection::{
+    ForgeCandidate, ForgeCandidatePage, ForgeImportPreview, ForgeRefusedImport, ImportSkip,
+};
+use vectispire_domain::forges::{ConnectionState, ForgeConnectionView, ForgeEdition, ForgeKind};
+use vectispire_domain::instant::Instant;
+use vectispire_domain::integrations::{Integration, IntegrationRow, IntegrationView};
+use vectispire_domain::tickets::links::IssueTicketView;
+use vectispire_ui::i18n::Lang;
+use vectispire_ui::pages::{
+    CandidateTable, DuplicateGroups, EndpointTable, ForgeConnectionTable, IntegrationTable,
+    PreviewSummary, TicketLinkTable,
+};
+
+fn at() -> Instant {
+    Instant::utc(2026, 9, 26, 10, 0, 0).expect("instant")
+}
+
+fn connection(state: ConnectionState) -> ForgeConnectionView {
+    ForgeConnectionView {
+        id: uuid::Uuid::nil(),
+        name: "Corp GitLab".into(),
+        kind: ForgeKind::Gitlab,
+        edition: ForgeEdition::GitlabSelfManaged,
+        base_url: "https://gitlab.corp".into(),
+        owner: None,
+        internal_network: true,
+        ca_pinned: false,
+        credential_kind: "github_classic".into(),
+        scopes: Some(vec!["repo".into()]),
+        can_write: Some(true),
+        token_expires_at: Some(at()),
+        forge_version: Some("17.2.0".into()),
+        probed_at: at(),
+        encryption_state: EncryptionState::PreviousKey,
+        state,
+        integration: "forge.gitlab".into(),
+        created_at: at(),
+        created_by: "admin".into(),
+        updated_at: at(),
+        updated_by: "admin".into(),
+        last_discovery: Some(ForgeDiscoveryView {
+            id: 7,
+            connection_id: uuid::Uuid::nil(),
+            state: DiscoveryState::Completed,
+            reason: None,
+            detail: None,
+            requested_at: at(),
+            requested_by: "admin".into(),
+            attempts: 1,
+            started_at: Some(at()),
+            finished_at: Some(at()),
+            namespaces_seen: 2,
+            repositories_seen: 3,
+            repositories_skipped: 0,
+            requests_made: 5,
+            rate_limit_wait_seconds: 0,
+            rate_limit_reset_at: None,
+            new_count: Some(3),
+            changed_count: Some(0),
+            gone_count: Some(1),
+            unreadable_namespaces: vec![UnreadableNamespace::new(
+                Some("acme-sso"),
+                "single sign-on",
+            )],
+        }),
+        imported_targets: 2,
+    }
+}
+
+fn repository(forge_id: &str, path: &str, personal: bool) -> ForgeRepositoryView {
+    ForgeRepositoryView {
+        id: 1,
+        connection_id: uuid::Uuid::nil(),
+        forge_id: forge_id.into(),
+        full_path: path.into(),
+        namespace_path: "acme".into(),
+        personal,
+        name: "api".into(),
+        default_branch: Some("main".into()),
+        archived: Some(false),
+        fork: None,
+        visibility: Some("private".into()),
+        last_activity_at: Some(at()),
+        language: None,
+        size_bytes: None,
+        http_url: None,
+        ssh_url: None,
+        web_url: None,
+        first_seen_by: 7,
+        first_seen_at: at(),
+        last_seen_by: 7,
+        last_seen_at: at(),
+        changed_by: None,
+        change_summary: None,
+        gone_by: None,
+        gone_at: None,
+    }
+}
+
+#[derive(Props, Clone, PartialEq)]
+struct HostProps {
+    lang: Lang,
+    screen: &'static str,
+    governs: bool,
+}
+
+#[allow(non_snake_case)]
+fn Host(props: HostProps) -> Element {
+    let lang = props.lang;
+    match props.screen {
+        "integrations" => {
+            let rows = IntegrationView::registry(
+                &[IntegrationRow {
+                    key: "forge.gitlab".into(),
+                    enabled: false,
+                    updated_at: Some(at()),
+                    updated_by: Some("gov".into()),
+                }],
+                props.governs,
+            );
+            rsx! { IntegrationTable { lang, rows, may_switch: props.governs, on_switch: move |_| {} } }
+        }
+        "forges" => rsx! {
+            ForgeConnectionTable { lang, rows: vec![connection(ConnectionState::Active), ForgeConnectionView { id: uuid::Uuid::from_u128(1), ..connection(ConnectionState::Suspended) }], on_action: move |_| {} }
+        },
+        "candidates" => {
+            let page = ForgeCandidatePage {
+                discovery_id: 7,
+                items: vec![
+                    ForgeCandidate {
+                        repository: repository("1", "acme/api", false),
+                        present_as: vec![],
+                        imported_as: None,
+                        selectable: true,
+                        not_selectable: None,
+                        offered: true,
+                        proposed_solution: Some("acme".into()),
+                        proposed_project: Some("api".into()),
+                    },
+                    ForgeCandidate {
+                        repository: repository("2", "acme/old", false),
+                        present_as: vec![4],
+                        imported_as: None,
+                        selectable: false,
+                        not_selectable: Some(ImportSkip::AlreadyPresent),
+                        offered: false,
+                        proposed_solution: None,
+                        proposed_project: None,
+                    },
+                ],
+                total: 2,
+                limit: 100,
+                offset: 0,
+                listed: 2,
+                unjudged: Default::default(),
+            };
+            rsx! { CandidateTable { lang, page, selected: vec!["1".into()], on_toggle: move |_| {} } }
+        }
+        "preview" => {
+            let preview = ForgeImportPreview {
+                connection_id: uuid::Uuid::nil(),
+                discovery_id: 7,
+                targets: vec![],
+                skipped: vec![],
+                refused: vec![ForgeRefusedImport {
+                    forge_id: "9".into(),
+                    full_path: "acme/elsewhere".into(),
+                    refusal: "The forge gives a clone URL on evil.example".into(),
+                }],
+                solutions: vec![],
+                projects: vec![],
+                credentials: vec![],
+                default_interval_days: 7,
+                visibility_mode: "assigned".into(),
+                first_scans: None,
+            };
+            rsx! { PreviewSummary { lang, preview } }
+        }
+        "links" => rsx! {
+            TicketLinkTable { lang, rows: vec![IssueTicketView { id: 1, issue_id: 2, provider: "JIRA".into(), ticket_key: "SEC-1".into(), ticket_url: "https://jira/browse/SEC-1".into(), status: "OPEN".into(), created_at: at(), updated_at: at() }] }
+        },
+        "endpoints" => rsx! {
+            EndpointTable { lang, rows: vec![EndpointView { id: 1, scan_id: 1, repository_id: Some(1), method: "GET".into(), path: "/admin".into(), auth_required: false, auth_type: None, visibility: "PUBLIC".into(), file_path: Some("app.py".into()), line_number: Some(3), framework: None, operation_id: None, summary: None, tags: None, shadow_status: ShadowStatus::ShadowApi, created_at: at() }] }
+        },
+        _ => {
+            rsx! { DuplicateGroups { lang, groups: vec![DuplicateTarget { repository: "github.com/acme/api".into(), branch: "main".into(), sub_path: "svc".into(), targets: vec![] }] } }
+        }
+    }
+}
+
+fn render(lang: Lang, screen: &'static str, governs: bool) -> String {
+    let mut dom = VirtualDom::new_with_props(
+        Host,
+        HostProps {
+            lang,
+            screen,
+            governs,
+        },
+    );
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+#[test]
+fn the_registry_offers_its_switch_to_the_governor_alone() {
+    let governor = render(Lang::En, "integrations", true);
+    assert!(governor.contains("forge.gitlab"));
+    assert!(governor.contains("Enable"), "{governor}");
+    assert!(governor.contains("gov"));
+    let reader = render(Lang::Fr, "integrations", false);
+    assert!(!reader.contains("Activer"), "{reader}");
+    assert!(
+        !reader.contains("gov"),
+        "who switched it is governance's trail: {reader}"
+    );
+    assert!(reader.contains("désactivée"));
+    assert_eq!(Integration::ALL.len(), reader.matches("<tr").count() - 1);
+}
+
+#[test]
+fn a_connection_says_what_the_forge_said_never_the_token() {
+    let en = render(Lang::En, "forges", false);
+    assert!(en.contains("Corp GitLab"));
+    assert!(en.contains("can write"), "a writing token is flagged: {en}");
+    assert!(en.contains("sealed under a previous key"));
+    assert!(en.contains("suspended — forge.gitlab is disabled"));
+    assert!(
+        en.contains("acme-sso"),
+        "an unreadable namespace is named: {en}"
+    );
+    assert!(en.contains("3 new, 0 changed, 1 gone"));
+    let fr = render(Lang::Fr, "forges", false);
+    assert!(fr.contains("peut écrire"));
+    assert!(fr.contains("Découvrir"));
+}
+
+#[test]
+fn the_selection_says_why_a_repository_may_not_be_ticked() {
+    let en = render(Lang::En, "candidates", false);
+    assert!(en.contains("already a target"));
+    assert!(en.contains("acme / api"));
+    assert_eq!(en.matches("type=\"checkbox\"").count(), 1, "{en}");
+    let fr = render(Lang::Fr, "candidates", false);
+    assert!(fr.contains("déjà une cible"));
+    assert!(
+        fr.contains("inconnu"),
+        "unknown is said, never left blank: {fr}"
+    );
+    let preview = render(Lang::En, "preview", false);
+    assert!(preview.contains("acme/elsewhere"));
+    assert!(preview.contains("0 target(s) to create, 0 skipped, 1 refused."));
+}
+
+#[test]
+fn an_issues_links_an_endpoint_and_a_duplicate_render_in_both_languages() {
+    let links = render(Lang::En, "links", false);
+    assert!(links.contains("SEC-1"));
+    assert!(links.contains("noopener"));
+    let endpoints = render(Lang::Fr, "endpoints", false);
+    assert!(endpoints.contains("API fantôme"));
+    assert!(endpoints.contains("aucune"));
+    let duplicates = render(Lang::En, "duplicates", false);
+    assert!(duplicates.contains("github.com/acme/api — branch main, under svc"));
+    let french = render(Lang::Fr, "duplicates", false);
+    assert!(french.contains("branche main, sous svc"));
+}

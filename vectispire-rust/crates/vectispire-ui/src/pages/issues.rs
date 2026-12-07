@@ -790,6 +790,8 @@ pub fn IssueDetail(id: i64) -> Element {
                 },
                 Some(Ok(found)) => rsx! {
                     IssueSheet { lang: l, detail: found.clone() }
+                    super::IssueTickets { issue: id, reference: found.issue.ticket_ref.clone(), url: found.issue.ticket_url.clone(),
+                        on_changed: move |()| detail.restart() }
                     if can_triage {
                         if deciding() {
                             TriageForm { key: "{found.issue.triage_status}-{found.decisions.len()}", lang: l,

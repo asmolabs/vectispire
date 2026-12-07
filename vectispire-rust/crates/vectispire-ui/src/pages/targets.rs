@@ -86,6 +86,8 @@ pub enum TargetAction {
     /// Into a project, out of one, or from one to another.
     File(i64),
     Delete(i64),
+    /// The repository's discovered API surface — a reader's.
+    Apis(i64),
 }
 
 /// Filing a target into a project — an access change, said as one: whoever holds a project's grant sees
@@ -196,6 +198,11 @@ pub fn RepositoryTable(
                         tr { key: "{row.id}",
                             td {
                                 strong { "{row.display_name}" }
+                                {
+                                    let id = row.id;
+                                    rsx! { " " button { r#type: "button", class: "link", aria_label: fill(crate::i18n::integrations::Words::ApisAria.get(l), &[("name", &row.display_name)]),
+                                        onclick: move |_| on_action.call(TargetAction::Apis(id)), "API" } }
+                                }
                                 if let Some(sub) = &row.sub_path { br {} small { "{sub}" } }
                                 if let Some(project) = &row.project_name { br {} small { {Text::RepositoriesProject.get(l)} " {project}" } }
                             }

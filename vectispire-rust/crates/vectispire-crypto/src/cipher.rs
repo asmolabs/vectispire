@@ -269,7 +269,7 @@ mod tests {
     }
 
     /// Sealed by the JVM's AES-GCM (`java parity/Golden.java`, `SEALED_CREDENTIAL`): key all ones, nonce
-    /// 0..11, the contexts `SecretCipher.privateKeyContext` and `gitTokenContext` give a row. The bytes are
+    /// 0..11, the contexts `SecretCipher.privateKeyContext`, `gitTokenContext` and `forgeConnectionContext` give a row. The bytes are
     /// the same both ways: what the credentials' screen seals here, Java opens, and the reverse.
     #[test]
     fn credentials_are_sealed_as_the_jvm_seals_them() {
@@ -286,10 +286,50 @@ mod tests {
                 "glpat-Abc_123-xyz",
                 "v2:AAECAwQFBgcICQoL3MrlR1TTRxudNdb2E0Sw2tTQoQlRP5GOP2i3uoQ0U9FZ",
             ),
+            // A forge connection's token, under `forgeConnectionContext`: what the connections' screen seals
+            // here a Java control plane's discovery opens, and the reverse.
+            (
+                Context::forge_connection("3f2504e0-4f89-11d3-9a0c-0305e82c3301"),
+                "github_pat_11ABCDEFG0_é-ünïcode",
+                "v2:AAECAwQFBgcICQoL3M/hTlWcWQmfHrj1ESiK4OqDLU3FzoapXAmE7mIoXt02ti6l/TuO6nbyeZeE3fdw6+0=",
+            ),
         ];
         for (context, plain, jvm) in cases {
             assert_eq!(seal_with_nonce(&key(1), plain, &context, nonce), jvm);
             assert_eq!(open(&key(1), jvm, &context).as_deref(), Some(plain));
+        }
+    }
+
+    /// Sealed by the JVM (`java parity/Totp.java`, `SEALED`): a TOTP secret as the client sent it and the
+    /// backup codes joined by commas, under `user:totp_secret:<id>` and `user:backup_codes:<id>` — key all
+    /// ones, nonce 0..11. What an enrolment seals here is what Java would have stored, byte for byte.
+    #[test]
+    fn second_factor_secrets_are_sealed_as_the_jvm_seals_them() {
+        let nonce: [u8; NONCE_BYTES] = std::array::from_fn(|i| u8::try_from(i).unwrap_or(0));
+        let cases = [
+            (
+                Context::totp_secret(42),
+                "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+                "v2:AAECAwQFBgcICQoL/OPPYmewRC+5M9SQcSaC8umDMU6y3wdWNpML1PDId+MoCUzT8sPmQYzX+zVVHYWk",
+            ),
+            (
+                Context::totp_secret(7),
+                "gezd gnbv gy3t qojq",
+                "v2:AAECAwQFBgcICQoL3MPvQgCZaBuISoC9Ex3o0sGsGtUZgTYb5OzPybBJi0+C2Ro=",
+            ),
+            (
+                Context::mfa_backup_codes(42),
+                "a1b2-c3d4,e5f6-g7h8,i9j0-k1l2,m3n4-o5p6,q7r8-s9t0,u1v2-w3x4,y5z6-a7b8,c9d0-e1f2",
+                "v2:AAECAwQFBgcICQoL2pf3FA2dNR3KRoLxRl/lxJmuUyacqC8wXKEJ7JOrUIE85/fLRLMkhHtgdq3cc7n3ZtslFjCRWvL3h+4suGN3lHZuyKuVtA0LErRSSwBjUuvFSbphD+3wwWkHU2CZj2U=",
+            ),
+            (
+                Context::mfa_backup_codes(42),
+                "a1b2-c3d4,u1v2-w3x4",
+                "v2:AAECAwQFBgcICQoL2pf3FA2dNR3KRpL1Vlvl1J2+X2K8EJMdObhQFkO55kiUpwM=",
+            ),
+        ];
+        for (context, plain, jvm) in cases {
+            assert_eq!(seal_with_nonce(&key(1), plain, &context, nonce), jvm);
         }
     }
 }

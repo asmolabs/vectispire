@@ -92,7 +92,7 @@ pub async fn decide(
         .ok_or_else(|| ApiError::not_found(Refusal::NotFound.to_string()))
 }
 
-/// `POST /api/v1/triage`: the same decision on every issue named, or on none — each checked before
+/// `POST /api/v1/issues/triage`: the same decision on every issue named, or on none — each checked before
 /// the first is written. One audit entry for the action; each issue's history holds its transition.
 pub async fn decide_many(
     State(state): State<AppState>,

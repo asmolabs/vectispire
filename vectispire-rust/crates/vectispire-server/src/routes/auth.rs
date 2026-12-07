@@ -1,5 +1,11 @@
-//! `/api/v1/auth` — sign-in, who am I, sign-out, password change.
+//! `/api/v1/auth` — sign-in, who am I, sign-out, password change, and the single sign-on hand-off's
+//! exchange. The second factor's routes are [`super::mfa`]'s.
+//!
+//! **Sign-in is two steps for an account with a second factor**, as Java's: the password opens no
+//! session, it answers `mfa_required` with a challenge's token, and `/mfa/verify` trades the token and a
+//! code for the session.
 
+use super::mfa::Challenge;
 use crate::auth::{Caller, Client, OwnAccount};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Body;
@@ -7,20 +13,22 @@ use crate::state::AppState;
 use crate::throttle::Keys;
 use axum::Json;
 use axum::extract::State;
-use axum::http::StatusCode;
-use axum::response::IntoResponse;
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use vectispire_domain::account::{NewPassword, Username};
 use vectispire_domain::api::{
     ChangePasswordRequest, LoginRequest, LoginResponse, PasswordChanged, SignInMethods, UserSummary,
 };
 use vectispire_domain::audit::AuditOperation;
+use vectispire_domain::mfa::sentences as mfa_sentences;
 use vectispire_domain::problem::ProblemCode;
+use vectispire_domain::session::HANDOFF_LIFETIME;
 use vectispire_domain::siem::SecurityEventType;
 use vectispire_storage::audit::Record;
 use vectispire_storage::sessions::{self, Origin, Session};
 use vectispire_storage::users::{self, Account};
 
-fn summary(account: &Account) -> UserSummary {
+pub(super) fn summary(account: &Account) -> UserSummary {
     UserSummary {
         username: account.username.clone(),
         display_name: account.display_name.clone(),
@@ -91,39 +99,35 @@ pub async fn login(
     }
 
     if account.mfa_enabled {
-        // **Fail closed.** The second factor is not ported yet; opening a session here would
-        // let a password alone into an account its owner protected with two.
+        // **No session yet**: it is opened when the code is verified, and not before.
         state
             .audit(
                 refused(
                     AuditOperation::LoginSuccess,
-                    "Password accepted, second factor required".to_owned(),
+                    mfa_sentences::PASSWORD_ACCEPTED.to_owned(),
                 )
                 .by(account.username.clone()),
             )
             .await;
-        return Err(ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            ProblemCode::Unavailable,
-            "This account signs in with a second factor, which this control plane does not verify yet.",
-        ));
+        return match super::mfa::challenge(&state, &account, &client).await? {
+            // A locked second factor issues no challenge.
+            Challenge::Locked(wait) => Err(ApiError::throttled(ProblemCode::RateLimited, wait)),
+            Challenge::Saturated => Err(super::mfa::saturated()),
+            Challenge::Issued(token) => Ok(Json(LoginResponse {
+                token: None,
+                expires_at: None,
+                user: None,
+                mfa_required: true,
+                mfa_token: Some(token),
+            })),
+        };
     }
 
-    let issued = vectispire_crypto::issue_session_token().map_err(|e| ApiError::internal(&e))?;
-    let session = Session {
-        token_hash: issued.hash.clone(),
-        user_id: account.id,
-        created_at: now,
-        last_seen_at: now,
-        expires_at: now + state.sessions.absolute_lifetime,
-    };
-    sessions::insert(
-        db,
-        &session,
-        Origin {
-            user_agent: client.user_agent.as_deref(),
-            ip_address: Some(&client.address),
-        },
+    let issued = open_session(
+        &state,
+        account.id,
+        client.user_agent.as_deref(),
+        Some(&client.address),
     )
     .await?;
     state
@@ -139,11 +143,120 @@ pub async fn login(
         .await;
     Ok(Json(LoginResponse {
         token: Some(issued.token),
-        expires_at: Some(session.expires_at),
+        expires_at: Some(issued.expires_at),
         user: Some(summary(&account)),
         mfa_required: false,
         mfa_token: None,
     }))
+}
+
+/// A session just opened: the token — its only copy, the row holds the hash — and when it ends.
+pub(super) struct Issued {
+    pub token: String,
+    pub expires_at: vectispire_domain::instant::Instant,
+}
+
+/// Opens a session for the account, recorded as opened from `user_agent` and `ip_address`.
+pub(super) async fn open_session(
+    state: &AppState,
+    account: i64,
+    user_agent: Option<&str>,
+    ip_address: Option<&str>,
+) -> ApiResult<Issued> {
+    let now = state.clock.now();
+    let issued = vectispire_crypto::issue_session_token().map_err(|e| ApiError::internal(&e))?;
+    let session = Session {
+        token_hash: issued.hash.clone(),
+        user_id: account,
+        created_at: now,
+        last_seen_at: now,
+        expires_at: now + state.sessions.absolute_lifetime,
+    };
+    sessions::insert(
+        &state.db,
+        &session,
+        Origin {
+            user_agent,
+            ip_address,
+        },
+    )
+    .await?;
+    Ok(Issued {
+        token: issued.token,
+        expires_at: session.expires_at,
+    })
+}
+
+/// The cookie the identity provider's redirect leaves (Java's `OidcConfiguration.HANDOFF_COOKIE`).
+const HANDOFF_COOKIE: &str = "zs_handoff";
+
+/// The hand-off cookie's value, when the request carries a non-blank one.
+fn handoff_token(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|line| line.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find(|(name, value)| *name == HANDOFF_COOKIE && !value.trim().is_empty())
+        .map(|(_, value)| value.to_owned())
+}
+
+/// `POST /api/v1/auth/session/exchange`: trades the single sign-on's hand-off cookie for a session of its
+/// own, **once** — the hand-off row is consumed, and of two exchanges of one cookie only the one whose
+/// delete removed it is answered with a session. The cookie is cleared whatever the outcome: it is worth
+/// one attempt. This build opens no hand-off (single sign-on is not ported); one a provider's sign-on left
+/// is still honoured here, by the same rules.
+pub async fn exchange(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let Some(token) = handoff_token(&headers) else {
+        return ApiError::unauthorized("No sign-on to complete.").into_response();
+    };
+    let cleared = [(
+        header::SET_COOKIE,
+        HeaderValue::from_static("zs_handoff=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"),
+    )];
+    match exchanged(&state, &token).await {
+        Ok(answer) => (cleared, Json(answer)).into_response(),
+        Err(refusal) => (cleared, refusal).into_response(),
+    }
+}
+
+async fn exchanged(state: &AppState, token: &str) -> ApiResult<LoginResponse> {
+    let expired = || ApiError::unauthorized("This sign-on has expired.");
+    let hash = vectispire_crypto::handoff_hash_of(token);
+    let Some(handoff) = sessions::handoff(&state.db, &hash).await? else {
+        return Err(expired());
+    };
+    // Its lifetime is the cookie's: a cookie the browser kept, or a value copied out of a log, is worth
+    // nothing after it.
+    if handoff.created_at + HANDOFF_LIFETIME < state.clock.now() {
+        sessions::delete(&state.db, &hash).await?;
+        return Err(expired());
+    }
+    let Some(account) = users::find_by_id(&state.db, handoff.user_id)
+        .await?
+        .filter(|a| a.active)
+    else {
+        sessions::delete(&state.db, &hash).await?;
+        return Err(ApiError::unauthorized("Account not found."));
+    };
+    if !sessions::consume(&state.db, &hash).await? {
+        return Err(expired());
+    }
+    let issued = open_session(
+        state,
+        account.id,
+        handoff.user_agent.as_deref(),
+        handoff.ip_address.as_deref(),
+    )
+    .await?;
+    Ok(LoginResponse {
+        token: Some(issued.token),
+        expires_at: Some(issued.expires_at),
+        user: Some(summary(&account)),
+        mfa_required: false,
+        mfa_token: None,
+    })
 }
 
 /// Single sign-on is not ported: password sign-in only, which the screen reads.

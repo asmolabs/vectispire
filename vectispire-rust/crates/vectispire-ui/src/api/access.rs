@@ -1,0 +1,97 @@
+//! The access screens' calls: the sign-in's second step, one's own second factor, the account requests
+//! of four-eyes, a team's own channel.
+
+use super::{Api, ApiResult};
+use serde::{Deserialize, Serialize};
+use vectispire_domain::account_admin::AccountSummary;
+use vectispire_domain::account_requests::{AccountRequestListing, AccountRequestView};
+use vectispire_domain::api::LoginResponse;
+use vectispire_domain::mfa::{
+    MfaDisableRequest, MfaDisabled, MfaEnableRequest, MfaEnabled, MfaSetup, MfaVerifyRequest,
+};
+use vectispire_domain::team::{TeamSummary, WebhookRequest};
+
+/// What an account's creation or change came to: filed under four-eyes — the request — or applied —
+/// the account. Read by shape: only a request carries `kind` and `requestedById`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum AccountOutcome {
+    Filed(AccountRequestView),
+    Applied(AccountSummary),
+}
+
+#[derive(Serialize)]
+struct Nothing {}
+
+impl Api {
+    /// The second step of a sign-in: the challenge's token and a code, for the session.
+    pub async fn verify_mfa(&self, challenge: String, code: String) -> ApiResult<LoginResponse> {
+        let body = MfaVerifyRequest {
+            mfa_token: Some(challenge),
+            code: Some(code),
+        };
+        self.post("/api/v1/auth/mfa/verify", &body, None).await
+    }
+
+    pub async fn mfa_setup(&self, token: &str) -> ApiResult<MfaSetup> {
+        self.post("/api/v1/auth/mfa/setup", &Nothing {}, Some(token))
+            .await
+    }
+
+    pub async fn mfa_enable(
+        &self,
+        token: &str,
+        password: String,
+        secret: String,
+        code: String,
+    ) -> ApiResult<MfaEnabled> {
+        let body = MfaEnableRequest {
+            password: Some(password),
+            secret: Some(secret),
+            code: Some(code),
+        };
+        self.post("/api/v1/auth/mfa/enable", &body, Some(token))
+            .await
+    }
+
+    pub async fn mfa_disable(&self, token: &str, code: String) -> ApiResult<MfaDisabled> {
+        let body = MfaDisableRequest { code: Some(code) };
+        self.post("/api/v1/auth/mfa/disable", &body, Some(token))
+            .await
+    }
+
+    /// Every request waiting, oldest first.
+    pub async fn account_requests(&self, token: &str) -> ApiResult<AccountRequestListing> {
+        self.get("/api/v1/account-requests", token).await
+    }
+
+    pub async fn approve_request(&self, token: &str, id: i64) -> ApiResult<AccountSummary> {
+        self.post(
+            &format!("/api/v1/account-requests/{id}/approve"),
+            &Nothing {},
+            Some(token),
+        )
+        .await
+    }
+
+    pub async fn reject_request(&self, token: &str, id: i64) -> ApiResult<()> {
+        self.post(
+            &format!("/api/v1/account-requests/{id}/reject"),
+            &Nothing {},
+            Some(token),
+        )
+        .await
+    }
+
+    /// Sets the team's own channel; empty removes it. Write-only: nothing answers the URL back.
+    pub async fn set_team_webhook(
+        &self,
+        token: &str,
+        id: i64,
+        url: String,
+    ) -> ApiResult<TeamSummary> {
+        let body = WebhookRequest { url: Some(url) };
+        self.put(&format!("/api/v1/teams/{id}/webhook"), &body, token)
+            .await
+    }
+}
