@@ -53,6 +53,7 @@ Ce répertoire répertorie l'ensemble des décisions structurelles d'architectur
 | [0047](0047-patch-releases-carry-no-migration.md) | Une version corrective ne porte aucune migration | acceptée |
 | [0049](0049-each-scan-keeps-its-evidence.md) | Chaque scan garde une trace signée de la façon dont ses scanners ont tourné, avec leur sortie brute | acceptée |
 | [0050](0050-a-standing-triage-rule-decides-new-issues-it-never-hides-a-finding.md) | Une règle de triage permanente décide des nouvelles issues qu'elle reconnaît à leur création, approuvée comme la décision qu'elle répète ; elle ne cache jamais un constat | acceptée |
+| [0051](0051-asvs-is-a-checklist-template-a-model-suggests-a-person-answers.md) | OWASP ASVS 5 est livré en modèles de checklist générés ; un modèle d'IA peut suggérer une réponse, avec des citations vérifiées, jamais la donner ; les checklists d'un projet montrent leur progression d'une révision à l'autre | proposée |
 
 **Sur la longueur.** Les ADR [0004](0004-sqlite-and-postgresql-only.md),
 [0008](0008-postgresql-and-mysql.md) et [0011](0011-liquibase-rather-than-flyway.md) sont courtes
