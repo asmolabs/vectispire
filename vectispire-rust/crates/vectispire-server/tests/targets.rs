@@ -832,9 +832,7 @@ async fn the_same_repository_branch_and_sub_path_is_refused_as_a_twin() {
     // A row filed twice before the rule keeps its settings editable; it holds no guard.
     fixtures::execute(
         &app.db,
-        &format!(
-            "insert into t_repository (url, branch, name, url_identity) values ('https://github.com/org/api.git', 'main', 'old twin', 'github.com/org/api')"
-        ),
+        "insert into t_repository (url, branch, name, url_identity) values ('https://github.com/org/api.git', 'main', 'old twin', 'github.com/org/api')",
     )
     .await
     .expect("legacy twin");

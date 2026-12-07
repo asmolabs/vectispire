@@ -5,11 +5,8 @@
 
 use crate::{Database, Result, on};
 use vectispire_domain::issue::TriageStatus;
-use vectispire_domain::license_policy::{ComponentRow, LicenceFinding, LicensePolicy, ScanSbom};
+use vectispire_domain::license_policy::LicensePolicy;
 use vectispire_domain::scorecard::GradingRow;
-
-/// Scans per `in (…)`: far under every engine's bind-parameter ceiling.
-const SCAN_BATCH: usize = 1_000;
 
 /// The repository's badge token: `None` when the repository does not exist, `Some(None)` when nothing
 /// is published.
@@ -136,112 +133,9 @@ pub async fn license_policy(db: &Database) -> Result<LicensePolicy> {
     ))
 }
 
-/// What the repository's licence inventory is read from: its scans with their SBOMs, their component
-/// rows in scan and row order, and their licence findings.
-#[derive(Debug, Default)]
-pub struct LicenceRows {
-    pub scans: Vec<ScanSbom>,
-    pub components: Vec<ComponentRow>,
-    pub findings: Vec<LicenceFinding>,
-}
-
-#[derive(sqlx::FromRow)]
-struct ScanRow {
-    id: i64,
-    repo_id: Option<i64>,
-    container_id: Option<i64>,
-    sbom: Option<String>,
-}
-
-#[derive(sqlx::FromRow)]
-struct ComponentNameRow {
-    scan_id: Option<i64>,
-    name: Option<String>,
-    version: Option<String>,
-    origin: Option<String>,
-    scanned_version: Option<String>,
-    declared_license: Option<String>,
-}
-
-#[derive(sqlx::FromRow)]
-struct FindingRow {
-    id: i64,
-    scan_id: Option<i64>,
-    identifier: Option<String>,
-    package_name: Option<String>,
-    package_version: Option<String>,
-}
-
-/// The rows of every scan naming the repository.
+/// The rows of every scan naming the repository — the licences screen's read, narrowed to one repository.
 pub async fn licence_rows(db: &Database, repository: i64) -> Result<LicenceRows> {
-    let scans: Vec<ScanRow> = on!(db, |pool, engine| {
-        sqlx::query_as(
-            &engine.sql("select id, repo_id, container_id, sbom from t_scan where repo_id = ?"),
-        )
-        .bind(repository)
-        .fetch_all(pool)
-        .await?
-    });
-    let ids: Vec<i64> = scans.iter().map(|scan| scan.id).collect();
-    let mut rows = LicenceRows {
-        scans: scans
-            .into_iter()
-            .map(|scan| ScanSbom {
-                id: scan.id,
-                repo_id: scan.repo_id,
-                container_id: scan.container_id,
-                sbom: scan.sbom,
-            })
-            .collect(),
-        ..LicenceRows::default()
-    };
-    // The batches go in id order, each ordered by scan and row: the rows come in scan and row order.
-    let mut sorted = ids;
-    sorted.sort_unstable();
-    for batch in sorted.chunks(SCAN_BATCH) {
-        // `chunks` yields no empty batch: no `in ()` reaches an engine.
-        let marks = vec!["?"; batch.len()].join(", ");
-        let components: Vec<ComponentNameRow> = on!(db, |pool, engine| {
-            let text = format!(
-                "select scan_id, name, version, origin, scanned_version, declared_license from t_component
-                  where scan_id in ({marks}) order by scan_id, id"
-            );
-            let sql = engine.sql(&text);
-            let mut query = sqlx::query_as::<_, ComponentNameRow>(&sql);
-            for id in batch {
-                query = query.bind(*id);
-            }
-            query.fetch_all(pool).await?
-        });
-        rows.components
-            .extend(components.into_iter().map(|c| ComponentRow {
-                scan_id: c.scan_id,
-                name: c.name,
-                version: c.version,
-                origin: c.origin,
-                scanned_version: c.scanned_version,
-                declared_license: c.declared_license,
-            }));
-        let findings: Vec<FindingRow> = on!(db, |pool, engine| {
-            let text = format!(
-                "select id, scan_id, identifier, package_name, package_version from t_finding
-                  where scan_id in ({marks}) and (lower(type) = 'license' or lower(source) like '%license%')"
-            );
-            let sql = engine.sql(&text);
-            let mut query = sqlx::query_as::<_, FindingRow>(&sql);
-            for id in batch {
-                query = query.bind(*id);
-            }
-            query.fetch_all(pool).await?
-        });
-        rows.findings
-            .extend(findings.into_iter().map(|f| LicenceFinding {
-                id: f.id,
-                scan_id: f.scan_id,
-                identifier: f.identifier,
-                package_name: f.package_name,
-                package_version: f.package_version,
-            }));
-    }
-    Ok(rows)
+    crate::licenses::rows(db, crate::licenses::Scans::Repository(repository)).await
 }
+
+pub use crate::licenses::LicenceRows;

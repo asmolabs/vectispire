@@ -90,3 +90,37 @@ impl<S: Send + Sync, const LIMIT: usize> FromRequest<S> for RawBody<LIMIT> {
         }
     }
 }
+
+/// A JSON body a route reads when one is sent — Java's `@RequestBody(required = false)`: no body is
+/// `None`; a body is held to [`Body`]'s rules.
+#[derive(Debug)]
+pub struct OptionalBody<T>(pub Option<T>);
+
+impl<S: Send + Sync, T: DeserializeOwned> FromRequest<S> for OptionalBody<T> {
+    type Rejection = ApiError;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
+        let (parts, body) = request.into_parts();
+        let bytes =
+            match axum::body::Bytes::from_request(Request::from_parts(parts.clone(), body), state)
+                .await
+            {
+                Ok(bytes) => bytes,
+                Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+                    return Err(ApiError::new(
+                        StatusCode::PAYLOAD_TOO_LARGE,
+                        ProblemCode::ContentTooLarge,
+                        "The request body is too large.",
+                    ));
+                }
+                Err(_) => return Err(ApiError::bad_request(UNREADABLE)),
+            };
+        if bytes.is_empty() {
+            return Ok(Self(None));
+        }
+        let request = Request::from_parts(parts, axum::body::Body::from(bytes));
+        Body::<T>::from_request(request, state)
+            .await
+            .map(|Body(value)| Self(Some(value)))
+    }
+}

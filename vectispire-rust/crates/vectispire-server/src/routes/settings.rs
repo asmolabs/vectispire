@@ -1,0 +1,366 @@
+//! `/api/v1/settings` — the catalogue, read by every account and written by the governance writers,
+//! and the four credentials written by routes of their own (Java's `SettingsController`). **A screen's
+//! routes**: camelCase, and the words — labels, help — are the interface's; the rules, the refusals, the
+//! stored values and the audit sentences are Java's (`SettingsAdministrationService`).
+//!
+//! **Who may change what is the domain's** ([`settings::plan`]): the governor's rules, the
+//! administrator's destinations, the security lead's parameters. A credential is written only by its
+//! own route, sealed, and its value is never returned — nor audited.
+//!
+//! **Failed closed where a check is not ported**: a new tracker CA (`PinnedCa`), the CA's own reading,
+//! and the AI endpoint's test answer 503 rather than store or claim what this build cannot check.
+
+use crate::auth::{Administrator, AnyAccount, Caller, SecurityLead};
+use crate::error::{ApiError, ApiResult};
+use crate::extract::Body;
+use crate::state::AppState;
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use std::sync::Arc;
+use vectispire_crypto::{Context, FORMAT_PREFIX, SecretState, open_with_any};
+use vectispire_domain::audit::AuditOperation;
+use vectispire_domain::outbound::Policy;
+use vectispire_domain::problem::ProblemCode;
+use vectispire_domain::settings::{
+    self, AiProvider, Catalogue, Credential, CredentialState, NewCredential, OversizedCredential,
+    SaveRefusal, SecretRequest, Setting, Snapshot, TicketCaState, TicketTokenState, TokenRequest,
+    Updated, acknowledgement_rows,
+};
+use vectispire_domain::siem::SecurityEventType;
+use vectispire_domain::text::java_trim;
+use vectispire_storage::settings_admin::{self as store, ChannelOff};
+
+/// A sealed value Vault holds: not opened by this build.
+const VAULT_PREFIX: &str = "vault:";
+
+/// The problem a disabled integration is refused with: its key as a member, so a screen names it in
+/// its own language.
+pub(super) fn integration_disabled(key: &str) -> ApiError {
+    let mut error = ApiError {
+        code: "integration-disabled".to_owned(),
+        ..ApiError::new(
+            StatusCode::CONFLICT,
+            ProblemCode::Conflict,
+            SaveRefusal::IntegrationDisabled(key.to_owned()).to_string(),
+        )
+    };
+    error
+        .members
+        .insert("integration".to_owned(), key.to_owned().into());
+    error
+}
+
+impl From<SaveRefusal> for ApiError {
+    fn from(refusal: SaveRefusal) -> Self {
+        match refusal {
+            SaveRefusal::Invalid(detail) => Self::bad_request(detail),
+            SaveRefusal::Forbidden(detail) => Self::forbidden(detail),
+            SaveRefusal::IntegrationDisabled(key) => integration_disabled(&key),
+            SaveRefusal::Unavailable(detail) => Self::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                ProblemCode::Unavailable,
+                detail,
+            ),
+        }
+    }
+}
+
+impl From<OversizedCredential> for ApiError {
+    fn from(error: OversizedCredential) -> Self {
+        Self::bad_request(error.to_string())
+    }
+}
+
+/// `GET /api/v1/settings`: the catalogue and the values this reader may see.
+pub async fn catalogue(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount>,
+) -> ApiResult<Json<Catalogue>> {
+    let snapshot = store::snapshot(&state.db).await?;
+    Ok(Json(Catalogue::for_reader(&snapshot, caller.account.role)))
+}
+
+/// A member's value: a string, or `null` for empty. Anything else is a client bug.
+fn members(
+    body: serde_json::Map<String, serde_json::Value>,
+) -> ApiResult<Vec<(String, Option<String>)>> {
+    body.into_iter()
+        .map(|(key, value)| match value {
+            serde_json::Value::String(text) => Ok((key, Some(text))),
+            serde_json::Value::Null => Ok((key, None)),
+            _ => Err(ApiError::bad_request(format!(
+                "The value of \"{}\" is a string, or null to clear it.",
+                key.chars().take(64).collect::<String>()
+            ))),
+        })
+        .collect()
+}
+
+/// `PUT /api/v1/settings`: every change validated, then all written in one transaction, then audited
+/// — forwarded to the SIEM when one of them decides what the deployment protects.
+pub async fn update(
+    State(state): State<AppState>,
+    caller: Caller<SecurityLead>,
+    Body(body): Body<serde_json::Map<String, serde_json::Value>>,
+) -> ApiResult<Json<Updated>> {
+    let body = members(body)?;
+    let snapshot = store::snapshot(&state.db).await?;
+    let plan = settings::plan(&body, caller.account.role, &snapshot)?;
+    if let Some((provider, url)) = &plan.internal_destination {
+        hold_internal(&state, *provider, url).await?;
+    }
+    let mut writes = plan.changes.clone();
+    if let Some(acknowledgement) = &plan.acknowledgement {
+        writes.extend(acknowledgement_rows(
+            acknowledgement,
+            &caller.account.username,
+            state.clock.now(),
+        ));
+    }
+    store::save(&state.db, &plan.channels, &writes)
+        .await?
+        .map_err(|ChannelOff(channel)| integration_disabled(channel.integration_key()))?;
+    let record = caller.record(
+        AuditOperation::SettingUpdated,
+        plan.keys(),
+        plan.description(),
+    );
+    state
+        .audit(if plan.governs_security() {
+            record.signalling(SecurityEventType::SecuritySettingChanged)
+        } else {
+            record
+        })
+        .await;
+    Ok(Json(Updated {
+        updated: plan.changes.len(),
+    }))
+}
+
+/// `AiReviewService.requireLocalUnlessAcknowledged`: the review's own guard, run early — the name is
+/// resolved and a public address refused, so "looks internal" is never the test.
+async fn hold_internal(state: &AppState, provider: AiProvider, url: &str) -> ApiResult<()> {
+    let guard = Arc::clone(&state.outbound);
+    let owned = url.to_owned();
+    let checked = tokio::task::spawn_blocking(move || {
+        guard.validate(&owned, Policy::InternalRequired, provider.url_label())
+    })
+    .await
+    .map_err(|failure| ApiError::internal(&failure))?;
+    checked.map(|_| ()).map_err(|refused| {
+        ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            ProblemCode::UnsafeUrl,
+            refused.to_string(),
+        )
+    })
+}
+
+/// Whether a stored credential is one this installation can use: a clear value written before it was
+/// encrypted still is; a sealed one only if a configured key opens it.
+fn opens(state: &AppState, stored: &str, context: &Context) -> bool {
+    let stored = java_trim(stored);
+    if stored.is_empty() {
+        return false;
+    }
+    if !stored.starts_with(FORMAT_PREFIX) && !stored.starts_with(VAULT_PREFIX) {
+        return true;
+    }
+    open_with_any(&state.keys, stored, context).state != SecretState::Unreadable
+}
+
+const fn context(credential: Credential) -> fn() -> Context {
+    match credential {
+        Credential::TicketToken => Context::ticket_token,
+        Credential::WebhookSigningSecret => Context::notification_webhook_secret,
+        Credential::OpenaiKey => Context::openai_key,
+        Credential::TicketWebhookSecret => Context::ticket_webhook_secret,
+    }
+}
+
+/// Seals and stores a credential, or clears it, and records that it changed — never with its value.
+async fn store_credential(
+    state: &AppState,
+    caller: &Caller<Administrator>,
+    credential: NewCredential,
+) -> ApiResult<bool> {
+    let kind = credential.credential;
+    let stored = match &credential.value {
+        Some(plain) => super::credentials::sealed(state, plain, &context(kind)())?,
+        None => String::new(),
+    };
+    store::put_credential(
+        &state.db,
+        kind.setting(),
+        &stored,
+        kind == Credential::TicketToken,
+    )
+    .await?;
+    let cleared = credential.value.is_none();
+    state
+        .audit(
+            caller
+                .record(
+                    AuditOperation::SettingUpdated,
+                    kind.setting().key(),
+                    kind.audit_description(cleared),
+                )
+                .signalling(SecurityEventType::SecuritySettingChanged),
+        )
+        .await;
+    Ok(!cleared)
+}
+
+async fn token_state(state: &AppState, configured: bool) -> ApiResult<TicketTokenState> {
+    let rows = store::token_rows(&state.db).await?;
+    let snapshot = store::snapshot(&state.db).await?;
+    Ok(TicketTokenState::read(configured, &rows, &snapshot))
+}
+
+/// `PUT /api/v1/settings/ticket-token`: what is known of the previous token is forgotten with it.
+///
+/// The tracker is not asked about the new token here — the tracker client is not ported — so the
+/// answer says what is stored: an expiry declared by an administrator, or unknown.
+pub async fn set_ticket_token(
+    State(state): State<AppState>,
+    caller: Caller<Administrator>,
+    Body(body): Body<TokenRequest>,
+) -> ApiResult<Json<TicketTokenState>> {
+    let credential = NewCredential::parse(Credential::TicketToken, body.token.as_deref())?;
+    let configured = store_credential(&state, &caller, credential).await?;
+    Ok(Json(token_state(&state, configured).await?))
+}
+
+/// `GET /api/v1/settings/ticket-token`: the token's state, never the token.
+pub async fn ticket_token(
+    State(state): State<AppState>,
+    _caller: Caller<AnyAccount>,
+) -> ApiResult<Json<TicketTokenState>> {
+    let snapshot = store::snapshot(&state.db).await?;
+    let configured = opens(
+        &state,
+        snapshot.value(Setting::TicketToken),
+        &Context::ticket_token(),
+    );
+    Ok(Json(token_state(&state, configured).await?))
+}
+
+async fn set_secret(
+    state: &AppState,
+    caller: &Caller<Administrator>,
+    credential: Credential,
+    body: &SecretRequest,
+) -> ApiResult<Json<CredentialState>> {
+    let credential = NewCredential::parse(credential, body.secret.as_deref())?;
+    let configured = store_credential(state, caller, credential).await?;
+    Ok(Json(CredentialState { configured }))
+}
+
+/// `PUT /api/v1/settings/webhook-secret`: the signing secret of every outbound webhook message.
+pub async fn set_webhook_secret(
+    State(state): State<AppState>,
+    caller: Caller<Administrator>,
+    Body(body): Body<SecretRequest>,
+) -> ApiResult<Json<CredentialState>> {
+    set_secret(&state, &caller, Credential::WebhookSigningSecret, &body).await
+}
+
+/// `PUT /api/v1/settings/ai-openai-key`.
+pub async fn set_openai_key(
+    State(state): State<AppState>,
+    caller: Caller<Administrator>,
+    Body(body): Body<SecretRequest>,
+) -> ApiResult<Json<CredentialState>> {
+    set_secret(&state, &caller, Credential::OpenaiKey, &body).await
+}
+
+/// `PUT /api/v1/settings/ticket-webhook-secret`: what the tracker presents when it calls us.
+pub async fn set_ticket_webhook_secret(
+    State(state): State<AppState>,
+    caller: Caller<Administrator>,
+    Body(body): Body<SecretRequest>,
+) -> ApiResult<Json<CredentialState>> {
+    set_secret(&state, &caller, Credential::TicketWebhookSecret, &body).await
+}
+
+async fn stored(state: &AppState, setting: Setting) -> ApiResult<String> {
+    let snapshot: Snapshot = store::snapshot(&state.db).await?;
+    Ok(snapshot.value(setting).to_owned())
+}
+
+/// `GET /api/v1/settings/webhook-secret`: read from the row, not decrypted — an undecryptable secret
+/// is still a configured one, and "not configured" would send an operator to replace what receivers
+/// still hold.
+pub async fn webhook_secret(
+    State(state): State<AppState>,
+    _caller: Caller<AnyAccount>,
+) -> ApiResult<Json<CredentialState>> {
+    let stored = stored(&state, Setting::NotificationWebhookSecret).await?;
+    Ok(Json(CredentialState {
+        configured: !java_trim(&stored).is_empty(),
+    }))
+}
+
+/// `GET /api/v1/settings/ai-openai-key`: whether a key is stored, read without decrypting it.
+pub async fn openai_key(
+    State(state): State<AppState>,
+    _caller: Caller<AnyAccount>,
+) -> ApiResult<Json<CredentialState>> {
+    let stored = stored(&state, Setting::AiReviewOpenaiKey).await?;
+    Ok(Json(CredentialState {
+        configured: !java_trim(&stored).is_empty(),
+    }))
+}
+
+/// `GET /api/v1/settings/ticket-webhook-secret`: configured when it is a secret the webhook can use.
+pub async fn ticket_webhook_secret(
+    State(state): State<AppState>,
+    _caller: Caller<AnyAccount>,
+) -> ApiResult<Json<CredentialState>> {
+    let stored = stored(&state, Setting::TicketWebhookSecret).await?;
+    Ok(Json(CredentialState {
+        configured: opens(&state, &stored, &Context::ticket_webhook_secret()),
+    }))
+}
+
+/// `GET /api/v1/settings/ticket-ca`: nothing pinned is answered; a pinned CA is not read by this build
+/// (`PinnedCa` is not ported) and fails closed rather than be shown as unreadable.
+pub async fn ticket_ca(
+    State(state): State<AppState>,
+    _caller: Caller<Administrator>,
+) -> ApiResult<Json<TicketCaState>> {
+    let stored = stored(&state, Setting::TicketCaPem).await?;
+    if java_trim(&stored).is_empty() {
+        return Ok(Json(TicketCaState {
+            pinned: false,
+            subject: None,
+            not_after: None,
+        }));
+    }
+    Err(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        ProblemCode::Unavailable,
+        "A tracker CA is pinned, and this version cannot read its certificate to describe it.",
+    ))
+}
+
+/// `POST /api/v1/settings/ollama-test`: a provider switched off is refused as every feature refuses it;
+/// the test itself fails closed — the model review is not ported, and "unreachable" would send the
+/// operator to check a network path that is fine.
+pub async fn test_model_endpoint(
+    State(state): State<AppState>,
+    _caller: Caller<SecurityLead>,
+) -> ApiResult<Json<CredentialState>> {
+    let snapshot = store::snapshot(&state.db).await?;
+    let provider = AiProvider::of(snapshot.value(Setting::AiReviewProvider));
+    let key = provider.integration_key();
+    if !snapshot.enabled_integrations.contains(&key) {
+        return Err(integration_disabled(&key));
+    }
+    Err(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        ProblemCode::Unavailable,
+        "The connection test of the model endpoint is not available in this version.",
+    ))
+}

@@ -13,6 +13,7 @@ use vectispire_domain::exports::cyclonedx::{ListedComponent, NewestScan};
 use vectispire_domain::exports::exportable::IssueRecord;
 use vectispire_domain::exports::{FindingRecord, MAX_EXPORTED};
 use vectispire_domain::instant::Instant;
+use vectispire_domain::inventory::completion::Origin;
 use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
 use vectispire_domain::visibility::Visibility;
 
@@ -285,6 +286,8 @@ struct NewestRow {
     container_id: Option<i64>,
     id: i64,
     has_sbom: i64,
+    #[sqlx(try_from = "time::OffsetDateTime")]
+    created_at: Instant,
 }
 
 /// Each target's newest completed scan (the highest id) and whether it holds an SBOM; a target with
@@ -309,7 +312,7 @@ pub async fn newest_completed(
         }
         let rows: Vec<NewestRow> = on!(db, |pool, engine| {
             let sql = format!(
-                "select s.repo_id, s.container_id, s.id, {} as has_sbom from t_scan s
+                "select s.repo_id, s.container_id, s.id, {} as has_sbom, s.created_at from t_scan s
                   where s.{column} in ({ids})
                     and s.id = (select max(l.id) from t_scan l where l.{column} = s.{column} and l.status = 'completed')",
                 engine.flag("s.has_sbom")
@@ -325,6 +328,7 @@ pub async fn newest_completed(
                     NewestScan {
                         scan_id: row.id,
                         has_sbom: flag(row.has_sbom),
+                        created_at: row.created_at,
                     },
                 );
             }
@@ -339,6 +343,8 @@ struct ComponentRow {
     name: String,
     version: Option<String>,
     purl: Option<String>,
+    kind: Option<String>,
+    origin: Option<String>,
 }
 
 /// The components the inventory holds for these scans, by id.
@@ -349,7 +355,7 @@ pub async fn components_of(db: &Database, scans: &[i64]) -> Result<Vec<ListedCom
     let ids = literal_list(scans.iter().copied());
     let rows: Vec<ComponentRow> = on!(db, |pool, engine| {
         let sql = format!(
-            "select scan_id, name, version, purl from t_component where scan_id in ({ids}) order by id"
+            "select scan_id, name, version, purl, `type` as kind, origin from t_component where scan_id in ({ids}) order by id"
         );
         sqlx::query_as::<_, ComponentRow>(&engine.sql(&sql))
             .fetch_all(pool)
@@ -362,6 +368,8 @@ pub async fn components_of(db: &Database, scans: &[i64]) -> Result<Vec<ListedCom
             name: r.name,
             version: r.version,
             purl: r.purl,
+            kind: r.kind,
+            origin: Origin::of_stored(r.origin.as_deref()),
         })
         .collect())
 }

@@ -25,7 +25,7 @@ This document records how the requirements of the OWASP Application Security Ver
 | V5 File Handling | 1 | 0 | 0 | 0 | 8 | 9 |
 | V6 Authentication | 15 | 2 | 14 | 0 | 4 | 35 |
 | V7 Session Management | 12 | 1 | 2 | 0 | 3 | 18 |
-| V8 Authorization | 4 | 2 | 0 | 0 | 1 | 7 |
+| V8 Authorization | 6 | 0 | 0 | 0 | 1 | 7 |
 | V9 Self-contained Tokens | 0 | 0 | 0 | 0 | 7 | 7 |
 | V10 OAuth and OIDC | 0 | 0 | 29 | 0 | 0 | 29 |
 | V11 Cryptography | 13 | 1 | 0 | 0 | 0 | 14 |
@@ -35,7 +35,7 @@ This document records how the requirements of the OWASP Application Security Ver
 | V15 Secure Coding and Architecture | 8 | 3 | 1 | 0 | 1 | 13 |
 | V16 Security Logging and Error Handling | 13 | 3 | 0 | 0 | 0 | 16 |
 | V17 WebRTC | 0 | 0 | 0 | 0 | 7 | 7 |
-| **Total** | **118** | **24** | **47** | **5** | **59** | **253** |
+| **Total** | **120** | **22** | **47** | **5** | **59** | **253** |
 
 ## Open items
 
@@ -67,8 +67,6 @@ Every requirement not implemented, level 1 first: what an assessor reads first, 
 | V7.4.5 | 2 | ❌ To do | Account administration (including closing an account's sessions) is not ported. |
 | V7.5.1 | 2 | 🟡 Partial | The password change requires the current password; the other attributes (e-mail, MFA) have no route yet. |
 | V7.5.2 | 2 | ❌ To do | No screen lists one's sessions (none in Java either). |
-| V8.1.2 | 2 | 🟡 Partial | No field-level rule exists yet; Java's (settings withheld from non-administrators) will come with the settings module. |
-| V8.2.3 | 2 | 🟡 Partial | See V8.1.2: responses are typed views (`vectispire_domain::api`), so no hidden field leaks, but no field-level rule exists yet. |
 | V10.1.1, V10.1.2, V10.2.1, V10.2.2, V10.3.1, V10.3.2, V10.3.3, V10.3.4, V10.4.6, V10.4.7, V10.4.8, V10.4.9, V10.4.10, V10.4.11, V10.5.1, V10.5.2, V10.5.3, V10.5.4, V10.5.5, V10.6.1, V10.6.2, V10.7.1, V10.7.2, V10.7.3 | 2 | ❌ To do | Single sign-on (OIDC, Java's `OidcProperties`) is not ported: `GET /auth/methods` answers `configured: false`, and no OAuth flow exists in this build. |
 | V11.1.1 | 2 | 🟡 Partial | Rotation is supported (`ENCRYPTION_KEY` with `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`, current tried first) and documented for Java (`docs/*/KEY_ROTATION*`); the re-encryption job is not ported. |
 | V12.1.2 | 2 | ⚠️ Accepted deviation | TLS is terminated by the proxy in front of the control plane, as for Java; the control plane listens in plain HTTP behind it. The proxy's configuration (TLS 1.2+, cipher suites) is the deployment's. |
@@ -399,10 +397,10 @@ mirror and the SIEM export are not ported.
 | Requirement | L | ASVS requirement (official text) | Status | Implementation | Proof |
 |---|---|---|---|---|---|
 | V8.1.1 | 1 | Verify that authorization documentation defines rules for restricting function-level and data-specific access based on consumer permissions and resource attributes. | ✅ Implemented | Documented in the annex "Authorization". | review |
-| V8.1.2 | 2 | Verify that authorization documentation defines rules for field-level access restrictions (both read and write) based on consumer permissions and resource attributes. Note that these rules might depend on other attribute values of the relevant data object, such as state or status. | 🟡 Partial | No field-level rule exists yet; Java's (settings withheld from non-administrators) will come with the settings module. | review |
+| V8.1.2 | 2 | Verify that authorization documentation defines rules for field-level access restrictions (both read and write) based on consumer permissions and resource attributes. Note that these rules might depend on other attribute values of the relevant data object, such as state or status. | ✅ Implemented | Field-level rules are the settings catalogue's: a credential's value leaves for nobody, a secret's only for an administrator; who may change a field is `Setting::writable_by` and the save's own `plan` — the governor's rules, the administrator's destinations — refused field by field, and a withheld value never compared with a guess. | `crates/vectispire-domain/src/settings/tests.rs (a_credential_leaves_for_nobody_and_a_secret_only_for_an_administrator, a_credentials_destination_moves_in_an_administrators_hands_only_when_it_moves), crates/vectispire-server/tests/configuration.rs (every_account_reads_the_catalogue_and_a_secret_only_reaches_an_administrator, the_governors_rules_and_the_administrators_destinations_are_theirs_alone)` |
 | V8.2.1 | 1 | Verify that the application ensures that function-level access is restricted to consumers with explicit permissions. | ✅ Implemented | Each handler names its requirement as a type, `Caller<R>`; the extractor refuses before the handler runs and audits `ACCESS_DENIED`. A route without it is anonymous and listed in `ANONYMOUS`, which a test holds against the router. | `crates/vectispire-server/tests/http.rs (every_route_refuses_the_anonymous_unless_listed, a_role_marker_is_not_authorization)` |
 | V8.2.2 | 1 | Verify that the application ensures that data-specific access is restricted to consumers with explicit permissions to specific data items to mitigate insecure direct object reference (IDOR) and broken object level authorization (BOLA). | ✅ Implemented | A role is not authorization over data: the caller's `Visibility` (own grants, teams', projects') narrows the query before paging, and a target outside it is answered 404, never 403. | `crates/vectispire-server/tests/http.rs (a_role_marker_is_not_authorization, gate_inputs_and_refusals), crates/vectispire-storage/tests/database.rs (visibility_follows_grants_teams_and_projects), crates/vectispire-server/tests/credentials.rs (filing_into_a_project_moves_who_sees_the_target, a_hidden_target_is_neither_filed_nor_removed)` |
-| V8.2.3 | 2 | Verify that the application ensures that field-level access is restricted to consumers with explicit permissions to specific fields to mitigate broken object property level authorization (BOPLA). | 🟡 Partial | See V8.1.2: responses are typed views (`vectispire_domain::api`), so no hidden field leaks, but no field-level rule exists yet. | review |
+| V8.2.3 | 2 | Verify that the application ensures that field-level access is restricted to consumers with explicit permissions to specific fields to mitigate broken object property level authorization (BOPLA). | ✅ Implemented | Responses are typed views (`vectispire_domain::api` and each module's), so no hidden field leaks; the settings' values are withheld field by field (V8.1.2), and the licences' estate figures — counts no route can narrow afterwards — are a 404 for a reader who does not see the whole estate. | `crates/vectispire-server/tests/configuration.rs (a_reader_sees_the_licences_of_their_own_targets_only, an_images_scan_that_is_a_hidden_repositorys_shows_nothing_of_that_repository)` |
 | V8.3.1 | 1 | Verify that the application enforces authorization rules at a trusted service layer and doesn't rely on controls that an untrusted consumer could manipulate, such as client-side JavaScript. | ✅ Implemented | Every decision is the server's; the interface hides what the server refuses anyway. | `crates/vectispire-server/tests/http.rs` |
 | V8.4.1 | 2 | Verify that multi-tenant applications use cross-tenant controls to ensure consumer operations will never affect tenants with which they do not have permissions to interact. | ➖ Not applicable | Single-tenant: one organisation per installation. | review |
 

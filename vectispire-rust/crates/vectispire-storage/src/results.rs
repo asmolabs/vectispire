@@ -3,11 +3,12 @@
 //! completed. Half of it would leave a scan completed whose issues say otherwise, or the reverse.
 
 use crate::backlog::{self, Fold, FoldError, WRITE_ATTEMPTS};
-use crate::{Database, StorageError, inventory, notifications, on, outbox};
+use crate::{Database, StorageError, inventory, notifications, on, outbox, reactions};
 use vectispire_domain::dependency_graph::DependencyGraph;
 use vectispire_domain::ingest::Observed;
 use vectispire_domain::instant::Instant;
 use vectispire_domain::outbox::Outgoing;
+use vectispire_domain::reactions::Evidence;
 use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::scan_artifacts::ScanArtifacts;
 use vectispire_domain::scan_result::ResultColumns;
@@ -214,6 +215,18 @@ async fn write(
             })?;
         for message in &addressed {
             outbox::enqueue_in(&mut transaction, &message.message, message.team_id, now).await?;
+        }
+        // A repository's completed scan is new evidence: what reacts to it — a draft checklist's
+        // measured lines, the OWASP report after a scan — is queued here, committing with the scan
+        // (Java's `ScanDispatcher.announce`). Never for a failed scan, never for an image.
+        if let (ScanTarget::Repository(repository), ScanStatus::Completed) =
+            (observed.observation.target, columns.status)
+        {
+            let scanned = Evidence::Scanned {
+                repository,
+                scan_id,
+            };
+            reactions::queue_in(&mut transaction, scanned, now).await?;
         }
         transaction.commit().await?;
         Ok(Recorded::Accepted {

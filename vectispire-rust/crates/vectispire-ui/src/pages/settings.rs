@@ -1,0 +1,332 @@
+//! The settings: the catalogue by section, each value with its words in the reader's language, and the
+//! four credentials written by routes of their own. **Who may change what is the domain's**
+//! (`Setting::writable_by`), the same rule the server's save applies: a field the reader may not change
+//! is shown and not offered. A save sends only what changed — a secret is never sent back.
+
+use super::failure_text;
+use crate::api::{Api, ApiFailure};
+use crate::app::use_lang;
+use crate::i18n::configuration::{Words, section};
+use crate::i18n::{Lang, fill, setting_words};
+use crate::session::use_session;
+use dioxus::prelude::*;
+use std::collections::BTreeMap;
+use vectispire_domain::role::Role;
+use vectispire_domain::settings::{
+    Credential, Section, Setting, SettingType, SettingView, TicketTokenState,
+};
+
+/// The values a reader edits, by key, starting from what the server answered.
+pub type Draft = BTreeMap<Setting, String>;
+
+/// The catalogue as editable rows — a pure component: the draft is the caller's, each edit an event.
+#[component]
+pub fn SettingsCatalogue(
+    lang: Lang,
+    settings: Vec<SettingView>,
+    draft: Draft,
+    role: Option<Role>,
+    on_edit: EventHandler<(Setting, String)>,
+) -> Element {
+    let l = lang;
+    let sections: Vec<Section> = Section::ALL.to_vec();
+    rsx! {
+        for current in sections {
+            {
+                let rows: Vec<SettingView> = settings.iter().filter(|s| s.section == current).cloned().collect();
+                rsx! {
+                    if !rows.is_empty() {
+                        fieldset { key: "{current}",
+                            legend { {section(current).get(l)} }
+                            for view in rows {
+                                SettingRow { key: "{view.key}", lang: l, view: view.clone(),
+                                    value: draft.get(&view.key).cloned(),
+                                    writable: role.is_some_and(|r| view.key.writable_by(r)),
+                                    on_edit }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn SettingRow(
+    lang: Lang,
+    view: SettingView,
+    value: Option<String>,
+    writable: bool,
+    on_edit: EventHandler<(Setting, String)>,
+) -> Element {
+    let l = lang;
+    let key = view.key;
+    let id = view.key.key();
+    let shown = value.clone().unwrap_or_default();
+    let control = match (view.setting_type, &value) {
+        // Withheld from this reader: nothing to show, nothing to send back.
+        (_, None) => rsx! { em { {Words::SettingsWithheld.get(l)} } },
+        (SettingType::Boolean, Some(v)) => rsx! {
+            input { id: "{id}", r#type: "checkbox", checked: v == "true", disabled: !writable,
+                onchange: move |e| on_edit.call((key, if e.checked() { "true".to_owned() } else { "false".to_owned() })) }
+        },
+        (SettingType::Integer, Some(_)) => rsx! {
+            input { id: "{id}", r#type: "number", min: "0", value: "{shown}", disabled: !writable,
+                oninput: move |e| on_edit.call((key, e.value())) }
+        },
+        (SettingType::Severity, Some(_)) => rsx! {
+            select { id: "{id}", value: "{shown}", disabled: !writable,
+                onchange: move |e| on_edit.call((key, e.value())),
+                for severity in ["critical", "high", "medium", "low"] {
+                    option { value: "{severity}", selected: shown == severity,
+                        {super::words::severity(l, Some(severity))} }
+                }
+            }
+        },
+        (SettingType::Text, Some(_)) => rsx! {
+            input { id: "{id}", value: "{shown}", disabled: !writable,
+                oninput: move |e| on_edit.call((key, e.value())) }
+        },
+    };
+    rsx! {
+        div { class: "setting",
+            label { r#for: "{id}", {setting_words::label(l, view.key)} }
+            {control}
+            small { {setting_words::help(l, view.key)} }
+            if !view.configured {
+                small { class: "hint", {Words::SettingsDefaultNeverSet.get(l)} }
+            }
+            if view.governor_only && !writable {
+                small { class: "hint", {Words::SettingsGovernorOnly.get(l)} }
+            } else if view.administrator_only && !writable {
+                small { class: "hint", {Words::SettingsAdministratorOnly.get(l)} }
+            }
+        }
+    }
+}
+
+/// The changes a save sends: every key whose draft differs from what was read.
+#[must_use]
+pub fn changes(read: &[SettingView], draft: &Draft) -> serde_json::Map<String, serde_json::Value> {
+    read.iter()
+        .filter_map(|view| {
+            let edited = draft.get(&view.key)?;
+            (Some(edited) != view.value.as_ref())
+                .then(|| (view.key.key().to_owned(), edited.clone().into()))
+        })
+        .collect()
+}
+
+const CREDENTIALS: [(Credential, Words); 4] = [
+    (Credential::TicketToken, Words::SettingsTicketToken),
+    (
+        Credential::WebhookSigningSecret,
+        Words::SettingsWebhookSecret,
+    ),
+    (Credential::OpenaiKey, Words::SettingsOpenaiKey),
+    (
+        Credential::TicketWebhookSecret,
+        Words::SettingsTicketWebhookSecret,
+    ),
+];
+
+/// What the tracker token's state says, in the reader's language.
+#[must_use]
+pub fn token_health(lang: Lang, state: &TicketTokenState) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let (Some(status), Some(since)) = (state.refused_status, state.refused_since) {
+        lines.push(fill(
+            Words::SettingsTokenRefused.get(lang),
+            &[
+                ("status", &status.to_string()),
+                ("date", &super::words::day(since)),
+            ],
+        ));
+    }
+    lines.push(state.expires_at.map_or_else(
+        || Words::SettingsTokenExpiryUnknown.get(lang).to_owned(),
+        |at| {
+            fill(
+                Words::SettingsTokenExpiresOn.get(lang),
+                &[("date", &super::words::day(at))],
+            )
+        },
+    ));
+    if state.state == Some(vectispire_domain::settings::TrackerState::Suspended) {
+        lines.push(fill(
+            Words::SettingsTrackerSuspended.get(lang),
+            &[(
+                "integration",
+                state.integration.as_deref().unwrap_or_default(),
+            )],
+        ));
+    }
+    lines
+}
+
+#[component]
+pub fn Settings() -> Element {
+    let l = use_lang()();
+    let session = use_session();
+    let api = use_context::<Api>();
+    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let role = session().and_then(|s| s.role());
+    let administers = role.is_some_and(Role::is_administrative);
+    let tests_model = role.is_some_and(Role::can_write_governance);
+    let mut catalogue = use_resource({
+        let api = api.clone();
+        move || {
+            let api = api.clone();
+            let token = token();
+            async move { api.settings(&token).await }
+        }
+    });
+    let mut credentials = use_resource({
+        let api = api.clone();
+        move || {
+            let api = api.clone();
+            let token = token();
+            async move {
+                let mut states = BTreeMap::new();
+                for (credential, _) in CREDENTIALS {
+                    if let Ok(state) = api.credential_state(&token, credential).await {
+                        states.insert(credential, state.configured);
+                    }
+                }
+                states
+            }
+        }
+    });
+    let mut ticket = use_resource({
+        let api = api.clone();
+        move || {
+            let api = api.clone();
+            let token = token();
+            async move { api.ticket_token_state(&token).await.ok() }
+        }
+    });
+    let mut draft = use_signal(Draft::new);
+    let mut typed = use_signal(BTreeMap::<Credential, String>::new);
+    let mut error = use_signal(|| None::<String>);
+    let mut notice = use_signal(|| None::<String>);
+    let refused = move |what: Words, failure: &ApiFailure| {
+        format!("{} {}", what.get(l), failure_text(l, failure))
+    };
+
+    // The draft starts from what the server answered, and is read again after a save.
+    use_effect(move || {
+        if let Some(Ok(read)) = &*catalogue.read() {
+            draft.set(
+                read.settings
+                    .iter()
+                    .filter_map(|s| s.value.clone().map(|v| (s.key, v)))
+                    .collect(),
+            );
+        }
+    });
+
+    let save = {
+        let api = api.clone();
+        move |_| {
+            let Some(Ok(read)) = catalogue.read().clone() else {
+                return;
+            };
+            let sent = changes(&read.settings, &draft());
+            if sent.is_empty() {
+                notice.set(Some(Words::SettingsNothingChanged.get(l).to_owned()));
+                return;
+            }
+            let api = api.clone();
+            spawn(async move {
+                match api.save_settings(&token(), &sent).await {
+                    Ok(_) => {
+                        error.set(None);
+                        notice.set(Some(Words::SettingsSaved.get(l).to_owned()));
+                        catalogue.restart();
+                    }
+                    Err(failure) => {
+                        notice.set(None);
+                        error.set(Some(refused(Words::SettingsErrorSave, &failure)));
+                    }
+                }
+            });
+        }
+    };
+
+    let store_credential = {
+        let api = api.clone();
+        move |credential: Credential| {
+            let api = api.clone();
+            let value = typed().get(&credential).cloned().unwrap_or_default();
+            spawn(async move {
+                match api.set_credential(&token(), credential, &value).await {
+                    Ok(_) => {
+                        typed.write().remove(&credential);
+                        error.set(None);
+                        notice.set(Some(Words::SettingsCredentialSaved.get(l).to_owned()));
+                        credentials.restart();
+                        ticket.restart();
+                    }
+                    Err(failure) => error.set(Some(refused(Words::SettingsErrorSave, &failure))),
+                }
+            });
+        }
+    };
+
+    let test_model = {
+        let api = api.clone();
+        move |_| {
+            let api = api.clone();
+            spawn(async move {
+                if let Err(failure) = api.test_model_endpoint(&token()).await {
+                    error.set(Some(refused(Words::SettingsTestFailed, &failure)));
+                }
+            });
+        }
+    };
+
+    let states = credentials.read().clone().unwrap_or_default();
+    rsx! {
+        section {
+            h1 { {Words::SettingsTitle.get(l)} }
+            p { class: "subtitle", {Words::SettingsSubtitle.get(l)} }
+            if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
+            if let Some(message) = notice() { p { class: "ok", role: "status", "{message}" } }
+            match &*catalogue.read() {
+                None => rsx! { p { {Words::CommonLoading.get(l)} } },
+                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {refused(Words::SettingsErrorLoad, failure)} } },
+                Some(Ok(read)) => rsx! {
+                    SettingsCatalogue { lang: l, settings: read.settings.clone(), draft: draft(), role,
+                        on_edit: move |(key, value): (Setting, String)| { draft.write().insert(key, value); } }
+                    button { r#type: "button", onclick: save.clone(), {Words::SettingsSave.get(l)} }
+                },
+            }
+            if tests_model {
+                button { r#type: "button", onclick: test_model, {Words::SettingsTestModel.get(l)} }
+            }
+            h2 { {Words::SettingsCredentialsTitle.get(l)} }
+            p { class: "hint", {Words::SettingsCredentialsHint.get(l)} }
+            for (credential, title) in CREDENTIALS {
+                div { key: "{credential}", class: "credential",
+                    strong { {title.get(l)} }
+                    " — "
+                    {if states.get(&credential).copied().unwrap_or(false) { Words::SettingsConfigured.get(l) } else { Words::SettingsNotConfigured.get(l) }}
+                    if credential == Credential::TicketToken {
+                        if let Some(Some(state)) = &*ticket.read() {
+                            for line in token_health(l, state) { p { class: "hint", "{line}" } }
+                        }
+                    }
+                    if administers {
+                        input { r#type: "password", autocomplete: "off",
+                            value: typed().get(&credential).cloned().unwrap_or_default(),
+                            oninput: move |e| { typed.write().insert(credential, e.value()); } }
+                        button { r#type: "button",
+                            onclick: { let store = store_credential.clone(); move |_| store(credential) },
+                            {Words::SettingsSave.get(l)} }
+                    }
+                }
+            }
+        }
+    }
+}

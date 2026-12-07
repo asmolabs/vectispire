@@ -1,5 +1,7 @@
 //! The HTTP client: same origin, bearer token, problems read by their `code`.
 
+mod configuration;
+
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use vectispire_domain::account_admin::{
@@ -23,6 +25,8 @@ use vectispire_domain::issue_view::{IssueDetail, IssuePage, IssueView};
 use vectispire_domain::sarif_sources::{DeclarationRequest, EnabledRequest, SarifSourceView};
 use vectispire_domain::scan_view::QueuedScan;
 use vectispire_domain::scan_view::{ScanDetail, ScanSummary};
+use vectispire_domain::solution_tree::{ProjectComponents, ProjectDetail, SolutionTree};
+use vectispire_domain::solutions::{NodeRequest, ProjectChangeRequest, ProjectView, SolutionView};
 use vectispire_domain::target::ScanTarget;
 use vectispire_domain::target_admin::{
     ContainerRequest, CredentialChoices, ProjectChoice, RepositoryRequest,
@@ -389,6 +393,76 @@ impl Api {
             .await
     }
 
+    /// The solutions tree, as far as the caller may see it.
+    pub async fn solution_tree(&self, token: &str) -> ApiResult<SolutionTree> {
+        self.get("/api/v1/solutions", token).await
+    }
+
+    pub async fn create_solution(
+        &self,
+        token: &str,
+        request: &NodeRequest,
+    ) -> ApiResult<SolutionView> {
+        self.post("/api/v1/solutions", request, Some(token)).await
+    }
+
+    /// An absent field is left alone; an empty description clears it.
+    pub async fn update_solution(
+        &self,
+        token: &str,
+        id: i64,
+        request: &NodeRequest,
+    ) -> ApiResult<SolutionView> {
+        self.patch(&format!("/api/v1/solutions/{id}"), request, token)
+            .await
+    }
+
+    /// Refused (409) while the solution still holds a project.
+    pub async fn delete_solution(&self, token: &str, id: i64) -> ApiResult<()> {
+        self.delete(&format!("/api/v1/solutions/{id}"), token).await
+    }
+
+    pub async fn create_project(
+        &self,
+        token: &str,
+        solution: i64,
+        request: &NodeRequest,
+    ) -> ApiResult<ProjectView> {
+        self.post(
+            &format!("/api/v1/solutions/{solution}/projects"),
+            request,
+            Some(token),
+        )
+        .await
+    }
+
+    /// Renames, describes, or moves the project to another solution.
+    pub async fn update_project(
+        &self,
+        token: &str,
+        id: i64,
+        request: &ProjectChangeRequest,
+    ) -> ApiResult<ProjectView> {
+        self.patch(&format!("/api/v1/projects/{id}"), request, token)
+            .await
+    }
+
+    /// Its targets return to no project and every grant naming it is revoked.
+    pub async fn delete_project(&self, token: &str, id: i64) -> ApiResult<()> {
+        self.delete(&format!("/api/v1/projects/{id}"), token).await
+    }
+
+    /// One project; 404 for one that does not exist and one the caller sees nothing of alike.
+    pub async fn project(&self, token: &str, id: i64) -> ApiResult<ProjectDetail> {
+        self.get(&format!("/api/v1/projects/{id}"), token).await
+    }
+
+    /// The components of the project's visible targets, merged, with what was read of each target.
+    pub async fn project_components(&self, token: &str, id: i64) -> ApiResult<ProjectComponents> {
+        self.get(&format!("/api/v1/projects/{id}/components"), token)
+            .await
+    }
+
     pub async fn scan_container(&self, token: &str, id: i64) -> ApiResult<QueuedScan> {
         self.post(&format!("/api/v1/containers/{id}/scan"), &(), Some(token))
             .await
@@ -409,6 +483,56 @@ impl Api {
 
     pub async fn verify_audit(&self, token: &str) -> ApiResult<AuditVerification> {
         self.get("/api/v1/audit-log/verify", token).await
+    }
+
+    /// The compliance summary of the estate, or of one target (`repo:<id>`, `container:<id>`).
+    pub async fn compliance_summary(
+        &self,
+        token: &str,
+        target: Option<&str>,
+    ) -> ApiResult<vectispire_domain::compliance::ComplianceSummary> {
+        match target {
+            // Written by this interface from the matrix it read: `repo:` or `container:` and a number.
+            Some(target) => {
+                self.get(
+                    &format!("/api/v1/compliance/summary?targetId={target}"),
+                    token,
+                )
+                .await
+            }
+            None => self.get("/api/v1/compliance/summary", token).await,
+        }
+    }
+
+    pub async fn soa_statements(
+        &self,
+        token: &str,
+    ) -> ApiResult<Vec<vectispire_domain::compliance::soa::SoaStatement>> {
+        self.get("/api/v1/compliance/soa", token).await
+    }
+
+    pub async fn soa_reviews_overdue(
+        &self,
+        token: &str,
+    ) -> ApiResult<Vec<vectispire_domain::compliance::soa::Declaration>> {
+        self.get("/api/v1/compliance/soa/reviews/overdue", token)
+            .await
+    }
+
+    pub async fn declare_control(
+        &self,
+        token: &str,
+        framework: &str,
+        control: &str,
+        request: &vectispire_domain::compliance::soa::DeclarationRequest,
+    ) -> ApiResult<vectispire_domain::compliance::soa::Declaration> {
+        // The framework's wire name and a control id of its catalogue — nothing a person typed.
+        self.put(
+            &format!("/api/v1/compliance/soa/{framework}/{control}"),
+            request,
+            token,
+        )
+        .await
     }
 
     pub async fn gate_policies(&self, token: &str) -> ApiResult<PoliciesResponse> {

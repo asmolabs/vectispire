@@ -8,6 +8,7 @@ mod api_keys;
 mod audit;
 mod auth;
 mod badges;
+mod compliance;
 mod containers;
 mod credentials;
 mod exports;
@@ -15,13 +16,19 @@ mod gate;
 mod health;
 mod imports;
 mod issues;
+mod licenses;
+mod plugins;
 mod projects;
+mod report_plugins;
 mod repositories;
+mod rule_sets;
 mod sarif_sources;
 mod scan_trigger;
 mod scans;
 mod scim;
+mod settings;
 mod siem;
+mod solutions;
 mod target_admin;
 mod teams;
 mod tickets;
@@ -87,6 +94,33 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
         .route(
             "/api/v1/containers/{id}/scan",
             post(containers::trigger_scan),
+        )
+        .route("/api/v1/compliance/summary", get(compliance::summary))
+        .route(
+            "/api/v1/compliance/frameworks/{framework}",
+            get(compliance::framework),
+        )
+        .route("/api/v1/compliance/scope", get(compliance::certified_scope))
+        .route(
+            "/api/v1/compliance/scope/repositories/{id}",
+            axum::routing::put(compliance::scope_repository),
+        )
+        .route(
+            "/api/v1/compliance/scope/containers/{id}",
+            axum::routing::put(compliance::scope_container),
+        )
+        .route("/api/v1/compliance/soa", get(compliance::statements))
+        .route(
+            "/api/v1/compliance/soa/reviews/overdue",
+            get(compliance::reviews_overdue),
+        )
+        .route(
+            "/api/v1/compliance/soa/{framework}",
+            get(compliance::statement),
+        )
+        .route(
+            "/api/v1/compliance/soa/{framework}/{control}",
+            axum::routing::put(compliance::declare),
         )
         .route("/api/v1/scans", get(scans::history))
         .route("/api/v1/scans/{id}", get(scans::detail))
@@ -207,6 +241,112 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
             "/api/v1/cyclonedx/aggregate.json",
             get(exports::aggregate_cyclonedx),
         )
+        .route(
+            "/api/v1/settings",
+            get(settings::catalogue).put(settings::update),
+        )
+        .route(
+            "/api/v1/settings/ticket-token",
+            get(settings::ticket_token).put(settings::set_ticket_token),
+        )
+        .route(
+            "/api/v1/settings/webhook-secret",
+            get(settings::webhook_secret).put(settings::set_webhook_secret),
+        )
+        .route(
+            "/api/v1/settings/ai-openai-key",
+            get(settings::openai_key).put(settings::set_openai_key),
+        )
+        .route(
+            "/api/v1/settings/ticket-webhook-secret",
+            get(settings::ticket_webhook_secret).put(settings::set_ticket_webhook_secret),
+        )
+        .route("/api/v1/settings/ticket-ca", get(settings::ticket_ca))
+        .route(
+            "/api/v1/settings/ollama-test",
+            post(settings::test_model_endpoint),
+        )
+        .route(
+            "/api/v1/rule-sets",
+            get(rule_sets::list).merge(imports::bounded::<
+                { vectispire_domain::rule_set::BODY_LIMIT },
+            >(post(rule_sets::upload))),
+        )
+        .route("/api/v1/rule-sets/coverage", get(rule_sets::coverage))
+        .route(
+            "/api/v1/rule-sets/catalogue",
+            get(rule_sets::catalogue).post(rule_sets::import_catalogue),
+        )
+        .route("/api/v1/rule-sets/{id}/impact", get(rule_sets::impact))
+        .route("/api/v1/rule-sets/{id}/activate", post(rule_sets::activate))
+        .route(
+            "/api/v1/rule-sets/deactivate/impact",
+            get(rule_sets::deactivation_impact),
+        )
+        .route("/api/v1/rule-sets/deactivate", post(rule_sets::deactivate))
+        .route(
+            "/api/v1/plugins",
+            get(plugins::list).post(plugins::register),
+        )
+        .route(
+            "/api/v1/plugins/{id}",
+            get(plugins::get).put(plugins::update),
+        )
+        .route(
+            "/api/v1/plugins/{id}/enabled",
+            axum::routing::put(plugins::set_enabled),
+        )
+        .route(
+            "/api/v1/plugins/{id}/unsigned-waiver",
+            axum::routing::put(plugins::waive_signature).delete(plugins::revoke_signature_waiver),
+        )
+        .route("/api/v1/plugins/{id}/projects", get(plugins::projects))
+        .route(
+            "/api/v1/report-plugins",
+            get(report_plugins::list).post(report_plugins::register),
+        )
+        .route(
+            "/api/v1/report-plugins/{id}",
+            get(report_plugins::get).put(report_plugins::update),
+        )
+        .route(
+            "/api/v1/report-plugins/{id}/enabled",
+            axum::routing::put(report_plugins::set_enabled),
+        )
+        .route(
+            "/api/v1/report-plugins/{id}/manifests/{digest}/approval",
+            post(report_plugins::approve),
+        )
+        .route(
+            "/api/v1/report-plugins/{id}/manifests/{digest}/withdrawal",
+            post(report_plugins::withdraw),
+        )
+        .route("/api/v1/licenses/inventory", get(licenses::inventory))
+        .route("/api/v1/licenses/summary", get(licenses::summary))
+        .route("/api/v1/licenses/conflicts", get(licenses::conflicts))
+        .route("/api/v1/licenses/matrix", get(licenses::matrix))
+        .route(
+            "/api/v1/licenses/policy",
+            get(licenses::policy).put(licenses::update_policy),
+        )
+        .route(
+            "/api/v1/projects/{id}/plugins",
+            get(plugins::project_plugins),
+        )
+        .route(
+            "/api/v1/projects/{id}/plugins/{plugin_id}",
+            axum::routing::put(plugins::activate_for_project)
+                .delete(plugins::deactivate_for_project),
+        )
+        .route(
+            "/api/v1/projects/{id}/report-plugins",
+            get(report_plugins::project_plugins),
+        )
+        .route(
+            "/api/v1/projects/{id}/report-plugins/{plugin_id}",
+            axum::routing::put(report_plugins::activate_for_project)
+                .delete(report_plugins::deactivate_for_project),
+        )
         .route("/api/v1/siem/config", get(siem::config).put(siem::save))
         .route("/api/v1/siem/test", post(siem::test))
         .route("/api/v1/users", get(accounts::list).post(accounts::create))
@@ -268,6 +408,30 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
             axum::routing::delete(credentials::remove_git_token),
         )
         .route("/api/v1/projects", get(projects::list))
+        // Every route under a project names its variable `{id}`: the router refuses two names at one
+        // place of the path.
+        .route(
+            "/api/v1/projects/{id}",
+            get(projects::get_one)
+                .patch(projects::update)
+                .delete(projects::remove),
+        )
+        .route(
+            "/api/v1/projects/{id}/components",
+            get(projects::components),
+        )
+        .route(
+            "/api/v1/solutions",
+            get(solutions::tree).post(solutions::create),
+        )
+        .route(
+            "/api/v1/solutions/{id}",
+            axum::routing::patch(solutions::update).delete(solutions::remove),
+        )
+        .route(
+            "/api/v1/solutions/{id}/projects",
+            post(solutions::create_project),
+        )
         .route(
             "/api/v1/projects/{id}/repositories/{repository_id}",
             axum::routing::put(projects::file_repository).delete(projects::unfile_repository),

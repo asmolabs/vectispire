@@ -13,8 +13,13 @@
 //! `String.strip` strips, absent collections empty, absent exit codes `[0]`, a blank output the
 //! default, an absent version `1.0`. Code that holds one hashes and writes it without checking again.
 //!
-//! Registration's rules (`validated()`, `ImageDigest`, `ManifestRules`) are not carried: nothing here
-//! registers a plugin yet, and the executor's own check is the digest.
+//! Registration's rules (`validated()`, `ImageDigest`, `ManifestRules`, the signer's key) are the
+//! registry's ([`registry`]); the executor's own check is the digest.
+
+mod registry;
+mod signer_key;
+
+pub use registry::*;
 
 use crate::digest::sha256_fields;
 use crate::rules::Language;
@@ -395,7 +400,7 @@ impl PluginSignature {
     }
 
     /// What a manifest's digest covers of the signer, in a fixed order.
-    fn digest_fields(&self) -> [Option<&str>; 4] {
+    pub(crate) fn digest_fields(&self) -> [Option<&str>; 4] {
         let form = match self.form() {
             SignatureForm::Key => "signature/key",
             SignatureForm::Keyless => "signature/keyless",

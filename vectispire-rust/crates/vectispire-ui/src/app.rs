@@ -1,12 +1,16 @@
 //! The application shell: the routes, the session, the language, the menu.
 
 use crate::api::Api;
+use crate::i18n::configuration::Words;
 use crate::i18n::{Lang, Text};
 use crate::pages::{
     Accounts, Agents, ApiKeys, AuditLog, ChangePassword, Containers, Credentials, Dashboard,
     GatePolicies, IssueDetail, Issues, Login, NotFound, Repositories, SarifSources, ScanDetail,
     Scans, Teams,
 };
+use crate::pages::{Compliance, StatementOfApplicability};
+use crate::pages::{Licenses, Plugins, RuleSets, Settings};
+use crate::pages::{ProjectPage, Solutions};
 use crate::session::{Session, SessionSignal, use_session};
 use dioxus::prelude::*;
 
@@ -26,12 +30,20 @@ pub enum Route {
         Issues {},
         #[route("/issues/:id")]
         IssueDetail { id: i64 },
+        #[route("/solutions")]
+        Solutions {},
+        #[route("/projects/:id")]
+        ProjectPage { id: i64 },
         #[route("/scans")]
         Scans {},
         #[route("/scans/:id")]
         ScanDetail { id: i64 },
         #[route("/audit-log")]
         AuditLog {},
+        #[route("/compliance")]
+        Compliance {},
+        #[route("/compliance/soa")]
+        StatementOfApplicability {},
         #[route("/gate-policies")]
         GatePolicies {},
         #[route("/agents")]
@@ -42,6 +54,14 @@ pub enum Route {
         Teams {},
         #[route("/api-keys")]
         ApiKeys {},
+        #[route("/settings")]
+        Settings {},
+        #[route("/rule-sets")]
+        RuleSets {},
+        #[route("/plugins")]
+        Plugins {},
+        #[route("/licenses")]
+        Licenses {},
         #[route("/sarif-sources")]
         SarifSources {},
     #[end_layout]
@@ -97,10 +117,17 @@ fn Shell() -> Element {
                 Link { to: Route::Containers {}, {Text::MenuContainers.get(l)} }
                 Link { to: Route::Issues {}, {Text::MenuIssues.get(l)} }
                 Link { to: Route::Scans {}, {Text::HistoryScans.get(l)} }
+                Link { to: Route::Solutions {}, {Text::MenuSolutions.get(l)} }
+                Link { to: Route::Compliance {}, {Text::MenuCompliance.get(l)} }
+                Link { to: Route::Licenses {}, {Words::MenuLicenses.get(l)} }
+                Link { to: Route::Plugins {}, {Words::MenuPlugins.get(l)} }
+                Link { to: Route::Settings {}, {Words::MenuSettings.get(l)} }
                 if signed_in.can_read_governance() {
                     Link { to: Route::GatePolicies {}, {Text::MenuGatePolicies.get(l)} }
+                    Link { to: Route::StatementOfApplicability {}, {Text::MenuSoa.get(l)} }
                     Link { to: Route::AuditLog {}, {Text::MenuAuditLog.get(l)} }
                     Link { to: Route::SarifSources {}, {Text::MenuSarifSources.get(l)} }
+                    Link { to: Route::RuleSets {}, {Words::MenuRuleSets.get(l)} }
                 }
                 if signed_in.can_administer() {
                     Link { to: Route::Agents {}, {Text::MenuAgents.get(l)} }

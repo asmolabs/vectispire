@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64.workspace = true
 time.workspace = true
 crc32fast.workspace = true
 miniz_oxide.workspace = true

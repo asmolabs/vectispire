@@ -270,7 +270,10 @@ RULES = {
 
     # ------------------------------------------------------------------ V8 Authorization
     "V8.1.1": rule("done", "Documented in the annex \"Authorization\".", "Documenté dans l'annexe « Autorisation »."),
-    "V8.1.2": rule("partial", "No field-level rule exists yet; Java's (settings withheld from non-administrators) will come with the settings module.", "Aucune règle par champ n'existe encore ; celles de Java (réglages masqués aux non-administrateurs) viendront avec le module des réglages."),
+    "V8.1.2": rule("done",
+        "Field-level rules are the settings catalogue's: a credential's value leaves for nobody, a secret's only for an administrator; who may change a field is `Setting::writable_by` and the save's own `plan` — the governor's rules, the administrator's destinations — refused field by field, and a withheld value never compared with a guess.",
+        "Les règles par champ sont celles du catalogue des réglages : la valeur d'un identifiant ne sort pour personne, celle d'un secret pour un administrateur seulement ; qui peut modifier un champ est `Setting::writable_by` et le `plan` de l'enregistrement — les règles du gouverneur, les destinations de l'administrateur — refusé champ par champ, et une valeur masquée jamais comparée à une supposition.",
+        f"{DOM}/src/settings/tests.rs (a_credential_leaves_for_nobody_and_a_secret_only_for_an_administrator, a_credentials_destination_moves_in_an_administrators_hands_only_when_it_moves), {SRV}/tests/configuration.rs (every_account_reads_the_catalogue_and_a_secret_only_reaches_an_administrator, the_governors_rules_and_the_administrators_destinations_are_theirs_alone)"),
     "V8.2.1": rule("done",
         "Each handler names its requirement as a type, `Caller<R>`; the extractor refuses before the handler runs and audits `ACCESS_DENIED`. A route without it is anonymous and listed in `ANONYMOUS`, which a test holds against the router.",
         "Chaque gestionnaire nomme son exigence par un type, `Caller<R>` ; l'extracteur refuse avant l'exécution du gestionnaire et audite `ACCESS_DENIED`. Une route sans lui est anonyme et listée dans `ANONYMOUS`, ce qu'un test confronte au routeur.",
@@ -279,7 +282,10 @@ RULES = {
         "A role is not authorization over data: the caller's `Visibility` (own grants, teams', projects') narrows the query before paging, and a target outside it is answered 404, never 403.",
         "Un rôle n'autorise pas l'accès aux données : la `Visibility` de l'appelant (ses droits, ceux de ses équipes, de ses projets) restreint la requête avant la pagination, et une cible hors de celle-ci répond 404, jamais 403.",
         f"{HTTP} (a_role_marker_is_not_authorization, gate_inputs_and_refusals), {DB} (visibility_follows_grants_teams_and_projects), {SRV}/tests/credentials.rs (filing_into_a_project_moves_who_sees_the_target, a_hidden_target_is_neither_filed_nor_removed)"),
-    "V8.2.3": rule("partial", "See V8.1.2: responses are typed views (`vectispire_domain::api`), so no hidden field leaks, but no field-level rule exists yet.", "Voir V8.1.2 : les réponses sont des vues typées (`vectispire_domain::api`), aucun champ caché ne fuit donc, mais aucune règle par champ n'existe encore."),
+    "V8.2.3": rule("done",
+        "Responses are typed views (`vectispire_domain::api` and each module's), so no hidden field leaks; the settings' values are withheld field by field (V8.1.2), and the licences' estate figures — counts no route can narrow afterwards — are a 404 for a reader who does not see the whole estate.",
+        "Les réponses sont des vues typées (`vectispire_domain::api` et celles de chaque module), aucun champ caché ne fuit donc ; les valeurs des réglages sont masquées champ par champ (V8.1.2), et les chiffres du parc pour les licences — des totaux qu'aucune route ne peut restreindre après coup — répondent 404 à qui ne voit pas tout le parc.",
+        f"{SRV}/tests/configuration.rs (a_reader_sees_the_licences_of_their_own_targets_only, an_images_scan_that_is_a_hidden_repositorys_shows_nothing_of_that_repository)"),
     "V8.3.1": rule("done", "Every decision is the server's; the interface hides what the server refuses anyway.", "Chaque décision est celle du serveur ; l'interface masque ce que le serveur refuse de toute façon.", f"{HTTP}"),
     "V8.4.1": rule("na", "Single-tenant: one organisation per installation.", "Mono-locataire : une organisation par installation."),
 

@@ -330,6 +330,26 @@ async fn detected_languages(
     db: &Database,
     repositories: &[i64],
 ) -> Result<HashMap<i64, Vec<String>>> {
+    Ok(newest_languages(db, repositories)
+        .await?
+        .into_iter()
+        .map(|(repository, languages)| {
+            (
+                repository,
+                languages
+                    .into_iter()
+                    .map(|language| language.wire_name().to_owned())
+                    .collect(),
+            )
+        })
+        .collect())
+}
+
+/// [`detected_languages`], as the enumeration — the solutions tree's union is taken over them.
+pub(crate) async fn newest_languages(
+    db: &Database,
+    repositories: &[i64],
+) -> Result<HashMap<i64, BTreeSet<Language>>> {
     let mut detected = HashMap::new();
     for batch in repositories.chunks(BATCH) {
         let rows: Vec<(i64, Option<String>)> = on!(db, |pool, _engine| {
@@ -356,13 +376,10 @@ async fn detected_languages(
 
 /// `DetectedLanguages.read`: each name trimmed and case-folded, unknown ones dropped, in the
 /// enumeration's order — which is the alphabetical order of the wire names.
-fn languages(column: &str) -> Vec<String> {
+fn languages(column: &str) -> BTreeSet<Language> {
     column
         .split(',')
         .filter_map(|name| Language::from_wire(&java_trim(name).to_lowercase()))
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .map(|language| language.wire_name().to_owned())
         .collect()
 }
 
@@ -398,7 +415,7 @@ mod tests {
     fn languages_are_read_leniently_and_sorted() {
         assert_eq!(
             languages(" Rust ,java,cobol,,java"),
-            vec!["java".to_owned(), "rust".to_owned()]
+            BTreeSet::from([Language::Java, Language::Rust])
         );
         assert!(languages("").is_empty());
     }

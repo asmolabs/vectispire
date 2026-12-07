@@ -4074,6 +4074,7 @@ dependencies = [
 name = "vectispire-domain"
 version = "1.0.0"
 dependencies = [
+ "base64 0.22.1",
  "crc32fast",
  "hex",
  "hmac",

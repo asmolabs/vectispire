@@ -161,6 +161,15 @@ const ROUTES: &[(Method, &str)] = &[
     (Method::GET, "/api/v1/audit-log"),
     (Method::GET, "/api/v1/audit-log/operation-types"),
     (Method::GET, "/api/v1/audit-log/verify"),
+    (Method::GET, "/api/v1/compliance/summary"),
+    (Method::GET, "/api/v1/compliance/frameworks/dora"),
+    (Method::GET, "/api/v1/compliance/scope"),
+    (Method::PUT, "/api/v1/compliance/scope/repositories/1"),
+    (Method::PUT, "/api/v1/compliance/scope/containers/1"),
+    (Method::GET, "/api/v1/compliance/soa"),
+    (Method::GET, "/api/v1/compliance/soa/ISO_27001"),
+    (Method::GET, "/api/v1/compliance/soa/reviews/overdue"),
+    (Method::PUT, "/api/v1/compliance/soa/ISO_27001/ISO-A.8.8"),
     (Method::GET, "/api/v1/repositories"),
     (Method::POST, "/api/v1/repositories"),
     (Method::GET, "/api/v1/repositories/credentials"),
@@ -186,6 +195,15 @@ const ROUTES: &[(Method, &str)] = &[
     (Method::DELETE, "/api/v1/projects/1/repositories/1"),
     (Method::PUT, "/api/v1/projects/1/containers/1"),
     (Method::DELETE, "/api/v1/projects/1/containers/1"),
+    (Method::GET, "/api/v1/projects/1"),
+    (Method::PATCH, "/api/v1/projects/1"),
+    (Method::DELETE, "/api/v1/projects/1"),
+    (Method::GET, "/api/v1/projects/1/components"),
+    (Method::GET, "/api/v1/solutions"),
+    (Method::POST, "/api/v1/solutions"),
+    (Method::PATCH, "/api/v1/solutions/1"),
+    (Method::DELETE, "/api/v1/solutions/1"),
+    (Method::POST, "/api/v1/solutions/1/projects"),
     (Method::GET, "/actuator/health"),
     (Method::POST, "/api/v1/gate"),
     (Method::GET, "/api/v1/gate/policies"),
@@ -2877,6 +2895,116 @@ async fn a_result_folds_into_the_backlog_and_completes_the_scan() {
     assert_eq!(queued, 2);
 }
 
+/// Java's `ScanDispatcher.announce`: a repository's completed scan queues what reacts to it, in its
+/// transaction — the draft checklist's answers (on by default), the OWASP report only while both of its
+/// switches are on; a failed scan queues nothing.
+#[tokio::test]
+async fn a_completed_scan_queues_its_reactions_and_a_failed_one_none() {
+    let app = App::new("agent_result_reactions").await;
+    let key = app.agent(AGENT, "edge-1", None).await;
+    let repository = fixtures::repository(&app.db, "https://git.example/team/api.git", "api")
+        .await
+        .expect("repository");
+    let lease = app.clock.now() + Duration::minutes(5);
+    let queued = |scan: i64| {
+        let db = app.db.clone();
+        async move {
+            fixtures::pairs(
+                &db,
+                &format!(
+                    "select message_type, payload from t_outbox_message
+                      where message_type in ('checklist_answer', 'owasp_report')
+                        and payload like '%\"repository_id\":{repository}%' and (message_type = 'checklist_answer' or payload like '%\"scan_id\":{scan},%')
+                      order by message_type"
+                ),
+            )
+            .await
+            .expect("outbox")
+        }
+    };
+    let completed = json!({"sbom": {"source": {"type": "directory"}, "artifacts": []}, "dependencies": [], "duration": "PT1S"});
+
+    let first = fixtures::claimed_scan(&app.db, repository, AGENT, 1, lease, app.clock.now())
+        .await
+        .expect("scan");
+    assert_eq!(
+        app.submit(&key, first, &completed, None).await.0,
+        StatusCode::OK
+    );
+    let rows = queued(first).await;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].0, "checklist_answer");
+    let payload: Value = serde_json::from_str(&rows[0].1).expect("json");
+    assert_eq!(payload["repository_id"], json!(repository));
+    assert!(payload["message_id"].is_string());
+
+    // Both switches on: the report is asked too, naming the scan.
+    fixtures::execute(&app.db, "insert into t_setting (`key`, value) values ('ai_review_owasp_after_scan', 'true'), ('ai_review_enabled', 'true')").await.expect("switches");
+    fixtures::execute(
+        &app.db,
+        "delete from t_outbox_message where message_type in ('checklist_answer', 'owasp_report')",
+    )
+    .await
+    .expect("cleared");
+    let second = fixtures::claimed_scan(&app.db, repository, AGENT, 2, lease, app.clock.now())
+        .await
+        .expect("scan");
+    assert_eq!(
+        app.submit(&key, second, &completed, None).await.0,
+        StatusCode::OK
+    );
+    let types: Vec<String> = queued(second).await.into_iter().map(|(t, _)| t).collect();
+    assert_eq!(types, ["checklist_answer", "owasp_report"]);
+
+    // The checklists' switch off, and a failed scan: nothing is queued for either.
+    fixtures::execute(
+        &app.db,
+        "insert into t_setting (`key`, value) values ('checklist_auto_answer', 'false')",
+    )
+    .await
+    .expect("switch");
+    fixtures::execute(
+        &app.db,
+        "update t_setting set value = 'false' where `key` = 'ai_review_enabled'",
+    )
+    .await
+    .expect("switch");
+    fixtures::execute(
+        &app.db,
+        "delete from t_outbox_message where message_type in ('checklist_answer', 'owasp_report')",
+    )
+    .await
+    .expect("cleared");
+    let third = fixtures::claimed_scan(&app.db, repository, AGENT, 3, lease, app.clock.now())
+        .await
+        .expect("scan");
+    assert_eq!(
+        app.submit(&key, third, &completed, None).await.0,
+        StatusCode::OK
+    );
+    assert!(queued(third).await.is_empty());
+    fixtures::execute(&app.db, "update t_setting set value = 'true' where `key` in ('checklist_auto_answer', 'ai_review_enabled')").await.expect("switches");
+    let fourth = fixtures::claimed_scan(&app.db, repository, AGENT, 4, lease, app.clock.now())
+        .await
+        .expect("scan");
+    let failed =
+        json!({"failures": [{"step": "sbom", "reason": "syft exited 1"}], "duration": "PT1S"});
+    assert_eq!(
+        app.submit(&key, fourth, &failed, None).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        fixtures::texts(
+            &app.db,
+            &format!("select status from t_scan where id = {fourth}")
+        )
+        .await
+        .expect("status"),
+        ["failed"]
+    );
+    assert!(queued(fourth).await.is_empty());
+}
+
 #[tokio::test]
 async fn a_result_is_refused_unsigned_from_a_pinned_agent_unreadable_or_too_large() {
     use vectispire_crypto::attestation::{Report, sign};
@@ -3164,14 +3292,19 @@ async fn a_result_queues_its_notification_with_it_and_the_relay_sends_it_through
         StatusCode::OK
     );
 
-    // Queued with the result, in its transaction: the audit entry and the scan's notification.
+    // Queued with the result, in its transaction: the audit entry, the scan's notification, and the
+    // checklists' answer a repository's completed scan asks for (left to a Java relay: this one does
+    // not deliver it, and the relay below takes only its own two types).
     let queued = fixtures::texts(
         &app.db,
         "select message_type from t_outbox_message order by message_type",
     )
     .await
     .expect("queued");
-    assert_eq!(queued, ["agent_result_audit", "scan_delta"]);
+    assert_eq!(
+        queued,
+        ["agent_result_audit", "checklist_answer", "scan_delta"]
+    );
 
     // The relay hands it to the pinned sender, which asks the guard at the send: in this test nothing
     // resolves, so the attempt fails, is recorded with its reason, and waits for the next.

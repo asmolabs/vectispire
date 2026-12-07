@@ -199,6 +199,21 @@ impl LicensePolicy {
         }
     }
 
+    #[must_use]
+    pub const fn disallowed_categories(&self) -> &BTreeSet<LicenseRiskCategory> {
+        &self.disallowed_categories
+    }
+
+    #[must_use]
+    pub const fn allowed(&self) -> &BTreeSet<String> {
+        &self.allowed
+    }
+
+    #[must_use]
+    pub const fn disallowed(&self) -> &BTreeSet<String> {
+        &self.disallowed
+    }
+
     /// `isCompliant`: refused by name, else allowed by name, else judged by its category.
     #[must_use]
     pub fn is_compliant(&self, license: &str) -> bool {
@@ -244,6 +259,7 @@ pub struct ComponentRow {
     pub scan_id: Option<i64>,
     pub name: Option<String>,
     pub version: Option<String>,
+    pub purl: Option<String>,
     pub origin: Option<String>,
     pub scanned_version: Option<String>,
     pub declared_license: Option<String>,
@@ -257,6 +273,7 @@ pub struct LicenceFinding {
     pub identifier: Option<String>,
     pub package_name: Option<String>,
     pub package_version: Option<String>,
+    pub purl: Option<String>,
 }
 
 /// An SBOM that did not parse: its scan's licences are missing from the inventory, and the caller says so.
@@ -265,17 +282,50 @@ pub struct UnreadableSbom {
     pub scan_id: i64,
 }
 
-/// The licences of a target's inventory, one per entry — `inventoryOf`'s three passes over these scans:
-/// their SBOMs (Syft's `artifacts`), their component rows (a build SBOM's completing the scanner's), and
-/// their licence findings.
+/// One entry of an inventory before the policy judges it and its target is named — Java's
+/// `LicenceLedger.Raw`: its name, its version as read, its package URL, its licence, and its scan's target.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawEntry {
+    pub name: Option<String>,
+    /// `None` when none was read: the key holds it as `""`, the entry as `"unknown"`.
+    pub raw_version: Option<String>,
+    pub purl: Option<String>,
+    pub license: String,
+    pub repo_id: Option<i64>,
+    pub container_id: Option<i64>,
+}
+
+impl RawEntry {
+    fn of(
+        scan: &ScanSbom,
+        name: Option<String>,
+        raw_version: Option<String>,
+        purl: Option<String>,
+        license: String,
+    ) -> Self {
+        Self {
+            name,
+            raw_version,
+            purl,
+            license,
+            repo_id: scan.repo_id,
+            container_id: scan.container_id,
+        }
+    }
+}
+
+/// The entries of a target's inventory, keyed by target, name and version — `inventoryOf`'s three passes
+/// over these scans: their SBOMs (Syft's `artifacts`), their component rows (a build SBOM's completing the
+/// scanner's), and their licence findings. The scans are read in identifier order, so of two scans
+/// declaring one component the newer one's entry stands.
 #[must_use]
-pub fn licences(
+pub fn entries(
     scans: &[ScanSbom],
     components: &[ComponentRow],
     findings: &[LicenceFinding],
-) -> (Vec<String>, Vec<UnreadableSbom>) {
+) -> (Vec<RawEntry>, Vec<UnreadableSbom>) {
     let by_id: BTreeMap<i64, &ScanSbom> = scans.iter().map(|scan| (scan.id, scan)).collect();
-    let mut entries: HashMap<String, String> = HashMap::new();
+    let mut entries: HashMap<String, RawEntry> = HashMap::new();
     let mut unreadable = Vec::new();
 
     for scan in by_id.values() {
@@ -295,10 +345,17 @@ pub fn licences(
                 if java_strip(&name).is_empty() {
                     continue;
                 }
-                let version = artifact.path("version").text_or_none().unwrap_or_default();
+                let version = artifact.path("version").text_or_none();
+                let purl = artifact.path("purl").text_or_none();
                 entries.insert(
-                    format!("{prefix}{name}:{version}"),
-                    declared_or_unknown(artifact),
+                    format!("{prefix}{name}:{}", version.as_deref().unwrap_or_default()),
+                    RawEntry::of(
+                        scan,
+                        Some(name),
+                        version,
+                        purl,
+                        declared_or_unknown(artifact),
+                    ),
                 );
             }
         }
@@ -314,6 +371,15 @@ pub fn licences(
             "{prefix}{}",
             component.version.as_deref().unwrap_or_default()
         );
+        let entry = |license: String| {
+            RawEntry::of(
+                scan,
+                component.name.clone(),
+                component.version.clone(),
+                component.purl.clone(),
+                license,
+            )
+        };
         let origin = component.origin.as_deref();
         if matches!(origin, Some("build" | "both")) {
             // A build SBOM completed the scan (decision 0039): the build's version, and its licence
@@ -324,9 +390,9 @@ pub fn licences(
                     component.scanned_version.as_deref().unwrap_or_default()
                 );
                 if scanned_key == key {
-                    entries.get(&key).cloned()
+                    entries.get(&key).map(|e| e.license.clone())
                 } else {
-                    entries.remove(&scanned_key)
+                    entries.remove(&scanned_key).map(|e| e.license)
                 }
             } else {
                 None
@@ -338,12 +404,14 @@ pub fn licences(
             {
                 Some(declared) => declared.to_owned(),
                 None => scanned
-                    .or_else(|| entries.get(&key).cloned())
+                    .or_else(|| entries.get(&key).map(|e| e.license.clone()))
                     .unwrap_or_else(|| UNDECLARED.to_owned()),
             };
-            entries.insert(key, license);
+            entries.insert(key, entry(license));
         } else {
-            entries.entry(key).or_insert_with(|| UNDECLARED.to_owned());
+            entries
+                .entry(key)
+                .or_insert_with(|| entry(UNDECLARED.to_owned()));
         }
     }
 
@@ -357,21 +425,41 @@ pub fn licences(
             continue;
         };
         // A finding replaces whatever its key held: the scanner's licence finding is the newest word.
+        let name = finding
+            .package_name
+            .clone()
+            .unwrap_or_else(|| "unknown".to_owned());
         let key = format!(
-            "{}{}:{}",
+            "{}{name}:{}",
             scan.key_prefix(),
-            finding.package_name.as_deref().unwrap_or("unknown"),
             finding.package_version.as_deref().unwrap_or_default()
         );
         entries.insert(
             key,
-            finding
-                .identifier
-                .clone()
-                .unwrap_or_else(|| UNDECLARED.to_owned()),
+            RawEntry::of(
+                scan,
+                Some(name),
+                finding.package_version.clone(),
+                finding.purl.clone(),
+                finding
+                    .identifier
+                    .clone()
+                    .unwrap_or_else(|| UNDECLARED.to_owned()),
+            ),
         );
     }
     (entries.into_values().collect(), unreadable)
+}
+
+/// The licences of a target's inventory, one per entry.
+#[must_use]
+pub fn licences(
+    scans: &[ScanSbom],
+    components: &[ComponentRow],
+    findings: &[LicenceFinding],
+) -> (Vec<String>, Vec<UnreadableSbom>) {
+    let (entries, unreadable) = entries(scans, components, findings);
+    (entries.into_iter().map(|e| e.license).collect(), unreadable)
 }
 
 /// How many of these licences the policy refuses — each judged once per answer, as Java judges it.

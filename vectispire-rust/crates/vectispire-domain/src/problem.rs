@@ -21,6 +21,10 @@ wire_enum! {
         TargetAlreadyRegistered => "target-already-registered",
         NotAttestable => "not-attestable",
         SolutionNotEmpty => "solution-not-empty",
+        /// A solution name another holds, case aside.
+        SolutionNameTaken => "solution-name-taken",
+        /// A project name the solution it is (or would end up) in already holds, case aside.
+        ProjectNameTaken => "project-name-taken",
         PluginConflict => "plugin-conflict",
         PreconditionFailed => "precondition-failed",
         EncryptionKeyMissing => "encryption-key-missing",
@@ -85,6 +89,10 @@ pub struct Problem {
     /// leads to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub existing_repository_id: Option<i64>,
+    /// The facts a refusal's sentence states, as members a screen reads without parsing it — Java's
+    /// extension members (`affectedIssues`, `integration`…).
+    #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub members: serde_json::Map<String, serde_json::Value>,
 }
 
 fn about_blank() -> String {

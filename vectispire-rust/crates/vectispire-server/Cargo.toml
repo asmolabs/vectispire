@@ -57,6 +57,10 @@ name = "targets"
 required-features = ["db-tests"]
 
 [[test]]
+name = "configuration"
+required-features = ["db-tests"]
+
+[[test]]
 name = "credentials"
 required-features = ["db-tests"]
 
@@ -66,6 +70,14 @@ required-features = ["db-tests"]
 
 [[test]]
 name = "scim"
+required-features = ["db-tests"]
+
+[[test]]
+name = "compliance"
+required-features = ["db-tests"]
+
+[[test]]
+name = "solutions"
 required-features = ["db-tests"]
 
 [[bin]]

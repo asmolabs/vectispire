@@ -1,0 +1,584 @@
+//! The compliance matrix and the Statement of Applicability.
+//!
+//! **The matrix** is every signed-in account's (it is summarised over what each sees): the frameworks'
+//! verdicts, one framework's controls with their finding and guidance, the estate's figures, and the
+//! per-target table — of the whole estate, or of one target chosen from that table. **The statement**
+//! is the governance readers'; a security lead declares or revises a line from it. `NO_DATA` is shown
+//! as no data, never as a zero: nothing was observed for it.
+
+use super::failure_text;
+use crate::api::Api;
+use crate::app::use_lang;
+use crate::i18n::{Lang, Text, fill};
+use crate::session::use_session;
+use dioxus::prelude::*;
+use vectispire_domain::compliance::soa::{
+    Applicability, Declaration, DeclarationRequest, Divergence, EvidenceSource, Implementation,
+    SoaLine, SoaStatement,
+};
+use vectispire_domain::compliance::{
+    ComplianceEvaluation, ComplianceSummary, Framework, Status, TargetCompliance,
+};
+use vectispire_domain::instant::Instant;
+use vectispire_domain::role::Role;
+
+pub(crate) fn status_word(lang: Lang, status: Status) -> &'static str {
+    match status {
+        Status::Compliant => Text::SoaMeasuredCompliant,
+        Status::Partial => Text::SoaMeasuredPartial,
+        Status::NonCompliant => Text::SoaMeasuredNonCompliant,
+        Status::NoData => Text::SoaMeasuredNoData,
+    }
+    .get(lang)
+}
+
+/// A score, or a dash where nothing was measured: a zero would read as a measured failure.
+fn score(status: Status, percentage: i32) -> String {
+    if status.measured() {
+        format!("{percentage} %")
+    } else {
+        "—".to_owned()
+    }
+}
+
+/// The matrix's status column: Java writes the words, so an unknown one is shown as sent.
+fn overall_word(lang: Lang, value: &str) -> String {
+    Status::from_wire(value).map_or_else(|| value.to_owned(), |s| status_word(lang, s).to_owned())
+}
+
+fn gate_word(lang: Lang, value: &str) -> String {
+    match value {
+        "PASSED" => Text::ComplianceGatePassed.get(lang).to_owned(),
+        "FAILED" => Text::ComplianceGateFailed.get(lang).to_owned(),
+        "SCANNING" => Text::ComplianceGateScanning.get(lang).to_owned(),
+        "NEVER_SCANNED" => Text::ComplianceNeverObserved.get(lang).to_owned(),
+        other => other.to_owned(),
+    }
+}
+
+/// One framework's controls — a pure component, rendered in the tests without a server.
+#[component]
+pub fn FrameworkControls(lang: Lang, evaluation: ComplianceEvaluation) -> Element {
+    let l = lang;
+    rsx! {
+        h2 { "{evaluation.framework.title()} — " {status_word(l, evaluation.overall_status)} " " {score(evaluation.overall_status, evaluation.score_percentage)} }
+        table {
+            thead { tr {
+                th { {Text::SoaColumnControl.get(l)} }
+                th { {Text::SoaColumnMeasured.get(l)} }
+                th { {Text::ComplianceColScore.get(l)} }
+                th { {Text::ComplianceControlGuidance.get(l)} }
+            } }
+            tbody {
+                for assessment in evaluation.controls.iter() {
+                    tr { key: "{assessment.control.id}",
+                        td { strong { "{assessment.control.id}" } " " "{assessment.control.name}" br {} small { "{assessment.details}" } }
+                        td { class: "status-{assessment.status.wire_name()}", {status_word(l, assessment.status)} }
+                        td { {score(assessment.status, assessment.score_percentage)} }
+                        td { small { "{assessment.remediation_guidance}" } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The per-target table — a pure component. A framework a target was not measured on shows a dash.
+#[component]
+pub fn ComplianceMatrix(
+    lang: Lang,
+    rows: Vec<TargetCompliance>,
+    on_inspect: EventHandler<String>,
+) -> Element {
+    let l = lang;
+    rsx! {
+        table {
+            thead { tr {
+                th { {Text::ComplianceTarget.get(l)} }
+                th { {Text::ComplianceGate.get(l)} }
+                th { {Text::ComplianceOpenIssues.get(l)} }
+                th { {Text::ComplianceOverdueFindings.get(l)} }
+                for framework in Framework::ALL.iter() {
+                    th { key: "{framework.wire_name()}", "{framework.title()}" }
+                }
+                th { {Text::ComplianceGlobalScore.get(l)} }
+                th { {Text::SoaColumnAction.get(l)} }
+            } }
+            tbody {
+                for row in rows.iter() {
+                    tr { key: "{row.target_id}",
+                        td { "{row.name}" }
+                        td { {gate_word(l, &row.gate_status)} }
+                        td { "{row.open_issues_count}" }
+                        td { "{row.overdue_count}" }
+                        for framework in Framework::ALL.iter() {
+                            td { key: "{framework.wire_name()}",
+                                {row.framework_scores.get(framework).map_or_else(|| "—".to_owned(), |s| format!("{s} %"))}
+                            }
+                        }
+                        td {
+                            {overall_word(l, &row.overall_status)}
+                            if row.overall_status != Status::NoData.wire_name() { " " "{row.overall_score} %" }
+                        }
+                        td {
+                            button { r#type: "button", onclick: {
+                                let id = row.target_id.clone();
+                                move |_| on_inspect.call(id.clone())
+                            }, {Text::ComplianceInspect.get(l)} }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The figures above the frameworks.
+#[component]
+fn Figures(lang: Lang, summary: ComplianceSummary) -> Element {
+    let l = lang;
+    let mttr = summary.mttr.overall_mttr_days.map_or_else(
+        || Text::ComplianceNotAvailable.get(l).to_owned(),
+        |days| {
+            fill(
+                Text::ComplianceMttrDays.get(l),
+                &[("days", &days.to_string())],
+            )
+        },
+    );
+    rsx! {
+        dl { class: "figures",
+            dt { {Text::ComplianceMttrOverall.get(l)} }
+            dd { "{mttr} · " {fill(Text::ComplianceMttrResolved.get(l), &[("count", &summary.mttr.resolved_count.to_string())])} }
+            dt { {Text::ComplianceOverdueFindings.get(l)} }
+            dd { "{summary.overdue_count}" }
+            dt { {Text::ComplianceGatePassRate.get(l)} }
+            dd { {fill(Text::ComplianceGatePassTargets.get(l), &[("passing", &summary.passing_gate_targets.to_string()), ("total", &summary.total_monitored_targets.to_string())])} }
+            dt { {Text::ComplianceCoverageFreshness.get(l)} }
+            dd { "{summary.fresh_targets}/{summary.total_monitored_targets} " {Text::ComplianceCoverageFreshnessHelp.get(l)} }
+        }
+    }
+}
+
+#[component]
+pub fn Compliance() -> Element {
+    let l = use_lang()();
+    let session = use_session();
+    let api = use_context::<Api>();
+    let mut target = use_signal(|| None::<String>);
+    let mut chosen = use_signal(|| Framework::Nis2);
+    let summary = use_resource(move || {
+        let api = api.clone();
+        let token = session().map(|s| s.token).unwrap_or_default();
+        let target = target();
+        async move { api.compliance_summary(&token, target.as_deref()).await }
+    });
+
+    rsx! {
+        section {
+            h1 { {Text::ComplianceTitle.get(l)} }
+            p { {Text::ComplianceSubtitle.get(l)} }
+            match &*summary.read() {
+                None => rsx! { p { {Text::CommonLoading.get(l)} } },
+                Some(Err(failure)) => rsx! {
+                    p { class: "error", role: "alert", {Text::ComplianceErrorLoad.get(l)} " " "{failure_text(l, failure)}" }
+                },
+                Some(Ok(summary)) => {
+                    let selected = summary.evaluations.iter().find(|e| e.framework == chosen()).cloned();
+                    rsx! {
+                        label { {Text::ComplianceScope.get(l)} " "
+                            select {
+                                value: target().unwrap_or_default(),
+                                onchange: move |event| {
+                                    let value = event.value();
+                                    target.set((!value.is_empty()).then_some(value));
+                                },
+                                option { value: "", {Text::ComplianceGlobalView.get(l)} }
+                                for row in summary.targets.iter() {
+                                    option { key: "{row.target_id}", value: "{row.target_id}", "{row.name}" }
+                                }
+                            }
+                        }
+                        Figures { lang: l, summary: summary.clone() }
+                        div { class: "frameworks",
+                            for evaluation in summary.evaluations.iter() {
+                                button {
+                                    key: "{evaluation.framework.wire_name()}",
+                                    r#type: "button",
+                                    class: if evaluation.framework == chosen() { "framework selected" } else { "framework" },
+                                    onclick: {
+                                        let framework = evaluation.framework;
+                                        move |_| chosen.set(framework)
+                                    },
+                                    strong { "{evaluation.framework.title()}" } br {}
+                                    {status_word(l, evaluation.overall_status)} " " {score(evaluation.overall_status, evaluation.score_percentage)}
+                                }
+                            }
+                        }
+                        h2 { {Text::ComplianceControlsBreakdown.get(l)} }
+                        if let Some(evaluation) = selected {
+                            FrameworkControls { lang: l, evaluation }
+                        }
+                        h2 { {Text::ComplianceMatrixByTarget.get(l)} }
+                        p { {Text::ComplianceMatrixByTargetHelp.get(l)} }
+                        ComplianceMatrix { lang: l, rows: summary.targets.clone(), on_inspect: move |id| target.set(Some(id)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------- the Statement of Applicability
+
+pub(crate) fn divergence_word(lang: Lang, divergence: Divergence) -> &'static str {
+    match divergence {
+        Divergence::Contradicted => Text::SoaDivergenceContradicted,
+        Divergence::ExcludedWithoutJustification => Text::SoaDivergenceExcludedWithoutJustification,
+        Divergence::Undeclared => Text::SoaDivergenceUndeclared,
+        Divergence::Overstated => Text::SoaDivergenceOverstated,
+        Divergence::Unevidenced => Text::SoaDivergenceUnevidenced,
+        Divergence::Understated => Text::SoaDivergenceUnderstated,
+        Divergence::NotMeasuredHere => Text::SoaDivergenceNotMeasuredHere,
+        Divergence::NotApplicable => Text::SoaDivergenceNotApplicable,
+        Divergence::Consistent => Text::SoaDivergenceConsistent,
+    }
+    .get(lang)
+}
+
+fn applicability_word(lang: Lang, value: Applicability) -> &'static str {
+    match value {
+        Applicability::Applicable => Text::SoaApplicabilityApplicable,
+        Applicability::Excluded => Text::SoaApplicabilityExcluded,
+    }
+    .get(lang)
+}
+
+fn implementation_word(lang: Lang, value: Implementation) -> &'static str {
+    match value {
+        Implementation::Implemented => Text::SoaImplementationImplemented,
+        Implementation::PartiallyImplemented => Text::SoaImplementationPartiallyImplemented,
+        Implementation::Planned => Text::SoaImplementationPlanned,
+        Implementation::NotImplemented => Text::SoaImplementationNotImplemented,
+    }
+    .get(lang)
+}
+
+fn evidence_word(lang: Lang, value: EvidenceSource) -> &'static str {
+    match value {
+        EvidenceSource::Vectispire => Text::SoaEvidenceVectispire,
+        EvidenceSource::External => Text::SoaEvidenceExternal,
+        EvidenceSource::Both => Text::SoaEvidenceBoth,
+    }
+    .get(lang)
+}
+
+fn declared_words(lang: Lang, declaration: &Declaration) -> String {
+    let mut words = vec![applicability_word(lang, declaration.applicability).to_owned()];
+    if let Some(implementation) = declaration.implementation {
+        words.push(implementation_word(lang, implementation).to_owned());
+    }
+    words.push(evidence_word(lang, declaration.evidence_source).to_owned());
+    words.join(" · ")
+}
+
+/// One framework's statement — a pure component. `on_declare` is offered to a security lead only.
+#[component]
+pub fn StatementTable(
+    lang: Lang,
+    statement: SoaStatement,
+    on_declare: Option<EventHandler<SoaLine>>,
+) -> Element {
+    let l = lang;
+    rsx! {
+        p {
+            "{statement.declared}/{statement.total} " {Text::SoaDeclared.get(l)} " · "
+            "{statement.findings} " {Text::SoaFindings.get(l)} " · "
+            "{statement.reviews_overdue} " {Text::SoaReviewsOverdue.get(l)} " · "
+            {Text::SoaComplete.get(l)} " : "
+            {if statement.complete { Text::SoaCompleteYes.get(l) } else { Text::SoaCompleteNo.get(l) }}
+        }
+        if !statement.complete { p { class: "notice", {Text::SoaIncompleteNotice.get(l)} } }
+        table {
+            thead { tr {
+                th { {Text::SoaColumnControl.get(l)} }
+                th { {Text::SoaColumnDeclared.get(l)} }
+                th { {Text::SoaColumnMeasured.get(l)} }
+                th { {Text::SoaColumnDivergence.get(l)} }
+                th { {Text::SoaColumnOwner.get(l)} }
+                if on_declare.is_some() { th { {Text::SoaColumnAction.get(l)} } }
+            } }
+            tbody {
+                for line in statement.lines.iter() {
+                    tr { key: "{line.control.id}",
+                        class: if line.divergence.is_finding() { "finding" } else { "" },
+                        td { strong { "{line.control.id}" } " " "{line.control.name}" }
+                        td {
+                            {line.declaration.as_ref().map_or_else(|| Text::SoaNotDeclared.get(l).to_owned(), |d| declared_words(l, d))}
+                            if line.review_overdue { br {} small { class: "warning", {Text::SoaReviewLapsed.get(l)} } }
+                        }
+                        td { {line.measured.map_or("—", |s| status_word(l, s))} }
+                        td { {divergence_word(l, line.divergence)} }
+                        td { {line.declaration.as_ref().and_then(|d| d.owner.clone()).unwrap_or_default()} }
+                        if let Some(handler) = on_declare {
+                            td {
+                                button { r#type: "button", onclick: {
+                                    let line = line.clone();
+                                    move |_| handler.call(line.clone())
+                                },
+                                    {if line.declaration.is_some() { Text::SoaRevise.get(l) } else { Text::SoaDeclare.get(l) }}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// What the form holds while it is edited: the request the server reads, the date as the input writes it.
+#[derive(Debug, Clone, PartialEq)]
+struct Draft {
+    framework: Framework,
+    control: String,
+    request: DeclarationRequest,
+    review_due: String,
+}
+
+impl Draft {
+    fn of(framework: Framework, line: &SoaLine) -> Self {
+        let declared = line.declaration.as_ref();
+        Self {
+            framework,
+            control: line.control.id.to_string(),
+            request: DeclarationRequest {
+                applicability: Some(
+                    declared.map_or(Applicability::Applicable, |d| d.applicability),
+                ),
+                justification: declared.and_then(|d| d.justification.clone()),
+                implementation: declared.and_then(|d| d.implementation),
+                evidence_source: Some(
+                    declared.map_or(EvidenceSource::Vectispire, |d| d.evidence_source),
+                ),
+                external_evidence: declared.and_then(|d| d.external_evidence.clone()),
+                owner: declared.and_then(|d| d.owner.clone()),
+                review_due_at: None,
+            },
+            review_due: declared
+                .and_then(|d| d.review_due_at)
+                .map(|at| at.java_string().chars().take(10).collect())
+                .unwrap_or_default(),
+        }
+    }
+
+    /// The request, its review date read as midnight UTC; a date the input cannot hold is sent as none
+    /// and the server's sentence is the one shown for anything else.
+    fn request(&self) -> DeclarationRequest {
+        let review_due_at = (!self.review_due.is_empty())
+            .then(|| Instant::parse(&format!("{}T00:00:00Z", self.review_due)).ok())
+            .flatten();
+        let text = |value: &Option<String>| value.clone().filter(|v| !v.trim().is_empty());
+        DeclarationRequest {
+            justification: text(&self.request.justification),
+            external_evidence: text(&self.request.external_evidence),
+            owner: text(&self.request.owner),
+            review_due_at,
+            ..self.request.clone()
+        }
+    }
+}
+
+#[component]
+pub fn StatementOfApplicability() -> Element {
+    let l = use_lang()();
+    let session = use_session();
+    let api = use_context::<Api>();
+    // A security lead declares; the server refuses anyone else anyway.
+    let may_declare = session().is_some_and(|s| s.role().is_some_and(Role::can_write_governance));
+    let mut chosen = use_signal(|| Framework::Iso27001);
+    let mut draft = use_signal(|| None::<Draft>);
+    let mut refusal = use_signal(|| None::<String>);
+    let statements = {
+        let api = api.clone();
+        use_resource(move || {
+            let api = api.clone();
+            let token = session().map(|s| s.token).unwrap_or_default();
+            async move {
+                let statements = api.soa_statements(&token).await?;
+                let overdue = api.soa_reviews_overdue(&token).await?;
+                Ok::<_, crate::api::ApiFailure>((statements, overdue))
+            }
+        })
+    };
+    let mut reload = statements;
+    let record = move |_| {
+        let Some(current) = draft() else { return };
+        let api = api.clone();
+        let token = session().map(|s| s.token).unwrap_or_default();
+        spawn(async move {
+            match api
+                .declare_control(
+                    &token,
+                    current.framework.wire_name(),
+                    &current.control,
+                    &current.request(),
+                )
+                .await
+            {
+                Ok(_) => {
+                    draft.set(None);
+                    refusal.set(None);
+                    reload.restart();
+                }
+                Err(failure) => refusal.set(Some(failure_text(l, &failure))),
+            }
+        });
+    };
+
+    rsx! {
+        section {
+            h1 { {Text::SoaTitle.get(l)} }
+            p { {Text::SoaSubtitle.get(l)} }
+            match &*statements.read() {
+                None => rsx! { p { {Text::CommonLoading.get(l)} } },
+                Some(Err(failure)) => rsx! {
+                    p { class: "error", role: "alert", {Text::SoaLoadFailed.get(l)} " " "{failure_text(l, failure)}" }
+                },
+                Some(Ok((all, overdue))) => {
+                    let statement = all.iter().find(|s| s.framework == chosen()).cloned();
+                    rsx! {
+                        if !overdue.is_empty() {
+                            h2 { {Text::SoaOverdueTitle.get(l)} }
+                            ul {
+                                for line in overdue.iter() {
+                                    li { key: "{line.framework}-{line.control_id}",
+                                        "{line.framework} · {line.control_id} — " {Text::SoaOverdueSince.get(l)} " "
+                                        {line.review_due_at.map(|at| at.display_seconds()).unwrap_or_default()}
+                                    }
+                                }
+                            }
+                        }
+                        div { class: "frameworks",
+                            for each in all.iter() {
+                                button { key: "{each.framework.wire_name()}", r#type: "button",
+                                    class: if each.framework == chosen() { "framework selected" } else { "framework" },
+                                    onclick: {
+                                        let framework = each.framework;
+                                        move |_| chosen.set(framework)
+                                    },
+                                    "{each.title}"
+                                }
+                            }
+                        }
+                        if let Some(statement) = statement {
+                            h2 { "{statement.title}" }
+                            StatementTable {
+                                lang: l,
+                                statement: statement.clone(),
+                                on_declare: may_declare.then(|| EventHandler::new(move |line: SoaLine| {
+                                    refusal.set(None);
+                                    draft.set(Some(Draft::of(statement.framework, &line)));
+                                })),
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(current) = draft() {
+                DeclarationForm { lang: l, draft: current, on_change: move |next| draft.set(Some(next)), on_cancel: move |()| draft.set(None), on_record: record.clone(), refusal: refusal() }
+            }
+        }
+    }
+}
+
+#[component]
+fn DeclarationForm(
+    lang: Lang,
+    draft: Draft,
+    on_change: EventHandler<Draft>,
+    on_cancel: EventHandler<()>,
+    on_record: EventHandler<()>,
+    refusal: Option<String>,
+) -> Element {
+    let l = lang;
+    let excluded = draft.request.applicability == Some(Applicability::Excluded);
+    let external = draft.request.evidence_source != Some(EvidenceSource::Vectispire);
+    let held = draft.clone();
+    let edit = move |change: &dyn Fn(&mut Draft)| {
+        let mut next = held.clone();
+        change(&mut next);
+        on_change.call(next);
+    };
+    rsx! {
+        form { class: "dialog", onsubmit: move |event| { event.prevent_default(); on_record.call(()); },
+            h2 { {Text::SoaDialogTitle.get(l)} " — {draft.control}" }
+            label { {Text::SoaDialogApplicability.get(l)}
+                select { onchange: {
+                        let edit = edit.clone();
+                        move |event: FormEvent| { let v = Applicability::from_wire(&event.value()); edit(&|d: &mut Draft| d.request.applicability = v); }
+                    },
+                    for value in Applicability::ALL.iter() {
+                        option { key: "{value.wire_name()}", value: value.wire_name(), selected: draft.request.applicability == Some(*value), {applicability_word(l, *value)} }
+                    }
+                }
+            }
+            if !excluded {
+                label { {Text::SoaDialogImplementation.get(l)}
+                    select { onchange: {
+                            let edit = edit.clone();
+                            move |event: FormEvent| { let v = Implementation::from_wire(&event.value()); edit(&|d: &mut Draft| d.request.implementation = v); }
+                        },
+                        option { value: "", selected: draft.request.implementation.is_none(), "—" }
+                        for value in Implementation::ALL.iter() {
+                            option { key: "{value.wire_name()}", value: value.wire_name(), selected: draft.request.implementation == Some(*value), {implementation_word(l, *value)} }
+                        }
+                    }
+                }
+            }
+            label { {Text::SoaDialogJustification.get(l)}
+                textarea { value: draft.request.justification.clone().unwrap_or_default(), oninput: {
+                    let edit = edit.clone();
+                    move |event: FormEvent| { let v = Some(event.value()); edit(&|d: &mut Draft| d.request.justification = v.clone()); }
+                } }
+                if excluded { small { {Text::SoaDialogJustificationRequired.get(l)} } }
+            }
+            label { {Text::SoaDialogEvidenceSource.get(l)}
+                select { onchange: {
+                        let edit = edit.clone();
+                        move |event: FormEvent| { let v = EvidenceSource::from_wire(&event.value()); edit(&|d: &mut Draft| d.request.evidence_source = v); }
+                    },
+                    for value in EvidenceSource::ALL.iter() {
+                        option { key: "{value.wire_name()}", value: value.wire_name(), selected: draft.request.evidence_source == Some(*value), {evidence_word(l, *value)} }
+                    }
+                }
+                small { {Text::SoaDialogEvidenceHelp.get(l)} }
+            }
+            if external {
+                label { {Text::SoaDialogExternalEvidence.get(l)}
+                    input { value: draft.request.external_evidence.clone().unwrap_or_default(), oninput: {
+                        let edit = edit.clone();
+                        move |event: FormEvent| { let v = Some(event.value()); edit(&|d: &mut Draft| d.request.external_evidence = v.clone()); }
+                    } }
+                }
+            }
+            label { {Text::SoaDialogOwner.get(l)}
+                input { maxlength: "255", value: draft.request.owner.clone().unwrap_or_default(), oninput: {
+                    let edit = edit.clone();
+                    move |event: FormEvent| { let v = Some(event.value()); edit(&|d: &mut Draft| d.request.owner = v.clone()); }
+                } }
+            }
+            label { {Text::SoaDialogReviewDue.get(l)}
+                input { r#type: "date", value: draft.review_due.clone(), oninput: {
+                    let edit = edit.clone();
+                    move |event: FormEvent| { let v = event.value(); edit(&|d: &mut Draft| d.review_due = v.clone()); }
+                } }
+            }
+            if let Some(refusal) = refusal {
+                p { class: "error", role: "alert", {Text::SoaDeclareFailed.get(l)} " " "{refusal}" }
+            }
+            button { r#type: "submit", {Text::SoaDialogRecord.get(l)} }
+            button { r#type: "button", onclick: move |_| on_cancel.call(()), {Text::CommonCancel.get(l)} }
+        }
+    }
+}

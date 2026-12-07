@@ -12,6 +12,7 @@ use super::java::{
     abs_hash, compare_case_insensitive, compare_utf16, hash_map_order, is_cve, present,
 };
 use crate::instant::Instant;
+use crate::inventory::completion::Origin;
 use crate::scan_view::ScanRecord;
 use crate::target::ScanTarget;
 use serde::Serialize;
@@ -616,6 +617,8 @@ impl VisibleScope {
 pub struct NewestScan {
     pub scan_id: i64,
     pub has_sbom: bool,
+    /// When that scan was queued — what a project's inventory shows as "scanned at".
+    pub created_at: Instant,
 }
 
 /// A component an inventory listed for a scan.
@@ -625,6 +628,10 @@ pub struct ListedComponent {
     pub name: String,
     pub version: Option<String>,
     pub purl: Option<String>,
+    /// `t_component.type`, as the SBOM gave it.
+    pub kind: Option<String>,
+    /// Who listed it: the scanner, the build's SBOM, or both (decision 0039).
+    pub origin: Origin,
 }
 
 /// What is known of a target's inventory, off its newest completed scan.
@@ -651,6 +658,10 @@ impl InventoryState {
 pub struct TargetInventory {
     pub target: ScanTarget,
     pub state: InventoryState,
+    /// Its newest completed scan, `None` when it has none.
+    pub scan: Option<NewestScan>,
+    /// The components that scan listed, before the merge.
+    pub component_count: usize,
 }
 
 /// One line of the merge: a package URL (or a name) and a version, and the targets carrying it in the
@@ -660,7 +671,24 @@ pub struct MergedComponent {
     pub name: String,
     pub version: Option<String>,
     pub purl: Option<String>,
+    /// The first listing's type.
+    pub kind: Option<String>,
     pub targets: Vec<ScanTarget>,
+    /// A listing came from the build's SBOM (`ComponentOrigin.fromBuild`).
+    pub from_build: bool,
+    /// A listing came from the scanner — any origin but the build's alone.
+    pub from_scanner: bool,
+}
+
+impl MergedComponent {
+    /// Who listed it across its carriers, `build` then `scanner` — Java's `sources`.
+    #[must_use]
+    pub fn sources(&self) -> Vec<&'static str> {
+        [(self.from_build, "build"), (self.from_scanner, "scanner")]
+            .into_iter()
+            .filter_map(|(listed, source)| listed.then_some(source))
+            .collect()
+    }
 }
 
 /// A project's components merged across its visible targets — Java's `ConsolidatedInventoryService.of`.
@@ -696,6 +724,8 @@ impl ConsolidatedInventory {
                 targets.push(TargetInventory {
                     target: *target,
                     state: InventoryState::NeverScanned,
+                    scan: None,
+                    component_count: 0,
                 });
                 continue;
             };
@@ -713,6 +743,8 @@ impl ConsolidatedInventory {
             targets.push(TargetInventory {
                 target: *target,
                 state,
+                scan: Some(*scan),
+                component_count: components.len(),
             });
             for component in components {
                 let purl = present(component.purl.as_deref());
@@ -729,12 +761,17 @@ impl ConsolidatedInventory {
                         name: component.name.clone(),
                         version: component.version.clone(),
                         purl: purl.map(str::to_owned),
+                        kind: component.kind.clone(),
                         targets: Vec::new(),
+                        from_build: false,
+                        from_scanner: false,
                     }
                 });
                 if !line.targets.contains(target) {
                     line.targets.push(*target);
                 }
+                line.from_build |= component.origin.from_build();
+                line.from_scanner |= component.origin != Origin::Build;
             }
         }
         let mut components: Vec<MergedComponent> =
@@ -842,6 +879,7 @@ mod tests {
                 NewestScan {
                     scan_id: 10,
                     has_sbom: true,
+                    created_at: Instant::EPOCH,
                 },
             ),
             (
@@ -849,6 +887,7 @@ mod tests {
                 NewestScan {
                     scan_id: 11,
                     has_sbom: false,
+                    created_at: Instant::EPOCH,
                 },
             ),
         ]);
@@ -858,6 +897,12 @@ mod tests {
             name: name.into(),
             version: Some("2.14.1".into()),
             purl: Some(purl.into()),
+            kind: Some("library".into()),
+            origin: if scan_id == 10 {
+                Origin::Build
+            } else {
+                Origin::Scanner
+            },
         };
         let inventory = ConsolidatedInventory::of(
             &scope,
@@ -873,6 +918,8 @@ mod tests {
             inventory.components[0].name,
             "org.apache.logging.log4j:log4j-core"
         );
+        assert_eq!(inventory.components[0].sources(), ["build", "scanner"]);
+        assert_eq!(inventory.targets[0].component_count, 1);
         assert!(!inventory.complete(), "the image was never scanned");
         assert_eq!(inventory.targets[2].state, InventoryState::NeverScanned);
     }

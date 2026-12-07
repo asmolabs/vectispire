@@ -1,6 +1,7 @@
 //! The gate's tables: stored policies (`t_gate_policy`, versioned, one active per scope) and the
 //! verdict register (`t_gate_verdict`) — and the reads a verdict is made of.
 
+use crate::narrowing::targets_in;
 use crate::{Database, Engine, Result, flag, on};
 use std::collections::HashMap;
 use vectispire_domain::gate::{GateIssue, GatePolicy, PolicyScope, PolicyVersion, StoredPolicy};
@@ -8,7 +9,10 @@ use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::{FindingType, Severity, TriageStatus};
 use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::siem::CefEvent;
-use vectispire_domain::target::{ScanTarget, image_display_name, repository_display_name};
+use vectispire_domain::target::{
+    ContainerId, RepositoryId, ScanTarget, image_display_name, repository_display_name,
+};
+use vectispire_domain::visibility::Visibility;
 
 #[derive(sqlx::FromRow)]
 struct PolicyRow {
@@ -207,9 +211,12 @@ pub async fn open_issues(db: &Database, target: ScanTarget) -> Result<Vec<GateIs
             .fetch_all(pool)
             .await?
     });
-    Ok(rows
-        .into_iter()
-        .map(|r| GateIssue {
+    Ok(rows.into_iter().map(GateIssue::from).collect())
+}
+
+impl From<IssueRow> for GateIssue {
+    fn from(r: IssueRow) -> Self {
+        Self {
             id: r.id,
             open: r.state == "open",
             kind: FindingType::from_wire(&r.kind),
@@ -225,8 +232,56 @@ pub async fn open_issues(db: &Database, target: ScanTarget) -> Result<Vec<GateIs
                     .and_then(TriageStatus::lenient)
                     .unwrap_or(TriageStatus::UnderReview),
             ),
-        })
-        .collect())
+        }
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct AttributedIssueRow {
+    repo_id: Option<i64>,
+    container_id: Option<i64>,
+    #[sqlx(flatten)]
+    issue: IssueRow,
+}
+
+/// Every open issue of the targets a caller sees, by the target it is attributed to — its repository,
+/// else its image — for the security overview: Java's `GateService.openIssuesByTarget`, read once
+/// rather than per target. An issue naming neither is nobody's and is left out.
+pub async fn open_issues_by_target(
+    db: &Database,
+    visible: &Visibility,
+) -> Result<HashMap<ScanTarget, Vec<GateIssue>>> {
+    let narrowed = visible.as_filter().map_or_else(String::new, |targets| {
+        format!(" and {}", targets_in("repo_id", "container_id", targets))
+    });
+    let rows: Vec<AttributedIssueRow> = on!(db, |pool, engine| {
+        let sql = format!(
+            "select repo_id, container_id, id, state, type, severity, identifier, package_name, fix_versions, {} as is_kev,
+                    triage_status
+               from t_issue where state = 'open'{narrowed} order by id",
+            engine.flag("is_kev")
+        );
+        sqlx::query_as::<_, AttributedIssueRow>(&engine.sql(&sql))
+            .fetch_all(pool)
+            .await?
+    });
+    let mut by_target: HashMap<ScanTarget, Vec<GateIssue>> = HashMap::new();
+    for row in rows {
+        let target = row
+            .repo_id
+            .map(|id| ScanTarget::Repository(RepositoryId(id)))
+            .or_else(|| {
+                row.container_id
+                    .map(|id| ScanTarget::Container(ContainerId(id)))
+            });
+        if let Some(target) = target {
+            by_target
+                .entry(target)
+                .or_default()
+                .push(GateIssue::from(row.issue));
+        }
+    }
+    Ok(by_target)
 }
 
 /// The status of the target's newest *finished* scan — completed or failed — or `None`: never

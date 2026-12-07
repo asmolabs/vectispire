@@ -593,6 +593,85 @@ fn crc32(content: &[u8]) -> u32 {
 
 // ============================================================================================ SARIF
 
+/// Java's `ReportedRepositories.announce`: an accepted SARIF, coverage or test report queues the
+/// checklists' answer for its repository, in the import's transaction — never the OWASP report, which
+/// only a scan asks for — and nothing while the checklists' switch is off.
+#[tokio::test]
+async fn an_accepted_report_queues_the_checklists_answer_for_its_repository() {
+    let app = App::new("reactions").await;
+    fixtures::execute(&app.db, "insert into t_setting (`key`, value) values ('ai_review_owasp_after_scan', 'true'), ('ai_review_enabled', 'true')").await.expect("switches");
+    let queued = || async {
+        fixtures::pairs(
+            &app.db,
+            "select message_type, payload from t_outbox_message where message_type in ('checklist_answer', 'owasp_report')",
+        )
+        .await
+        .expect("outbox")
+    };
+    let sarif_key = app.declared("team-ci", "sarif_import", "sarif").await;
+    let report_key = app
+        .declared("ledger-ci", "report_import", "coverage,test_report")
+        .await;
+    let document = sarif("Semgrep OSS", "1.90.0", &[("python.eval", "src/app.py")]);
+    let imported = [
+        app.sarif(As::Bearer(&sarif_key.secret), app.in_scope, &document)
+            .await,
+        app.coverage(
+            As::Bearer(&report_key.secret),
+            app.in_scope,
+            "?format=jacoco",
+            JACOCO.as_bytes(),
+        )
+        .await,
+        app.tests(
+            As::Bearer(&report_key.secret),
+            app.also_in_scope,
+            "application/xml",
+            JUNIT.as_bytes(),
+        )
+        .await,
+    ];
+    for reply in &imported {
+        assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    }
+    let rows = queued().await;
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    let mut repositories: Vec<i64> = rows
+        .iter()
+        .map(|(kind, payload)| {
+            assert_eq!(kind, "checklist_answer");
+            let payload: Value = serde_json::from_str(payload).expect("json");
+            assert!(payload["message_id"].is_string());
+            payload["repository_id"].as_i64().expect("a repository")
+        })
+        .collect();
+    repositories.sort_unstable();
+    let mut expected = vec![app.in_scope, app.in_scope, app.also_in_scope];
+    expected.sort_unstable();
+    assert_eq!(repositories, expected);
+
+    fixtures::execute(
+        &app.db,
+        "insert into t_setting (`key`, value) values ('checklist_auto_answer', 'false')",
+    )
+    .await
+    .expect("switch");
+    let again = app
+        .tests(
+            As::Bearer(&report_key.secret),
+            app.in_scope,
+            "application/xml",
+            JUNIT.as_bytes(),
+        )
+        .await;
+    assert_eq!(again.status, StatusCode::CREATED, "{}", again.body);
+    assert_eq!(
+        queued().await.len(),
+        3,
+        "nothing more is queued while the switch is off"
+    );
+}
+
 #[tokio::test]
 async fn sarif_tools_are_a_list_one_per_run_and_a_comma_in_a_version_does_not_split_one() {
     let app = App::new("sarif_tools").await;

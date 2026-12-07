@@ -24,6 +24,7 @@ fn component(
         scan_id: Some(scan_id),
         name: Some(name.to_owned()),
         version: version.map(str::to_owned),
+        purl: None,
         origin: origin.map(str::to_owned),
         scanned_version: scanned_version.map(str::to_owned),
         declared_license: declared.map(str::to_owned),
@@ -119,6 +120,7 @@ fn a_licence_finding_has_the_last_word_on_its_key() {
         identifier: identifier.map(str::to_owned),
         package_name: name.map(str::to_owned),
         package_version: name.map(|_| "1".to_owned()),
+        purl: None,
     };
     let (licences, _) = licences(
         &[scan(1, Some(sbom))],

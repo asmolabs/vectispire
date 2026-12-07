@@ -10,7 +10,9 @@
 //! meanwhile ([`backlog::WRITE_ATTEMPTS`] times), rather than failing the pipeline that sent it.
 
 use crate::backlog::{self, Fold, FoldError, WRITE_ATTEMPTS};
-use crate::{Database, Engine, InTransaction, Result, StorageError, inventory, on, within};
+use crate::{
+    Database, Engine, InTransaction, Result, StorageError, inventory, on, reactions, within,
+};
 use vectispire_domain::backlog::ImportObservation;
 use vectispire_domain::imports::build_sbom::BuildSbom;
 use vectispire_domain::imports::coverage::CoverageReport;
@@ -21,6 +23,7 @@ use vectispire_domain::imports::views::{
 };
 use vectispire_domain::instant::Instant;
 use vectispire_domain::paging::ListWindow;
+use vectispire_domain::reactions::Evidence;
 use vectispire_domain::target::RepositoryId;
 
 /// An insert's generated id: `last_insert_id` on MySQL, `returning id` on PostgreSQL. `$bound` is a
@@ -150,6 +153,16 @@ async fn record_sarif_once(
         let fold =
             backlog::fold_import_in(&mut transaction, observation, provenance.imported_at).await?;
         let id = insert_sarif(&mut transaction, provenance, figures, &fold).await?;
+        // An accepted report is new evidence about the repository: what reacts to it is queued with it
+        // (Java's `ReportedRepositories.announce`).
+        reactions::queue_in(
+            &mut transaction,
+            Evidence::Reported {
+                repository: provenance.repository,
+            },
+            provenance.imported_at,
+        )
+        .await?;
         transaction.commit().await?;
         Ok(SarifImportView::from(SarifImportRecord {
             id,
@@ -300,6 +313,16 @@ pub async fn record_coverage(
         let mut transaction = pool.begin().await?;
         let id = insert_coverage(&mut transaction, &view).await?;
         insert_packages(&mut transaction, id, report).await?;
+        // An accepted report is new evidence about the repository: what reacts to it is queued with it
+        // (Java's `ReportedRepositories.announce`).
+        reactions::queue_in(
+            &mut transaction,
+            Evidence::Reported {
+                repository: provenance.repository,
+            },
+            provenance.imported_at,
+        )
+        .await?;
         transaction.commit().await?;
         Ok::<_, StorageError>(id)
     })?;
@@ -483,6 +506,16 @@ pub async fn record_test_report(
         let mut transaction = pool.begin().await?;
         let id = insert_test_report(&mut transaction, &view).await?;
         insert_suites(&mut transaction, id, report).await?;
+        // An accepted report is new evidence about the repository: what reacts to it is queued with it
+        // (Java's `ReportedRepositories.announce`).
+        reactions::queue_in(
+            &mut transaction,
+            Evidence::Reported {
+                repository: provenance.repository,
+            },
+            provenance.imported_at,
+        )
+        .await?;
         transaction.commit().await?;
         Ok::<_, StorageError>(id)
     })?;

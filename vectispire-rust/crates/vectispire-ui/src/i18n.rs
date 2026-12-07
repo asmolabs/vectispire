@@ -5,6 +5,9 @@
 //! English and forgotten in French does not compile. Angular checked this with a spec over two
 //! JSON files; here it is the type checker's.
 
+pub mod configuration;
+pub mod setting_words;
+
 /// The interface's language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Lang {
@@ -16,6 +19,178 @@ pub enum Lang {
 /// A string of the interface. Its doc is the Angular key it came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Text {
+    /// `menu.compliance`
+    MenuCompliance,
+    /// `menu.soa`
+    MenuSoa,
+    /// `compliance.title`
+    ComplianceTitle,
+    /// `compliance.subtitle`
+    ComplianceSubtitle,
+    /// `compliance.scope`
+    ComplianceScope,
+    /// `compliance.global_view`
+    ComplianceGlobalView,
+    /// `compliance.error_load`
+    ComplianceErrorLoad,
+    /// `compliance.controls_breakdown`
+    ComplianceControlsBreakdown,
+    /// `compliance.matrix_by_target`
+    ComplianceMatrixByTarget,
+    /// `compliance.matrix_by_target_help`
+    ComplianceMatrixByTargetHelp,
+    /// `compliance.mttr_overall`
+    ComplianceMttrOverall,
+    /// `compliance.mttr_days`
+    ComplianceMttrDays,
+    /// `compliance.not_available`
+    ComplianceNotAvailable,
+    /// `compliance.mttr_resolved_other`
+    ComplianceMttrResolved,
+    /// `compliance.overdue_findings`
+    ComplianceOverdueFindings,
+    /// `compliance.gate_pass_rate`
+    ComplianceGatePassRate,
+    /// `compliance.gate_pass_targets`
+    ComplianceGatePassTargets,
+    /// `compliance.coverage_freshness`
+    ComplianceCoverageFreshness,
+    /// `compliance.coverage_freshness_help`
+    ComplianceCoverageFreshnessHelp,
+    /// `compliance.open_issues`
+    ComplianceOpenIssues,
+    /// `compliance.target`
+    ComplianceTarget,
+    /// `compliance.gate`
+    ComplianceGate,
+    /// `compliance.global_score`
+    ComplianceGlobalScore,
+    /// `compliance.gate_passed`
+    ComplianceGatePassed,
+    /// `compliance.gate_failed`
+    ComplianceGateFailed,
+    /// `(new) compliance.gate_scanning`
+    ComplianceGateScanning,
+    /// `compliance.coverage_never_observed`
+    ComplianceNeverObserved,
+    /// `compliance.control_guidance`
+    ComplianceControlGuidance,
+    /// `(new) compliance.col_score`
+    ComplianceColScore,
+    /// `compliance.inspect`
+    ComplianceInspect,
+    /// `soa.title`
+    SoaTitle,
+    /// `soa.subtitle`
+    SoaSubtitle,
+    /// `soa.load_failed`
+    SoaLoadFailed,
+    /// `soa.column.control`
+    SoaColumnControl,
+    /// `soa.column.declared`
+    SoaColumnDeclared,
+    /// `soa.column.measured`
+    SoaColumnMeasured,
+    /// `soa.column.divergence`
+    SoaColumnDivergence,
+    /// `soa.column.owner`
+    SoaColumnOwner,
+    /// `soa.column.action`
+    SoaColumnAction,
+    /// `soa.declared`
+    SoaDeclared,
+    /// `soa.findings`
+    SoaFindings,
+    /// `soa.reviews_overdue`
+    SoaReviewsOverdue,
+    /// `soa.complete`
+    SoaComplete,
+    /// `soa.complete_yes`
+    SoaCompleteYes,
+    /// `soa.complete_no`
+    SoaCompleteNo,
+    /// `soa.not_declared`
+    SoaNotDeclared,
+    /// `soa.review_lapsed`
+    SoaReviewLapsed,
+    /// `soa.overdue_title`
+    SoaOverdueTitle,
+    /// `soa.overdue_since`
+    SoaOverdueSince,
+    /// `soa.declare`
+    SoaDeclare,
+    /// `soa.revise`
+    SoaRevise,
+    /// `soa.declare_failed`
+    SoaDeclareFailed,
+    /// `soa.incomplete_notice`
+    SoaIncompleteNotice,
+    /// `soa.applicability.APPLICABLE`
+    SoaApplicabilityApplicable,
+    /// `soa.applicability.EXCLUDED`
+    SoaApplicabilityExcluded,
+    /// `soa.implementation.IMPLEMENTED`
+    SoaImplementationImplemented,
+    /// `soa.implementation.PARTIALLY_IMPLEMENTED`
+    SoaImplementationPartiallyImplemented,
+    /// `soa.implementation.PLANNED`
+    SoaImplementationPlanned,
+    /// `soa.implementation.NOT_IMPLEMENTED`
+    SoaImplementationNotImplemented,
+    /// `soa.evidence.VECTISPIRE`
+    SoaEvidenceVectispire,
+    /// `soa.evidence.EXTERNAL`
+    SoaEvidenceExternal,
+    /// `soa.evidence.BOTH`
+    SoaEvidenceBoth,
+    /// `soa.measured.COMPLIANT`
+    SoaMeasuredCompliant,
+    /// `soa.measured.PARTIAL`
+    SoaMeasuredPartial,
+    /// `soa.measured.NON_COMPLIANT`
+    SoaMeasuredNonCompliant,
+    /// `soa.measured.NO_DATA`
+    SoaMeasuredNoData,
+    /// `soa.divergence.CONTRADICTED`
+    SoaDivergenceContradicted,
+    /// `soa.divergence.EXCLUDED_WITHOUT_JUSTIFICATION`
+    SoaDivergenceExcludedWithoutJustification,
+    /// `soa.divergence.UNDECLARED`
+    SoaDivergenceUndeclared,
+    /// `soa.divergence.OVERSTATED`
+    SoaDivergenceOverstated,
+    /// `soa.divergence.UNEVIDENCED`
+    SoaDivergenceUnevidenced,
+    /// `soa.divergence.UNDERSTATED`
+    SoaDivergenceUnderstated,
+    /// `soa.divergence.NOT_MEASURED_HERE`
+    SoaDivergenceNotMeasuredHere,
+    /// `soa.divergence.NOT_APPLICABLE`
+    SoaDivergenceNotApplicable,
+    /// `soa.divergence.CONSISTENT`
+    SoaDivergenceConsistent,
+    /// `soa.dialog.title`
+    SoaDialogTitle,
+    /// `soa.dialog.applicability`
+    SoaDialogApplicability,
+    /// `soa.dialog.implementation`
+    SoaDialogImplementation,
+    /// `soa.dialog.evidence_source`
+    SoaDialogEvidenceSource,
+    /// `soa.dialog.evidence_help`
+    SoaDialogEvidenceHelp,
+    /// `soa.dialog.external_evidence`
+    SoaDialogExternalEvidence,
+    /// `soa.dialog.justification`
+    SoaDialogJustification,
+    /// `soa.dialog.justification_required`
+    SoaDialogJustificationRequired,
+    /// `soa.dialog.owner`
+    SoaDialogOwner,
+    /// `soa.dialog.review_due`
+    SoaDialogReviewDue,
+    /// `soa.dialog.record`
+    SoaDialogRecord,
     /// `auth.login_subtitle`
     AuthLoginSubtitle,
     /// `auth.username_label`
@@ -1252,12 +1427,367 @@ pub enum Text {
     FilingDone,
     /// this interface's
     FilingRemoved,
+    // ---- solutions and projects
+    /// `menu.solutions`
+    MenuSolutions,
+    /// `solutions.title`
+    SolutionsTitle,
+    /// `solutions.subtitle`
+    SolutionsSubtitle,
+    /// `solutions.new_solution`
+    SolutionsNewSolution,
+    /// `solutions.new_project`
+    SolutionsNewProject,
+    /// `solutions.repository_count`
+    SolutionsRepositoryCount,
+    /// `solutions.container_count`
+    SolutionsContainerCount,
+    /// `solutions.partial`
+    SolutionsPartial,
+    /// `solutions.no_open_issues`
+    SolutionsNoOpenIssues,
+    /// `solutions.empty`
+    SolutionsEmpty,
+    /// `solutions.empty_admin`
+    SolutionsEmptyAdmin,
+    /// `solutions.no_projects`
+    SolutionsNoProjects,
+    /// `solutions.no_repositories`
+    SolutionsNoRepositories,
+    /// `solutions.unfiled`
+    SolutionsUnfiled,
+    /// `solutions.unfiled_hint`
+    SolutionsUnfiledHint,
+    /// `solutions.unfiled_empty`
+    SolutionsUnfiledEmpty,
+    /// `solutions.aria_edit`
+    SolutionsAriaEdit,
+    /// `solutions.aria_delete`
+    SolutionsAriaDelete,
+    /// `solutions.aria_unfile`
+    SolutionsAriaUnfile,
+    /// `solutions.aria_file`
+    SolutionsAriaFile,
+    /// `solutions.file`
+    SolutionsFile,
+    /// `solutions.header_new_solution`
+    SolutionsHeaderNewSolution,
+    /// `solutions.header_edit_solution`
+    SolutionsHeaderEditSolution,
+    /// `solutions.header_new_project`
+    SolutionsHeaderNewProject,
+    /// `solutions.header_edit_project`
+    SolutionsHeaderEditProject,
+    /// `solutions.header_delete_solution`
+    SolutionsHeaderDeleteSolution,
+    /// `solutions.header_delete_project`
+    SolutionsHeaderDeleteProject,
+    /// `solutions.header_unfile`
+    SolutionsHeaderUnfile,
+    /// `solutions.delete_solution_consequence`
+    SolutionsDeleteSolutionConsequence,
+    /// `solutions.delete_project_consequence`
+    SolutionsDeleteProjectConsequence,
+    /// `solutions.unfile_consequence`
+    SolutionsUnfileConsequence,
+    /// `solutions.choose_project`
+    SolutionsChooseProject,
+    /// `solutions.file_consequence`
+    SolutionsFileConsequence,
+    /// `solutions.error_load`
+    SolutionsErrorLoad,
+    /// `solutions.error_save`
+    SolutionsErrorSave,
+    /// `solutions.error_change`
+    SolutionsErrorChange,
+    /// `solutions.move_project_btn`
+    SolutionsMoveProjectBtn,
+    /// `solutions.aria_move_project`
+    SolutionsAriaMoveProject,
+    /// `solutions.header_move_project`
+    SolutionsHeaderMoveProject,
+    /// `solutions.choose_solution`
+    SolutionsChooseSolution,
+    /// `solutions.move_project_new_name`
+    SolutionsMoveProjectNewName,
+    /// `solutions.move_project_consequence`
+    SolutionsMoveProjectConsequence,
+    /// this interface's
+    SolutionsChecklistOpen,
+    /// this interface's
+    SolutionsLanguages,
+    /// this interface's
+    SolutionsLanguagesUnknown,
+    /// this interface's
+    SolutionsOpenIssues,
+    /// `project.title`
+    ProjectTitle,
+    /// `project.in_solution`
+    ProjectInSolution,
+    /// `project.back`
+    ProjectBack,
+    /// `project.not_found`
+    ProjectNotFound,
+    /// `project.open_issues`
+    ProjectOpenIssues,
+    /// `project.components_title`
+    ProjectComponentsTitle,
+    /// `project.incomplete_one`
+    ProjectIncompleteOne,
+    /// `project.incomplete_other`
+    ProjectIncompleteOther,
+    /// `project.components_partial`
+    ProjectComponentsPartial,
+    /// `project.targets_title`
+    ProjectTargetsTitle,
+    /// `project.filter_label`
+    ProjectFilterLabel,
+    /// `project.component_count`
+    ProjectComponentCount,
+    /// `project.col_name`
+    ProjectColName,
+    /// `project.col_version`
+    ProjectColVersion,
+    /// `project.col_type`
+    ProjectColType,
+    /// `project.col_carriers`
+    ProjectColCarriers,
+    /// `project.no_components`
+    ProjectNoComponents,
+    /// `project.error_load`
+    ProjectErrorLoad,
+    /// `project.error_components`
+    ProjectErrorComponents,
+    /// `project.inventory_listed_one`
+    ProjectInventoryListedOne,
+    /// `project.inventory_listed_other`
+    ProjectInventoryListedOther,
+    /// `project.inventory_empty`
+    ProjectInventoryEmpty,
+    /// `project.inventory_absent`
+    ProjectInventoryAbsent,
+    /// `project.inventory_never_scanned`
+    ProjectInventoryNeverScanned,
+    /// this interface's
+    ProjectScannedAt,
+    /// this interface's
+    ProjectSolutionUnreadable,
 }
 
 impl Text {
     #[must_use]
     pub const fn get(self, lang: Lang) -> &'static str {
         match (self, lang) {
+            (Self::MenuCompliance, Lang::En) => "Compliance matrix",
+            (Self::MenuCompliance, Lang::Fr) => "Conformité réglementaire",
+            (Self::MenuSoa, Lang::En) => "Statement of applicability",
+            (Self::MenuSoa, Lang::Fr) => "Déclaration d'applicabilité",
+            (Self::ComplianceTitle, Lang::En) => "Regulatory Compliance & Security Posture",
+            (Self::ComplianceTitle, Lang::Fr) => "Conformité réglementaire & Posture de sécurité",
+            (Self::ComplianceSubtitle, Lang::En) => {
+                "Continuous assessment against NIS 2, DORA, ISO/IEC 27001, PCI-DSS, and EU CRA standards"
+            }
+            (Self::ComplianceSubtitle, Lang::Fr) => {
+                "Évaluation continue selon les référentiels NIS 2, DORA, ISO/IEC 27001, PCI-DSS et EU CRA"
+            }
+            (Self::ComplianceScope, Lang::En) => "What is being assessed",
+            (Self::ComplianceScope, Lang::Fr) => "Périmètre d'évaluation",
+            (Self::ComplianceGlobalView, Lang::En) => "Global view — the whole estate",
+            (Self::ComplianceGlobalView, Lang::Fr) => "Vue globale — tout le parc",
+            (Self::ComplianceErrorLoad, Lang::En) => "Failed to load the compliance summary.",
+            (Self::ComplianceErrorLoad, Lang::Fr) => {
+                "Échec du chargement de la synthèse de conformité."
+            }
+            (Self::ComplianceControlsBreakdown, Lang::En) => "Requirements & Controls Breakdown",
+            (Self::ComplianceControlsBreakdown, Lang::Fr) => {
+                "Détail des exigences et contrôles techniques"
+            }
+            (Self::ComplianceMatrixByTarget, Lang::En) => "Compliance by target",
+            (Self::ComplianceMatrixByTarget, Lang::Fr) => {
+                "Matrice de Conformité par Dépôt / Conteneur"
+            }
+            (Self::ComplianceMatrixByTargetHelp, Lang::En) => {
+                "Each monitored target's compliance score and gate verdict, side by side."
+            }
+            (Self::ComplianceMatrixByTargetHelp, Lang::Fr) => {
+                "Aperçu consolidé des scores de conformité et des portes de sécurité pour chaque cible suivie."
+            }
+            (Self::ComplianceMttrOverall, Lang::En) => "Mean Time to Remediate (MTTR)",
+            (Self::ComplianceMttrOverall, Lang::Fr) => "Délai moyen de remédiation (MTTR)",
+            (Self::ComplianceMttrDays, Lang::En) => "{{days}} d",
+            (Self::ComplianceMttrDays, Lang::Fr) => "{{days}} j",
+            (Self::ComplianceNotAvailable, Lang::En) => "N/A",
+            (Self::ComplianceNotAvailable, Lang::Fr) => "N/D",
+            (Self::ComplianceMttrResolved, Lang::En) => "{{count}} resolved",
+            (Self::ComplianceMttrResolved, Lang::Fr) => "{{count}} résolus",
+            (Self::ComplianceOverdueFindings, Lang::En) => "Overdue findings",
+            (Self::ComplianceOverdueFindings, Lang::Fr) => "Constats en retard",
+            (Self::ComplianceGatePassRate, Lang::En) => "Gate Compliance Rate",
+            (Self::ComplianceGatePassRate, Lang::Fr) => "Taux de conformité Gate",
+            (Self::ComplianceGatePassTargets, Lang::En) => "{{passing}}/{{total}} targets",
+            (Self::ComplianceGatePassTargets, Lang::Fr) => "{{passing}}/{{total}} cibles",
+            (Self::ComplianceCoverageFreshness, Lang::En) => "Coverage freshness",
+            (Self::ComplianceCoverageFreshness, Lang::Fr) => "Fraîcheur de couverture",
+            (Self::ComplianceCoverageFreshnessHelp, Lang::En) => {
+                "targets observed within the window"
+            }
+            (Self::ComplianceCoverageFreshnessHelp, Lang::Fr) => "cibles observées dans la fenêtre",
+            (Self::ComplianceOpenIssues, Lang::En) => "Open issues",
+            (Self::ComplianceOpenIssues, Lang::Fr) => "Issues Ouvertes",
+            (Self::ComplianceTarget, Lang::En) => "Target",
+            (Self::ComplianceTarget, Lang::Fr) => "Cible",
+            (Self::ComplianceGate, Lang::En) => "Gate",
+            (Self::ComplianceGate, Lang::Fr) => "Porte de Sécurité",
+            (Self::ComplianceGlobalScore, Lang::En) => "Overall score",
+            (Self::ComplianceGlobalScore, Lang::Fr) => "Score Global",
+            (Self::ComplianceGatePassed, Lang::En) => "Passed",
+            (Self::ComplianceGatePassed, Lang::Fr) => "Réussie",
+            (Self::ComplianceGateFailed, Lang::En) => "Failed",
+            (Self::ComplianceGateFailed, Lang::Fr) => "Échouée",
+            (Self::ComplianceGateScanning, Lang::En) => "Scanning",
+            (Self::ComplianceGateScanning, Lang::Fr) => "Analyse en cours",
+            (Self::ComplianceNeverObserved, Lang::En) => "never observed",
+            (Self::ComplianceNeverObserved, Lang::Fr) => "jamais observée",
+            (Self::ComplianceControlGuidance, Lang::En) => "Guidance:",
+            (Self::ComplianceControlGuidance, Lang::Fr) => "Recommandation :",
+            (Self::ComplianceColScore, Lang::En) => "Score",
+            (Self::ComplianceColScore, Lang::Fr) => "Score",
+            (Self::ComplianceInspect, Lang::En) => "Inspect",
+            (Self::ComplianceInspect, Lang::Fr) => "Inspecter",
+            (Self::SoaTitle, Lang::En) => "Statement of applicability",
+            (Self::SoaTitle, Lang::Fr) => "Déclaration d'applicabilité",
+            (Self::SoaSubtitle, Lang::En) => {
+                "What the organisation claims about each control, set against what the estate measures. The useful artefact is neither half: it is the line where the two disagree."
+            }
+            (Self::SoaSubtitle, Lang::Fr) => {
+                "Ce que l'organisme affirme de chaque contrôle, confronté à ce que le parc mesure. L'artefact utile n'est ni l'une ni l'autre : c'est la ligne où les deux divergent."
+            }
+            (Self::SoaLoadFailed, Lang::En) => "Could not load the statement of applicability.",
+            (Self::SoaLoadFailed, Lang::Fr) => {
+                "La déclaration d'applicabilité n'a pas pu être chargée."
+            }
+            (Self::SoaColumnControl, Lang::En) => "Control",
+            (Self::SoaColumnControl, Lang::Fr) => "Contrôle",
+            (Self::SoaColumnDeclared, Lang::En) => "Declared",
+            (Self::SoaColumnDeclared, Lang::Fr) => "Déclaré",
+            (Self::SoaColumnMeasured, Lang::En) => "Measured",
+            (Self::SoaColumnMeasured, Lang::Fr) => "Mesuré",
+            (Self::SoaColumnDivergence, Lang::En) => "Divergence",
+            (Self::SoaColumnDivergence, Lang::Fr) => "Écart",
+            (Self::SoaColumnOwner, Lang::En) => "Owner",
+            (Self::SoaColumnOwner, Lang::Fr) => "Responsable",
+            (Self::SoaColumnAction, Lang::En) => "Action",
+            (Self::SoaColumnAction, Lang::Fr) => "Action",
+            (Self::SoaDeclared, Lang::En) => "controls addressed",
+            (Self::SoaDeclared, Lang::Fr) => "contrôles traités",
+            (Self::SoaFindings, Lang::En) => "findings",
+            (Self::SoaFindings, Lang::Fr) => "constats",
+            (Self::SoaReviewsOverdue, Lang::En) => "reviews lapsed",
+            (Self::SoaReviewsOverdue, Lang::Fr) => "revues périmées",
+            (Self::SoaComplete, Lang::En) => "every control addressed",
+            (Self::SoaComplete, Lang::Fr) => "chaque contrôle traité",
+            (Self::SoaCompleteYes, Lang::En) => "Yes",
+            (Self::SoaCompleteYes, Lang::Fr) => "Oui",
+            (Self::SoaCompleteNo, Lang::En) => "No",
+            (Self::SoaCompleteNo, Lang::Fr) => "Non",
+            (Self::SoaNotDeclared, Lang::En) => "not declared",
+            (Self::SoaNotDeclared, Lang::Fr) => "non déclaré",
+            (Self::SoaReviewLapsed, Lang::En) => "review lapsed",
+            (Self::SoaReviewLapsed, Lang::Fr) => "revue périmée",
+            (Self::SoaOverdueTitle, Lang::En) => "Reviews overdue, across every framework",
+            (Self::SoaOverdueTitle, Lang::Fr) => "Revues échues, tous référentiels confondus",
+            (Self::SoaOverdueSince, Lang::En) => "due since",
+            (Self::SoaOverdueSince, Lang::Fr) => "à revoir depuis le",
+            (Self::SoaDeclare, Lang::En) => "Declare",
+            (Self::SoaDeclare, Lang::Fr) => "Déclarer",
+            (Self::SoaRevise, Lang::En) => "Revise",
+            (Self::SoaRevise, Lang::Fr) => "Réviser",
+            (Self::SoaDeclareFailed, Lang::En) => "The declaration was not recorded.",
+            (Self::SoaDeclareFailed, Lang::Fr) => "La déclaration n'a pas été enregistrée.",
+            (Self::SoaIncompleteNotice, Lang::En) => {
+                "Clause 6.1.3 d asks for every Annex A control to be addressed — applicable or excluded. A control nobody has written a line for is a gap, not a blank."
+            }
+            (Self::SoaIncompleteNotice, Lang::Fr) => {
+                "La clause 6.1.3 d demande que chaque contrôle de l'annexe A soit traité — applicable ou exclu. Un contrôle pour lequel personne n'a écrit de ligne est un manque, pas un blanc."
+            }
+            (Self::SoaApplicabilityApplicable, Lang::En) => "Applicable",
+            (Self::SoaApplicabilityApplicable, Lang::Fr) => "Applicable",
+            (Self::SoaApplicabilityExcluded, Lang::En) => "Excluded",
+            (Self::SoaApplicabilityExcluded, Lang::Fr) => "Exclu",
+            (Self::SoaImplementationImplemented, Lang::En) => "Implemented",
+            (Self::SoaImplementationImplemented, Lang::Fr) => "En place",
+            (Self::SoaImplementationPartiallyImplemented, Lang::En) => "Partially implemented",
+            (Self::SoaImplementationPartiallyImplemented, Lang::Fr) => "Partiellement en place",
+            (Self::SoaImplementationPlanned, Lang::En) => "Planned",
+            (Self::SoaImplementationPlanned, Lang::Fr) => "Prévu",
+            (Self::SoaImplementationNotImplemented, Lang::En) => "Not implemented",
+            (Self::SoaImplementationNotImplemented, Lang::Fr) => "Pas en place",
+            (Self::SoaEvidenceVectispire, Lang::En) => "Evidenced here",
+            (Self::SoaEvidenceVectispire, Lang::Fr) => "Preuve ici",
+            (Self::SoaEvidenceExternal, Lang::En) => "Evidenced elsewhere",
+            (Self::SoaEvidenceExternal, Lang::Fr) => "Preuve ailleurs",
+            (Self::SoaEvidenceBoth, Lang::En) => "Evidenced here and elsewhere",
+            (Self::SoaEvidenceBoth, Lang::Fr) => "Preuve ici et ailleurs",
+            (Self::SoaMeasuredCompliant, Lang::En) => "Compliant",
+            (Self::SoaMeasuredCompliant, Lang::Fr) => "Conforme",
+            (Self::SoaMeasuredPartial, Lang::En) => "Partial",
+            (Self::SoaMeasuredPartial, Lang::Fr) => "Partiel",
+            (Self::SoaMeasuredNonCompliant, Lang::En) => "Non-compliant",
+            (Self::SoaMeasuredNonCompliant, Lang::Fr) => "Non conforme",
+            (Self::SoaMeasuredNoData, Lang::En) => "No data",
+            (Self::SoaMeasuredNoData, Lang::Fr) => "Aucune donnée",
+            (Self::SoaDivergenceContradicted, Lang::En) => "Contradicted",
+            (Self::SoaDivergenceContradicted, Lang::Fr) => "Contredit",
+            (Self::SoaDivergenceExcludedWithoutJustification, Lang::En) => "Exclusion unargued",
+            (Self::SoaDivergenceExcludedWithoutJustification, Lang::Fr) => {
+                "Exclusion non argumentée"
+            }
+            (Self::SoaDivergenceUndeclared, Lang::En) => "Not addressed",
+            (Self::SoaDivergenceUndeclared, Lang::Fr) => "Non traité",
+            (Self::SoaDivergenceOverstated, Lang::En) => "Overstated",
+            (Self::SoaDivergenceOverstated, Lang::Fr) => "Surévalué",
+            (Self::SoaDivergenceUnevidenced, Lang::En) => "Not yet evidenced",
+            (Self::SoaDivergenceUnevidenced, Lang::Fr) => "Pas encore étayé",
+            (Self::SoaDivergenceUnderstated, Lang::En) => "Understated",
+            (Self::SoaDivergenceUnderstated, Lang::Fr) => "Sous-évalué",
+            (Self::SoaDivergenceNotMeasuredHere, Lang::En) => "Not measured here",
+            (Self::SoaDivergenceNotMeasuredHere, Lang::Fr) => "Non mesuré ici",
+            (Self::SoaDivergenceNotApplicable, Lang::En) => "Excluded",
+            (Self::SoaDivergenceNotApplicable, Lang::Fr) => "Exclu",
+            (Self::SoaDivergenceConsistent, Lang::En) => "Consistent",
+            (Self::SoaDivergenceConsistent, Lang::Fr) => "Cohérent",
+            (Self::SoaDialogTitle, Lang::En) => "Declare a control",
+            (Self::SoaDialogTitle, Lang::Fr) => "Déclarer un contrôle",
+            (Self::SoaDialogApplicability, Lang::En) => "Applicability",
+            (Self::SoaDialogApplicability, Lang::Fr) => "Applicabilité",
+            (Self::SoaDialogImplementation, Lang::En) => "Implementation",
+            (Self::SoaDialogImplementation, Lang::Fr) => "Mise en œuvre",
+            (Self::SoaDialogEvidenceSource, Lang::En) => "Where the evidence lives",
+            (Self::SoaDialogEvidenceSource, Lang::Fr) => "Où vit la preuve",
+            (Self::SoaDialogEvidenceHelp, Lang::En) => {
+                "Vectispire measures a slice of each control, never the whole of it. A control evidenced elsewhere is not judged against what is measured here."
+            }
+            (Self::SoaDialogEvidenceHelp, Lang::Fr) => {
+                "Vectispire mesure une tranche de chaque contrôle, jamais son entier. Un contrôle dont la preuve vit ailleurs n'est pas jugé contre ce qui est mesuré ici."
+            }
+            (Self::SoaDialogExternalEvidence, Lang::En) => "Name the document, register or review",
+            (Self::SoaDialogExternalEvidence, Lang::Fr) => {
+                "Nommez le document, le registre ou la revue"
+            }
+            (Self::SoaDialogJustification, Lang::En) => "Justification",
+            (Self::SoaDialogJustification, Lang::Fr) => "Justification",
+            (Self::SoaDialogJustificationRequired, Lang::En) => {
+                "Required: clause 6.1.3 d does not accept an unargued exclusion."
+            }
+            (Self::SoaDialogJustificationRequired, Lang::Fr) => {
+                "Obligatoire : la clause 6.1.3 d n'accepte pas une exclusion non argumentée."
+            }
+            (Self::SoaDialogOwner, Lang::En) => "Owner",
+            (Self::SoaDialogOwner, Lang::Fr) => "Responsable",
+            (Self::SoaDialogReviewDue, Lang::En) => "Review due",
+            (Self::SoaDialogReviewDue, Lang::Fr) => "Revue due le",
+            (Self::SoaDialogRecord, Lang::En) => "Record the declaration",
+            (Self::SoaDialogRecord, Lang::Fr) => "Enregistrer la déclaration",
             (Self::AuthLoginSubtitle, Lang::En) => "Application security analysis",
             (Self::AuthLoginSubtitle, Lang::Fr) => "Analyse de sécurité applicative",
             (Self::AuthUsernameLabel, Lang::En) => "Username",
@@ -2982,6 +3512,225 @@ impl Text {
             (Self::FilingDone, Lang::Fr) => "{{name}} classé dans {{project}}.",
             (Self::FilingRemoved, Lang::En) => "{{name}} removed from its project.",
             (Self::FilingRemoved, Lang::Fr) => "{{name}} retiré de son projet.",
+            // ---- solutions and projects
+            (Self::MenuSolutions, Lang::En) => "Solutions & projects",
+            (Self::MenuSolutions, Lang::Fr) => "Solutions et projets",
+            (Self::SolutionsTitle, Lang::En) => "Solutions & projects",
+            (Self::SolutionsTitle, Lang::Fr) => "Solutions et projets",
+            (Self::SolutionsSubtitle, Lang::En) => {
+                "Which repositories and images make up which product. Figures cover only what you may see."
+            }
+            (Self::SolutionsSubtitle, Lang::Fr) => {
+                "Quels dépôts et quelles images composent quel produit. Les chiffres ne couvrent que ce que vous pouvez voir."
+            }
+            (Self::SolutionsNewSolution, Lang::En) => "New solution",
+            (Self::SolutionsNewSolution, Lang::Fr) => "Nouvelle solution",
+            (Self::SolutionsNewProject, Lang::En) => "New project",
+            (Self::SolutionsNewProject, Lang::Fr) => "Nouveau projet",
+            (Self::SolutionsRepositoryCount, Lang::En) => "Repositories: {{count}}",
+            (Self::SolutionsRepositoryCount, Lang::Fr) => "Dépôts : {{count}}",
+            (Self::SolutionsContainerCount, Lang::En) => "Images: {{count}}",
+            (Self::SolutionsContainerCount, Lang::Fr) => "Images : {{count}}",
+            (Self::SolutionsPartial, Lang::En) => {
+                "Partially visible: {{count}} repositories and {{images}} images you can see"
+            }
+            (Self::SolutionsPartial, Lang::Fr) => {
+                "Visible en partie : {{count}} dépôts et {{images}} images que vous pouvez voir"
+            }
+            (Self::SolutionsNoOpenIssues, Lang::En) => "No open issues",
+            (Self::SolutionsNoOpenIssues, Lang::Fr) => "Aucun constat ouvert",
+            (Self::SolutionsEmpty, Lang::En) => "No solution is visible to you yet.",
+            (Self::SolutionsEmpty, Lang::Fr) => "Aucune solution ne vous est encore visible.",
+            (Self::SolutionsEmptyAdmin, Lang::En) => {
+                "No solution yet. Create one, then add projects to it and file repositories and images into them."
+            }
+            (Self::SolutionsEmptyAdmin, Lang::Fr) => {
+                "Aucune solution pour l'instant. Créez-en une, ajoutez-y des projets, puis rangez-y les dépôts et les images."
+            }
+            (Self::SolutionsNoProjects, Lang::En) => "No project in this solution yet.",
+            (Self::SolutionsNoProjects, Lang::Fr) => {
+                "Aucun projet dans cette solution pour l'instant."
+            }
+            (Self::SolutionsNoRepositories, Lang::En) => {
+                "No repository or image filed in this project."
+            }
+            (Self::SolutionsNoRepositories, Lang::Fr) => {
+                "Aucun dépôt ni aucune image rangés dans ce projet."
+            }
+            (Self::SolutionsUnfiled, Lang::En) => "No project",
+            (Self::SolutionsUnfiled, Lang::Fr) => "Sans projet",
+            (Self::SolutionsUnfiledHint, Lang::En) => {
+                "Repositories and images not filed in any project. Nothing is inferred: an administrator files them."
+            }
+            (Self::SolutionsUnfiledHint, Lang::Fr) => {
+                "Les dépôts et images rangés dans aucun projet. Rien n'est déduit : un administrateur les range."
+            }
+            (Self::SolutionsUnfiledEmpty, Lang::En) => {
+                "Every repository and image you can see is filed in a project."
+            }
+            (Self::SolutionsUnfiledEmpty, Lang::Fr) => {
+                "Tous les dépôts et images que vous voyez sont rangés dans un projet."
+            }
+            (Self::SolutionsAriaEdit, Lang::En) => "Rename or describe {{name}}",
+            (Self::SolutionsAriaEdit, Lang::Fr) => "Renommer ou décrire {{name}}",
+            (Self::SolutionsAriaDelete, Lang::En) => "Delete {{name}}",
+            (Self::SolutionsAriaDelete, Lang::Fr) => "Supprimer {{name}}",
+            (Self::SolutionsAriaUnfile, Lang::En) => "Remove {{name}} from its project",
+            (Self::SolutionsAriaUnfile, Lang::Fr) => "Retirer {{name}} de son projet",
+            (Self::SolutionsAriaFile, Lang::En) => "File {{name}} into a project",
+            (Self::SolutionsAriaFile, Lang::Fr) => "Ranger {{name}} dans un projet",
+            (Self::SolutionsFile, Lang::En) => "File into project",
+            (Self::SolutionsFile, Lang::Fr) => "Ranger dans un projet",
+            (Self::SolutionsHeaderNewSolution, Lang::En) => "New solution",
+            (Self::SolutionsHeaderNewSolution, Lang::Fr) => "Nouvelle solution",
+            (Self::SolutionsHeaderEditSolution, Lang::En) => "Edit solution",
+            (Self::SolutionsHeaderEditSolution, Lang::Fr) => "Modifier la solution",
+            (Self::SolutionsHeaderNewProject, Lang::En) => "New project in {{solution}}",
+            (Self::SolutionsHeaderNewProject, Lang::Fr) => "Nouveau projet dans {{solution}}",
+            (Self::SolutionsHeaderEditProject, Lang::En) => "Edit project",
+            (Self::SolutionsHeaderEditProject, Lang::Fr) => "Modifier le projet",
+            (Self::SolutionsHeaderDeleteSolution, Lang::En) => "Delete solution",
+            (Self::SolutionsHeaderDeleteSolution, Lang::Fr) => "Supprimer la solution",
+            (Self::SolutionsHeaderDeleteProject, Lang::En) => "Delete project",
+            (Self::SolutionsHeaderDeleteProject, Lang::Fr) => "Supprimer le projet",
+            (Self::SolutionsHeaderUnfile, Lang::En) => "Remove from project",
+            (Self::SolutionsHeaderUnfile, Lang::Fr) => "Retirer du projet",
+            (Self::SolutionsDeleteSolutionConsequence, Lang::En) => {
+                "Delete the solution {{name}}? This is refused while it still holds projects: move them to another solution or delete them first."
+            }
+            (Self::SolutionsDeleteSolutionConsequence, Lang::Fr) => {
+                "Supprimer la solution {{name}} ? C'est refusé tant qu'elle contient des projets : déplacez-les vers une autre solution ou supprimez-les d'abord."
+            }
+            (Self::SolutionsDeleteProjectConsequence, Lang::En) => {
+                "Delete the project {{name}}? Its {{count}} repositories and {{images}} images return to “no project”, and every grant naming this project is revoked: the accounts and teams that saw them through it stop seeing them. No repository, image or finding is deleted."
+            }
+            (Self::SolutionsDeleteProjectConsequence, Lang::Fr) => {
+                "Supprimer le projet {{name}} ? Ses {{count}} dépôts et {{images}} images reviennent à « sans projet », et toute attribution qui nomme ce projet est révoquée : les comptes et équipes qui les voyaient par elle cessent de les voir. Aucun dépôt, aucune image ni aucun constat n'est supprimé."
+            }
+            (Self::SolutionsUnfileConsequence, Lang::En) => {
+                "Return {{target}} to “no project”? Accounts and teams that see it only through a grant on {{project}} stop seeing it."
+            }
+            (Self::SolutionsUnfileConsequence, Lang::Fr) => {
+                "Renvoyer {{target}} à « sans projet » ? Les comptes et équipes qui ne le voient que par une attribution sur {{project}} cessent de le voir."
+            }
+            (Self::SolutionsChooseProject, Lang::En) => "Choose a project",
+            (Self::SolutionsChooseProject, Lang::Fr) => "Choisir un projet",
+            (Self::SolutionsFileConsequence, Lang::En) => {
+                "Filing {{target}} into {{to}} is an access change: every account and team granted {{to}} will see it."
+            }
+            (Self::SolutionsFileConsequence, Lang::Fr) => {
+                "Ranger {{target}} dans {{to}} change des accès : tout compte et toute équipe titulaires d'une attribution sur {{to}} le verront."
+            }
+            (Self::SolutionsErrorLoad, Lang::En) => "The solutions could not be loaded.",
+            (Self::SolutionsErrorLoad, Lang::Fr) => "Les solutions n'ont pas pu être chargées.",
+            (Self::SolutionsErrorSave, Lang::En) => "The change could not be saved.",
+            (Self::SolutionsErrorSave, Lang::Fr) => "La modification n'a pas pu être enregistrée.",
+            (Self::SolutionsErrorChange, Lang::En) => "The change was not applied.",
+            (Self::SolutionsErrorChange, Lang::Fr) => "La modification n'a pas été appliquée.",
+            (Self::SolutionsMoveProjectBtn, Lang::En) => "Move to…",
+            (Self::SolutionsMoveProjectBtn, Lang::Fr) => "Déplacer vers…",
+            (Self::SolutionsAriaMoveProject, Lang::En) => "Move {{name}} to another solution",
+            (Self::SolutionsAriaMoveProject, Lang::Fr) => {
+                "Déplacer {{name}} vers une autre solution"
+            }
+            (Self::SolutionsHeaderMoveProject, Lang::En) => "Move {{name}}",
+            (Self::SolutionsHeaderMoveProject, Lang::Fr) => "Déplacer {{name}}",
+            (Self::SolutionsChooseSolution, Lang::En) => "Choose a solution",
+            (Self::SolutionsChooseSolution, Lang::Fr) => "Choisir une solution",
+            (Self::SolutionsMoveProjectNewName, Lang::En) => "New name",
+            (Self::SolutionsMoveProjectNewName, Lang::Fr) => "Nouveau nom",
+            (Self::SolutionsMoveProjectConsequence, Lang::En) => {
+                "Everything {{project}} holds goes with it: its repositories, images, grants, checklists, plugins and SARIF sources. Nobody gains or loses sight of anything."
+            }
+            (Self::SolutionsMoveProjectConsequence, Lang::Fr) => {
+                "Tout ce que contient {{project}} le suit : ses dépôts, images, attributions, checklists, plugins et sources SARIF. Personne ne gagne ni ne perd la vue sur quoi que ce soit."
+            }
+            (Self::SolutionsChecklistOpen, Lang::En) => "Its security checklist is open to you.",
+            (Self::SolutionsChecklistOpen, Lang::Fr) => {
+                "Sa checklist de sécurité vous est ouverte."
+            }
+            (Self::SolutionsLanguages, Lang::En) => "Languages: {{languages}}",
+            (Self::SolutionsLanguages, Lang::Fr) => "Langages : {{languages}}",
+            (Self::SolutionsLanguagesUnknown, Lang::En) => {
+                "Languages unknown for {{count}} repositories (never scanned, or no census)."
+            }
+            (Self::SolutionsLanguagesUnknown, Lang::Fr) => {
+                "Langages inconnus pour {{count}} dépôts (jamais analysés, ou sans recensement)."
+            }
+            (Self::SolutionsOpenIssues, Lang::En) => "Open issues: {{count}}",
+            (Self::SolutionsOpenIssues, Lang::Fr) => "Constats ouverts : {{count}}",
+            (Self::ProjectTitle, Lang::En) => "Project",
+            (Self::ProjectTitle, Lang::Fr) => "Projet",
+            (Self::ProjectInSolution, Lang::En) => "In the solution {{solution}}",
+            (Self::ProjectInSolution, Lang::Fr) => "Dans la solution {{solution}}",
+            (Self::ProjectBack, Lang::En) => "Back to solutions",
+            (Self::ProjectBack, Lang::Fr) => "Retour aux solutions",
+            (Self::ProjectNotFound, Lang::En) => {
+                "This project does not exist, or you see none of its repositories and images."
+            }
+            (Self::ProjectNotFound, Lang::Fr) => {
+                "Ce projet n’existe pas, ou vous ne voyez aucun de ses dépôts ni de ses images."
+            }
+            (Self::ProjectOpenIssues, Lang::En) => "Open issues: {{count}}",
+            (Self::ProjectOpenIssues, Lang::Fr) => "Constats ouverts : {{count}}",
+            (Self::ProjectComponentsTitle, Lang::En) => "Components",
+            (Self::ProjectComponentsTitle, Lang::Fr) => "Composants",
+            (Self::ProjectIncompleteOne, Lang::En) => {
+                "Incomplete list: {{count}} target listed no components — never scanned, or scanned without an SBOM. What it carries is not below."
+            }
+            (Self::ProjectIncompleteOne, Lang::Fr) => {
+                "Liste incomplète : {{count}} cible n’a listé aucun composant — jamais analysée, ou analysée sans SBOM. Ce qu’elle contient n’est pas ci-dessous."
+            }
+            (Self::ProjectIncompleteOther, Lang::En) => {
+                "Incomplete list: {{count}} targets listed no components — never scanned, or scanned without an SBOM. What they carry is not below."
+            }
+            (Self::ProjectIncompleteOther, Lang::Fr) => {
+                "Liste incomplète : {{count}} cibles n’ont listé aucun composant — jamais analysées, ou analysées sans SBOM. Ce qu’elles contiennent n’est pas ci-dessous."
+            }
+            (Self::ProjectComponentsPartial, Lang::En) => {
+                "Only the repositories and images you can see are listed."
+            }
+            (Self::ProjectComponentsPartial, Lang::Fr) => {
+                "Seuls les dépôts et images que vous voyez sont listés."
+            }
+            (Self::ProjectTargetsTitle, Lang::En) => "Inventory by target",
+            (Self::ProjectTargetsTitle, Lang::Fr) => "Inventaire par cible",
+            (Self::ProjectFilterLabel, Lang::En) => "Filter by name",
+            (Self::ProjectFilterLabel, Lang::Fr) => "Filtrer par nom",
+            (Self::ProjectComponentCount, Lang::En) => "{{shown}} of {{total}}",
+            (Self::ProjectComponentCount, Lang::Fr) => "{{shown}} sur {{total}}",
+            (Self::ProjectColName, Lang::En) => "Component",
+            (Self::ProjectColName, Lang::Fr) => "Composant",
+            (Self::ProjectColVersion, Lang::En) => "Version",
+            (Self::ProjectColVersion, Lang::Fr) => "Version",
+            (Self::ProjectColType, Lang::En) => "Type",
+            (Self::ProjectColType, Lang::Fr) => "Type",
+            (Self::ProjectColCarriers, Lang::En) => "Carried by",
+            (Self::ProjectColCarriers, Lang::Fr) => "Porté par",
+            (Self::ProjectNoComponents, Lang::En) => "No component.",
+            (Self::ProjectNoComponents, Lang::Fr) => "Aucun composant.",
+            (Self::ProjectErrorLoad, Lang::En) => "The project could not be loaded.",
+            (Self::ProjectErrorLoad, Lang::Fr) => "Le projet n’a pas pu être chargé.",
+            (Self::ProjectErrorComponents, Lang::En) => {
+                "The project’s components could not be loaded."
+            }
+            (Self::ProjectErrorComponents, Lang::Fr) => {
+                "Les composants du projet n’ont pas pu être chargés."
+            }
+            (Self::ProjectInventoryListedOne, Lang::En) => "{{count}} component",
+            (Self::ProjectInventoryListedOne, Lang::Fr) => "{{count}} composant",
+            (Self::ProjectInventoryListedOther, Lang::En) => "{{count}} components",
+            (Self::ProjectInventoryListedOther, Lang::Fr) => "{{count}} composants",
+            (Self::ProjectInventoryEmpty, Lang::En) => "No component in its SBOM",
+            (Self::ProjectInventoryEmpty, Lang::Fr) => "Aucun composant dans son SBOM",
+            (Self::ProjectInventoryAbsent, Lang::En) => "No SBOM",
+            (Self::ProjectInventoryAbsent, Lang::Fr) => "Pas de SBOM",
+            (Self::ProjectInventoryNeverScanned, Lang::En) => "Never scanned",
+            (Self::ProjectInventoryNeverScanned, Lang::Fr) => "Jamais analysée",
+            (Self::ProjectScannedAt, Lang::En) => "scanned {{at}}",
+            (Self::ProjectScannedAt, Lang::Fr) => "analysée le {{at}}",
+            (Self::ProjectSolutionUnreadable, Lang::En) => "its solution could not be read",
+            (Self::ProjectSolutionUnreadable, Lang::Fr) => "sa solution n'a pas pu être lue",
         }
     }
 }
@@ -3076,6 +3825,22 @@ fn french_problem(code: &str) -> Option<&'static str> {
         }
         "triage-approval-differs" => {
             "Cette demande ne peut être accordée que telle qu'elle a été demandée. Accordez-la, ou refusez-la (en cours d'examen ou affecté) puis enregistrez votre propre décision. Le serveur précise : {{detail}}"
+        }
+        "rule-set-activation-loses-issues" => {
+            "Ce changement résoudrait des constats ouverts à la prochaine analyse, avec leur triage, et le nombre accepté n'est pas le leur — relisez l'impact et recommencez. Le serveur précise : {{detail}}"
+        }
+        "report-plugin-id-taken" => {
+            "Cet identifiant de plugin de rapport est déjà pris : un identifiant n'est jamais réutilisé."
+        }
+        "report-plugin-not-pending" => "Ce manifeste n'attend pas d'approbation.",
+        "report-plugin-four-eyes" => {
+            "Double validation : vous avez enregistré ce manifeste, quelqu'un d'autre doit l'approuver."
+        }
+        "report-plugin-withdrawn" => {
+            "Ce manifeste a été retiré : il ne s'exécute plus jamais, et une image corrigée est un nouveau manifeste."
+        }
+        "report-plugin-not-approved" => {
+            "Ce plugin de rapport n'a pas de manifeste approuvé : il ne peut pas être activé."
         }
         "approver-not-independent" => {
             "Vous ne pouvez pas approuver cette demande : son auteur a administré votre compte récemment (création, réinitialisation du mot de passe ou changement de rôle). Une autre personne doit l'approuver. Le serveur précise : {{detail}}"

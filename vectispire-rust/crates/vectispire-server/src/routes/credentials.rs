@@ -56,7 +56,7 @@ fn current_key(state: &AppState) -> ApiResult<&EncryptionKey> {
     })
 }
 
-fn sealed(state: &AppState, plain: &str, context: &Context) -> ApiResult<String> {
+pub(super) fn sealed(state: &AppState, plain: &str, context: &Context) -> ApiResult<String> {
     seal(current_key(state)?, plain, context).map_err(|e| ApiError::internal(&e))
 }
 
