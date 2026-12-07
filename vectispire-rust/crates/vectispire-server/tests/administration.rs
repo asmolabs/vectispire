@@ -24,7 +24,7 @@ use vectispire_server::clock::Clock;
 use vectispire_server::{AppState, router};
 use vectispire_storage::accounts::{self, Locked};
 use vectispire_storage::fixtures::{self, OwnedKey};
-use vectispire_storage::{Database, imports, migrate, settings, users};
+use vectispire_storage::{Database, imports, settings, users};
 
 const PASSWORD: &str = "a long enough passphrase";
 const NEW_PASSWORD: &str = "another long passphrase";
@@ -68,10 +68,9 @@ impl App {
     async fn with_four_eyes(name: &str) -> Self {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL")
             .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
-        let db = fixtures::fresh_database(&url, &format!("vectispire_rust_admin_{name}"))
+        let db = fixtures::migrated_database(&url, &format!("vectispire_rust_admin_{name}"))
             .await
             .expect("a fresh database");
-        migrate::migrate(&db).await.expect("migrate");
         let state = AppState::configured(
             db.clone(),
             Clock::fixed(now()),

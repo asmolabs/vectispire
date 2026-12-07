@@ -5,6 +5,7 @@
 //! [`routes::ANONYMOUS`]; a test compares the router with that list.
 
 pub mod agent_auth;
+pub mod ai;
 pub mod auth;
 pub mod bearer_ceiling;
 pub mod checklist_document;
@@ -21,6 +22,7 @@ pub mod inbound;
 pub mod maintenance;
 pub mod notify;
 pub mod outbound;
+pub mod owasp;
 pub mod pinned;
 pub mod prepare;
 pub mod project_export;

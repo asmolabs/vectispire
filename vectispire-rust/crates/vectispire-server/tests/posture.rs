@@ -19,7 +19,7 @@ use vectispire_domain::role::Role;
 use vectispire_server::clock::Clock;
 use vectispire_server::{AppState, router};
 use vectispire_storage::fixtures::{self, IssueFixture, OwnedKey};
-use vectispire_storage::{Database, migrate, settings, users};
+use vectispire_storage::{Database, settings, users};
 
 const PASSWORD: &str = "a long enough passphrase";
 
@@ -37,10 +37,9 @@ impl App {
     async fn new(name: &str) -> Self {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL")
             .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
-        let db = fixtures::fresh_database(&url, &format!("vectispire_rust_posture_{name}"))
+        let db = fixtures::migrated_database(&url, &format!("vectispire_rust_posture_{name}"))
             .await
             .expect("a fresh database");
-        migrate::migrate(&db).await.expect("migrate");
         // A partitioned estate, as a new installation is seeded: an account sees what it was granted.
         settings::put(&db, "target_visibility", "assigned")
             .await
@@ -788,9 +787,18 @@ async fn the_evidence_bundle_is_verifiable_and_narrowed() {
         "{paths:?}"
     );
     assert_eq!(
-        manifest["withheld"][0]["path"],
-        "15_owasp_top10_coverage.json"
+        manifest["withheld"],
+        json!([]),
+        "nothing withheld from the estate"
     );
+    // Section 15: the grid by rule, the declarations beside it, as Java's bundle mapper writes them.
+    let grid: Value = serde_json::from_slice(
+        &read_entry(&zip, "15_owasp_top10_coverage.json").expect("section 15"),
+    )
+    .expect("json");
+    assert_eq!(grid["lines"].as_array().map(Vec::len), Some(10));
+    assert_eq!(grid["lines"][0]["state"], "NOT_COVERED");
+    assert_eq!(grid["scope"], Value::Null);
     // The export's own entry is inside the trail it carries.
     let trail = String::from_utf8(read_entry(&zip, "02_immutable_audit_log.jsonl").expect("trail"))
         .expect("utf-8");
@@ -837,9 +845,13 @@ async fn the_evidence_bundle_is_verifiable_and_narrowed() {
         vec![
             "02_immutable_audit_log.jsonl",
             "14_compliance_progression.json",
-            "15_owasp_top10_coverage.json"
         ]
     );
+    let narrowed: Value = serde_json::from_slice(
+        &read_entry(&zip, "15_owasp_top10_coverage.json").expect("the key's own grid"),
+    )
+    .expect("json");
+    assert_eq!(narrowed["lines"].as_array().map(Vec::len), Some(10));
     let summary: Value = serde_json::from_slice(
         &read_entry(&zip, "01_compliance_frameworks.json").expect("summary"),
     )

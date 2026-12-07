@@ -19,7 +19,7 @@ use vectispire_domain::instant::Instant;
 use vectispire_domain::plugins::PluginManifest;
 use vectispire_server::clock::Clock;
 use vectispire_server::{AppState, router};
-use vectispire_storage::{Database, fixtures, migrate};
+use vectispire_storage::{Database, fixtures};
 
 /// `PluginsRoutesTest`'s signed manifest as Java's registration stores it; its digest, from the JVM.
 const SIGNED: &str = r#"{"id":"acme-lint","name":"ACME house rules","image":"registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","languages":["java","kotlin"],"arguments":["--sarif","{output}","{source}"],"output":"results.sarif","exit_codes":[0,1],"network":false,"network_justification":null,"timeout_seconds":600,"signature":{"identity":null,"issuer":null,"public_key":"-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEhm3H+258usrgldBUFUFN9WFtNT21\nIV1MQgw1S41uz9HTMzDeHNZ9+PsTOW6xznu1CIrVOSLBcsTdCfoM911hVg==\n-----END PUBLIC KEY-----\n"},"schema_version":"1.0"}"#;
@@ -41,10 +41,9 @@ impl App {
     async fn new(name: &str) -> Self {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL")
             .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
-        let db = fixtures::fresh_database(&url, &format!("vectispire_rust_plugins_{name}"))
+        let db = fixtures::migrated_database(&url, &format!("vectispire_rust_plugins_{name}"))
             .await
             .expect("a fresh database");
-        migrate::migrate(&db).await.expect("migrate");
         let clock = Clock::fixed(Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant"));
         let key = vectispire_crypto::EncryptionKey::derive(
             "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=",

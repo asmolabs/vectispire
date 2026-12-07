@@ -51,9 +51,11 @@ async fn fresh(name: &str) -> Database {
 }
 
 async fn migrated(name: &str) -> Database {
-    let db = fresh(name).await;
-    migrate::migrate(&db).await.expect("migrations apply");
-    db
+    // A copy of the migrated template: the tests that check the migrations themselves start from
+    // `fresh` and migrate it.
+    fixtures::migrated_database(&server_url(), &format!("vectispire_rust_{name}"))
+        .await
+        .expect("a migrated database")
 }
 
 async fn oracle() -> Database {

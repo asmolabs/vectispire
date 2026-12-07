@@ -7,8 +7,9 @@
 //! administrator's destinations, the security lead's parameters. A credential is written only by its
 //! own route, sealed, and its value is never returned — nor audited.
 //!
-//! **Failed closed where a check is not ported**: a new tracker CA (`PinnedCa`), the CA's own reading,
-//! and the AI endpoint's test answer 503 rather than store or claim what this build cannot check.
+//! **Failed closed where a check is not ported**: a new tracker CA (`PinnedCa`) and the CA's own reading
+//! answer 503 rather than store or claim what this build cannot check. The model endpoint's test asks the
+//! endpoint through the model client ([`crate::ai`]).
 
 use crate::auth::{Administrator, AnyAccount, Caller, SecurityLead};
 use crate::error::{ApiError, ApiResult};
@@ -19,6 +20,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use std::sync::Arc;
 use vectispire_crypto::{Context, FORMAT_PREFIX, SecretState, open_with_any};
+use vectispire_domain::ai::{EndpointCheck, Reader};
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::outbound::Policy;
 use vectispire_domain::problem::ProblemCode;
@@ -346,22 +348,37 @@ pub async fn ticket_ca(
     ))
 }
 
-/// `POST /api/v1/settings/ollama-test`: a provider switched off is refused as every feature refuses it;
-/// the test itself fails closed — the model review is not ported, and "unreachable" would send the
-/// operator to check a network path that is fine.
+/// `POST /api/v1/settings/ollama-test`: what the configured endpoint answers, asked as a real call asks it
+/// — the same guard, the same URL validation, so a refusal here is the refusal a report would get. A
+/// provider switched off is refused as every feature refuses it, not reported "unreachable". It reports
+/// rather than throws: "unreachable" answers the question the button asks. **The URL is an
+/// administrator's to read**: a security lead gets `null` and sentences naming no host.
 pub async fn test_model_endpoint(
     State(state): State<AppState>,
-    _caller: Caller<SecurityLead>,
-) -> ApiResult<Json<CredentialState>> {
-    let snapshot = store::snapshot(&state.db).await?;
-    let provider = AiProvider::of(snapshot.value(Setting::AiReviewProvider));
-    let key = provider.integration_key();
-    if !snapshot.enabled_integrations.contains(&key) {
-        return Err(integration_disabled(&key));
+    caller: Caller<SecurityLead>,
+) -> ApiResult<Json<EndpointCheck>> {
+    let model = crate::ai::settings(&state).await?;
+    if !model.provider_enabled {
+        return Err(crate::ai::unavailable(model.integration()));
     }
-    Err(ApiError::new(
-        StatusCode::SERVICE_UNAVAILABLE,
-        ProblemCode::Unavailable,
-        "The connection test of the model endpoint is not available in this version.",
-    ))
+    let reader = if caller.account.role.is_administrative() {
+        Reader::Administrator
+    } else {
+        Reader::SecurityLead
+    };
+    let url = match crate::ai::validated_url(&state, &model).await {
+        Ok(url) => url,
+        Err(refused) => {
+            return Ok(Json(EndpointCheck::refused(
+                &model,
+                reader,
+                &refused.to_string(),
+            )));
+        }
+    };
+    if model.provider == AiProvider::Openai && !model.has_openai_key() {
+        return Ok(Json(EndpointCheck::no_key(&model, reader, &url)));
+    }
+    let models = crate::ai::available_models(&state, &model).await;
+    Ok(Json(EndpointCheck::listed(&model, reader, &url, models)))
 }

@@ -8,6 +8,7 @@ use super::solutions::open_issues_line;
 use super::words::minute;
 use crate::api::Api;
 use crate::app::{Route, use_lang};
+use crate::i18n::checklists::Words as ChecklistWords;
 use crate::i18n::{Lang, Text, fill};
 use crate::session::use_session;
 use dioxus::prelude::*;
@@ -134,8 +135,10 @@ pub fn ProjectHeader(lang: Lang, project: ProjectDetail) -> Element {
             {fill(Text::ProjectOpenIssues.get(l), &[("count", &project.open_issues.total.to_string())])}
             " — " {open_issues_line(l, &project.open_issues)}
         }
+        // The checklist is shown only to those who see the whole project — the server's guard, the same flag.
         if project.checklists_visible {
-            p { {Text::SolutionsChecklistOpen.get(l)} }
+            p { {Text::SolutionsChecklistOpen.get(l)} " "
+                Link { to: Route::ProjectChecklist { id: project.id }, {ChecklistWords::ProjectLink.get(l)} } }
         }
     }
 }

@@ -100,13 +100,30 @@ pub fn PrioritiesTable(lang: Lang, summary: FleetSummary) -> Element {
     }
 }
 
-/// An explanation, rebuilt in the reader's language from the values it was written from — a pure component.
-/// Nothing of it is markup: every value is text in an element.
+/// An explanation — this product's own, rebuilt in the reader's language from the values it was written
+/// from, or a model's, shown as the model wrote it and said to be one's — a pure component. Nothing of it is
+/// markup: every value is text in an element.
 #[component]
 pub fn AdviceView(lang: Lang, advice: Advice) -> Element {
     let l = lang;
-    let d = advice.deterministic.clone();
     let unknown = Words::Unknown.get(l);
+    let Some(d) = advice.deterministic.clone() else {
+        return rsx! {
+            article { class: "card",
+                h3 { "{advice.title}" }
+                p { class: "hint", {Words::AdviceWrittenByModel.get(l)} }
+                p { "{advice.summary_explanation}" }
+                p { "{advice.exploit_mechanics}" }
+                p { "{advice.exposure_assessment}" }
+                p { "{advice.remediation.fix_action}" }
+                if !advice.remediation.cli_command.is_empty() {
+                    p { {Words::AdviceCommand.get(l)} ": " code { "{advice.remediation.cli_command}" } }
+                }
+                p { {fill(Words::AdviceSuggestion.get(l), &[("status", &advice.vex_suggestion.status)])} }
+                ul { for link in advice.references.iter() { li { key: "{link}", "{link}" } } }
+            }
+        };
+    };
     rsx! {
         article { class: "card",
             h3 { {fill(Words::AdviceTitle.get(l), &[("identifier", &advice.identifier)])} }

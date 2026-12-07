@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use vectispire_domain::instant::Instant;
 use vectispire_domain::siem::{CefEvent, SecurityEventType};
 use vectispire_domain::threat_intel::{
-    EpssFeedStatus, EpssScore, FeedState, KevCatalog, KevRow, KnownScore, RankedRow,
+    EpssFeedStatus, EpssScore, FeedState, Freshness, KevCatalog, KevRow, KnownScore, RankedRow,
     ThreatIntelStatus, UnreadableFeed, truncated,
 };
 use vectispire_domain::visibility::Visibility;
@@ -168,6 +168,37 @@ async fn fail_in(tx: &mut InTransaction<'_, '_>, reason: &str) -> Result<()> {
         .await?;
     });
     Ok(())
+}
+
+/// Claims the scheduled catalogue synchronisation: `true` when it is due by `freshness` — the catalogue in
+/// use is stale or there is none, and nobody tried within the retry interval — and this caller marked the
+/// attempt, `false` when it is not due or another instance marked it first — **the conditional update is
+/// the election** (Java's `ThreatIntelSyncRepository.claimScheduled`). The row is created first when
+/// missing, so that two instances starting on a new database elect one as well; Java's synchronised
+/// whenever the row was missing, on each instance that found it so.
+pub async fn kev_claim_scheduled(
+    db: &Database,
+    now: Instant,
+    freshness: Freshness,
+) -> Result<bool> {
+    on!(db, |pool, engine| {
+        let mut transaction = pool.begin().await?;
+        ensure_row_in(&mut (&mut transaction).into()).await?;
+        let claimed = sqlx::query(&engine.sql(
+            "update t_threat_intel_sync set last_attempt_at = ?
+              where id = 1
+                and (last_synced_at is null or last_synced_at < ?)
+                and (last_attempt_at is null or last_attempt_at < ?)",
+        ))
+        .bind(now.offset_date_time())
+        .bind(freshness.stale_before(now).offset_date_time())
+        .bind(freshness.retry_before(now).offset_date_time())
+        .execute(&mut *transaction)
+        .await?
+        .rows_affected();
+        transaction.commit().await?;
+        Ok(claimed == 1)
+    })
 }
 
 /// A catalogue that could not be fetched: the one in use stays, the status says why.
@@ -431,20 +462,57 @@ pub async fn epss_claim(
     now: Instant,
     lease_until: Instant,
 ) -> Result<Option<InUse>> {
+    claim_epss(db, generation, now, lease_until, None).await
+}
+
+/// The scheduled EPSS synchronisation's claim: as [`epss_claim`], and only when one is due by `freshness` —
+/// the file in use stale or none, nobody tried within the retry interval. **The conditional update is
+/// the election**: of several instances asking in the same turn, one is answered the file in use, the
+/// others `None`.
+pub async fn epss_claim_scheduled(
+    db: &Database,
+    generation: i64,
+    now: Instant,
+    lease_until: Instant,
+    freshness: Freshness,
+) -> Result<Option<InUse>> {
+    claim_epss(db, generation, now, lease_until, Some(freshness)).await
+}
+
+async fn claim_epss(
+    db: &Database,
+    generation: i64,
+    now: Instant,
+    lease_until: Instant,
+    due: Option<Freshness>,
+) -> Result<Option<InUse>> {
+    let text = format!(
+        "update t_threat_intel_sync set epss_attempt_at = ?, epss_lease_until = ?, epss_claim = ?
+          where id = 1{} and (epss_lease_until is null or epss_lease_until < ?)",
+        if due.is_some() {
+            " and (epss_synced_at is null or epss_synced_at < ?) and (epss_attempt_at is null or epss_attempt_at < ?)"
+        } else {
+            ""
+        }
+    );
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
         ensure_row_in(&mut (&mut transaction).into()).await?;
-        let claimed = sqlx::query(&engine.sql(
-            "update t_threat_intel_sync set epss_attempt_at = ?, epss_lease_until = ?, epss_claim = ?
-              where id = 1 and (epss_lease_until is null or epss_lease_until < ?)",
-        ))
-        .bind(now.offset_date_time())
-        .bind(lease_until.offset_date_time())
-        .bind(generation)
-        .bind(now.offset_date_time())
-        .execute(&mut *transaction)
-        .await?
-        .rows_affected();
+        let sql = engine.sql(&text);
+        let mut query = sqlx::query(&sql)
+            .bind(now.offset_date_time())
+            .bind(lease_until.offset_date_time())
+            .bind(generation);
+        if let Some(due) = due {
+            query = query
+                .bind(due.stale_before(now).offset_date_time())
+                .bind(due.retry_before(now).offset_date_time());
+        }
+        let claimed = query
+            .bind(now.offset_date_time())
+            .execute(&mut *transaction)
+            .await?
+            .rows_affected();
         transaction.commit().await?;
         if claimed == 0 {
             return Ok(None);

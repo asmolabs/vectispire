@@ -23,6 +23,160 @@ pub async fn fresh_database(url: &str, name: &str) -> Result<Database> {
     Database::connect(&sibling(url, name), 4).await
 }
 
+/// A database next to the one `url` names, holding the schema every migration builds — a copy of a
+/// template migrated once, not a replay of the migrations.
+///
+/// **Why a copy.** Each suite's case used to create its database and replay some hundred migrations;
+/// on MySQL that is DDL by the hundred, and the campaign outgrew two hours. The template is named by
+/// the migrations' versions and checksums, so a changed migration builds a new one, and an unchanged
+/// one is only validated by [`crate::migrate::migrate`] — the migrations themselves stay checked by
+/// `tests/database.rs`, which migrates from empty against Flyway's own result. PostgreSQL copies a
+/// database natively (`create database … template`); MySQL has no such statement, so the copy replays
+/// each table's own `show create table` — keys and foreign keys included — and its rows.
+pub async fn migrated_database(url: &str, name: &str) -> Result<Database> {
+    let admin = Database::connect(url, 1).await?;
+    let engine = admin.engine();
+    let template = template(url, engine).await?;
+    let drop = match engine {
+        Engine::MySql => format!("drop database if exists `{name}`"),
+        Engine::Postgres => format!("drop database if exists \"{name}\" with (force)"),
+    };
+    execute(&admin, &drop).await?;
+    match engine {
+        Engine::Postgres => {
+            // Refused while any session is connected to the template: another suite validating it at
+            // that moment. Such a session lasts milliseconds; the copy is tried again.
+            let create = format!("create database \"{name}\" template \"{template}\"");
+            let mut attempt = 0;
+            loop {
+                match execute(&admin, &create).await {
+                    Ok(_) => break,
+                    Err(_) if attempt < 50 => {
+                        attempt += 1;
+                        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+        Engine::MySql => {
+            execute(&admin, &format!("create database `{name}`")).await?;
+            copy_mysql(&sibling(url, name), &template, name).await?;
+        }
+    }
+    Database::connect(&sibling(url, name), 4).await
+}
+
+/// The template's name for this build's migrations, migrated once per process.
+async fn template(url: &str, engine: Engine) -> Result<String> {
+    static TEMPLATES: tokio::sync::Mutex<Vec<(String, String)>> =
+        tokio::sync::Mutex::const_new(Vec::new());
+    let mut known = TEMPLATES.lock().await;
+    if let Some((_, name)) = known.iter().find(|(known_url, _)| known_url == url) {
+        return Ok(name.clone());
+    }
+    // FNV-1a over the versions and checksums: stable across builds, unlike `DefaultHasher`.
+    let mut print: u64 = 0xcbf2_9ce4_8422_2325;
+    for migration in crate::migrate::migrations(engine)? {
+        for byte in migration
+            .version
+            .to_be_bytes()
+            .into_iter()
+            .chain(migration.checksum.to_be_bytes())
+        {
+            print = (print ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    let name = format!("vectispire_rust_template_{print:016x}");
+    let admin = Database::connect(url, 1).await?;
+    let exists =
+        match engine {
+            Engine::MySql => scalar(
+                &admin,
+                &format!(
+                    "select count(*) from information_schema.schemata where schema_name = '{name}'"
+                ),
+            )
+            .await?,
+            Engine::Postgres => {
+                scalar(
+                    &admin,
+                    &format!("select count(*) from pg_database where datname = '{name}'"),
+                )
+                .await?
+            }
+        };
+    if exists == 0 {
+        let create = match engine {
+            Engine::MySql => format!("create database if not exists `{name}`"),
+            Engine::Postgres => format!("create database \"{name}\""),
+        };
+        // Two processes may both see it missing; the loser's create fails and the migration lock
+        // orders the rest.
+        let _ = execute(&admin, &create).await;
+    }
+    // The migration holds its lock on one connection and works on another.
+    let migrated = Database::connect(&sibling(url, &name), 4).await?;
+    crate::migrate::migrate(&migrated).await?;
+    // No session may stay on a PostgreSQL template while it is copied.
+    match migrated.pool() {
+        Pool::MySql(pool) => pool.close().await,
+        Pool::Postgres(pool) => pool.close().await,
+    }
+    known.push((url.to_owned(), name.clone()));
+    Ok(name)
+}
+
+/// The template's tables and rows into `target`, on one connection: the foreign keys are checked
+/// neither while the tables are created in an arbitrary order nor while rows the template already
+/// held consistent are copied.
+async fn copy_mysql(target_url: &str, template: &str, target: &str) -> Result<()> {
+    let db = Database::connect(target_url, 1).await?;
+    let Pool::MySql(pool) = db.pool() else {
+        return Ok(());
+    };
+    let mut connection = pool.acquire().await?;
+    sqlx::raw_sql("set foreign_key_checks = 0")
+        .execute(&mut *connection)
+        .await?;
+    let tables: Vec<String> = sqlx::query_scalar(
+        "select cast(table_name as char) from information_schema.tables \
+         where table_schema = ? and table_type = 'BASE TABLE' order by table_name",
+    )
+    .bind(template)
+    .fetch_all(&mut *connection)
+    .await?;
+    for table in &tables {
+        let (_, create): (String, String) =
+            sqlx::query_as(&format!("show create table `{template}`.`{table}`"))
+                .fetch_one(&mut *connection)
+                .await?;
+        sqlx::raw_sql(&create).execute(&mut *connection).await?;
+    }
+    for table in &tables {
+        // A generated column is computed, never inserted.
+        let columns: Vec<String> = sqlx::query_scalar(
+            "select concat('`', cast(column_name as char), '`') from information_schema.columns \
+             where table_schema = ? and table_name = ? and extra not like '%GENERATED%' \
+             order by ordinal_position",
+        )
+        .bind(template)
+        .bind(table)
+        .fetch_all(&mut *connection)
+        .await?;
+        let columns = columns.join(", ");
+        sqlx::raw_sql(&format!(
+            "insert into `{target}`.`{table}` ({columns}) select {columns} from `{template}`.`{table}`"
+        ))
+        .execute(&mut *connection)
+        .await?;
+    }
+    sqlx::raw_sql("set foreign_key_checks = 1")
+        .execute(&mut *connection)
+        .await?;
+    Ok(())
+}
+
 /// `url` with its database replaced.
 #[must_use]
 pub fn sibling(url: &str, database: &str) -> String {

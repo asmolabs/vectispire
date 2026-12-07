@@ -1,5 +1,14 @@
-//! The threat feeds synchronised — CISA's KEV catalogue, then FIRST's EPSS file — on a lead's demand, each
-//! audited once it has committed (Java's `ThreatIntelFeedService.syncThreatIntel` and `EpssFeed.sync`).
+//! The threat feeds synchronised — CISA's KEV catalogue, then FIRST's EPSS file — on a lead's demand and on
+//! the schedule, each audited once it has committed (Java's `ThreatIntelFeedService.syncThreatIntel`,
+//! `syncIfDue`, `syncEpssIfDue`, `EpssFeed.sync`, and the hourly `KevCatalogueSyncTask` and
+//! `EpssScoresSyncTask`).
+//!
+//! **The schedule asks every hour, on every instance, and the claim decides** ([`spawn`]): the catalogue
+//! is read again once it is six hours old and the file once it is 23, a failure retried after half an hour
+//! and fifty minutes (`threat_intel::KEV_FRESHNESS`, `EPSS_FRESHNESS`). The claim is one conditional update
+//! of the sync row, so of two instances asking in the same turn one synchronises and the other does
+//! nothing; a turn that finds the feed fresh costs that one statement. Audited as `system`, "from the
+//! maintenance schedule".
 //!
 //! **Fetched through the outbound door**: the guard asks before every hop whether the deployment's policy
 //! lets the URL reach where it resolves, the connection is pinned to what it checked, a redirect is followed
@@ -21,9 +30,9 @@ use std::time::Duration;
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::outbound::Policy;
 use vectispire_domain::threat_intel::{
-    Against, EPSS_DEFAULT_URL, EpssFeedStatus, EpssFile, EpssOutcome, KevCatalog, Origin,
-    ThreatIntelStatus, UnreadableFeed, against, describe_epss, describe_kev, require_comparable,
-    truncated,
+    Against, EPSS_DEFAULT_URL, EPSS_FRESHNESS, EpssFeedStatus, EpssFile, EpssOutcome,
+    KEV_FRESHNESS, KevCatalog, Origin, ThreatIntelStatus, UnreadableFeed, against, describe_epss,
+    describe_kev, require_comparable, truncated,
 };
 use vectispire_storage::audit::Record;
 use vectispire_storage::threat_feeds as store;
@@ -41,13 +50,14 @@ pub const EPSS_TIMEOUT: Duration = Duration::from_secs(60);
 const LEASE: vectispire_domain::instant::Duration =
     vectispire_domain::instant::Duration::minutes(30);
 
-/// Where each feed is read from, and how far it may reach.
+/// Where each feed is read from, how far it may reach, and when the schedule looks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FeedSources {
     pub kev_url: String,
     pub kev_policy: Policy,
     pub epss_url: String,
     pub epss_policy: Policy,
+    pub schedule: FeedSchedule,
 }
 
 impl Default for FeedSources {
@@ -57,6 +67,27 @@ impl Default for FeedSources {
             kev_policy: Policy::PublicOnly,
             epss_url: EPSS_DEFAULT_URL.to_owned(),
             epss_policy: Policy::PublicOnly,
+            schedule: FeedSchedule::default(),
+        }
+    }
+}
+
+/// When the schedule's turns run. Whether a turn synchronises is the sync row's to say, not this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FeedSchedule {
+    /// Before the first turn: Java's `vectispire.jobs.initial-delay`. A process that has just started —
+    /// its pool filling, an instance beside it starting too — does not begin with a download; nor does a
+    /// test that starts the maintenance for another task and stops it within the second.
+    pub first_turn_after: Duration,
+    /// Between turns: Java's hourly maintenance turn.
+    pub every: Duration,
+}
+
+impl Default for FeedSchedule {
+    fn default() -> Self {
+        Self {
+            first_turn_after: Duration::from_secs(30),
+            every: Duration::from_secs(3600),
         }
     }
 }
@@ -94,6 +125,7 @@ impl FeedSources {
             kev_policy: policy("VECTISPIRE_KEV_ALLOW_PRIVATE")?,
             epss_url: url("VECTISPIRE_EPSS_URL", EPSS_DEFAULT_URL),
             epss_policy: policy("VECTISPIRE_EPSS_ALLOW_PRIVATE")?,
+            schedule: FeedSchedule::default(),
         })
     }
 
@@ -177,31 +209,58 @@ async fn synchronize_kev(state: &AppState) -> ThreatIntelStatus {
     status
 }
 
-/// The EPSS file synchronised under a claim: fetched whole before anything is written, read, judged
-/// against the file in use, written a batch at a time under a new generation, counted back, then put in
-/// use — or the attempt recorded as failed and its rows discarded.
-async fn synchronize_epss(state: &AppState) -> (EpssOutcome, EpssFeedStatus) {
-    let generation = loop {
+/// A new generation, random and positive, so two instances never write under the same one.
+fn new_generation() -> i64 {
+    loop {
         let candidate: i64 = rand_generation();
         if candidate > 0 {
-            break candidate;
+            return candidate;
         }
-    };
+    }
+}
+
+/// The EPSS file synchronised on demand: claimed unless another synchronisation holds the lease (busy),
+/// then [`settle_epss`].
+async fn synchronize_epss(state: &AppState) -> (EpssOutcome, EpssFeedStatus) {
+    let generation = new_generation();
     let now = state.clock.now();
-    let claimed = match store::epss_claim(&state.db, generation, now, now + LEASE).await {
-        Ok(claimed) => claimed,
+    match store::epss_claim(&state.db, generation, now, now + LEASE).await {
+        Ok(Some(in_use)) => settle_epss(state, generation, &in_use).await,
+        Ok(None) => (EpssOutcome::Busy, epss_status(state).await),
         Err(error) => {
             tracing::error!(%error, "the EPSS feed could not be claimed");
-            return (
+            (
                 EpssOutcome::Failed("the feed could not be claimed".to_owned()),
                 epss_status(state).await,
-            );
+            )
         }
-    };
-    let Some(in_use) = claimed else {
-        return (EpssOutcome::Busy, epss_status(state).await);
-    };
-    match run_epss(state, generation, &in_use).await {
+    }
+}
+
+/// The scheduled EPSS synchronisation, when one is due and this instance won it; `None` otherwise.
+async fn synchronize_epss_if_due(state: &AppState) -> Option<(EpssOutcome, EpssFeedStatus)> {
+    let generation = new_generation();
+    let now = state.clock.now();
+    match store::epss_claim_scheduled(&state.db, generation, now, now + LEASE, EPSS_FRESHNESS).await
+    {
+        Ok(Some(in_use)) => Some(settle_epss(state, generation, &in_use).await),
+        Ok(None) => None,
+        Err(error) => {
+            tracing::warn!(%error, "EPSS synchronisation skipped: the feed could not be claimed");
+            None
+        }
+    }
+}
+
+/// Under the claim: fetched whole before anything is written, read, judged against the file in use,
+/// written a batch at a time under the new generation, counted back, then put in use — or the attempt
+/// recorded as failed and its rows discarded.
+async fn settle_epss(
+    state: &AppState,
+    generation: i64,
+    in_use: &store::InUse,
+) -> (EpssOutcome, EpssFeedStatus) {
+    match run_epss(state, generation, in_use).await {
         Ok(EpssApplied::Unchanged) => (EpssOutcome::Unchanged, epss_status(state).await),
         Ok(EpssApplied::Applied(rescored)) => {
             // N-2, not the generation just replaced: a reader that read the row before the switch is still
@@ -364,6 +423,76 @@ pub async fn sync(
         .audit(record(describe_epss(&outcome, &epss, origin)))
         .await;
     ThreatIntelStatus { epss, ..kev }
+}
+
+/// The scheduled catalogue synchronisation, when one is due and this instance won it — audited as the
+/// schedule's; `None` when not due, or due and taken by another instance.
+pub async fn sync_kev_if_due(state: &AppState) -> Option<ThreatIntelStatus> {
+    match store::kev_claim_scheduled(&state.db, state.clock.now(), KEV_FRESHNESS).await {
+        Ok(true) => {}
+        Ok(false) => return None,
+        Err(error) => {
+            tracing::warn!(%error, "KEV catalogue synchronisation skipped: the feed could not be claimed");
+            return None;
+        }
+    }
+    let kev = synchronize_kev(state).await;
+    state
+        .audit(scheduled_record(describe_kev(&kev, Origin::Schedule)))
+        .await;
+    Some(kev)
+}
+
+/// The scheduled EPSS synchronisation, when one is due and this instance won it — daily, where the
+/// catalogue's is every six hours. Audited as a lead's is.
+pub async fn sync_epss_if_due(state: &AppState) -> Option<EpssFeedStatus> {
+    let (outcome, epss) = synchronize_epss_if_due(state).await?;
+    state
+        .audit(scheduled_record(describe_epss(
+            &outcome,
+            &epss,
+            Origin::Schedule,
+        )))
+        .await;
+    Some(epss)
+}
+
+/// One turn of the schedule: the catalogue, then the file, each only when due. Never fails: a failure is
+/// on the feed's status and in the audit log, and the next attempt is a retry interval away.
+pub async fn turn(state: &AppState) {
+    if let Some(kev) = sync_kev_if_due(state).await
+        && kev.status == vectispire_domain::threat_intel::FeedState::Synced
+    {
+        tracing::info!(
+            version = kev.kev_catalog_version.as_deref().unwrap_or("-"),
+            reevaluated = kev.backlog_updated_count,
+            "Maintenance: KEV catalogue synchronised"
+        );
+    }
+    if let Some(epss) = sync_epss_if_due(state).await
+        && epss.status == vectispire_domain::threat_intel::FeedState::Synced
+    {
+        tracing::info!(
+            model = epss.model_version.as_deref().unwrap_or("-"),
+            rescored = epss.backlog_updated_count,
+            "Maintenance: EPSS scores in use"
+        );
+    }
+}
+
+/// The schedule's turns, for the life of the process: the first after [`FeedSchedule::first_turn_after`],
+/// then every [`FeedSchedule::every`].
+pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let schedule = state.threat_feeds.schedule;
+        tokio::time::sleep(schedule.first_turn_after).await;
+        let mut tick = tokio::time::interval(schedule.every);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            turn(&state).await;
+        }
+    })
 }
 
 /// The audit record of a synchronisation, for a caller with no account.

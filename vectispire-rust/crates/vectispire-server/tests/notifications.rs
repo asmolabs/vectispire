@@ -24,7 +24,7 @@ use vectispire_server::notify::{self, Channels, HANDLED, Undelivered};
 use vectispire_server::send::{JsonPost, JsonRequest, SendError, Sent};
 use vectispire_storage::backlog::{self, Fold};
 use vectispire_storage::fixtures::{self, PendingScan};
-use vectispire_storage::{Database, migrate, outbox, settings};
+use vectispire_storage::{Database, outbox, settings};
 
 fn key(seed: u8) -> EncryptionKey {
     use base64::Engine as _;
@@ -39,11 +39,10 @@ fn now() -> Instant {
 async fn migrated(name: &str) -> Database {
     let url = std::env::var("VECTISPIRE_TEST_DB_URL")
         .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
-    let db = fixtures::fresh_database(&url, &format!("vectispire_rust_notify_{name}"))
+
+    fixtures::migrated_database(&url, &format!("vectispire_rust_notify_{name}"))
         .await
-        .expect("a fresh database");
-    migrate::migrate(&db).await.expect("migrate");
-    db
+        .expect("a fresh database")
 }
 
 // ---- the recording sender ----

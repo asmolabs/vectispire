@@ -56,5 +56,18 @@ pub fn spawn(state: &AppState) -> Vec<Job> {
             name: "compliance-history",
             handle: crate::compliance_history::spawn(state.clone()),
         },
+        // The OWASP grid's weekly record, rewritten when six hours old (the unique key arbitrates two
+        // instances), purged past the evidence window, and the model reviews a stopped process left running
+        // settled as failed: hourly.
+        Job {
+            name: "owasp-weekly",
+            handle: crate::owasp::spawn(state.clone()),
+        },
+        // CISA's KEV catalogue every six hours and FIRST's EPSS file daily, asked hourly: the sync row's
+        // conditional claim gives each due synchronisation to one instance.
+        Job {
+            name: "threat-feeds",
+            handle: crate::threat_feeds::spawn(state.clone()),
+        },
     ]
 }

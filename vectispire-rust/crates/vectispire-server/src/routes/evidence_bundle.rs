@@ -11,8 +11,8 @@
 //!
 //! What a client verifies is `manifest.json` — every entry's size and SHA-256, its byte form Java's (JVM-
 //! proven) — and `manifest.json.sig`, signed by the instance's document key (`crate::signing`); each VEX
-//! document carries its own detached signature. Section 15, the OWASP Top 10 grid, is not computed by this
-//! control plane yet: it is withheld with that reason rather than faked (`ARCHITECTURE.md`).
+//! document carries its own detached signature. Section 15, the OWASP Top 10 grid, is computed when the
+//! archive is built, over the caller's visibility, with each category's declaration.
 
 use super::compliance;
 use crate::auth::{Caller, ExportScope, GovernanceReader};
@@ -36,6 +36,7 @@ use vectispire_domain::exports::openvex::OpenVexDocument;
 use vectispire_domain::in_toto::{AttestedScan, InTotoStatement, NotAttestable};
 use vectispire_domain::license_inventory::{self as inventory, LicenseSummary};
 use vectispire_domain::license_policy;
+use vectispire_domain::owasp::coverage::DeclaredGrid;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::posture::trends::WindowDays;
 use vectispire_domain::rule_set::Coverage;
@@ -320,10 +321,17 @@ async fn build(state: &AppState, visible: &Visibility, generated_by: &str) -> Ap
         );
     }
 
-    // 15 — not measured here yet: said, never faked.
-    bundle.withhold(
+    // 15 — what the rules measured, beside what was declared: narrowed like 07 and 13, computed when the
+    // archive is built and said so; the declarations carry their own dates.
+    let (owasp_grid, unplaced) = crate::owasp::grid(state, visible).await?;
+    bundle.add(
         OWASP_GRID,
-        "The OWASP Top 10 coverage grid is not computed by this control plane yet; no measurement is included rather than an empty one.",
+        if whole {
+            "OWASP Top 10:2021 coverage by rule at the time of export, each category with why it reads what it reads and the organisation's declaration about it"
+        } else {
+            "OWASP Top 10:2021 coverage by rule at the time of export over the targets this credential is restricted to, each category with why and its declaration"
+        },
+        pretty(&DeclaredGrid::of(owasp_grid, &declared, None, unplaced))?,
     );
 
     let manifest = pretty(&bundle.manifest(

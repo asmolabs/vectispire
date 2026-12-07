@@ -19,6 +19,7 @@ fn handled() -> Vec<&'static str> {
         agent_result_audit::TYPE,
         token::ALERT_AUDIT_TYPE,
         vectispire_domain::reactions::CHECKLIST_ANSWER,
+        vectispire_domain::reactions::OWASP_REPORT,
     ]
     .into_iter()
     .chain(notify::HANDLED.iter().copied())
@@ -145,6 +146,17 @@ async fn deliver(state: &AppState, message: &Message, at: Instant) -> Result<(),
     }
     if message.message_type == vectispire_domain::reactions::CHECKLIST_ANSWER {
         return checklist_answer(state, message).await;
+    }
+    if message.message_type == vectispire_domain::reactions::OWASP_REPORT {
+        // Handed to the writer, never written here: a model answering in minutes would hold the tick, and
+        // the claim would lapse to another instance meanwhile.
+        return crate::owasp::deliver(state, &message.id, &message.payload)
+            .await
+            .map(|_| ())
+            .map_err(|message| Undelivered::Failed {
+                kind: "IllegalStateException",
+                message,
+            });
     }
     if message.message_type != agent_result_audit::TYPE {
         let channels = Channels {

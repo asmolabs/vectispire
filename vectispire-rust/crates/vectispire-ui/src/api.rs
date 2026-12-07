@@ -1,12 +1,18 @@
 //! The HTTP client: same origin, bearer token, problems read by their `code`.
 
 mod access;
+mod checklists;
 mod configuration;
 mod exploration;
 mod integrations;
+mod owasp;
 mod posture;
 
+pub use checklists::{
+    Checked, EVIDENCE_LIMIT, PickedFile, Refused, Step, WORKBOOK_LIMIT, WORKBOOK_TYPE,
+};
 pub use exploration::encoded;
+pub use owasp::OwaspScope;
 
 pub use access::AccountOutcome;
 

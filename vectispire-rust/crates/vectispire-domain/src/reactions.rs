@@ -24,8 +24,8 @@ pub const MODEL_REVIEW: (&str, bool) = ("ai_review_enabled", false);
 
 /// The draft checklist of the repository's project is answered again from it.
 pub const CHECKLIST_ANSWER: &str = "checklist_answer";
-/// The repository's OWASP report is asked of the model.
-pub const OWASP_REPORT: &str = "owasp_report";
+/// The repository's OWASP report is asked of the model — `OwaspReportDelivery.TYPE`, stored on every row.
+pub const OWASP_REPORT: &str = "owasp_report_after_scan";
 
 /// New evidence about a repository.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

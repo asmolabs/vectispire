@@ -165,6 +165,24 @@ pub fn token_health(lang: Lang, state: &TicketTokenState) -> Vec<String> {
     lines
 }
 
+/// What the endpoint's test answered, in the reader's language; the server's own sentence where it is the
+/// guard's reason, which quotes what was refused.
+#[must_use]
+pub fn endpoint_words(l: Lang, check: &vectispire_domain::ai::EndpointCheck) -> String {
+    use crate::i18n::owasp::Words as Owasp;
+    match (check.reachable, check.model_installed) {
+        (true, true) => fill(Owasp::TestReachable.get(l), &[("model", &check.model)]),
+        (true, false) => fill(
+            Owasp::TestMissingModel.get(l),
+            &[
+                ("model", &check.model),
+                ("models", &check.models.join(", ")),
+            ],
+        ),
+        (false, _) => format!("{} {}", Owasp::TestUnreachable.get(l), check.detail),
+    }
+}
+
 #[component]
 pub fn Settings() -> Element {
     let l = use_lang()();
@@ -279,8 +297,12 @@ pub fn Settings() -> Element {
         move |_| {
             let api = api.clone();
             spawn(async move {
-                if let Err(failure) = api.test_model_endpoint(&token()).await {
-                    error.set(Some(refused(Words::SettingsTestFailed, &failure)));
+                match api.test_model_endpoint(&token()).await {
+                    Ok(check) => {
+                        error.set(None);
+                        notice.set(Some(endpoint_words(l, &check)));
+                    }
+                    Err(failure) => error.set(Some(refused(Words::SettingsTestFailed, &failure))),
                 }
             });
         }

@@ -138,6 +138,9 @@ pub fn Repositories() -> Element {
                 TargetAction::Apis(id) => {
                     navigator().push(Route::RepositoryApisPage { id });
                 }
+                TargetAction::Owasp(id) => {
+                    navigator().push(Route::OwaspReport { id });
+                }
                 TargetAction::Scan(id) => {
                     let name = rows
                         .iter()

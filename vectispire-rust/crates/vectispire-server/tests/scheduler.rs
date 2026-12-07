@@ -12,7 +12,7 @@ use vectispire_server::clock::Clock;
 use vectispire_server::outbound::Outbound;
 use vectispire_server::scheduler::run_once;
 use vectispire_storage::scheduler::{Round, take_up};
-use vectispire_storage::{Database, fixtures, migrate, settings};
+use vectispire_storage::{Database, fixtures, settings};
 
 fn now() -> Instant {
     Instant::utc(2026, 9, 1, 10, 0, 0).expect("instant")
@@ -27,10 +27,9 @@ impl App {
     async fn new(name: &str) -> Self {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL")
             .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
-        let db = fixtures::fresh_database(&url, &format!("vectispire_rust_scheduler_{name}"))
+        let db = fixtures::migrated_database(&url, &format!("vectispire_rust_scheduler_{name}"))
             .await
             .expect("a fresh database");
-        migrate::migrate(&db).await.expect("migrate");
         let state = AppState::configured(
             db.clone(),
             Clock::fixed(now()),

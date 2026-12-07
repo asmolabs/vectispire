@@ -211,6 +211,7 @@ words! {
 
     AdviceTitle => "Explanation of {{identifier}}", "Explication de {{identifier}}";
     AdviceWrittenHere => "Written by Vectispire from what it holds; no model was asked.", "Rédigée par Vectispire à partir de ce qu'il détient ; aucun modèle n'a été interrogé.";
+    AdviceWrittenByModel => "Written by a model from six facts about this issue; it may be wrong, and it exempts nothing.", "Rédigée par un modèle à partir de six faits sur cette issue ; elle peut se tromper, et n'exempte de rien.";
     AdviceComponent => "Component: {{package}}, version {{version}}.", "Composant : {{package}}, version {{version}}.";
     AdviceNoComponent => "The affected component is unknown.", "Le composant concerné est inconnu.";
     AdviceKevListed => "Listed in the CISA KEV catalogue: exploitation in the wild has been reported.", "Inscrite au catalogue CISA KEV : une exploitation active a été signalée.";

@@ -88,7 +88,8 @@ pub fn read_files(stored: &str) -> Option<Vec<StoredFile>> {
 }
 
 /// The language a rule path reads: `semgrep/<language>/…`, at least three segments.
-fn language_of(path: &str) -> Option<Language> {
+#[must_use]
+pub fn language_of(path: &str) -> Option<Language> {
     let segments: Vec<&str> = path
         .split(['/', '\\'])
         .filter(|s| !s.trim().is_empty())

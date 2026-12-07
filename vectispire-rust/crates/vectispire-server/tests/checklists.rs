@@ -23,7 +23,7 @@ use vectispire_domain::role::Role;
 use vectispire_server::clock::Clock;
 use vectispire_server::{AppState, router};
 use vectispire_storage::fixtures;
-use vectispire_storage::{Database, migrate, users};
+use vectispire_storage::{Database, users};
 
 #[rustfmt::skip]
 mod jvm {
@@ -81,10 +81,9 @@ impl App {
     async fn new(name: &str) -> Self {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL")
             .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
-        let db = fixtures::fresh_database(&url, &format!("vectispire_rust_checklists_{name}"))
+        let db = fixtures::migrated_database(&url, &format!("vectispire_rust_checklists_{name}"))
             .await
             .expect("a fresh database");
-        migrate::migrate(&db).await.expect("migrate");
         // An ENCRYPTION_KEY: the sign-off signs its document with the generated signing key, kept sealed.
         let key = {
             use base64::Engine as _;

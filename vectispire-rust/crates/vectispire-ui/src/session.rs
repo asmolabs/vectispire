@@ -34,6 +34,12 @@ impl Session {
         self.role().is_some_and(Role::can_read_governance)
     }
 
+    /// A security lead: changes governance — a checklist template among it.
+    #[must_use]
+    pub fn can_write_governance(&self) -> bool {
+        self.role().is_some_and(Role::can_write_governance)
+    }
+
     /// The administration screens: the server refuses the rest anyway.
     #[must_use]
     pub fn can_administer(&self) -> bool {

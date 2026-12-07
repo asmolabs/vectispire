@@ -2,6 +2,7 @@
 
 use crate::api::Api;
 use crate::i18n::access::AccessWords;
+use crate::i18n::checklists::Words as ChecklistWords;
 use crate::i18n::configuration::Words;
 use crate::i18n::exploration::Words as ExplorationWords;
 use crate::i18n::integrations::Words as IntegrationWords;
@@ -17,6 +18,7 @@ use crate::pages::{
     AttackPaths, AttackSurface, BlastRadius, ComponentInventory, Exceptions, HistoryDossier,
     NotificationCenter, ScanQueue, ThreatIntel, TriageHistory,
 };
+use crate::pages::{ChecklistTemplates, ProjectChecklist};
 use crate::pages::{Compliance, StatementOfApplicability};
 use crate::pages::{
     ComplianceHistory, PostureAnalytics, ProjectCompliance, Quality, Remediation, Scorecards,
@@ -24,6 +26,7 @@ use crate::pages::{
 };
 use crate::pages::{ForgeConnections, Integrations, RepositoryApisPage};
 use crate::pages::{Licenses, Plugins, RuleSets, Settings};
+use crate::pages::{OwaspCoverage, OwaspReport};
 use crate::pages::{ProjectPage, Solutions};
 use crate::session::{Session, SessionSignal, use_session};
 use dioxus::prelude::*;
@@ -54,6 +57,8 @@ pub enum Route {
         Solutions {},
         #[route("/projects/:id")]
         ProjectPage { id: i64 },
+        #[route("/projects/:id/checklist")]
+        ProjectChecklist { id: i64 },
         #[route("/projects/:id/compliance")]
         ProjectCompliance { id: i64 },
         #[route("/solutions/:id/compliance")]
@@ -80,6 +85,10 @@ pub enum Route {
         Compliance {},
         #[route("/compliance/soa")]
         StatementOfApplicability {},
+        #[route("/owasp")]
+        OwaspCoverage {},
+        #[route("/repositories/:id/owasp")]
+        OwaspReport { id: i64 },
         #[route("/gate-policies")]
         GatePolicies {},
         #[route("/agents")]
@@ -94,6 +103,8 @@ pub enum Route {
         Settings {},
         #[route("/rule-sets")]
         RuleSets {},
+        #[route("/checklist-templates")]
+        ChecklistTemplates {},
         #[route("/plugins")]
         Plugins {},
         #[route("/licenses")]
@@ -182,6 +193,7 @@ fn Shell() -> Element {
                 Link { to: Route::PostureAnalytics {}, {PostureWords::MenuPosture.get(l)} }
                 Link { to: Route::Scorecards {}, {PostureWords::MenuScorecards.get(l)} }
                 Link { to: Route::Compliance {}, {Text::MenuCompliance.get(l)} }
+                Link { to: Route::OwaspCoverage {}, {crate::i18n::owasp::Words::Menu.get(l)} }
                 Link { to: Route::ComponentInventory {}, {ExplorationWords::MenuInventory.get(l)} }
                 Link { to: Route::BlastRadius {}, {ExplorationWords::MenuBlastRadius.get(l)} }
                 Link { to: Route::AttackSurface {}, {ExplorationWords::MenuAttackSurface.get(l)} }
@@ -201,6 +213,7 @@ fn Shell() -> Element {
                     Link { to: Route::AuditLog {}, {Text::MenuAuditLog.get(l)} }
                     Link { to: Route::SarifSources {}, {Text::MenuSarifSources.get(l)} }
                     Link { to: Route::RuleSets {}, {Words::MenuRuleSets.get(l)} }
+                    Link { to: Route::ChecklistTemplates {}, {ChecklistWords::MenuChecklistTemplates.get(l)} }
                 }
                 if signed_in.can_administer() {
                     Link { to: Route::Agents {}, {Text::MenuAgents.get(l)} }

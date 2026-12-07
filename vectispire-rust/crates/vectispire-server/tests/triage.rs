@@ -21,7 +21,7 @@ use vectispire_domain::role::Role;
 use vectispire_server::clock::Clock;
 use vectispire_server::{AppState, router};
 use vectispire_storage::fixtures::{self, BacklogIssue};
-use vectispire_storage::{Database, migrate, settings, users};
+use vectispire_storage::{Database, settings, users};
 
 const PASSWORD: &str = "a long enough passphrase";
 
@@ -39,10 +39,9 @@ impl App {
     async fn new(name: &str) -> Self {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL")
             .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
-        let db = fixtures::fresh_database(&url, &format!("vectispire_rust_triage_{name}"))
+        let db = fixtures::migrated_database(&url, &format!("vectispire_rust_triage_{name}"))
             .await
             .expect("a fresh database");
-        migrate::migrate(&db).await.expect("migrate");
         // A partitioned estate, as a new installation is seeded: an account sees what it was granted.
         settings::put(&db, "target_visibility", "assigned")
             .await

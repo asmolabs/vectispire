@@ -8,6 +8,7 @@ mod agents;
 mod api_keys;
 mod audit_log;
 mod auth;
+mod checklist_templates;
 mod compliance;
 mod compliance_history;
 mod containers;
@@ -20,9 +21,11 @@ mod integrations;
 mod issue_tickets;
 mod issues;
 mod licenses;
+mod owasp;
 mod plugins;
 mod posture;
 mod project;
+mod project_checklist;
 mod remediation;
 mod repositories;
 mod repository_apis;
@@ -44,6 +47,11 @@ pub use agents::{AgentAction, AgentTable, Agents};
 pub use api_keys::{ApiKeyTable, ApiKeys, IssueKeyForm};
 pub use audit_log::AuditLog;
 pub use auth::{ChangePassword, Login, SecondStep, SecondStepForm, second_step_refusal};
+pub use checklist_templates::{
+    Act, ChecklistTemplates, EvidenceEdit, ItemsTable, LayoutDraft, LayoutProblem, PairingTable,
+    RuleEditor, RuleReading, SheetGrid, TemplateTable, VersionFacts, cells_words, evidence_changes,
+    read_rule, rule_changes, skeleton, status_words, template_refusal,
+};
 pub use compliance::{
     Compliance, ComplianceMatrix, FrameworkControls, StatementOfApplicability, StatementTable,
 };
@@ -73,6 +81,7 @@ pub use issues::{
     IssueAction, IssueDetail, IssueSheet, IssueTable, Issues, TriageDraft, TriageForm,
 };
 pub use licenses::{LicenseTable, Licenses};
+pub use owasp::{OwaspCoverage, OwaspGridTable, OwaspReport, ReportBlocks, WeeklyHeatmap};
 pub use plugins::{PluginAction, PluginTable, Plugins, ReportAction, ReportPluginTable};
 pub use posture::{
     PostureAnalytics, ProjectCompliance, Quality, QualityLists, ScopeCompliancePanel, Scoreboard,
@@ -81,6 +90,13 @@ pub use posture::{
 };
 pub use project::{
     ComponentTable, ProjectHeader, ProjectPage, TargetInventoryList, filtered, inventory_words,
+};
+pub use project_checklist::{
+    AnswerDraft, AnswerForm, AsMeasuredSummary, ContactsPanel, HistoryView, LineAct, LineCard,
+    MeasurementBox, ProjectChecklist, ProofItem, Resting, RevisionHeader, RevisionsTable,
+    SignOffBlock, VersionChoice, answer_words, by_domain, changed_since_submission,
+    checklist_refusal, checklist_status_words, performed_day, problem_words, reason_words,
+    save_href, sign_off_block, version_option,
 };
 pub use remediation::{CoverageNote, DebtSummary, DistributionTable, FixesTable, Remediation};
 pub use repositories::Repositories;

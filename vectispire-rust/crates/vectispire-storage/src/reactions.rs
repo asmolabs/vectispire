@@ -2,10 +2,9 @@
 //! `AnswersFromEvidence` and `OwaspReportOnScan`, called by `ScanDispatcher.announce` and
 //! `ReportedRepositories.announce` (decision 0033). The switches are read in the same transaction.
 //!
-//! **This relay does not deliver them**: answering a checklist and asking a model for a report are not
-//! ported, and the relay reads only the types it delivers (`outbox::due`), so a Java control plane's
-//! relay on the same database still answers them. Queued anyway, as Java queues them: the message is
-//! the evidence's, and a reaction not queued with it is lost for that evidence.
+//! **Delivered by this relay**: `checklist_answer` answers the draft checklist, `owasp_report_after_scan`
+//! hands the request to the OWASP report writer (`vectispire_server::owasp`). Queued, as Java queues them,
+//! with the evidence: a reaction not queued with it is lost for that evidence.
 
 use crate::{InTransaction, Result, StorageError, outbox, within};
 use std::collections::BTreeMap;

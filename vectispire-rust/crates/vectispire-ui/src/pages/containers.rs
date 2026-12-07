@@ -117,7 +117,7 @@ pub fn Containers() -> Element {
                 TargetAction::Delete(id) => confirming.set(Some(id)),
                 TargetAction::File(id) => filing.set(Some(id)),
                 // An image has no API surface: the images' table never asks for one.
-                TargetAction::Apis(_) => {}
+                TargetAction::Apis(_) | TargetAction::Owasp(_) => {}
                 TargetAction::Scan(id) => {
                     let reference = rows
                         .iter()

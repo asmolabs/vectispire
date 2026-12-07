@@ -15,7 +15,7 @@ use vectispire_domain::observation::{Observation, ObservedFinding};
 use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
 use vectispire_storage::backlog::{self, Fold, FoldError};
 use vectispire_storage::fixtures::{self, PendingScan};
-use vectispire_storage::{Database, Pool, migrate};
+use vectispire_storage::{Database, Pool};
 
 fn server_url() -> String {
     std::env::var("VECTISPIRE_TEST_DB_URL")
@@ -23,11 +23,9 @@ fn server_url() -> String {
 }
 
 async fn migrated(name: &str) -> Database {
-    let db = fixtures::fresh_database(&server_url(), &format!("vectispire_rust_backlog_{name}"))
+    fixtures::migrated_database(&server_url(), &format!("vectispire_rust_backlog_{name}"))
         .await
-        .expect("a fresh database");
-    migrate::migrate(&db).await.expect("migrations apply");
-    db
+        .expect("a fresh database")
 }
 
 /// Two repositories: the one scanned, and a neighbour whose backlog must never move.

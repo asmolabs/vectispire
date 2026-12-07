@@ -458,6 +458,43 @@ pub async fn find(db: &Database, id: i64) -> Result<Option<IssueView>> {
     Ok(row.map(IssueView::from))
 }
 
+/// A repository's open issues, whoever may see them — what the OWASP report's model is shown, the route
+/// having refused a repository its caller does not see. In Java's read order (type, identifier, id); the
+/// caller sorts them by risk.
+pub async fn open_of_repository(db: &Database, repository: i64) -> Result<Vec<IssueView>> {
+    let rows: Vec<IssueRow> = on!(db, |pool, engine| {
+        let flag_of = |column: &str| engine.flag(column);
+        let sql = format!(
+            "{} where i.repo_id = ? and i.state = 'open' order by i.type asc, i.identifier asc, i.id asc",
+            select_issue(&flag_of)
+        );
+        sqlx::query_as::<_, IssueRow>(&engine.sql(&sql))
+            .bind(repository)
+            .fetch_all(pool)
+            .await?
+    });
+    Ok(rows.into_iter().map(IssueView::from).collect())
+}
+
+/// How many issues a backlog query lists for `visible` — the list's own filters, so a figure on a link and
+/// the length of the list it opens cannot drift apart. Never asks the overdue windows.
+pub async fn count(db: &Database, query: &BacklogQuery, visible: &Visibility) -> Result<i64> {
+    let none = BTreeMap::new();
+    on!(db, |pool, engine| {
+        let flag_of = |column: &str| engine.flag(column);
+        let f = filters(query, visible, &none, &flag_of);
+        let sql = format!(
+            "select {} from t_issue i {}",
+            engine.as_bigint("count(i.id)"),
+            f.clause()
+        );
+        let text = engine.sql(&sql);
+        Ok(bind_values!(sqlx::query_scalar(&text), &f.values)
+            .fetch_one(pool)
+            .await?)
+    })
+}
+
 /// The issues of `ids` that exist, in the order named — what a decision answers with, read after its
 /// commit. At most a backlog page's 500, inside every engine's bind limit.
 pub async fn find_all(db: &Database, ids: &[i64]) -> Result<Vec<IssueView>> {

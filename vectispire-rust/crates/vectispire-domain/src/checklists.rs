@@ -32,6 +32,7 @@ pub mod maven;
 pub mod measurement;
 pub mod pairing;
 pub mod render;
+pub mod requests;
 pub mod revision;
 pub mod rule;
 pub mod statement;

@@ -18,6 +18,8 @@ path = "src/main.rs"
 required-features = ["web"]
 
 [dependencies]
+# A proof's file or a checklist's document handed to the browser to save, as a `data:` link.
+base64.workspace = true
 dioxus = { workspace = true, features = ["router"] }
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
 serde.workspace = true

@@ -106,7 +106,10 @@ impl Api {
     }
 
     /// The model endpoint's test — answered by a refusal in this version.
-    pub async fn test_model_endpoint(&self, token: &str) -> ApiResult<serde_json::Value> {
+    pub async fn test_model_endpoint(
+        &self,
+        token: &str,
+    ) -> ApiResult<vectispire_domain::ai::EndpointCheck> {
         self.post("/api/v1/settings/ollama-test", &Nothing {}, Some(token))
             .await
     }

@@ -6,9 +6,11 @@
 //! JSON files; here it is the type checker's.
 
 pub mod access;
+pub mod checklists;
 pub mod configuration;
 pub mod exploration;
 pub mod integrations;
+pub mod owasp;
 pub mod posture;
 pub mod setting_words;
 

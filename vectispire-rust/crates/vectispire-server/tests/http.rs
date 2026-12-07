@@ -17,7 +17,7 @@ use vectispire_domain::role::Role;
 use vectispire_server::clock::Clock;
 use vectispire_server::routes::ANONYMOUS;
 use vectispire_server::{AppState, router};
-use vectispire_storage::{Database, fixtures, migrate, settings, users};
+use vectispire_storage::{Database, fixtures, settings, users};
 
 const PASSWORD: &str = "a long enough passphrase";
 
@@ -42,10 +42,9 @@ impl App {
     async fn with_outbound(name: &str, outbound: vectispire_server::outbound::Outbound) -> Self {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL")
             .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
-        let db = fixtures::fresh_database(&url, &format!("vectispire_rust_http_{name}"))
+        let db = fixtures::migrated_database(&url, &format!("vectispire_rust_http_{name}"))
             .await
             .expect("a fresh database");
-        migrate::migrate(&db).await.expect("migrate");
         let clock = Clock::fixed(Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant"));
         let state = AppState::configured(
             db.clone(),
@@ -2977,7 +2976,7 @@ async fn a_completed_scan_queues_its_reactions_and_a_failed_one_none() {
                 &db,
                 &format!(
                     "select message_type, payload from t_outbox_message
-                      where message_type in ('checklist_answer', 'owasp_report')
+                      where message_type in ('checklist_answer', 'owasp_report_after_scan')
                         and payload like '%\"repository_id\":{repository}%' and (message_type = 'checklist_answer' or payload like '%\"scan_id\":{scan},%')
                       order by message_type"
                 ),
@@ -3006,7 +3005,7 @@ async fn a_completed_scan_queues_its_reactions_and_a_failed_one_none() {
     fixtures::execute(&app.db, "insert into t_setting (`key`, value) values ('ai_review_owasp_after_scan', 'true'), ('ai_review_enabled', 'true')").await.expect("switches");
     fixtures::execute(
         &app.db,
-        "delete from t_outbox_message where message_type in ('checklist_answer', 'owasp_report')",
+        "delete from t_outbox_message where message_type in ('checklist_answer', 'owasp_report_after_scan')",
     )
     .await
     .expect("cleared");
@@ -3018,7 +3017,7 @@ async fn a_completed_scan_queues_its_reactions_and_a_failed_one_none() {
         StatusCode::OK
     );
     let types: Vec<String> = queued(second).await.into_iter().map(|(t, _)| t).collect();
-    assert_eq!(types, ["checklist_answer", "owasp_report"]);
+    assert_eq!(types, ["checklist_answer", "owasp_report_after_scan"]);
 
     // The checklists' switch off, and a failed scan: nothing is queued for either.
     fixtures::execute(
@@ -3035,7 +3034,7 @@ async fn a_completed_scan_queues_its_reactions_and_a_failed_one_none() {
     .expect("switch");
     fixtures::execute(
         &app.db,
-        "delete from t_outbox_message where message_type in ('checklist_answer', 'owasp_report')",
+        "delete from t_outbox_message where message_type in ('checklist_answer', 'owasp_report_after_scan')",
     )
     .await
     .expect("cleared");

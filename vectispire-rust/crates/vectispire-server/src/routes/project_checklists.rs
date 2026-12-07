@@ -30,12 +30,15 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use serde::Deserialize;
 use std::collections::BTreeMap;
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::checklists::answers::{
     self, AnswerFacts, ChecklistAnswer, ChecklistStatus, GivenAnswer, LineProblem,
     MeasurementOutcome, MeasurementPurpose, ProofKind, Reconciliation, TemplateVersionStatus,
+};
+use vectispire_domain::checklists::requests::{
+    AnswerRequest, AsMeasuredRequest, AsMeasuredView, ContactRequest, EditionRequest, FileQuery,
+    LeftAlone, LinkRequest, MeasuredAnswered, MeasuredSkipped, OpenRequest, ReturnRequest,
 };
 use vectispire_domain::checklists::revision::{self, ATTEMPTS, Author, Carried};
 use vectispire_domain::checklists::views::{
@@ -749,20 +752,6 @@ pub async fn measurements(
 
 // ------------------------------------------------------------------ opening, moving, reopening
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct OpenRequest {
-    template: Option<String>,
-    version: Option<i64>,
-    edition: Option<i64>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct EditionRequest {
-    edition: Option<i64>,
-}
-
 async fn carry_onto(
     state: &AppState,
     previous: &ChecklistRow,
@@ -1090,15 +1079,6 @@ where
     .into())
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct AnswerRequest {
-    value: Option<String>,
-    comment: Option<String>,
-    measurement_digest: Option<String>,
-    edition: Option<i64>,
-}
-
 /// `POST …/checklists/{revision}/items/{item_id}/answers`: a new row of the line's history, the principal
 /// its author — resting on the line's measurement when the person names the one they read
 /// (`measurementDigest`): applied again now, the answer is refused unless it judged the same evidence.
@@ -1203,28 +1183,6 @@ pub async fn answer(
     ))
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ShownMeasurement {
-    item_id: Option<i64>,
-    measurement_digest: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct AsMeasuredRequest {
-    edition: Option<i64>,
-    lines: Option<Vec<Option<ShownMeasurement>>>,
-}
-
-#[derive(Debug, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AsMeasuredView {
-    checklist: ChecklistView,
-    answered: Vec<serde_json::Value>,
-    skipped: Vec<serde_json::Value>,
-}
-
 /// `POST …/checklists/{revision}/answers/as-measured` `{edition, lines}`: every measured line the person
 /// was shown answered "yes" as measured, in one act — a line only when it is named, still unanswered, and
 /// its evidence is still the one read and passes; each other line named with why it was left alone.
@@ -1295,27 +1253,27 @@ pub async fn answer_as_measured(
         let digest = found.evidence_digest();
         let named = read.get(&line.item.id);
         let reason = if answer.is_some() {
-            Some("already_answered")
+            Some(LeftAlone::AlreadyAnswered)
         } else if named.is_some_and(|d| *d != digest) {
-            Some("measurement_changed")
+            Some(LeftAlone::MeasurementChanged)
         } else {
             match found.outcome {
-                MeasurementOutcome::Pass => named.is_none().then_some("not_shown"),
-                MeasurementOutcome::Fail => Some("needs_comment"),
-                MeasurementOutcome::NoData => Some("no_data"),
+                MeasurementOutcome::Pass => named.is_none().then_some(LeftAlone::NotShown),
+                MeasurementOutcome::Fail => Some(LeftAlone::NeedsComment),
+                MeasurementOutcome::NoData => Some(LeftAlone::NoData),
             }
         };
         match reason {
             None => passing.push(line),
-            Some(reason) => skipped.push(serde_json::json!({
-                "itemId": line.item.id,
-                "position": line.item.position,
-                "reason": reason,
-                "outcome": found.outcome.wire_name(),
-                "noDataReason": found.reason.map(|r| r.wire_name()),
-                "evidenceDigest": digest,
-                "answer": answer.map(|a| a.value.clone()),
-            })),
+            Some(reason) => skipped.push(MeasuredSkipped {
+                item_id: line.item.id,
+                position: line.item.position,
+                reason,
+                outcome: found.outcome.wire_name().to_owned(),
+                no_data_reason: found.reason.map(|r| r.wire_name().to_owned()),
+                evidence_digest: digest,
+                answer: answer.map(|a| a.value.clone()),
+            }),
         }
     }
     if passing.is_empty() {
@@ -1348,14 +1306,14 @@ pub async fn answer_as_measured(
     };
     let mut answered = Vec::new();
     for (line, (answer_id, measurement_id)) in passing.iter().zip(&written) {
-        answered.push(serde_json::json!({
-            "itemId": line.item.id,
-            "position": line.item.position,
-            "value": yes.value.wire_name(),
-            "answerId": answer_id,
-            "measurementId": measurement_id,
-            "evidenceDigest": line.measurement.evidence_digest(),
-        }));
+        answered.push(MeasuredAnswered {
+            item_id: line.item.id,
+            position: line.item.position,
+            value: yes.value.wire_name().to_owned(),
+            answer_id: *answer_id,
+            measurement_id: *measurement_id,
+            evidence_digest: line.measurement.evidence_digest(),
+        });
         state
             .audit(caller.record(
                 AuditOperation::ChecklistAnswered,
@@ -1447,14 +1405,6 @@ pub async fn confirm(
     ))
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct LinkRequest {
-    link: Option<String>,
-    performed_on: Option<String>,
-    edition: Option<i64>,
-}
-
 /// The proof's dates: the day the work was done, and the last day it holds by the line's validity.
 fn dated(
     performed: time::Date,
@@ -1513,14 +1463,6 @@ pub async fn attach_link(
         StatusCode::CREATED,
         Json(view(&state, &project, &written).await?),
     ))
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct FileQuery {
-    name: Option<String>,
-    performed_on: Option<String>,
-    edition: Option<i64>,
 }
 
 /// `POST …/checklists/{revision}/items/{item_id}/evidence/files?name=&performedOn=&edition=`: the file as
@@ -1790,13 +1732,6 @@ fn stored_with_answers(
             )
         })
         .collect()
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ReturnRequest {
-    reason: Option<String>,
-    edition: Option<i64>,
 }
 
 /// `POST …/checklists/{revision}/return` `{reason, edition}`: a submitted revision back to its authors,
@@ -2103,23 +2038,6 @@ pub async fn sign_off(
     Ok(Json(view(&state, &project, &checklist).await?))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::attachment;
-
-    #[test]
-    fn a_download_names_its_file_and_nothing_else() {
-        assert_eq!(
-            attachment("report.pdf"),
-            "attachment; filename=\"report.pdf\"; filename*=UTF-8''report.pdf"
-        );
-        let tricky = attachment("a\"b\r\nX-Injected: 1 é.html");
-        assert!(!tricky.contains('\r') && !tricky.contains('\n'));
-        assert!(tricky.starts_with("attachment; filename=\"a_b__X-Injected: 1 _.html\""));
-        assert!(tricky.ends_with("filename*=UTF-8''a%22b%0D%0AX-Injected%3A%201%20%C3%A9.html"));
-    }
-}
-
 // ------------------------------------------------------------------ contacts (decision 0044)
 
 /// Whether an account may fill the project's checklist in: a role that causes effects, and the whole
@@ -2260,12 +2178,6 @@ pub async fn contact_candidates(
     ))
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ContactRequest {
-    account_id: Option<i64>,
-}
-
 /// `PUT …/checklists/contacts/{profile}` `{accountId}`: a profile linked to a candidate account.
 pub async fn link_contact(
     State(state): State<AppState>,
@@ -2362,4 +2274,21 @@ pub async fn unlink_contact(
             .await;
     }
     Ok(Json(contacts_view(&state, &project, true).await?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::attachment;
+
+    #[test]
+    fn a_download_names_its_file_and_nothing_else() {
+        assert_eq!(
+            attachment("report.pdf"),
+            "attachment; filename=\"report.pdf\"; filename*=UTF-8''report.pdf"
+        );
+        let tricky = attachment("a\"b\r\nX-Injected: 1 é.html");
+        assert!(!tricky.contains('\r') && !tricky.contains('\n'));
+        assert!(tricky.starts_with("attachment; filename=\"a_b__X-Injected: 1 _.html\""));
+        assert!(tricky.ends_with("filename*=UTF-8''a%22b%0D%0AX-Injected%3A%201%20%C3%A9.html"));
+    }
 }

@@ -24,7 +24,7 @@ use vectispire_server::clock::Clock;
 use vectispire_server::outbound::{Outbound, OutboundSettings};
 use vectispire_server::{AppState, router};
 use vectispire_storage::fixtures;
-use vectispire_storage::{Database, migrate, settings, users};
+use vectispire_storage::{Database, settings, users};
 
 const PASSWORD: &str = "a long enough passphrase";
 
@@ -72,10 +72,9 @@ impl App {
     async fn new(name: &str) -> Self {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL")
             .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
-        let db = fixtures::fresh_database(&url, &format!("vectispire_rust_config_{name}"))
+        let db = fixtures::migrated_database(&url, &format!("vectispire_rust_config_{name}"))
             .await
             .expect("a fresh database");
-        migrate::migrate(&db).await.expect("migrate");
         let key =
             EncryptionKey::derive(&base64::engine::general_purpose::STANDARD.encode([7_u8; 32]))
                 .expect("key");
@@ -689,7 +688,7 @@ mod settings_routes {
     }
 
     #[tokio::test]
-    async fn the_ca_and_the_model_test_fail_closed_where_this_build_cannot_check() {
+    async fn the_ca_fails_closed_and_the_model_test_asks_the_endpoint() {
         let app = App::new("settings_closed").await;
         let admin = app.token("admin", Role::Admin).await;
         let ciso = app.token("ciso", Role::Ciso).await;
@@ -741,10 +740,17 @@ mod settings_routes {
             (StatusCode::CONFLICT, "integration-disabled")
         );
         app.switch("ai.ollama", true).await;
+        // Asked as a review would ask it: nothing listens there, which is an answer, not an error; the
+        // address is an administrator's to read (`tests/owasp.rs` holds the rest).
+        settings::put(&app.db, "ai_review_ollama_url", "http://127.0.0.1:1")
+            .await
+            .expect("setting");
         let closed = app
             .post("/api/v1/settings/ollama-test", &ciso, json!({}))
             .await;
-        assert_eq!(closed.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(closed.status, StatusCode::OK);
+        assert_eq!(closed.body["reachable"], false);
+        assert_eq!(closed.body["url"], Value::Null);
     }
 }
 

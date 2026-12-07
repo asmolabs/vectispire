@@ -19,7 +19,7 @@ use vectispire_domain::role::Role;
 use vectispire_server::clock::Clock;
 use vectispire_server::{AppState, router};
 use vectispire_storage::fixtures::{self, BacklogIssue, HistoryScan, OwnedKey, SourceFixture};
-use vectispire_storage::{Database, migrate, settings, users};
+use vectispire_storage::{Database, settings, users};
 
 const PASSWORD: &str = "a long enough passphrase";
 
@@ -54,10 +54,9 @@ impl App {
     async fn new(name: &str) -> Self {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL")
             .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
-        let db = fixtures::fresh_database(&url, &format!("vectispire_rust_solutions_{name}"))
+        let db = fixtures::migrated_database(&url, &format!("vectispire_rust_solutions_{name}"))
             .await
             .expect("a fresh database");
-        migrate::migrate(&db).await.expect("migrate");
         let state = AppState::new(db.clone(), Clock::fixed(now()), Vec::new()).expect("state");
         let router =
             router(state, None).layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));

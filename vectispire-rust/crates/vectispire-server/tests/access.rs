@@ -24,7 +24,7 @@ use vectispire_server::clock::Clock;
 use vectispire_server::{AppState, router};
 use vectispire_storage::fixtures;
 use vectispire_storage::sessions::{self, Origin, Session};
-use vectispire_storage::{Database, mfa, migrate, settings, users};
+use vectispire_storage::{Database, mfa, settings, users};
 
 const PASSWORD: &str = "a long enough passphrase";
 
@@ -63,10 +63,9 @@ impl App {
     async fn new(name: &str, keys: Vec<EncryptionKey>) -> Self {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL")
             .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
-        let db = fixtures::fresh_database(&url, &format!("vectispire_rust_access_{name}"))
+        let db = fixtures::migrated_database(&url, &format!("vectispire_rust_access_{name}"))
             .await
             .expect("a fresh database");
-        migrate::migrate(&db).await.expect("migrate");
         let state = AppState::configured(
             db.clone(),
             Clock::fixed(now()),

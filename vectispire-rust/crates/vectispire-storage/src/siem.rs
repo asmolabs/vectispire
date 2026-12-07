@@ -263,7 +263,7 @@ mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used)]
 
     use super::*;
-    use crate::{Pool, fixtures, migrate};
+    use crate::{Pool, fixtures};
     use std::time::Duration;
     use vectispire_domain::siem::{SecurityEventType, SiemConfigRequest};
 
@@ -275,11 +275,10 @@ mod tests {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL").expect(
             "VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one",
         );
-        let db = fixtures::fresh_database(&url, &format!("vectispire_rust_siem_{name}"))
+
+        fixtures::migrated_database(&url, &format!("vectispire_rust_siem_{name}"))
             .await
-            .expect("a fresh database");
-        migrate::migrate(&db).await.expect("migrate");
-        db
+            .expect("a fresh database")
     }
 
     fn checked(enabled: bool, protocol: &str, endpoint: &str, minimum: &str) -> CheckedConfig {

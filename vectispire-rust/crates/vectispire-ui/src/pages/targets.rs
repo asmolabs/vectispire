@@ -88,6 +88,8 @@ pub enum TargetAction {
     Delete(i64),
     /// The repository's discovered API surface — a reader's.
     Apis(i64),
+    /// The repository's OWASP report, written by a model — a reader's.
+    Owasp(i64),
 }
 
 /// Filing a target into a project — an access change, said as one: whoever holds a project's grant sees
@@ -201,7 +203,9 @@ pub fn RepositoryTable(
                                 {
                                     let id = row.id;
                                     rsx! { " " button { r#type: "button", class: "link", aria_label: fill(crate::i18n::integrations::Words::ApisAria.get(l), &[("name", &row.display_name)]),
-                                        onclick: move |_| on_action.call(TargetAction::Apis(id)), "API" } }
+                                        onclick: move |_| on_action.call(TargetAction::Apis(id)), "API" }
+                                        " " button { r#type: "button", class: "link",
+                                        onclick: move |_| on_action.call(TargetAction::Owasp(id)), "OWASP" } }
                                 }
                                 if let Some(sub) = &row.sub_path { br {} small { "{sub}" } }
                                 if let Some(project) = &row.project_name { br {} small { {Text::RepositoriesProject.get(l)} " {project}" } }

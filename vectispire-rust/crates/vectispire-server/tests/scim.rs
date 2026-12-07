@@ -22,7 +22,7 @@ use vectispire_server::clock::Clock;
 use vectispire_server::scim_auth::{ScimSettings, ScimToken};
 use vectispire_server::{AppState, router};
 use vectispire_storage::fixtures::{self, AgentFixture, OwnedKey};
-use vectispire_storage::{Database, migrate, users};
+use vectispire_storage::{Database, users};
 
 const PASSWORD: &str = "a long enough passphrase";
 /// As `application-apitest.yaml` sets it.
@@ -89,10 +89,9 @@ impl App {
     async fn configured(name: &str, scim: ScimSettings, ceiling: FailureCeiling) -> Self {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL")
             .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
-        let db = fixtures::fresh_database(&url, &format!("vectispire_rust_scim_{name}"))
+        let db = fixtures::migrated_database(&url, &format!("vectispire_rust_scim_{name}"))
             .await
             .expect("a fresh database");
-        migrate::migrate(&db).await.expect("migrate");
         vectispire_storage::settings::put(&db, "four_eyes_enabled", "false")
             .await
             .expect("setting");

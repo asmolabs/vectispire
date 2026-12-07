@@ -472,15 +472,14 @@ mod with_settings {
     use vectispire_server::outbound::Outbound;
     use vectispire_server::prepare::{Prepared, prepare};
     use vectispire_server::state::AppState;
-    use vectispire_storage::{fixtures, migrate, settings};
+    use vectispire_storage::{fixtures, settings};
 
     async fn state(name: &str) -> AppState {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL")
             .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
-        let db = fixtures::fresh_database(&url, &format!("vectispire_rust_eol_{name}"))
+        let db = fixtures::migrated_database(&url, &format!("vectispire_rust_eol_{name}"))
             .await
             .expect("a fresh database");
-        migrate::migrate(&db).await.expect("migrate");
         let key = vectispire_crypto::EncryptionKey::derive(
             "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=",
         )

@@ -34,7 +34,7 @@ use vectispire_server::outbound::Outbound;
 use vectispire_server::siem::{self, Exporter, HANDLED, SyslogSender};
 use vectispire_server::{AppState, router};
 use vectispire_storage::outbox::{self, Message};
-use vectispire_storage::{Database, fixtures, migrate, settings, siem as store, users};
+use vectispire_storage::{Database, fixtures, settings, siem as store, users};
 
 const PASSWORD: &str = "a long enough passphrase";
 const LOOPBACK: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
@@ -55,10 +55,9 @@ impl App {
     async fn new(name: &str) -> Self {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL")
             .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
-        let db = fixtures::fresh_database(&url, &format!("vectispire_rust_siem_http_{name}"))
+        let db = fixtures::migrated_database(&url, &format!("vectispire_rust_siem_http_{name}"))
             .await
             .expect("a fresh database");
-        migrate::migrate(&db).await.expect("migrate");
         let clock = Clock::fixed(Instant::utc(2026, 9, 26, 10, 0, 0).expect("instant"));
         let state = AppState::configured(
             db.clone(),

@@ -523,6 +523,10 @@ pub struct Coverage {
     /// Ecosystems present with no rule; empty unless partial.
     pub uncovered: Vec<String>,
     pub rule_files: i64,
+    /// How the installed code-analysis rules declare their OWASP category — the rules tagged with another
+    /// edition counted with their reason rather than left to be discovered category by category.
+    #[serde(default)]
+    pub owasp: crate::owasp::tag::OwaspTagging,
 }
 
 /// The ecosystem mapped to the rule directory that would cover it; one absent here is never reported.
@@ -594,6 +598,7 @@ impl Coverage {
                 Vec::new()
             },
             rule_files: i64::try_from(paths.len()).unwrap_or(i64::MAX),
+            owasp: crate::owasp::tag::installed(active).tagging,
         }
     }
 }

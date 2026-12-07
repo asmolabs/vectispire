@@ -59,6 +59,8 @@ pub struct Inner {
     /// Where CISA's KEV catalogue and FIRST's EPSS file are read from, and how far each may reach
     /// ([`crate::threat_feeds`]).
     pub threat_feeds: crate::threat_feeds::FeedSources,
+    /// The OWASP reports completed scans asked for, written one at a time ([`crate::owasp::AfterScans`]).
+    pub owasp_reports: crate::owasp::AfterScans,
     /// Argon2 holds 19 MiB a derivation: a burst of sign-ins without a bound is a way to exhaust
     /// the process's memory.
     derivations: Semaphore,
@@ -160,6 +162,7 @@ impl AppState {
                 started_at,
             ),
             threat_feeds: crate::threat_feeds::FeedSources::default(),
+            owasp_reports: crate::owasp::AfterScans::default(),
             derivations: Semaphore::new(CONCURRENT_DERIVATIONS),
             stand_in_hash: vectispire_crypto::hash_password(
                 "stand-in: no account has this password",
@@ -200,6 +203,18 @@ impl AppState {
         sources: crate::threat_feeds::FeedSources,
     ) -> Result<Self, AlreadyShared> {
         Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?.threat_feeds = sources;
+        Ok(self)
+    }
+
+    /// The OWASP report writer's wait for a busy model shortened — a test's. Called on a state nothing else
+    /// holds yet, as [`Self::with_access`].
+    pub fn with_owasp_reports(
+        mut self,
+        writer: crate::owasp::AfterScans,
+    ) -> Result<Self, AlreadyShared> {
+        Arc::get_mut(&mut self.0)
+            .ok_or(AlreadyShared)?
+            .owasp_reports = writer;
         Ok(self)
     }
 

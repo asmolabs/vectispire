@@ -15,7 +15,7 @@ use vectispire_domain::scan_artifacts::{
 };
 use vectispire_domain::target::RepositoryId;
 use vectispire_storage::fixtures::{self, ComponentRow, PendingScan};
-use vectispire_storage::{Database, Pool, inventory, migrate};
+use vectispire_storage::{Database, Pool, inventory};
 
 fn server_url() -> String {
     std::env::var("VECTISPIRE_TEST_DB_URL")
@@ -23,11 +23,9 @@ fn server_url() -> String {
 }
 
 async fn migrated(name: &str) -> Database {
-    let db = fixtures::fresh_database(&server_url(), &format!("vectispire_rust_inventory_{name}"))
+    fixtures::migrated_database(&server_url(), &format!("vectispire_rust_inventory_{name}"))
         .await
-        .expect("a fresh database");
-    migrate::migrate(&db).await.expect("migrations apply");
-    db
+        .expect("a fresh database")
 }
 
 fn at(minutes: i64) -> Instant {

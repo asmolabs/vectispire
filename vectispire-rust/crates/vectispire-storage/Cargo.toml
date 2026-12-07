@@ -19,7 +19,7 @@ time.workspace = true
 crc32fast.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["time"] }
+tokio = { workspace = true, features = ["time", "sync"] }
 tracing.workspace = true
 uuid.workspace = true
 vectispire-domain.workspace = true

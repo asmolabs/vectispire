@@ -33,6 +33,7 @@ mod issues;
 mod licenses;
 mod mfa;
 mod notification_center;
+mod owasp;
 mod plugins;
 mod posture;
 mod project_checklists;
@@ -148,6 +149,20 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
         .route(
             "/api/v1/compliance/scope/containers/{id}",
             axum::routing::put(compliance::scope_container),
+        )
+        .route("/api/v1/owasp/coverage", get(owasp::coverage))
+        .route(
+            "/api/v1/owasp/coverage/export.csv",
+            get(owasp::coverage_csv),
+        )
+        .route("/api/v1/owasp/coverage/weekly", get(owasp::weekly_coverage))
+        .route(
+            "/api/v1/owasp/coverage/{category}/declaration",
+            axum::routing::put(owasp::declare),
+        )
+        .route(
+            "/api/v1/repositories/{id}/owasp-review",
+            get(owasp::latest_review).post(owasp::request_review),
         )
         .route("/api/v1/compliance/soa", get(compliance::statements))
         .route(

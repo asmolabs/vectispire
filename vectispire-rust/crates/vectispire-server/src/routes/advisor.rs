@@ -1,16 +1,18 @@
 //! `/api/v1/ai-advisor` — the vulnerability advisor's status and its explanations (Java's
 //! `AiAdvisorController`, `AiAdvisorService`, `AiReviewService.explainVulnerability`).
 //!
-//! **The model is not asked**: the AI client is not ported. Model review is off by default, and Java then
-//! answers with the explanation this product writes itself — which is what this answers. Switched on, the
-//! provider's integration is still asked first (409 `integration-disabled` when the governor switched it
-//! off), and the answer is that same explanation — the one Java gives when the model cannot be reached —
-//! marked as written by this product (`deterministic`), never presented as a model's.
+//! **With model review on, the model is asked** through the model client ([`crate::ai`]): the provider's
+//! switch first (409 `integration-disabled`, opened by "AI unavailable — provider disabled", never the
+//! other provider), then six facts about the issue — identifier, package, version, fixed version, KEV
+//! listing, EPSS, an unknown said as such. A model that cannot be reached, or answers something other
+//! than the JSON object asked for, is replaced by the product's own explanation, marked as such
+//! (`deterministic`). With review off — the default — the product's own explanation answers, as Java's.
 //!
 //! **No address in the status**: where the model lives is not any signed-in account's business. **An
 //! explanation is the finding in prose**: an issue the caller may not see is absent (404), and a CVE
 //! carried only by such issues is explained from the feeds alone, exactly as one carried nowhere.
 
+use crate::ai::{self as model, ModelError};
 use crate::auth::{AnyAccount, Caller, Writer};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Params;
@@ -18,17 +20,14 @@ use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
 use serde::Deserialize;
-use vectispire_domain::advisor::{
-    Advice, AdviceLanguage, AdvisorStatus, Subject, UnknownLanguage, model_suggestions,
-};
+use vectispire_domain::advisor::{Advice, AdviceLanguage, AdvisorStatus, Subject, UnknownLanguage};
+use vectispire_domain::ai::{AdviceFacts, advice_messages, model_advice};
 use vectispire_domain::component_search::SearchTerm;
-use vectispire_domain::integrations::{Integration, IntegrationDisabled};
 use vectispire_domain::issue_view::IssueView;
 use vectispire_domain::query_param;
-use vectispire_domain::settings::AiProvider;
 use vectispire_domain::target::ScanTarget;
 use vectispire_domain::threat_intel::{Exploitation, KevListing};
-use vectispire_storage::{integrations, issues, settings, threat_feeds};
+use vectispire_storage::{issues, threat_feeds};
 
 impl From<UnknownLanguage> for ApiError {
     fn from(error: UnknownLanguage) -> Self {
@@ -36,43 +35,19 @@ impl From<UnknownLanguage> for ApiError {
     }
 }
 
-/// The configured provider, and whether model review is on.
-async fn configuration(state: &AppState) -> ApiResult<(bool, AiProvider)> {
-    let enabled = settings::get(&state.db, "ai_review_enabled")
-        .await?
-        .is_some_and(|v| v == "true");
-    let provider = AiProvider::of(
-        &settings::get(&state.db, "ai_review_provider")
-            .await?
-            .unwrap_or_else(|| "ollama".to_owned()),
-    );
-    Ok((enabled, provider))
-}
-
-fn integration_of(provider: AiProvider) -> Integration {
-    match provider {
-        AiProvider::Ollama => Integration::AiOllama,
-        AiProvider::Openai => Integration::AiOpenai,
-    }
-}
-
 /// `GET /api/v1/ai-advisor/status`: whether model review is on, the provider's switch, the model chosen, and
-/// the suggestions — never presented as installed: no provider is asked here.
+/// the models the host holds — the suggestions when it cannot be reached or is switched off, never
+/// presented as installed.
 pub async fn status(
     State(state): State<AppState>,
     _caller: Caller<AnyAccount>,
 ) -> ApiResult<Json<AdvisorStatus>> {
-    let (enabled, provider) = configuration(&state).await?;
-    let model = settings::get(&state.db, "ai_review_model")
-        .await?
-        .map(|m| vectispire_domain::text::java_trim(&m).to_owned())
-        .filter(|m| !m.is_empty())
-        .unwrap_or_else(|| "gemma4:12b-it-qat".to_owned());
+    let settings = model::settings(&state).await?;
     Ok(Json(AdvisorStatus {
-        enabled,
-        provider_enabled: integrations::is_enabled(&state.db, integration_of(provider)).await?,
-        selected_model: model,
-        available_models: model_suggestions(provider == AiProvider::Openai),
+        enabled: settings.enabled,
+        provider_enabled: settings.provider_enabled,
+        available_models: model::available_models(&state, &settings).await,
+        selected_model: settings.model,
     }))
 }
 
@@ -82,19 +57,37 @@ pub struct AdviceParams {
     language: Option<String>,
 }
 
-/// Model review switched on asks the provider's switch first, as Java does before any call.
-async fn require_provider_if_on(state: &AppState) -> ApiResult<()> {
-    let (enabled, provider) = configuration(state).await?;
-    if enabled {
-        let integration = integration_of(provider);
-        if !integrations::is_enabled(&state.db, integration).await? {
-            return Err(IntegrationDisabled(integration).into());
+/// An issue explained by the model, or by this product when none answers. With review on and its provider
+/// off, refused — not this product's words in the model's place, which no screen could tell apart.
+async fn explain_vulnerability(
+    state: &AppState,
+    issue: &IssueView,
+    exploitation: Exploitation,
+    language: AdviceLanguage,
+) -> ApiResult<Advice> {
+    let settings = model::settings(state).await?;
+    if settings.enabled {
+        if !settings.provider_enabled {
+            return Err(model::unavailable(settings.integration()));
         }
-        tracing::info!(
-            "model review is on, but no model client runs here: the explanation is the product's own"
-        );
+        let facts = AdviceFacts::of(issue, exploitation);
+        match model::chat(state, &settings, &advice_messages(&facts, language)).await {
+            Ok(answer) => {
+                if let Some(advice) = model_advice(&facts, issue.identifier.as_deref(), &answer) {
+                    return Ok(advice);
+                }
+            }
+            // Switched off between the question above and the call: the same refusal, never the fallback.
+            Err(ModelError::Disabled(integration)) => {
+                return Err(model::unavailable(integration));
+            }
+            Err(error) => tracing::info!(
+                %error,
+                "model inference not available or failed, falling back to deterministic advice"
+            ),
+        }
     }
-    Ok(())
+    Ok(Advice::deterministic(&subject_of(issue), exploitation))
 }
 
 /// The issue's own figures where it holds them, the feeds' for what it cannot tell (`exploitationOf`).
@@ -139,7 +132,7 @@ pub async fn explain_issue(
     Path(id): Path<String>,
     Params(params): Params<AdviceParams>,
 ) -> ApiResult<Json<Advice>> {
-    let _language = AdviceLanguage::parse(params.language.as_deref())?;
+    let language = AdviceLanguage::parse(params.language.as_deref())?;
     let id = query_param::path_id(&id)?;
     let visible = caller.allowance(&state).await?.visibility;
     // An absent row goes to the same refusal as a hidden one: the words alone must not tell which ids exist.
@@ -149,12 +142,10 @@ pub async fn explain_issue(
             visible.permits_row(ScanTarget::of_columns(issue.repo_id, issue.container_id))
         })
         .ok_or_else(|| ApiError::not_found("Issue not found."))?;
-    require_provider_if_on(&state).await?;
     let exploitation = exploitation_of(&state, &issue).await?;
-    Ok(Json(Advice::deterministic(
-        &subject_of(&issue),
-        exploitation,
-    )))
+    Ok(Json(
+        explain_vulnerability(&state, &issue, exploitation, language).await?,
+    ))
 }
 
 /// `POST /api/v1/ai-advisor/explain/cve/{cve}?language=`: a CVE explained from the first visible issue that
@@ -165,7 +156,7 @@ pub async fn explain_cve(
     Path(cve): Path<String>,
     Params(params): Params<AdviceParams>,
 ) -> ApiResult<Json<Advice>> {
-    let _language = AdviceLanguage::parse(params.language.as_deref())?;
+    let language = AdviceLanguage::parse(params.language.as_deref())?;
     let wanted = SearchTerm::optional(Some(&cve), "cve")?
         .ok_or_else(|| ApiError::bad_request("cve is required."))?;
     let visible = caller.allowance(&state).await?.visibility;
@@ -176,12 +167,10 @@ pub async fn explain_cve(
     if let Some((id, _, _)) = first
         && let Some(issue) = issues::find(&state.db, id).await?
     {
-        require_provider_if_on(&state).await?;
         let exploitation = exploitation_of(&state, &issue).await?;
-        return Ok(Json(Advice::deterministic(
-            &subject_of(&issue),
-            exploitation,
-        )));
+        return Ok(Json(
+            explain_vulnerability(&state, &issue, exploitation, language).await?,
+        ));
     }
     let exploitation = threat_feeds::exploitation_of(&state.db, Some(wanted.as_str())).await?;
     Ok(Json(Advice::deterministic(

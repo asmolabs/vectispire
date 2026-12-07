@@ -21,6 +21,10 @@ name = "exploration"
 required-features = ["db-tests"]
 
 [[test]]
+name = "threat_schedule"
+required-features = ["db-tests"]
+
+[[test]]
 name = "checklists"
 required-features = ["db-tests"]
 
@@ -114,6 +118,10 @@ required-features = ["db-tests"]
 
 [[test]]
 name = "documents"
+required-features = ["db-tests"]
+
+[[test]]
+name = "owasp"
 required-features = ["db-tests"]
 
 [[bin]]

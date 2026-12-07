@@ -19,7 +19,7 @@ use vectispire_server::clock::Clock;
 use vectispire_server::signing::SigningSettings;
 use vectispire_server::state::Scanning;
 use vectispire_server::{AppState, router};
-use vectispire_storage::{Database, fixtures, migrate, users};
+use vectispire_storage::{Database, fixtures, users};
 
 pub const PASSWORD: &str = "a long enough passphrase";
 
@@ -71,10 +71,9 @@ impl App {
     ) -> Self {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL")
             .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
-        let db = fixtures::fresh_database(&url, name)
+        let db = fixtures::migrated_database(&url, name)
             .await
             .expect("a fresh database");
-        migrate::migrate(&db).await.expect("migrate");
         let mut settings = Scanning::default();
         scanning(&mut settings);
         Self::on(db, keys, signing, settings)

@@ -28,7 +28,7 @@ use vectispire_server::outbound::Outbound;
 use vectispire_server::pinned::OutboundHttp;
 use vectispire_server::{AppState, router};
 use vectispire_storage::fixtures;
-use vectispire_storage::{Database, migrate, users};
+use vectispire_storage::{Database, users};
 
 const PASSWORD: &str = "a long enough passphrase";
 const TOKEN: &str = "glpat-read-only-token";
@@ -52,10 +52,9 @@ impl App {
     async fn new(name: &str) -> Self {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL")
             .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
-        let db = fixtures::fresh_database(&url, &format!("vectispire_rust_forges_{name}"))
+        let db = fixtures::migrated_database(&url, &format!("vectispire_rust_forges_{name}"))
             .await
             .expect("a fresh database");
-        migrate::migrate(&db).await.expect("migrate");
         let outbound = Outbound::unrestricted();
         let calls =
             OutboundHttp::trusting(Arc::clone(&outbound.guard), common::CA).expect("the test CA");

@@ -21,7 +21,7 @@ use vectispire_server::clock::Clock;
 use vectispire_server::outbound::Outbound;
 use vectispire_server::{AppState, router};
 use vectispire_storage::fixtures::{self, BacklogIssue, HistoryScan, OwnedKey, SourceFixture};
-use vectispire_storage::{Database, migrate, users};
+use vectispire_storage::{Database, users};
 
 const PASSWORD: &str = "a long enough passphrase";
 const KEY_ID: &str = "11111111-1111-4111-8111-111111111111";
@@ -58,10 +58,9 @@ impl App {
     async fn with_outbound(name: &str, outbound: Outbound) -> Self {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL")
             .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
-        let db = fixtures::fresh_database(&url, &format!("vectispire_rust_targets_{name}"))
+        let db = fixtures::migrated_database(&url, &format!("vectispire_rust_targets_{name}"))
             .await
             .expect("a fresh database");
-        migrate::migrate(&db).await.expect("migrate");
         let state = AppState::configured(
             db.clone(),
             Clock::fixed(now()),

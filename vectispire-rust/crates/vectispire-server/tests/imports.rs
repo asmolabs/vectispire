@@ -21,7 +21,7 @@ use vectispire_domain::scan_artifacts::{Sbom, ScanArtifacts};
 use vectispire_server::clock::Clock;
 use vectispire_server::{AppState, router};
 use vectispire_storage::fixtures::{self, HistoryScan, OwnedKey, SourceFixture};
-use vectispire_storage::{Database, imports, migrate, users};
+use vectispire_storage::{Database, imports, users};
 
 const PASSWORD: &str = "a long enough passphrase";
 const MIB: usize = 1024 * 1024;
@@ -95,10 +95,9 @@ impl App {
     async fn new(name: &str) -> Self {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL")
             .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
-        let db = fixtures::fresh_database(&url, &format!("vectispire_rust_imports_{name}"))
+        let db = fixtures::migrated_database(&url, &format!("vectispire_rust_imports_{name}"))
             .await
             .expect("a fresh database");
-        migrate::migrate(&db).await.expect("migrate");
         let state = AppState::configured(
             db.clone(),
             Clock::fixed(now()),
@@ -603,7 +602,7 @@ async fn an_accepted_report_queues_the_checklists_answer_for_its_repository() {
     let queued = || async {
         fixtures::pairs(
             &app.db,
-            "select message_type, payload from t_outbox_message where message_type in ('checklist_answer', 'owasp_report')",
+            "select message_type, payload from t_outbox_message where message_type in ('checklist_answer', 'owasp_report_after_scan')",
         )
         .await
         .expect("outbox")

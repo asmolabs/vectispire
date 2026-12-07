@@ -54,6 +54,51 @@ pub fn targets_in(
     }
 }
 
+/// The same predicate for a table naming its target by kind and identifier (`target_kind`, `target_id`) —
+/// each kind by its own value, since a repository and an image may carry the same number. Empty matches
+/// nothing.
+#[must_use]
+pub fn kind_and_id_in(
+    kind_column: &str,
+    id_column: &str,
+    targets: &BTreeSet<ScanTarget>,
+) -> String {
+    let ids = |of: fn(&ScanTarget) -> Option<i64>| {
+        let mut out = String::new();
+        for (index, id) in targets.iter().filter_map(of).enumerate() {
+            if index > 0 {
+                out.push_str(", ");
+            }
+            let _ = write!(out, "{id}");
+        }
+        out
+    };
+    let repositories = ids(|t| match t {
+        ScanTarget::Repository(id) => Some(id.0),
+        ScanTarget::Container(_) => None,
+    });
+    let containers = ids(|t| match t {
+        ScanTarget::Container(id) => Some(id.0),
+        ScanTarget::Repository(_) => None,
+    });
+    let mut either = Vec::with_capacity(2);
+    if !repositories.is_empty() {
+        either.push(format!(
+            "({kind_column} = 'repository' and {id_column} in ({repositories}))"
+        ));
+    }
+    if !containers.is_empty() {
+        either.push(format!(
+            "({kind_column} = 'container' and {id_column} in ({containers}))"
+        ));
+    }
+    if either.is_empty() {
+        "1 = 0".to_owned()
+    } else {
+        format!("({})", either.join(" or "))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -73,6 +118,11 @@ mod tests {
         assert_eq!(
             targets_in("s.repo_id", "s.container_id", &targets),
             "(s.repo_id in (1, 2) or (s.repo_id is null and s.container_id in (9)))"
+        );
+        assert_eq!(kind_and_id_in("k", "i", &BTreeSet::new()), "1 = 0");
+        assert_eq!(
+            kind_and_id_in("k", "i", &targets),
+            "((k = 'repository' and i in (1, 2)) or (k = 'container' and i in (9)))"
         );
     }
 }

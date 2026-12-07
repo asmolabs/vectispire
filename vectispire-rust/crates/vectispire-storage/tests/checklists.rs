@@ -6,12 +6,12 @@
 
 use vectispire_domain::checklists::answers::{ProofKind, TemplateVersionStatus};
 use vectispire_domain::instant::Instant;
+use vectispire_storage::Database;
 use vectispire_storage::checklists::{
     self as store, DraftEdit, Drafted, ItemsEdit, LineWrite, NewAnswer, NewImport, NewProof,
     Opened, Opening, Person, Written,
 };
 use vectispire_storage::fixtures;
-use vectispire_storage::{Database, migrate};
 
 fn now() -> Instant {
     Instant::utc(2026, 10, 1, 10, 0, 0).expect("instant")
@@ -20,11 +20,10 @@ fn now() -> Instant {
 async fn migrated(name: &str) -> Database {
     let url = std::env::var("VECTISPIRE_TEST_DB_URL")
         .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
-    let db = fixtures::fresh_database(&url, &format!("vectispire_rust_checklists_store_{name}"))
+
+    fixtures::migrated_database(&url, &format!("vectispire_rust_checklists_store_{name}"))
         .await
-        .expect("a fresh database");
-    migrate::migrate(&db).await.expect("migrate");
-    db
+        .expect("a fresh database")
 }
 
 fn import<'a>(slug: &'a str, bytes: &'a [u8]) -> NewImport<'a> {

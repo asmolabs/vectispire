@@ -606,6 +606,44 @@ impl ThreatIntelStatus {
     }
 }
 
+/// The schedule's rule for one feed: how old what it holds may get before a turn reads it again, and how
+/// long after an attempt a failed one is retried — Java's `REFRESH_AFTER` and `RETRY_AFTER`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Freshness {
+    pub refresh_after: crate::instant::Duration,
+    pub retry_after: crate::instant::Duration,
+}
+
+/// CISA publishes on working days, sometimes twice: six hours bound how late a newly listed CVE reaches
+/// the SIEM. The retry is under the hourly turn, so the turn's own drift never skips one, and above zero,
+/// so several instances ask once between them rather than once each.
+pub const KEV_FRESHNESS: Freshness = Freshness {
+    refresh_after: crate::instant::Duration::hours(6),
+    retry_after: crate::instant::Duration::minutes(30),
+};
+
+/// FIRST publishes once a day; 23 hours rather than 24 because the hourly turn drifts later each time, by
+/// the time it takes to run, and a full day would slip a turn every day. A failure is retried every turn
+/// but one.
+pub const EPSS_FRESHNESS: Freshness = Freshness {
+    refresh_after: crate::instant::Duration::hours(23),
+    retry_after: crate::instant::Duration::minutes(50),
+};
+
+impl Freshness {
+    /// A turn at `now` reads again what was synchronised before this instant…
+    #[must_use]
+    pub fn stale_before(self, now: crate::instant::Instant) -> crate::instant::Instant {
+        now - self.refresh_after
+    }
+
+    /// …unless an attempt was made after this one.
+    #[must_use]
+    pub fn retry_before(self, now: crate::instant::Instant) -> crate::instant::Instant {
+        now - self.retry_after
+    }
+}
+
 wire_enum! {
     /// Where a synchronisation was asked from, as its audit entry says.
     pub enum Origin {

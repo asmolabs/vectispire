@@ -25,7 +25,7 @@ use vectispire_server::clock::Clock;
 use vectispire_server::threat_feeds::FeedSources;
 use vectispire_server::{AppState, router};
 use vectispire_storage::fixtures;
-use vectispire_storage::{Database, migrate, settings, users};
+use vectispire_storage::{Database, settings, users};
 
 const PASSWORD: &str = "a long enough passphrase";
 
@@ -53,10 +53,9 @@ impl App {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL").expect(
             "VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one",
         );
-        let db = fixtures::fresh_database(&url, &format!("vectispire_rust_explore_{name}"))
+        let db = fixtures::migrated_database(&url, &format!("vectispire_rust_explore_{name}"))
             .await
             .expect("a fresh database");
-        migrate::migrate(&db).await.expect("migrate");
         settings::put(&db, "target_visibility", "assigned")
             .await
             .expect("visibility");
@@ -1068,6 +1067,7 @@ async fn the_feeds_are_synchronised_through_the_guard_and_audited_once_each() {
             kev_policy: Policy::PublicOnly,
             epss_url: format!("{}/epss", server.origin()),
             epss_policy: Policy::PublicOnly,
+            ..FeedSources::default()
         },
     )
     .await;
@@ -1098,6 +1098,7 @@ async fn the_feeds_are_synchronised_through_the_guard_and_audited_once_each() {
             kev_policy: Policy::InternalAllowed,
             epss_url: format!("{}/epss", server.origin()),
             epss_policy: Policy::InternalAllowed,
+            ..FeedSources::default()
         },
     )
     .await;

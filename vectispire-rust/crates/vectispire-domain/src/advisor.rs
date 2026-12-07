@@ -1,9 +1,8 @@
 //! The vulnerability advisor — Java's `AiAdvisorService` and `AiVulnerabilityAdvice`.
 //!
-//! **The model is not asked here**: the AI client is not ported. Model review is off by default
-//! (`ai_review_enabled`), and Java then answers with the explanation this product writes itself —
-//! [`Advice::deterministic`]; with it on, this implementation refuses (503) rather than pretend a model
-//! answered.
+//! **This is the product's own explanation**, [`Advice::deterministic`]: what answers while model review is
+//! off (`ai_review_enabled`, off by default), when the model cannot be reached, or when its answer is not
+//! the JSON object asked for. The model's own advice is read by [`crate::ai::model_advice`].
 //!
 //! **Nothing in the advice that was not read**: the component, the fixed version recorded, the KEV listing
 //! and the EPSS score, or "unknown". **Never `not_affected`**: an exemption stays a person's decision. An
@@ -80,7 +79,9 @@ pub struct Advice {
     pub remediation: RemediationAdvice,
     pub vex_suggestion: VexSuggestion,
     pub references: Vec<String>,
-    pub deterministic: Deterministic,
+    /// The values this product's own explanation was built from, for a screen to rebuild it in its reader's
+    /// language; `null` on a model's advice — a model wrote the prose, and nothing should be rendered over it.
+    pub deterministic: Option<Deterministic>,
 }
 
 /// What the advice is about: an issue the caller sees, or an identifier alone.
@@ -358,13 +359,13 @@ impl Advice {
                 ),
             },
             references: references(subject.identifier.as_deref()),
-            deterministic: Deterministic {
+            deterministic: Some(Deterministic {
                 package_name: package,
                 current_version: version,
                 target_version: target,
                 kev: exploitation.kev,
                 exploit_probability: exploitation.epss,
-            },
+            }),
         }
     }
 }

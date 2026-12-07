@@ -9,7 +9,7 @@ use vectispire_domain::solutions::{Level, NewNode, NodeName, TreeRefusal};
 use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
 use vectispire_domain::visibility::Visibility;
 use vectispire_storage::fixtures::{self, BacklogIssue};
-use vectispire_storage::{Database, migrate, solutions};
+use vectispire_storage::{Database, solutions};
 
 fn now() -> Instant {
     Instant::utc(2026, 9, 1, 10, 0, 0).expect("instant")
@@ -18,11 +18,10 @@ fn now() -> Instant {
 async fn migrated(name: &str) -> Database {
     let url = std::env::var("VECTISPIRE_TEST_DB_URL")
         .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
-    let db = fixtures::fresh_database(&url, &format!("vectispire_rust_solutions_store_{name}"))
+
+    fixtures::migrated_database(&url, &format!("vectispire_rust_solutions_store_{name}"))
         .await
-        .expect("a fresh database");
-    migrate::migrate(&db).await.expect("migrate");
-    db
+        .expect("a fresh database")
 }
 
 fn node(name: &str, level: Level) -> NewNode {
