@@ -35,6 +35,7 @@ mem_forget = "deny"
 vectispire-domain = { path = "crates/vectispire-domain" }
 vectispire-crypto = { path = "crates/vectispire-crypto" }
 vectispire-storage = { path = "crates/vectispire-storage" }
+vectispire-agent = { path = "crates/vectispire-agent" }
 vectispire-ui = { path = "crates/vectispire-ui" }
 vectispire-server = { path = "crates/vectispire-server" }
 

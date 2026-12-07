@@ -276,8 +276,9 @@ pub async fn heartbeat(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// An agent's result carries the SBOM, and a large image's runs to tens of megabytes: Java's ceiling.
-pub const AGENT_RESULT_LIMIT: usize = 256 * 1024 * 1024;
+/// An agent's result carries the SBOM, and a large image's runs to tens of megabytes: Java's ceiling,
+/// in the domain because the agent holds itself to it before sending.
+pub const AGENT_RESULT_LIMIT: usize = vectispire_domain::scan_artifacts::MAX_RESULT_BYTES;
 
 /// `POST /api/v1/agent/jobs/{scanId}/result`: what the scan found, folded into the target's backlog.
 /// **The body arrives as bytes, and that is what the signature covers**: parsing first and verifying

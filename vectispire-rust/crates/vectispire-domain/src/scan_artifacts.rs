@@ -14,6 +14,7 @@
 
 mod duration;
 pub(crate) mod jackson;
+mod write;
 
 pub use duration::ScanDuration;
 
@@ -23,6 +24,11 @@ use crate::text::{java_strip, java_trim};
 use jackson::{Read, field};
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
+
+/// The largest result body the control plane reads — Java's ceiling on
+/// `POST /api/v1/agent/jobs/{scanId}/result`. A large image's SBOM runs to tens of megabytes; past
+/// this the body is refused before it is read, and the agent does not send it.
+pub const MAX_RESULT_BYTES: usize = 256 * 1024 * 1024;
 
 /// The body is not a document the JVM would have ingested.
 ///
@@ -316,6 +322,27 @@ pub struct ApiContract {
     pub endpoints_count: i32,
     /// `null` elements are kept, as the JVM keeps them.
     pub declared_paths: Vec<Option<String>>,
+}
+
+impl Produced {
+    /// A plugin that ran, under the id it ran as — its tool key derived from it, as ingestion scopes
+    /// its findings. A blank id is refused: the JVM failed on it while ingesting.
+    pub fn new(
+        plugin_id: String,
+        manifest_digest: Option<String>,
+        findings: Vec<SarifFinding>,
+        signature: Option<Signature>,
+    ) -> Result<Self, crate::issue::BlankToolKeyPart> {
+        Ok(Self {
+            tool: ToolKey::plugin(&plugin_id)?,
+            plugin_id,
+            manifest_digest,
+            tool_name: None,
+            tool_version: None,
+            findings,
+            signature,
+        })
+    }
 }
 
 impl ScanArtifacts {

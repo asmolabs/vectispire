@@ -124,6 +124,10 @@ required-features = ["db-tests"]
 name = "owasp"
 required-features = ["db-tests"]
 
+[[test]]
+name = "agent_e2e"
+required-features = ["db-tests"]
+
 [[bin]]
 name = "vectispire"
 path = "src/main.rs"
@@ -153,6 +157,9 @@ zeroize.workspace = true
 [dev-dependencies]
 http-body-util = "0.1"
 serde_json.workspace = true
+# The real agent against this server, end to end (tests/agent_e2e.rs). A dev-dependency only: the
+# agent's own graph keeps no path to storage (its tests/isolation.rs), whatever the server's tests use.
+vectispire-agent.workspace = true
 
 [lints]
 workspace = true

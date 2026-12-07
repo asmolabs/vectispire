@@ -4274,6 +4274,7 @@ name = "vectispire-agent"
 version = "1.0.0"
 dependencies = [
  "axum",
+ "bytes",
  "reqwest",
  "serde",
  "serde_json",
@@ -4284,6 +4285,7 @@ dependencies = [
  "uuid",
  "vectispire-crypto",
  "vectispire-domain",
+ "zeroize",
 ]
 
 [[package]]
@@ -4350,6 +4352,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "vectispire-agent",
  "vectispire-crypto",
  "vectispire-domain",
  "vectispire-storage",

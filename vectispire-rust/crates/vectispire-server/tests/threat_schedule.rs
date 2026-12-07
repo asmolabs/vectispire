@@ -111,7 +111,12 @@ async fn the_maintenance_the_binary_starts_synchronises_both_feeds() {
     let mut synced = None;
     for _ in 0..200 {
         let status = store::status(&db, now()).await.expect("status");
-        if status.status == FeedState::Synced && status.epss.status == FeedState::Synced {
+        // The audit entry follows the sync's commit: stopping the tasks on the states alone could cut
+        // the second feed's entry off.
+        if status.status == FeedState::Synced
+            && status.epss.status == FeedState::Synced
+            && schedule_entries(&db).await.len() == 2
+        {
             synced = Some(status);
             break;
         }

@@ -104,6 +104,13 @@ pub fn is_usable_public_key(value: &str) -> bool {
     !value.is_empty() && public_key(value).is_some()
 }
 
+/// An envelope of the format before envelopes were bound to what they carry: recognised, to name it,
+/// and never opened — Java's `SealedEnvelope.isPreviousFormat`.
+#[must_use]
+pub fn is_previous_format(value: &str) -> bool {
+    value.starts_with("sealed:v1:")
+}
+
 /// Is this value an envelope rather than a secret in the clear?
 #[must_use]
 pub fn is_sealed(value: &str) -> bool {

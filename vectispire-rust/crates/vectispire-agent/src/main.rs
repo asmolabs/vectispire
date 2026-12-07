@@ -1,8 +1,13 @@
 //! `vectispire-agent`.
+//!
+//! **This build runs no scanner** ([`NoScanner`]): it announces itself, reports its executor
+//! unavailable — so the control plane hands it nothing — and keeps polling, which is its sign of life
+//! on the agents screen. It claims no scan it cannot run (fail closed). The Docker and Kubernetes
+//! executors are the next step of the port.
 
+use vectispire_agent::agent::Agent;
 use vectispire_agent::config::AgentConfig;
-use vectispire_agent::protocol::{Client, Hello};
-use vectispire_domain::agent;
+use vectispire_agent::executor::NoScanner;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -14,24 +19,63 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
     let config = AgentConfig::from_env()?;
     if config.is_cleartext() {
-        tracing::warn!(url = %config.url, "the control plane is reached over plain HTTP: the agent's token travels in clear");
+        tracing::warn!(url = %config.url, "the control plane is reached over plain HTTP: the agent's key and its results travel in clear");
     }
-    let client = Client::new(&config)?;
-    let hostname = std::env::var("HOSTNAME").unwrap_or_default();
-    let identity = client
-        .hello(&Hello {
-            contract_version: agent::CURRENT.to_string(),
-            hostname: &hostname,
-            platform: std::env::consts::OS,
-            scanner_engine: "none",
-            sealing_public_key: "",
-            version: env!("CARGO_PKG_VERSION"),
-        })
+    // The sealing pair's generation: the control plane keeps the newest it accepted, so a restarted
+    // agent's key replaces the last one and a replayed older one does not.
+    let generation = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))?;
+    let agent = Agent::new(&config, NoScanner, generation)?;
+    let hostname = hostname();
+    agent
+        .announce(&hostname, std::env::consts::OS, env!("CARGO_PKG_VERSION"))
         .await?;
-    tracing::info!(?identity, "announced to the control plane");
+    let served = agent.serve(shutdown()).await?;
+    tracing::info!(?served, "agent stopped");
+    Ok(())
+}
 
-    // Said, never skipped: claiming a scan this build cannot run would take it from an agent that can.
-    Err("this build of the agent runs no scanner yet (the clone, the container runner and the scanners are the next \
-         step of the port): it announced itself and claims nothing — run the Java agent to scan"
-        .into())
+/// What the agents screen names the host by — Java's `LocalHost.name()`. A container's `HOSTNAME`, a
+/// Windows `COMPUTERNAME`, else `/etc/hostname`; empty when none says, which the control plane records
+/// as no hostname.
+fn hostname() -> String {
+    ["HOSTNAME", "COMPUTERNAME"]
+        .into_iter()
+        .find_map(|name| std::env::var(name).ok())
+        .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
+        .map(|name| name.trim().to_owned())
+        .unwrap_or_default()
+}
+
+/// SIGTERM — what an orchestrator sends — or Ctrl-C. The running scans are then handed back before the
+/// process exits; the orchestrator's grace period is where an operator decides how long that may take.
+async fn shutdown() {
+    #[cfg(unix)]
+    {
+        let terminate = async {
+            match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+                Ok(mut signal) => {
+                    signal.recv().await;
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        "SIGTERM cannot be listened for ({error}); Ctrl-C still stops the agent"
+                    );
+                    std::future::pending::<()>().await;
+                }
+            }
+        };
+        tokio::select! {
+            () = terminate => {}
+            _ = tokio::signal::ctrl_c() => {}
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
+    tracing::info!(
+        "shutdown requested: no new scans; waiting for the running ones to be handed back"
+    );
 }

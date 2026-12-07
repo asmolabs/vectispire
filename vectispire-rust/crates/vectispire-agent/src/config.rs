@@ -1,5 +1,10 @@
-//! The agent's configuration — the variables the Java agent reads (`vectispire.agent.*`).
+//! The agent's configuration — what the Java agent reads as `vectispire.agent.*`.
+//!
+//! **Java's variable names are read too** (`VECTISPIRE_URL`, `VECTISPIRE_AGENT_WAIT`,
+//! `VECTISPIRE_AGENT_RETRY`), so the deployment of a Java agent starts this one unchanged; the Rust
+//! names come first when both are set.
 
+use crate::secret::Secret;
 use std::time::Duration;
 
 #[derive(Debug, thiserror::Error)]
@@ -10,31 +15,67 @@ pub enum ConfigError {
     Invalid { name: &'static str, reason: String },
 }
 
-/// `Debug` never prints the token.
+/// `Debug` prints neither the token nor the signing key (`Secret`).
+#[derive(Debug)]
 pub struct AgentConfig {
     pub url: String,
-    pub token: String,
-    /// How long the control plane may hold a claim open.
-    pub claim_wait: Duration,
-    pub retry_delay: Duration,
+    pub token: Secret,
+    /// The base64 Ed25519 seed whose public half an administrator pinned on this agent's row: its
+    /// results, failure reports and sealing key are signed with it. **Configuration, never an
+    /// announcement** — a key the agent published over the protocol would prove nothing its API key
+    /// does not. `None`: results are accepted on the API key alone, and no delegated credential is
+    /// handed to this agent by a current control plane.
+    pub signing_key: Option<Secret>,
+    pub timing: Timing,
 }
 
-impl std::fmt::Debug for AgentConfig {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("AgentConfig")
-            .field("url", &self.url)
-            .field("token", &"<redacted>")
-            .field("claim_wait", &self.claim_wait)
-            .field("retry_delay", &self.retry_delay)
-            .finish()
+/// The loop's three durations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Timing {
+    /// How long the control plane is asked to hold a claim open.
+    pub claim_wait: Duration,
+    /// The wait after a claim that failed — the network, a 5xx — before the next.
+    pub retry_delay: Duration,
+    /// The interval between two signs of life of a running scan: well under the lease (twenty
+    /// minutes by default), so one missed beat cannot expire a scan that progresses.
+    pub heartbeat: Duration,
+    /// How stale the executor's answer may be before a claim asks it again — Java's fixed fifteen
+    /// seconds, not a setting: the claim's own wait is longer.
+    pub executor_probe: Duration,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Self {
+            claim_wait: Duration::from_secs(30),
+            retry_delay: Duration::from_secs(10),
+            heartbeat: Duration::from_secs(60),
+            executor_probe: Duration::from_secs(15),
+        }
     }
 }
 
-/// A duration under its floor is refused, naming the variable — a bare number would otherwise be
-/// read as milliseconds and the agent would poll in a tight loop.
-const FLOOR: Duration = Duration::from_secs(1);
-/// The control plane bounds the wait; asking for more only delays the agent noticing a dead link.
-const CLAIM_WAIT_CEILING: Duration = Duration::from_secs(60);
+/// A duration's bounds, Java's: under the floor the start is refused — the value is almost always a
+/// unit forgotten — and over the ceiling it is lowered, as the control plane bounds it anyway.
+struct Bounds {
+    floor: Duration,
+    ceiling: Duration,
+}
+
+const CLAIM_WAIT: Bounds = Bounds {
+    floor: Duration::from_secs(1),
+    // The control plane holds a claim thirty seconds at most; asking for more only delays the agent
+    // noticing a dead link.
+    ceiling: Duration::from_secs(60),
+};
+const RETRY_DELAY: Bounds = Bounds {
+    floor: Duration::from_secs(1),
+    ceiling: Duration::from_secs(300),
+};
+const HEARTBEAT: Bounds = Bounds {
+    floor: Duration::from_secs(5),
+    ceiling: Duration::from_secs(600),
+};
 
 impl AgentConfig {
     pub fn from_env() -> Result<Self, ConfigError> {
@@ -47,7 +88,8 @@ impl AgentConfig {
         env: &dyn Fn(&str) -> Option<String>,
         read_file: &dyn Fn(&str) -> Option<String>,
     ) -> Result<Self, ConfigError> {
-        let url = env("VECTISPIRE_AGENT_URL")
+        let either = |names: [&str; 2]| names.into_iter().find_map(env);
+        let url = either(["VECTISPIRE_AGENT_URL", "VECTISPIRE_URL"])
             .filter(|u| !u.trim().is_empty())
             .ok_or(ConfigError::Missing("VECTISPIRE_AGENT_URL"))?;
         let url = url.trim().trim_end_matches('/').to_owned();
@@ -57,36 +99,88 @@ impl AgentConfig {
                 reason: "an http:// or https:// URL".to_owned(),
             });
         }
-        let token = env("VECTISPIRE_AGENT_TOKEN")
-            .filter(|t| !t.is_empty())
-            .or_else(|| env("VECTISPIRE_AGENT_TOKEN_FILE").and_then(|p| read_file(&p)))
-            .map(|t| t.trim().to_owned())
-            .filter(|t| !t.is_empty())
+        // A secret from the variable, or from the file it names (a mounted secret).
+        let secret = |name: &str, file: &str| {
+            env(name)
+                .filter(|t| !t.is_empty())
+                .or_else(|| env(file).and_then(|p| read_file(&p)))
+                .map(|t| Secret::new(t.trim().to_owned()))
+                .filter(|t| !t.expose().is_empty())
+        };
+        let token = secret("VECTISPIRE_AGENT_TOKEN", "VECTISPIRE_AGENT_TOKEN_FILE")
             .ok_or(ConfigError::Missing("VECTISPIRE_AGENT_TOKEN"))?;
-        let seconds = |name: &'static str, default: u64| -> Result<Duration, ConfigError> {
-            let value = env(name).map_or(Ok(default), |v| {
-                v.trim()
-                    .trim_end_matches('s')
-                    .parse::<u64>()
-                    .map_err(|_| ConfigError::Invalid {
-                        name,
-                        reason: format!("{v:?} is not a number of seconds"),
-                    })
-            })?;
-            let duration = Duration::from_secs(value);
-            if duration < FLOOR {
+        let signing_key = secret(
+            "VECTISPIRE_AGENT_SIGNING_KEY",
+            "VECTISPIRE_AGENT_SIGNING_KEY_FILE",
+        );
+        // Refused at start and not at the first result: a key one character short would otherwise
+        // be found after the first scan, by a 403 whose text points at the control plane.
+        if signing_key
+            .as_ref()
+            .is_some_and(|k| vectispire_crypto::attestation::public_key(k.expose()).is_none())
+        {
+            return Err(ConfigError::Invalid {
+                name: "VECTISPIRE_AGENT_SIGNING_KEY",
+                reason: "not 32 bytes of base64. Leave it unset for an agent whose results are not attested."
+                    .to_owned(),
+            });
+        }
+        let duration = |names: [&'static str; 2],
+                        default: Duration,
+                        bounds: &Bounds|
+         -> Result<Duration, ConfigError> {
+            let [name, java_name] = names;
+            let value = match env(name).or_else(|| env(java_name)) {
+                None => default,
+                Some(text) => parse_duration(&text).ok_or_else(|| ConfigError::Invalid {
+                    name,
+                    reason: format!("{text:?} is not a duration: write 30s, 5m or 500ms"),
+                })?,
+            };
+            if value < bounds.floor {
                 return Err(ConfigError::Invalid {
                     name,
-                    reason: "at least one second".to_owned(),
+                    reason: format!(
+                        "{} is under its floor of {}: the agent does not start",
+                        spoken(value),
+                        spoken(bounds.floor)
+                    ),
                 });
             }
-            Ok(duration)
+            if value > bounds.ceiling {
+                tracing::warn!(
+                    variable = name,
+                    "{} is over its ceiling of {}: the agent uses {}",
+                    spoken(value),
+                    spoken(bounds.ceiling),
+                    spoken(bounds.ceiling)
+                );
+            }
+            Ok(value.min(bounds.ceiling))
         };
+        let defaults = Timing::default();
         Ok(Self {
             url,
             token,
-            claim_wait: seconds("VECTISPIRE_AGENT_CLAIM_WAIT", 30)?.min(CLAIM_WAIT_CEILING),
-            retry_delay: seconds("VECTISPIRE_AGENT_RETRY_DELAY", 10)?,
+            signing_key,
+            timing: Timing {
+                claim_wait: duration(
+                    ["VECTISPIRE_AGENT_CLAIM_WAIT", "VECTISPIRE_AGENT_WAIT"],
+                    defaults.claim_wait,
+                    &CLAIM_WAIT,
+                )?,
+                retry_delay: duration(
+                    ["VECTISPIRE_AGENT_RETRY_DELAY", "VECTISPIRE_AGENT_RETRY"],
+                    defaults.retry_delay,
+                    &RETRY_DELAY,
+                )?,
+                heartbeat: duration(
+                    ["VECTISPIRE_AGENT_HEARTBEAT", "VECTISPIRE_AGENT_HEARTBEAT"],
+                    defaults.heartbeat,
+                    &HEARTBEAT,
+                )?,
+                executor_probe: defaults.executor_probe,
+            },
         })
     }
 
@@ -94,6 +188,41 @@ impl AgentConfig {
     #[must_use]
     pub fn is_cleartext(&self) -> bool {
         self.url.starts_with("http://")
+    }
+}
+
+/// `30s`, `5m`, `1h`, `500ms`, or a bare number of seconds.
+///
+/// **A bare number is seconds here**, where Spring read it as milliseconds: `30` was the Java agent's
+/// commonest misconfiguration — thirty milliseconds, refused by the floor — and it means what its
+/// author meant here. A unit is still the way to write it for both.
+fn parse_duration(text: &str) -> Option<Duration> {
+    let text = text.trim();
+    let split = text
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(text.len());
+    let (number, unit) = text.split_at(split);
+    let number: u64 = number.parse().ok()?;
+    match unit.trim() {
+        "" | "s" => Some(Duration::from_secs(number)),
+        "ms" => Some(Duration::from_millis(number)),
+        "m" => number.checked_mul(60).map(Duration::from_secs),
+        "h" => number.checked_mul(3600).map(Duration::from_secs),
+        _ => None,
+    }
+}
+
+/// `30ms`, `30s`, `5m`: the units an operator writes.
+fn spoken(value: Duration) -> String {
+    let millis = value.as_millis();
+    if !millis.is_multiple_of(1000) {
+        return format!("{millis}ms");
+    }
+    let seconds = millis / 1000;
+    if seconds != 0 && seconds.is_multiple_of(60) {
+        format!("{}m", seconds / 60)
+    } else {
+        format!("{seconds}s")
     }
 }
 
@@ -110,6 +239,8 @@ mod tests {
         AgentConfig::from_lookup(&|n| vars.get(n).cloned(), &|_| None)
     }
 
+    const SEED: &str = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=";
+
     #[test]
     fn the_token_is_required_and_never_printed() {
         assert!(matches!(
@@ -118,22 +249,70 @@ mod tests {
         ));
         let c = config(&[
             ("VECTISPIRE_AGENT_URL", "https://cp/"),
-            ("VECTISPIRE_AGENT_TOKEN", "s3cret"),
+            ("VECTISPIRE_AGENT_TOKEN", "s3cret-token"),
+            ("VECTISPIRE_AGENT_SIGNING_KEY", SEED),
         ])
         .expect("valid");
         assert_eq!(c.url, "https://cp");
-        assert!(!format!("{c:?}").contains("s3cret"));
+        let shown = format!("{c:?}");
+        assert!(
+            !shown.contains("s3cret") && !shown.contains("BwcH"),
+            "{shown}"
+        );
     }
 
     #[test]
-    fn durations_under_a_second_are_refused_and_the_wait_is_capped() {
+    fn java_s_variable_names_are_read() {
+        let c = config(&[
+            ("VECTISPIRE_URL", "https://java-cp"),
+            ("VECTISPIRE_AGENT_TOKEN", "t"),
+            ("VECTISPIRE_AGENT_WAIT", "20s"),
+            ("VECTISPIRE_AGENT_RETRY", "2m"),
+        ])
+        .expect("valid");
+        assert_eq!(c.url, "https://java-cp");
+        assert_eq!(c.timing.claim_wait, Duration::from_secs(20));
+        assert_eq!(c.timing.retry_delay, Duration::from_secs(120));
+        assert_eq!(c.timing.heartbeat, Duration::from_secs(60));
+    }
+
+    #[test]
+    fn durations_under_their_floor_are_refused_and_over_their_ceiling_lowered() {
         let base = [
             ("VECTISPIRE_AGENT_URL", "https://cp"),
             ("VECTISPIRE_AGENT_TOKEN", "t"),
         ];
         assert!(config(&[base[0], base[1], ("VECTISPIRE_AGENT_RETRY_DELAY", "0")]).is_err());
-        let c =
-            config(&[base[0], base[1], ("VECTISPIRE_AGENT_CLAIM_WAIT", "300s")]).expect("valid");
-        assert_eq!(c.claim_wait, CLAIM_WAIT_CEILING);
+        assert!(config(&[base[0], base[1], ("VECTISPIRE_AGENT_HEARTBEAT", "4s")]).is_err());
+        assert!(config(&[base[0], base[1], ("VECTISPIRE_AGENT_HEARTBEAT", "500ms")]).is_err());
+        assert!(config(&[base[0], base[1], ("VECTISPIRE_AGENT_HEARTBEAT", "soon")]).is_err());
+        let c = config(&[
+            base[0],
+            base[1],
+            ("VECTISPIRE_AGENT_CLAIM_WAIT", "300s"),
+            ("VECTISPIRE_AGENT_HEARTBEAT", "1h"),
+        ])
+        .expect("valid");
+        assert_eq!(c.timing.claim_wait, CLAIM_WAIT.ceiling);
+        assert_eq!(c.timing.heartbeat, HEARTBEAT.ceiling);
+    }
+
+    #[test]
+    fn a_signing_key_that_is_not_a_seed_stops_the_start() {
+        let refused = config(&[
+            ("VECTISPIRE_AGENT_URL", "https://cp"),
+            ("VECTISPIRE_AGENT_TOKEN", "t"),
+            ("VECTISPIRE_AGENT_SIGNING_KEY", &SEED[1..]),
+        ]);
+        assert!(
+            matches!(
+                refused,
+                Err(ConfigError::Invalid {
+                    name: "VECTISPIRE_AGENT_SIGNING_KEY",
+                    ..
+                })
+            ),
+            "{refused:?}"
+        );
     }
 }

@@ -43,6 +43,58 @@ impl ScanDuration {
         Iso::parse(text)?.millis().map(Self::from_millis)
     }
 
+    /// `Duration.ofMillis(millis).toString()` — what the agent writes in `duration`, the contract's
+    /// `format: duration`. **A protocol value**: proven against the JVM (`parity/AgentWire.java`).
+    ///
+    /// Java's form: `PT0S` for zero; hours and minutes only when not zero; the seconds with the
+    /// fraction's trailing zeros cut; and a negative fraction carried as `-0.5S` rather than
+    /// `-1.5S`, from a whole-second count rounded toward zero.
+    #[must_use]
+    pub fn to_iso8601(self) -> String {
+        if self.millis == 0 {
+            return "PT0S".to_owned();
+        }
+        let seconds = self.millis.div_euclid(1000);
+        let nanos = self.millis.rem_euclid(1000) * 1_000_000;
+        // Java's `effectiveTotalSecs`: a negative duration with a fraction counts one second fewer.
+        let total = if seconds < 0 && nanos > 0 {
+            seconds + 1
+        } else {
+            seconds
+        };
+        let (hours, minutes, secs) = (total / 3600, (total % 3600) / 60, total % 60);
+        let mut out = String::from("PT");
+        if hours != 0 {
+            out.push_str(&format!("{hours}H"));
+        }
+        if minutes != 0 {
+            out.push_str(&format!("{minutes}M"));
+        }
+        if secs == 0 && nanos == 0 && out.len() > 2 {
+            return out;
+        }
+        if seconds < 0 && nanos > 0 && secs == 0 {
+            out.push_str("-0");
+        } else {
+            out.push_str(&secs.to_string());
+        }
+        if nanos > 0 {
+            // Java appends `nanos + 10⁹` (or `2·10⁹ − nanos` when negative), cuts the trailing zeros,
+            // and overwrites the leading digit with the point.
+            let fraction = if seconds < 0 {
+                2_000_000_000 - nanos
+            } else {
+                nanos + 1_000_000_000
+            };
+            let fraction = fraction.to_string();
+            let fraction = fraction.trim_end_matches('0');
+            out.push('.');
+            out.push_str(fraction.get(1..).unwrap_or_default());
+        }
+        out.push('S');
+        out
+    }
+
     /// A JSON number of seconds, as `DurationDeserializer` reads one: an integer through
     /// `Duration.ofSeconds`, a decimal to the nanosecond and cut toward zero.
     fn from_seconds(number: &Number) -> Option<Self> {

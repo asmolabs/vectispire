@@ -5,13 +5,19 @@
 //! this crate's graph: an agent with a database connection would need `ENCRYPTION_KEY`, which
 //! opens every deployment key Vectispire stores. That is a fact about `Cargo.toml`, checked by
 //! `tests/isolation.rs`, not a rule somebody has to remember.
+//!
+//! | module | what it holds |
+//! |---|---|
+//! | [`config`] | the variables, Java's names read too |
+//! | [`protocol`] | one method per route, Java's reading of every status |
+//! | [`recipient`] | the process's sealing pair, its signed announcement, a task's credentials opened |
+//! | [`executor`] | the execution boundary — the trait, what it is handed, the test executor |
+//! | [`agent`] | the loop: announce, claim, heartbeat, report, submit, stop |
 
+pub mod agent;
 pub mod config;
+pub mod executor;
 pub mod protocol;
-
-/// Runs one claimed scan. **Not ported yet**: the scanners, the clone and the container runner are
-/// the next step of the agent's port, and until one exists the binary does not claim — a claimed
-/// scan nobody runs is a scan taken from an agent that could have.
-pub trait ScanExecutor: Send + Sync {
-    fn name(&self) -> &'static str;
-}
+pub mod recipient;
+pub mod secret;
+mod slots;

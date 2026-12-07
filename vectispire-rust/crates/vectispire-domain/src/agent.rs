@@ -64,6 +64,18 @@ mod tests {
         );
         assert_eq!(remedy("x"), "Update the agent.");
     }
+
+    #[test]
+    fn the_limit_header_is_read_as_java_reads_it() {
+        use super::concurrency::parse_header;
+        assert_eq!(parse_header(Some(" 4 ")), Some(4));
+        assert_eq!(parse_header(Some("+3")), Some(3));
+        assert_eq!(parse_header(Some("0")), Some(1), "clamped, never a pause");
+        assert_eq!(parse_header(Some("99")), Some(16));
+        assert_eq!(parse_header(Some("four")), None);
+        assert_eq!(parse_header(Some(" ")), None);
+        assert_eq!(parse_header(None), None);
+    }
 }
 
 // ---- the agent, as the protocol knows it ---------------------------------------------------
@@ -87,6 +99,9 @@ pub mod concurrency {
     pub const MAX: i32 = 16;
     pub const DEFAULT: i32 = 1;
 
+    /// The header every answer to a poll carries the agent's limit in.
+    pub const HEADER: &str = "X-Vectispire-Max-Concurrent";
+
     /// What a stored value means: absent or below the floor is the default, above the ceiling the
     /// ceiling.
     #[must_use]
@@ -95,6 +110,16 @@ pub mod concurrency {
             Some(n) if n >= MIN => n.min(MAX),
             _ => DEFAULT,
         }
+    }
+
+    /// The header as the agent reads it — Java's `AgentConcurrency.parse`: trimmed, `Integer.parseInt`
+    /// (a sign accepted), then clamped as a stored value is. `None` when absent or unreadable: an older
+    /// control plane sent none and applied no limit, and the agent keeps what its hello said.
+    #[must_use]
+    pub fn parse_header(header: Option<&str>) -> Option<i32> {
+        let text = crate::text::java_trim(header?);
+        let n: i32 = text.parse().ok()?;
+        Some(effective(Some(n)))
     }
 }
 
