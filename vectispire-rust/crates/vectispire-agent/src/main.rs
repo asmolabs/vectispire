@@ -1,13 +1,13 @@
 //! `vectispire-agent`.
 //!
-//! **This build runs no scanner** ([`NoScanner`]): it announces itself, reports its executor
-//! unavailable — so the control plane hands it nothing — and keeps polling, which is its sign of life
-//! on the agents screen. It claims no scan it cannot run (fail closed). The Docker and Kubernetes
-//! executors are the next step of the port.
+//! **The executor is chosen once, at start** (`VECTISPIRE_AGENT_EXECUTOR`: `docker`, the default, or
+//! `kubernetes`, decision 0045), and a misconfigured one stops the start — the same rule as the
+//! durations. A daemon that is down is not a misconfiguration: the agent announces itself, reports its
+//! executor unavailable with the reason, and the control plane hands it nothing until it answers.
 
 use vectispire_agent::agent::Agent;
 use vectispire_agent::config::AgentConfig;
-use vectispire_agent::executor::NoScanner;
+use vectispire_agent::scanning::Chosen;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -26,7 +26,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let generation = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))?;
-    let agent = Agent::new(&config, NoScanner, generation)?;
+    let executor = Chosen::from_config(&config.executor, &|name| std::env::var(name).ok()).await?;
+    tracing::info!(executor = %vectispire_agent::executor::Executor::kind(&executor), "executor chosen");
+    let agent = Agent::new(&config, executor, generation)?;
     let hostname = hostname();
     agent
         .announce(&hostname, std::env::consts::OS, env!("CARGO_PKG_VERSION"))

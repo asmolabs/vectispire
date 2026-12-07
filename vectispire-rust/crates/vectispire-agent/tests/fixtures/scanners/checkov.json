@@ -1,0 +1,1849 @@
+[
+    {
+        "check_type": "terraform",
+        "results": {
+            "passed_checks": [
+                {
+                    "check_id": "CKV_AWS_93",
+                    "bc_check_id": null,
+                    "check_name": "Ensure S3 bucket policy does not lockout all but root user. (Prevent lockouts needing root account fixes)",
+                    "check_result": {
+                        "result": "PASSED",
+                        "evaluated_keys": [
+                            "policy"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/infra/main.tf",
+                    "file_abs_path": "/repo/source/infra/main.tf",
+                    "repo_file_path": "/repo/source/infra/main.tf",
+                    "file_line_range": [
+                        1,
+                        4
+                    ],
+                    "resource": "aws_s3_bucket.data",
+                    "evaluations": null,
+                    "check_class": "checkov.terraform.checks.resource.aws.S3ProtectAgainstPolicyLockout",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": {},
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": "/repo/source/infra/main.tf"
+                },
+                {
+                    "check_id": "CKV_AWS_19",
+                    "bc_check_id": null,
+                    "check_name": "Ensure all data stored in the S3 bucket is securely encrypted at rest",
+                    "check_result": {
+                        "result": "PASSED",
+                        "entity": {
+                            "aws_s3_bucket": {
+                                "data": {
+                                    "__end_line__": 4,
+                                    "__start_line__": 1,
+                                    "acl": [
+                                        "public-read"
+                                    ],
+                                    "bucket": [
+                                        "shop-data"
+                                    ],
+                                    "__address__": "aws_s3_bucket.data"
+                                }
+                            }
+                        },
+                        "evaluated_keys": [
+                            "rule/apply_server_side_encryption_by_default/sse_algorithm",
+                            "server_side_encryption_configuration/rule/apply_server_side_encryption_by_default/sse_algorithm",
+                            "resource_type"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/infra/main.tf",
+                    "file_abs_path": "/repo/source/infra/main.tf",
+                    "repo_file_path": "/repo/source/infra/main.tf",
+                    "file_line_range": [
+                        1,
+                        4
+                    ],
+                    "resource": "aws_s3_bucket.data",
+                    "evaluations": null,
+                    "check_class": "checkov.common.graph.checks_infra.base_check",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": {},
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": "/repo/source/infra/main.tf"
+                },
+                {
+                    "check_id": "CKV_AWS_57",
+                    "bc_check_id": null,
+                    "check_name": "S3 Bucket has an ACL defined which allows public WRITE access.",
+                    "check_result": {
+                        "result": "PASSED",
+                        "entity": {
+                            "aws_s3_bucket": {
+                                "data": {
+                                    "__end_line__": 4,
+                                    "__start_line__": 1,
+                                    "acl": [
+                                        "public-read"
+                                    ],
+                                    "bucket": [
+                                        "shop-data"
+                                    ],
+                                    "__address__": "aws_s3_bucket.data"
+                                }
+                            }
+                        },
+                        "evaluated_keys": [
+                            "acl",
+                            "access_control_policy",
+                            "access_control_policy/grant/*/grantee/uri",
+                            "access_control_policy/grant",
+                            "access_control_policy/grant/*/permission",
+                            "resource_type"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/infra/main.tf",
+                    "file_abs_path": "/repo/source/infra/main.tf",
+                    "repo_file_path": "/repo/source/infra/main.tf",
+                    "file_line_range": [
+                        1,
+                        4
+                    ],
+                    "resource": "aws_s3_bucket.data",
+                    "evaluations": null,
+                    "check_class": "checkov.common.graph.checks_infra.base_check",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": {},
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": "/repo/source/infra/main.tf"
+                }
+            ],
+            "failed_checks": [
+                {
+                    "check_id": "CKV2_AWS_62",
+                    "bc_check_id": null,
+                    "check_name": "Ensure S3 buckets should have event notifications enabled",
+                    "check_result": {
+                        "result": "FAILED",
+                        "entity": {
+                            "aws_s3_bucket": {
+                                "data": {
+                                    "__end_line__": 4,
+                                    "__start_line__": 1,
+                                    "acl": [
+                                        "public-read"
+                                    ],
+                                    "bucket": [
+                                        "shop-data"
+                                    ],
+                                    "__address__": "aws_s3_bucket.data"
+                                }
+                            }
+                        },
+                        "evaluated_keys": [
+                            "resource_type"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/infra/main.tf",
+                    "file_abs_path": "/repo/source/infra/main.tf",
+                    "repo_file_path": "/repo/source/infra/main.tf",
+                    "file_line_range": [
+                        1,
+                        4
+                    ],
+                    "resource": "aws_s3_bucket.data",
+                    "evaluations": null,
+                    "check_class": "checkov.common.graph.checks_infra.base_check",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": {},
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": "/repo/source/infra/main.tf"
+                },
+                {
+                    "check_id": "CKV2_AWS_6",
+                    "bc_check_id": null,
+                    "check_name": "Ensure that S3 bucket has a Public Access block",
+                    "check_result": {
+                        "result": "FAILED",
+                        "entity": {
+                            "aws_s3_bucket": {
+                                "data": {
+                                    "__end_line__": 4,
+                                    "__start_line__": 1,
+                                    "acl": [
+                                        "public-read"
+                                    ],
+                                    "bucket": [
+                                        "shop-data"
+                                    ],
+                                    "__address__": "aws_s3_bucket.data"
+                                }
+                            }
+                        },
+                        "evaluated_keys": [
+                            "block_public_policy",
+                            "resource_type",
+                            "block_public_acls"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/infra/main.tf",
+                    "file_abs_path": "/repo/source/infra/main.tf",
+                    "repo_file_path": "/repo/source/infra/main.tf",
+                    "file_line_range": [
+                        1,
+                        4
+                    ],
+                    "resource": "aws_s3_bucket.data",
+                    "evaluations": null,
+                    "check_class": "checkov.common.graph.checks_infra.base_check",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": {},
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": "/repo/source/infra/main.tf"
+                },
+                {
+                    "check_id": "CKV_AWS_18",
+                    "bc_check_id": null,
+                    "check_name": "Ensure the S3 bucket has access logging enabled",
+                    "check_result": {
+                        "result": "FAILED",
+                        "entity": {
+                            "aws_s3_bucket": {
+                                "data": {
+                                    "__end_line__": 4,
+                                    "__start_line__": 1,
+                                    "acl": [
+                                        "public-read"
+                                    ],
+                                    "bucket": [
+                                        "shop-data"
+                                    ],
+                                    "__address__": "aws_s3_bucket.data"
+                                }
+                            }
+                        },
+                        "evaluated_keys": [
+                            "logging",
+                            "resource_type"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/infra/main.tf",
+                    "file_abs_path": "/repo/source/infra/main.tf",
+                    "repo_file_path": "/repo/source/infra/main.tf",
+                    "file_line_range": [
+                        1,
+                        4
+                    ],
+                    "resource": "aws_s3_bucket.data",
+                    "evaluations": null,
+                    "check_class": "checkov.common.graph.checks_infra.base_check",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": {},
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": "/repo/source/infra/main.tf"
+                },
+                {
+                    "check_id": "CKV2_AWS_61",
+                    "bc_check_id": null,
+                    "check_name": "Ensure that an S3 bucket has a lifecycle configuration",
+                    "check_result": {
+                        "result": "FAILED",
+                        "entity": {
+                            "aws_s3_bucket": {
+                                "data": {
+                                    "__end_line__": 4,
+                                    "__start_line__": 1,
+                                    "acl": [
+                                        "public-read"
+                                    ],
+                                    "bucket": [
+                                        "shop-data"
+                                    ],
+                                    "__address__": "aws_s3_bucket.data"
+                                }
+                            }
+                        },
+                        "evaluated_keys": [
+                            "resource_type",
+                            "lifecycle_rule"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/infra/main.tf",
+                    "file_abs_path": "/repo/source/infra/main.tf",
+                    "repo_file_path": "/repo/source/infra/main.tf",
+                    "file_line_range": [
+                        1,
+                        4
+                    ],
+                    "resource": "aws_s3_bucket.data",
+                    "evaluations": null,
+                    "check_class": "checkov.common.graph.checks_infra.base_check",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": {},
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": "/repo/source/infra/main.tf"
+                },
+                {
+                    "check_id": "CKV_AWS_144",
+                    "bc_check_id": null,
+                    "check_name": "Ensure that S3 bucket has cross-region replication enabled",
+                    "check_result": {
+                        "result": "FAILED",
+                        "entity": {
+                            "aws_s3_bucket": {
+                                "data": {
+                                    "__end_line__": 4,
+                                    "__start_line__": 1,
+                                    "acl": [
+                                        "public-read"
+                                    ],
+                                    "bucket": [
+                                        "shop-data"
+                                    ],
+                                    "__address__": "aws_s3_bucket.data"
+                                }
+                            }
+                        },
+                        "evaluated_keys": [
+                            "resource_type",
+                            "rule/*/status",
+                            "replication_configuration/rules/*/status"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/infra/main.tf",
+                    "file_abs_path": "/repo/source/infra/main.tf",
+                    "repo_file_path": "/repo/source/infra/main.tf",
+                    "file_line_range": [
+                        1,
+                        4
+                    ],
+                    "resource": "aws_s3_bucket.data",
+                    "evaluations": null,
+                    "check_class": "checkov.common.graph.checks_infra.base_check",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": {},
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": "/repo/source/infra/main.tf"
+                },
+                {
+                    "check_id": "CKV_AWS_145",
+                    "bc_check_id": null,
+                    "check_name": "Ensure that S3 buckets are encrypted with KMS by default",
+                    "check_result": {
+                        "result": "FAILED",
+                        "entity": {
+                            "aws_s3_bucket": {
+                                "data": {
+                                    "__end_line__": 4,
+                                    "__start_line__": 1,
+                                    "acl": [
+                                        "public-read"
+                                    ],
+                                    "bucket": [
+                                        "shop-data"
+                                    ],
+                                    "__address__": "aws_s3_bucket.data"
+                                }
+                            }
+                        },
+                        "evaluated_keys": [
+                            "rule/apply_server_side_encryption_by_default/sse_algorithm",
+                            "server_side_encryption_configuration/rule/apply_server_side_encryption_by_default/sse_algorithm",
+                            "resource_type"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/infra/main.tf",
+                    "file_abs_path": "/repo/source/infra/main.tf",
+                    "repo_file_path": "/repo/source/infra/main.tf",
+                    "file_line_range": [
+                        1,
+                        4
+                    ],
+                    "resource": "aws_s3_bucket.data",
+                    "evaluations": null,
+                    "check_class": "checkov.common.graph.checks_infra.base_check",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": {},
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": "/repo/source/infra/main.tf"
+                },
+                {
+                    "check_id": "CKV_AWS_21",
+                    "bc_check_id": null,
+                    "check_name": "Ensure all data stored in the S3 bucket have versioning enabled",
+                    "check_result": {
+                        "result": "FAILED",
+                        "entity": {
+                            "aws_s3_bucket": {
+                                "data": {
+                                    "__end_line__": 4,
+                                    "__start_line__": 1,
+                                    "acl": [
+                                        "public-read"
+                                    ],
+                                    "bucket": [
+                                        "shop-data"
+                                    ],
+                                    "__address__": "aws_s3_bucket.data"
+                                }
+                            }
+                        },
+                        "evaluated_keys": [
+                            "versioning/enabled",
+                            "versioning_configuration/status",
+                            "resource_type"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/infra/main.tf",
+                    "file_abs_path": "/repo/source/infra/main.tf",
+                    "repo_file_path": "/repo/source/infra/main.tf",
+                    "file_line_range": [
+                        1,
+                        4
+                    ],
+                    "resource": "aws_s3_bucket.data",
+                    "evaluations": null,
+                    "check_class": "checkov.common.graph.checks_infra.base_check",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": {},
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": "/repo/source/infra/main.tf"
+                },
+                {
+                    "check_id": "CKV_AWS_20",
+                    "bc_check_id": null,
+                    "check_name": "S3 Bucket has an ACL defined which allows public READ access.",
+                    "check_result": {
+                        "result": "FAILED",
+                        "entity": {
+                            "aws_s3_bucket": {
+                                "data": {
+                                    "__end_line__": 4,
+                                    "__start_line__": 1,
+                                    "acl": [
+                                        "public-read"
+                                    ],
+                                    "bucket": [
+                                        "shop-data"
+                                    ],
+                                    "__address__": "aws_s3_bucket.data"
+                                }
+                            }
+                        },
+                        "evaluated_keys": [
+                            "acl",
+                            "access_control_policy",
+                            "access_control_policy/grant/*/grantee/uri",
+                            "access_control_policy/grant",
+                            "resource_type"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/infra/main.tf",
+                    "file_abs_path": "/repo/source/infra/main.tf",
+                    "repo_file_path": "/repo/source/infra/main.tf",
+                    "file_line_range": [
+                        1,
+                        4
+                    ],
+                    "resource": "aws_s3_bucket.data",
+                    "evaluations": null,
+                    "check_class": "checkov.common.graph.checks_infra.base_check",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": {},
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": "/repo/source/infra/main.tf"
+                }
+            ],
+            "skipped_checks": [],
+            "parsing_errors": []
+        },
+        "summary": {
+            "passed": 3,
+            "failed": 8,
+            "skipped": 0,
+            "parsing_errors": 0,
+            "resource_count": 1,
+            "checkov_version": "3.3.9"
+        },
+        "url": "Add an api key '--bc-api-key <api-key>' to see more detailed insights via https://bridgecrew.cloud"
+    },
+    {
+        "check_type": "dockerfile",
+        "results": {
+            "passed_checks": [
+                {
+                    "check_id": "CKV_DOCKER_11",
+                    "bc_check_id": null,
+                    "check_name": "Ensure From Alias are unique for multistage builds.",
+                    "check_result": {
+                        "result": "PASSED",
+                        "results_configuration": null
+                    },
+                    "code_block": null,
+                    "file_path": "/Dockerfile",
+                    "file_abs_path": "/repo/source/Dockerfile",
+                    "repo_file_path": "/repo/source/Dockerfile",
+                    "file_line_range": [
+                        1,
+                        2
+                    ],
+                    "resource": "/Dockerfile.",
+                    "evaluations": null,
+                    "check_class": "checkov.dockerfile.checks.AliasIsUnique",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": null,
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": null
+                },
+                {
+                    "check_id": "CKV_DOCKER_9",
+                    "bc_check_id": null,
+                    "check_name": "Ensure that APT isn't used",
+                    "check_result": {
+                        "result": "PASSED",
+                        "results_configuration": null
+                    },
+                    "code_block": null,
+                    "file_path": "/Dockerfile",
+                    "file_abs_path": "/repo/source/Dockerfile",
+                    "repo_file_path": "/repo/source/Dockerfile",
+                    "file_line_range": [
+                        1,
+                        2
+                    ],
+                    "resource": "/Dockerfile.",
+                    "evaluations": null,
+                    "check_class": "checkov.dockerfile.checks.RunUsingAPT",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": null,
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": null
+                },
+                {
+                    "check_id": "CKV2_DOCKER_14",
+                    "bc_check_id": null,
+                    "check_name": "Ensure that certificate validation isn't disabled for git by setting the environment variable 'GIT_SSL_NO_VERIFY' to any value",
+                    "check_result": {
+                        "result": "PASSED",
+                        "entity": {
+                            "block_name_": "RUN",
+                            "block_type_": "resource",
+                            "file_path_": "/Dockerfile",
+                            "config_": {
+                                "content": "RUN apt-get update",
+                                "value": "apt-get update",
+                                "__startline__": 1,
+                                "__endline__": 1
+                            },
+                            "label_": "resource: RUN",
+                            "id_": "RUN",
+                            "source_": "Dockerfile",
+                            "content": "RUN apt-get update",
+                            "value": "apt-get update",
+                            "__startline__": 1,
+                            "__endline__": 1,
+                            "resource_type": "RUN",
+                            "hash": "e07acc53424503ac004d697bbd439d65acea43de393229f972b0b2eb8c3ecc6d"
+                        },
+                        "evaluated_keys": [
+                            "value"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/Dockerfile",
+                    "file_abs_path": "/repo/source/Dockerfile",
+                    "repo_file_path": "/repo/source/Dockerfile",
+                    "file_line_range": [
+                        2,
+                        2
+                    ],
+                    "resource": "/Dockerfile.RUN",
+                    "evaluations": null,
+                    "check_class": "checkov.common.graph.checks_infra.base_check",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": null,
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": null
+                },
+                {
+                    "check_id": "CKV2_DOCKER_6",
+                    "bc_check_id": null,
+                    "check_name": "Ensure that certificate validation isn't disabled with the NODE_TLS_REJECT_UNAUTHORIZED environment variable",
+                    "check_result": {
+                        "result": "PASSED",
+                        "entity": {
+                            "block_name_": "RUN",
+                            "block_type_": "resource",
+                            "file_path_": "/Dockerfile",
+                            "config_": {
+                                "content": "RUN apt-get update",
+                                "value": "apt-get update",
+                                "__startline__": 1,
+                                "__endline__": 1
+                            },
+                            "label_": "resource: RUN",
+                            "id_": "RUN",
+                            "source_": "Dockerfile",
+                            "content": "RUN apt-get update",
+                            "value": "apt-get update",
+                            "__startline__": 1,
+                            "__endline__": 1,
+                            "resource_type": "RUN",
+                            "hash": "e07acc53424503ac004d697bbd439d65acea43de393229f972b0b2eb8c3ecc6d"
+                        },
+                        "evaluated_keys": [
+                            "value"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/Dockerfile",
+                    "file_abs_path": "/repo/source/Dockerfile",
+                    "repo_file_path": "/repo/source/Dockerfile",
+                    "file_line_range": [
+                        2,
+                        2
+                    ],
+                    "resource": "/Dockerfile.RUN",
+                    "evaluations": null,
+                    "check_class": "checkov.common.graph.checks_infra.base_check",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": null,
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": null
+                },
+                {
+                    "check_id": "CKV2_DOCKER_12",
+                    "bc_check_id": null,
+                    "check_name": "Ensure that certificate validation isn't disabled for npm via the 'NPM_CONFIG_STRICT_SSL' environment variable",
+                    "check_result": {
+                        "result": "PASSED",
+                        "entity": {
+                            "block_name_": "RUN",
+                            "block_type_": "resource",
+                            "file_path_": "/Dockerfile",
+                            "config_": {
+                                "content": "RUN apt-get update",
+                                "value": "apt-get update",
+                                "__startline__": 1,
+                                "__endline__": 1
+                            },
+                            "label_": "resource: RUN",
+                            "id_": "RUN",
+                            "source_": "Dockerfile",
+                            "content": "RUN apt-get update",
+                            "value": "apt-get update",
+                            "__startline__": 1,
+                            "__endline__": 1,
+                            "resource_type": "RUN",
+                            "hash": "e07acc53424503ac004d697bbd439d65acea43de393229f972b0b2eb8c3ecc6d"
+                        },
+                        "evaluated_keys": [
+                            "value"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/Dockerfile",
+                    "file_abs_path": "/repo/source/Dockerfile",
+                    "repo_file_path": "/repo/source/Dockerfile",
+                    "file_line_range": [
+                        2,
+                        2
+                    ],
+                    "resource": "/Dockerfile.RUN",
+                    "evaluations": null,
+                    "check_class": "checkov.common.graph.checks_infra.base_check",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": null,
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": null
+                },
+                {
+                    "check_id": "CKV2_DOCKER_16",
+                    "bc_check_id": null,
+                    "check_name": "Ensure that certificate validation isn't disabled with pip via the 'PIP_TRUSTED_HOST' environment variable",
+                    "check_result": {
+                        "result": "PASSED",
+                        "entity": {
+                            "block_name_": "RUN",
+                            "block_type_": "resource",
+                            "file_path_": "/Dockerfile",
+                            "config_": {
+                                "content": "RUN apt-get update",
+                                "value": "apt-get update",
+                                "__startline__": 1,
+                                "__endline__": 1
+                            },
+                            "label_": "resource: RUN",
+                            "id_": "RUN",
+                            "source_": "Dockerfile",
+                            "content": "RUN apt-get update",
+                            "value": "apt-get update",
+                            "__startline__": 1,
+                            "__endline__": 1,
+                            "resource_type": "RUN",
+                            "hash": "e07acc53424503ac004d697bbd439d65acea43de393229f972b0b2eb8c3ecc6d"
+                        },
+                        "evaluated_keys": [
+                            "value"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/Dockerfile",
+                    "file_abs_path": "/repo/source/Dockerfile",
+                    "repo_file_path": "/repo/source/Dockerfile",
+                    "file_line_range": [
+                        2,
+                        2
+                    ],
+                    "resource": "/Dockerfile.RUN",
+                    "evaluations": null,
+                    "check_class": "checkov.common.graph.checks_infra.base_check",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": null,
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": null
+                },
+                {
+                    "check_id": "CKV2_DOCKER_5",
+                    "bc_check_id": null,
+                    "check_name": "Ensure that certificate validation isn't disabled with the PYTHONHTTPSVERIFY environment variable",
+                    "check_result": {
+                        "result": "PASSED",
+                        "entity": {
+                            "block_name_": "RUN",
+                            "block_type_": "resource",
+                            "file_path_": "/Dockerfile",
+                            "config_": {
+                                "content": "RUN apt-get update",
+                                "value": "apt-get update",
+                                "__startline__": 1,
+                                "__endline__": 1
+                            },
+                            "label_": "resource: RUN",
+                            "id_": "RUN",
+                            "source_": "Dockerfile",
+                            "content": "RUN apt-get update",
+                            "value": "apt-get update",
+                            "__startline__": 1,
+                            "__endline__": 1,
+                            "resource_type": "RUN",
+                            "hash": "e07acc53424503ac004d697bbd439d65acea43de393229f972b0b2eb8c3ecc6d"
+                        },
+                        "evaluated_keys": [
+                            "value"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/Dockerfile",
+                    "file_abs_path": "/repo/source/Dockerfile",
+                    "repo_file_path": "/repo/source/Dockerfile",
+                    "file_line_range": [
+                        2,
+                        2
+                    ],
+                    "resource": "/Dockerfile.RUN",
+                    "evaluations": null,
+                    "check_class": "checkov.common.graph.checks_infra.base_check",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": null,
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": null
+                },
+                {
+                    "check_id": "CKV2_DOCKER_17",
+                    "bc_check_id": null,
+                    "check_name": "Ensure that 'chpasswd' is not used to set or remove passwords",
+                    "check_result": {
+                        "result": "PASSED",
+                        "entity": {
+                            "block_name_": "RUN",
+                            "block_type_": "resource",
+                            "file_path_": "/Dockerfile",
+                            "config_": {
+                                "content": "RUN apt-get update",
+                                "value": "apt-get update",
+                                "__startline__": 1,
+                                "__endline__": 1
+                            },
+                            "label_": "resource: RUN",
+                            "id_": "RUN",
+                            "source_": "Dockerfile",
+                            "content": "RUN apt-get update",
+                            "value": "apt-get update",
+                            "__startline__": 1,
+                            "__endline__": 1,
+                            "resource_type": "RUN",
+                            "hash": "e07acc53424503ac004d697bbd439d65acea43de393229f972b0b2eb8c3ecc6d"
+                        },
+                        "evaluated_keys": [
+                            "value"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/Dockerfile",
+                    "file_abs_path": "/repo/source/Dockerfile",
+                    "repo_file_path": "/repo/source/Dockerfile",
+                    "file_line_range": [
+                        2,
+                        2
+                    ],
+                    "resource": "/Dockerfile.RUN",
+                    "evaluations": null,
+                    "check_class": "checkov.common.graph.checks_infra.base_check",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": null,
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": null
+                },
+                {
+                    "check_id": "CKV2_DOCKER_1",
+                    "bc_check_id": null,
+                    "check_name": "Ensure that sudo isn't used",
+                    "check_result": {
+                        "result": "PASSED",
+                        "entity": {
+                            "block_name_": "RUN",
+                            "block_type_": "resource",
+                            "file_path_": "/Dockerfile",
+                            "config_": {
+                                "content": "RUN apt-get update",
+                                "value": "apt-get update",
+                                "__startline__": 1,
+                                "__endline__": 1
+                            },
+                            "label_": "resource: RUN",
+                            "id_": "RUN",
+                            "source_": "Dockerfile",
+                            "content": "RUN apt-get update",
+                            "value": "apt-get update",
+                            "__startline__": 1,
+                            "__endline__": 1,
+                            "resource_type": "RUN",
+                            "hash": "e07acc53424503ac004d697bbd439d65acea43de393229f972b0b2eb8c3ecc6d"
+                        },
+                        "evaluated_keys": [
+                            "value"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/Dockerfile",
+                    "file_abs_path": "/repo/source/Dockerfile",
+                    "repo_file_path": "/repo/source/Dockerfile",
+                    "file_line_range": [
+                        2,
+                        2
+                    ],
+                    "resource": "/Dockerfile.RUN",
+                    "evaluations": null,
+                    "check_class": "checkov.common.graph.checks_infra.base_check",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": null,
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": null
+                },
+                {
+                    "check_id": "CKV2_DOCKER_7",
+                    "bc_check_id": null,
+                    "check_name": "Ensure that packages with untrusted or missing signatures are not used by apk via the '--allow-untrusted' option",
+                    "check_result": {
+                        "result": "PASSED",
+                        "entity": {
+                            "block_name_": "RUN",
+                            "block_type_": "resource",
+                            "file_path_": "/Dockerfile",
+                            "config_": {
+                                "content": "RUN apt-get update",
+                                "value": "apt-get update",
+                                "__startline__": 1,
+                                "__endline__": 1
+                            },
+                            "label_": "resource: RUN",
+                            "id_": "RUN",
+                            "source_": "Dockerfile",
+                            "content": "RUN apt-get update",
+                            "value": "apt-get update",
+                            "__startline__": 1,
+                            "__endline__": 1,
+                            "resource_type": "RUN",
+                            "hash": "e07acc53424503ac004d697bbd439d65acea43de393229f972b0b2eb8c3ecc6d"
+                        },
+                        "evaluated_keys": [
+                            "value"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/Dockerfile",
+                    "file_abs_path": "/repo/source/Dockerfile",
+                    "repo_file_path": "/repo/source/Dockerfile",
+                    "file_line_range": [
+                        2,
+                        2
+                    ],
+                    "resource": "/Dockerfile.RUN",
+                    "evaluations": null,
+                    "check_class": "checkov.common.graph.checks_infra.base_check",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": null,
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": null
+                },
+                {
+                    "check_id": "CKV2_DOCKER_8",
+                    "bc_check_id": null,
+                    "check_name": "Ensure that packages with untrusted or missing signatures are not used by apt-get via the '--allow-unauthenticated' option",
+                    "check_result": {
+                        "result": "PASSED",
+                        "entity": {
+                            "block_name_": "RUN",
+                            "block_type_": "resource",
+                            "file_path_": "/Dockerfile",
+                            "config_": {
+                                "content": "RUN apt-get update",
+                                "value": "apt-get update",
+                                "__startline__": 1,
+                                "__endline__": 1
+                            },
+                            "label_": "resource: RUN",
+                            "id_": "RUN",
+                            "source_": "Dockerfile",
+                            "content": "RUN apt-get update",
+                            "value": "apt-get update",
+                            "__startline__": 1,
+                            "__endline__": 1,
+                            "resource_type": "RUN",
+                            "hash": "e07acc53424503ac004d697bbd439d65acea43de393229f972b0b2eb8c3ecc6d"
+                        },
+                        "evaluated_keys": [
+                            "value"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/Dockerfile",
+                    "file_abs_path": "/repo/source/Dockerfile",
+                    "repo_file_path": "/repo/source/Dockerfile",
+                    "file_line_range": [
+                        2,
+                        2
+                    ],
+                    "resource": "/Dockerfile.RUN",
+                    "evaluations": null,
+                    "check_class": "checkov.common.graph.checks_infra.base_check",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": null,
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": null
+                },
+                {
+                    "check_id": "CKV2_DOCKER_2",
+                    "bc_check_id": null,
+                    "check_name": "Ensure that certificate validation isn't disabled with curl",
+                    "check_result": {
+                        "result": "PASSED",
+                        "entity": {
+                            "block_name_": "RUN",
+                            "block_type_": "resource",
+                            "file_path_": "/Dockerfile",
+                            "config_": {
+                                "content": "RUN apt-get update",
+                                "value": "apt-get update",
+                                "__startline__": 1,
+                                "__endline__": 1
+                            },
+                            "label_": "resource: RUN",
+                            "id_": "RUN",
+                            "source_": "Dockerfile",
+                            "content": "RUN apt-get update",
+                            "value": "apt-get update",
+                            "__startline__": 1,
+                            "__endline__": 1,
+                            "resource_type": "RUN",
+                            "hash": "e07acc53424503ac004d697bbd439d65acea43de393229f972b0b2eb8c3ecc6d"
+                        },
+                        "evaluated_keys": [
+                            "value"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/Dockerfile",
+                    "file_abs_path": "/repo/source/Dockerfile",
+                    "repo_file_path": "/repo/source/Dockerfile",
+                    "file_line_range": [
+                        2,
+                        2
+                    ],
+                    "resource": "/Dockerfile.RUN",
+                    "evaluations": null,
+                    "check_class": "checkov.common.graph.checks_infra.base_check",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": null,
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": null
+                },
+                {
+                    "check_id": "CKV2_DOCKER_13",
+                    "bc_check_id": null,
+                    "check_name": "Ensure that certificate validation isn't disabled for npm or yarn by setting the option strict-ssl to false",
+                    "check_result": {
+                        "result": "PASSED",
+                        "entity": {
+                            "block_name_": "RUN",
+                            "block_type_": "resource",
+                            "file_path_": "/Dockerfile",
+                            "config_": {
+                                "content": "RUN apt-get update",
+                                "value": "apt-get update",
+                                "__startline__": 1,
+                                "__endline__": 1
+                            },
+                            "label_": "resource: RUN",
+                            "id_": "RUN",
+                            "source_": "Dockerfile",
+                            "content": "RUN apt-get update",
+                            "value": "apt-get update",
+                            "__startline__": 1,
+                            "__endline__": 1,
+                            "resource_type": "RUN",
+                            "hash": "e07acc53424503ac004d697bbd439d65acea43de393229f972b0b2eb8c3ecc6d"
+                        },
+                        "evaluated_keys": [
+                            "value"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/Dockerfile",
+                    "file_abs_path": "/repo/source/Dockerfile",
+                    "repo_file_path": "/repo/source/Dockerfile",
+                    "file_line_range": [
+                        2,
+                        2
+                    ],
+                    "resource": "/Dockerfile.RUN",
+                    "evaluations": null,
+                    "check_class": "checkov.common.graph.checks_infra.base_check",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": null,
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": null
+                },
+                {
+                    "check_id": "CKV2_DOCKER_3",
+                    "bc_check_id": null,
+                    "check_name": "Ensure that certificate validation isn't disabled with wget",
+                    "check_result": {
+                        "result": "PASSED",
+                        "entity": {
+                            "block_name_": "RUN",
+                            "block_type_": "resource",
+                            "file_path_": "/Dockerfile",
+                            "config_": {
+                                "content": "RUN apt-get update",
+                                "value": "apt-get update",
+                                "__startline__": 1,
+                                "__endline__": 1
+                            },
+                            "label_": "resource: RUN",
+                            "id_": "RUN",
+                            "source_": "Dockerfile",
+                            "content": "RUN apt-get update",
+                            "value": "apt-get update",
+                            "__startline__": 1,
+                            "__endline__": 1,
+                            "resource_type": "RUN",
+                            "hash": "e07acc53424503ac004d697bbd439d65acea43de393229f972b0b2eb8c3ecc6d"
+                        },
+                        "evaluated_keys": [
+                            "value"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/Dockerfile",
+                    "file_abs_path": "/repo/source/Dockerfile",
+                    "repo_file_path": "/repo/source/Dockerfile",
+                    "file_line_range": [
+                        2,
+                        2
+                    ],
+                    "resource": "/Dockerfile.RUN",
+                    "evaluations": null,
+                    "check_class": "checkov.common.graph.checks_infra.base_check",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": null,
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": null
+                },
+                {
+                    "check_id": "CKV2_DOCKER_4",
+                    "bc_check_id": null,
+                    "check_name": "Ensure that certificate validation isn't disabled with the pip '--trusted-host' option",
+                    "check_result": {
+                        "result": "PASSED",
+                        "entity": {
+                            "block_name_": "RUN",
+                            "block_type_": "resource",
+                            "file_path_": "/Dockerfile",
+                            "config_": {
+                                "content": "RUN apt-get update",
+                                "value": "apt-get update",
+                                "__startline__": 1,
+                                "__endline__": 1
+                            },
+                            "label_": "resource: RUN",
+                            "id_": "RUN",
+                            "source_": "Dockerfile",
+                            "content": "RUN apt-get update",
+                            "value": "apt-get update",
+                            "__startline__": 1,
+                            "__endline__": 1,
+                            "resource_type": "RUN",
+                            "hash": "e07acc53424503ac004d697bbd439d65acea43de393229f972b0b2eb8c3ecc6d"
+                        },
+                        "evaluated_keys": [
+                            "value"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/Dockerfile",
+                    "file_abs_path": "/repo/source/Dockerfile",
+                    "repo_file_path": "/repo/source/Dockerfile",
+                    "file_line_range": [
+                        2,
+                        2
+                    ],
+                    "resource": "/Dockerfile.RUN",
+                    "evaluations": null,
+                    "check_class": "checkov.common.graph.checks_infra.base_check",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": null,
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": null
+                },
+                {
+                    "check_id": "CKV2_DOCKER_11",
+                    "bc_check_id": null,
+                    "check_name": "Ensure that the '--force-yes' option is not used, as it disables signature validation and allows packages to be downgraded which can leave the system in a broken or inconsistent state",
+                    "check_result": {
+                        "result": "PASSED",
+                        "entity": {
+                            "block_name_": "RUN",
+                            "block_type_": "resource",
+                            "file_path_": "/Dockerfile",
+                            "config_": {
+                                "content": "RUN apt-get update",
+                                "value": "apt-get update",
+                                "__startline__": 1,
+                                "__endline__": 1
+                            },
+                            "label_": "resource: RUN",
+                            "id_": "RUN",
+                            "source_": "Dockerfile",
+                            "content": "RUN apt-get update",
+                            "value": "apt-get update",
+                            "__startline__": 1,
+                            "__endline__": 1,
+                            "resource_type": "RUN",
+                            "hash": "e07acc53424503ac004d697bbd439d65acea43de393229f972b0b2eb8c3ecc6d"
+                        },
+                        "evaluated_keys": [
+                            "value"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/Dockerfile",
+                    "file_abs_path": "/repo/source/Dockerfile",
+                    "repo_file_path": "/repo/source/Dockerfile",
+                    "file_line_range": [
+                        2,
+                        2
+                    ],
+                    "resource": "/Dockerfile.RUN",
+                    "evaluations": null,
+                    "check_class": "checkov.common.graph.checks_infra.base_check",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": null,
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": null
+                },
+                {
+                    "check_id": "CKV2_DOCKER_10",
+                    "bc_check_id": null,
+                    "check_name": "Ensure that packages with untrusted or missing signatures are not used by rpm via the '--nodigest', '--nosignature', '--noverify', or '--nofiledigest' options",
+                    "check_result": {
+                        "result": "PASSED",
+                        "entity": {
+                            "block_name_": "RUN",
+                            "block_type_": "resource",
+                            "file_path_": "/Dockerfile",
+                            "config_": {
+                                "content": "RUN apt-get update",
+                                "value": "apt-get update",
+                                "__startline__": 1,
+                                "__endline__": 1
+                            },
+                            "label_": "resource: RUN",
+                            "id_": "RUN",
+                            "source_": "Dockerfile",
+                            "content": "RUN apt-get update",
+                            "value": "apt-get update",
+                            "__startline__": 1,
+                            "__endline__": 1,
+                            "resource_type": "RUN",
+                            "hash": "e07acc53424503ac004d697bbd439d65acea43de393229f972b0b2eb8c3ecc6d"
+                        },
+                        "evaluated_keys": [
+                            "value"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/Dockerfile",
+                    "file_abs_path": "/repo/source/Dockerfile",
+                    "repo_file_path": "/repo/source/Dockerfile",
+                    "file_line_range": [
+                        2,
+                        2
+                    ],
+                    "resource": "/Dockerfile.RUN",
+                    "evaluations": null,
+                    "check_class": "checkov.common.graph.checks_infra.base_check",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": null,
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": null
+                },
+                {
+                    "check_id": "CKV2_DOCKER_9",
+                    "bc_check_id": null,
+                    "check_name": "Ensure that packages with untrusted or missing GPG signatures are not used by dnf, tdnf, or yum via the '--nogpgcheck' option",
+                    "check_result": {
+                        "result": "PASSED",
+                        "entity": {
+                            "block_name_": "RUN",
+                            "block_type_": "resource",
+                            "file_path_": "/Dockerfile",
+                            "config_": {
+                                "content": "RUN apt-get update",
+                                "value": "apt-get update",
+                                "__startline__": 1,
+                                "__endline__": 1
+                            },
+                            "label_": "resource: RUN",
+                            "id_": "RUN",
+                            "source_": "Dockerfile",
+                            "content": "RUN apt-get update",
+                            "value": "apt-get update",
+                            "__startline__": 1,
+                            "__endline__": 1,
+                            "resource_type": "RUN",
+                            "hash": "e07acc53424503ac004d697bbd439d65acea43de393229f972b0b2eb8c3ecc6d"
+                        },
+                        "evaluated_keys": [
+                            "value"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/Dockerfile",
+                    "file_abs_path": "/repo/source/Dockerfile",
+                    "repo_file_path": "/repo/source/Dockerfile",
+                    "file_line_range": [
+                        2,
+                        2
+                    ],
+                    "resource": "/Dockerfile.RUN",
+                    "evaluations": null,
+                    "check_class": "checkov.common.graph.checks_infra.base_check",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": null,
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": null
+                },
+                {
+                    "check_id": "CKV2_DOCKER_15",
+                    "bc_check_id": null,
+                    "check_name": "Ensure that the yum and dnf package managers are not configured to disable SSL certificate validation via the 'sslverify' configuration option",
+                    "check_result": {
+                        "result": "PASSED",
+                        "entity": {
+                            "block_name_": "RUN",
+                            "block_type_": "resource",
+                            "file_path_": "/Dockerfile",
+                            "config_": {
+                                "content": "RUN apt-get update",
+                                "value": "apt-get update",
+                                "__startline__": 1,
+                                "__endline__": 1
+                            },
+                            "label_": "resource: RUN",
+                            "id_": "RUN",
+                            "source_": "Dockerfile",
+                            "content": "RUN apt-get update",
+                            "value": "apt-get update",
+                            "__startline__": 1,
+                            "__endline__": 1,
+                            "resource_type": "RUN",
+                            "hash": "e07acc53424503ac004d697bbd439d65acea43de393229f972b0b2eb8c3ecc6d"
+                        },
+                        "evaluated_keys": [
+                            "value"
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/Dockerfile",
+                    "file_abs_path": "/repo/source/Dockerfile",
+                    "repo_file_path": "/repo/source/Dockerfile",
+                    "file_line_range": [
+                        2,
+                        2
+                    ],
+                    "resource": "/Dockerfile.RUN",
+                    "evaluations": null,
+                    "check_class": "checkov.common.graph.checks_infra.base_check",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": null,
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": null
+                }
+            ],
+            "failed_checks": [
+                {
+                    "check_id": "CKV_DOCKER_7",
+                    "bc_check_id": null,
+                    "check_name": "Ensure the base image uses a non latest version tag",
+                    "check_result": {
+                        "result": "FAILED",
+                        "results_configuration": [
+                            {
+                                "instruction": "FROM",
+                                "startline": 0,
+                                "endline": 0,
+                                "content": "FROM ubuntu:latest\n",
+                                "value": "ubuntu:latest"
+                            }
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/Dockerfile",
+                    "file_abs_path": "/repo/source/Dockerfile",
+                    "repo_file_path": "/repo/source/Dockerfile",
+                    "file_line_range": [
+                        1,
+                        1
+                    ],
+                    "resource": "/Dockerfile.FROM",
+                    "evaluations": null,
+                    "check_class": "checkov.dockerfile.checks.ReferenceLatestTag",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": null,
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": null
+                },
+                {
+                    "check_id": "CKV_DOCKER_5",
+                    "bc_check_id": null,
+                    "check_name": "Ensure update instructions are not use alone in the Dockerfile",
+                    "check_result": {
+                        "result": "FAILED",
+                        "results_configuration": [
+                            {
+                                "instruction": "RUN",
+                                "startline": 1,
+                                "endline": 1,
+                                "content": "RUN apt-get update",
+                                "value": "apt-get update"
+                            }
+                        ]
+                    },
+                    "code_block": null,
+                    "file_path": "/Dockerfile",
+                    "file_abs_path": "/repo/source/Dockerfile",
+                    "repo_file_path": "/repo/source/Dockerfile",
+                    "file_line_range": [
+                        2,
+                        2
+                    ],
+                    "resource": "/Dockerfile.RUN",
+                    "evaluations": null,
+                    "check_class": "checkov.dockerfile.checks.UpdateNotAlone",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": null,
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": null
+                },
+                {
+                    "check_id": "CKV_DOCKER_2",
+                    "bc_check_id": null,
+                    "check_name": "Ensure that HEALTHCHECK instructions have been added to container images",
+                    "check_result": {
+                        "result": "FAILED",
+                        "results_configuration": null
+                    },
+                    "code_block": null,
+                    "file_path": "/Dockerfile",
+                    "file_abs_path": "/repo/source/Dockerfile",
+                    "repo_file_path": "/repo/source/Dockerfile",
+                    "file_line_range": [
+                        1,
+                        2
+                    ],
+                    "resource": "/Dockerfile.",
+                    "evaluations": null,
+                    "check_class": "checkov.dockerfile.checks.HealthcheckExists",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": null,
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": null
+                },
+                {
+                    "check_id": "CKV_DOCKER_3",
+                    "bc_check_id": null,
+                    "check_name": "Ensure that a user for the container has been created",
+                    "check_result": {
+                        "result": "FAILED",
+                        "results_configuration": null
+                    },
+                    "code_block": null,
+                    "file_path": "/Dockerfile",
+                    "file_abs_path": "/repo/source/Dockerfile",
+                    "repo_file_path": "/repo/source/Dockerfile",
+                    "file_line_range": [
+                        1,
+                        2
+                    ],
+                    "resource": "/Dockerfile.",
+                    "evaluations": null,
+                    "check_class": "checkov.dockerfile.checks.UserExists",
+                    "fixed_definition": null,
+                    "entity_tags": null,
+                    "caller_file_path": null,
+                    "caller_file_line_range": null,
+                    "resource_address": null,
+                    "severity": null,
+                    "bc_category": null,
+                    "benchmarks": null,
+                    "description": null,
+                    "short_description": null,
+                    "vulnerability_details": null,
+                    "connected_node": null,
+                    "guideline": null,
+                    "details": [],
+                    "check_len": null,
+                    "definition_context_file_path": null
+                }
+            ],
+            "skipped_checks": [],
+            "parsing_errors": []
+        },
+        "summary": {
+            "passed": 19,
+            "failed": 4,
+            "skipped": 0,
+            "parsing_errors": 0,
+            "resource_count": 1,
+            "checkov_version": "3.3.9"
+        },
+        "url": "Add an api key '--bc-api-key <api-key>' to see more detailed insights via https://bridgecrew.cloud"
+    }
+]

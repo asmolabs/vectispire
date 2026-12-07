@@ -1,0 +1,108 @@
+//! The scanners, and what runs them — Java's `vectispire-common/scanning`, in the agent's crate since
+//! only an agent runs them here (no built-in worker is ported).
+//!
+//! | module | what it holds |
+//! |---|---|
+//! | [`container`] | the closed shape of a run, what it returns, the backend trait |
+//! | [`docker`] | the Docker backend: the Engine API over the socket, removal on drop |
+//! | [`kubernetes`] | the Kubernetes backend's settings and the pod each run becomes (decision 0045) |
+//! | [`runner`] | the scan, step by step, and the [`crate::executor::Executor`] over a backend |
+//! | [`clone`] | the `git` clone, its credentials and its diagnosis |
+//! | [`dependencies`], [`vulnerability_db`], [`secrets`], [`iac`], [`sast`], [`plugins`] | each analysis: its command line, and its output read into [`vectispire_domain::scan_artifacts`] |
+//! | [`api_discovery`], [`manifest`], [`census`], [`config_files`], [`source_files`] | what this process reads of the tree itself |
+//! | [`rules`], [`images`], [`paths`], [`workspace`] | what every step shares |
+
+pub mod api_discovery;
+pub mod census;
+pub mod clone;
+pub mod config_files;
+pub mod container;
+pub mod dependencies;
+pub mod docker;
+pub mod iac;
+pub mod images;
+pub mod kubernetes;
+pub mod manifest;
+pub mod paths;
+pub mod plugins;
+pub mod rules;
+pub mod runner;
+pub mod sast;
+pub mod secrets;
+pub mod source_files;
+pub mod vulnerability_db;
+pub mod workspace;
+
+use crate::config::{ExecutorConfig, ExecutorKind};
+use crate::executor::{Assignment, ExecutionError, Executor, Probe, Supplies};
+use docker::Docker;
+use kubernetes::KubernetesExecutor;
+use runner::ContainerExecutor;
+use vectispire_domain::scan_artifacts::ScanArtifacts;
+
+/// The executor the configuration chose, once at start — Java's `ExecutorChoice`.
+#[derive(Debug)]
+pub enum Chosen {
+    Docker(Box<ContainerExecutor<Docker>>),
+    Kubernetes(Box<ContainerExecutor<KubernetesExecutor>>),
+}
+
+impl Chosen {
+    /// The executor `config` names, **refused at start** rather than at the first scan: a daemon address
+    /// that cannot be spoken to, a cluster whose namespace would admit a privileged pod or whose scan pods
+    /// reach the API server.
+    ///
+    /// # Errors
+    /// Why the agent does not start.
+    pub async fn from_config(
+        config: &ExecutorConfig,
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> Result<Self, String> {
+        match &config.kind {
+            ExecutorKind::Docker => {
+                let docker = Docker::from_env(env, container::Limits::default_for_host())
+                    .map_err(|refused| refused.to_string())?;
+                Ok(Self::Docker(Box::new(ContainerExecutor::new(
+                    "docker",
+                    docker,
+                    config.scan.clone(),
+                ))))
+            }
+            ExecutorKind::Kubernetes(settings) => {
+                let executor = KubernetesExecutor::start(settings.as_ref().clone(), env).await?;
+                Ok(Self::Kubernetes(Box::new(ContainerExecutor::new(
+                    "kubernetes",
+                    executor,
+                    config.scan.clone(),
+                ))))
+            }
+        }
+    }
+}
+
+impl Executor for Chosen {
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::Docker(executor) => executor.kind(),
+            Self::Kubernetes(executor) => executor.kind(),
+        }
+    }
+
+    async fn probe(&self) -> Probe {
+        match self {
+            Self::Docker(executor) => executor.probe().await,
+            Self::Kubernetes(executor) => executor.probe().await,
+        }
+    }
+
+    async fn run(
+        &self,
+        assignment: &Assignment,
+        supplies: &Supplies,
+    ) -> Result<ScanArtifacts, ExecutionError> {
+        match self {
+            Self::Docker(executor) => executor.run(assignment, supplies).await,
+            Self::Kubernetes(executor) => executor.run(assignment, supplies).await,
+        }
+    }
+}

@@ -1,0 +1,7 @@
+[
+ {"RuleID": "generic-api-key", "Description": "Generic", "File": "/repo/source/a/b.env", "StartLine": "12", "Fingerprint": 7},
+ {"RuleID": null, "File": "relative/path.txt", "StartLine": null},
+ {"RuleID": "x", "Description": {"nested": true}, "File": "/repo/sourceful/c.txt", "StartLine": 3.9, "Fingerprint": "f"},
+ {"StartLine": 99999999999, "File": "/repo/source//double/slash"},
+ {"StartLine": true, "File": "/x", "Description": "ünï 😀"}
+]

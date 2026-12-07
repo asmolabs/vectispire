@@ -4,6 +4,10 @@
 //! `VECTISPIRE_AGENT_RETRY`), so the deployment of a Java agent starts this one unchanged; the Rust
 //! names come first when both are set.
 
+mod executor;
+
+pub use executor::{ExecutorConfig, ExecutorKind};
+
 use crate::secret::Secret;
 use std::time::Duration;
 
@@ -27,6 +31,8 @@ pub struct AgentConfig {
     /// handed to this agent by a current control plane.
     pub signing_key: Option<Secret>,
     pub timing: Timing,
+    /// What runs the scanners, and with what.
+    pub executor: ExecutorConfig,
 }
 
 /// The loop's three durations.
@@ -159,10 +165,12 @@ impl AgentConfig {
             Ok(value.min(bounds.ceiling))
         };
         let defaults = Timing::default();
+        let executor = ExecutorConfig::from_lookup(env)?;
         Ok(Self {
             url,
             token,
             signing_key,
+            executor,
             timing: Timing {
                 claim_wait: duration(
                     ["VECTISPIRE_AGENT_CLAIM_WAIT", "VECTISPIRE_AGENT_WAIT"],
@@ -196,7 +204,7 @@ impl AgentConfig {
 /// **A bare number is seconds here**, where Spring read it as milliseconds: `30` was the Java agent's
 /// commonest misconfiguration — thirty milliseconds, refused by the floor — and it means what its
 /// author meant here. A unit is still the way to write it for both.
-fn parse_duration(text: &str) -> Option<Duration> {
+pub(crate) fn parse_duration(text: &str) -> Option<Duration> {
     let text = text.trim();
     let split = text
         .find(|c: char| !c.is_ascii_digit())

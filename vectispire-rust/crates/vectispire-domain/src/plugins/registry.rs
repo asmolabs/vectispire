@@ -299,6 +299,28 @@ impl PluginManifest {
     /// # Errors
     /// [`InvalidPlugin`], the first thing wrong, in Java's order.
     pub fn validated_for_registration(&self) -> Result<(), InvalidPlugin> {
+        let (_, minor) = self.validated_version()?;
+        let (_, known_minor) = version(SCHEMA_VERSION)?;
+        if minor > known_minor {
+            return refuse(format!(
+                "The manifest is schema_version {}; this Vectispire knows {SCHEMA_VERSION} and would drop what a later version added. Register it on a release that knows it, or state {SCHEMA_VERSION}.",
+                self.schema_version
+            ));
+        }
+        Ok(())
+    }
+
+    /// Java's `validated()`: every field's rule, in Java's order — what an executor checks of a manifest
+    /// it fetched before running it. A field of a newer minor is not refused here: once set, it is in
+    /// the digest the executor verified.
+    ///
+    /// # Errors
+    /// [`InvalidPlugin`], the first thing wrong.
+    pub fn validated(&self) -> Result<(), InvalidPlugin> {
+        self.validated_version().map(|_| ())
+    }
+
+    fn validated_version(&self) -> Result<(u32, u32), InvalidPlugin> {
         let (major, minor) = version(&self.schema_version)?;
         if major != super::SCHEMA_MAJOR {
             return refuse(format!(
@@ -357,14 +379,7 @@ impl PluginManifest {
         if let Some(signature) = &self.signature {
             signature.validated()?;
         }
-        let (_, known_minor) = version(SCHEMA_VERSION)?;
-        if minor > known_minor {
-            return refuse(format!(
-                "The manifest is schema_version {}; this Vectispire knows {SCHEMA_VERSION} and would drop what a later version added. Register it on a release that knows it, or state {SCHEMA_VERSION}.",
-                self.schema_version
-            ));
-        }
-        Ok(())
+        Ok((major, minor))
     }
 
     #[must_use]

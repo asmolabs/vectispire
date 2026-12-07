@@ -60,6 +60,48 @@ impl JsonNode {
         parser.value(0)
     }
 
+    /// `ObjectReader.with(FAIL_ON_TRAILING_TOKENS).readTree(String)`: [`Self::read`], and anything but
+    /// whitespace after the first value is refused — a report followed by something else is not what the
+    /// tool wrote.
+    pub fn read_entire(document: &str) -> Result<Self, Malformed> {
+        let mut parser = Parser {
+            bytes: document.as_bytes(),
+            text: document,
+            at: 0,
+        };
+        parser.skip_whitespace();
+        if parser.at == parser.bytes.len() {
+            return Ok(Self::Missing);
+        }
+        let value = parser.value(0)?;
+        parser.skip_whitespace();
+        if parser.at != parser.bytes.len() {
+            return Err(Malformed);
+        }
+        Ok(value)
+    }
+
+    /// `isIntegralNumber()`: an `IntNode`, a `LongNode` or a `BigIntegerNode` — a `DoubleNode` prints with
+    /// a `.`, always.
+    #[must_use]
+    pub fn is_integral_number(&self) -> bool {
+        matches!(self, Self::Number(text) if !text.contains(['.', 'E']))
+    }
+
+    /// `asInt(defaultValue)`: a number cut to an `int` as Java casts it — an integer's low 32 bits, a
+    /// double toward zero and saturated —, a text as `NumberInput.parseAsInt` reads it, a boolean as 1 or
+    /// 0, and the default for anything else, `null` included.
+    #[must_use]
+    pub fn as_int(&self, default: i32) -> i32 {
+        match self {
+            Self::Number(text) if self.is_integral_number() => wrapped_int(text),
+            Self::Number(text) => text.parse::<f64>().map_or(default, saturated_int),
+            Self::Text(text) => parse_as_int(text, default),
+            Self::Bool(flag) => i32::from(*flag),
+            Self::Missing | Self::Null | Self::Array(_) | Self::Object(_) => default,
+        }
+    }
+
     /// `JsonNode.path(name)`: the member, or [`JsonNode::Missing`] — on anything but an object too.
     #[must_use]
     pub fn path(&self, name: &str) -> &Self {
@@ -116,6 +158,61 @@ impl JsonNode {
     pub fn has(&self, name: &str) -> bool {
         !matches!(self.path(name), Self::Missing)
     }
+}
+
+/// `NumberInput.parseAsInt(text, default)`: trimmed; digits after an optional sign are an `int` or the
+/// default when they overflow; anything else is `Double.parseDouble`, cut toward zero, or the default.
+fn parse_as_int(text: &str, default: i32) -> i32 {
+    let trimmed = crate::text::java_trim(text);
+    if trimmed.is_empty() {
+        return default;
+    }
+    let (unsigned, digits_from) = match trimmed.as_bytes()[0] {
+        b'+' => (&trimmed[1..], 0),
+        b'-' => (trimmed, 1),
+        _ => (trimmed, 0),
+    };
+    if unsigned
+        .bytes()
+        .skip(digits_from)
+        .all(|b| b.is_ascii_digit())
+    {
+        return unsigned.parse().unwrap_or(default);
+    }
+    java_parse_double(unsigned).map_or(default, saturated_int)
+}
+
+/// `Double.parseDouble` on what a scanner prints: a decimal, its `d`/`f` suffix allowed, `Infinity` and
+/// `NaN` spelt as Java spells them; hexadecimal floats are not read.
+fn java_parse_double(text: &str) -> Option<f64> {
+    let text = crate::text::java_trim(text);
+    let body = text.strip_suffix(['d', 'D', 'f', 'F']).unwrap_or(text);
+    let unsigned = body.trim_start_matches(['+', '-']);
+    match unsigned {
+        "Infinity" | "NaN" => body.replace("Infinity", "inf").parse().ok(),
+        _ if unsigned.starts_with(|c: char| c.is_ascii_digit() || c == '.') => body.parse().ok(),
+        _ => None,
+    }
+}
+
+/// `(int) longValue`, or `BigInteger.intValue()`: the low 32 bits of the integer, two's complement.
+fn wrapped_int(text: &str) -> i32 {
+    let (negative, digits) = text
+        .strip_prefix('-')
+        .map_or((false, text), |digits| (true, digits));
+    let low = digits.bytes().fold(0_u32, |low, digit| {
+        low.wrapping_mul(10).wrapping_add(u32::from(digit - b'0'))
+    });
+    let low = if negative { low.wrapping_neg() } else { low };
+    i32::from_ne_bytes(low.to_ne_bytes())
+}
+
+/// `(int) double`: toward zero, saturated, `NaN` as 0.
+fn saturated_int(value: f64) -> i32 {
+    // `as` from a float saturates and maps NaN to 0, which is Java's narrowing conversion.
+    #[allow(clippy::cast_possible_truncation)]
+    let cut = value as i32;
+    cut
 }
 
 struct Parser<'a> {

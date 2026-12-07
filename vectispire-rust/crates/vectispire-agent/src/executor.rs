@@ -2,8 +2,9 @@
 //!
 //! The loop owns the protocol — claim, heartbeat, report, submit, sign — and an [`Executor`] owns the
 //! work: clone or pull, run the scanners, read their output into [`ScanArtifacts`]. The Java agent
-//! drew the same line around its `ScanRunner`, shared with the built-in worker. Only [`Scripted`], a
-//! test executor, and [`NoScanner`] exist yet; the Docker and Kubernetes executors are the next step.
+//! drew the same line around its `ScanRunner`, shared with the built-in worker. The executors that run
+//! scans are [`crate::scanning`]'s — Docker and Kubernetes, behind [`crate::scanning::Chosen`] — and
+//! [`Scripted`] is the loop's test executor.
 
 use crate::protocol::{Client, ProtocolError};
 use crate::secret::Secret;
@@ -184,34 +185,6 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-/// The executor of a build that has none: it says so, and the control plane hands this agent nothing
-/// (an executor reported unavailable claims no target). The agent stays connected — its poll is its
-/// sign of life, and the agents screen says why it takes no work.
-#[derive(Debug, Default)]
-pub struct NoScanner;
-
-const NO_SCANNER: &str = "this build of the agent runs no scanner yet: the Docker and Kubernetes \
-     executors are the next step of the Rust port — run the Java agent to scan";
-
-impl Executor for NoScanner {
-    fn kind(&self) -> &'static str {
-        "none"
-    }
-
-    async fn probe(&self) -> Probe {
-        Probe {
-            targets: BTreeSet::new(),
-            unavailable: Some(NO_SCANNER.to_owned()),
-        }
-    }
-
-    /// Reached only if a control plane hands a task to an executor reported unavailable: transient,
-    /// as a dead Docker daemon's failure is — another agent may run it.
-    async fn run(&self, _: &Assignment, _: &Supplies) -> Result<ScanArtifacts, ExecutionError> {
-        Err(ExecutionError::transient(NO_SCANNER))
-    }
 }
 
 /// **A test executor**: answers every scan with what it was given, after an optional delay, and

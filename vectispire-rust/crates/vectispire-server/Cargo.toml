@@ -11,6 +11,9 @@ publish.workspace = true
 # The HTTP suite, against the server `VECTISPIRE_TEST_DB_URL` names (MySQL or PostgreSQL) — fails
 # without it, never skips.
 db-tests = ["vectispire-storage/db-tests"]
+# A real scan end to end (tests/agent_docker_e2e.rs): the database, and a Docker daemon running the pinned
+# scanner images — fails without either, never skips.
+agent-docker-tests = ["db-tests"]
 
 [[test]]
 name = "http"
@@ -123,6 +126,10 @@ required-features = ["db-tests"]
 [[test]]
 name = "owasp"
 required-features = ["db-tests"]
+
+[[test]]
+name = "agent_docker_e2e"
+required-features = ["agent-docker-tests"]
 
 [[test]]
 name = "agent_e2e"

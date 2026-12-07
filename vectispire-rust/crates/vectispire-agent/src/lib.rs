@@ -12,6 +12,7 @@
 //! | [`protocol`] | one method per route, Java's reading of every status |
 //! | [`recipient`] | the process's sealing pair, its signed announcement, a task's credentials opened |
 //! | [`executor`] | the execution boundary — the trait, what it is handed, the test executor |
+//! | [`scanning`] | the executors that run scans — Docker, Kubernetes — and every scanner they run |
 //! | [`agent`] | the loop: announce, claim, heartbeat, report, submit, stop |
 
 pub mod agent;
@@ -19,5 +20,6 @@ pub mod config;
 pub mod executor;
 pub mod protocol;
 pub mod recipient;
+pub mod scanning;
 pub mod secret;
 mod slots;

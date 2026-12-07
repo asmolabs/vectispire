@@ -119,6 +119,16 @@ pub struct ScanArtifacts {
 pub struct Sbom(Value);
 
 impl Sbom {
+    /// The cataloguer's output, **believed only when it is a catalogue** — Java's
+    /// `DependencyScanner.catalogue`. JSON of another shape handed on as the scan's SBOM read as an image
+    /// holding no package, and the licence rule resolved every licence issue on it: `None`, and the
+    /// step that printed it says so.
+    #[must_use]
+    pub fn catalogue(document: Value) -> Option<Self> {
+        let sbom = Self(document);
+        sbom.is_catalogue().then_some(sbom)
+    }
+
     /// The document as it arrived.
     #[must_use]
     pub const fn document(&self) -> &Value {
@@ -322,6 +332,66 @@ pub struct ApiContract {
     pub endpoints_count: i32,
     /// `null` elements are kept, as the JVM keeps them.
     pub declared_paths: Vec<Option<String>>,
+}
+
+impl ApiEndpoint {
+    /// `ApiEndpoint.isSensitivePath()`: a path naming an administration, an actuator, a debug, an
+    /// internal, a metrics, an environment or a health surface, case-folded.
+    #[must_use]
+    pub fn is_sensitive_path(&self) -> bool {
+        let lower = self.path.to_lowercase();
+        [
+            "/admin",
+            "/actuator",
+            "/debug",
+            "/internal",
+            "/metrics",
+            "/env",
+            "/health",
+        ]
+        .iter()
+        .any(|surface| lower.contains(surface))
+    }
+
+    /// An endpoint as `ApiEndpoint`'s constructor builds it: the method upper-cased, a blank path `/`,
+    /// a path rooted. The discovery deduplicates on the normalised method and path, so they are
+    /// normalised here, where the value is made, and nowhere else.
+    #[allow(clippy::too_many_arguments)]
+    #[must_use]
+    pub fn new(
+        method: Option<&str>,
+        path: Option<&str>,
+        auth_required: bool,
+        auth_type: Option<&str>,
+        visibility: ApiVisibility,
+        file_path: Option<&str>,
+        line_number: Option<i32>,
+        framework: Option<&str>,
+        operation_id: Option<&str>,
+        summary: Option<&str>,
+        tags: Option<&str>,
+    ) -> Self {
+        let path = path
+            .filter(|path| !java_strip(path).is_empty())
+            .unwrap_or("/");
+        Self {
+            method: method.map(str::to_uppercase),
+            path: if path.starts_with('/') {
+                path.to_owned()
+            } else {
+                format!("/{path}")
+            },
+            auth_required,
+            auth_type: auth_type.map(str::to_owned),
+            visibility,
+            file_path: file_path.map(str::to_owned),
+            line_number,
+            framework: framework.map(str::to_owned),
+            operation_id: operation_id.map(str::to_owned),
+            summary: summary.map(str::to_owned),
+            tags: tags.map(str::to_owned),
+        }
+    }
 }
 
 impl Produced {

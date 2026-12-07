@@ -260,6 +260,9 @@ impl ApiEndpoint {
             .text("operationId", self.operation_id.as_deref())
             .text("summary", self.summary.as_deref())
             .text("tags", self.tags.as_deref())
+            // Not a component: Java's record has `isSensitivePath()`, which Jackson writes as a property
+            // after the components. A Java control plane ignores it on reading; the agent writes it.
+            .flag("sensitivePath", self.is_sensitive_path())
             .close();
     }
 }

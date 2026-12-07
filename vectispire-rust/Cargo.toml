@@ -56,6 +56,16 @@ p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pem",
 hkdf = "0.12"
 hmac = "0.12"
 http = "1"
+# The agent's Docker client (`vectispire_agent::scanning::docker`): HTTP/1 over the daemon's socket, one
+# request per connection. Already in the graph through reqwest and axum.
+http-body-util = "0.1"
+hyper = { version = "1", default-features = false, features = ["client", "http1"] }
+hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
+# The Kubernetes executor's `exec` (decision 0045): WebSocket frames of the `v5.channel.k8s.io` protocol,
+# over the TLS stream the agent opens itself with the cluster's CA — no TLS feature of its own. Its
+# tungstenite is already in the graph through dioxus.
+tokio-tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 # The imports' readers (`vectispire_domain::imports`): XML that resolves nothing — no DTD, no entity —
 # and a zip read entry by entry, inflated through a counter. Pure Rust, no default features.
 miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }

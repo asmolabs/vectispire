@@ -47,7 +47,16 @@ public class AgentWire {
             String message, String owaspCategory) {}
     record SarifFinding(String ruleId, Severity severity, String file, Integer line, String message) {}
     record ApiEndpoint(String method, String path, boolean authRequired, String authType, ApiVisibility visibility,
-            String filePath, Integer lineNumber, String framework, String operationId, String summary, String tags) {}
+            String filePath, Integer lineNumber, String framework, String operationId, String summary, String tags) {
+        // ApiEndpoint.isSensitivePath, copied: Jackson writes it as `sensitivePath`, after the components. Missing
+        // from this copy at first, it was found by parity/Scanners.java, which runs the real record.
+        public boolean isSensitivePath() {
+            String lower = path.toLowerCase(java.util.Locale.ROOT);
+            return lower.contains("/admin") || lower.contains("/actuator") || lower.contains("/debug")
+                    || lower.contains("/internal") || lower.contains("/metrics") || lower.contains("/env")
+                    || lower.contains("/health");
+        }
+    }
     record ApiContract(String contractPath, String format, String title, String version, int endpointsCount,
             List<String> declaredPaths) {}
     record Failure(String step, String reason) {}
