@@ -651,3 +651,128 @@ fn describe(error: reqwest::Error) -> String {
         _ => innermost.unwrap_or_else(|| error.without_url().to_string()),
     }
 }
+
+/// `OutboundDownload.get`: a file's bytes through the same door — the guard asked before each hop, the
+/// connection pinned to what it checked, bounded in size and time — and **one redirect, to the same origin,
+/// at most**: FIRST's stable address answers with one to the day's dated file. A redirect elsewhere is
+/// refused, never followed: a guard that checks a URL and then follows a 302 has checked nothing.
+#[derive(Debug, Clone)]
+pub struct OutboundDownload {
+    guard: OutboundGuard,
+    timeout: Duration,
+}
+
+impl OutboundDownload {
+    #[must_use]
+    pub const fn new(guard: OutboundGuard, timeout: Duration) -> Self {
+        Self { guard, timeout }
+    }
+
+    /// The file, or `None` when the destination answers 404 — absent, which a caller needing the file
+    /// reads as a failure of its own.
+    ///
+    /// # Errors
+    /// [`SendError::Refused`] when the guard refuses a hop, [`SendError::Status`] for another status or a
+    /// redirect it does not follow, [`SendError::Transport`] for no answer or one past `max_bytes`.
+    pub async fn get(
+        &self,
+        url: &str,
+        policy: Policy,
+        label: &str,
+        max_bytes: u64,
+    ) -> Result<Option<Vec<u8>>, SendError> {
+        let mut current = url.to_owned();
+        for hop in 0..2 {
+            let destination = checked(&self.guard, &current, policy, label).await?;
+            let transport = |reason: String| SendError::Transport {
+                label: label.to_owned(),
+                reason,
+            };
+            if destination.addresses.is_empty() {
+                return Err(transport(format!(
+                    "the host {} does not resolve, so no checked address exists to send to.",
+                    destination.host
+                )));
+            }
+            let parsed =
+                reqwest::Url::parse(&destination.url).map_err(|e| transport(e.to_string()))?;
+            let pin = Pinned::of(&parsed, &destination)
+                .map_err(|unchecked| transport(unchecked.sentence()))?;
+            let client = client(pin, self.timeout, None).map_err(|e| transport(describe(e)))?;
+            let exchange = Exchange {
+                method: Method::Get,
+                destination: &destination,
+                headers: &[],
+                body: None,
+                timeout: self.timeout,
+                label,
+                max_body_bytes: max_bytes,
+            };
+            let request = request(&client, parsed.clone(), &exchange).map_err(transport)?;
+            let deadline = self.timeout.saturating_mul(DEADLINE_IN_TIMEOUTS);
+            let (status, location, body) =
+                tokio::time::timeout(deadline, read_bytes(&client, request, max_bytes))
+                    .await
+                    .map_err(|_| {
+                        transport(format!(
+                            "no complete answer within {} s; the request was abandoned.",
+                            deadline.as_secs()
+                        ))
+                    })?
+                    .map_err(transport)?;
+            match status {
+                200..=299 => return Ok(Some(body)),
+                404 => return Ok(None),
+                301 | 302 | 303 | 307 | 308 if hop == 0 => {
+                    let next = location
+                        .and_then(|l| parsed.join(&l).ok())
+                        .filter(|next| next.origin() == parsed.origin())
+                        .ok_or_else(|| SendError::Status {
+                            label: label.to_owned(),
+                            status,
+                            rate_limited: false,
+                        })?;
+                    current = next.to_string();
+                }
+                _ => {
+                    return Err(SendError::Status {
+                        label: label.to_owned(),
+                        status,
+                        rate_limited: status == 429,
+                    });
+                }
+            }
+        }
+        // Never reached: the second hop answers or refuses its redirect above.
+        Err(SendError::Transport {
+            label: label.to_owned(),
+            reason: "more than one redirect.".to_owned(),
+        })
+    }
+}
+
+/// [`read`], the body kept as bytes and the `Location` header with it.
+async fn read_bytes(
+    client: &reqwest::Client,
+    request: reqwest::Request,
+    max_body_bytes: u64,
+) -> Result<(u16, Option<String>, Vec<u8>), String> {
+    let mut response = client.execute(request).await.map_err(describe)?;
+    let status = response.status().as_u16();
+    let location = response
+        .headers()
+        .get(reqwest::header::LOCATION)
+        .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned());
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(describe)? {
+        let within = u64::try_from(body.len().saturating_add(chunk.len()))
+            .is_ok_and(|length| length <= max_body_bytes);
+        if !within {
+            return Err(format!(
+                "the answer is larger than {max_body_bytes} bytes and was not read further."
+            ));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok((status, location, body))
+}

@@ -71,7 +71,7 @@ Never derive the expected value from the Rust formula, nor from your reading of 
   `if` in front of every `in (…)` built from a list.
 - A write that Java made conditional stays conditional, and a lost race is answered as Java answers it.
 - Write each query once for both engines and a difference per engine only where the SQL really differs.
-- Test in `tests/database.rs` (`--features db-tests`) on **MySQL 9.4, PostgreSQL 17.6 and 19.0**: the
+- Test in `tests/database.rs` (`--features db-tests`) on **MySQL 9.4 and 8.4, PostgreSQL 17.6 and 19.0**: the
   query's answer on real rows, the race where Java has a concurrency test, the 70 000-identifier case
   where Java has one.
 

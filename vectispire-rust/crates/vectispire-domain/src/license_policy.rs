@@ -479,7 +479,7 @@ pub fn violations(policy: &LicensePolicy, licences: &[String]) -> u64 {
 
 /// `SbomLicences.declaredOrUnknown`: every licence the artifact declares, joined by ` OR ` — a string,
 /// or an object's `spdxExpression`, `value`, `license.id` or `license.name` — or [`UNDECLARED`].
-fn declared_or_unknown(artifact: &JsonNode) -> String {
+pub fn declared_or_unknown(artifact: &JsonNode) -> String {
     let mut values = Vec::new();
     if let JsonNode::Array(licenses) = artifact.path("licenses") {
         for license in licenses {

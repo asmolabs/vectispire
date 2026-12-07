@@ -1460,9 +1460,54 @@ async fn insert_proof(
 /// A transition of a revision.
 #[derive(Debug)]
 pub enum Transition<'a> {
-    Submit { by: Person<'a> },
-    Return { by: &'a str, reason: &'a str },
-    SignOff { by: Person<'a>, four_eyes: bool },
+    Submit {
+        by: Person<'a>,
+    },
+    Return {
+        by: &'a str,
+        reason: &'a str,
+    },
+    /// Signed off, with the document rendered and signed for it: stored in the same transaction, so that the
+    /// sign-off and its document commit or roll back together.
+    SignOff {
+        by: Person<'a>,
+        four_eyes: bool,
+        document: &'a NewDocument<'a>,
+    },
+}
+
+/// A signed-off revision's package, as `t_checklist_document` keeps it.
+#[derive(Debug)]
+pub struct NewDocument<'a> {
+    pub project_id: i64,
+    pub content: &'a [u8],
+    pub sha256: &'a str,
+    pub workbook_sha256: &'a str,
+    pub workbook_signature: &'a str,
+    pub statement_sha256: &'a str,
+    pub statement_signature: &'a str,
+    pub signing_key_id: &'a str,
+    pub product_version: Option<&'a str>,
+}
+
+/// A stored package: its bytes and their SHA-256.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredDocument {
+    pub content: Vec<u8>,
+    pub sha256: String,
+}
+
+/// The package signed at the revision's sign-off, when one was stored.
+pub async fn document(db: &Database, checklist_id: i64) -> Result<Option<StoredDocument>> {
+    let row: Option<(Vec<u8>, String)> = on!(db, |pool, engine| {
+        sqlx::query_as(
+            &engine.sql("select content, sha256 from t_checklist_document where checklist_id = ?"),
+        )
+        .bind(checklist_id)
+        .fetch_optional(pool)
+        .await?
+    });
+    Ok(row.map(|(content, sha256)| StoredDocument { content, sha256 }))
 }
 
 /// Moves a revision if it is still at the edition the person read, storing the measurements taken for
@@ -1509,7 +1554,7 @@ pub async fn transition(
                 .execute(&mut *conn)
                 .await?
                 .rows_affected(),
-                Transition::SignOff { by, four_eyes } => sqlx::query(&engine.sql(
+                Transition::SignOff { by, four_eyes, .. } => sqlx::query(&engine.sql(
                     "update t_checklist set status = ?, edition = edition + 1, open_slot = null, signed_off_at = ?,
                             signed_off_by = ?, signed_off_by_id = ?, sign_off_four_eyes = ?
                       where id = ? and edition = ? and status = ?",
@@ -1531,9 +1576,43 @@ pub async fn transition(
             for m in measurements {
                 store_measurement(tx, checklist.id, m, now).await?;
             }
+            if let Transition::SignOff { document, .. } = step {
+                store_document(tx, checklist.id, document, now).await?;
+            }
         }
         (updated == 1, updated == 1)
     })
+}
+
+/// The package, dated by the sign-off it was produced with.
+async fn store_document(
+    tx: &mut InTransaction<'_, '_>,
+    checklist_id: i64,
+    document: &NewDocument<'_>,
+    produced_at: Instant,
+) -> Result<()> {
+    within!(tx, |conn, engine| {
+        sqlx::query(&engine.sql(
+            "insert into t_checklist_document (checklist_id, project_id, content, size_bytes, sha256, workbook_sha256,
+                    workbook_signature, statement_sha256, statement_signature, signing_key_id, product_version, produced_at)
+             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ))
+        .bind(checklist_id)
+        .bind(document.project_id)
+        .bind(document.content)
+        .bind(i64::try_from(document.content.len()).unwrap_or(i64::MAX))
+        .bind(document.sha256)
+        .bind(document.workbook_sha256)
+        .bind(document.workbook_signature)
+        .bind(document.statement_sha256)
+        .bind(document.statement_signature)
+        .bind(document.signing_key_id)
+        .bind(document.product_version)
+        .bind(produced_at.offset_date_time())
+        .execute(&mut *conn)
+        .await?;
+    });
+    Ok(())
 }
 
 #[derive(sqlx::FromRow)]

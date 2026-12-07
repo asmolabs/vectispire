@@ -1,8 +1,9 @@
 //! Checklists against a real server (`VECTISPIRE_TEST_DB_URL`, MySQL or PostgreSQL) — Java's
 //! `ChecklistTemplatesRoutesTest` and `ProjectChecklistsRoutesTest` carried: the templates' import, layout,
 //! evidence, rules, publication under four-eyes, derivation and retirement; a project's checklist opened,
-//! answered, proven, submitted, returned, and its sign-off refused where Java refuses it, then refused for
-//! want of its document; the whole-project guard. Fails without the URL.
+//! answered, proven, submitted, returned, its sign-off refused where Java refuses it, then signed off with its
+//! document rendered, signed and stored — served unsigned before, as stored after; the whole-project guard.
+//! Fails without the URL.
 //!
 //! The workbooks are the JVM's (`parity/Checklists.java`): the same bytes `Workbook.read` measured.
 
@@ -84,7 +85,15 @@ impl App {
             .await
             .expect("a fresh database");
         migrate::migrate(&db).await.expect("migrate");
-        let state = AppState::new(db.clone(), Clock::fixed(now()), Vec::new()).expect("state");
+        // An ENCRYPTION_KEY: the sign-off signs its document with the generated signing key, kept sealed.
+        let key = {
+            use base64::Engine as _;
+            vectispire_crypto::EncryptionKey::derive(
+                &base64::engine::general_purpose::STANDARD.encode([1_u8; 32]),
+            )
+            .expect("key")
+        };
+        let state = AppState::new(db.clone(), Clock::fixed(now()), vec![key]).expect("state");
         let router = router(state.clone(), None)
             .layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
         let hash = vectispire_crypto::hash_password_with(PASSWORD, 64, 1, 1).expect("hash");
@@ -614,7 +623,7 @@ async fn a_publisher_an_author_administered_is_not_independent_and_a_shared_form
 }
 
 #[tokio::test]
-async fn a_project_checklist_is_opened_answered_proven_submitted_returned_and_not_signed_off_without_its_document()
+async fn a_project_checklist_is_opened_answered_proven_submitted_returned_and_signed_off_with_its_document()
  {
     let app = App::new("lifecycle").await;
     app.published("release").await;
@@ -1010,6 +1019,33 @@ async fn a_project_checklist_is_opened_answered_proven_submitted_returned_and_no
         (stale_sign.status, stale_sign.code()),
         (StatusCode::CONFLICT, "checklist-changed")
     );
+    // Before the sign-off, the document is rendered on request, unsigned: the workbook and the statement.
+    let draft = app
+        .call(
+            Method::GET,
+            &format!("{base}/1/document"),
+            &app.auditor,
+            None,
+        )
+        .await;
+    assert_eq!(draft.status, StatusCode::OK, "{}", draft.body);
+    assert_eq!(
+        draft.headers["content-disposition"],
+        format!(
+            "attachment; filename=\"checklist-project-{project}-revision-1.zip\"; filename*=UTF-8''checklist-project-{project}-revision-1.zip"
+        )
+    );
+    let draft_parts =
+        vectispire_domain::checklists::document_zip::entries(&draft.bytes).expect("a zip");
+    let names: Vec<&str> = draft_parts.iter().map(|e| e.0.as_str()).collect();
+    assert_eq!(names, ["checklist.xlsx", "checklist.json"]);
+    let unsigned: Value = serde_json::from_slice(&draft_parts[1].1).expect("json");
+    assert_eq!(
+        (unsigned["status"].clone(), unsigned["signed"].clone()),
+        (json!("submitted"), json!(false))
+    );
+    assert_eq!(app.audited("CHECKLIST_EXPORTED").await, 1);
+
     let signed = app
         .call(
             Method::POST,
@@ -1018,18 +1054,77 @@ async fn a_project_checklist_is_opened_answered_proven_submitted_returned_and_no
             Some(json!({"edition": edition})),
         )
         .await;
+    assert_eq!(signed.status, StatusCode::OK, "{}", signed.body);
+    assert_eq!(signed.body["checklist"]["status"], "signed_off");
+    assert_eq!(app.audited("CHECKLIST_SIGNED_OFF").await, 1);
+    let stored_sha: String = fixtures::texts(&app.db, "select sha256 from t_checklist_document")
+        .await
+        .expect("a stored document")
+        .remove(0);
+
+    // Served as stored, signed: the two parts and their detached signatures, which the published key verifies.
+    let package = app
+        .call(
+            Method::GET,
+            &format!("{base}/1/document"),
+            &app.auditor,
+            None,
+        )
+        .await;
+    assert_eq!(package.status, StatusCode::OK);
     assert_eq!(
-        (signed.status, signed.code()),
-        (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
-        "{}",
-        signed.body
+        vectispire_domain::digest::sha256_hex(&package.bytes),
+        stored_sha
     );
+    let parts =
+        vectispire_domain::checklists::document_zip::entries(&package.bytes).expect("a zip");
+    let names: Vec<&str> = parts.iter().map(|e| e.0.as_str()).collect();
     assert_eq!(
-        app.call(Method::GET, &format!("{base}/1"), &app.user, None)
-            .await
-            .body["checklist"]["status"],
-        "submitted"
+        names,
+        [
+            "checklist.xlsx",
+            "checklist.json",
+            "checklist.xlsx.sig",
+            "checklist.json.sig"
+        ]
     );
+    let published = app
+        .send(Method::GET, "/api/v1/crypto/public-key.pub", None, None)
+        .await;
+    let key =
+        vectispire_crypto::cosign::PublicKey::parse(&String::from_utf8_lossy(&published.bytes))
+            .expect("the published key");
+    for (part, signature) in [(0, 2), (1, 3)] {
+        assert!(
+            key.verify(
+                &parts[part].1,
+                &String::from_utf8_lossy(&parts[signature].1)
+            ),
+            "{} verifies",
+            parts[part].0
+        );
+    }
+    let statement: Value = serde_json::from_slice(&parts[1].1).expect("json");
+    assert_eq!(statement["signed"], true);
+    assert_eq!(statement["signedOff"]["by"], "ciso");
+    assert_eq!(statement["fourEyesRequired"], true);
+    assert_eq!(statement["header"]["date"], statement["signedOff"]["at"]);
+    let workbook = vectispire_domain::checklists::workbook::Workbook::read(&parts[0].1, 1 << 26)
+        .expect("the signed workbook reads");
+    assert!(
+        workbook.sheet("Evidence").is_some(),
+        "the Evidence sheet is added"
+    );
+    // A second download is the same bytes: nothing is rendered again.
+    let again = app
+        .call(
+            Method::GET,
+            &format!("{base}/1/document"),
+            &app.auditor,
+            None,
+        )
+        .await;
+    assert_eq!(again.bytes, package.bytes);
 
     // History, context, audit.
     let history = app
@@ -1050,7 +1145,11 @@ async fn a_project_checklist_is_opened_answered_proven_submitted_returned_and_no
         .call(Method::GET, &format!("{base}/context"), &app.user, None)
         .await;
     assert_eq!(context.body["latestRevision"], 1);
-    assert_eq!(context.body["latestEdition"], edition);
+    assert_eq!(
+        context.body["latestEdition"],
+        edition + 1,
+        "moved by the sign-off"
+    );
     assert_eq!(app.audited("CHECKLIST_OPENED").await, 1);
     assert_eq!(app.audited("CHECKLIST_ANSWERED").await, 5);
     assert_eq!(app.audited("CHECKLIST_SUBMITTED").await, 2);

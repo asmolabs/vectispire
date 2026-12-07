@@ -54,6 +54,11 @@ pub struct Inner {
     pub calls: crate::pinned::OutboundHttp,
     /// The end-of-life catalogue, with its day-long cache: it lives as long as the process does.
     pub end_of_life: Arc<crate::prepare::end_of_life::EndOfLifeLookup>,
+    /// The document signing key ([`crate::signing`]): what every export, sign-off and report is signed with.
+    pub signing: crate::signing::SigningKeys,
+    /// Where CISA's KEV catalogue and FIRST's EPSS file are read from, and how far each may reach
+    /// ([`crate::threat_feeds`]).
+    pub threat_feeds: crate::threat_feeds::FeedSources,
     /// Argon2 holds 19 MiB a derivation: a burst of sign-ins without a bound is a way to exhaust
     /// the process's memory.
     derivations: Semaphore,
@@ -131,6 +136,7 @@ impl AppState {
         outbound: Outbound,
         http: Arc<dyn JsonPost>,
     ) -> Result<Self, vectispire_crypto::PasswordError> {
+        let started_at = clock.now();
         Ok(Self(Arc::new(Inner {
             db,
             audit: AuditWriter::new(),
@@ -149,6 +155,11 @@ impl AppState {
             git_hosts: outbound.git_hosts,
             http,
             end_of_life: Arc::new(crate::prepare::end_of_life::EndOfLifeLookup::endoflife_date()),
+            signing: crate::signing::SigningKeys::new(
+                crate::signing::SigningSettings::default(),
+                started_at,
+            ),
+            threat_feeds: crate::threat_feeds::FeedSources::default(),
             derivations: Semaphore::new(CONCURRENT_DERIVATIONS),
             stand_in_hash: vectispire_crypto::hash_password(
                 "stand-in: no account has this password",
@@ -167,6 +178,28 @@ impl AppState {
         let inner = std::sync::Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?;
         inner.scim = scim;
         inner.bearer_failures = std::sync::Mutex::new(ceiling);
+        Ok(self)
+    }
+
+    /// The deployment's signing settings (its configured key, the ids it revoked or vouches for), on a state
+    /// nothing else holds yet, as [`Self::with_access`].
+    pub fn with_signing(
+        mut self,
+        settings: crate::signing::SigningSettings,
+    ) -> Result<Self, AlreadyShared> {
+        let started_at = self.clock.now();
+        Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?.signing =
+            crate::signing::SigningKeys::new(settings, started_at);
+        Ok(self)
+    }
+
+    /// Where the threat feeds are read from — the deployment's mirrors, or a test's server — on a state
+    /// nothing else holds yet, as [`Self::with_access`].
+    pub fn with_threat_feeds(
+        mut self,
+        sources: crate::threat_feeds::FeedSources,
+    ) -> Result<Self, AlreadyShared> {
+        Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?.threat_feeds = sources;
         Ok(self)
     }
 

@@ -176,6 +176,64 @@ impl RepositoryApis {
     }
 }
 
+/// `GlobalAttackSurface`: the counts over every repository the caller may see, the frameworks those
+/// repositories' endpoints were written with, the endpoints exposed without authentication on a sensitive
+/// or public path, and every endpoint.
+///
+/// **A screen's route**: each repository's endpoints deduplicated and judged against **its own** contracts,
+/// as its overview judges them — Java compared the estate's endpoints with every repository's contracts at
+/// once —, and the frameworks are those of the caller's repositories, where Java listed the whole
+/// platform's to any reader.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GlobalAttackSurface {
+    pub summary: AttackSurfaceSummary,
+    pub frameworks: Vec<String>,
+    pub high_risk_endpoints: Vec<EndpointView>,
+    pub all_endpoints: Vec<EndpointView>,
+}
+
+impl GlobalAttackSurface {
+    /// Over each repository's endpoints (in its overview's order) and contracts.
+    #[must_use]
+    pub fn of(repositories: Vec<(i64, Vec<StoredEndpoint>, Vec<ContractView>)>) -> Self {
+        let mut summary = AttackSurfaceSummary::default();
+        let mut frameworks = std::collections::BTreeSet::new();
+        let mut all = Vec::new();
+        for (id, endpoints, contracts) in repositories {
+            let overview = RepositoryApis::of(id, &endpoints, contracts);
+            summary.total_endpoints += overview.summary.total_endpoints;
+            summary.public_endpoints += overview.summary.public_endpoints;
+            summary.internal_endpoints += overview.summary.internal_endpoints;
+            summary.unauthenticated_endpoints += overview.summary.unauthenticated_endpoints;
+            summary.shadow_endpoints += overview.summary.shadow_endpoints;
+            summary.sensitive_unprotected_endpoints +=
+                overview.summary.sensitive_unprotected_endpoints;
+            frameworks.extend(
+                overview
+                    .endpoints
+                    .iter()
+                    .filter_map(|e| e.framework.clone()),
+            );
+            all.extend(overview.endpoints);
+        }
+        let high_risk = all
+            .iter()
+            .filter(|e| {
+                !e.auth_required
+                    && (is_sensitive(&e.path) || e.visibility == ApiVisibility::Public.wire_name())
+            })
+            .cloned()
+            .collect();
+        Self {
+            summary,
+            frameworks: frameworks.into_iter().collect(),
+            high_risk_endpoints: high_risk,
+            all_endpoints: all,
+        }
+    }
+}
+
 /// `LinkedHashMap.put` keyed by `METHOD:path`: the order of each pair's first row, the values of its last.
 fn latest_per_method_and_path(endpoints: &[StoredEndpoint]) -> Vec<&StoredEndpoint> {
     let mut kept: Vec<&StoredEndpoint> = Vec::with_capacity(endpoints.len());

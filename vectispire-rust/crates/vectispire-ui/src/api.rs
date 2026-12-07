@@ -2,7 +2,11 @@
 
 mod access;
 mod configuration;
+mod exploration;
 mod integrations;
+mod posture;
+
+pub use exploration::encoded;
 
 pub use access::AccountOutcome;
 

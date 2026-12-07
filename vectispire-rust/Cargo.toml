@@ -48,6 +48,10 @@ crc32fast = "1"
 dioxus = { version = "0.7.10", default-features = false, features = ["macro", "html", "signals", "hooks", "router"] }
 ed25519-dalek = { version = "3", features = ["rand_core"] }
 hex = "0.4"
+# The document signing key (`vectispire_crypto::cosign`): ECDSA P-256 over SHA-256, cosign's and Java's
+# `SHA256withECDSA`, its keys read and written as PKCS#8/SPKI PEM. RustCrypto, pure Rust; the secret
+# scalar is zeroized on drop.
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pem", "pkcs8", "std"] }
 hkdf = "0.12"
 hmac = "0.12"
 http = "1"
@@ -91,6 +95,10 @@ zeroize = { version = "1", features = ["derive"] }
 # for that session.
 [profile.dev]
 debug = "line-tables-only"
+# No incremental cache: with several builds of the same tree at once (check, clippy, the tests with and
+# without the database features, each agent's run) it grew to 54 GB and filled the disk again. A
+# rebuild of one crate costs seconds more; a full disk costs the session.
+incremental = false
 
 [profile.dev.package."*"]
 debug = false

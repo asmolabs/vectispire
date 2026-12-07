@@ -1,0 +1,685 @@
+//! The exploration screens: the component inventory and two scans compared, the blast radius, the attack
+//! surface and the attack paths, and the triage history with each repository's dossier. Every view is the
+//! server's answer within the reader's estate; the purge is offered to a security lead only.
+
+use super::failure_text;
+use crate::api::{Api, ApiFailure};
+use crate::app::{Route, use_lang};
+use crate::i18n::exploration::{self as words, Words};
+use crate::i18n::{Lang, fill};
+use crate::session::use_session;
+use dioxus::prelude::*;
+use vectispire_domain::api_inventory::{EndpointView, GlobalAttackSurface};
+use vectispire_domain::attack_paths::AttackPathGraph;
+use vectispire_domain::blast_radius::{BlastRadiusReport, TopImpactPackage};
+use vectispire_domain::component_search::{ListedBy, Occurrence, SearchResults};
+use vectispire_domain::role::Role;
+use vectispire_domain::sbom_diff::SbomDiff;
+use vectispire_domain::triage_history::{Dossier, RepositoryHistory};
+
+/// Rows per page of a paged list.
+const PAGE: u32 = 50;
+
+fn optional(value: Option<&String>) -> String {
+    value.cloned().unwrap_or_else(|| "—".to_owned())
+}
+
+fn refusal(l: Lang, failure: &ApiFailure) -> String {
+    if failure.code.as_deref() == Some("sbom-unreadable") {
+        return Words::DiffUnreadable.get(l).to_owned();
+    }
+    failure_text(l, failure)
+}
+
+// ------------------------------------------------------------------------------------------ inventory
+
+/// Where a component was found — a pure component.
+#[component]
+pub fn OccurrenceTable(lang: Lang, results: SearchResults) -> Element {
+    let l = lang;
+    let source = |occurrence: &Occurrence| -> String {
+        let listed = match occurrence.source {
+            ListedBy::Scanner => Words::SourceScanner.get(l),
+            ListedBy::Build => Words::SourceBuild.get(l),
+            ListedBy::Both => Words::SourceBoth.get(l),
+        };
+        match &occurrence.scanner_version {
+            Some(version) => format!(
+                "{listed} ({})",
+                fill(Words::ScannerSaid.get(l), &[("version", version)])
+            ),
+            None => listed.to_owned(),
+        }
+    };
+    rsx! {
+        if results.truncated {
+            p { class: "hint", role: "status", {fill(Words::InventoryTruncated.get(l), &[("count", &results.total.to_string())])} }
+        } else {
+            p { {fill(Words::InventoryCount.get(l), &[("count", &results.total.to_string())])} }
+        }
+        if !results.occurrences.is_empty() {
+            table {
+                thead { tr {
+                    th { {Words::ColComponent.get(l)} }
+                    th { {Words::ColComponentVersion.get(l)} }
+                    th { {Words::ColTarget.get(l)} }
+                    th { {Words::ColBranch.get(l)} }
+                    th { {Words::ColProjectVersion.get(l)} }
+                    th { {Words::ColSource.get(l)} }
+                    th { {Words::ColDirect.get(l)} }
+                    th { {Words::ColScan.get(l)} }
+                } }
+                tbody {
+                    for (index, occurrence) in results.occurrences.iter().enumerate() {
+                        tr { key: "{index}",
+                            td { "{occurrence.component}" }
+                            td { {optional(occurrence.component_version.as_ref())} }
+                            td { "{occurrence.target.name}" }
+                            td { {optional(occurrence.branch.as_ref())} }
+                            td { {optional(occurrence.project_version.as_ref())} }
+                            td { {source(occurrence)} }
+                            td { {match occurrence.direct { Some(true) => Words::Yes.get(l), Some(false) => Words::No.get(l), None => Words::Unknown.get(l) }} }
+                            td { Link { to: Route::ScanDetail { id: occurrence.scan_id }, "#{occurrence.scan_id}" } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Two scans compared — a pure component.
+#[component]
+pub fn SbomDiffView(lang: Lang, diff: SbomDiff) -> Element {
+    let l = lang;
+    rsx! {
+        p { {fill(Words::DiffFigures.get(l), &[
+            ("from", &diff.from_version), ("to", &diff.to_version),
+            ("added", &diff.added_count.to_string()), ("removed", &diff.removed_count.to_string()),
+            ("version", &diff.version_changed_count.to_string()), ("licence", &diff.license_changed_count.to_string()),
+            ("introduced", &diff.introduced_cve_count.to_string()), ("resolved", &diff.resolved_cve_count.to_string()),
+        ])} }
+        if !diff.component_deltas.is_empty() {
+            table {
+                thead { tr {
+                    th { {Words::ColComponent.get(l)} } th { {Words::ColChange.get(l)} }
+                    th { {Words::ColOld.get(l)} } th { {Words::ColNew.get(l)} } th { {Words::ColLicence.get(l)} }
+                } }
+                tbody {
+                    for (index, delta) in diff.component_deltas.iter().enumerate() {
+                        tr { key: "{index}",
+                            td { "{delta.name}" }
+                            td { {delta.change_type.wire_name()} }
+                            td { {optional(delta.old_version.as_ref())} }
+                            td { {optional(delta.new_version.as_ref())} }
+                            td { {format!("{} → {}", optional(delta.old_license.as_ref()), optional(delta.new_license.as_ref()))} }
+                        }
+                    }
+                }
+            }
+        }
+        if !diff.cve_deltas.is_empty() {
+            table {
+                thead { tr {
+                    th { {Words::ColIdentifier.get(l)} } th { {Words::ColStatus.get(l)} }
+                    th { {Words::ColSeverity.get(l)} } th { {Words::ColPackage.get(l)} }
+                } }
+                tbody {
+                    for (index, delta) in diff.cve_deltas.iter().enumerate() {
+                        tr { key: "{index}",
+                            td { "{delta.cve_id}" }
+                            td { {delta.status.wire_name()} }
+                            td { {optional(delta.severity.as_ref())} }
+                            td { {optional(delta.package_name.as_ref())} }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn number(text: &str) -> Option<i64> {
+    text.trim().parse().ok()
+}
+
+#[component]
+pub fn ComponentInventory() -> Element {
+    let l = use_lang()();
+    let session = use_session();
+    let api = use_context::<Api>();
+    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let mut name = use_signal(String::new);
+    let mut version = use_signal(String::new);
+    let mut versions = use_signal(Vec::<String>::new);
+    let mut results = use_signal(|| None::<Result<SearchResults, String>>);
+    let mut repository = use_signal(String::new);
+    let mut from = use_signal(String::new);
+    let mut to = use_signal(String::new);
+    let mut diff = use_signal(|| None::<Result<SbomDiff, String>>);
+
+    let search = {
+        let api = api.clone();
+        move |event: FormEvent| {
+            event.prevent_default();
+            let api = api.clone();
+            spawn(async move {
+                let found = api.component_search(&token(), &name(), &version()).await;
+                results.set(Some(found.map_err(|f| refusal(l, &f))));
+                versions.set(
+                    api.component_versions(&token(), &name())
+                        .await
+                        .unwrap_or_default(),
+                );
+            });
+        }
+    };
+    let latest = {
+        let api = api.clone();
+        move |_| {
+            let api = api.clone();
+            let Some(id) = number(&repository()) else {
+                return;
+            };
+            spawn(async move {
+                diff.set(Some(
+                    api.sbom_diff_latest(&token(), id)
+                        .await
+                        .map_err(|f| refusal(l, &f)),
+                ));
+            });
+        }
+    };
+    let compare = {
+        let api = api.clone();
+        move |_| {
+            let api = api.clone();
+            let (Some(a), Some(b)) = (number(&from()), number(&to())) else {
+                return;
+            };
+            spawn(async move {
+                diff.set(Some(
+                    api.sbom_diff(&token(), a, b)
+                        .await
+                        .map_err(|f| refusal(l, &f)),
+                ));
+            });
+        }
+    };
+
+    rsx! {
+        section {
+            h1 { {Words::InventoryTitle.get(l)} }
+            p { class: "subtitle", {Words::InventorySubtitle.get(l)} }
+            form { onsubmit: search,
+                label { {Words::InventoryName.get(l)}
+                    input { value: "{name}", required: true, maxlength: 500, oninput: move |e| name.set(e.value()) } }
+                label { {Words::InventoryVersion.get(l)}
+                    input { value: "{version}", list: "component-versions", maxlength: 500, oninput: move |e| version.set(e.value()) }
+                    datalist { id: "component-versions",
+                        for v in versions() { option { key: "{v}", value: "{v}" } }
+                    }
+                }
+                button { r#type: "submit", {Words::Search.get(l)} }
+            }
+            match results() {
+                None => rsx! {},
+                Some(Err(message)) => rsx! { p { class: "error", role: "alert", "{message}" } },
+                Some(Ok(found)) => rsx! { OccurrenceTable { lang: l, results: found } },
+            }
+            h2 { {Words::DiffTitle.get(l)} }
+            p { class: "hint", {Words::DiffHint.get(l)} }
+            div { class: "row",
+                label { {Words::DiffRepository.get(l)}
+                    input { inputmode: "numeric", value: "{repository}", oninput: move |e| repository.set(e.value()) } }
+                button { r#type: "button", onclick: latest, {Words::DiffLatest.get(l)} }
+            }
+            div { class: "row",
+                label { {Words::DiffFrom.get(l)} input { inputmode: "numeric", value: "{from}", oninput: move |e| from.set(e.value()) } }
+                label { {Words::DiffTo.get(l)} input { inputmode: "numeric", value: "{to}", oninput: move |e| to.set(e.value()) } }
+                button { r#type: "button", onclick: compare, {Words::DiffCompare.get(l)} }
+            }
+            match diff() {
+                None => rsx! {},
+                Some(Err(message)) => rsx! { p { class: "error", role: "alert", "{message}" } },
+                Some(Ok(found)) => rsx! { SbomDiffView { lang: l, diff: found } },
+            }
+        }
+    }
+}
+
+// --------------------------------------------------------------------------------------- blast radius
+
+/// A blast radius — a pure component.
+#[component]
+pub fn BlastReportView(lang: Lang, report: BlastRadiusReport) -> Element {
+    let l = lang;
+    rsx! {
+        p { {fill(Words::BlastFigures.get(l), &[
+            ("score", &report.blast_radius_score.to_string()),
+            ("targets", &report.total_targets_affected.to_string()),
+            ("direct", &report.direct_usages.to_string()),
+            ("transitive", &report.transitive_usages.to_string()),
+            ("cves", &report.total_associated_cves.to_string()),
+        ])} }
+        if report.truncated {
+            p { class: "hint", role: "status", {fill(Words::BlastTruncated.get(l), &[("count", &vectispire_domain::blast_radius::MAX_FINDINGS.to_string())])} }
+        }
+        table {
+            thead { tr {
+                th { {Words::ColTarget.get(l)} } th { {Words::ColContext.get(l)} } th { {Words::ColPackage.get(l)} }
+                th { {Words::ColVersion.get(l)} } th { {Words::ColDirect.get(l)} } th { {Words::ColCves.get(l)} }
+                th { {Words::ColSourceFile.get(l)} }
+            } }
+            tbody {
+                for (index, target) in report.targets.iter().enumerate() {
+                    tr { key: "{index}",
+                        td { "{target.target_name}" } td { "{target.target_context}" } td { "{target.package_name}" }
+                        td { "{target.package_version}" }
+                        td { {if target.direct { Words::Yes.get(l) } else { Words::No.get(l) }} }
+                        td { {target.cves.join(", ")} } td { "{target.source_file}" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The packages reaching the most — a pure component.
+#[component]
+pub fn TopImpactTable(lang: Lang, rows: Vec<TopImpactPackage>) -> Element {
+    let l = lang;
+    rsx! {
+        if rows.is_empty() { p { {Words::Nothing.get(l)} } } else {
+            table {
+                thead { tr {
+                    th { {Words::ColPackage.get(l)} } th { {Words::ColEcosystem.get(l)} } th { {Words::ColTargets.get(l)} }
+                    th { {Words::ColCves.get(l)} } th { {Words::ColMaxCvss.get(l)} } th { {Words::ColScore.get(l)} }
+                } }
+                tbody {
+                    for (index, row) in rows.iter().enumerate() {
+                        tr { key: "{index}",
+                            td { "{row.package_name}" } td { "{row.ecosystem}" } td { "{row.affected_targets_count}" }
+                            td { "{row.total_cves}" } td { "{row.max_cvss}" } td { "{row.blast_radius_score}" }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn BlastRadius() -> Element {
+    let l = use_lang()();
+    let session = use_session();
+    let api = use_context::<Api>();
+    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let mut query = use_signal(String::new);
+    let mut report = use_signal(|| None::<Result<BlastRadiusReport, String>>);
+    let top = use_resource({
+        let api = api.clone();
+        move || {
+            let api = api.clone();
+            let token = token();
+            async move { api.top_impact(&token).await }
+        }
+    });
+    let explore = {
+        let api = api.clone();
+        move |event: FormEvent| {
+            event.prevent_default();
+            let api = api.clone();
+            spawn(async move {
+                report.set(Some(
+                    api.blast_radius(&token(), &query())
+                        .await
+                        .map_err(|f| failure_text(l, &f)),
+                ));
+            });
+        }
+    };
+    rsx! {
+        section {
+            h1 { {Words::BlastTitle.get(l)} }
+            p { class: "subtitle", {Words::BlastSubtitle.get(l)} }
+            form { onsubmit: explore,
+                label { {Words::BlastQuery.get(l)} input { value: "{query}", maxlength: 500, oninput: move |e| query.set(e.value()) } }
+                button { r#type: "submit", {Words::Search.get(l)} }
+            }
+            match report() {
+                None => rsx! {},
+                Some(Err(message)) => rsx! { p { class: "error", role: "alert", "{message}" } },
+                Some(Ok(found)) => rsx! { BlastReportView { lang: l, report: found } },
+            }
+            h2 { {Words::TopImpactTitle.get(l)} }
+            match &*top.read() {
+                None => rsx! { p { {Words::Loading.get(l)} } },
+                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
+                Some(Ok(rows)) => rsx! { TopImpactTable { lang: l, rows: rows.clone() } },
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------- attack surface
+
+fn endpoint_rows(l: Lang, rows: &[EndpointView]) -> Element {
+    rsx! {
+        table {
+            thead { tr {
+                th { {Words::ColRepository.get(l)} } th { {Words::ColMethod.get(l)} } th { {Words::ColPath.get(l)} }
+                th { {Words::ColAuth.get(l)} } th { {Words::ColVisibility.get(l)} }
+            } }
+            tbody {
+                for (index, endpoint) in rows.iter().enumerate() {
+                    tr { key: "{index}",
+                        td { {endpoint.repository_id.map(|id| id.to_string()).unwrap_or_default()} }
+                        td { "{endpoint.method}" } td { "{endpoint.path}" }
+                        td { {if endpoint.auth_required { Words::Yes.get(l) } else { Words::No.get(l) }} }
+                        td { "{endpoint.visibility}" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The estate's API surface — a pure component.
+#[component]
+pub fn SurfaceView(lang: Lang, surface: GlobalAttackSurface) -> Element {
+    let l = lang;
+    let s = surface.summary;
+    rsx! {
+        p { {fill(Words::SurfaceFigures.get(l), &[
+            ("total", &s.total_endpoints.to_string()), ("public", &s.public_endpoints.to_string()),
+            ("internal", &s.internal_endpoints.to_string()), ("unauthenticated", &s.unauthenticated_endpoints.to_string()),
+            ("sensitive", &s.sensitive_unprotected_endpoints.to_string()),
+        ])} }
+        if !surface.frameworks.is_empty() {
+            p { {fill(Words::SurfaceFrameworks.get(l), &[("list", &surface.frameworks.join(", "))])} }
+        }
+        h2 { {Words::SurfaceHighRisk.get(l)} }
+        if surface.high_risk_endpoints.is_empty() { p { {Words::Nothing.get(l)} } } else { {endpoint_rows(l, &surface.high_risk_endpoints)} }
+    }
+}
+
+#[component]
+pub fn AttackSurface() -> Element {
+    let l = use_lang()();
+    let session = use_session();
+    let api = use_context::<Api>();
+    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let leads = session()
+        .and_then(|s| s.role())
+        .is_some_and(Role::can_write_governance);
+    let mut confirming = use_signal(|| false);
+    let mut notice = use_signal(|| None::<String>);
+    let mut surface = use_resource({
+        let api = api.clone();
+        move || {
+            let api = api.clone();
+            let token = token();
+            async move { api.attack_surface(&token).await }
+        }
+    });
+    let purge = {
+        let api = api.clone();
+        move |_| {
+            let api = api.clone();
+            spawn(async move {
+                match api.purge_attack_surface(&token()).await {
+                    Ok(()) => notice.set(Some(Words::SurfacePurged.get(l).to_owned())),
+                    Err(failure) => notice.set(Some(failure_text(l, &failure))),
+                }
+                confirming.set(false);
+                surface.restart();
+            });
+        }
+    };
+    rsx! {
+        section {
+            h1 { {Words::SurfaceTitle.get(l)} }
+            p { class: "subtitle", {Words::SurfaceSubtitle.get(l)} }
+            if let Some(message) = notice() { p { role: "status", "{message}" } }
+            match &*surface.read() {
+                None => rsx! { p { {Words::Loading.get(l)} } },
+                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
+                Some(Ok(found)) => rsx! { SurfaceView { lang: l, surface: found.clone() } },
+            }
+            if leads {
+                if confirming() {
+                    p { role: "alert", {Words::SurfacePurgeConfirm.get(l)} }
+                    button { r#type: "button", class: "danger", onclick: purge, {Words::SurfacePurge.get(l)} }
+                    button { r#type: "button", onclick: move |_| confirming.set(false), {Words::No.get(l)} }
+                } else {
+                    button { r#type: "button", class: "danger", onclick: move |_| confirming.set(true), {Words::SurfacePurge.get(l)} }
+                }
+            }
+        }
+    }
+}
+
+// --------------------------------------------------------------------------------------- attack paths
+
+/// One repository's attack paths — a pure component. Every word of a node is the screen's, from its note.
+#[component]
+pub fn AttackPathCard(lang: Lang, graph: AttackPathGraph) -> Element {
+    let l = lang;
+    rsx! {
+        article { class: "card",
+            h2 { "{graph.target_name}" }
+            p { {fill(Words::PathsFigures.get(l), &[
+                ("score", &graph.risk_score.to_string()),
+                ("critical", &graph.critical_exploitable_paths.to_string()),
+                ("total", &graph.total_paths.to_string()),
+            ])} }
+            ul {
+                for path in graph.attack_paths.iter() {
+                    li { key: "{path.id}", class: if path.directly_exploitable { "danger" } else { "" },
+                        {
+                            let pairs: Vec<(&str, &str)> = path.params.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+                            fill(words::scenario(path.scenario).get(l), &pairs)
+                        }
+                    }
+                }
+            }
+            p { class: "hint", {fill(Words::PathsNodes.get(l), &[("count", &graph.nodes.len().to_string())])} }
+            ul {
+                for node in graph.nodes.iter() {
+                    li { key: "{node.id}", "{node.label} — {node.severity} — " {words::note(node.note).get(l)} }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn AttackPaths() -> Element {
+    let l = use_lang()();
+    let session = use_session();
+    let api = use_context::<Api>();
+    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let mut page = use_signal(|| 0_u32);
+    let graphs = use_resource({
+        let api = api.clone();
+        move || {
+            let api = api.clone();
+            let token = token();
+            let offset = page() * PAGE;
+            async move { api.attack_paths(&token, PAGE, offset).await }
+        }
+    });
+    let full = graphs
+        .read()
+        .as_ref()
+        .and_then(|r| r.as_ref().ok())
+        .is_some_and(|g| g.len() as u32 == PAGE);
+    rsx! {
+        section {
+            h1 { {Words::PathsTitle.get(l)} }
+            p { class: "subtitle", {Words::PathsSubtitle.get(l)} }
+            match &*graphs.read() {
+                None => rsx! { p { {Words::Loading.get(l)} } },
+                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
+                Some(Ok(found)) if found.is_empty() => rsx! { p { {Words::Nothing.get(l)} } },
+                Some(Ok(found)) => rsx! {
+                    for graph in found.iter() { AttackPathCard { key: "{graph.target_id}", lang: l, graph: graph.clone() } }
+                },
+            }
+            nav {
+                button { r#type: "button", disabled: page() == 0, onclick: move |_| page -= 1, {Words::Previous.get(l)} }
+                button { r#type: "button", disabled: !full, onclick: move |_| page += 1, {Words::Next.get(l)} }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------- history
+
+/// The repositories' trail — a pure component.
+#[component]
+pub fn HistoryTable(lang: Lang, rows: Vec<RepositoryHistory>) -> Element {
+    let l = lang;
+    rsx! {
+        if rows.is_empty() { p { {Words::Nothing.get(l)} } } else {
+            table {
+                thead { tr {
+                    th { {Words::ColRepository.get(l)} } th { {Words::ColVersion.get(l)} } th { {Words::ColScans.get(l)} }
+                    th { {Words::ColLastScan.get(l)} } th { {Words::ColOpen.get(l)} } th { {Words::ColDecisions.get(l)} }
+                } }
+                tbody {
+                    for row in rows.iter() {
+                        tr { key: "{row.id}",
+                            td { Link { to: Route::HistoryDossier { id: row.id }, "{row.name}" } br {} small { "{row.url}" } }
+                            td { {optional(row.version.as_ref())} }
+                            td { "{row.scan_count}" }
+                            td { {row.last_scan_at.map_or_else(|| "—".to_owned(), |at| at.display_seconds())} }
+                            td { "{row.open_issues}" } td { "{row.decisions}" }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// One repository's dossier — a pure component.
+#[component]
+pub fn DossierView(lang: Lang, dossier: Dossier) -> Element {
+    let l = lang;
+    rsx! {
+        p { class: "hint", {fill(Words::DossierGenerated.get(l), &[("at", &dossier.generated_at.display_seconds())])} }
+        for scan in dossier.scans.iter() {
+            article { key: "{scan.id}", class: "card",
+                h3 { {fill(Words::DossierScan.get(l), &[
+                    ("id", &scan.id.to_string()), ("status", &scan.status), ("at", &scan.created_at.display_seconds()),
+                ])} }
+                if scan.issues.is_empty() { p { {Words::DossierNoIssue.get(l)} } }
+                ul {
+                    for issue in scan.issues.iter() {
+                        li { key: "{issue.id}",
+                            strong { {issue.identifier.clone().unwrap_or_else(|| format!("#{}", issue.id))} }
+                            " — {issue.state} — " {optional(issue.triage_status.as_ref())}
+                            if issue.decisions.is_empty() {
+                                p { class: "hint", {Words::DossierNoDecision.get(l)} }
+                            }
+                            ul {
+                                for (index, decision) in issue.decisions.iter().enumerate() {
+                                    li { key: "{index}", {fill(Words::DossierDecision.get(l), &[
+                                        ("at", &decision.occurred_at.display_seconds()),
+                                        ("from", decision.from_status.as_deref().unwrap_or("—")),
+                                        ("to", &decision.to_status),
+                                        ("actor", decision.actor.as_deref().unwrap_or(Words::DossierNobody.get(l))),
+                                        ("origin", decision.origin.as_deref().unwrap_or("—")),
+                                    ])} }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn TriageHistory() -> Element {
+    let l = use_lang()();
+    let session = use_session();
+    let api = use_context::<Api>();
+    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let mut page = use_signal(|| 0_u32);
+    let rows = use_resource({
+        let api = api.clone();
+        move || {
+            let api = api.clone();
+            let token = token();
+            let offset = page() * PAGE;
+            async move { api.history(&token, PAGE, offset).await }
+        }
+    });
+    let full = rows
+        .read()
+        .as_ref()
+        .and_then(|r| r.as_ref().ok())
+        .is_some_and(|r| r.len() as u32 == PAGE);
+    rsx! {
+        section {
+            h1 { {Words::HistoryTitle.get(l)} }
+            p { class: "subtitle", {Words::HistorySubtitle.get(l)} }
+            match &*rows.read() {
+                None => rsx! { p { {Words::Loading.get(l)} } },
+                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
+                Some(Ok(found)) => rsx! { HistoryTable { lang: l, rows: found.clone() } },
+            }
+            nav {
+                button { r#type: "button", disabled: page() == 0, onclick: move |_| page -= 1, {Words::Previous.get(l)} }
+                button { r#type: "button", disabled: !full, onclick: move |_| page += 1, {Words::Next.get(l)} }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn HistoryDossier(id: i64) -> Element {
+    let l = use_lang()();
+    let session = use_session();
+    let api = use_context::<Api>();
+    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let dossier = use_resource({
+        let api = api.clone();
+        move || {
+            let api = api.clone();
+            let token = token();
+            async move { api.dossier(&token, id).await }
+        }
+    });
+    // The CSV is fetched with the session's token (it lives in memory, never in a link) and offered as a
+    // file; nothing of it is rendered as markup.
+    let csv = use_resource({
+        let api = api.clone();
+        move || {
+            let api = api.clone();
+            let token = token();
+            async move { api.history_csv(&token, id).await.ok() }
+        }
+    });
+    rsx! {
+        section {
+            Link { to: Route::TriageHistory {}, {Words::DossierBack.get(l)} }
+            match &*dossier.read() {
+                None => rsx! { p { {Words::Loading.get(l)} } },
+                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
+                Some(Ok(found)) => rsx! {
+                    h1 { {fill(Words::DossierTitle.get(l), &[("name", &found.repository.name)])} }
+                    if let Some(Some(text)) = &*csv.read() {
+                        a { href: "data:text/csv;charset=utf-8,{crate::api::encoded(text)}",
+                            download: "vectispire-history-{id}.csv", {Words::DossierCsv.get(l)} }
+                    }
+                    DossierView { lang: l, dossier: found.clone() }
+                },
+            }
+        }
+    }
+}

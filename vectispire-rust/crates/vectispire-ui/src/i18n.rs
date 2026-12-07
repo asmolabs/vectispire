@@ -7,7 +7,9 @@
 
 pub mod access;
 pub mod configuration;
+pub mod exploration;
 pub mod integrations;
+pub mod posture;
 pub mod setting_words;
 
 /// The interface's language.

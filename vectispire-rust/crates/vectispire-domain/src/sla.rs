@@ -101,6 +101,12 @@ impl RemediationSla {
         })
     }
 
+    /// The window a severity is given, or `None` when it has none — `RemediationSla.windowFor`.
+    #[must_use]
+    pub fn window_for(&self, severity: Severity) -> Option<Duration> {
+        self.windows.get(&severity).copied()
+    }
+
     /// The instant before which an issue of each severity with a window is late.
     #[must_use]
     pub fn overdue_thresholds(&self, now: Instant) -> BTreeMap<Severity, Instant> {

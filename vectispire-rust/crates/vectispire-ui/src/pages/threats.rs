@@ -1,0 +1,651 @@
+//! The threat screens: the two feeds and their synchronisation, a CVE looked up and explained, the fleet
+//! ranked by exploitation, the VEX import; the exceptions register and its review; the notification channels
+//! and their test; the scan queue and why a scan waits.
+//!
+//! **What a role may do is `Role`'s to say**: the synchronisation, the import, the review, the purge and the
+//! test are offered to whom the server admits — and the server refuses the rest anyway.
+
+use super::failure_text;
+use crate::api::Api;
+use crate::app::use_lang;
+use crate::i18n::exploration::{self as words, Words};
+use crate::i18n::{Lang, fill};
+use crate::session::use_session;
+use dioxus::prelude::*;
+use vectispire_domain::advisor::{Advice, percent};
+use vectispire_domain::agent_activity::{Activity, UnroutableLabel, UnservedCredentialedScans};
+use vectispire_domain::exceptions::{ExceptionEntry, Register, ReviewRequest};
+use vectispire_domain::instant::Instant;
+use vectispire_domain::notification_center::{ChannelStatus, NOT_DELIVERED};
+use vectispire_domain::role::Role;
+use vectispire_domain::threat_intel::{FleetSummary, ThreatIntelRecord, ThreatIntelStatus};
+
+fn when(at: Option<Instant>) -> String {
+    at.map_or_else(|| "—".to_owned(), Instant::display_seconds)
+}
+
+// -------------------------------------------------------------------------------------- threat feeds
+
+/// Both feeds' state — a pure component.
+#[component]
+pub fn FeedStatusPanel(lang: Lang, status: ThreatIntelStatus) -> Element {
+    let l = lang;
+    let epss = status.epss.clone();
+    rsx! {
+        h2 { {Words::KevTitle.get(l)} " — " {words::feed_state(status.status).get(l)} }
+        p { {fill(Words::KevFigures.get(l), &[
+            ("version", status.kev_catalog_version.as_deref().unwrap_or("—")),
+            ("released", &when(status.kev_released_at)),
+            ("kev", &status.total_kev.to_string()),
+            ("total", &status.total_cves.to_string()),
+            ("at", &when(status.last_synced_at)),
+        ])} }
+        if let Some(error) = &status.last_error {
+            p { class: "error", {fill(Words::FeedError.get(l), &[("at", &when(status.last_attempt_at)), ("error", error)])} }
+        }
+        if status.backlog_updated_count > 0 {
+            p { {fill(Words::FeedUpdated.get(l), &[("count", &status.backlog_updated_count.to_string())])} }
+        }
+        h2 { {Words::EpssTitle.get(l)} " — " {words::feed_state(epss.status).get(l)} }
+        p { {fill(Words::EpssFigures.get(l), &[
+            ("model", epss.model_version.as_deref().unwrap_or("—")),
+            ("date", &when(epss.score_date)),
+            ("count", &epss.total_scored.to_string()),
+            ("at", &when(epss.last_synced_at)),
+        ])} }
+        if epss.in_progress { p { role: "status", {Words::FeedInProgress.get(l)} } }
+        if let Some(error) = &epss.last_error {
+            p { class: "error", {fill(Words::FeedError.get(l), &[("at", &when(epss.last_attempt_at)), ("error", error)])} }
+        }
+        if epss.backlog_updated_count > 0 {
+            p { {fill(Words::FeedUpdated.get(l), &[("count", &epss.backlog_updated_count.to_string())])} }
+        }
+    }
+}
+
+/// The exploitation ranking — a pure component.
+#[component]
+pub fn PrioritiesTable(lang: Lang, summary: FleetSummary) -> Element {
+    let l = lang;
+    rsx! {
+        p { {fill(Words::PrioritiesFigures.get(l), &[
+            ("total", &summary.total_vulnerabilities.to_string()),
+            ("kev", &summary.active_kev_count.to_string()),
+            ("high", &summary.high_epss_count.to_string()),
+            ("mean", &summary.average_fleet_epss.to_string()),
+        ])} }
+        if !summary.top_priorities.is_empty() {
+            table {
+                thead { tr {
+                    th { {Words::ColIdentifier.get(l)} } th { {Words::ColTarget.get(l)} } th { {Words::ColCvss.get(l)} }
+                    th { {Words::ColEpss.get(l)} } th { "KEV" } th { {Words::ColPriority.get(l)} }
+                    th { {Words::ColTier.get(l)} } th { {Words::ColAction.get(l)} }
+                } }
+                tbody {
+                    for issue in summary.top_priorities.iter() {
+                        tr { key: "{issue.issue_id}", class: if issue.kev { "danger" } else { "" },
+                            td { "{issue.identifier}" br {} small { "{issue.title}" } }
+                            td { "{issue.target_name}" }
+                            td { {issue.cvss_score.map_or_else(|| Words::Unknown.get(l).to_owned(), |c| c.to_string())} }
+                            td { {issue.epss_score.map_or_else(|| Words::Unknown.get(l).to_owned(), |e| format!("{} %", percent(e)))} }
+                            td { {if issue.kev { Words::Yes.get(l) } else { Words::No.get(l) }} }
+                            td { "{issue.priority_score}" }
+                            td { {words::tier(issue.priority_tier).get(l)} }
+                            td { {words::action(issue.recommended_action).get(l)} }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// An explanation, rebuilt in the reader's language from the values it was written from — a pure component.
+/// Nothing of it is markup: every value is text in an element.
+#[component]
+pub fn AdviceView(lang: Lang, advice: Advice) -> Element {
+    let l = lang;
+    let d = advice.deterministic.clone();
+    let unknown = Words::Unknown.get(l);
+    rsx! {
+        article { class: "card",
+            h3 { {fill(Words::AdviceTitle.get(l), &[("identifier", &advice.identifier)])} }
+            p { class: "hint", {Words::AdviceWrittenHere.get(l)} }
+            p { {match &d.package_name {
+                Some(package) => fill(Words::AdviceComponent.get(l), &[("package", package), ("version", d.current_version.as_deref().unwrap_or(unknown))]),
+                None => Words::AdviceNoComponent.get(l).to_owned(),
+            }} }
+            p { {words::kev(d.kev).get(l)} " " {match d.exploit_probability {
+                Some(p) => fill(Words::AdviceEpss.get(l), &[("percent", &percent(p))]),
+                None => Words::AdviceEpssUnknown.get(l).to_owned(),
+            }} }
+            p { {Words::AdviceExposure.get(l)} }
+            p { {match &d.target_version {
+                Some(version) => fill(Words::AdviceFix.get(l), &[("version", version)]),
+                None => Words::AdviceNoFix.get(l).to_owned(),
+            }} }
+            if !advice.remediation.cli_command.is_empty() {
+                p { {Words::AdviceCommand.get(l)} ": " code { "{advice.remediation.cli_command}" } }
+            }
+            p { {fill(Words::AdviceSuggestion.get(l), &[("status", &advice.vex_suggestion.status)])} }
+            ul { for link in advice.references.iter() { li { key: "{link}", "{link}" } } }
+        }
+    }
+}
+
+fn lookup_line(l: Lang, record: &ThreatIntelRecord) -> String {
+    let unknown = Words::Unknown.get(l);
+    fill(
+        Words::LookupFigures.get(l),
+        &[
+            ("notes", &record.notes),
+            (
+                "score",
+                &record
+                    .epss_score
+                    .map_or_else(|| unknown.to_owned(), |s| format!("{} %", percent(s))),
+            ),
+            (
+                "percentile",
+                &record
+                    .epss_percentile
+                    .map_or_else(|| unknown.to_owned(), |p| format!("{} %", percent(p))),
+            ),
+        ],
+    )
+}
+
+#[component]
+pub fn ThreatIntel() -> Element {
+    let l = use_lang()();
+    let session = use_session();
+    let api = use_context::<Api>();
+    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let role = session().and_then(|s| s.role());
+    let reads_governance = role.is_some_and(Role::can_read_governance);
+    let leads = role.is_some_and(Role::can_write_governance);
+    let acts = role.is_some_and(Role::can_cause_effects);
+    let mut status = use_resource({
+        let api = api.clone();
+        move || {
+            let api = api.clone();
+            let token = token();
+            async move {
+                if reads_governance {
+                    Some(api.threat_intel(&token).await)
+                } else {
+                    None
+                }
+            }
+        }
+    });
+    let mut priorities = use_resource({
+        let api = api.clone();
+        move || {
+            let api = api.clone();
+            let token = token();
+            async move { api.epss_priorities(&token).await }
+        }
+    });
+    let mut syncing = use_signal(|| false);
+    let mut cve = use_signal(String::new);
+    let mut found = use_signal(|| None::<Result<ThreatIntelRecord, String>>);
+    let mut advice = use_signal(|| None::<Result<Advice, String>>);
+    let mut document = use_signal(String::new);
+    let mut imported = use_signal(|| None::<String>);
+
+    let sync = {
+        let api = api.clone();
+        move |_| {
+            let api = api.clone();
+            syncing.set(true);
+            spawn(async move {
+                let _ = api.sync_threat_intel(&token()).await;
+                syncing.set(false);
+                status.restart();
+                priorities.restart();
+            });
+        }
+    };
+    let lookup = {
+        let api = api.clone();
+        move |event: FormEvent| {
+            event.prevent_default();
+            let api = api.clone();
+            spawn(async move {
+                found.set(Some(api.epss_lookup(&token(), &cve()).await.map_err(
+                    |failure| {
+                        if failure.status == 404 {
+                            Words::LookupNothing.get(l).to_owned()
+                        } else {
+                            failure_text(l, &failure)
+                        }
+                    },
+                )));
+                advice.set(None);
+            });
+        }
+    };
+    let explain = {
+        let api = api.clone();
+        move |_| {
+            let api = api.clone();
+            let language = if l == Lang::Fr { "fr" } else { "en" };
+            spawn(async move {
+                advice.set(Some(
+                    api.explain_cve(&token(), &cve(), language)
+                        .await
+                        .map_err(|f| failure_text(l, &f)),
+                ));
+            });
+        }
+    };
+    let import = {
+        let api = api.clone();
+        move |event: FormEvent| {
+            event.prevent_default();
+            let api = api.clone();
+            let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&document()) else {
+                imported.set(Some(Words::VexNotJson.get(l).to_owned()));
+                return;
+            };
+            spawn(async move {
+                imported.set(Some(match api.ingest_vex(&token(), &parsed).await {
+                    Ok(result) => {
+                        let mut line = fill(
+                            Words::VexDone.get(l),
+                            &[
+                                ("statements", &result.statements_processed.to_string()),
+                                ("matched", &result.matched_issues.to_string()),
+                                ("triaged", &result.triaged_issues.to_string()),
+                            ],
+                        );
+                        if result.pending_approval {
+                            line = format!("{line} {}", Words::VexPending.get(l));
+                        }
+                        line
+                    }
+                    Err(failure) => failure_text(l, &failure),
+                }));
+                priorities.restart();
+            });
+        }
+    };
+
+    rsx! {
+        section {
+            h1 { {Words::ThreatTitle.get(l)} }
+            p { class: "subtitle", {Words::ThreatSubtitle.get(l)} }
+            match &*status.read() {
+                Some(Some(Ok(current))) => rsx! { FeedStatusPanel { lang: l, status: current.clone() } },
+                Some(Some(Err(failure))) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
+                _ => rsx! {},
+            }
+            if leads {
+                button { r#type: "button", disabled: syncing(), onclick: sync,
+                    {if syncing() { Words::SyncRunning.get(l) } else { Words::SyncButton.get(l) }} }
+            }
+            h2 { {Words::LookupTitle.get(l)} }
+            form { onsubmit: lookup,
+                input { value: "{cve}", required: true, maxlength: 500, placeholder: "CVE-2021-44228", oninput: move |e| cve.set(e.value()) }
+                button { r#type: "submit", {Words::Search.get(l)} }
+                if acts { button { r#type: "button", onclick: explain, {Words::ExplainButton.get(l)} } }
+            }
+            match found() {
+                None => rsx! {},
+                Some(Err(message)) => rsx! { p { role: "status", "{message}" } },
+                Some(Ok(record)) => rsx! { p { {lookup_line(l, &record)} } },
+            }
+            match advice() {
+                None => rsx! {},
+                Some(Err(message)) => rsx! { p { class: "error", role: "alert", "{message}" } },
+                Some(Ok(explained)) => rsx! { AdviceView { lang: l, advice: explained } },
+            }
+            h2 { {Words::PrioritiesTitle.get(l)} }
+            match &*priorities.read() {
+                None => rsx! { p { {Words::Loading.get(l)} } },
+                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
+                Some(Ok(summary)) => rsx! { PrioritiesTable { lang: l, summary: summary.clone() } },
+            }
+            if leads {
+                h2 { {Words::VexTitle.get(l)} }
+                p { class: "hint", {Words::VexHint.get(l)} }
+                form { onsubmit: import,
+                    label { {Words::VexPaste.get(l)}
+                        textarea { rows: 8, value: "{document}", oninput: move |e| document.set(e.value()) } }
+                    button { r#type: "submit", {Words::VexImport.get(l)} }
+                }
+                if let Some(message) = imported() { p { role: "status", "{message}" } }
+            }
+        }
+    }
+}
+
+// ----------------------------------------------------------------------------------------- exceptions
+
+/// The register — a pure component; `review` offers the review's three outcomes on each row.
+#[component]
+pub fn ExceptionTable(
+    lang: Lang,
+    register: Register,
+    reviews: bool,
+    on_review: EventHandler<(i64, String)>,
+) -> Element {
+    let l = lang;
+    let c = register.counts;
+    let row_class = |entry: &ExceptionEntry| if entry.lapsed { "danger" } else { "" };
+    rsx! {
+        p { {fill(Words::ExceptionsFigures.get(l), &[
+            ("granted", &c.granted.to_string()), ("awaiting", &c.awaiting_approval.to_string()),
+            ("lapsed", &c.lapsed.to_string()), ("never", &c.never_reviewed.to_string()),
+        ])} }
+        if register.entries.is_empty() { p { {Words::Nothing.get(l)} } } else {
+            table {
+                thead { tr {
+                    th { {Words::ColIdentifier.get(l)} } th { {Words::ColTarget.get(l)} } th { {Words::ColDecision.get(l)} }
+                    th { {Words::ColJustification.get(l)} } th { {Words::ColDecidedBy.get(l)} } th { {Words::ColExpires.get(l)} }
+                    th { {Words::ColReviewed.get(l)} }
+                    if reviews { th {} }
+                } }
+                tbody {
+                    for entry in register.entries.iter() {
+                        tr { key: "{entry.issue_id}", class: row_class(entry),
+                            td { {entry.identifier.clone().unwrap_or_else(|| format!("#{}", entry.issue_id))} }
+                            td { {entry.target_name.clone().unwrap_or_else(|| "—".to_owned())} }
+                            td { "{entry.decision}" if let Some(asked) = &entry.requested_status { " → {asked}" } }
+                            td { {entry.justification.clone().unwrap_or_default()} }
+                            td { {entry.actor.clone().unwrap_or_default()} }
+                            td { {when(entry.expires_at)} if entry.lapsed { " (" {Words::Lapsed.get(l)} ")" } }
+                            td { {entry.last_reviewed_at.map_or_else(|| Words::NeverReviewed.get(l).to_owned(), Instant::display_seconds)} }
+                            if reviews {
+                                td {
+                                    for (outcome, word) in [("CONFIRMED", Words::ReviewConfirm), ("EXTENDED", Words::ReviewExtend), ("REVOKED", Words::ReviewRevoke)] {
+                                        button { key: "{outcome}", r#type: "button",
+                                            onclick: { let id = entry.issue_id; move |_| on_review.call((id, outcome.to_owned())) },
+                                            {word.get(l)} }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `YYYY-MM-DD` as the end of that day, UTC.
+fn date(text: &str) -> Option<Instant> {
+    let mut parts = text.trim().split('-');
+    let (y, m, d) = (parts.next()?, parts.next()?, parts.next()?);
+    if parts.next().is_some() {
+        return None;
+    }
+    Instant::utc(
+        y.parse().ok()?,
+        m.parse().ok()?,
+        d.parse().ok()?,
+        23,
+        59,
+        59,
+    )
+}
+
+#[component]
+pub fn Exceptions() -> Element {
+    let l = use_lang()();
+    let session = use_session();
+    let api = use_context::<Api>();
+    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let role = session().and_then(|s| s.role());
+    // A review is a triage decision: a security lead who approves.
+    let reviews = role.is_some_and(|r| r.can_write_governance() && r.can_approve_triage());
+    let mut comment = use_signal(String::new);
+    let mut extend_to = use_signal(String::new);
+    let mut notice = use_signal(|| None::<String>);
+    let mut register = use_resource({
+        let api = api.clone();
+        move || {
+            let api = api.clone();
+            let token = token();
+            async move { api.exceptions(&token, 200, 0).await }
+        }
+    });
+    let review = {
+        let api = api.clone();
+        move |(issue, outcome): (i64, String)| {
+            let api = api.clone();
+            let new_expiry = if outcome == "EXTENDED" {
+                match date(&extend_to()) {
+                    Some(at) => Some(at),
+                    None => {
+                        notice.set(Some(Words::ReviewBadDate.get(l).to_owned()));
+                        return;
+                    }
+                }
+            } else {
+                None
+            };
+            let request = ReviewRequest {
+                outcome: Some(outcome),
+                comment: Some(comment()).filter(|c| !c.trim().is_empty()),
+                new_expiry,
+            };
+            spawn(async move {
+                match api.review_exception(&token(), issue, &request).await {
+                    Ok(_) => {
+                        notice.set(Some(Words::ReviewDone.get(l).to_owned()));
+                        register.restart();
+                    }
+                    Err(failure) => notice.set(Some(failure_text(l, &failure))),
+                }
+            });
+        }
+    };
+    rsx! {
+        section {
+            h1 { {Words::ExceptionsTitle.get(l)} }
+            p { class: "subtitle", {Words::ExceptionsSubtitle.get(l)} }
+            if let Some(message) = notice() { p { role: "status", "{message}" } }
+            if reviews {
+                div { class: "row",
+                    label { {Words::ReviewComment.get(l)} input { value: "{comment}", maxlength: 16000, oninput: move |e| comment.set(e.value()) } }
+                    label { {Words::ReviewDate.get(l)} input { value: "{extend_to}", oninput: move |e| extend_to.set(e.value()) } }
+                }
+            }
+            match &*register.read() {
+                None => rsx! { p { {Words::Loading.get(l)} } },
+                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
+                Some(Ok(found)) => rsx! { ExceptionTable { lang: l, register: found.clone(), reviews, on_review: review } },
+            }
+        }
+    }
+}
+
+// -------------------------------------------------------------------------------------- notifications
+
+/// The channels — a pure component.
+#[component]
+pub fn ChannelTable(
+    lang: Lang,
+    channels: Vec<ChannelStatus>,
+    tests: bool,
+    on_test: EventHandler<String>,
+) -> Element {
+    let l = lang;
+    rsx! {
+        if channels.is_empty() { p { {Words::Nothing.get(l)} } } else {
+            table {
+                thead { tr {
+                    th { {Words::ColChannel.get(l)} } th { {Words::ColDestination.get(l)} } th { {Words::ColConfigured.get(l)} }
+                    if tests { th {} }
+                } }
+                tbody {
+                    for channel in channels.iter() {
+                        tr { key: "{channel.kind}",
+                            td { "{channel.name}" } td { "{channel.destination}" }
+                            td { {if channel.configured { Words::Yes.get(l) } else { Words::No.get(l) }} }
+                            if tests {
+                                td { button { r#type: "button",
+                                    onclick: { let kind = channel.kind.wire_name().to_owned(); move |_| on_test.call(kind.clone()) },
+                                    {Words::TestButton.get(l)} } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn NotificationCenter() -> Element {
+    let l = use_lang()();
+    let session = use_session();
+    let api = use_context::<Api>();
+    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let tests = session()
+        .and_then(|s| s.role())
+        .is_some_and(Role::can_write_governance);
+    let mut result = use_signal(|| None::<String>);
+    let channels = use_resource({
+        let api = api.clone();
+        move || {
+            let api = api.clone();
+            let token = token();
+            async move { api.notification_channels(&token).await }
+        }
+    });
+    let test = {
+        let api = api.clone();
+        move |kind: String| {
+            let api = api.clone();
+            spawn(async move {
+                result.set(Some(match api.test_channel(&token(), &kind).await {
+                    Ok(answer) if answer.success => Words::TestDelivered.get(l).to_owned(),
+                    // The server's own sentences, said in the reader's language: never the cause.
+                    Ok(answer) if answer.message == NOT_DELIVERED => {
+                        Words::TestNotDelivered.get(l).to_owned()
+                    }
+                    Ok(_) => Words::TestNotConfigured.get(l).to_owned(),
+                    Err(failure) => failure_text(l, &failure),
+                }));
+            });
+        }
+    };
+    rsx! {
+        section {
+            h1 { {Words::ChannelsTitle.get(l)} }
+            p { class: "subtitle", {Words::ChannelsSubtitle.get(l)} }
+            if let Some(message) = result() { p { role: "status", "{message}" } }
+            match &*channels.read() {
+                None => rsx! { p { {Words::Loading.get(l)} } },
+                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
+                Some(Ok(found)) => rsx! { ChannelTable { lang: l, channels: found.clone(), tests, on_test: test } },
+            }
+        }
+    }
+}
+
+// --------------------------------------------------------------------------------------------- queue
+
+/// The queue — a pure component.
+#[component]
+pub fn ActivityView(
+    lang: Lang,
+    activity: Activity,
+    unroutable: Vec<UnroutableLabel>,
+    unserved: UnservedCredentialedScans,
+) -> Element {
+    let l = lang;
+    let s = activity.stats;
+    rsx! {
+        p { {fill(Words::QueueFigures.get(l), &[
+            ("online", &s.online_agents.to_string()), ("total", &s.total_agents.to_string()),
+            ("busy", &s.busy_agents.to_string()), ("running", &s.running_scans.to_string()),
+            ("pending", &s.pending_scans.to_string()), ("completed", &s.completed_last_24h.to_string()),
+            ("average", &s.average_duration_seconds.to_string()),
+        ])} }
+        p { class: "hint", {Words::BuiltInAbsent.get(l)} }
+        h2 { {Words::QueueRunning.get(l)} }
+        if activity.running.is_empty() { p { {Words::Nothing.get(l)} } } else {
+            table {
+                thead { tr { th { {Words::ColTarget.get(l)} } th { {Words::ColAgent.get(l)} } th { {Words::ColWaited.get(l)} } } }
+                tbody {
+                    for scan in activity.running.iter() {
+                        tr { key: "{scan.scan_id}", td { "{scan.target_name}" } td { "{scan.agent_name}" } td { "{scan.duration_seconds} s" } }
+                    }
+                }
+            }
+        }
+        h2 { {Words::QueuePending.get(l)} }
+        if activity.pending.is_empty() { p { {Words::Nothing.get(l)} } } else {
+            table {
+                thead { tr {
+                    th { {Words::ColTarget.get(l)} } th { {Words::ColLabel.get(l)} } th { {Words::ColWaited.get(l)} } th { {Words::ColWhy.get(l)} }
+                } }
+                tbody {
+                    for scan in activity.pending.iter() {
+                        tr { key: "{scan.scan_id}", class: if scan.routable && scan.executor_available { "" } else { "danger" },
+                            td { "{scan.target_name}" }
+                            td { {scan.required_label.clone().unwrap_or_else(|| Words::NoLabel.get(l).to_owned())} }
+                            td { "{scan.wait_seconds} s" }
+                            td { {if !scan.routable {
+                                Words::WaitNoRoute.get(l).to_owned()
+                            } else if !scan.executor_available {
+                                Words::WaitNoExecutor.get(l).to_owned()
+                            } else {
+                                fill(Words::WaitTurn.get(l), &[("position", &scan.position_in_queue.to_string())])
+                            }} }
+                        }
+                    }
+                }
+            }
+        }
+        h2 { {Words::UnroutableTitle.get(l)} }
+        if unroutable.is_empty() { p { {Words::Nothing.get(l)} } }
+        ul { for label in unroutable.iter() { li { key: "{label.label}", "{label.label} — {label.queued}" } } }
+        h2 { {Words::UnservedTitle.get(l)} }
+        if unserved.scans == 0 { p { {Words::Nothing.get(l)} } } else {
+            p { {fill(Words::UnservedFigures.get(l), &[
+                ("scans", &unserved.scans.to_string()),
+                ("labels", &unserved.labels.iter().map(|label| if label.is_empty() { Words::NoLabel.get(l).to_owned() } else { label.clone() }).collect::<Vec<_>>().join(", ")),
+                ("agents", &unserved.kept_agents.join(", ")),
+            ])} }
+        }
+    }
+}
+
+#[component]
+pub fn ScanQueue() -> Element {
+    let l = use_lang()();
+    let session = use_session();
+    let api = use_context::<Api>();
+    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let read = use_resource({
+        let api = api.clone();
+        move || {
+            let api = api.clone();
+            let token = token();
+            async move {
+                let activity = api.agent_activity(&token).await?;
+                let unroutable = api.non_routables(&token).await?;
+                let unserved = api.credentialed_backlog(&token).await?;
+                Ok::<_, crate::api::ApiFailure>((activity, unroutable, unserved))
+            }
+        }
+    });
+    rsx! {
+        section {
+            h1 { {Words::QueueTitle.get(l)} }
+            p { class: "subtitle", {Words::QueueSubtitle.get(l)} }
+            match &*read.read() {
+                None => rsx! { p { {Words::Loading.get(l)} } },
+                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
+                Some(Ok((activity, unroutable, unserved))) => rsx! {
+                    ActivityView { lang: l, activity: activity.clone(), unroutable: unroutable.clone(), unserved: unserved.clone() }
+                },
+            }
+        }
+    }
+}

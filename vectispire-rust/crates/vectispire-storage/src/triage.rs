@@ -113,6 +113,93 @@ pub async fn request(db: &Database, id: i64, queued: &Queued) -> Result<Triaged,
     })
 }
 
+/// One cleared identifier of a VEX import: the decision its statement carries, queued for approval when the
+/// importer cannot settle.
+#[derive(Debug, Clone)]
+pub struct VexClearance {
+    pub identifier: String,
+    pub queued: Queued,
+}
+
+/// What an import decided.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VexImported {
+    /// The visible issues carrying a cleared identifier.
+    pub matched: usize,
+    pub triaged: Vec<Triaged>,
+}
+
+#[derive(sqlx::FromRow)]
+struct VexCandidateRow {
+    id: i64,
+    state: String,
+    triage_status: Option<String>,
+    triage_requested_status: Option<String>,
+    repo_id: Option<i64>,
+    container_id: Option<i64>,
+}
+
+/// Applies a VEX document's clearances, **in one transaction**: for each, the issues carrying its identifier
+/// (case aside, as Java's lookup reads on MySQL) that `visible` permits, those already cleared, resolved or
+/// waiting for another status left as they are, the others decided through the same rules as a person's
+/// decision — four-eyes, the approver's independence, the revision. Any refusal rolls the whole import back.
+pub async fn import_vex(
+    db: &Database,
+    clearances: &[VexClearance],
+    visible: &Visibility,
+    approver: Approver<'_>,
+    four_eyes: FourEyes,
+) -> Result<VexImported, TriageFailure> {
+    on!(db, |pool, _engine| {
+        let mut transaction = pool.begin().await?;
+        let mut imported = VexImported::default();
+        for clearance in clearances {
+            let candidates: Vec<VexCandidateRow> =
+                within!(&mut (&mut transaction).into(), |conn, engine| {
+                    sqlx::query_as::<_, VexCandidateRow>(&engine.sql(
+                    "select id, state, triage_status, triage_requested_status, repo_id, container_id
+                       from t_issue where lower(identifier) = lower(?) order by id",
+                ))
+                .bind(&clearance.identifier)
+                .fetch_all(&mut *conn)
+                .await?
+                });
+            let visible_ones: Vec<VexCandidateRow> = candidates
+                .into_iter()
+                .filter(|row| {
+                    visible.permits_row(ScanTarget::of_columns(row.repo_id, row.container_id))
+                })
+                .collect();
+            imported.matched += visible_ones.len();
+            let ids: Vec<i64> = visible_ones
+                .into_iter()
+                .filter(|row| {
+                    !vectispire_domain::vex_ingest::Candidate {
+                        id: row.id,
+                        state: row.state.clone(),
+                        triage_status: row.triage_status.clone(),
+                        requested_status: row.triage_requested_status.clone(),
+                    }
+                    .is_left()
+                })
+                .map(|row| row.id)
+                .collect();
+            let triaged = decide_in(
+                &mut (&mut transaction).into(),
+                &ids,
+                visible,
+                &clearance.queued,
+                Some(approver),
+                four_eyes,
+            )
+            .await?;
+            imported.triaged.extend(triaged);
+        }
+        transaction.commit().await?;
+        Ok(imported)
+    })
+}
+
 #[derive(sqlx::FromRow)]
 struct HeldRow {
     id: i64,

@@ -24,13 +24,17 @@
 pub mod answers;
 pub mod cells;
 pub mod contacts;
+pub mod document;
+pub mod document_zip;
 pub mod items;
 pub mod layout;
 pub mod maven;
 pub mod measurement;
 pub mod pairing;
+pub mod render;
 pub mod revision;
 pub mod rule;
+pub mod statement;
 pub mod stored;
 pub mod template;
 pub mod text;

@@ -66,6 +66,12 @@ GET    /api/v1/compliance/frameworks/{framework}                  ci
 GET    /api/v1/compliance/export.pdf                              ci
 GET    /api/v1/compliance/evidence-bundle.zip                     ci
 
+# ---- the published signing keys: what a consumer verifying an export, a VEX, a checklist package or a
+# report's provenance fetches, with no account (`cosign verify-blob --key`). Identical by necessity.
+GET    /api/v1/crypto/public-key.pub                              inbound
+GET    /api/v1/crypto/public-keys                                 inbound
+GET    /api/v1/crypto/public-keys/{keyId}.pub                     inbound
+
 # ---- integrations that call in
 GET    /scim/v2/Users                                             inbound
 POST   /scim/v2/Users                                             inbound

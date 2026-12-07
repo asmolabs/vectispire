@@ -95,10 +95,17 @@ paging; a target out of sight answers **404, never 403**, so that a refusal does
 | Issue fingerprint, audit chain | SHA-256 | NUL-separated fields | — | `crates/vectispire-domain/src/digest.rs` |
 | Webhook signatures | HMAC-SHA256 | — | the webhook's secret (encrypted at rest) | `digest.rs` (sending not ported) |
 | The agent's outbound TLS | rustls | public roots, no redirect | — | `crates/vectispire-agent/src/protocol.rs` |
+| Signed documents (project export, checklist packages, VEX/CSAF helpers, DSSE) | ECDSA P-256 with SHA-256 (`p256`, RFC 6979) | DER signatures base64 as cosign writes them; DSSE's PAE; key id = SHA-256 of the SPKI | the document signing key: `VECTISPIRE_SIGNING_KEY`, or generated and sealed (AES-256-GCM, bound to its row) under `ENCRYPTION_KEY`; every public half published, a revoked one verifying nothing | `crates/vectispire-crypto/src/cosign.rs`, `crates/vectispire-server/src/signing.rs` |
 
 **`ENCRYPTION_KEY`'s life cycle**: supplied by file or variable; a template key or a passphrase under 20
 characters stops the start; rotation reads with the previous keys and says which one opened a value; batch
 re-encryption is not ported.
+
+**The document signing key's life cycle**: configured (checked at start: a malformed, non-P-256 or revoked
+key stops it) or generated once and stored sealed, never replaced when it cannot be opened; re-sealed under
+the current `ENCRYPTION_KEY` at the next start; rotated by configuring another, the previous one recorded as
+retired in a record sealed for its row and still published; revoked by listing its id, published as such and
+verifying nothing. The secret scalar is zeroized on drop and prints as the key's id.
 
 ### Communications
 

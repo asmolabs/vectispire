@@ -2,23 +2,32 @@
 # Runs the database suites on one server: starts it (or reuses the one this script started before),
 # migrates its `flyway_oracle` with the real Flyway the Java control plane ships, then runs the tests.
 #
-#   scripts/test-databases.sh mysql|postgres17|postgres19 [extra cargo test arguments]
+#   scripts/test-databases.sh mysql|mysql84|postgres17|postgres19 [extra cargo test arguments]
 #
 # The same in CI (.github/workflows/rust.yml) and on a machine, so a red run reproduces locally. The
 # containers are this script's own (`vectispire-rust-test-*`): it never touches another database.
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
 migrations="$(cd "$here/../vectispire-java/vectispire-core/src/main/resources/db/migration" && pwd)"
-engine="${1:?usage: test-databases.sh mysql|postgres17|postgres19}"
+engine="${1:?usage: test-databases.sh mysql|mysql84|postgres17|postgres19}"
 shift
 
 # Pinned by digest, as every image the pipelines run.
 flyway="flyway/flyway:12.4.0@sha256:5be18367a9b3979a9f37234c371b80da457a448fb9577bd94d4bf24d923fafac"
 password="rust-test"
 case "$engine" in
-  mysql)
-    image="mysql:9.4.0@sha256:135bc87cce147c3d28cecb9ad270b814cb52805af7ddeea83bfcaf157d05a6b2"
-    name=vectispire-rust-test-mysql; port=3317; inner=3306; vendor=mysql
+  mysql|mysql84)
+    # 9.4 and the 8.4 LTS, the two the Java campaign runs (Engine.java, decision 0043 §3): an
+    # installation on the LTS is the common case, and the two differ on what a suite can see — the
+    # default collation's padding, the optimizer, which statements are still deprecated.
+    if [ "$engine" = mysql ]; then
+      image="mysql:9.4.0@sha256:135bc87cce147c3d28cecb9ad270b814cb52805af7ddeea83bfcaf157d05a6b2"
+      name=vectispire-rust-test-mysql; port=3317
+    else
+      image="mysql:8.4.13@sha256:a0225d1ea6631c8bc2385dc4c2faba17bbf1834ecf369e1659a9a382bd8d5dd7"
+      name=vectispire-rust-test-mysql84; port=3318
+    fi
+    inner=3306; vendor=mysql
     run_env="-e MYSQL_ROOT_PASSWORD=$password -e MYSQL_DATABASE=vectispire_test"
     # A test server needs no durability: every suite creates its databases and replays some hundred
     # migrations, DDL that MySQL otherwise flushes to disk statement by statement — the campaign took

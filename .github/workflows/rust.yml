@@ -75,7 +75,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [mysql, postgres17, postgres19]
+        engine: [mysql, mysql84, postgres17, postgres19]
     defaults:
       run:
         working-directory: vectispire-rust

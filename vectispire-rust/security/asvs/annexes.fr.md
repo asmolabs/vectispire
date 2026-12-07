@@ -96,10 +96,18 @@ hors de vue répond **404, jamais 403**, pour qu'un refus ne confirme pas l'exis
 | Empreinte des problèmes, chaîne d'audit | SHA-256 | champs séparés par NUL | — | `crates/vectispire-domain/src/digest.rs` |
 | Signature des webhooks | HMAC-SHA256 | — | secret du webhook (chiffré au repos) | `digest.rs` (envoi non porté) |
 | TLS sortant de l'agent | rustls | racines publiques, aucune redirection | — | `crates/vectispire-agent/src/protocol.rs` |
+| Documents signés (export de projet, paquets de checklist, DSSE) | ECDSA P-256 avec SHA-256 (`p256`, RFC 6979) | signatures DER en base64 comme cosign les écrit ; PAE de DSSE ; identifiant = SHA-256 du SPKI | la clé de signature des documents : `VECTISPIRE_SIGNING_KEY`, ou générée et scellée (AES-256-GCM, liée à sa ligne) sous `ENCRYPTION_KEY` ; chaque moitié publique publiée, une clé révoquée ne vérifiant rien | `crates/vectispire-crypto/src/cosign.rs`, `crates/vectispire-server/src/signing.rs` |
 
 **Cycle de vie de `ENCRYPTION_KEY`** : fournie par fichier ou variable ; une clé de gabarit ou une phrase
 de moins de 20 caractères arrête le démarrage ; la rotation lit avec les clés précédentes et dit laquelle a
 ouvert une valeur ; le rechiffrement par lots n'est pas porté.
+
+**Cycle de vie de la clé de signature des documents** : configurée (vérifiée au démarrage : une clé
+illisible, hors P-256 ou révoquée l'arrête) ou générée une fois et stockée scellée, jamais remplacée quand
+elle ne s'ouvre pas ; rescellée sous l'`ENCRYPTION_KEY` courante au démarrage suivant ; changée en en
+configurant une autre, la précédente consignée retirée dans un registre scellé pour sa ligne et toujours
+publiée ; révoquée en listant son identifiant, publiée comme telle et ne vérifiant rien. Le scalaire secret
+est effacé à la libération et s'affiche comme l'identifiant de la clé.
 
 ### Communications
 

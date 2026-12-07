@@ -332,7 +332,7 @@ pub async fn set_enabled(
 
 /// The project's name for a caller who sees every target filed in it — a report renders the whole
 /// project, images included (`RowVisibility.requireEveryTargetOfProject`) — or the 404 of an absent one.
-async fn require_whole_project(
+pub(super) async fn require_whole_project(
     state: &AppState,
     allowance: &vectispire_storage::visibility::Allowance,
     project: i64,

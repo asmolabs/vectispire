@@ -50,5 +50,11 @@ pub fn spawn(state: &AppState) -> Vec<Job> {
             name: "forge-discovery",
             handle: crate::forges::worker::spawn(state.clone()),
         },
+        // This month's compliance capture, rewritten at every pass, and the captures past the evidence
+        // window purged: hourly. The unique key on period and framework keeps two instances to one row.
+        Job {
+            name: "compliance-history",
+            handle: crate::compliance_history::spawn(state.clone()),
+        },
     ]
 }

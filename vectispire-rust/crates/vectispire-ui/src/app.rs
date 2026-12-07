@@ -3,7 +3,9 @@
 use crate::api::Api;
 use crate::i18n::access::AccessWords;
 use crate::i18n::configuration::Words;
+use crate::i18n::exploration::Words as ExplorationWords;
 use crate::i18n::integrations::Words as IntegrationWords;
+use crate::i18n::posture::Words as PostureWords;
 use crate::i18n::{Lang, Text};
 use crate::pages::MyAccount;
 use crate::pages::{
@@ -11,7 +13,15 @@ use crate::pages::{
     GatePolicies, IssueDetail, Issues, Login, NotFound, Repositories, SarifSources, ScanDetail,
     Scans, Teams,
 };
+use crate::pages::{
+    AttackPaths, AttackSurface, BlastRadius, ComponentInventory, Exceptions, HistoryDossier,
+    NotificationCenter, ScanQueue, ThreatIntel, TriageHistory,
+};
 use crate::pages::{Compliance, StatementOfApplicability};
+use crate::pages::{
+    ComplianceHistory, PostureAnalytics, ProjectCompliance, Quality, Remediation, Scorecards,
+    Security, SolutionCompliance,
+};
 use crate::pages::{ForgeConnections, Integrations, RepositoryApisPage};
 use crate::pages::{Licenses, Plugins, RuleSets, Settings};
 use crate::pages::{ProjectPage, Solutions};
@@ -44,6 +54,22 @@ pub enum Route {
         Solutions {},
         #[route("/projects/:id")]
         ProjectPage { id: i64 },
+        #[route("/projects/:id/compliance")]
+        ProjectCompliance { id: i64 },
+        #[route("/solutions/:id/compliance")]
+        SolutionCompliance { id: i64 },
+        #[route("/security")]
+        Security {},
+        #[route("/quality")]
+        Quality {},
+        #[route("/remediation")]
+        Remediation {},
+        #[route("/posture")]
+        PostureAnalytics {},
+        #[route("/scorecards")]
+        Scorecards {},
+        #[route("/compliance/history")]
+        ComplianceHistory {},
         #[route("/scans")]
         Scans {},
         #[route("/scans/:id")]
@@ -76,6 +102,26 @@ pub enum Route {
         SarifSources {},
         #[route("/account")]
         MyAccount {},
+        #[route("/inventory")]
+        ComponentInventory {},
+        #[route("/blast-radius")]
+        BlastRadius {},
+        #[route("/attack-surface")]
+        AttackSurface {},
+        #[route("/attack-paths")]
+        AttackPaths {},
+        #[route("/history")]
+        TriageHistory {},
+        #[route("/history/:id")]
+        HistoryDossier { id: i64 },
+        #[route("/exceptions")]
+        Exceptions {},
+        #[route("/threat-intel")]
+        ThreatIntel {},
+        #[route("/notifications")]
+        NotificationCenter {},
+        #[route("/queue")]
+        ScanQueue {},
     #[end_layout]
     #[route("/:..segments")]
     NotFound { segments: Vec<String> },
@@ -130,7 +176,20 @@ fn Shell() -> Element {
                 Link { to: Route::Issues {}, {Text::MenuIssues.get(l)} }
                 Link { to: Route::Scans {}, {Text::HistoryScans.get(l)} }
                 Link { to: Route::Solutions {}, {Text::MenuSolutions.get(l)} }
+                Link { to: Route::Security {}, {PostureWords::MenuSecurity.get(l)} }
+                Link { to: Route::Quality {}, {PostureWords::MenuQuality.get(l)} }
+                Link { to: Route::Remediation {}, {PostureWords::MenuRemediation.get(l)} }
+                Link { to: Route::PostureAnalytics {}, {PostureWords::MenuPosture.get(l)} }
+                Link { to: Route::Scorecards {}, {PostureWords::MenuScorecards.get(l)} }
                 Link { to: Route::Compliance {}, {Text::MenuCompliance.get(l)} }
+                Link { to: Route::ComponentInventory {}, {ExplorationWords::MenuInventory.get(l)} }
+                Link { to: Route::BlastRadius {}, {ExplorationWords::MenuBlastRadius.get(l)} }
+                Link { to: Route::AttackSurface {}, {ExplorationWords::MenuAttackSurface.get(l)} }
+                Link { to: Route::AttackPaths {}, {ExplorationWords::MenuAttackPaths.get(l)} }
+                Link { to: Route::TriageHistory {}, {ExplorationWords::MenuHistory.get(l)} }
+                Link { to: Route::Exceptions {}, {ExplorationWords::MenuExceptions.get(l)} }
+                Link { to: Route::ThreatIntel {}, {ExplorationWords::MenuThreatIntel.get(l)} }
+                Link { to: Route::NotificationCenter {}, {ExplorationWords::MenuNotifications.get(l)} }
                 Link { to: Route::Licenses {}, {Words::MenuLicenses.get(l)} }
                 Link { to: Route::Plugins {}, {Words::MenuPlugins.get(l)} }
                 Link { to: Route::Settings {}, {Words::MenuSettings.get(l)} }
@@ -138,12 +197,14 @@ fn Shell() -> Element {
                 if signed_in.can_read_governance() {
                     Link { to: Route::GatePolicies {}, {Text::MenuGatePolicies.get(l)} }
                     Link { to: Route::StatementOfApplicability {}, {Text::MenuSoa.get(l)} }
+                    Link { to: Route::ComplianceHistory {}, {PostureWords::MenuComplianceHistory.get(l)} }
                     Link { to: Route::AuditLog {}, {Text::MenuAuditLog.get(l)} }
                     Link { to: Route::SarifSources {}, {Text::MenuSarifSources.get(l)} }
                     Link { to: Route::RuleSets {}, {Words::MenuRuleSets.get(l)} }
                 }
                 if signed_in.can_administer() {
                     Link { to: Route::Agents {}, {Text::MenuAgents.get(l)} }
+                    Link { to: Route::ScanQueue {}, {ExplorationWords::MenuQueue.get(l)} }
                     Link { to: Route::Accounts {}, {Text::MenuUsers.get(l)} }
                     Link { to: Route::Teams {}, {Text::MenuTeams.get(l)} }
                     Link { to: Route::ApiKeys {}, {Text::MenuApiKeys.get(l)} }

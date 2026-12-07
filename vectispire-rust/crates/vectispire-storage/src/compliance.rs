@@ -61,6 +61,7 @@ struct OpenRow {
 
 #[derive(sqlx::FromRow)]
 struct LatestRow {
+    id: i64,
     repo_id: Option<i64>,
     container_id: Option<i64>,
     status: String,
@@ -105,46 +106,31 @@ pub async fn estate(
     let issues_narrowed = narrowed("i.repo_id", "i.container_id");
     let settled = settled();
     let thresholds = sla.overdue_thresholds(now);
-    let finished: Vec<&'static str> = ScanStatus::ALL
-        .iter()
-        .filter(|s| !s.is_in_flight())
-        .map(|s| s.wire_name())
-        .collect();
 
-    let (repositories, containers, open, overdue, resolved, latest, latest_finished, components) = on!(
-        db,
-        |pool, engine| {
-            let repositories: Vec<i64> =
-                sqlx::query_scalar("select id from t_repository order by id")
-                    .fetch_all(pool)
-                    .await?;
-            let containers: Vec<i64> = sqlx::query_scalar("select id from t_container order by id")
-                .fetch_all(pool)
-                .await?;
-
-            let open_sql = format!(
-                "select i.repo_id, i.container_id, i.severity, i.type, {kev} as kev, {n} as n
+    let (open, overdue, resolved, components) = on!(db, |pool, engine| {
+        let open_sql = format!(
+            "select i.repo_id, i.container_id, i.severity, i.type, {kev} as kev, {n} as n
                from t_issue i
               where i.state = 'open' and i.triage_status not in ({settled}){issues_narrowed}
               group by i.repo_id, i.container_id, i.severity, i.type, i.is_kev",
-                kev = engine.flag("i.is_kev"),
-                n = engine.as_bigint("count(i.id)"),
-                settled = marks(settled.len()),
-            );
-            let open_text = engine.sql(&open_sql);
-            let mut query = sqlx::query_as::<_, OpenRow>(&open_text);
-            for status in &settled {
-                query = query.bind(*status);
-            }
-            let open = query.fetch_all(pool).await?;
+            kev = engine.flag("i.is_kev"),
+            n = engine.as_bigint("count(i.id)"),
+            settled = marks(settled.len()),
+        );
+        let open_text = engine.sql(&open_sql);
+        let mut query = sqlx::query_as::<_, OpenRow>(&open_text);
+        for status in &settled {
+            query = query.bind(*status);
+        }
+        let open = query.fetch_all(pool).await?;
 
-            // No window at all asks nothing: an empty `or` has two readings, "none late" and "all late".
-            let overdue: Vec<(Option<i64>, Option<i64>, i64)> = if thresholds.is_empty() {
-                Vec::new()
-            } else {
-                let late =
-                    vec!["(i.severity = ? and i.first_seen_at < ?)"; thresholds.len()].join(" or ");
-                let sql = format!(
+        // No window at all asks nothing: an empty `or` has two readings, "none late" and "all late".
+        let overdue: Vec<(Option<i64>, Option<i64>, i64)> = if thresholds.is_empty() {
+            Vec::new()
+        } else {
+            let late =
+                vec!["(i.severity = ? and i.first_seen_at < ?)"; thresholds.len()].join(" or ");
+            let sql = format!(
                 "select i.repo_id, i.container_id, {n}
                    from t_issue i
                   where i.state = 'open' and i.triage_status not in ({settled}) and ({late}){issues_narrowed}
@@ -152,108 +138,51 @@ pub async fn estate(
                 n = engine.as_bigint("count(i.id)"),
                 settled = marks(settled.len()),
             );
-                let text = engine.sql(&sql);
-                let mut query = sqlx::query_as(&text);
-                for status in &settled {
-                    query = query.bind(*status);
-                }
-                for (severity, before) in &thresholds {
-                    query = query
-                        .bind(severity.wire_name())
-                        .bind(before.offset_date_time());
-                }
-                query.fetch_all(pool).await?
-            };
-
-            let resolved_sql = format!(
-                "select i.repo_id, i.container_id, i.severity, i.first_seen_at, i.resolved_at
-               from t_issue i where i.state = 'resolved'{issues_narrowed}"
-            );
-            let resolved = sqlx::query_as::<_, ResolvedIssueRow>(&engine.sql(&resolved_sql))
-                .fetch_all(pool)
-                .await?;
-
-            // The newest scan by id, as Java's correlated subquery reads it: two scans sharing a creation
-            // instant are not two newest scans.
-            let latest_sql = "select s.repo_id, s.container_id, s.status, s.created_at from t_scan s
-              where (s.repo_id is not null and s.id = (select max(l.id) from t_scan l where l.repo_id = s.repo_id))
-                 or (s.container_id is not null and s.id = (select max(l.id) from t_scan l where l.container_id = s.container_id))";
-            let latest = sqlx::query_as::<_, LatestRow>(latest_sql)
-                .fetch_all(pool)
-                .await?;
-            let finished_sql = format!(
-            "select s.repo_id, s.container_id, s.status, s.created_at from t_scan s
-              where (s.repo_id is not null
-                     and s.id = (select max(l.id) from t_scan l where l.repo_id = s.repo_id and l.status in ({m})))
-                 or (s.container_id is not null
-                     and s.id = (select max(l.id) from t_scan l where l.container_id = s.container_id and l.status in ({m})))",
-            m = marks(finished.len())
-        );
-            let finished_text = engine.sql(&finished_sql);
-            let mut query = sqlx::query_as::<_, LatestRow>(&finished_text);
-            for _ in 0..2 {
-                for status in &finished {
-                    query = query.bind(*status);
-                }
+            let text = engine.sql(&sql);
+            let mut query = sqlx::query_as(&text);
+            for status in &settled {
+                query = query.bind(*status);
             }
-            let latest_finished = query.fetch_all(pool).await?;
+            for (severity, before) in &thresholds {
+                query = query
+                    .bind(severity.wire_name())
+                    .bind(before.offset_date_time());
+            }
+            query.fetch_all(pool).await?
+        };
 
-            // Two reads, not a union: an untyped `null` column has no common type with a bigint on PostgreSQL.
-            let with_components: Vec<i64> = sqlx::query_scalar(
-                "select distinct repo_id from t_component where repo_id is not null",
-            )
+        let resolved_sql = format!(
+            "select i.repo_id, i.container_id, i.severity, i.first_seen_at, i.resolved_at
+               from t_issue i where i.state = 'resolved'{issues_narrowed}"
+        );
+        let resolved = sqlx::query_as::<_, ResolvedIssueRow>(&engine.sql(&resolved_sql))
             .fetch_all(pool)
             .await?;
-            let images_with_components: Vec<i64> = sqlx::query_scalar(
-                "select distinct container_id from t_component where container_id is not null",
-            )
-            .fetch_all(pool)
-            .await?;
-            let components: Vec<ScanTarget> = with_components
-                .into_iter()
-                .map(|id| ScanTarget::Repository(RepositoryId(id)))
-                .chain(
-                    images_with_components
-                        .into_iter()
-                        .map(|id| ScanTarget::Container(ContainerId(id))),
-                )
-                .collect();
-            (
-                repositories,
-                containers,
-                open,
-                overdue,
-                resolved,
-                latest,
-                latest_finished,
-                components,
-            )
-        }
-    );
 
-    let names = gate::target_names(db).await?;
-    let targets: Vec<(ScanTarget, String)> = repositories
-        .into_iter()
-        .map(|id| ScanTarget::Repository(RepositoryId(id)))
-        .chain(
-            containers
-                .into_iter()
-                .map(|id| ScanTarget::Container(ContainerId(id))),
+        // Two reads, not a union: an untyped `null` column has no common type with a bigint on PostgreSQL.
+        let with_components: Vec<i64> = sqlx::query_scalar(
+            "select distinct repo_id from t_component where repo_id is not null",
         )
-        .filter(|target| visible.permits(*target))
-        .map(|target| {
-            let name = names.get(&target).cloned().unwrap_or_default();
-            (target, name)
-        })
-        .collect();
+        .fetch_all(pool)
+        .await?;
+        let images_with_components: Vec<i64> = sqlx::query_scalar(
+            "select distinct container_id from t_component where container_id is not null",
+        )
+        .fetch_all(pool)
+        .await?;
+        let components: Vec<ScanTarget> = with_components
+            .into_iter()
+            .map(|id| ScanTarget::Repository(RepositoryId(id)))
+            .chain(
+                images_with_components
+                    .into_iter()
+                    .map(|id| ScanTarget::Container(ContainerId(id))),
+            )
+            .collect();
+        (open, overdue, resolved, components)
+    });
 
-    let overview = OverviewInput {
-        targets,
-        policies: gate::active_policies(db).await?,
-        open_issues: gate::open_issues_by_target(db, visible).await?,
-        latest_scans: by_target(latest),
-        latest_finished: by_target(latest_finished),
-    };
+    let overview = overview(db, visible).await?;
 
     Ok(EstateRows {
         overview,
@@ -298,6 +227,73 @@ pub async fn estate(
     })
 }
 
+/// The security overview's inputs over the targets `visible` permits — `GateService.overview`'s reads:
+/// the targets and their names, the policies, the open issues, each target's newest scan and its newest
+/// finished one.
+pub async fn overview(db: &Database, visible: &Visibility) -> Result<OverviewInput> {
+    let finished: Vec<&'static str> = ScanStatus::ALL
+        .iter()
+        .filter(|s| !s.is_in_flight())
+        .map(|s| s.wire_name())
+        .collect();
+    let (repositories, containers, latest, latest_finished) = on!(db, |pool, engine| {
+        let repositories: Vec<i64> = sqlx::query_scalar("select id from t_repository order by id")
+            .fetch_all(pool)
+            .await?;
+        let containers: Vec<i64> = sqlx::query_scalar("select id from t_container order by id")
+            .fetch_all(pool)
+            .await?;
+        // The newest scan by id, as Java's correlated subquery reads it: two scans sharing a creation
+        // instant are not two newest scans.
+        let latest_sql = "select s.id, s.repo_id, s.container_id, s.status, s.created_at from t_scan s
+              where (s.repo_id is not null and s.id = (select max(l.id) from t_scan l where l.repo_id = s.repo_id))
+                 or (s.container_id is not null and s.id = (select max(l.id) from t_scan l where l.container_id = s.container_id))";
+        let latest = sqlx::query_as::<_, LatestRow>(latest_sql)
+            .fetch_all(pool)
+            .await?;
+        let finished_sql = format!(
+            "select s.id, s.repo_id, s.container_id, s.status, s.created_at from t_scan s
+              where (s.repo_id is not null
+                     and s.id = (select max(l.id) from t_scan l where l.repo_id = s.repo_id and l.status in ({m})))
+                 or (s.container_id is not null
+                     and s.id = (select max(l.id) from t_scan l where l.container_id = s.container_id and l.status in ({m})))",
+            m = marks(finished.len())
+        );
+        let finished_text = engine.sql(&finished_sql);
+        let mut query = sqlx::query_as::<_, LatestRow>(&finished_text);
+        for _ in 0..2 {
+            for status in &finished {
+                query = query.bind(*status);
+            }
+        }
+        let latest_finished = query.fetch_all(pool).await?;
+        (repositories, containers, latest, latest_finished)
+    });
+    let names = gate::target_names(db).await?;
+    let targets: Vec<(ScanTarget, String)> = repositories
+        .into_iter()
+        .map(|id| ScanTarget::Repository(RepositoryId(id)))
+        .chain(
+            containers
+                .into_iter()
+                .map(|id| ScanTarget::Container(ContainerId(id))),
+        )
+        .filter(|target| visible.permits(*target))
+        .map(|target| {
+            let name = names.get(&target).cloned().unwrap_or_default();
+            (target, name)
+        })
+        .collect();
+
+    Ok(OverviewInput {
+        targets,
+        policies: gate::active_policies(db).await?,
+        open_issues: gate::open_issues_by_target(db, visible).await?,
+        latest_scans: by_target(latest),
+        latest_finished: by_target(latest_finished),
+    })
+}
+
 /// Each target's scan, keyed by the target; a status this version does not know reads as no scan —
 /// the cautious answer, which the verdict then refuses.
 fn by_target(rows: Vec<LatestRow>) -> HashMap<ScanTarget, LatestScan> {
@@ -314,6 +310,7 @@ fn by_target(rows: Vec<LatestRow>) -> HashMap<ScanTarget, LatestScan> {
             Some((
                 target,
                 LatestScan {
+                    id: row.id,
                     status,
                     created_at: Instant::from(row.created_at),
                 },

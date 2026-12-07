@@ -56,13 +56,6 @@ use vectispire_storage::checklists::{
 /// The ceiling on a proof's file: `vectispire.http.max-body.checklist-evidence`, 25 MB.
 pub const EVIDENCE_LIMIT: usize = 25 * 1024 * 1024;
 
-/// Why a sign-off is refused here: its document cannot be produced.
-const NO_DOCUMENT: &str = "Signing a checklist off renders and signs its document in the same act, which this build cannot do yet: the sign-off is refused rather than made without its document.";
-
-fn unavailable(sentence: &str) -> ApiError {
-    Refusal::Unavailable(sentence.to_owned()).into()
-}
-
 /// A project the whole-project guard let through, and the repositories it judged it by.
 struct Guarded {
     id: i64,
@@ -1861,8 +1854,8 @@ pub async fn return_to_authors(
 
 /// `POST …/checklists/{revision}/sign-off` `{edition}`: the release attestation — an approver's, with
 /// four-eyes not one of the revision's authors. Every refusal Java makes before the document is made here,
-/// in Java's order, audited where Java audits it; the sign-off itself is then refused (503): its signed
-/// document cannot be produced by this build.
+/// in Java's order, audited where Java audits it; then the revision is signed off with its document
+/// rendered and signed for it, both stored by one transaction (`crate::checklist_document`).
 pub async fn sign_off(
     State(state): State<AppState>,
     caller: Caller<Writer>,
@@ -2022,7 +2015,92 @@ pub async fn sign_off(
         .with(Members::Measured(changed))
         .into());
     }
-    Err(unavailable(NO_DOCUMENT))
+    // The revision as the transaction will leave it, and its document rendered and signed from that: the
+    // sign-off's measurements over the submission's.
+    // At the precision the columns keep: the statement signed now states the instant the row will hold.
+    let now = state.clock.now().truncated_to_micros();
+    let stored = stored_with_answers(
+        &measured,
+        MeasurementPurpose::SignOff,
+        &caller.account.username,
+        &answers_rows,
+    );
+    let mut rendered_with: BTreeMap<i64, vectispire_domain::checklists::statement::Measured> =
+        submitted
+            .iter()
+            .map(|(item, row)| {
+                (
+                    *item,
+                    vectispire_domain::checklists::document::measured(row),
+                )
+            })
+            .collect();
+    for m in &stored {
+        rendered_with.insert(
+            m.item_id,
+            crate::checklist_document::measured_of_new(m, now),
+        );
+    }
+    let signed_off = ChecklistRow {
+        status: ChecklistStatus::SignedOff.wire_name().to_owned(),
+        edition: checklist.edition + 1,
+        signed_off_at: Some(now),
+        signed_off_by: Some(caller.account.username.clone()),
+        signed_off_by_id: Some(caller.account.id),
+        sign_off_four_eyes: Some(four_eyes.required),
+        ..checklist.clone()
+    };
+    let document = crate::checklist_document::produce_signed(
+        &state,
+        crate::checklist_document::Project {
+            id: project.id,
+            name: &project.name,
+            repositories: &project.repositories,
+        },
+        &signed_off,
+        &rendered_with,
+    )
+    .await?;
+    let done = store::transition(
+        &state.db,
+        &checklist,
+        seen,
+        &Transition::SignOff {
+            by: person(&caller),
+            four_eyes: four_eyes.required,
+            document: &document.row(project.id),
+        },
+        &stored,
+        now,
+    )
+    .await?;
+    if !done {
+        return Err(revision::changed_meanwhile(checklist.revision).into());
+    }
+    state
+        .audit(caller.record(
+            AuditOperation::ChecklistSignedOff,
+            resource(&project, checklist.revision),
+            format!(
+                "Checklist of project \"{}\", revision {} signed off, submitted by {}; four-eyes {}{}; signed document SHA-256 {}.",
+                project.name,
+                checklist.revision,
+                checklist.submitted_by.as_deref().unwrap_or("null"),
+                if four_eyes.required {
+                    format!(
+                        "required, and the signer is none of its authors ({})",
+                        revision::names(&authors)
+                    )
+                } else {
+                    "not required".to_owned()
+                },
+                tally(&measured),
+                document.sha256
+            ),
+        ))
+        .await;
+    let checklist = reread(&state, &checklist).await?;
+    Ok(Json(view(&state, &project, &checklist).await?))
 }
 
 #[cfg(test)]

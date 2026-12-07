@@ -2,11 +2,14 @@
 
 mod account_requests;
 mod accounts;
+mod advisor;
 mod agent;
+mod agent_activity;
 mod agent_plugins;
 mod agents_admin;
 mod api_inventory;
 mod api_keys;
+mod attestations;
 mod audit;
 mod auth;
 mod badges;
@@ -14,18 +17,27 @@ mod checklist_templates;
 mod compliance;
 mod containers;
 mod credentials;
+mod crypto;
+mod evidence_bundle;
+mod exceptions;
+mod exploration;
 mod exports;
 mod forges;
 mod gate;
 mod health;
+mod history;
 mod imports;
 mod integrations;
 mod issue_tickets;
 mod issues;
 mod licenses;
 mod mfa;
+mod notification_center;
 mod plugins;
+mod posture;
 mod project_checklists;
+mod project_documents;
+mod project_reports;
 mod projects;
 mod report_plugins;
 mod repositories;
@@ -39,6 +51,7 @@ mod siem;
 mod solutions;
 mod target_admin;
 mod teams;
+mod threat_intel;
 mod tickets;
 mod triage;
 mod verdicts;
@@ -54,6 +67,8 @@ use tower_http::services::{ServeDir, ServeFile};
 use vectispire_domain::problem::ProblemCode;
 
 pub use crate::auth::ANONYMOUS;
+/// The compliance summary over a scope, for the project export.
+pub(crate) use compliance::estate as compliance_estate;
 
 /// The ceiling on every request body a route does not set its own for (ASVS 13.1): counted as it
 /// is read, whatever its declared length.
@@ -353,6 +368,78 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
         .route(
             "/api/v1/report-plugins/{id}/manifests/{digest}/withdrawal",
             post(report_plugins::withdraw),
+        )
+        // The exploration and threat screens (`routes::exploration`, `history`, `exceptions`, `threat_intel`,
+        // `advisor`, `notification_center`, `agent_activity`).
+        .route("/api/v1/inventory/search", get(exploration::search))
+        .route("/api/v1/inventory/versions", get(exploration::versions))
+        .route("/api/v1/sbom/diff", get(exploration::diff))
+        .route("/api/v1/sbom/diff/latest", get(exploration::diff_latest))
+        .route(
+            "/api/v1/attack-surface",
+            get(exploration::attack_surface).delete(exploration::clear_attack_surface),
+        )
+        .route(
+            "/api/v1/attack-paths/overview",
+            get(exploration::attack_paths_overview),
+        )
+        .route(
+            "/api/v1/attack-paths/repositories/{id}",
+            get(exploration::attack_path),
+        )
+        .route("/api/v1/blast-radius/explore", get(exploration::explore))
+        .route("/api/v1/blast-radius/top-impact", get(exploration::top))
+        .route("/api/v1/history/repositories", get(history::repositories))
+        .route("/api/v1/history/repositories/{id}", get(history::dossier))
+        .route(
+            "/api/v1/history/repositories/{id}/export.csv",
+            get(history::csv),
+        )
+        .route("/api/v1/epss/cve/{cve}", get(threat_intel::lookup))
+        .route("/api/v1/epss/priorities", get(threat_intel::priorities))
+        .route("/api/v1/epss/sync", post(threat_intel::sync_from_epss))
+        .route("/api/v1/threat-intel/status", get(threat_intel::status))
+        .route("/api/v1/threat-intel/sync", post(threat_intel::sync))
+        .route("/api/v1/exceptions", get(exceptions::register))
+        .route("/api/v1/exceptions/{id}/reviews", post(exceptions::review))
+        .route(
+            "/api/v1/vex/ingest",
+            imports::bounded::<{ vectispire_domain::vex_ingest::BODY_LIMIT }>(post(
+                exceptions::ingest_vex,
+            )),
+        )
+        .route(
+            "/api/v1/notifications/channels",
+            get(notification_center::channels),
+        )
+        .route(
+            "/api/v1/notifications/test/{channel}",
+            post(notification_center::test),
+        )
+        .route(
+            "/api/v1/admin/agents/activity",
+            get(agent_activity::activity),
+        )
+        .route(
+            "/api/v1/admin/agents/built-in-worker",
+            get(agent_activity::built_in_worker),
+        )
+        .route(
+            "/api/v1/admin/agents/credentialed-backlog",
+            get(agent_activity::credentialed_backlog),
+        )
+        .route(
+            "/api/v1/admin/agents/non-routables",
+            get(agent_activity::non_routables),
+        )
+        .route("/api/v1/ai-advisor/status", get(advisor::status))
+        .route(
+            "/api/v1/ai-advisor/explain/issue/{id}",
+            post(advisor::explain_issue),
+        )
+        .route(
+            "/api/v1/ai-advisor/explain/cve/{cve}",
+            post(advisor::explain_cve),
         )
         .route("/api/v1/licenses/inventory", get(licenses::inventory))
         .route("/api/v1/licenses/summary", get(licenses::summary))
@@ -707,6 +794,50 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
             "/api/v1/projects/{id}/checklists/{revision}/reopen",
             post(project_checklists::reopen),
         )
+        .route(
+            "/api/v1/attestations/scans/{scan_id}",
+            get(attestations::scan),
+        )
+        .route(
+            "/api/v1/projects/{id}/checklists/{revision}/document",
+            get(project_documents::checklist_document),
+        )
+        .route(
+            "/api/v1/projects/{id}/reports",
+            get(project_reports::list).post(project_reports::request),
+        )
+        .route(
+            "/api/v1/projects/{id}/reports/{run}",
+            get(project_reports::read),
+        )
+        .route(
+            "/api/v1/projects/{id}/reports/{run}/document",
+            get(project_reports::document),
+        )
+        .route(
+            "/api/v1/report-documents/{sha256}",
+            get(project_reports::status),
+        )
+        .route(
+            "/api/v1/projects/{id}/export",
+            get(project_documents::export),
+        )
+        .route(
+            "/api/v1/schemas/project-export/{major}",
+            get(project_documents::schema),
+        )
+        .route("/api/v1/crypto/public-key.pub", get(crypto::public_key))
+        .route("/api/v1/crypto/public-keys", get(crypto::public_keys))
+        .route(
+            "/api/v1/crypto/public-keys/{file}",
+            get(crypto::public_key_by_id),
+        )
+        .route("/api/v1/crypto/verify", post(crypto::verify))
+        .route(
+            "/api/v1/crypto/cosign-cli-helper",
+            get(crypto::cosign_cli_helper),
+        )
+        .merge(posture::routes())
         .route("/actuator/health", get(health::health))
         // An unmapped API path, in Vectispire's words: deny by default.
         .route("/api/{*rest}", axum::routing::any(no_such_route))

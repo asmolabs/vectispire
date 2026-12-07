@@ -24,6 +24,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 /// A scan as the overview reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LatestScan {
+    pub id: i64,
     pub status: ScanStatus,
     pub created_at: Instant,
 }
@@ -49,7 +50,11 @@ pub struct TargetPosture {
     /// What the newest scan says, running or not.
     pub observation: Observation,
     pub last_scan: Option<LatestScan>,
-    /// The gate's verdict on the newest finished scan's backlog.
+    /// The gate's verdict on the newest finished scan's backlog — the one `POST /gate` answers.
+    pub verdict: gate::GateVerdict,
+    /// The policy it was judged under.
+    pub policy: gate::ResolvedPolicy,
+    /// `verdict.passed`.
     pub passed: bool,
 }
 
@@ -124,6 +129,8 @@ pub fn overview(input: &OverviewInput) -> Result<Vec<TargetPosture>, CoverageUnm
                 observation: Observation::of(last_scan.map(|scan| scan.status)),
                 last_scan,
                 passed: verdict.passed,
+                verdict,
+                policy: resolved,
             })
         })
         .collect()

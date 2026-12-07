@@ -9,9 +9,11 @@ mod api_keys;
 mod audit_log;
 mod auth;
 mod compliance;
+mod compliance_history;
 mod containers;
 mod credentials;
 mod dashboard;
+mod exploration;
 mod forges;
 mod gate_policies;
 mod integrations;
@@ -19,7 +21,9 @@ mod issue_tickets;
 mod issues;
 mod licenses;
 mod plugins;
+mod posture;
 mod project;
+mod remediation;
 mod repositories;
 mod repository_apis;
 mod rule_sets;
@@ -29,6 +33,7 @@ mod settings;
 mod solutions;
 mod targets;
 mod teams;
+mod threats;
 mod words;
 
 pub use account::{Enrolment, MyAccount, SecondFactorPanel, grouped};
@@ -42,12 +47,21 @@ pub use auth::{ChangePassword, Login, SecondStep, SecondStepForm, second_step_re
 pub use compliance::{
     Compliance, ComplianceMatrix, FrameworkControls, StatementOfApplicability, StatementTable,
 };
+pub use compliance_history::{ComplianceHistory, HistorySeries, because};
 pub use containers::Containers;
 pub use credentials::{
     AddGitTokenForm, AddSshKeyForm, Credential, Credentials, GitTokenTable, SshKeyTable,
     encryption_words,
 };
-pub use dashboard::Dashboard;
+pub use dashboard::{
+    BacklogBySeverity, Dashboard, FailingTargets, GradeDistribution, PostureBanner, RecentScans,
+    TrendChart,
+};
+pub use exploration::{
+    AttackPathCard, AttackPaths, AttackSurface, BlastRadius, BlastReportView, ComponentInventory,
+    DossierView, HistoryDossier, HistoryTable, OccurrenceTable, SbomDiffView, SurfaceView,
+    TopImpactTable, TriageHistory,
+};
 pub use forges::{
     CandidateTable, DiscoverySummary, ForgeAction, ForgeConnectionTable, ForgeConnections,
     NewConnectionForm, PreviewSummary,
@@ -60,9 +74,15 @@ pub use issues::{
 };
 pub use licenses::{LicenseTable, Licenses};
 pub use plugins::{PluginAction, PluginTable, Plugins, ReportAction, ReportPluginTable};
+pub use posture::{
+    PostureAnalytics, ProjectCompliance, Quality, QualityLists, ScopeCompliancePanel, Scoreboard,
+    ScorecardPanel, Scorecards, Security, SecurityTable, SimulationTable, SolutionCompliance,
+    recommendations,
+};
 pub use project::{
     ComponentTable, ProjectHeader, ProjectPage, TargetInventoryList, filtered, inventory_words,
 };
+pub use remediation::{CoverageNote, DebtSummary, DistributionTable, FixesTable, Remediation};
 pub use repositories::Repositories;
 pub use repository_apis::{DuplicateGroups, Duplicates, EndpointTable, RepositoryApisPage};
 pub use rule_sets::{RuleSetTable, RuleSets, coverage_line, impact_line};
@@ -75,6 +95,10 @@ pub use targets::{
     RepositoryForm, RepositoryTable, ScheduleDraft, TargetAction, deletion_body, schedule_label,
 };
 pub use teams::{ChannelPanel, TeamAction, TeamTable, Teams, deletion_consequence};
+pub use threats::{
+    ActivityView, AdviceView, ChannelTable, ExceptionTable, Exceptions, FeedStatusPanel,
+    NotificationCenter, PrioritiesTable, ScanQueue, ThreatIntel,
+};
 
 use crate::api::ApiFailure;
 use crate::app::{Route, use_lang};

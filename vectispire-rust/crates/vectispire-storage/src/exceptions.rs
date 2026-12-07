@@ -1,0 +1,276 @@
+//! The exceptions register and its periodic review — Java's `IssueRepository.findWithException…` and
+//! `IssueTriageService.review` over `t_issue` and `t_issue_triage_event`.
+//!
+//! **A restricted reader's page is read within its targets, in the statement**, and the figures are counted
+//! there too: nothing the reader cannot see is read, so nothing of it can leak through a page boundary.
+
+use crate::narrowing::targets_in;
+use crate::{Database, Result, on};
+use vectispire_domain::exceptions::{
+    Applied, Change, DECISIONS, ExceptedIssue, HistoryEntry, RegisterCounts, ReviewDecision,
+};
+use vectispire_domain::instant::Instant;
+use vectispire_domain::paging::ListWindow;
+use vectispire_domain::target::ScanTarget;
+use vectispire_domain::target_names::TargetNames;
+use vectispire_domain::triage::{Refusal, TriageOrigin};
+use vectispire_domain::visibility::Visibility;
+
+fn statuses() -> String {
+    DECISIONS
+        .iter()
+        .map(|s| format!("'{}'", s.wire_name()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The reader's register: an issue naming no target is listed to a reader of the whole estate only.
+fn narrowed(visible: &Visibility) -> String {
+    visible.as_filter().map_or_else(
+        || "1 = 1".to_owned(),
+        |targets| targets_in("i.repo_id", "i.container_id", targets),
+    )
+}
+
+#[derive(sqlx::FromRow)]
+struct Row {
+    id: i64,
+    identifier: Option<String>,
+    severity: Option<String>,
+    repo_id: Option<i64>,
+    container_id: Option<i64>,
+    triage_status: String,
+    triage_requested_status: Option<String>,
+    triage_justification: Option<String>,
+    triage_comment: Option<String>,
+    triaged_by: Option<String>,
+    triaged_at: Option<time::OffsetDateTime>,
+    triage_expires_at: Option<time::OffsetDateTime>,
+}
+
+/// One page of the register, newest decision first — a decision with no date last on both engines — each
+/// issue with its history oldest first.
+pub async fn page(
+    db: &Database,
+    visible: &Visibility,
+    window: ListWindow,
+    names: &TargetNames,
+) -> Result<Vec<(ExceptedIssue, Vec<HistoryEntry>)>> {
+    if visible.is_empty() {
+        return Ok(Vec::new());
+    }
+    let text = format!(
+        "select i.id, i.identifier, i.severity, i.repo_id, i.container_id, i.triage_status, i.triage_requested_status,
+                i.triage_justification, i.triage_comment, i.triaged_by, i.triaged_at, i.triage_expires_at
+           from t_issue i
+          where i.triage_status in ({}) and {}
+          order by case when i.triaged_at is null then 1 else 0 end, i.triaged_at desc, i.id desc
+          limit ? offset ?",
+        statuses(),
+        narrowed(visible)
+    );
+    let rows: Vec<Row> = on!(db, |pool, engine| {
+        sqlx::query_as(&engine.sql(&text))
+            .bind(i64::from(window.limit()))
+            .bind(i64::from(window.offset()))
+            .fetch_all(pool)
+            .await?
+    });
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let history: Vec<(String, Option<String>, Option<String>, time::OffsetDateTime)> =
+            on!(db, |pool, engine| {
+                sqlx::query_as(&engine.sql(
+                    "select to_status, origin, actor, occurred_at from t_issue_triage_event
+                  where issue_id = ? order by occurred_at asc, id asc",
+                ))
+                .bind(row.id)
+                .fetch_all(pool)
+                .await?
+            });
+        let target_name = match ScanTarget::of_columns(row.repo_id, row.container_id) {
+            Some(_) => Some(names.of(row.repo_id, row.container_id)),
+            None => None,
+        };
+        out.push((
+            ExceptedIssue {
+                id: row.id,
+                identifier: row.identifier,
+                severity: row.severity,
+                repository_id: row.repo_id,
+                container_id: row.container_id,
+                target_name,
+                triage_status: row.triage_status,
+                requested_status: row.triage_requested_status,
+                justification: row.triage_justification,
+                comment: row.triage_comment,
+                triaged_by: row.triaged_by,
+                triaged_at: row.triaged_at.map(Instant::from),
+                expires_at: row.triage_expires_at.map(Instant::from),
+            },
+            history
+                .into_iter()
+                .map(|(to_status, origin, actor, at)| HistoryEntry {
+                    to_status,
+                    origin,
+                    actor,
+                    occurred_at: Instant::from(at),
+                })
+                .collect(),
+        ));
+    }
+    Ok(out)
+}
+
+/// The register's figures over everything the reader may see.
+pub async fn counts(db: &Database, visible: &Visibility, now: Instant) -> Result<RegisterCounts> {
+    if visible.is_empty() {
+        return Ok(RegisterCounts::default());
+    }
+    let text = format!(
+        "select {{granted}}, {{awaiting}}, {{lapsed}}, {{never}}
+           from t_issue i
+          where i.triage_status in ({}) and {}",
+        statuses(),
+        narrowed(visible)
+    );
+    let (granted, awaiting, lapsed, never): (i64, i64, i64, i64) = on!(db, |pool, engine| {
+        let sum = |condition: &str| {
+            engine.as_bigint(&format!(
+                "coalesce(sum(case when {condition} then 1 else 0 end), 0)"
+            ))
+        };
+        let sql = text
+            .replace("{granted}", &sum("i.triage_status in ('not_affected', 'will_not_fix')"))
+            .replace("{awaiting}", &sum("i.triage_status = 'pending_approval'"))
+            .replace("{lapsed}", &sum("i.triage_expires_at is not null and i.triage_expires_at < ?"))
+            .replace(
+                "{never}",
+                &sum("not exists (select 1 from t_issue_triage_event e where e.issue_id = i.id and e.origin = 'review')"),
+            );
+        sqlx::query_as(&engine.sql(&sql))
+            .bind(now.offset_date_time())
+            .fetch_one(pool)
+            .await?
+    });
+    Ok(RegisterCounts {
+        granted,
+        awaiting_approval: awaiting,
+        lapsed,
+        never_reviewed: never,
+    })
+}
+
+#[derive(sqlx::FromRow)]
+struct Held {
+    revision: i64,
+    repo_id: Option<i64>,
+    container_id: Option<i64>,
+    triage_status: Option<String>,
+    triage_justification: Option<String>,
+    triage_expires_at: Option<time::OffsetDateTime>,
+    last_seen_scan_id: Option<i64>,
+}
+
+/// Why a review was not written.
+#[derive(Debug, thiserror::Error)]
+pub enum ReviewFailure {
+    #[error(transparent)]
+    Refused(#[from] Refusal),
+    #[error(transparent)]
+    Invalid(#[from] vectispire_domain::exceptions::InvalidReview),
+    #[error(transparent)]
+    Storage(#[from] crate::StorageError),
+}
+
+impl From<sqlx::Error> for ReviewFailure {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Storage(error.into())
+    }
+}
+
+/// Records a review of one issue's exception, by `actor`, at `now`: the issue's status, expiry and request
+/// as the outcome says, written only if nobody wrote the issue since it was read, and a history entry of
+/// origin `review` — **a confirmation writes the entry and changes nothing else**.
+pub async fn review(
+    db: &Database,
+    issue_id: i64,
+    visible: &Visibility,
+    decision: &ReviewDecision,
+    actor: &str,
+    now: Instant,
+) -> Result<(), ReviewFailure> {
+    on!(db, |pool, engine| {
+        let mut tx = pool.begin().await?;
+        let held: Option<Held> = sqlx::query_as(&engine.sql(
+            "select revision, repo_id, container_id, triage_status, triage_justification, triage_expires_at,
+                    last_seen_scan_id
+               from t_issue where id = ?",
+        ))
+        .bind(issue_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let held = held
+            .filter(|h| visible.permits_row(ScanTarget::of_columns(h.repo_id, h.container_id)))
+            .ok_or(Refusal::NotFound)?;
+        let Applied {
+            to,
+            expiry,
+            clears_request,
+        } = decision.applied_to(held.triage_status.as_deref())?;
+        let expires_at = match expiry {
+            Change::Kept => held.triage_expires_at.map(Instant::from),
+            Change::Set(at) => Some(at),
+            Change::Cleared => None,
+        };
+        if expiry != Change::Kept
+            || clears_request
+            || Some(to.wire_name()) != held.triage_status.as_deref()
+        {
+            let request_clause = if clears_request {
+                ", triage_requested_status = null"
+            } else {
+                ""
+            };
+            let updated = sqlx::query(&engine.sql(&format!(
+                "update t_issue set triage_status = ?, triage_expires_at = ?{request_clause}, revision = revision + 1
+                  where id = ? and revision = ?"
+            )))
+            .bind(to.wire_name())
+            .bind(expires_at.map(Instant::offset_date_time))
+            .bind(issue_id)
+            .bind(held.revision)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+            if updated != 1 {
+                return Err(Refusal::ChangedMeanwhile.into());
+            }
+        }
+        // A row written before triage ever ran carries no status: `under_review` is what it behaves as.
+        let from = held
+            .triage_status
+            .clone()
+            .filter(|s| !vectispire_domain::text::java_strip(s).is_empty())
+            .unwrap_or_else(|| "under_review".to_owned());
+        sqlx::query(&engine.sql(
+            "insert into t_issue_triage_event (issue_id, from_status, to_status, justification, comment, actor, origin,
+                                               occurred_at, expires_at, scan_id)
+             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ))
+        .bind(issue_id)
+        .bind(from)
+        .bind(to.wire_name())
+        .bind(held.triage_justification)
+        .bind(decision.comment.as_deref())
+        .bind(actor)
+        .bind(TriageOrigin::Review.wire_name())
+        .bind(now.offset_date_time())
+        .bind(expires_at.map(Instant::offset_date_time))
+        .bind(held.last_seen_scan_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    })
+}

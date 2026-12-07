@@ -53,6 +53,10 @@ pub struct Config {
     /// Refused bearer tokens a client may present per window (`VECTISPIRE_BEARER_FAILURES_PER_WINDOW`,
     /// `VECTISPIRE_BEARER_FAILURE_WINDOW`).
     pub bearer_failures: (u32, vectispire_domain::instant::Duration),
+    /// The document signing key (`VECTISPIRE_SIGNING_KEY[_FILE]`, a P-256 PKCS#8 PEM, read and checked here)
+    /// and the ids `VECTISPIRE_SIGNING_REVOKED_KEYS` and `VECTISPIRE_SIGNING_ADOPT_UNSEALED_KEYS` list.
+    /// `Debug` names the key by its id.
+    pub signing: crate::signing::SigningSettings,
 }
 
 impl std::fmt::Debug for Config {
@@ -66,6 +70,7 @@ impl std::fmt::Debug for Config {
             .field("outbound", &self.outbound)
             .field("scim", &self.scim)
             .field("bearer_failures", &self.bearer_failures)
+            .field("signing", &self.signing)
             .finish_non_exhaustive()
     }
 }
@@ -167,6 +172,15 @@ impl Config {
             outbound,
             scim: scim_settings(env, read_file)?,
             bearer_failures: bearer_failures(env)?,
+            signing: crate::signing::SigningSettings::new(
+                secret("VECTISPIRE_SIGNING_KEY").as_deref(),
+                &env("VECTISPIRE_SIGNING_REVOKED_KEYS").unwrap_or_default(),
+                &env("VECTISPIRE_SIGNING_ADOPT_UNSEALED_KEYS").unwrap_or_default(),
+            )
+            .map_err(|refused| ConfigError::Invalid {
+                name: "VECTISPIRE_SIGNING_KEY",
+                reason: refused.to_string(),
+            })?,
         })
     }
 }

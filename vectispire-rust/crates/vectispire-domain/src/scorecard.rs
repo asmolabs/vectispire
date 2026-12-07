@@ -7,8 +7,16 @@
 //! carries, so the formula, the bands and the counting are Java's too — two control planes reading
 //! one database must publish the same letter.
 
-use crate::text::java_equals_ignore_case;
 use serde::{Deserialize, Serialize};
+
+pub mod card;
+pub mod simulation;
+
+pub use card::{
+    Coverage, GradeCount, Graded, Names, PortfolioScorecard, ScopeReads, SecurityScorecard,
+    Subject, TargetGrade, TargetRow, Terms, WeakestTarget, grade_each, portfolio, scope_card,
+    target_card,
+};
 
 wire_enum! {
     /// A letter grade, or no data, which is not a grade — Java's `SecurityGrade`, by its constants'
@@ -122,31 +130,7 @@ impl Counts {
     /// or medium a low; an exploited issue counts in its own class.
     #[must_use]
     pub fn of(rows: &[GradingRow], licences: u64) -> Self {
-        let mut counts = Self {
-            licences,
-            ..Self::default()
-        };
-        for row in rows {
-            let open = row.state.as_deref().is_none_or(|state| {
-                !java_equals_ignore_case("closed", state)
-                    && !java_equals_ignore_case("resolved", state)
-            });
-            if !open {
-                continue;
-            }
-            let class = if row.kev {
-                &mut counts.exploited
-            } else {
-                match row.severity.as_deref().map(str::to_uppercase).as_deref() {
-                    Some("CRITICAL") => &mut counts.critical,
-                    Some("HIGH") => &mut counts.high,
-                    None | Some("MEDIUM") => &mut counts.medium,
-                    Some(_) => &mut counts.low,
-                }
-            };
-            *class += row.count;
-        }
-        counts
+        card::Terms::of(rows).weighed(licences)
     }
 
     /// `Σ wₛ·nₛ` — the risk points.
@@ -163,11 +147,18 @@ impl Counts {
             + n(self.licences) * weights.licence
     }
 
+    /// `CandidateScore.exact`: `100 × exp(−Σ wₛ·nₛ / k)`, unrounded and uncapped — what still orders two
+    /// targets both rounded to one.
+    #[must_use]
+    pub fn exact(self, weights: Weights) -> f64 {
+        100.0 * (-self.risk_points(weights) / weights.k).exp()
+    }
+
     /// `CandidateScore.of(counts).score()`: `100 × exp(−Σ wₛ·nₛ / k)`, rounded, never below one, held at
     /// [`EXPLOITED_CAP`] when anything open is exploited.
     #[must_use]
     pub fn score(self, weights: Weights) -> i64 {
-        let exact = 100.0 * (-self.risk_points(weights) / weights.k).exp();
+        let exact = self.exact(weights);
         // In (0, 100]: `Math.round` and `f64::round` agree on a positive value, and it fits.
         #[allow(clippy::cast_possible_truncation)]
         let rounded = exact.round() as i64;

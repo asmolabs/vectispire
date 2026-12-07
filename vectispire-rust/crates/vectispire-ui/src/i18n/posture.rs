@@ -1,0 +1,224 @@
+//! The posture screens' words — the dashboard, the security and quality overviews, the scorecards, the
+//! remediation views, the posture analytics and the compliance progression — in English and in French
+//! (the French from Angular's `dashboard.*`, `security.*`, `quality.*`, `remediation.*`, `scorecard.*` and
+//! `compliance_history.*`). **Each word is written with both languages or not at all.**
+
+use super::Lang;
+use vectispire_domain::compliance::history::Movement;
+use vectispire_domain::issue::Severity;
+use vectispire_domain::scorecard::SecurityGrade;
+
+macro_rules! words {
+    ($( $variant:ident => $en:literal, $fr:literal; )+) => {
+        /// A word of the posture screens.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum Words {
+            $( $variant ),+
+        }
+
+        impl Words {
+            #[must_use]
+            pub const fn get(self, lang: Lang) -> &'static str {
+                match (self, lang) {
+                    $( (Self::$variant, Lang::En) => $en, (Self::$variant, Lang::Fr) => $fr, )+
+                }
+            }
+        }
+    };
+}
+
+words! {
+    MenuSecurity => "Security", "Sécurité";
+    MenuQuality => "Quality", "Qualité";
+    MenuRemediation => "Remediation", "Remédiation";
+    MenuPosture => "Posture", "Posture";
+    MenuScorecards => "Scorecards", "Scorecards";
+    MenuComplianceHistory => "Compliance history", "Historique de conformité";
+
+    Loading => "Loading…", "Chargement…";
+    LoadFailed => "Could not load this view.", "Impossible de charger cette vue.";
+    Nothing => "Nothing to show.", "Rien à afficher.";
+    Dash => "—", "—";
+
+    DashboardSubtitle => "Where the estate you see stands, and what moved.", "Où en est le parc que vous voyez, et ce qui a bougé.";
+    PostureFailing => "{{failing}} of {{total}} targets fail their policy", "{{failing}} cibles sur {{total}} échouent à leur politique";
+    PostureKev => "Actively exploited (KEV)", "Activement exploitées (KEV)";
+    PostureNeverScanned => "Never scanned", "Jamais analysées";
+    PostureLastScanFailed => "Last scan failed", "Dernière analyse en échec";
+    PostureOverdue => "Past their remediation deadline", "Hors délai de remédiation";
+    BacklogTitle => "Open backlog by severity", "Backlog ouvert par sévérité";
+    BacklogHint => "Settled triage decisions are left out, as on the issues list with “unsettled”.", "Les décisions de tri arrêtées sont exclues, comme dans la liste des problèmes filtrée « non tranchés ».";
+    QualityApart => "Quality findings, apart (they block nothing): {{count}}", "Constats qualité, à part (ils ne bloquent rien) : {{count}}";
+    FailingTitle => "Targets failing their policy", "Cibles en échec de politique";
+    NotObserved => "not observed", "non observée";
+    RecentScansTitle => "Latest scans", "Dernières analyses";
+    TrendTitle => "Open backlog over time", "Backlog ouvert dans le temps";
+    TrendDays => "{{days}} days", "{{days}} jours";
+    TrendMean => "Mean time to resolve in the window: {{days}} days, over {{count}} resolution(s).", "Délai moyen de résolution sur la période : {{days}} jours, sur {{count}} résolution(s).";
+    TrendNoMean => "Nothing was resolved in the window.", "Rien n'a été résolu sur la période.";
+    TrendFormulaChanged => "The grades changed formula on {{day}} (decision 0036).", "Les notes ont changé de formule le {{day}} (décision 0036).";
+
+    ColTarget => "Target", "Cible";
+    ColKind => "Kind", "Type";
+    ColVerdict => "Verdict", "Verdict";
+    ColPolicy => "Policy", "Politique";
+    ColObservation => "Observation", "Observation";
+    ColLastScan => "Last scan", "Dernière analyse";
+    ColViolations => "Violations", "Violations";
+    ColStatus => "Status", "Statut";
+    ColFindings => "Findings", "Constats";
+    ColDate => "Date", "Date";
+    ColScore => "Score", "Score";
+    ColGrade => "Grade", "Note";
+    ColRiskPoints => "Risk points", "Points de risque";
+    ColResolved => "Resolved", "Résolus";
+    ColMttr => "MTTR (days)", "MTTR (jours)";
+    ColCount => "Count", "Nombre";
+    ColSeverity => "Severity", "Sévérité";
+
+    Repository => "Repository", "Dépôt";
+    Container => "Image", "Image";
+    Passed => "Passes", "Conforme";
+    Failed => "Fails", "Échec";
+    PolicyBuiltIn => "default", "défaut";
+    PolicyTarget => "target's v{{version}}", "de la cible v{{version}}";
+    PolicyGlobal => "global v{{version}}", "globale v{{version}}";
+    ObservationOk => "observed", "observée";
+    ObservationNeverScanned => "never scanned", "jamais analysée";
+    ObservationLastScanFailed => "last scan failed", "dernière analyse en échec";
+    ObservationInProgress => "scan in progress", "analyse en cours";
+    RuleKev => "KEV", "KEV";
+    RuleSeverity => "Severity", "Sévérité";
+    RuleCoverage => "Coverage", "Couverture";
+    RuleObservation => "Observation", "Observation";
+
+    SecurityTitle => "Security posture", "Posture de sécurité";
+    SecuritySubtitle => "Every target you see, judged by the gate exactly as a pipeline is.", "Chaque cible que vous voyez, jugée par le gate exactement comme un pipeline.";
+
+    QualityTitle => "Quality", "Qualité";
+    QualitySubtitle => "The shape of the open quality backlog: a handful of rules usually make most of it.", "La forme du backlog qualité ouvert : une poignée de règles en fait souvent l'essentiel.";
+    QualityFigures => "{{open}} open, {{rules}} distinct rules, {{files}} files.", "{{open}} ouverts, {{rules}} règles distinctes, {{files}} fichiers.";
+    QualityTopRules => "Most frequent rules", "Règles les plus fréquentes";
+    QualityTopFiles => "Most affected files", "Fichiers les plus touchés";
+    QualityTopTargets => "Densest repositories", "Dépôts les plus denses";
+
+    ScorecardsTitle => "Scorecards", "Scorecards";
+    ScorecardsSubtitle => "How many of your targets read each grade, and which one first. The estate has no single grade (decision 0036).", "Combien de vos cibles ont chaque note, et laquelle d'abord. Le parc n'a pas de note unique (décision 0036).";
+    PortfolioFigures => "{{observed}} of {{total}} targets observed — {{points}} risk points open.", "{{observed}} cibles observées sur {{total}} — {{points}} points de risque ouverts.";
+    WeakestTarget => "Weakest: {{name}} — {{score}}/100", "La plus faible : {{name}} — {{score}}/100";
+    NoWeakest => "No target is observed yet.", "Aucune cible n'est encore observée.";
+    CardOf => "Scorecard of {{name}}", "Scorecard de {{name}}";
+    CardOpen => "Open: {{critical}} critical, {{high}} high, {{kev}} exploited, {{overdue}} overdue, {{licences}} disallowed licence(s).", "Ouverts : {{critical}} critiques, {{high}} élevés, {{kev}} exploités, {{overdue}} hors délai, {{licences}} licence(s) refusée(s).";
+    CardCoverage => "{{observed}}/{{total}} target(s) observed.", "{{observed}}/{{total}} cible(s) observée(s).";
+    Recommendations => "Recommendations", "Recommandations";
+    RecommendLicences => "Remediate {{count}} disallowed open source licence violation(s).", "Corriger {{count}} violation(s) de licence open source refusée(s).";
+    RecommendScan => "Complete a scan: no in-toto attestation can be issued for a target never scanned.", "Terminer une analyse : aucune attestation in-toto ne peut être émise pour une cible jamais analysée.";
+    RecommendKev => "Urgent: eliminate {{count}} actively exploited CISA KEV vulnerability(ies).", "Urgent : éliminer {{count}} vulnérabilité(s) activement exploitée(s) (CISA KEV).";
+    RecommendCritical => "Prioritise the resolution of {{count}} critical issue(s).", "Prioriser la résolution de {{count}} problème(s) critique(s).";
+    RecommendHigh => "Schedule the remediation of {{count}} high issue(s).", "Planifier la remédiation de {{count}} problème(s) élevé(s).";
+    RecommendOverdue => "Resolve {{count}} issue(s) past their remediation deadline.", "Résoudre {{count}} problème(s) hors délai de remédiation.";
+    RecommendCoverage => "Scan the {{never}} target(s) never scanned: the score covers {{observed}}/{{total}} target(s), and is capped at that share.", "Analyser les {{never}} cible(s) jamais analysée(s) : le score couvre {{observed}}/{{total}} cible(s) et est plafonné à cette part.";
+    RecommendMaintain => "Maintain the current posture with continuous automated scanning.", "Maintenir la posture actuelle par des analyses automatiques continues.";
+    Open => "Open", "Ouvrir";
+
+    SimulationTitle => "Simulate other weights (experimental)", "Simuler d'autres poids (expérimental)";
+    SimulationHint => "Nothing is stored and no card, badge or ranking changes. Left empty, a weight is the production one.", "Rien n'est enregistré et aucune carte, badge ou classement ne change. Laissé vide, un poids est celui de production.";
+    SimulationRun => "Simulate", "Simuler";
+    SimulationCurrent => "Current", "Actuel";
+    SimulationCandidate => "Candidate", "Candidat";
+    SimulationWeakest => "Weakest link", "Maillon faible";
+    SimulationScopes => "Projects and solutions", "Projets et solutions";
+    SimulationPartial => "partial", "partiel";
+
+    ScopeTitle => "Compliance and score of {{name}}", "Conformité et score de {{name}}";
+    ScopePartial => "You see {{count}} of its targets; the figures cover those alone.", "Vous en voyez {{count}} cible(s) ; les chiffres ne couvrent que celles-ci.";
+    ScopeWhole => "{{count}} target(s).", "{{count}} cible(s).";
+
+    RemediationTitle => "Remediation", "Remédiation";
+    RemediationSubtitle => "What the open backlog costs, which upgrades close the most of it, and how long fixes really take.", "Ce que coûte le backlog ouvert, quelles mises à jour en ferment le plus, et le temps réel des corrections.";
+    DebtFigures => "{{open}} open issue(s): about {{hours}} hours, {{days}} person-days.", "{{open}} problème(s) ouvert(s) : environ {{hours}} heures, {{days}} jours-personne.";
+    DebtBuckets => "Vulnerabilities {{vuln}} h · secrets {{secrets}} h · code {{sast}} h · IaC {{iac}} h · licences {{licence}} h · end of life {{eol}} h", "Vulnérabilités {{vuln}} h · secrets {{secrets}} h · code {{sast}} h · IaC {{iac}} h · licences {{licence}} h · fin de vie {{eol}} h";
+    FixesTitle => "Upgrades worth doing first", "Mises à jour à faire en premier";
+    ColPackage => "Package", "Paquet";
+    ColUpgrade => "Upgrade", "Mise à jour";
+    ColCves => "CVEs closed", "CVE fermées";
+    ColLeverage => "Leverage", "Levier";
+    ColTargets => "Targets", "Cibles";
+    NoFixPublished => "no fixed version published", "aucune version corrigée publiée";
+    CoverageTitle => "What upgrades cannot close", "Ce que les mises à jour ne ferment pas";
+    CoverageFigures => "{{addressable}} of {{open}} open finding(s) can be closed by an upgrade; {{beyond}} cannot.", "{{addressable}} constat(s) ouvert(s) sur {{open}} peuvent être fermés par une mise à jour ; {{beyond}} non.";
+    FamilyUnpackaged => "vulnerabilities naming no package", "vulnérabilités sans paquet";
+    DistributionTitle => "Remediation time, per severity", "Délai de remédiation, par sévérité";
+    ColDeadline => "Deadline (days)", "Délai (jours)";
+    ColWithin => "Within", "Dans le délai";
+    ColLate => "Late", "En retard";
+    ColMedian => "Median (days)", "Médiane (jours)";
+    ColNinetieth => "90th percentile (days)", "90e percentile (jours)";
+    ColOpenOverdue => "Open, overdue", "Ouverts, en retard";
+    ColOldest => "Oldest open (days)", "Plus ancien ouvert (jours)";
+
+    AnalyticsTitle => "Posture over time", "Posture dans le temps";
+    AnalyticsFigures => "{{opened}} opened, {{resolved}} resolved in {{days}} days — {{rate}} % net resolution, MTTR {{mttr}} days.", "{{opened}} ouverts, {{resolved}} résolus en {{days}} jours — {{rate}} % de résolution nette, MTTR {{mttr}} jours.";
+    ScoreboardTitle => "Maturity ranking", "Classement de maturité";
+
+    HistoryTitle => "Compliance progression", "Progression de la conformité";
+    HistorySubtitle => "Each framework's verdict month by month, with what plausibly moved it. A series whose estate kept changing has a shape, not a trend.", "Le verdict de chaque référentiel mois par mois, avec ce qui l'a vraisemblablement fait bouger. Une série dont le parc a changé a une forme, pas une tendance.";
+    HistoryComparable => "Comparable month to month.", "Comparable d'un mois à l'autre.";
+    HistoryNotComparable => "Not comparable: the estate or the rules moved.", "Non comparable : le parc ou les règles ont bougé.";
+    HistoryEmpty => "No month has been captured yet.", "Aucun mois n'a encore été capturé.";
+    ColPeriod => "Month", "Mois";
+    ColDelta => "Change", "Écart";
+    ColWhy => "Why", "Pourquoi";
+    MovementFirst => "First capture for this framework: nothing to compare it against yet.", "Première capture pour ce référentiel : rien à quoi la comparer encore.";
+    MovementGrew => "{{count}} target(s) more than last month. A score that falls here is the cost of watching wider, not a regression.", "{{count}} cible(s) de plus que le mois dernier. Un score qui baisse ici est le prix d'une surveillance plus large, pas une régression.";
+    MovementShrank => "{{count}} target(s) fewer than last month. A score that rises here was bought by removing something.", "{{count}} cible(s) de moins que le mois dernier. Un score qui monte ici a été obtenu en retirant quelque chose.";
+    MovementRules => "The rules judging the estate changed (freshness window, end-of-life detection or code analysis).", "Les règles qui jugent le parc ont changé (fenêtre de fraîcheur, détection de fin de vie ou analyse de code).";
+    MovementImproved => "Same estate, same rules, {{count}} points up. This one is the work.", "Même parc, mêmes règles, {{count}} points de plus. Celui-ci, c'est le travail.";
+    MovementDeclined => "Same estate, same rules, {{count}} points down.", "Même parc, mêmes règles, {{count}} points de moins.";
+    MovementSteady => "Unchanged, within the noise of a single issue.", "Inchangé, dans le bruit d'un seul problème.";
+
+    SeverityCritical => "critical", "critique";
+    SeverityHigh => "high", "élevée";
+    SeverityMedium => "medium", "moyenne";
+    SeverityLow => "low", "faible";
+    SeverityNegligible => "negligible", "négligeable";
+    SeverityUnknown => "unknown", "inconnue";
+    GradeNoData => "no data", "pas de données";
+}
+
+/// A severity's word.
+#[must_use]
+pub const fn severity(lang: Lang, severity: Severity) -> &'static str {
+    match severity {
+        Severity::Critical => Words::SeverityCritical,
+        Severity::High => Words::SeverityHigh,
+        Severity::Medium => Words::SeverityMedium,
+        Severity::Low => Words::SeverityLow,
+        Severity::Negligible => Words::SeverityNegligible,
+        Severity::Unknown => Words::SeverityUnknown,
+    }
+    .get(lang)
+}
+
+/// A grade as a reader reads it: the letter, or "no data" in their language.
+#[must_use]
+pub const fn grade(lang: Lang, grade: SecurityGrade) -> &'static str {
+    match grade {
+        SecurityGrade::NoData => Words::GradeNoData.get(lang),
+        other => other.label(),
+    }
+}
+
+/// A movement's sentence template; its figure is filled by the caller.
+#[must_use]
+pub const fn movement(movement: Movement) -> Words {
+    match movement {
+        Movement::First => Words::MovementFirst,
+        Movement::EstateGrew => Words::MovementGrew,
+        Movement::EstateShrank => Words::MovementShrank,
+        Movement::RulesChanged => Words::MovementRules,
+        Movement::Improved => Words::MovementImproved,
+        Movement::Declined => Words::MovementDeclined,
+        Movement::Steady => Words::MovementSteady,
+    }
+}

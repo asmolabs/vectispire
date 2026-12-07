@@ -17,6 +17,10 @@ name = "http"
 required-features = ["db-tests"]
 
 [[test]]
+name = "exploration"
+required-features = ["db-tests"]
+
+[[test]]
 name = "checklists"
 required-features = ["db-tests"]
 
@@ -46,6 +50,10 @@ required-features = ["db-tests"]
 
 [[test]]
 name = "triage"
+required-features = ["db-tests"]
+
+[[test]]
+name = "posture"
 required-features = ["db-tests"]
 
 [[test]]
@@ -100,6 +108,14 @@ required-features = ["db-tests"]
 name = "forges"
 required-features = ["db-tests"]
 
+[[test]]
+name = "signing"
+required-features = ["db-tests"]
+
+[[test]]
+name = "documents"
+required-features = ["db-tests"]
+
 [[bin]]
 name = "vectispire"
 path = "src/main.rs"
@@ -124,6 +140,7 @@ vectispire-crypto.workspace = true
 vectispire-domain.workspace = true
 vectispire-storage.workspace = true
 webpki-roots.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
 http-body-util = "0.1"

@@ -51,7 +51,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             config.bearer_failures.0,
             config.bearer_failures.1,
         ),
-    )?;
+    )?
+    .with_signing(config.signing)?
+    .with_threat_feeds(vectispire_server::threat_feeds::FeedSources::from_env()?)?;
+    // Java's `SigningKeyService` constructor: a revoked generated key stops the start; the record of
+    // published keys is re-sealed under the current ENCRYPTION_KEY and the vouched-for keys adopted.
+    state
+        .signing
+        .start(vectispire_server::signing::Store::from(&state))
+        .await?;
     if let Some((username, password)) = &config.bootstrap {
         bootstrap(&state, username, password).await?;
     }

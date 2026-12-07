@@ -21,7 +21,10 @@ pub enum ScanTarget {
 }
 
 /// The kind as the API and the columns spell it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "lowercase")]
 pub enum TargetKind {
     Repository,
     Container,

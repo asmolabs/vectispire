@@ -151,6 +151,119 @@ pub fn to_jackson_vec<T: Serialize>(value: &T) -> serde_json::Result<Vec<u8>> {
     Ok(out)
 }
 
+/// The document as `writerWithDefaultPrettyPrinter()` writes it — Jackson 2's `DefaultPrettyPrinter`: an
+/// object's members each on a line indented two spaces a level, `" : "` between a name and its value,
+/// an array's values on one line between `[ ` and ` ]`, `{ }` and `[ ]` when empty, `\n` as the line
+/// separator; numbers and escapes as [`to_jackson_vec`] writes them. The project export and a checklist's
+/// statement are written so.
+pub fn to_jackson_pretty_vec<T: Serialize>(value: &T) -> serde_json::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut serializer = serde_json::Serializer::with_formatter(
+        &mut out,
+        JacksonPretty {
+            nesting: 0,
+            has_value: Vec::new(),
+        },
+    );
+    value.serialize(&mut serializer)?;
+    Ok(out)
+}
+
+/// `DefaultPrettyPrinter`'s state: the object nesting (an array is inline and does not count) and, per
+/// open container, whether it has written a value yet.
+#[derive(Debug)]
+struct JacksonPretty {
+    nesting: usize,
+    has_value: Vec<bool>,
+}
+
+impl JacksonPretty {
+    fn indent<W: ?Sized + io::Write>(&self, writer: &mut W) -> io::Result<()> {
+        writer.write_all(b"\n")?;
+        for _ in 0..self.nesting {
+            writer.write_all(b"  ")?;
+        }
+        Ok(())
+    }
+}
+
+impl serde_json::ser::Formatter for JacksonPretty {
+    fn write_f64<W: ?Sized + io::Write>(&mut self, writer: &mut W, value: f64) -> io::Result<()> {
+        JacksonFormatter.write_f64(writer, value)
+    }
+
+    fn write_f32<W: ?Sized + io::Write>(&mut self, writer: &mut W, value: f32) -> io::Result<()> {
+        JacksonFormatter.write_f32(writer, value)
+    }
+
+    fn write_char_escape<W: ?Sized + io::Write>(
+        &mut self,
+        writer: &mut W,
+        escape: serde_json::ser::CharEscape,
+    ) -> io::Result<()> {
+        JacksonFormatter.write_char_escape(writer, escape)
+    }
+
+    fn begin_array<W: ?Sized + io::Write>(&mut self, writer: &mut W) -> io::Result<()> {
+        self.has_value.push(false);
+        writer.write_all(b"[")
+    }
+
+    fn end_array<W: ?Sized + io::Write>(&mut self, writer: &mut W) -> io::Result<()> {
+        self.has_value.pop();
+        writer.write_all(b" ]")
+    }
+
+    fn begin_array_value<W: ?Sized + io::Write>(
+        &mut self,
+        writer: &mut W,
+        first: bool,
+    ) -> io::Result<()> {
+        if let Some(last) = self.has_value.last_mut() {
+            *last = true;
+        }
+        writer.write_all(if first { b" " } else { b", " })
+    }
+
+    fn end_array_value<W: ?Sized + io::Write>(&mut self, _writer: &mut W) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn begin_object<W: ?Sized + io::Write>(&mut self, writer: &mut W) -> io::Result<()> {
+        self.nesting += 1;
+        self.has_value.push(false);
+        writer.write_all(b"{")
+    }
+
+    fn end_object<W: ?Sized + io::Write>(&mut self, writer: &mut W) -> io::Result<()> {
+        self.nesting = self.nesting.saturating_sub(1);
+        if self.has_value.pop().unwrap_or(false) {
+            self.indent(writer)?;
+        } else {
+            writer.write_all(b" ")?;
+        }
+        writer.write_all(b"}")
+    }
+
+    fn begin_object_key<W: ?Sized + io::Write>(
+        &mut self,
+        writer: &mut W,
+        first: bool,
+    ) -> io::Result<()> {
+        if let Some(last) = self.has_value.last_mut() {
+            *last = true;
+        }
+        if !first {
+            writer.write_all(b",")?;
+        }
+        self.indent(writer)
+    }
+
+    fn begin_object_value<W: ?Sized + io::Write>(&mut self, writer: &mut W) -> io::Result<()> {
+        writer.write_all(b" : ")
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct JacksonFormatter;
 
