@@ -56,6 +56,10 @@ pub fn Login() -> Element {
     let mut password = use_signal(String::new);
     let mut code = use_signal(String::new);
     let mut pending = use_signal(|| None::<Pending>);
+    // The server answered `account-throttled`: the account's budget across clients is spent, and from a
+    // place it does not know, only the password with the second factor goes through.
+    let mut budget_spent = use_signal(|| false);
+    let mut code_with_password = use_signal(String::new);
     // Where the person was going, and what the provider's redirect back says — read once.
     let arrival = use_hook(|| {
         let (path, query) = location();
@@ -100,10 +104,14 @@ pub fn Login() -> Element {
             let api = api.clone();
             busy.set(true);
             spawn(async move {
-                match api.login(username(), password()).await {
+                let sent_code =
+                    Some(code_with_password()).filter(|c| budget_spent() && !c.trim().is_empty());
+                match api.login(username(), password(), sent_code).await {
                     // The password is forgotten as soon as it has been answered, whatever the answer.
                     Ok(answer) => {
                         password.set(String::new());
+                        code_with_password.set(String::new());
+                        budget_spent.set(false);
                         match (answer.token, answer.user, answer.mfa_token) {
                             (Some(token), Some(user), _) => {
                                 session.set(Some(Session { token, user }));
@@ -120,7 +128,11 @@ pub fn Login() -> Element {
                     Err(failure) if failure.status == 401 => {
                         error.set(Some(Text::AuthErrorInvalidCredentials.get(l).to_owned()));
                     }
-                    Err(failure) => error.set(Some(failure_text(l, &failure))),
+                    Err(failure) => {
+                        code_with_password.set(String::new());
+                        budget_spent.set(failure.code.as_deref() == Some("account-throttled"));
+                        error.set(Some(failure_text(l, &failure)));
+                    }
                 }
                 busy.set(false);
             });
@@ -190,6 +202,12 @@ pub fn Login() -> Element {
                 label { r#for: "password", {Text::AuthPasswordLabel.get(l)} }
                 input { id: "password", r#type: "password", autocomplete: "current-password", required: true, value: "{password}",
                     oninput: move |e| password.set(e.value()) }
+                if budget_spent() {
+                    label { r#for: "mfa-code-with-password", {AccessWords::MfaCodeLabel.get(l)} }
+                    input { id: "mfa-code-with-password", autocomplete: "one-time-code", inputmode: "text",
+                        maxlength: "16", value: "{code_with_password}",
+                        oninput: move |e| code_with_password.set(e.value()) }
+                }
                 if let Some(message) = error() {
                     p { class: "error", role: "alert", "{message}" }
                 }

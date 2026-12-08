@@ -18,11 +18,10 @@
 
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
-use axum::extract::{ConnectInfo, FromRequestParts};
+use axum::extract::FromRequestParts;
 use axum::http::{HeaderMap, Method, StatusCode, header, request::Parts};
 use std::collections::HashMap;
 use std::marker::PhantomData;
-use std::net::SocketAddr;
 use std::sync::Mutex;
 use vectispire_domain::api_key::{ApiKeyScope, java_attribution};
 use vectispire_domain::audit::AuditOperation;
@@ -209,8 +208,9 @@ key_scope!(
     ExportScope => ApiKeyScope::Export
 );
 
-/// Where a request came from. The peer address: `X-Forwarded-For` is not read until trusted
-/// proxies are configurable — believing it from anyone would let a client choose its throttle key.
+/// Where a request came from: the client the trusted proxies resolved at the head of the chain
+/// ([`crate::client_address`]) — the peer itself when no proxy is trusted, since believing
+/// `X-Forwarded-For` from anyone would let a client choose its throttle key and its audit address.
 #[derive(Debug, Clone)]
 pub struct Client {
     pub address: String,
@@ -234,12 +234,14 @@ impl Client {
 
 fn client_of(parts: &Parts) -> Client {
     Client {
+        // A request that never crossed the resolving layer has only its peer — what Java's
+        // `resolvedClientAddress` answers.
         address: parts
             .extensions
-            .get::<ConnectInfo<SocketAddr>>()
+            .get::<crate::client_address::ResolvedClient>()
             .map_or_else(
-                || "unknown".to_owned(),
-                |ConnectInfo(peer)| peer.ip().to_string(),
+                || crate::client_address::peer_of(&parts.extensions),
+                |resolved| resolved.0.clone(),
             ),
         user_agent: parts
             .headers
@@ -517,16 +519,21 @@ pub async fn resolve_key(state: &AppState, presented: &str) -> ApiResult<Option<
     Ok(None)
 }
 
-/// Requests per key per minute (`vectispire.security.api-key-requests-per-minute`): a leaked or looping
-/// key cannot flood the control plane.
-const KEY_REQUESTS_PER_MINUTE: f64 = 600.0;
 /// Budgets remembered at once; the least recently used is forgotten past it.
 const TRACKED_KEYS: usize = 10_000;
 
-/// One bucket per integration key, refilled greedily — `CredentialConfinement`'s.
-#[derive(Debug, Default)]
+/// One bucket per integration key, refilled greedily — `CredentialConfinement`'s, its size
+/// `VECTISPIRE_API_KEY_REQUESTS_PER_MINUTE`. Per process, as Java's is.
+#[derive(Debug)]
 pub struct KeyBudget {
+    per_minute: f64,
     buckets: Mutex<HashMap<String, Bucket>>,
+}
+
+impl Default for KeyBudget {
+    fn default() -> Self {
+        Self::new(crate::controls::API_KEY_REQUESTS_PER_MINUTE)
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -536,9 +543,24 @@ struct Bucket {
 }
 
 impl KeyBudget {
+    /// A budget of `per_minute` requests a key, refilled over a minute; zero is the shipped 600, as Java
+    /// reads a zero.
+    #[must_use]
+    pub fn new(per_minute: u32) -> Self {
+        let per_minute = if per_minute == 0 {
+            crate::controls::API_KEY_REQUESTS_PER_MINUTE
+        } else {
+            per_minute
+        };
+        Self {
+            per_minute: f64::from(per_minute),
+            buckets: Mutex::default(),
+        }
+    }
+
     /// Takes one request from the key's budget, or refuses with how long to wait.
     fn spend(&self, key_id: &str, now: Instant) -> ApiResult<()> {
-        let per_second = KEY_REQUESTS_PER_MINUTE / 60.0;
+        let per_second = self.per_minute / 60.0;
         let mut buckets = self
             .buckets
             .lock()
@@ -553,11 +575,11 @@ impl KeyBudget {
             }
         }
         let bucket = buckets.entry(key_id.to_owned()).or_insert(Bucket {
-            tokens: KEY_REQUESTS_PER_MINUTE,
+            tokens: self.per_minute,
             refilled_at: now,
         });
         let elapsed = (now - bucket.refilled_at).as_seconds_f64().max(0.0);
-        bucket.tokens = (bucket.tokens + elapsed * per_second).min(KEY_REQUESTS_PER_MINUTE);
+        bucket.tokens = (bucket.tokens + elapsed * per_second).min(self.per_minute);
         bucket.refilled_at = now;
         if bucket.tokens >= 1.0 {
             bucket.tokens -= 1.0;

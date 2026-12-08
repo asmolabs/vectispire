@@ -30,12 +30,12 @@ unique, clés publiées — et un test appelle chaque route sans identifiant pou
 | Limite | Valeur | Portée | Réponse |
 |---|---|---|---|
 | Tentatives sur une porte qui vérifie un secret (connexion, code et retrait du second facteur, changement de mot de passe, échange du relais) | 10 / minute, rechargées en continu (`VECTISPIRE_SECURITY_LOGIN_ATTEMPTS_PER_WINDOW`, `…_LOGIN_ATTEMPT_WINDOW`) ; 10 000 adresses au plus | par adresse (/64 en IPv6), avant toute recherche | 429, `Retry-After`, `X-Rate-Limit-Retry-After-Seconds` |
-| Échecs de connexion d'un compte depuis un client | 5 / 15 min | par compte **et** par nom saisi (casse repliée), par adresse | 429, `Retry-After`, `retryAfterSeconds` |
-| Échecs de connexion d'un compte depuis partout | 50 / 15 min | par compte et par nom saisi | idem |
-| Échecs de connexion d'un client, tous comptes | 20 / 15 min | par adresse | idem |
+| Échecs de connexion d'un compte depuis un client | 5 / 15 min (`VECTISPIRE_SIGN_IN_FAILURES_PER_ACCOUNT_FROM_CLIENT`) | par compte **et** par nom saisi (replié comme la collation le replie), par client — comptés dans `t_login_attempt` par toutes les instances | 429, `Retry-After`, `retryAfterSeconds` |
+| Échecs de connexion d'un compte depuis partout | 50 / 15 min (`VECTISPIRE_SIGN_IN_FAILURES_PER_ACCOUNT`), un **budget** : au-delà, seul un client qui s'est connecté au compte depuis moins de `VECTISPIRE_SIGN_IN_KNOWN_CLIENT_RETENTION` (30 jours) atteint le mot de passe, ou un client qui envoie le second facteur avec | par compte et par nom saisi | 429 `account-throttled` avant toute dérivation ; avec un code, à une échéance d'une seconde |
+| Échecs de connexion d'un client, tous comptes | 20 / 15 min (`VECTISPIRE_SIGN_IN_FAILURES_PER_CLIENT`) | par client | 429, `Retry-After`, `retryAfterSeconds` |
 | Codes du second facteur | 3 par défi (cinq minutes, 10 000 défis vivants au plus) ; 5 mauvais codes par compte en 15 minutes, à travers les défis et le retrait, comptés avant d'être vérifiés | par défi, par compte | 401 pour un mauvais code ; au-delà du plafond le facteur est verrouillé pour la fenêtre et aucun défi n'est émis, `MFA_FAILURE_CEILING` signalé |
 | Identifiants porteurs refusés (jetons de session, clés d'API, jeton SCIM) | 60 / 5 min (`VECTISPIRE_BEARER_FAILURES_PER_WINDOW`, `_WINDOW`) ; seuls les échecs, seules les requêtes qui en portent un | par adresse (/64 en IPv6) | 429, `Retry-After`, `retryAfterSeconds` ; une entrée `ACCESS_DENIED` quand le budget s'épuise, signalée au SIEM (`BEARER_TOKEN_THROTTLED`) |
-| Requêtes d'une clé d'API d'intégration | 600 / minute, fixe | par clé | 429 |
+| Requêtes d'une clé d'API d'intégration | 600 / minute sauf si `VECTISPIRE_API_KEY_REQUESTS_PER_MINUTE` en dit autrement | par clé, par processus | 429 |
 | Livraisons du webhook des gestionnaires de tickets | 300 / minute | par adresse (/64 en IPv6), avant qu'aucun secret ne soit lu | 429, `Retry-After` ; refus audités avec parcimonie |
 | Dérivations Argon2 simultanées | 4, attente 10 s | processus | 503, `Retry-After: 5` |
 | Corps de requête | 1 Mio sauf si la route fixe le sien (classeur de checklist 10 Mio, preuve de checklist 25 Mio, chaque import le sien) | route | 413 |
@@ -45,11 +45,13 @@ unique, clés publiées — et un test appelle chaque route sans identifiant pou
 connaît un nom ne verrouille pas son titulaire, qui se connecte depuis une autre adresse. Une connexion
 réussie remet à zéro les compteurs qu'elle prouve (ce compte, ce nom, ce client) et eux seuls.
 
-**Écart avec Java, assumé pour cette version** : les fenêtres sont tenues en mémoire, par processus
-(Java les partage dans `t_rate_window` et `t_login_attempt`), et le budget global ne laisse pas passer un
-client connu du compte. Une installation de cette version tourne donc en **une seule instance**. Les
-adresses sont celles du pair : `X-Forwarded-For` n'est pas lu (les proxys de confiance ne sont pas portés),
-si bien que derrière un proxy tous les clients partagent une adresse.
+**Le client** est l'adresse que résolvent les proxys de confiance (`VECTISPIRE_TRUSTED_PROXIES`, la règle
+de Java) : le pair, ou derrière un proxy du déploiement le saut qu'il nomme — si bien que derrière un
+répartiteur chaque client garde ses propres plafonds. **Partagés par toutes les instances** : le throttle
+des mots de passe et le budget du second facteur (`t_login_attempt`) et les clients connus
+(`t_sign_in_client`). **Par processus, comme en Java** : le seau des portes, le plafond des porteurs et le
+budget d'une clé. **Écart avec Java, assumé pour cette version** : le plafond du webhook n'est tenu que par
+processus, là où Java le compte aussi entre instances dans `t_rate_window`.
 
 **Non comptées** : les requêtes d'une session ouverte. Une personne peut demander des documents (PDF,
 exports, lots de preuves) aussi vite qu'elle le veut, comme sur le plan de contrôle Java.
@@ -141,9 +143,11 @@ indépendant.
 de moins de 20 caractères arrête le démarrage ; la rotation lit avec les clés précédentes et dit laquelle a
 ouvert une valeur ; un second facteur ouvert sous une clé précédente est rescellé sous la courante à sa
 prochaine vérification, la clé de signature au démarrage suivant, toute autre valeur quand elle est
-enregistrée à nouveau (`docs/*/KEY_ROTATION*`). Non portés : le recensement de Java (`/actuator/encryption`),
-qui dit quand une clé précédente peut être retirée, et le fournisseur Vault Transit (une valeur `vault:` est
-refusée, jamais ouverte).
+enregistrée à nouveau (`docs/*/KEY_ROTATION*`). Le recensement de Java est servi — `GET /actuator/encryption`,
+session d'administrateur — qui compte les valeurs de chaque magasin par clé et répond `rotationFinished`
+quand une clé précédente peut être retirée ; un magasin qui en dépend encore est nommé au journal à chaque
+démarrage. Non porté : le fournisseur Vault Transit (une valeur `vault:` est comptée illisible, jamais
+ouverte).
 
 **Cycle de vie de la clé de signature des documents** : configurée (vérifiée au démarrage : une clé
 illisible, hors P-256 ou révoquée l'arrête) ou générée une fois et stockée scellée, jamais remplacée quand
@@ -164,6 +168,7 @@ est effacé à la libération et s'affiche comme l'identifiant de la clé.
 | Plan de contrôle | webhooks de notification, Slack, Teams, Discord, gestionnaires de tickets, forges, webhook SIEM, points d'accès des modèles, flux de menaces, fournisseur d'identité | HTTP(S) selon la configuration (HTTPS seul pour les forges) | celle de chaque destination (un jeton, un en-tête, des corps signés HMAC, le secret du client OIDC) | par la garde sortante et l'émetteur épinglé : chaque adresse vérifiée à chaque appel, la connexion épinglée, aucune redirection, 4 Mio et une échéance ; le fournisseur d'identité derrière la seule AC que nomme `VECTISPIRE_OIDC_CA`, si elle est donnée |
 | Plan de contrôle | le collecteur SIEM en syslog | UDP, TCP ou TLS | — | derrière la même garde ; TLS contre les racines publiques ou une AC épinglée |
 | Plan de contrôle | le relais de courriel | SMTP avec STARTTLS, exigé par défaut | utilisateur et mot de passe du relais, jamais envoyés sans TLS | configuration de l'opérateur, lue au démarrage — hors de la garde |
+| Plan de contrôle (son exécuteur intégré, actif avec `VECTISPIRE_EMBEDDED_WORKER`) | le démon Docker, les forges d'où il clone | le socket du démon ; HTTPS, SSH ou `git://` | celle du déploiement | l'exécuteur de l'agent lui-même, dans le processus ; l'URL du clonage tenue à la liste d'hôtes avant la tâche ; la clé de déploiement ouverte dans ce processus et confiée à `git` seul, jamais scellée ni envoyée |
 | Agent | le démon Docker ou l'API Kubernetes, les forges d'où il clone | le socket du démon ou TLS ; HTTPS, SSH ou `git://` | celle du déploiement | l'URL du clonage revérifiée sur le réseau de l'agent |
 
 L'agent n'a aucune voie vers la base : aucune crate de base de données n'est dans son graphe de
@@ -192,7 +197,6 @@ compilation (`crates/vectispire-agent/tests/isolation.rs`).
 | Plan de contrôle, audit | connexions réussies, échouées et bloquées, événements du second facteur, changements de mot de passe, changements de comptes, d'accès, de clés, d'agents, de paramètres et d'intégrations, décisions de triage, imports et leurs refus, exports, validations, refus d'accès | table `t_audit_log`, chaînée | colonnes typées, UTC |
 | Plan de contrôle, SIEM | les événements de sécurité de `SecurityEventType`, depuis les entrées d'audit qui les signalent et les transactions qui les causent | le collecteur : CEF en HTTP, ou syslog en UDP, TCP ou TLS, via l'outbox | CEF |
 | Agent | annonce, refus du contrat, lien en clair, scans | sortie standard | JSON (`tracing`) |
+| Plan de contrôle, miroir d'audit | chaque entrée d'audit, telle que stockée, avec son empreinte (`VECTISPIRE_AUDIT_MIRROR`) | un fichier hors de la base, en ajout, qu'un collecteur expédie hors de l'hôte | un objet JSON par ligne, les membres de Java |
 
-Jamais journalisés : mots de passe, jetons, clés, valeurs déchiffrées, l'URL complète de la base. Non
-portés : le miroir d'audit hors base (une suppression des entrées les plus récentes reste invisible à la
-chaîne), et l'événement `SLA_BREACHED`.
+Jamais journalisés : mots de passe, jetons, clés, valeurs déchiffrées, l'URL complète de la base.

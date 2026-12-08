@@ -66,6 +66,13 @@ pub fn spawn(state: &AppState) -> Vec<Job> {
             name: "forge-token-watch",
             handle: crate::forges::token_watch::spawn(state.clone()),
         },
+        // How changes reach the branches the checklists' change_review lines ask about, read through each
+        // repository's forge connection, hourly: each reading is claimed by a conditional update first, so one
+        // instance calls the forge.
+        Job {
+            name: "change-reviews",
+            handle: crate::forges::reviews::spawn(state.clone()),
+        },
         // This month's compliance capture, rewritten at every pass, and the captures past the evidence
         // window purged: hourly. The unique key on period and framework keeps two instances to one row.
         Job {
@@ -94,6 +101,19 @@ pub fn spawn(state: &AppState) -> Vec<Job> {
         Job {
             name: "checklist-reminders",
             handle: crate::reminders::spawn(state.clone()),
+        },
+        // The built-in worker: claims and runs scans on this instance's own executor when switched on, through
+        // the queue and the result path an agent uses; idle where it is off. Its claims are conditional, so two
+        // instances take a scan once.
+        Job {
+            name: "built-in-worker",
+            handle: crate::worker::spawn(state.clone()),
+        },
+        // Scans needing a credential that no executor able to be handed it serves, said in the log once a
+        // quarter hour while it holds — each instance counting its own built-in worker.
+        Job {
+            name: "credentialed-backlog",
+            handle: crate::credentialed_backlog::spawn(state.clone()),
         },
         // The report plugins' worker: idle where there is no executor; the conditional take gives each run to
         // one instance, renewed while it is carried out.

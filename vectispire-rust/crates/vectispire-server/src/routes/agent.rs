@@ -19,7 +19,6 @@ use vectispire_domain::api::{
 };
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::failure::{self, FailureKind};
-use vectispire_domain::ingest;
 use vectispire_domain::instant::Duration;
 use vectispire_domain::outbox::{Outgoing, agent_result_audit};
 use vectispire_domain::problem::ProblemCode;
@@ -27,12 +26,10 @@ use vectispire_domain::queue::Abandoned;
 use vectispire_domain::rules::{self, RuleSetResponse};
 use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::scan_artifacts::ScanArtifacts;
-use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
 use vectispire_domain::text::java_trim;
 use vectispire_storage::agents::{self, Announcement};
 use vectispire_storage::audit::Record;
 use vectispire_storage::queue;
-use vectispire_storage::{results, settings, threat_intel};
 
 /// A sign of life is written at most this often.
 const SEEN_GRANULARITY: Duration = Duration::seconds(15);
@@ -336,82 +333,33 @@ pub async fn submit_result(
         ApiError::bad_request(unreadable.to_string())
     })?;
     let no_longer_yours = || conflict("This scan is no longer yours: its results were discarded.");
-    let target = match queue::scan_target(&state.db, scan).await? {
-        Some(queue::ScanTarget {
-            repo_id: Some(id), ..
-        }) => ScanTarget::Repository(RepositoryId(id)),
-        Some(queue::ScanTarget {
-            container_id: Some(id),
-            ..
-        }) => ScanTarget::Container(ContainerId(id)),
-        _ => return Err(no_longer_yours()),
-    };
-
-    // Looked up before the transaction opens, never inside it: a write must not hold the scan's row
-    // for as long as a read of the feeds takes. And before the write, not after: findings written
-    // without their exploited-in-the-wild flag are a green verdict on an actively exploited flaw.
-    let identifiers = ingest::vulnerability_identifiers(&artifacts);
-    let enrichment = if identifiers.is_empty()
-        || settings::get(&state.db, "enrichment_enabled")
-            .await?
-            .is_some_and(|v| v != "true")
-    {
-        None
-    } else {
-        let found = threat_intel::enrichment(&state.db, &identifiers).await?;
-        Some(ingest::Enrichment {
-            epss_scores: found.epss_scores,
-            exploited: found.exploited,
-        })
-    };
-    // End of life asks a public catalogue and licences read the SBOM: both before the transaction,
-    // and each declared examined only when Java declares it — a failed lookup is not "nothing found".
-    let prepared = crate::prepare::prepare(&state, &state.end_of_life, &artifacts).await?;
-    let observed = ingest::observe_with(
-        scan,
-        target,
-        &artifacts,
-        enrichment.as_ref(),
-        prepared.extra(),
-    );
-
     // The audit entry is queued in the result's transaction (decision 0033) and appended by the relay:
     // written after the commit, a stop in between lost it, and a re-sent result is answered "no longer
     // yours", so nothing ever wrote it again. The moment of acceptance is in the description, since the
     // entry is dated when the relay writes it.
-    let now = state.clock.now();
     let attested = if agent.signing_public_key.is_some() {
         ", attestation verified."
     } else {
         " (not attested)."
     };
-    let queued = agent_result_audit::Queued {
-        scan_id: scan,
-        description: format!(
-            "Result accepted from agent \"{}\" at {now}{attested}",
-            agent.name
-        ),
-        agent_name: agent.name.clone(),
-        ip_address: Some(caller.client.address.clone()),
-        user_agent: caller.client.user_agent.clone(),
+    let audit = |now| {
+        let queued = agent_result_audit::Queued {
+            scan_id: scan,
+            description: format!(
+                "Result accepted from agent \"{}\" at {now}{attested}",
+                agent.name
+            ),
+            agent_name: agent.name.clone(),
+            ip_address: Some(caller.client.address.clone()),
+            user_agent: caller.client.user_agent.clone(),
+        };
+        Outgoing::new(agent_result_audit::TYPE, &queued)
+            .map(|message| vec![message])
+            .map_err(|error| ApiError::internal(&error))
     };
-    let audit = Outgoing::new(agent_result_audit::TYPE, &queued)
-        .map_err(|error| ApiError::internal(&error))?;
-    let submission = results::Submission {
-        scan_id: scan,
-        worker: &caller.worker(),
-        artifacts: &artifacts,
-        observed: &observed,
-        alongside: &[audit],
-        lease_until: now + state.queue.lease,
-        mail_relay: state.mail_relay(),
-    };
-    let recorded = results::record(&state.db, &submission, now)
-        .await
-        .map_err(|error| ApiError::internal(&error))?;
-    match recorded {
-        results::Recorded::NoLongerYours => Err(no_longer_yours()),
-        results::Recorded::Accepted { .. } => Ok(Json(serde_json::json!({"accepted": true}))),
+    match crate::results::take(&state, scan, &caller.worker(), &artifacts, audit).await? {
+        crate::results::Taken::NoLongerYours => Err(no_longer_yours()),
+        crate::results::Taken::Accepted => Ok(Json(serde_json::json!({"accepted": true}))),
     }
 }
 

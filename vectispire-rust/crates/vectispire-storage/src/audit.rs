@@ -7,10 +7,12 @@
 
 use crate::{Database, Result, StorageError, is_lock_failure, on};
 use sqlx::QueryBuilder;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration as Pause;
 use uuid::Uuid;
 use vectispire_domain::audit::{AuditOperation, Entry, VerifiableEntry, compute_entry_hash};
+use vectispire_domain::audit_mirror::MirroredEntry;
 use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::siem::{AuditedEntry, CefEvent, SecurityEventType};
@@ -88,11 +90,20 @@ fn siem_event(record: &Record, entry: &Entry) -> Option<CefEvent> {
     CefEvent::of_audit_entry(&audited, record.signal, entry.timestamp?)
 }
 
+/// Where each entry is copied outside the database — Java's `AuditMirror` (`VECTISPIRE_AUDIT_MIRROR`).
+/// **Must not fail the entry**: the action it describes has happened. `false` when the line could not be
+/// written; the verification then reports the entry as missing from the mirror, which is what happened.
+pub trait Mirror: std::fmt::Debug + Send + Sync {
+    fn append(&self, entry: &MirroredEntry) -> bool;
+}
+
 /// The writer. One per process: it holds the last instant it issued, so two entries of one
 /// process never share a millisecond.
 #[derive(Debug)]
 pub struct AuditWriter {
     last_issued_ms: AtomicI64,
+    /// Chosen once, at start: "some entries are mirrored" is not a state anybody can verify.
+    mirror: Option<Arc<dyn Mirror>>,
 }
 
 impl Default for AuditWriter {
@@ -113,6 +124,40 @@ impl AuditWriter {
     pub const fn new() -> Self {
         Self {
             last_issued_ms: AtomicI64::new(i64::MIN),
+            mirror: None,
+        }
+    }
+
+    /// A writer that copies every entry to `mirror` too.
+    #[must_use]
+    pub fn mirrored(mirror: Arc<dyn Mirror>) -> Self {
+        Self {
+            mirror: Some(mirror),
+            ..Self::new()
+        }
+    }
+
+    /// Whether a mirror is configured — what the verification and the compliance summary report.
+    #[must_use]
+    pub const fn has_mirror(&self) -> bool {
+        self.mirror.is_some()
+    }
+
+    /// **Mirrored before the entry's transaction commits**, as Java does: a rollback after the line is
+    /// written leaves a line the table never kept — noise the comparison reports as such; writing after the
+    /// commit would let an action that rolled back keep its entry out of the mirror entirely, the case the
+    /// mirror exists for. On a blocking thread: a file write must not hold a runtime worker.
+    async fn mirror(&self, id: Uuid, entry: &Entry, hash: &str) {
+        let Some(mirror) = &self.mirror else {
+            return;
+        };
+        let line = MirroredEntry::of(&id.to_string(), entry, hash);
+        let mirror = Arc::clone(mirror);
+        let written = tokio::task::spawn_blocking(move || mirror.append(&line))
+            .await
+            .unwrap_or(false);
+        if !written {
+            tracing::error!(entry = %id, "an audit entry is in the table but not in the mirror");
         }
     }
 
@@ -221,6 +266,7 @@ impl AuditWriter {
                 )
                 .await?;
             }
+            self.mirror(id, &entry, &hash).await;
             transaction.commit().await?;
             Ok((id, event))
         })

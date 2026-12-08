@@ -339,6 +339,86 @@ impl ChangeReviewEvidence {
         })
     }
 
+    /// `ChangeReviewEvidence.json`: the stored form, which a checklist line's look names by its SHA-256 — so
+    /// written one way, as Java's `ObjectNode` writes it: the members in its order, an absent source `null`, an
+    /// instant as `Instant.toString`, Jackson's escapes. Proven by the JVM (`tests/java_parity_change_reviews.rs`).
+    #[must_use]
+    pub fn json(&self) -> String {
+        let mut out = String::from("{");
+        put_string(&mut out, "forge", Some(&self.forge));
+        out.push(',');
+        put_string(&mut out, "project", Some(&self.project));
+        out.push(',');
+        put_string(&mut out, "branch", Some(&self.branch));
+        out.push(',');
+        put_raw(&mut out, "windowDays", &self.window_days.to_string());
+        out.push(',');
+        match &self.settings {
+            Some(settings) => {
+                out.push_str("\"settings\":{");
+                put_raw(
+                    &mut out,
+                    "requiredApprovals",
+                    &settings.required_approvals.to_string(),
+                );
+                out.push(',');
+                put_raw(
+                    &mut out,
+                    "authorApprovalPrevented",
+                    &settings.author_approval_prevented.to_string(),
+                );
+                out.push(',');
+                put_raw(
+                    &mut out,
+                    "directPushRefused",
+                    &settings.direct_push_refused.to_string(),
+                );
+                out.push(',');
+                put_string(&mut out, "described", Some(&settings.described));
+                out.push('}');
+            }
+            None => out.push_str("\"settings\":null"),
+        }
+        out.push(',');
+        put_string(&mut out, "settingsUnread", self.settings_unread.as_deref());
+        out.push(',');
+        match &self.history {
+            Some(history) => {
+                out.push_str("\"history\":{");
+                put_raw(&mut out, "complete", &history.complete.to_string());
+                out.push_str(",\"changes\":[");
+                for (index, change) in history.changes.iter().enumerate() {
+                    if index > 0 {
+                        out.push(',');
+                    }
+                    out.push('{');
+                    put_string(&mut out, "reference", Some(&change.reference));
+                    out.push(',');
+                    put_string(&mut out, "mergedAt", Some(&change.merged_at.to_string()));
+                    out.push(',');
+                    put_raw(
+                        &mut out,
+                        "peerApprovals",
+                        &change.peer_approvals.to_string(),
+                    );
+                    out.push(',');
+                    put_raw(
+                        &mut out,
+                        "authorApproved",
+                        &change.author_approved.to_string(),
+                    );
+                    out.push('}');
+                }
+                out.push_str("]}");
+            }
+            None => out.push_str("\"history\":null"),
+        }
+        out.push(',');
+        put_string(&mut out, "historyUnread", self.history_unread.as_deref());
+        out.push('}');
+        out
+    }
+
     #[must_use]
     pub fn changes(&self) -> &'static str {
         if self.forge == "gitlab" {

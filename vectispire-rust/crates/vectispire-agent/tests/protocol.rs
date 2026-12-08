@@ -16,7 +16,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use vectispire_agent::agent::Agent;
 use vectispire_agent::config::AgentConfig;
-use vectispire_agent::executor::{Assignment, ExecutionError, Executor, Probe, Scripted, Supplies};
+use vectispire_agent::executor::{
+    Assignment, ExecutionError, Executor, Probe, Scripted, Supplies, SupplyError,
+};
 use vectispire_agent::protocol::ProtocolError;
 use vectispire_crypto::attestation::{self, Report};
 use vectispire_domain::agent::{AgentId, ExecutorTarget};
@@ -806,18 +808,21 @@ async fn a_plugin_manifest_is_taken_only_when_it_hashes_to_the_digest_its_task_n
     let other = "f".repeat(64);
     let refused = supplies.plugin(&named(&other)).await;
     assert!(
-        matches!(refused, Err(ProtocolError::Mismatch(_))),
+        matches!(
+            refused,
+            Err(SupplyError::Protocol(ProtocolError::Mismatch(_)))
+        ),
         "{refused:?}"
     );
     // And a reference a path cannot carry is never sent.
     let before = plane.seen().len();
     assert!(matches!(
         supplies.plugin(&named("../../hello")).await,
-        Err(ProtocolError::Mismatch(_))
+        Err(SupplyError::Protocol(ProtocolError::Mismatch(_)))
     ));
     assert!(matches!(
         supplies.rules("../hello").await,
-        Err(ProtocolError::Mismatch(_))
+        Err(SupplyError::Protocol(ProtocolError::Mismatch(_)))
     ));
     assert_eq!(plane.seen().len(), before);
 }

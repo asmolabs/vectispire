@@ -3,7 +3,8 @@
 //! `CredentialedBacklog`). The administrator's, as the rest of the agents' administration.
 //!
 //! Whether an agent can be handed a credential is judged here, where the sealing key's reader is: it receives
-//! none, or it holds a usable sealing key — the claim's own rule ([`crate::dispatch`]).
+//! none, or it holds a usable sealing key — the claim's own rule ([`crate::dispatch`]). The built-in worker
+//! counts while it runs ([`crate::worker::BuiltInWorker::taker`]), as the queue counts it.
 
 use crate::auth::{Administrator, Caller};
 use crate::error::ApiResult;
@@ -50,7 +51,14 @@ pub async fn activity(
     let names = vectispire_storage::targets::names(&state.db).await?;
     let scans = store::active_scans(&state.db, &names).await?;
     let last_day = store::last_day(&state.db, last_day_since(now)).await?;
-    Ok(Json(Activity::of(&fleet, scans, last_day, now)))
+    let worker = state.worker.taker();
+    Ok(Json(Activity::of(
+        &fleet,
+        worker.as_ref(),
+        scans,
+        last_day,
+        now,
+    )))
 }
 
 /// `GET /api/v1/admin/agents/non-routables`: the pending scans requiring a label no enabled agent carries.
@@ -60,7 +68,11 @@ pub async fn non_routables(
 ) -> ApiResult<Json<Vec<UnroutableLabel>>> {
     let fleet = agents(&state).await?;
     let pending = store::pending_by_label(&state.db).await?;
-    Ok(Json(unroutable(&fleet, &pending)))
+    Ok(Json(unroutable(
+        &fleet,
+        state.worker.taker().as_ref(),
+        &pending,
+    )))
 }
 
 /// `GET /api/v1/admin/agents/credentialed-backlog`: the scans needing a credential that no executor able to
@@ -69,12 +81,22 @@ pub async fn credentialed_backlog(
     State(state): State<AppState>,
     _caller: Caller<Administrator>,
 ) -> ApiResult<Json<UnservedCredentialedScans>> {
-    let fleet = agents(&state).await?;
-    let waiting = store::waiting_repositories(&state.db).await?;
-    Ok(Json(unserved(&fleet, &waiting)))
+    Ok(Json(unserved_now(&state).await?))
 }
 
-/// `GET /api/v1/admin/agents/built-in-worker`: this control plane runs no built-in worker.
-pub async fn built_in_worker(_caller: Caller<Administrator>) -> Json<BuiltInWorkerState> {
-    Json(BuiltInWorkerState::absent())
+/// The credentialed scans no capable executor serves, now — what the route answers and the log's watch reads
+/// ([`crate::credentialed_backlog`]).
+pub(crate) async fn unserved_now(state: &AppState) -> ApiResult<UnservedCredentialedScans> {
+    let fleet = agents(state).await?;
+    let waiting = store::waiting_repositories(&state.db).await?;
+    Ok(unserved(&fleet, state.worker.taker().as_ref(), &waiting))
+}
+
+/// `GET /api/v1/admin/agents/built-in-worker`: whether this instance's built-in worker runs, and what its
+/// executor answered at its last round — so a scan waiting on it says why.
+pub async fn built_in_worker(
+    State(state): State<AppState>,
+    _caller: Caller<Administrator>,
+) -> Json<BuiltInWorkerState> {
+    Json(state.worker.state())
 }

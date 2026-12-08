@@ -61,11 +61,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         config.sign_in_attempts.1,
     ))?
     .with_brand(config.brand)?
+    .with_controls(config.controls)?
     .with_threat_feeds(vectispire_server::threat_feeds::FeedSources::from_env()?)?
     .with_mail(vectispire_server::mail::Relay::from_env(clock.now())?)?
-    .with_reports(report_executor(&config.reports)?)?;
+    .with_reports(report_executor(&config.reports)?)?
+    .with_worker(built_in_worker(&config.worker)?)?;
     if let Some(relay) = &state.mail {
         tracing::info!(relay = ?relay, "mail relay configured");
+    }
+    // A rotation left half-way is said at every start, store by store, while a previous key is still needed.
+    vectispire_server::encryption_census::warn_at_start(&state).await;
+    if state.trusted_proxies.none() {
+        tracing::info!(
+            "No trusted proxies configured — X-Forwarded-For is ignored. Set VECTISPIRE_TRUSTED_PROXIES when running behind a reverse proxy or a load balancer."
+        );
+    }
+    match &state.audit_mirror {
+        Some(mirror) => tracing::info!(path = %mirror.path().display(), "audit mirror configured"),
+        None => tracing::info!(
+            "No audit mirror configured (VECTISPIRE_AUDIT_MIRROR): the deletion of the newest audit entries is invisible to the chain."
+        ),
     }
     // Java's `SigningKeyService` constructor: a revoked generated key stops the start; the record of
     // published keys is re-sealed under the current ENCRYPTION_KEY and the vouched-for keys adopted.
@@ -121,6 +136,27 @@ fn report_executor(
             .map_err(|refused| format!("the report plugins' container endpoint: {refused}"))?;
     let executor: std::sync::Arc<dyn ReportExecutor> = std::sync::Arc::new(docker);
     Ok(Reports::new(Some(executor), settings))
+}
+
+/// The built-in worker on this control plane's container endpoint — off when its switch is, and this control
+/// plane then scans nothing itself: every scan is an agent's.
+fn built_in_worker(
+    settings: &vectispire_server::worker::WorkerSettings,
+) -> Result<vectispire_server::worker::BuiltInWorker, Box<dyn std::error::Error>> {
+    use vectispire_server::worker::{BuiltInWorker, docker_executor};
+    if !settings.enabled {
+        tracing::info!("VECTISPIRE_EMBEDDED_WORKER is off: no scan runs on this control plane");
+        return Ok(BuiltInWorker::off());
+    }
+    let executor = docker_executor(&|name| std::env::var(name).ok())?;
+    let worker = BuiltInWorker::on(executor, settings.clone());
+    tracing::info!(
+        identity = worker.identity().unwrap_or_default(),
+        max_concurrent = settings.max_concurrent,
+        labels = ?settings.labels,
+        "built-in worker on"
+    );
+    Ok(worker)
 }
 
 /// The first account, from `VECTISPIRE_BOOTSTRAP_USERNAME`/`_PASSWORD`, when there is none: a

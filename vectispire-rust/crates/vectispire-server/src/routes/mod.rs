@@ -4,7 +4,7 @@ mod account_requests;
 mod accounts;
 mod advisor;
 mod agent;
-mod agent_activity;
+pub(crate) mod agent_activity;
 mod agent_plugins;
 mod agents_admin;
 mod api_inventory;
@@ -78,6 +78,7 @@ pub const DEFAULT_BODY_LIMIT: usize = 1024 * 1024;
 
 pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
     let ceiling = state.clone();
+    let resolver = state.clone();
     // Java's `LoginRateLimitFilter`, on the doors that verify a secret: per address, before anything runs.
     let doors = state.clone();
     let bucket = move || {
@@ -885,6 +886,7 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
         )
         .merge(posture::routes())
         .route("/actuator/health", get(health::health))
+        .route("/actuator/encryption", get(health::encryption))
         // An unmapped API path, in Vectispire's words: deny by default.
         .route("/api/{*rest}", axum::routing::any(no_such_route))
         .with_state(state);
@@ -901,6 +903,12 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
         .layer(axum::middleware::from_fn_with_state(
             ceiling,
             crate::bearer_ceiling::bearer_ceiling,
+        ))
+        // Outside every limiter and every handler: the client is resolved once, from the trusted proxies, before
+        // anything counts or records it (Java's `ClientAddressFilter`, at the head of the chain).
+        .layer(axum::middleware::from_fn_with_state(
+            resolver,
+            crate::client_address::resolve,
         ))
         .layer(axum::middleware::from_fn(security_headers))
 }

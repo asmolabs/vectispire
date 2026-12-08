@@ -8,7 +8,7 @@
 //! `vectispire-crypto`'s tests.
 //!
 //! **Every code is counted before it is checked**, against the account's budget of wrong codes
-//! ([`Keys::second_factor`]) and, at sign-in, against the challenge's three tries in the database; a code
+//! ([`Ceilings::second_factor`], counted in `t_login_attempt` by every instance) and, at sign-in, against the challenge's three tries in the database; a code
 //! is accepted only for a step past the last one used, so a code opens one session, not two.
 
 use super::auth::{open_session, summary};
@@ -17,7 +17,6 @@ use crate::auth::{AnyAccount, Caller, Client};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Body;
 use crate::state::AppState;
-use crate::throttle::Keys;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -25,6 +24,7 @@ use vectispire_crypto::totp::{self, ISSUER};
 use vectispire_crypto::{Context, SecretState, open_with_any};
 use vectispire_domain::api::LoginResponse;
 use vectispire_domain::audit::AuditOperation;
+use vectispire_domain::login_throttle::{self, Ceilings, ClientId};
 use vectispire_domain::mfa::{
     self, CHALLENGE_LIFETIME, DISABLE_REFUSED, EnrolmentRefusal, MAX_CHALLENGE_ATTEMPTS,
     MAX_LIVE_CHALLENGES, MIN_KEY_BITS, MfaDisableRequest, MfaDisabled, MfaEnableRequest,
@@ -70,7 +70,11 @@ pub(super) async fn challenge(
     client: &Client,
 ) -> ApiResult<Challenge> {
     let now = state.clock.now();
-    if let Some(wait) = state.throttle.wait(&Keys::second_factor(account.id), now) {
+    if let Some(wait) = state
+        .throttle
+        .second_factor_lockout(&state.db, account.id, now)
+        .await?
+    {
         return Ok(Challenge::Locked(wait));
     }
     let issued = vectispire_crypto::issue_session_token().map_err(|e| ApiError::internal(&e))?;
@@ -137,19 +141,23 @@ pub async fn verify(
         store::discard(&state.db, &key).await?;
         return Err(ApiError::unauthorized(CHALLENGE_INVALID));
     }
-    let budget = Keys::second_factor(account.id);
-    let reservation = match state.throttle.reserve(&budget, now) {
-        Ok(reservation) => reservation,
-        Err(wait) => {
-            // The challenge goes too: it would outlive the lockout and resume the search where it stopped.
-            store::discard(&state.db, &key).await?;
-            return Err(ApiError::throttled(ProblemCode::RateLimited, wait));
-        }
-    };
+    let reservation = state
+        .throttle
+        .reserve(&state.db, &Ceilings::second_factor(account.id), now)
+        .await?;
+    if let Some(wait) = reservation.retry_after {
+        // The challenge goes too: it would outlive the lockout and resume the search where it stopped.
+        store::discard(&state.db, &key).await?;
+        return Err(ApiError::throttled(ProblemCode::RateLimited, wait));
+    }
     if !code_matches(&state, &account, &presented.code).await? {
         // The reservation stays: it is this failure. The challenge dies on its last try — leaving it
         // alive is what turns six digits into a five-minute exhaustive search.
-        let locked = state.throttle.wait(&budget, now).is_some();
+        let locked = state
+            .throttle
+            .second_factor_lockout(&state.db, account.id, now)
+            .await?
+            .is_some();
         let exhausted = presented_count >= MAX_CHALLENGE_ATTEMPTS;
         if exhausted {
             store::discard(&state.db, &key).await?;
@@ -180,9 +188,13 @@ pub async fn verify(
         // tell an attacker how many tries are left.
         return Err(ApiError::unauthorized(WRONG_CODE));
     }
-    state.throttle.release(reservation);
+    state.throttle.release(&state.db, reservation).await?;
     store::discard(&state.db, &key).await?;
-    state.throttle.clear(&budget);
+    // Only a right code clears the account's budget of wrong codes — never a right password.
+    state
+        .throttle
+        .clear(&state.db, &[login_throttle::second_factor_key(account.id)])
+        .await?;
     let issued = open_session(
         &state,
         account.id,
@@ -214,7 +226,11 @@ pub async fn verify(
 /// used — or one of its backup codes, which it then spends. A value sealed under a previous key is
 /// re-sealed under the current one as it is read: these are read at sign-in and nowhere else, and left
 /// under the old key they would be lost with it.
-async fn code_matches(state: &AppState, account: &Account, presented: &str) -> ApiResult<bool> {
+pub(super) async fn code_matches(
+    state: &AppState,
+    account: &Account,
+    presented: &str,
+) -> ApiResult<bool> {
     let cleaned = java_trim(presented);
     let Some(factor) = store::factor(&state.db, account.id)
         .await?
@@ -347,9 +363,13 @@ pub async fn enable(
     let enrolment = mfa::Enrolment::try_from(body)?;
     let account = &caller.account;
     let now = state.clock.now();
-    let keys = Keys::of(&account.username, Some(account.id), &caller.client.address);
+    let who = ClientId::new(&caller.client.address);
     let resource = account.id.to_string();
-    if let Some(wait) = state.throttle.wait(&keys, now) {
+    let reservation = state
+        .throttle
+        .reserve_password(&state.db, account.id, &who, now)
+        .await?;
+    if let Some(wait) = reservation.retry_after {
         let seconds = u64::try_from(wait.whole_seconds()).unwrap_or(0).max(1);
         state
             .audit(
@@ -364,11 +384,18 @@ pub async fn enable(
             .await;
         return Err(ApiError::throttled(ProblemCode::RateLimited, wait));
     }
-    if !state
+    let proved = match state
         .verify_password(enrolment.password.clone(), account.password_hash.clone())
-        .await?
+        .await
     {
-        state.throttle.failed(&keys, now);
+        Ok(proved) => proved,
+        Err(busy) => {
+            state.throttle.release(&state.db, reservation).await?;
+            return Err(busy);
+        }
+    };
+    if !proved {
+        // The reservation stays: it is this failure.
         state
             .audit(caller.record(
                 AuditOperation::LoginFailure,
@@ -379,7 +406,10 @@ pub async fn enable(
         // 401 and not 400, as at the password change: what is missing is proof of identity.
         return Err(ApiError::unauthorized("Current password is incorrect."));
     }
-    state.throttle.succeeded(&keys);
+    state
+        .throttle
+        .password_proved(&state.db, reservation, account.id, &who)
+        .await?;
     if account.mfa_enabled {
         return Err(EnrolmentRefusal::AlreadyEnabled.into());
     }
@@ -432,17 +462,22 @@ pub async fn disable(
     let code = mfa::disabling_code(body)?;
     let account = &caller.account;
     let now = state.clock.now();
-    let budget = Keys::second_factor(account.id);
     let reservation = state
         .throttle
-        .reserve(&budget, now)
-        .map_err(|wait| ApiError::throttled(ProblemCode::RateLimited, wait))?;
+        .reserve(&state.db, &Ceilings::second_factor(account.id), now)
+        .await?;
+    if let Some(wait) = reservation.retry_after {
+        return Err(ApiError::throttled(ProblemCode::RateLimited, wait));
+    }
     if !code_matches(&state, account, &code).await? {
         // The reservation stays: it is this failure.
         return Err(ApiError::bad_request(DISABLE_REFUSED));
     }
-    state.throttle.release(reservation);
-    state.throttle.clear(&budget);
+    state.throttle.release(&state.db, reservation).await?;
+    state
+        .throttle
+        .clear(&state.db, &[login_throttle::second_factor_key(account.id)])
+        .await?;
     store::disable(&state.db, account.id, now).await?;
     state
         .audit(caller.record(

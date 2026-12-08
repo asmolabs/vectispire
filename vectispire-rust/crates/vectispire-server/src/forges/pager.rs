@@ -1,4 +1,5 @@
-//! A listing read page by page — Java's `OutboundPager`. Opened for one API root, used by one run.
+//! A listing read page by page — Java's `OutboundPager`. Opened for one API root, used by one run: a discovery,
+//! whose lease it renews ([`Renewal`]), or a change-review reading, which holds none ([`Unleased`]).
 //!
 //! **Before anything is sent**: the URL held to the root's origin and path ([`same_origin`]), the deadline,
 //! the run's lease renewed when it is due. **Then**: a 5xx or no answer retried three times with back-off
@@ -51,58 +52,51 @@ pub struct Renewal {
     pub progress: Progress,
 }
 
-/// One run's pager.
-#[derive(Debug)]
-pub struct Pager<'a> {
-    state: &'a AppState,
-    target: &'a Target,
-    label: String,
-    credential: Vec<(String, String)>,
-    deadline: Instant,
-    pub renewal: Renewal,
-    waited: Duration,
+/// What a run holds while it pages: a lease to renew before its requests, or nothing.
+pub trait Held: Send + std::fmt::Debug {
+    /// Called before each request, with how long the pager slept on rate limits so far.
+    fn before_request(
+        &mut self,
+        state: &AppState,
+        waited: Duration,
+    ) -> impl std::future::Future<Output = Result<(), PagerFailure>> + Send;
 }
 
-impl<'a> Pager<'a> {
-    #[must_use]
-    pub fn new(
-        state: &'a AppState,
-        target: &'a Target,
-        credential: Vec<(String, String)>,
-        deadline: Instant,
-        renewal: Renewal,
-    ) -> Self {
-        Self {
-            state,
-            target,
-            label: target.where_(),
-            credential,
-            deadline,
-            renewal,
-            waited: Duration::ZERO,
-        }
-    }
+/// A change-review reading: claimed by a conditional update beforehand, it renews nothing while it pages.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Unleased;
 
-    /// The progress as the run's row should say it now.
-    #[must_use]
-    pub fn progress(&self) -> Progress {
-        Progress {
-            waited_seconds: self.waited.whole_seconds(),
-            ..self.renewal.progress
-        }
+impl Held for Unleased {
+    async fn before_request(&mut self, _: &AppState, _: Duration) -> Result<(), PagerFailure> {
+        Ok(())
     }
+}
 
-    /// Renews the lease and writes the progress, now.
-    ///
-    /// # Errors
-    /// [`PagerFailure::LeaseLost`] when the run is another instance's.
-    pub async fn renew(&mut self) -> Result<(), PagerFailure> {
-        let now = self.state.clock.now();
-        let progress = self.progress();
+impl Held for Renewal {
+    async fn before_request(
+        &mut self,
+        state: &AppState,
+        waited: Duration,
+    ) -> Result<(), PagerFailure> {
+        if state.clock.now() - self.renewed >= RENEWAL {
+            self.renew(state, waited).await?;
+        }
+        self.progress.requests += 1;
+        Ok(())
+    }
+}
+
+impl Renewal {
+    async fn renew(&mut self, state: &AppState, waited: Duration) -> Result<(), PagerFailure> {
+        let now = state.clock.now();
+        let progress = Progress {
+            waited_seconds: waited.whole_seconds(),
+            ..self.progress
+        };
         if !store::renew(
-            &self.state.db,
-            self.renewal.discovery,
-            &self.renewal.owner,
+            &state.db,
+            self.discovery,
+            &self.owner,
             now + LEASE,
             progress,
         )
@@ -110,8 +104,68 @@ impl<'a> Pager<'a> {
         {
             return Err(PagerFailure::LeaseLost);
         }
-        self.renewal.renewed = now;
+        self.renewed = now;
         Ok(())
+    }
+}
+
+/// One run's pager.
+#[derive(Debug)]
+pub struct Pager<'a, H: Held = Renewal> {
+    state: &'a AppState,
+    target: &'a Target,
+    label: String,
+    credential: Vec<(String, String)>,
+    deadline: Instant,
+    /// The longest rate limit waited out rather than ending the run.
+    max_rate_limit_wait: Duration,
+    pub renewal: H,
+    waited: Duration,
+}
+
+impl<'a, H: Held> Pager<'a, H> {
+    #[must_use]
+    pub fn new(
+        state: &'a AppState,
+        target: &'a Target,
+        credential: Vec<(String, String)>,
+        deadline: Instant,
+        renewal: H,
+    ) -> Self {
+        Self {
+            state,
+            target,
+            label: target.where_(),
+            credential,
+            deadline,
+            max_rate_limit_wait: MAX_RATE_LIMIT_WAIT,
+            renewal,
+            waited: Duration::ZERO,
+        }
+    }
+
+    /// The longest rate limit this pager waits out; a longer one ends the run.
+    #[must_use]
+    pub const fn waiting_at_most(mut self, wait: Duration) -> Self {
+        self.max_rate_limit_wait = wait;
+        self
+    }
+
+    /// The next page's URL, resolved against `url` when the forge wrote it relative; `None` on the last
+    /// page. Not checked here: [`Self::get`] refuses it before anything is sent if it leads elsewhere.
+    #[must_use]
+    pub fn next(response: &crate::pinned::Response, url: &str, gitlab: bool) -> Option<String> {
+        let link = response.joined("link");
+        let target = if gitlab {
+            vectispire_domain::forges::listing::gitlab_next(
+                link.as_deref(),
+                response.header("x-next-page"),
+                url,
+            )
+        } else {
+            vectispire_domain::forges::listing::link_next(link.as_deref())
+        };
+        target.map(|target| vectispire_domain::forges::listing::resolve(url, &target))
     }
 
     fn before_deadline(&self, ahead: Duration) -> Result<(), PagerFailure> {
@@ -135,10 +189,7 @@ impl<'a> Pager<'a> {
         let mut failures = 0;
         loop {
             self.before_deadline(Duration::ZERO)?;
-            if self.state.clock.now() - self.renewal.renewed >= RENEWAL {
-                self.renew().await?;
-            }
-            self.renewal.progress.requests += 1;
+            self.renewal.before_request(self.state, self.waited).await?;
             let answer = match get(self.state, self.target, url, &self.label, &self.credential)
                 .await
             {
@@ -157,14 +208,14 @@ impl<'a> Pager<'a> {
             let header = |name: &str| answer.header(name).map(str::to_owned);
             if rate_limited(answer.status, header) {
                 let now = self.state.clock.now();
-                let wait = rate_wait(header, now).unwrap_or(MAX_RATE_LIMIT_WAIT);
-                if wait > MAX_RATE_LIMIT_WAIT {
+                let wait = rate_wait(header, now).unwrap_or(self.max_rate_limit_wait);
+                if wait > self.max_rate_limit_wait {
                     return Err(PagerFailure::RateLimited {
                         sentence: format!(
                             "{}: rate limited for {} s, longer than the {} s a listing waits.",
                             self.label,
                             wait.whole_seconds(),
-                            MAX_RATE_LIMIT_WAIT.whole_seconds()
+                            self.max_rate_limit_wait.whole_seconds()
                         ),
                         lifts_at: now + wait,
                     });
@@ -195,5 +246,24 @@ impl<'a> Pager<'a> {
         self.before_deadline(pause)?;
         tokio::time::sleep(std::time::Duration::from_secs(1_u64 << failures)).await;
         Ok(failures + 1)
+    }
+}
+
+impl Pager<'_, Renewal> {
+    /// The progress as the run's row should say it now.
+    #[must_use]
+    pub fn progress(&self) -> Progress {
+        Progress {
+            waited_seconds: self.waited.whole_seconds(),
+            ..self.renewal.progress
+        }
+    }
+
+    /// Renews the lease and writes the progress, now.
+    ///
+    /// # Errors
+    /// [`PagerFailure::LeaseLost`] when the run is another instance's.
+    pub async fn renew(&mut self) -> Result<(), PagerFailure> {
+        self.renewal.renew(self.state, self.waited).await
     }
 }

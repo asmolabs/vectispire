@@ -9,6 +9,7 @@ use axum::extract::State;
 use serde::Deserialize;
 use vectispire_domain::api::{AuditEntryView, AuditVerification, Page};
 use vectispire_domain::audit::verify_chain;
+use vectispire_domain::audit_mirror;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::siem::{CefEvent, SecurityEventType};
 use vectispire_domain::text::non_blank;
@@ -81,8 +82,10 @@ pub async fn operation_types(
     Ok(Json(audit::operation_types(&state.db).await?))
 }
 
-/// The chain verified end to end. **No mirror yet**: `mirrored` is false, so a deletion of the
-/// newest entries — which the chain cannot see — is not detected by this control plane.
+/// The chain verified end to end, and compared with the mirror when one is configured — Java's
+/// `AuditLogQueryService.verify`. **The chain holding is not the whole answer**: an entry the mirror has
+/// and the table lost leaves the chain intact by construction, so `intact` says both. A tampering found is
+/// said to the SIEM every time it is found, through the outbox the tampering did not touch.
 pub async fn verify(
     State(state): State<AppState>,
     _caller: Caller<GovernanceReader>,
@@ -90,30 +93,49 @@ pub async fn verify(
     let entries = audit::all_in_chain_order(&state.db).await?;
     let verifiable: Vec<_> = entries.iter().map(StoredEntry::verifiable).collect();
     let result = verify_chain(&verifiable);
+    let mirror = match &state.audit_mirror {
+        Some(file) => {
+            let file = std::sync::Arc::clone(file);
+            let hashes = tokio::task::spawn_blocking(move || file.entry_hashes())
+                .await
+                .map_err(|e| ApiError::internal(&e))?
+                .map_err(|e| ApiError::internal(&e))?;
+            Some(audit_mirror::compare(
+                entries.iter().map(|entry| entry.entry_hash.as_deref()),
+                hashes,
+            ))
+        }
+        None => None,
+    };
+    let comparison = mirror.unwrap_or_default();
     let total = entries.len() as u64;
     let unverifiable = u32::try_from(result.unverifiable).unwrap_or(u32::MAX);
-    if let Some(broken) = &result.broken {
-        tracing::error!(%broken, "the audit chain is broken");
-        // Said to the SIEM, through the outbox the tampering did not touch, and saying where the chain
-        // broke — so the alarm does not depend on the log it is about. Java's words, Java's quirk:
-        // `broken` is already a sentence, prefixed as an entry id would be.
+    let intact = result.broken.is_none() && comparison.missing_from_table == 0;
+    if !intact {
+        tracing::error!(broken = ?result.broken, missing_from_table = comparison.missing_from_table, "the audit trail was tampered with");
+        // Java's words, Java's quirk: `broken` is already a sentence, prefixed as an entry id would be.
         let now = state.clock.now();
         let event = CefEvent::builder(SecurityEventType::AuditChainBroken, now)
-            .message(Some(&format!("The audit chain breaks at entry {broken}")))
+            .message(Some(&audit_mirror::tampering(
+                result.broken.as_deref(),
+                comparison.missing_from_table,
+            )))
             .action(Some("AUDIT_VERIFIED"))
-            .target(Some(broken))
+            .target(result.broken.as_deref())
             .build();
         crate::siem::publish(&state.db, &event, now).await;
     }
     Ok(Json(AuditVerification {
-        intact: result.broken.is_none(),
+        intact,
         broken: result.broken,
         total,
         verified: total - u64::from(unverifiable),
         unverifiable,
-        mirrored: false,
-        missing_from_mirror: 0,
-        missing_from_table: 0,
+        // Reported rather than hidden: "nothing missing" from a mirror that does not exist reads as
+        // reassurance and is not.
+        mirrored: mirror.is_some(),
+        missing_from_mirror: comparison.missing_from_mirror,
+        missing_from_table: comparison.missing_from_table,
         checked_at: state.clock.now(),
     }))
 }

@@ -12,6 +12,7 @@
 
 pub mod discovery;
 pub mod listing;
+pub mod reviews;
 pub mod selection;
 
 use crate::instant::Instant;

@@ -80,6 +80,10 @@ name = "access"
 required-features = ["db-tests"]
 
 [[test]]
+name = "deployment_controls"
+required-features = ["db-tests"]
+
+[[test]]
 name = "targets"
 required-features = ["db-tests"]
 
@@ -152,7 +156,19 @@ name = "report_docker_e2e"
 required-features = ["agent-docker-tests"]
 
 [[test]]
+name = "built_in_worker_docker"
+required-features = ["agent-docker-tests"]
+
+[[test]]
 name = "agent_e2e"
+required-features = ["db-tests"]
+
+[[test]]
+name = "built_in_worker"
+required-features = ["db-tests"]
+
+[[test]]
+name = "change_reviews"
 required-features = ["db-tests"]
 
 [[test]]

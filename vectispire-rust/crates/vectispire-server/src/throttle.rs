@@ -1,222 +1,238 @@
-//! The sign-in throttle — Java's `LoginThrottle` ceilings, kept in this process.
+//! The sign-in throttle — Java's `AuthService.reserve` over `t_login_attempt`, which every instance counts
+//! together, and the clients known to an account (`t_sign_in_client`). The keys, the ceilings and the
+//! decision are [`vectispire_domain::login_throttle`]'s; this is the order of the statements.
 //!
-//! Five failures an account from one client, fifty from everywhere, twenty a client across every
-//! account, each in a fifteen-minute window. The typed name is counted as well as the account it
-//! opens, so which counters an attempt meets does not depend on whether the account exists.
+//! **A failure is written before the check it may turn out to be** ([`LoginThrottle::reserve`]): each
+//! attempt writes its rows and commits, then counts those written before it, so attempts sent together
+//! each see the others and at most the ceiling are admitted — an Argon2 derivation or a code check is a
+//! long window. A refused attempt takes its rows back, so being refused does not extend the lockout; an
+//! admitted one keeps them as its failure, and a success takes them back and clears what it proved.
 //!
-//! **Known gap with Java, stated**: Java keeps these windows in `t_rate_window`, shared by every
-//! instance, and lets a client known to the account through past the account's global budget.
-//! Here they are per process and the global ceiling is a hard one. Two instances therefore admit
-//! twice the attempts; a deployment of this binary runs one instance until the windows move to
-//! the table (the access module's port).
+//! **The cost, accepted as Java accepts it**: attempts arriving together may all be refused, each counting
+//! the others' rows before they are taken back. The ceiling is never exceeded.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 use vectispire_domain::instant::{Duration, Instant};
+use vectispire_domain::login_throttle::{
+    self, Ceilings, ClientId, MAX_SECOND_FACTOR_FAILURES, SignInLimits, WINDOW,
+};
+use vectispire_storage::{Database, Result, login_attempts};
 
-pub const PER_ACCOUNT_FROM_CLIENT: usize = 5;
-pub const PER_ACCOUNT: usize = 50;
-pub const PER_CLIENT: usize = 20;
-pub const WINDOW: Duration = Duration::minutes(15);
-/// Wrong second-factor codes an account may absorb per window, **across challenges** — Java's
-/// `MAX_SECOND_FACTOR_FAILURES`. A challenge dies after three; this counter belongs to the account,
-/// survives the password, and only a right code clears it: otherwise whoever holds the password signs in
-/// again and brings three fresh guesses each time.
-pub const SECOND_FACTOR_FAILURES: usize = 5;
-
+/// The ceilings this deployment set (`VECTISPIRE_SIGN_IN_*`), and when each spent budget was last said in
+/// the log.
 #[derive(Debug, Default)]
 pub struct LoginThrottle {
-    failures: Mutex<HashMap<String, Vec<Instant>>>,
+    limits: SignInLimits,
+    warned: Mutex<HashMap<String, Instant>>,
 }
 
-/// The counters one attempt meets, with their ceilings.
-#[derive(Debug, Clone)]
-pub struct Keys {
-    counted: Vec<(String, usize)>,
-    from_this_client: Vec<String>,
-}
-
-impl Keys {
-    /// `typed` is folded as the collation folds it, so `Alice` and `alice` share a counter.
-    #[must_use]
-    pub fn of(typed: &str, account: Option<i64>, client: &str) -> Self {
-        let name = typed.to_lowercase();
-        let mut counted = vec![
-            (format!("user:{name}@{client}"), PER_ACCOUNT_FROM_CLIENT),
-            (format!("user:{name}"), PER_ACCOUNT),
-            (format!("client:{client}"), PER_CLIENT),
-        ];
-        let mut from_this_client = vec![format!("user:{name}@{client}")];
-        if let Some(id) = account {
-            counted.push((format!("account:{id}@{client}"), PER_ACCOUNT_FROM_CLIENT));
-            counted.push((format!("account:{id}"), PER_ACCOUNT));
-            from_this_client.push(format!("account:{id}@{client}"));
-        }
-        Self {
-            counted,
-            from_this_client,
-        }
-    }
-}
-
-impl Keys {
-    /// The account's budget of wrong second-factor codes — the challenge's, the disabling's, one counter.
-    #[must_use]
-    pub fn second_factor(account: i64) -> Self {
-        Self {
-            counted: vec![(format!("second-factor:{account}"), SECOND_FACTOR_FAILURES)],
-            from_this_client: Vec::new(),
-        }
-    }
-}
-
-/// An attempt counted before it is checked: its failure is written first, so attempts arriving together
-/// each see the ones before them and at most the ceiling are admitted. Kept, it is the failure; a success
-/// takes it back ([`LoginThrottle::release`]).
+/// An attempt counted before it is checked: its rows, and the verdicts. Kept, the rows are the failure;
+/// [`LoginThrottle::release`] takes them back.
 #[derive(Debug)]
 #[must_use]
 pub struct Reservation {
-    keys: Vec<String>,
-    at: Instant,
+    rows: Vec<String>,
+    /// How long to wait, when a hard ceiling refuses; `None`: admitted.
+    pub retry_after: Option<Duration>,
+    /// The soft ceilings' verdict — the account's budget across clients — which [`Self::retry_after`]
+    /// leaves out: what it refuses is the caller's to decide.
+    pub budget: Option<Duration>,
+}
+
+impl Reservation {
+    #[must_use]
+    pub const fn admitted(&self) -> bool {
+        self.retry_after.is_none()
+    }
 }
 
 impl LoginThrottle {
-    /// Counts the attempt and admits it, or answers the wait — **in one step under the lock**: a check
-    /// then a count would let codes sent at once all read "under the ceiling" (Java's
-    /// `AuthService.reserve`). A refused attempt counts nothing, so being refused does not extend the
-    /// lockout.
-    pub fn reserve(&self, keys: &Keys, now: Instant) -> Result<Reservation, Duration> {
-        let mut failures = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
-        let wait = keys
-            .counted
-            .iter()
-            .filter_map(|(key, ceiling)| {
-                let window = failures.get_mut(key)?;
-                window.retain(|at| *at + WINDOW > now);
-                (window.len() >= *ceiling).then(|| {
-                    window
-                        .first()
-                        .map_or(WINDOW, |earliest| *earliest + WINDOW - now)
-                })
-            })
-            .max();
-        if let Some(wait) = wait {
-            return Err(wait);
+    #[must_use]
+    pub fn new(limits: SignInLimits) -> Self {
+        Self {
+            limits,
+            warned: Mutex::default(),
         }
-        for (key, _) in &keys.counted {
-            failures.entry(key.clone()).or_default().push(now);
+    }
+
+    #[must_use]
+    pub const fn limits(&self) -> &SignInLimits {
+        &self.limits
+    }
+
+    /// Writes one failure per counter, then decides against each ceiling — the strictest hard one wins; the
+    /// soft ones answer [`Reservation::budget`]. Refused, the rows are taken back at once.
+    pub async fn reserve(
+        &self,
+        db: &Database,
+        ceilings: &Ceilings,
+        now: Instant,
+    ) -> Result<Reservation> {
+        let keys: Vec<String> = ceilings.all().iter().map(|c| c.key.clone()).collect();
+        let rows = login_attempts::reserve(db, &keys, now).await?;
+        let mut retry_after: Option<Duration> = None;
+        let mut budget: Option<Duration> = None;
+        for ceiling in ceilings.all() {
+            let others = login_attempts::occurrences(db, &ceiling.key, now - WINDOW, &rows).await?;
+            let wait = login_throttle::wait_for(&others, ceiling.limit, now);
+            let verdict = if ceiling.soft {
+                &mut budget
+            } else {
+                &mut retry_after
+            };
+            *verdict = (*verdict).max(wait);
         }
+        let reservation = Reservation {
+            rows,
+            retry_after,
+            budget,
+        };
+        if reservation.admitted() {
+            return Ok(reservation);
+        }
+        login_attempts::release(db, &reservation.rows).await?;
         Ok(Reservation {
-            keys: keys.counted.iter().map(|(key, _)| key.clone()).collect(),
-            at: now,
+            rows: Vec::new(),
+            ..reservation
         })
     }
 
-    /// Takes a reservation back: the attempt was not a failure.
-    pub fn release(&self, reservation: Reservation) {
-        let mut failures = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
-        for key in &reservation.keys {
-            if let Some(window) = failures.get_mut(key)
-                && let Some(position) = window.iter().rposition(|at| *at == reservation.at)
-            {
-                window.remove(position);
-            }
+    /// `reservePassword`: the password a signed-in account presents again — a change, an enrolment — on the
+    /// sign-in form's budget from the same client and the account's across clients. That one is soft here as at
+    /// sign-in, by the same rule: a session is no exemption of its own — it may be a stolen one, used from
+    /// anywhere — but the client the owner signs in from is.
+    pub async fn reserve_password(
+        &self,
+        db: &Database,
+        account: i64,
+        client: &ClientId,
+        now: Instant,
+    ) -> Result<Reservation> {
+        let reservation = self
+            .reserve(db, &Ceilings::password(account, client, &self.limits), now)
+            .await?;
+        let Some(budget) = reservation.budget.filter(|_| reservation.admitted()) else {
+            return Ok(reservation);
+        };
+        if self
+            .is_known_client(db, Some(account), "", client, now)
+            .await?
+        {
+            return Ok(reservation);
         }
+        self.release(db, reservation).await?;
+        Ok(Reservation {
+            rows: Vec::new(),
+            retry_after: Some(budget),
+            budget: Some(budget),
+        })
     }
 
-    /// Empties every counter of `keys` — the second factor's, which only a right code clears.
-    pub fn clear(&self, keys: &Keys) {
-        let mut failures = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
-        for (key, _) in &keys.counted {
-            failures.remove(key);
-        }
+    /// A right password presented by a signed-in account: its counter from this client starts again, as a
+    /// sign-in's does; the global one keeps the other clients' failures.
+    pub async fn password_proved(
+        &self,
+        db: &Database,
+        reservation: Reservation,
+        account: i64,
+        client: &ClientId,
+    ) -> Result<()> {
+        self.release(db, reservation).await?;
+        login_attempts::clear(db, &login_throttle::account_from_client(account, client)).await?;
+        Ok(())
     }
 
-    /// How long to wait before trying again, or `None` when the attempt may proceed.
-    pub fn wait(&self, keys: &Keys, now: Instant) -> Option<Duration> {
-        let mut failures = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
-        keys.counted
-            .iter()
-            .filter_map(|(key, ceiling)| {
-                let window = failures.get_mut(key)?;
-                window.retain(|at| *at + WINDOW > now);
-                (window.len() >= *ceiling).then(|| {
-                    window
-                        .first()
-                        .map_or(WINDOW, |earliest| *earliest + WINDOW - now)
-                })
-            })
-            .max()
+    /// Takes a reservation's rows back: a refused attempt, or one whose outcome is no failure.
+    pub async fn release(&self, db: &Database, reservation: Reservation) -> Result<()> {
+        login_attempts::release(db, &reservation.rows).await
     }
 
-    pub fn failed(&self, keys: &Keys, now: Instant) {
-        let mut failures = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
-        for (key, _) in &keys.counted {
-            failures.entry(key.clone()).or_default().push(now);
+    /// Empties counters — what a right password or a right code proves.
+    pub async fn clear(&self, db: &Database, keys: &[String]) -> Result<()> {
+        for key in keys {
+            login_attempts::clear(db, key).await?;
         }
+        Ok(())
     }
 
-    /// A success clears what it proves, and only that: the account and the typed name from this
-    /// client. The client's counter and the account's global one keep failures other clients made.
-    pub fn succeeded(&self, keys: &Keys) {
-        let mut failures = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
-        for key in &keys.from_this_client {
-            failures.remove(key);
-        }
+    /// `secondFactorLockout`: how long this account waits before presenting another code; `None` when it
+    /// may. Asked before a challenge is issued, for the reason the password throttle is asked first.
+    pub async fn second_factor_lockout(
+        &self,
+        db: &Database,
+        account: i64,
+        now: Instant,
+    ) -> Result<Option<Duration>> {
+        let key = login_throttle::second_factor_key(account);
+        let failures = login_attempts::occurrences(db, &key, now - WINDOW, &[]).await?;
+        Ok(login_throttle::wait_for(
+            &failures,
+            MAX_SECOND_FACTOR_FAILURES,
+            now,
+        ))
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_reservation_counts_first_and_a_success_takes_it_back() {
-        let throttle = LoginThrottle::default();
-        let now = Instant::from_unix_millis(1_000_000_000).expect("instant");
-        let keys = Keys::second_factor(7);
-        let mut kept = Vec::new();
-        for _ in 0..SECOND_FACTOR_FAILURES {
-            kept.push(throttle.reserve(&keys, now).expect("admitted"));
-        }
-        assert_eq!(
-            throttle.reserve(&keys, now).map(|_| ()),
-            Err(WINDOW),
-            "the sixth is refused"
+    /// `isKnownClient`: whether the client signed in to the account within the retention. **Asked for an
+    /// unknown name too**, of a key no row holds: asked only when the account exists, the query would time
+    /// the answer to "does it exist".
+    pub async fn is_known_client(
+        &self,
+        db: &Database,
+        account: Option<i64>,
+        typed: &str,
+        client: &ClientId,
+        now: Instant,
+    ) -> Result<bool> {
+        let key = account.map_or_else(
+            || login_throttle::no_account_key(typed, client),
+            |id| login_throttle::known_client_key(id, client),
         );
-        throttle.release(kept.pop().expect("one"));
-        let admitted = throttle.reserve(&keys, now);
-        assert!(admitted.is_ok(), "a released attempt frees its place");
-        assert!(throttle.reserve(&keys, now).is_err());
-        throttle.clear(&keys);
-        assert!(throttle.reserve(&keys, now).is_ok(), "a right code clears");
-        assert!(
-            throttle.reserve(&Keys::second_factor(8), now).is_ok(),
-            "another account's budget"
-        );
+        let known =
+            login_attempts::is_known_client(db, &key, now - self.limits.known_client_retention)
+                .await?;
+        Ok(account.is_some() && known)
     }
 
-    #[test]
-    fn five_from_one_client_then_wait_and_success_clears_only_this_client() {
-        let throttle = LoginThrottle::default();
-        let now = Instant::from_unix_millis(1_000_000_000).expect("instant");
-        let keys = Keys::of("Alice", Some(1), "10.0.0.1");
-        for _ in 0..PER_ACCOUNT_FROM_CLIENT {
-            assert_eq!(throttle.wait(&keys, now), None);
-            throttle.failed(&keys, now);
+    /// `rememberClient`: the client a session was opened for. Never fails the sign-in — it succeeded, and
+    /// this only makes the next one easier.
+    pub async fn remember_client(
+        &self,
+        db: &Database,
+        account: i64,
+        client: &ClientId,
+        now: Instant,
+    ) {
+        let key = login_throttle::known_client_key(account, client);
+        if let Err(error) = login_attempts::remember_client(db, &key, account, now).await {
+            tracing::debug!(account, %error, "the client of a sign-in could not be recorded");
         }
-        assert_eq!(throttle.wait(&keys, now), Some(WINDOW));
-        assert_eq!(
-            throttle.wait(&Keys::of("alice", Some(1), "10.0.0.2"), now),
-            None,
-            "another client is not locked out"
+    }
+
+    /// The operator's first sign that an account is guessed at from many places — which no single
+    /// address's ceiling shows: said once a window per budget. The account by its id, or no name at all.
+    pub fn warn_budget_spent(
+        &self,
+        budget: &str,
+        account: Option<i64>,
+        wait: Duration,
+        now: Instant,
+    ) {
+        let mut warned = self.warned.lock().unwrap_or_else(PoisonError::into_inner);
+        if warned.get(budget).is_some_and(|last| *last + WINDOW > now) {
+            return;
+        }
+        if warned.len() >= 10_000 {
+            warned.clear();
+        }
+        warned.insert(budget.to_owned(), now);
+        let whom = account.map_or_else(
+            || "a name no account holds".to_owned(),
+            |id| format!("account {id}"),
         );
-        assert_eq!(
-            throttle.wait(&keys, now + WINDOW),
-            None,
-            "the window slides"
+        tracing::warn!(
+            "Sign-in budget across clients spent for {whom}: attempts from clients that have not signed in to it are refused for {}s. Several addresses are guessing its password.",
+            wait.whole_seconds()
         );
-        throttle.succeeded(&keys);
-        assert_eq!(throttle.wait(&keys, now), None);
     }
 }

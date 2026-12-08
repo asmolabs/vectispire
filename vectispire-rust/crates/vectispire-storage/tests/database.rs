@@ -860,3 +860,119 @@ async fn a_lease_renewed_meanwhile_is_not_reclaimed() {
             .expect("release")
     );
 }
+
+/// The change-review reading's claim (`ForgeReviewReadingRepository.claim`): the condition the statement holds is
+/// what keeps two instances from reading one forge project at once, and a fresh reading from being read again.
+#[tokio::test]
+async fn a_change_review_reading_is_claimed_once_while_held_and_only_when_due() {
+    use vectispire_domain::forges::reviews::ReviewState;
+    use vectispire_storage::forge_reviews::{self as store, Written};
+    let db = migrated("forge_review_claim").await;
+    let now = Instant::utc(2026, 12, 8, 12, 0, 0).expect("instant");
+    let id = store::row(&db, 7, "", 30)
+        .await
+        .expect("row")
+        .expect("created");
+    assert_eq!(
+        store::row(&db, 7, "", 30).await.expect("row"),
+        Some(id),
+        "one row per repository and branch"
+    );
+    let claim = |at: Instant, window: i64| {
+        let db = db.clone();
+        async move {
+            store::claim(
+                &db,
+                id,
+                at,
+                at + Duration::minutes(15),
+                at - Duration::hours(6),
+                window,
+            )
+            .await
+            .expect("claim")
+        }
+    };
+    assert!(claim(now, 30).await, "never read: due and free");
+    assert!(!claim(now, 30).await, "held by the first claimant");
+    assert!(
+        claim(now + Duration::minutes(16), 30).await,
+        "a claim that lapsed is free again"
+    );
+    store::write(
+        &db,
+        id,
+        &Written {
+            state: ReviewState::Unlinked,
+            link: None,
+            window_days: 30,
+            read_at: now,
+            reason: Some(&"x".repeat(1_200)),
+            evidence: None,
+        },
+    )
+    .await
+    .expect("written");
+    let stored = store::all(&db).await.expect("rows");
+    assert_eq!(stored[0].claimed_until, None, "the write lets the claim go");
+    assert_eq!(stored[0].reason.as_deref().map(str::len), Some(1_000));
+    assert!(
+        !claim(now + Duration::hours(1), 30).await,
+        "read an hour ago"
+    );
+    assert!(
+        claim(now + Duration::hours(1), 90).await,
+        "a wider window than the one read is due"
+    );
+    store::release(&db, id).await.expect("released");
+    assert!(
+        claim(now + Duration::hours(7), 30).await,
+        "past the refresh: due again"
+    );
+}
+
+/// The built-in worker's take (`ScanQueue.claim`): conditional on the scan still pending and due, so two
+/// instances take it once, and the attempt it counts is the one it reports against.
+#[tokio::test]
+async fn a_scan_is_taken_once_for_the_built_in_worker_and_its_attempt_counted() {
+    let db = migrated("worker_take").await;
+    let now = Instant::utc(2026, 12, 8, 12, 0, 0).expect("instant");
+    let repository = fixtures::repository(&db, "https://git.example/a.git", "a")
+        .await
+        .expect("repository");
+    let pending = |not_before: Option<Instant>| fixtures::PendingScan {
+        repository: Some(repository),
+        container: None,
+        required_label: None,
+        created_at: now,
+        not_before,
+    };
+    let scan = fixtures::pending_scan(&db, &pending(None))
+        .await
+        .expect("scan");
+    let lease = now + Duration::minutes(20);
+    let take = |worker: &'static str, scan: i64| {
+        let db = db.clone();
+        async move {
+            vectispire_storage::queue::take(&db, scan, worker, now, lease)
+                .await
+                .expect("take")
+        }
+    };
+    assert_eq!(take("host/aaaaaaaa", scan).await, Some(1));
+    assert_eq!(take("host/bbbbbbbb", scan).await, None, "taken already");
+    let waiting = fixtures::pending_scan(&db, &pending(Some(now + Duration::minutes(1))))
+        .await
+        .expect("waiting");
+    assert_eq!(
+        take("host/aaaaaaaa", waiting).await,
+        None,
+        "not due: serving out its retry delay"
+    );
+    assert_eq!(
+        vectispire_storage::queue::count_held(&db, "host/aaaaaaaa", now)
+            .await
+            .expect("held"),
+        1
+    );
+}

@@ -30,8 +30,8 @@ use vectispire_domain::forges::discovery::{
 };
 use vectispire_domain::forges::listing::{
     GITHUB_USER, GITHUB_USER_ORGS, GITHUB_USER_REPOS, GITLAB_GROUPS, GITLAB_PROJECTS,
-    github_refusal, github_repository, gitlab_next, gitlab_repository, link_next, main_language,
-    path_segment, resolve, withheld_organisations,
+    github_refusal, github_repository, gitlab_repository, main_language, path_segment,
+    withheld_organisations,
 };
 use vectispire_domain::forges::{ForgeKind, GITHUB_API_VERSION, policy_of};
 use vectispire_storage::audit::Record;
@@ -183,13 +183,7 @@ impl Run<'_> {
     }
 
     fn next(response: &crate::pinned::Response, url: &str, gitlab: bool) -> Option<String> {
-        let link = response.joined("link");
-        let target = if gitlab {
-            gitlab_next(link.as_deref(), response.header("x-next-page"), url)
-        } else {
-            link_next(link.as_deref())
-        };
-        target.map(|target| resolve(url, &target))
+        Pager::<Renewal>::next(response, url, gitlab)
     }
 }
 

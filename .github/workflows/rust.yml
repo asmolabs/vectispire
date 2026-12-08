@@ -68,6 +68,35 @@ jobs:
       - name: the ASVS register — every requirement assessed, every proof existing, nothing stale
         working-directory: .
         run: python3 vectispire-rust/security/asvs/register.py --check
+      # **The SBOM of each binary that ships** (ASVS V15.1.2): the control plane and the agent for the Linux
+      # target their images run, the interface for the browser's. cargo-cyclonedx at the version tools.txt
+      # pins, from Cargo.lock's resolution — what is linked, build-time dependencies aside, each component
+      # with its purl and licence. An SBOM listing nothing fails: a run that read no component proves nothing.
+      - name: the SBOMs of the Rust binaries
+        run: |
+          ./security/install-tools.sh cargo-cyclonedx
+          export PATH="$(./security/install-tools.sh --bin):$PATH"
+          # One run per target: each writes an SBOM beside every binary of the workspace, and the one kept
+          # is the one built for that target.
+          mkdir -p sbom
+          cargo cyclonedx --format json --spec-version 1.5 --describe binaries --no-build-deps \
+            --target x86_64-unknown-linux-gnu
+          mv crates/vectispire-server/vectispire_bin.cdx.json sbom/vectispire-rust-server.cdx.json
+          mv crates/vectispire-agent/vectispire-agent_bin.cdx.json sbom/vectispire-rust-agent.cdx.json
+          cargo cyclonedx --format json --spec-version 1.5 --describe binaries --no-build-deps \
+            --target wasm32-unknown-unknown
+          mv crates/vectispire-ui/vectispire-ui_bin.cdx.json sbom/vectispire-rust-ui.cdx.json
+          find crates -name '*.cdx.json' -delete
+          for sbom in sbom/*.cdx.json; do
+            components=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1])).get("components", [])))' "$sbom")
+            echo "$sbom: $components components"
+            [ "$components" -gt 0 ] || { echo "::error::$sbom lists no component"; exit 1; }
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-sbom
+          path: vectispire-rust/sbom/*.cdx.json
+          retention-days: 30
 
   databases:
     runs-on: ubuntu-24.04

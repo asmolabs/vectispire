@@ -1,5 +1,6 @@
-//! The scanners, and what runs them — Java's `vectispire-common/scanning`, in the agent's crate since
-//! only an agent runs them here (no built-in worker is ported).
+//! The scanners, and what runs them — Java's `vectispire-common/scanning`, in the agent's crate, which the
+//! control plane's built-in worker uses too: the same executor, its supplies read from the control plane's
+//! tables instead of over the protocol ([`crate::executor::Source`]).
 //!
 //! | module | what it holds |
 //! |---|---|

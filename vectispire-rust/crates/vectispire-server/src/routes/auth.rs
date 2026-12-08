@@ -11,7 +11,6 @@ use crate::error::{ApiError, ApiResult};
 use crate::extract::Body;
 use crate::single_sign_on::HANDOFF_COOKIE;
 use crate::state::AppState;
-use crate::throttle::Keys;
 use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -21,11 +20,13 @@ use vectispire_domain::api::{
     ChangePasswordRequest, LoginRequest, LoginResponse, PasswordChanged, SignInMethods, UserSummary,
 };
 use vectispire_domain::audit::AuditOperation;
+use vectispire_domain::login_throttle::{self, Ceilings, ClientId, WINDOW};
 use vectispire_domain::mfa::sentences as mfa_sentences;
 use vectispire_domain::oidc;
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::session::HANDOFF_LIFETIME;
 use vectispire_domain::siem::SecurityEventType;
+use vectispire_domain::text::is_java_blank;
 use vectispire_storage::audit::Record;
 use vectispire_storage::sessions::{self, Origin, Session};
 use vectispire_storage::users::{self, Account};
@@ -45,6 +46,7 @@ pub async fn login(
     client: Client,
     Body(body): Body<LoginRequest>,
 ) -> ApiResult<Json<LoginResponse>> {
+    let started = tokio::time::Instant::now();
     let username = body.username.unwrap_or_default();
     let password = body.password.unwrap_or_default();
     let db = &state.db;
@@ -77,14 +79,19 @@ pub async fn login(
         Ok(name) => users::find_by_username(db, &name).await?,
         Err(_) => None,
     };
-    let keys = Keys::of(&username, found.as_ref().map(|a| a.id), &client.address);
+    let who = ClientId::new(&client.address);
+    let account_id = found.as_ref().map(|a| a.id);
     let refused = |operation, description: String| {
         Record::new(operation, username.clone(), description)
             .by(username.clone())
             .from_client(Some(client.address.clone()), client.user_agent.clone())
     };
 
-    if let Some(wait) = state.throttle.wait(&keys, now) {
+    // Counted before anything is checked, in the table every instance counts: refused here, the attempt
+    // costs no derivation — the throttle must not itself be the lever for a denial of service.
+    let ceilings = Ceilings::sign_in(&username, account_id, &who, state.throttle.limits());
+    let reservation = state.throttle.reserve(db, &ceilings, now).await?;
+    if let Some(wait) = reservation.retry_after {
         let seconds = u64::try_from(wait.whole_seconds()).unwrap_or(0).max(1);
         state
             .audit(
@@ -98,14 +105,65 @@ pub async fn login(
         return Err(ApiError::throttled(ProblemCode::RateLimited, wait));
     }
 
+    // **The account's budget across clients is spent**: a client the account signed in from within the
+    // retention goes on, held to its own ceilings; any other is refused before any hashing — unless it sent
+    // the second factor with the password. Asked for an unknown name too, so the question costs the same.
+    let over_budget = match reservation.budget {
+        Some(_) => {
+            !state
+                .throttle
+                .is_known_client(db, account_id, &username, &who, now)
+                .await?
+        }
+        None => false,
+    };
+    let code = body.mfa_code.filter(|code| !is_java_blank(code));
+    if over_budget && code.is_none() {
+        let wait = reservation.budget.unwrap_or(WINDOW);
+        state.throttle.release(db, reservation).await?;
+        return Err(account_throttled(&state, &username, account_id, &refused, wait).await);
+    }
+
     // One derivation whatever the name: an unknown or deactivated account is verified against the
-    // stand-in, so the answer's timing says nothing about whether the account exists.
+    // stand-in, so the answer's timing says nothing about whether the account exists. **Busy is not a
+    // failure**: no permit came free, nothing was compared, and the rows are taken back.
     let active = found.filter(|a| a.active);
     let hash = active.as_ref().and_then(|a| a.password_hash.clone());
-    let matches = state.verify_password(password.clone(), hash).await?;
-    let Some(account) = active.filter(|_| matches) else {
-        state.throttle.failed(&keys, now);
-        // Silent on whether the account exists, here too: the log is read by people.
+    let matches = match state.verify_password(password.clone(), hash).await {
+        Ok(matches) => matches,
+        Err(busy) => {
+            state.throttle.release(db, reservation).await?;
+            return Err(busy);
+        }
+    };
+    let authenticated = active.filter(|_| matches);
+
+    // Past the budget a right password is not enough and is answered as a wrong one — the rows stay — or
+    // the refusal would say which passwords were right; only the code the owner sent with it opens the
+    // way. **At a deadline**: a right password goes on to check and audit the code, which a wrong one never
+    // does, and a guesser timing the refusal would learn which candidate was right.
+    if over_budget {
+        let opened = match (&authenticated, &code) {
+            (Some(account), Some(code)) if account.mfa_enabled => {
+                code_sent_with_password(&state, account, code, &client).await?
+            }
+            _ => false,
+        };
+        if !opened {
+            tokio::time::sleep_until(started + PAST_BUDGET_DEADLINE).await;
+            if tokio::time::Instant::now() > started + PAST_BUDGET_DEADLINE + PAST_BUDGET_SLACK {
+                tracing::warn!(
+                    "A refusal past an account's sign-in budget took longer than its deadline: its timing may tell a right password from a wrong one."
+                );
+            }
+            let wait = reservation.budget.unwrap_or(WINDOW);
+            return Err(account_throttled(&state, &username, account_id, &refused, wait).await);
+        }
+    }
+
+    let Some(account) = authenticated else {
+        // The reservation's rows stay: they are this failure. Silent on whether the account exists, here
+        // too: the log is read by people.
         state
             .audit(refused(
                 AuditOperation::LoginFailure,
@@ -114,14 +172,25 @@ pub async fn login(
             .await;
         return Err(ApiError::unauthorized("Invalid credentials."));
     };
-    state.throttle.succeeded(&keys);
+    // **A success clears what it proves, and only that**: the account and the typed name from this client.
+    // The client's counter and the account's global one keep what other clients may have made.
+    state.throttle.release(db, reservation).await?;
+    state
+        .throttle
+        .clear(
+            db,
+            &login_throttle::proved_from_this_client(&username, account.id, &who),
+        )
+        .await?;
 
     if vectispire_crypto::needs_rehash(account.password_hash.as_deref()) {
         let rehashed = state.hash_password(password).await?;
         users::set_password(db, account.id, &rehashed, account.must_change_password, now).await?;
     }
 
-    if account.mfa_enabled {
+    // Past the budget the code has just been verified: asking for it again would be a challenge the owner
+    // already answered.
+    if account.mfa_enabled && !over_budget {
         // **No session yet**: it is opened when the code is verified, and not before.
         state
             .audit(
@@ -158,7 +227,11 @@ pub async fn login(
             Record::new(
                 AuditOperation::LoginSuccess,
                 account.username.clone(),
-                "Login succeeded",
+                if over_budget {
+                    "Login succeeded with password and second factor, past the account's spent budget"
+                } else {
+                    "Login succeeded"
+                },
             )
             .by(account.username.clone())
             .from_client(Some(client.address.clone()), client.user_agent.clone()),
@@ -171,6 +244,96 @@ pub async fn login(
         mfa_required: false,
         mfa_token: None,
     }))
+}
+
+/// How long a refusal past the account's budget, with a code sent, takes — from the start of the attempt.
+/// A second: an Argon2id derivation at the shipped cost and the code's few queries take a fraction of it.
+const PAST_BUDGET_DEADLINE: std::time::Duration = std::time::Duration::from_secs(1);
+/// What the deadline may be overrun by before the log says the timing may leak.
+const PAST_BUDGET_SLACK: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// A refusal by the account's budget across every client: `account-throttled`, audited and signalled as
+/// every throttle's refusal is, and said in the log once a window per budget.
+async fn account_throttled(
+    state: &AppState,
+    username: &str,
+    account: Option<i64>,
+    refused: &impl Fn(AuditOperation, String) -> Record,
+    wait: vectispire_domain::instant::Duration,
+) -> ApiError {
+    let budget = account.map_or_else(
+        || login_throttle::user_key(username),
+        login_throttle::account_key,
+    );
+    state
+        .throttle
+        .warn_budget_spent(&budget, account, wait, state.clock.now());
+    let seconds = wait.whole_seconds().max(1);
+    state
+        .audit(
+            refused(
+                AuditOperation::LoginBlocked,
+                format!(
+                    "Attempt refused: the account's sign-in budget across clients is spent ({seconds}s to wait)"
+                ),
+            )
+            .signalling(SecurityEventType::SignInThrottled),
+        )
+        .await;
+    ApiError::throttled(ProblemCode::AccountThrottled, wait)
+}
+
+/// `codeSentWithPassword`: the code sent with a right password past the account's spent budget, on the
+/// account's budget of wrong codes as a challenge's code is, and audited the same way. The caller answers
+/// the same refusal whatever went wrong.
+async fn code_sent_with_password(
+    state: &AppState,
+    account: &Account,
+    code: &str,
+    client: &Client,
+) -> ApiResult<bool> {
+    let db = &state.db;
+    let now = state.clock.now();
+    let budget = Ceilings::second_factor(account.id);
+    let reserved = state.throttle.reserve(db, &budget, now).await?;
+    if !reserved.admitted() {
+        return Ok(false);
+    }
+    if super::mfa::code_matches(state, account, code).await? {
+        state.throttle.release(db, reserved).await?;
+        state
+            .throttle
+            .clear(db, &[login_throttle::second_factor_key(account.id)])
+            .await?;
+        return Ok(true);
+    }
+    let locked = state
+        .throttle
+        .second_factor_lockout(db, account.id, now)
+        .await?
+        .is_some();
+    let failure = Record::new(
+        AuditOperation::LoginFailure,
+        account.username.clone(),
+        format!(
+            "Invalid MFA verification code sent with the password{}",
+            if locked {
+                mfa_sentences::LOCKED_SUFFIX
+            } else {
+                ""
+            }
+        ),
+    )
+    .by(account.username.clone())
+    .from_client(Some(client.address.clone()), client.user_agent.clone());
+    state
+        .audit(if locked {
+            failure.signalling(SecurityEventType::MfaFailureCeiling)
+        } else {
+            failure
+        })
+        .await;
+    Ok(false)
 }
 
 /// A session just opened: the token — its only copy, the row holds the hash — and when it ends.
@@ -204,6 +367,14 @@ pub(super) async fn open_session(
         },
     )
     .await?;
+    // The client this session was opened for is known to the account from now on: past the account's
+    // budget across clients, it is still let through to the password.
+    if let Some(address) = ip_address {
+        state
+            .throttle
+            .remember_client(&state.db, account, &ClientId::new(address), now)
+            .await;
+    }
     Ok(Issued {
         token: issued.token,
         expires_at: session.expires_at,
@@ -313,10 +484,16 @@ pub async fn change_password(
     let next = body.new_password.unwrap_or_default();
     let account = &caller.account;
     let now = state.clock.now();
-    let keys = Keys::of(&account.username, Some(account.id), &caller.client.address);
+    let who = ClientId::new(&caller.client.address);
     let resource = account.id.to_string();
 
-    if let Some(wait) = state.throttle.wait(&keys, now) {
+    // A session is not a licence to guess the password behind it: a workstation left unlocked would
+    // otherwise be a password oracle with no ceiling.
+    let reservation = state
+        .throttle
+        .reserve_password(&state.db, account.id, &who, now)
+        .await?;
+    if let Some(wait) = reservation.retry_after {
         let seconds = u64::try_from(wait.whole_seconds()).unwrap_or(0).max(1);
         state
             .audit(
@@ -332,11 +509,18 @@ pub async fn change_password(
         return Err(ApiError::throttled(ProblemCode::RateLimited, wait));
     }
     // Proving who one is: a stolen session alone does not change the password.
-    if !state
+    let proved = match state
         .verify_password(current.clone(), account.password_hash.clone())
-        .await?
+        .await
     {
-        state.throttle.failed(&keys, now);
+        Ok(proved) => proved,
+        Err(busy) => {
+            state.throttle.release(&state.db, reservation).await?;
+            return Err(busy);
+        }
+    };
+    if !proved {
+        // The reservation stays: it is this failure.
         state
             .audit(caller.record(
                 AuditOperation::LoginFailure,
@@ -347,7 +531,11 @@ pub async fn change_password(
         // 401 and not 400: what is missing is proof of identity, not a well-formed field.
         return Err(ApiError::unauthorized("Current password is incorrect."));
     }
-    state.throttle.succeeded(&keys);
+    // The password was right: whatever the new one turns out to be, this was not a guess.
+    state
+        .throttle
+        .password_proved(&state.db, reservation, account.id, &who)
+        .await?;
     let next = NewPassword::replacing(next, &current)?;
 
     let hash = state.hash_password(next.into_inner()).await?;

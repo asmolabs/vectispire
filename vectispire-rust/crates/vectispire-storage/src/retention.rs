@@ -229,11 +229,6 @@ pub enum AuthTable {
 /// — open a window for whoever is trying passwords.
 pub const ATTEMPT_RETENTION: Duration = Duration::minutes(30);
 
-/// How long a client that signed in to an account stays known to it — Java's default of
-/// `VECTISPIRE_SIGN_IN_KNOWN_CLIENT_RETENTION`, the only value this build has: it neither reads nor writes
-/// the table, which a database Java used still holds.
-pub const KNOWN_CLIENT_RETENTION: Duration = Duration::days(30);
-
 impl AuthTable {
     pub const ALL: [Self; 5] = [
         Self::Sessions,
@@ -255,24 +250,30 @@ impl AuthTable {
         }
     }
 
-    /// The instant before which a row goes.
+    /// The instant before which a row goes; `known_client_retention` is
+    /// `VECTISPIRE_SIGN_IN_KNOWN_CLIENT_RETENTION` (30 days by default).
     #[must_use]
-    pub fn cutoff(self, now: Instant) -> Instant {
+    pub fn cutoff(self, now: Instant, known_client_retention: Duration) -> Instant {
         match self {
             Self::Sessions | Self::Challenges | Self::RateWindows => now,
             Self::Attempts => now - ATTEMPT_RETENTION,
-            Self::KnownClients => now - KNOWN_CLIENT_RETENTION,
+            Self::KnownClients => now - known_client_retention,
         }
     }
 }
 
 /// One authentication table's purge; how many rows went.
-pub async fn purge_authentication(db: &Database, table: AuthTable, now: Instant) -> Result<u64> {
+pub async fn purge_authentication(
+    db: &Database,
+    table: AuthTable,
+    now: Instant,
+    known_client_retention: Duration,
+) -> Result<u64> {
     let (name, column) = table.table();
     on!(db, |pool, engine| {
         Ok(
             sqlx::query(&engine.sql(&format!("delete from {name} where {column} < ?")))
-                .bind(table.cutoff(now).offset_date_time())
+                .bind(table.cutoff(now, known_client_retention).offset_date_time())
                 .execute(pool)
                 .await?
                 .rows_affected(),

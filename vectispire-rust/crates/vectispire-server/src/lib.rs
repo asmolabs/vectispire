@@ -6,14 +6,19 @@
 
 pub mod agent_auth;
 pub mod ai;
+pub mod audit_mirror;
 pub mod auth;
 pub mod bearer_ceiling;
 pub mod checklist_document;
 pub mod checklists;
+pub mod client_address;
 pub mod clock;
 pub mod compliance_history;
 pub mod config;
+pub mod controls;
+pub mod credentialed_backlog;
 pub mod dispatch;
+pub mod encryption_census;
 pub mod error;
 pub mod extract;
 pub mod forges;
@@ -33,6 +38,7 @@ pub mod project_export;
 pub mod relay;
 pub mod reminders;
 pub mod reports;
+pub mod results;
 pub mod routes;
 pub mod scheduler;
 pub mod scim_auth;
@@ -46,6 +52,7 @@ pub mod threat_feeds;
 pub mod throttle;
 pub mod tracker;
 pub mod triage;
+pub mod worker;
 
 pub use routes::router;
 pub use state::AppState;

@@ -34,6 +34,11 @@ pub struct Inner {
     pub inbound: crate::inbound::Inbound,
     /// Each integration key's request budget: a leaked or looping key cannot flood the control plane.
     pub key_budget: crate::auth::KeyBudget,
+    /// Whose `X-Forwarded-For` is believed (`VECTISPIRE_TRUSTED_PROXIES`, [`crate::client_address`]).
+    pub trusted_proxies: vectispire_domain::client_address::TrustedProxies,
+    /// The audit trail's second copy (`VECTISPIRE_AUDIT_MIRROR`), read back by the verification; the writer
+    /// ([`Self::audit`]) appends to it.
+    pub audit_mirror: Option<Arc<crate::audit_mirror::FileMirror>>,
     /// SCIM provisioning's token and its binding rule ([`crate::scim_auth`]).
     pub scim: crate::scim_auth::ScimSettings,
     /// Single sign-on: the provider, what was learnt of it, the authorization requests waiting for their
@@ -41,8 +46,7 @@ pub struct Inner {
     pub sign_on: Arc<crate::single_sign_on::SingleSignOn>,
     /// The per-address bucket in front of the sign-in doors ([`crate::sign_in_bucket`]).
     pub sign_in_bucket: crate::sign_in_bucket::SignInBucket,
-    /// The refused bearer tokens each client has spent ([`crate::bearer_ceiling`]). Per process, as the
-    /// sign-in throttle is.
+    /// The refused bearer tokens each client has spent ([`crate::bearer_ceiling`]). Per process, as Java's.
     pub bearer_failures: std::sync::Mutex<vectispire_domain::bearer_ceiling::FailureCeiling>,
     /// Every outbound destination is checked by it: the policy on private addresses, the metadata
     /// ranges, and Vectispire's own endpoints (the daemon, the database, the cluster's API).
@@ -74,6 +78,9 @@ pub struct Inner {
     /// The report plugins' executor, its worker and its lease ([`crate::reports`]); none by default — a
     /// request is then refused `report-executor-unavailable`.
     pub reports: crate::reports::Reports,
+    /// The built-in worker ([`crate::worker`]): off by default — the state a test starts from; `main` composes
+    /// it from `VECTISPIRE_EMBEDDED_WORKER`.
+    pub worker: crate::worker::BuiltInWorker,
     /// Argon2 holds 19 MiB a derivation: a burst of sign-ins without a bound is a way to exhaust
     /// the process's memory.
     derivations: Semaphore,
@@ -163,6 +170,8 @@ impl AppState {
             throttle: LoginThrottle::default(),
             inbound: crate::inbound::Inbound::default(),
             key_budget: crate::auth::KeyBudget::default(),
+            trusted_proxies: vectispire_domain::client_address::TrustedProxies::default(),
+            audit_mirror: None,
             scim: crate::scim_auth::ScimSettings::default(),
             sign_on: Arc::default(),
             sign_in_bucket: crate::sign_in_bucket::SignInBucket::default(),
@@ -181,6 +190,7 @@ impl AppState {
             mail: None,
             brand: vectispire_domain::report::Brand::default(),
             reports: crate::reports::Reports::default(),
+            worker: crate::worker::BuiltInWorker::off(),
             derivations: Semaphore::new(CONCURRENT_DERIVATIONS),
             stand_in_hash: vectispire_crypto::hash_password(
                 "stand-in: no account has this password",
@@ -199,6 +209,28 @@ impl AppState {
         let inner = std::sync::Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?;
         inner.scim = scim;
         inner.bearer_failures = std::sync::Mutex::new(ceiling);
+        Ok(self)
+    }
+
+    /// What the deployment sets for the request chain and the audit trail ([`crate::controls`]): the trusted
+    /// proxies, each integration key's budget, the password throttle's ceilings, the audit mirror. On a state
+    /// nothing else holds yet, as [`Self::with_access`].
+    pub fn with_controls(
+        mut self,
+        controls: crate::controls::Controls,
+    ) -> Result<Self, AlreadyShared> {
+        let inner = Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?;
+        inner.trusted_proxies = controls.trusted_proxies;
+        inner.key_budget = crate::auth::KeyBudget::new(controls.api_key_requests_per_minute);
+        inner.throttle = LoginThrottle::new(controls.sign_in);
+        let mirror = controls.audit_mirror.map(Arc::new);
+        inner.audit = match &mirror {
+            Some(file) => {
+                AuditWriter::mirrored(Arc::clone(file) as Arc<dyn vectispire_storage::audit::Mirror>)
+            }
+            None => AuditWriter::new(),
+        };
+        inner.audit_mirror = mirror;
         Ok(self)
     }
 
@@ -240,6 +272,15 @@ impl AppState {
     /// state nothing else holds yet, as [`Self::with_access`].
     pub fn with_reports(mut self, reports: crate::reports::Reports) -> Result<Self, AlreadyShared> {
         Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?.reports = reports;
+        Ok(self)
+    }
+
+    /// The built-in worker, on a state nothing else holds yet, as [`Self::with_access`].
+    pub fn with_worker(
+        mut self,
+        worker: crate::worker::BuiltInWorker,
+    ) -> Result<Self, AlreadyShared> {
+        Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?.worker = worker;
         Ok(self)
     }
 

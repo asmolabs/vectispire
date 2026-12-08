@@ -167,7 +167,8 @@ fn withheld(agent: &Agent) -> ApiError {
     )
 }
 
-fn target_of(candidate: &Candidate) -> ExecutorTarget {
+/// The kind of target a waiting scan names: what an executor has to be able to run.
+pub(crate) fn target_of(candidate: &Candidate) -> ExecutorTarget {
     if candidate.repository.is_some() {
         ExecutorTarget::Repository
     } else {
@@ -227,7 +228,7 @@ async fn first_eligible(
     Ok(Selection { found: None, kept })
 }
 
-/// Why a task was not built.
+/// Why a task was not handed to an agent.
 enum Refusal {
     /// For a reason no later attempt changes: the target gone, its URL refused, its credential
     /// deleted or unreadable here. The scan fails for good, with the reason.
@@ -237,7 +238,7 @@ enum Refusal {
     Withheld,
 }
 
-/// The task of a scan just taken, or nothing when it was refused or withheld.
+/// The task of a scan just taken for an agent, or nothing when it was refused or withheld.
 async fn build(
     state: &AppState,
     agent: &Agent,
@@ -246,27 +247,9 @@ async fn build(
     scan: i64,
     attempt: i32,
 ) -> ApiResult<Option<AgentTask>> {
-    let outcome = match queue::scan_target(&state.db, scan).await? {
-        Some(queue::ScanTarget {
-            repo_id: Some(repository),
-            branch,
-            ..
-        }) => repository_task(state, agent, mode, scan, repository, branch.as_deref()).await?,
-        Some(queue::ScanTarget {
-            container_id: Some(container),
-            ..
-        }) => match queue::image(&state.db, container).await? {
-            Some(reference) => Ok(ScanTask::image(
-                reference,
-                state.scanning.image_platform.clone(),
-            )),
-            None => Err(Refusal::Permanent(format!(
-                "Container {container} no longer exists."
-            ))),
-        },
-        _ => Err(Refusal::Permanent(format!(
-            "Scan {scan} names neither a repository nor a container."
-        ))),
+    let outcome = match task(state, scan, mode.delivers_credentials()).await? {
+        Ok(task) => seal(state, agent, scan, task).await,
+        Err(reason) => Err(Refusal::Permanent(reason)),
     };
     match outcome {
         Ok(task) => Ok(Some(AgentTask {
@@ -275,7 +258,20 @@ async fn build(
             task,
         })),
         Err(Refusal::Permanent(reason)) => {
-            abandon(state, agent, worker, scan, attempt, &reason).await?;
+            let place = format!("for agent \"{}\"", agent.name);
+            end_attempt(
+                state,
+                &Attempt {
+                    scan,
+                    worker,
+                    attempt,
+                },
+                FailureKind::Permanent,
+                &place,
+                &reason,
+                &[],
+            )
+            .await?;
             Ok(None)
         }
         Err(Refusal::Withheld) => {
@@ -285,42 +281,75 @@ async fn build(
     }
 }
 
-/// A repository's task, Java's `ScanDispatcher.buildTask`: every refusal before the credential is
-/// read, the credential decrypted only for an agent that receives it, then sealed for its verified key.
+/// The task of a claimed scan, its credentials **in the clear** when `delivers` — Java's
+/// `ScanDispatcher.buildTask`, the one place every executor's task is built: the built-in worker's,
+/// which runs it in this process, and every agent's, whose credential [`seal`] then seals. `Err` is a
+/// refusal no later attempt changes, in the words the scan's row keeps.
+///
+/// # Errors
+/// The database, or the key store: a failure another attempt may pass.
+pub(crate) async fn task(
+    state: &AppState,
+    scan: i64,
+    delivers: bool,
+) -> ApiResult<Result<ScanTask, String>> {
+    match queue::scan_target(&state.db, scan).await? {
+        Some(queue::ScanTarget {
+            repo_id: Some(repository),
+            branch,
+            ..
+        }) => repository_task(state, delivers, scan, repository, branch.as_deref()).await,
+        Some(queue::ScanTarget {
+            container_id: Some(container),
+            ..
+        }) => Ok(match queue::image(&state.db, container).await? {
+            // No key is ever sent with an image: it is pulled from a registry, with the scanning machine's
+            // own registry credentials.
+            Some(reference) => Ok(ScanTask::image(
+                reference,
+                state.scanning.image_platform.clone(),
+            )),
+            None => Err(format!("Container {container} no longer exists.")),
+        }),
+        _ => Ok(Err(format!(
+            "Scan {scan} names neither a repository nor a container."
+        ))),
+    }
+}
+
+/// A repository's task: every refusal before the credential is read, the credential decrypted only
+/// when it will be delivered.
 async fn repository_task(
     state: &AppState,
-    agent: &Agent,
-    mode: CredentialsMode,
+    delivers: bool,
     scan: i64,
     id: i64,
     scan_branch: Option<&str>,
-) -> ApiResult<Result<ScanTask, Refusal>> {
-    let refused = |reason: String| Ok(Err(Refusal::Permanent(reason)));
+) -> ApiResult<Result<ScanTask, String>> {
     let Some(repository) = tasks::repository(&state.db, id).await? else {
-        return refused(format!("Repository {id} no longer exists."));
+        return Ok(Err(format!("Repository {id} no longer exists.")));
     };
     let url = &repository.url;
     // The URL's own rules first: a row registered before a rule existed is refused before its task
-    // and its credential leave for an agent, not only by the clone at the other end.
+    // and its credential leave for an executor, not only by the clone at the other end.
     if let Err(reason) = repository_url::validate(url) {
-        return refused(format!("Repository URL refused: {reason}"));
+        return Ok(Err(format!("Repository URL refused: {reason}")));
     }
     // Checked again here, not only when the URL was entered: a list tightened later, or an endpoint
     // reserved since, stops the repositories already filed. Vectispire's own endpoints — the daemon,
     // the database, the cluster's API — are refused whatever the list says.
     if let Some(reason) = state.git_hosts.refusal(url).await? {
-        return refused(reason);
+        return Ok(Err(reason));
     }
 
-    // One does not decrypt a secret one will not send: `local` agents never get here.
-    let delivers = mode.delivers_credentials();
+    // One does not decrypt a secret one will not send: a `local` agent's task never reads it.
     let mut https = None;
     if let (Some(token_id), true) = (&repository.https_token_id, delivers) {
         let Some(token) = tasks::git_token(&state.db, token_id).await? else {
-            return refused(format!(
+            return Ok(Err(format!(
                 "The HTTPS token of repository {} has been deleted.",
                 redact_url(url)
-            ));
+            )));
         };
         let secret = cipher::open_with_any(
             &state.keys,
@@ -328,10 +357,10 @@ async fn repository_task(
             &cipher::Context::git_token(&token.id),
         );
         if secret.state == SecretState::Unreadable {
-            return refused(format!(
+            return Ok(Err(format!(
                 "The HTTPS token \"{}\" cannot be decrypted by any configured encryption key.",
                 token.name
-            ));
+            )));
         }
         https = Some(HttpsCredential {
             host: token.host,
@@ -342,10 +371,10 @@ async fn repository_task(
     let mut private_key = None;
     if let (Some(key_id), true) = (&repository.ssh_key_id, delivers) {
         let Some(key) = tasks::ssh_key(&state.db, key_id).await? else {
-            return refused(format!(
+            return Ok(Err(format!(
                 "The SSH key of repository {} has been deleted.",
                 redact_url(url)
-            ));
+            )));
         };
         let secret = cipher::open_with_any(
             &state.keys,
@@ -354,10 +383,10 @@ async fn repository_task(
         );
         if secret.state == SecretState::Unreadable {
             // Said explicitly: without it the failure would read as the git server's refusal.
-            return refused(format!(
+            return Ok(Err(format!(
                 "The SSH key \"{}\" cannot be decrypted by any configured encryption key.",
                 key.name
-            ));
+            )));
         }
         private_key = Some(secret.plain);
     }
@@ -370,7 +399,7 @@ async fn repository_task(
     if settings::get(&state.db, "sast_enabled").await?.as_deref() == Some("true") {
         steps.insert(Step::Sast);
     }
-    // Set here, never looked up by the executor: two agents scanning one target run the same rules.
+    // Set here, never looked up by the executor: two executors scanning one target run the same rules.
     let active = tasks::active_rules(&state.db).await?;
     // The languages those rules read, kept on the scan from the very set its task carries.
     let languages = steps.contains(&Step::Sast).then(|| {
@@ -383,44 +412,6 @@ async fn repository_task(
         Some(project) => tasks::plugins_for_project(&state.db, project).await?,
         None => Vec::new(),
     };
-
-    // Sealed for the verified key, or not sent at all: no clear fallback, over TLS or otherwise.
-    if private_key.is_some() || https.is_some() {
-        let Some(recipient) = sealing_key(agent) else {
-            return Ok(Err(Refusal::Withheld));
-        };
-        let sealed =
-            |secret: &str, context: &sealing::Context| sealing::seal(recipient, secret, context);
-        // Each sealed on its own, the token under its host and user name: a proxy that rewrites the
-        // host beside the envelope no longer opens it.
-        if let Some(key) = &private_key {
-            match sealed(key, &sealing::Context::deployment_key()) {
-                Ok(envelope) => private_key = Some(envelope),
-                Err(error) => return refused(error.to_string()),
-            }
-        }
-        if let Some(credential) = &mut https {
-            match sealed(
-                &credential.token,
-                &sealing::Context::https_token(&credential.host, credential.username.as_deref()),
-            ) {
-                Ok(envelope) => credential.token = envelope,
-                Err(error) => return refused(error.to_string()),
-            }
-        }
-        // Who has held this repository's key is the question an auditor asks afterwards.
-        let record = Record::new(
-            AuditOperation::AgentCredentialSent,
-            scan.to_string(),
-            format!(
-                "Deployment key delegated to agent \"{}\" for scan {scan}, sealed for the agent's verified sealing key.",
-                agent.name
-            ),
-        )
-        .by(agent.name.clone());
-        state.audit(record).await;
-    }
-
     Ok(Ok(ScanTask {
         target: Target::Repository(RepositoryTarget {
             url: repository.url.clone(),
@@ -435,31 +426,90 @@ async fn repository_task(
     }))
 }
 
-/// Ends an attempt that could not even be handed out — permanent, by the same rule as an agent's
-/// own report, the reason scrubbed before it reaches the scan's row.
-async fn abandon(
+/// A task's credentials **sealed for the agent's verified key, or not sent at all** (decision 0031): no
+/// clear fallback, over TLS or otherwise. The rest of the task is kept whole. Each credential is sealed on
+/// its own, the token under its host and user name: a proxy that rewrites the host beside the envelope no
+/// longer opens it.
+async fn seal(
     state: &AppState,
     agent: &Agent,
-    worker: &str,
     scan: i64,
-    attempt: i32,
+    mut task: ScanTask,
+) -> Result<ScanTask, Refusal> {
+    let Target::Repository(repository) = &mut task.target else {
+        return Ok(task);
+    };
+    if repository.private_key.is_none() && repository.https.is_none() {
+        return Ok(task);
+    }
+    let Some(recipient) = sealing_key(agent) else {
+        return Err(Refusal::Withheld);
+    };
+    if let Some(key) = &repository.private_key {
+        let envelope = sealing::seal(recipient, key, &sealing::Context::deployment_key())
+            .map_err(|error| Refusal::Permanent(error.to_string()))?;
+        repository.private_key = Some(envelope);
+    }
+    if let Some(credential) = &mut repository.https {
+        credential.token = sealing::seal(
+            recipient,
+            &credential.token,
+            &sealing::Context::https_token(&credential.host, credential.username.as_deref()),
+        )
+        .map_err(|error| Refusal::Permanent(error.to_string()))?;
+    }
+    // Who has held this repository's key is the question an auditor asks afterwards.
+    let record = Record::new(
+        AuditOperation::AgentCredentialSent,
+        scan.to_string(),
+        format!(
+            "Deployment key delegated to agent \"{}\" for scan {scan}, sealed for the agent's verified sealing key.",
+            agent.name
+        ),
+    )
+    .by(agent.name.clone());
+    state.audit(record).await;
+    Ok(task)
+}
+
+/// An attempt a worker holds: the scan, its claimant, and which attempt the claim counted.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Attempt<'a> {
+    pub scan: i64,
+    pub worker: &'a str,
+    pub attempt: i32,
+}
+
+/// Ends an attempt that could not run — by the same rule as an agent's own report, whichever executor
+/// it was: the kind decides between waiting and failing, the reason is scrubbed of `secrets` and of what
+/// has a secret's shape before it reaches the scan's row, which every account that sees the target reads.
+/// `place` says where it failed (`on agent "edge"`, `on the built-in worker`). `None` when the attempt was
+/// no longer the worker's: a report about an attempt since superseded changes nothing.
+pub(crate) async fn end_attempt(
+    state: &AppState,
+    held: &Attempt<'_>,
+    kind: FailureKind,
+    place: &str,
     raw: &str,
-) -> ApiResult<()> {
+    secrets: &[&str],
+) -> ApiResult<Option<Abandoned>> {
+    let Attempt {
+        scan,
+        worker,
+        attempt,
+    } = *held;
     if queue::held_attempt(&state.db, scan, worker).await? != Some(attempt) {
-        return Ok(());
+        return Ok(None);
     }
     let now = state.clock.now();
     let done = Abandoned {
-        next: state
-            .queue
-            .after_failure(attempt, FailureKind::Permanent, now),
+        next: state.queue.after_failure(attempt, kind, now),
         attempt,
         max_attempts: state.queue.max_attempts,
     };
-    let reason = failure::scrub(raw, &[]);
-    let place = format!("for agent \"{}\"", agent.name);
+    let reason = failure::scrub(raw, secrets);
     let error = done.sentence(
-        &place,
+        place,
         if reason.is_empty() {
             "no reason was given."
         } else {
@@ -471,7 +521,9 @@ async fn abandon(
     } else {
         ScanStatus::Failed
     };
-    if queue::release_attempt(
+    // The statement repeats the condition read above: between the two the lease may have lapsed and
+    // the scan been taken again — by this very worker, at the next attempt.
+    if !queue::release_attempt(
         &state.db,
         scan,
         worker,
@@ -482,9 +534,19 @@ async fn abandon(
     )
     .await?
     {
-        tracing::warn!(scan, agent = %agent.name, "{error}");
+        return Ok(None);
     }
-    Ok(())
+    if done.permanent() {
+        tracing::warn!(
+            scan,
+            "scan failed for good {place}: the failure is not one another attempt would pass"
+        );
+    } else if !done.retried() {
+        tracing::warn!(scan, attempts = attempt, "scan failed for good {place}");
+    } else {
+        tracing::info!(scan, attempt, max_attempts = done.max_attempts, not_before = ?done.not_before(), "scan could not run {place}; back in the queue");
+    }
+    Ok(Some(done))
 }
 
 /// What one sweep of the lapsed leases did.

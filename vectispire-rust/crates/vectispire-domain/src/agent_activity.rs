@@ -5,17 +5,18 @@
 //! **Without these the wait is silent**: a scan requiring a label no enabled agent carries, or a credential
 //! no agent can be handed, queues for ever while the repositories page says "waiting".
 //!
-//! **The built-in worker is not ported**: this control plane scans nothing itself, so it serves no label and
-//! takes nothing — [`BuiltInWorkerState::absent`] — and its absence is counted, not assumed away.
+//! **The built-in worker counts only when it runs** ([`BuiltInTaker`], Java's `BuiltInWorker`): switched on, it
+//! serves its labels and takes the kinds of target its executor ran at its last round; switched off it serves
+//! nothing — counting its labels anyway hid the scans that wait for ever behind a label only it carries.
 //!
 //! **A screen's routes**: camelCase, the scans' target kind as `repository`/`container`.
 
-use crate::agent::{ExecutorTarget, Executors, labels};
+use crate::agent::{Executor, ExecutorTarget, Executors, labels};
 use crate::agent_admin::is_online;
 use crate::instant::{Duration, Instant};
 use crate::target::TargetKind;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// An agent row as the activity reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +30,27 @@ pub struct AgentRow {
     /// Whether a credential can be handed to it: it receives none, or holds a usable sealing key — decided
     /// by the server, which holds the key reader.
     pub seals_credentials: bool,
+}
+
+/// The built-in worker as the queue counts it, **while it runs** — `None` everywhere it does not: the labels
+/// it serves (its configuration's) and the kinds of target it can be handed now (every kind before its first
+/// round has asked its executor, as for an agent that never said).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BuiltInTaker {
+    pub labels: BTreeSet<String>,
+    pub targets: BTreeSet<ExecutorTarget>,
+}
+
+/// What the activity calls a scan's claimant that is no agent: the built-in worker, whose claimant is its
+/// host and a suffix (`host/1a2b3c4d`) — an agent's is its id, which carries no slash.
+fn claimant_name(id: &str) -> String {
+    if id.eq_ignore_ascii_case("worker") || id.eq_ignore_ascii_case("built-in") {
+        return "Built-in Worker".to_owned();
+    }
+    match id.split_once('/') {
+        Some((host, _)) => format!("Built-in Worker ({host})"),
+        None => format!("Agent {id}"),
+    }
 }
 
 /// A scan queued or running.
@@ -127,6 +149,7 @@ impl Activity {
     #[allow(clippy::cast_possible_truncation)]
     pub fn of(
         agents: &[AgentRow],
+        worker: Option<&BuiltInTaker>,
         scans: Vec<ActiveScan>,
         last_day: LastDay,
         now: Instant,
@@ -152,6 +175,13 @@ impl Activity {
                 takers.push((carried, runs));
             }
         }
+        if let Some(worker) = worker {
+            served.extend(worker.labels.iter().cloned());
+            takers.push((
+                worker.labels.iter().cloned().collect(),
+                worker.targets.iter().copied().map(kind_of).collect(),
+            ));
+        }
         let mut running = Vec::new();
         let mut pending = Vec::new();
         let mut busy: HashSet<String> = HashSet::new();
@@ -172,18 +202,9 @@ impl Activity {
                 let agent_name = scan.claimed_by.as_deref().map_or_else(
                     || "Unknown Worker".to_owned(),
                     |id| {
-                        names.get(id).map_or_else(
-                            || {
-                                if id.eq_ignore_ascii_case("worker")
-                                    || id.eq_ignore_ascii_case("built-in")
-                                {
-                                    "Built-in Worker".to_owned()
-                                } else {
-                                    format!("Agent {id}")
-                                }
-                            },
-                            |name| (*name).to_owned(),
-                        )
+                        names
+                            .get(id)
+                            .map_or_else(|| claimant_name(id), |name| (*name).to_owned())
                     },
                 );
                 if let Some(id) = &scan.claimed_by {
@@ -258,14 +279,19 @@ pub struct UnroutableLabel {
     pub queued: i64,
 }
 
-/// The pending scans nobody can take, by the label they require: no enabled agent carries it. A scan
-/// requiring no label is anybody's.
+/// The pending scans nobody can take, by the label they require: no enabled agent carries it, nor the
+/// built-in worker while it runs. A scan requiring no label is anybody's.
 #[must_use]
-pub fn unroutable(agents: &[AgentRow], pending_by_label: &[(String, i64)]) -> Vec<UnroutableLabel> {
+pub fn unroutable(
+    agents: &[AgentRow],
+    worker: Option<&BuiltInTaker>,
+    pending_by_label: &[(String, i64)],
+) -> Vec<UnroutableLabel> {
     let served: HashSet<String> = agents
         .iter()
         .filter(|a| a.enabled)
         .flat_map(|a| labels(a.labels.as_deref()))
+        .chain(worker.into_iter().flat_map(|w| w.labels.iter().cloned()))
         .collect();
     pending_by_label
         .iter()
@@ -297,17 +323,26 @@ pub struct UnservedCredentialedScans {
     pub kept_agents: Vec<String>,
 }
 
-/// `CredentialedBacklog.unserved`: the waiting repository scans carrying a credential that no enabled
-/// agent able to be handed one serves.
+/// `CredentialedBacklog.unserved`: the waiting repository scans carrying a credential that no executor able to
+/// be handed one serves — an enabled agent that receives none or holds a verified sealing key, and the
+/// built-in worker while it runs, which runs in this process and is handed every credential. An executor
+/// that is enabled but silent still counts: whether it is up is the agents screen's question.
 #[must_use]
-pub fn unserved(agents: &[AgentRow], waiting: &[WaitingScans]) -> UnservedCredentialedScans {
+pub fn unserved(
+    agents: &[AgentRow],
+    worker: Option<&BuiltInTaker>,
+    waiting: &[WaitingScans],
+) -> UnservedCredentialedScans {
     let enabled: Vec<&AgentRow> = agents.iter().filter(|a| a.enabled).collect();
     let capable: Vec<&&AgentRow> = enabled.iter().filter(|a| a.seals_credentials).collect();
     let served: HashSet<String> = capable
         .iter()
         .flat_map(|a| labels(a.labels.as_deref()))
+        .chain(worker.into_iter().flat_map(|w| w.labels.iter().cloned()))
         .collect();
-    let any_capable = !capable.is_empty();
+    // A scan requiring no label goes to anybody, so any capable executor serves it; one requiring a label
+    // goes only to an executor carrying it — the claim's own `is null or in (labels)`.
+    let any_capable = worker.is_some() || !capable.is_empty();
     let needing: Vec<&WaitingScans> = waiting
         .iter()
         .filter(|row| {
@@ -347,18 +382,23 @@ pub fn unserved(agents: &[AgentRow], waiting: &[WaitingScans]) -> UnservedCreden
     }
 }
 
-/// The built-in worker's state.
+/// The built-in worker's state, for the agents screen: it is not a row of the agents table, and its executor
+/// is this instance's daemon — another instance of the control plane answers for its own.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BuiltInWorkerState {
+    /// `VECTISPIRE_EMBEDDED_WORKER`.
     pub enabled: bool,
+    /// Switched on with an executor: the one case in which it claims anything.
     pub runs_scans: bool,
-    pub executors: Vec<BTreeMap<String, String>>,
+    /// What its executor answered at its last round — empty before the first.
+    pub executors: Vec<Executor>,
+    /// When that was; `None` with no answer yet.
     pub checked_at: Option<Instant>,
 }
 
 impl BuiltInWorkerState {
-    /// This control plane has no built-in worker: switched off, scanning nothing, with no executor to ask.
+    /// Switched off: scanning nothing, with no executor to ask.
     #[must_use]
     pub const fn absent() -> Self {
         Self {
@@ -367,6 +407,76 @@ impl BuiltInWorkerState {
             executors: Vec::new(),
             checked_at: None,
         }
+    }
+}
+
+/// How long a warning about the same credentialed backlog stays said — Java's `CredentialedBacklogTask.QUIET`.
+pub const BACKLOG_QUIET: Duration = Duration::minutes(15);
+
+/// What a turn of the credentialed backlog's watch says in the log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Say {
+    /// Said already, or nothing to say.
+    Nothing,
+    Warning,
+    /// The backlog fell back to zero after a warning: the last word in the log is the true one.
+    Cleared,
+}
+
+/// The watch's memory of what it last said — Java's `CredentialedBacklogTask.decide`. **Rate-limited**: a
+/// minute-by-minute warning about a state that lasts until somebody updates an agent teaches people to filter
+/// the logger out. Said again when the quiet passed or the count grew, and once when it falls back to zero.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BacklogWarning {
+    last_warned: Option<Instant>,
+    count: i64,
+}
+
+impl BacklogWarning {
+    pub fn decide(&mut self, scans: i64, now: Instant) -> Say {
+        if scans == 0 {
+            if self.last_warned.take().is_none() {
+                return Say::Nothing;
+            }
+            self.count = 0;
+            return Say::Cleared;
+        }
+        let due = self
+            .last_warned
+            .is_none_or(|warned| now >= warned + BACKLOG_QUIET || scans > self.count);
+        if !due {
+            return Say::Nothing;
+        }
+        self.last_warned = Some(now);
+        self.count = scans;
+        Say::Warning
+    }
+}
+
+impl UnservedCredentialedScans {
+    /// The warning's sentence, Java's words.
+    #[must_use]
+    pub fn warning(&self) -> String {
+        let labels: Vec<&str> = self
+            .labels
+            .iter()
+            .map(|label| if label.is_empty() { "none" } else { label })
+            .collect();
+        let kept = if self.kept_agents.is_empty() {
+            "No enabled agent serves them.".to_owned()
+        } else {
+            format!(
+                "Enabled agents that would take them but hold no verified sealing key: {}.",
+                self.kept_agents.join(", ")
+            )
+        };
+        format!(
+            "{} scan(s) of repositories carrying a credential are waiting, and no executor able to be handed it \
+             serves them (required label: {}). {kept} Pin a signing key and update a delegated agent, or run a local \
+             agent or the built-in worker; the gauge vectispire.scans.credential.unserved counts them.",
+            self.scans,
+            labels.join(", ")
+        )
     }
 }
 
@@ -419,6 +529,7 @@ mod tests {
         ];
         let activity = Activity::of(
             &agents,
+            None,
             scans,
             LastDay {
                 completed: 3,
@@ -465,7 +576,7 @@ mod tests {
         let mut off = agent("c", Some("asia"), true, true);
         off.enabled = false;
         let agents = [agent("a", Some("eu"), false, true), off];
-        let found = unroutable(&agents, &[("eu".into(), 2), ("asia".into(), 5)]);
+        let found = unroutable(&agents, None, &[("eu".into(), 2), ("asia".into(), 5)]);
         assert_eq!(
             found,
             vec![UnroutableLabel {
@@ -498,7 +609,7 @@ mod tests {
             },
         ];
         // Nobody capable: every credentialed scan waits, and the delegated agent without a key is named.
-        let none = unserved(&[agent("a", None, true, false)], &waiting);
+        let none = unserved(&[agent("a", None, true, false)], None, &waiting);
         assert_eq!(none.scans, 3);
         assert_eq!(none.labels, vec!["".to_owned(), "eu".to_owned()]);
         assert_eq!(none.kept_agents, vec!["agent-a".to_owned()]);
@@ -508,6 +619,7 @@ mod tests {
                 agent("b", None, true, true),
                 agent("c", Some("eu"), true, false),
             ],
+            None,
             &waiting,
         );
         assert_eq!(
@@ -515,8 +627,136 @@ mod tests {
             (1, vec!["eu".into()], vec!["agent-c".into()])
         );
         assert_eq!(
-            unserved(&[agent("d", Some("eu"), true, true)], &waiting),
+            unserved(&[agent("d", Some("eu"), true, true)], None, &waiting),
             UnservedCredentialedScans::default()
+        );
+    }
+
+    fn worker(labels: &[&str], targets: &[ExecutorTarget]) -> BuiltInTaker {
+        BuiltInTaker {
+            labels: labels.iter().map(|l| (*l).to_owned()).collect(),
+            targets: targets.iter().copied().collect(),
+        }
+    }
+
+    #[test]
+    fn the_built_in_worker_counts_only_while_it_runs() {
+        // Java's UnroutableWorkerTest and CredentialedBacklogTest: switched off, the worker's labels are served
+        // by nobody; running, it serves them, and it takes every credential.
+        let pending = [("dmz".to_owned(), 3)];
+        assert_eq!(unroutable(&[], None, &pending).len(), 1);
+        let running = worker(&["dmz"], &[ExecutorTarget::Repository]);
+        assert!(unroutable(&[], Some(&running), &pending).is_empty());
+
+        let waiting = [
+            WaitingScans {
+                required_label: None,
+                repository_id: 1,
+                scans: 1,
+                carries_credentials: true,
+            },
+            WaitingScans {
+                required_label: Some("dmz".into()),
+                repository_id: 2,
+                scans: 1,
+                carries_credentials: true,
+            },
+        ];
+        let edge = agent("e", Some("dmz"), true, false);
+        assert_eq!(
+            unserved(std::slice::from_ref(&edge), None, &waiting).scans,
+            2
+        );
+        // Running without the label: the unlabelled scan is its, the dmz one waits and the agent is named.
+        let unlabelled = worker(&[], &[]);
+        assert_eq!(
+            unserved(std::slice::from_ref(&edge), Some(&unlabelled), &waiting),
+            UnservedCredentialedScans {
+                scans: 1,
+                labels: vec!["dmz".into()],
+                kept_agents: vec!["agent-e".into()],
+            }
+        );
+        assert_eq!(
+            unserved(&[edge], Some(&running), &waiting),
+            UnservedCredentialedScans::default()
+        );
+    }
+
+    #[test]
+    fn a_pending_scan_the_running_worker_can_take_is_available_and_its_claim_is_named() {
+        let mut image = scan(2, false, None, None);
+        image.repository_id = None;
+        image.container_id = Some(9);
+        let scans = vec![
+            scan(1, true, None, Some("ci-host/1a2b3c4d")),
+            image,
+            scan(3, false, None, None),
+        ];
+        let last_day = LastDay {
+            completed: 0,
+            average_duration_ms: None,
+        };
+        let repositories_only = worker(&[], &[ExecutorTarget::Repository]);
+        let activity = Activity::of(
+            &[],
+            Some(&repositories_only),
+            scans.clone(),
+            last_day,
+            at(30),
+        );
+        assert_eq!(activity.running[0].agent_name, "Built-in Worker (ci-host)");
+        let available: Vec<bool> = activity
+            .pending
+            .iter()
+            .map(|p| p.executor_available)
+            .collect();
+        assert_eq!(
+            available,
+            vec![false, true],
+            "the image waits for an executor exporting images"
+        );
+        let idle = Activity::of(&[], None, scans, last_day, at(30));
+        assert!(idle.pending.iter().all(|p| !p.executor_available));
+    }
+
+    #[test]
+    fn the_backlog_warning_is_said_once_a_quarter_hour_again_when_it_grows_and_once_cleared() {
+        let mut watch = BacklogWarning::default();
+        assert_eq!(watch.decide(0, at(0)), Say::Nothing);
+        assert_eq!(watch.decide(2, at(0)), Say::Warning);
+        assert_eq!(watch.decide(2, at(59)), Say::Nothing);
+        assert_eq!(watch.decide(1, at(59)), Say::Nothing, "fewer is not news");
+        assert_eq!(watch.decide(3, at(59)), Say::Warning, "more is");
+        let later = at(59) + BACKLOG_QUIET;
+        assert_eq!(watch.decide(3, later - Duration::seconds(1)), Say::Nothing);
+        assert_eq!(watch.decide(3, later), Say::Warning);
+        assert_eq!(watch.decide(0, later), Say::Cleared);
+        assert_eq!(watch.decide(0, later), Say::Nothing);
+    }
+
+    #[test]
+    fn the_backlog_warning_says_java_s_sentence() {
+        let unserved = UnservedCredentialedScans {
+            scans: 2,
+            labels: vec![String::new(), "dmz".into()],
+            kept_agents: vec!["edge".into()],
+        };
+        assert_eq!(
+            unserved.warning(),
+            "2 scan(s) of repositories carrying a credential are waiting, and no executor able to be handed it serves \
+             them (required label: none, dmz). Enabled agents that would take them but hold no verified sealing key: \
+             edge. Pin a signing key and update a delegated agent, or run a local agent or the built-in worker; the \
+             gauge vectispire.scans.credential.unserved counts them."
+        );
+        let nobody = UnservedCredentialedScans {
+            kept_agents: Vec::new(),
+            ..unserved
+        };
+        assert!(
+            nobody
+                .warning()
+                .contains("(required label: none, dmz). No enabled agent serves them. Pin")
         );
     }
 }

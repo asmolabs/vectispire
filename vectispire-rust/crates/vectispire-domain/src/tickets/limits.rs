@@ -2,7 +2,10 @@
 //! (`WebhookRateLimitFilter`) and which refusals earn an audit entry (`WebhookRefusals`). Pure — the
 //! moment is a parameter; the server holds one of each behind a lock.
 
+use crate::client_address::address_literal;
 use crate::instant::{Duration, Instant};
+use crate::net::parse_literal;
+use crate::text::is_java_blank;
 use std::collections::HashMap;
 use std::net::IpAddr;
 
@@ -24,23 +27,24 @@ fn make_room<V>(map: &mut HashMap<String, V>, key: &str, age: impl Fn(&V) -> Ins
 }
 
 /// `ClientBuckets.of`: which budget an address spends — itself in IPv4 (an IPv4-mapped IPv6 address
-/// included), its /64 in IPv6, where one host picks addresses in a whole /64 at will. Anything that is
-/// not an address literal is its own bucket.
+/// included), its /64 in IPv6, where one host picks addresses in a whole /64 at will. Its port is dropped
+/// and its literal read as the JDK reads it ([`address_literal`], [`parse_literal`]: `1.2.3` is
+/// `1.2.0.3`); anything that is not an address literal is its own bucket.
 #[must_use]
 pub fn client_bucket(address: &str) -> String {
-    match address.parse::<IpAddr>() {
-        Ok(IpAddr::V4(v4)) => v4.to_string(),
-        Ok(IpAddr::V6(v6)) => match v6.to_ipv4_mapped() {
-            Some(v4) => v4.to_string(),
-            None => format!("{}::/64", hex::encode(&v6.octets()[..8])),
-        },
-        Err(_) => address.to_owned(),
+    if is_java_blank(address) {
+        return address.to_owned();
+    }
+    match address_literal(address).as_deref().and_then(parse_literal) {
+        Some(IpAddr::V4(v4)) => v4.to_string(),
+        Some(IpAddr::V6(v6)) => format!("{}::/64", hex::encode(&v6.octets()[..8])),
+        None => address.to_owned(),
     }
 }
 
 /// Deliveries per address — bucket4j's greedy refill: `capacity` at most, refilled continuously at
-/// `capacity` per window. **Per process**, like the sign-in throttle: Java also counts them in
-/// `t_rate_window` across instances.
+/// `capacity` per window. **Per process**: Java also counts them in `t_rate_window` across instances,
+/// which this build does not yet.
 #[derive(Debug)]
 pub struct DeliveryBudget {
     capacity: f64,

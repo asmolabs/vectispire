@@ -257,6 +257,55 @@ pub async fn take_within_limit(
     }
 }
 
+/// Takes one pending scan for a worker that is no row of `t_agent` — the control plane's built-in worker,
+/// Java's `ScanQueue.claim`: how many it may take was counted before ([`count_held`]), by this process
+/// alone, so there is no agent row to lock. The attempt the take counted, or `None` when somebody else took
+/// the scan meanwhile — a zero row count, or the engine's lock failure, which is the same event spelt
+/// differently.
+pub async fn take(
+    db: &Database,
+    scan_id: i64,
+    worker: &str,
+    now: Instant,
+    lease_until: Instant,
+) -> Result<Option<i32>> {
+    let attempt = async {
+        on!(db, |pool, engine| {
+            let mut transaction = pool.begin().await?;
+            // The wait is in the condition too: between the read and this take the scan may have been
+            // taken, failed and requeued with a delay — still pending, and not due.
+            let taken = sqlx::query(&engine.sql(
+                "update t_scan set status = ?, claimed_by = ?, claimed_at = ?, lease_expires_at = ?,
+                                   attempts = attempts + 1, not_before = null
+                  where id = ? and status = ? and (not_before is null or not_before <= ?)",
+            ))
+            .bind(ScanStatus::Scanning.wire_name())
+            .bind(worker)
+            .bind(now.offset_date_time())
+            .bind(lease_until.offset_date_time())
+            .bind(scan_id)
+            .bind(ScanStatus::Pending.wire_name())
+            .bind(now.offset_date_time())
+            .execute(&mut *transaction)
+            .await?;
+            if taken.rows_affected() != 1 {
+                return Ok(None);
+            }
+            let attempts: i32 =
+                sqlx::query_scalar(&engine.sql("select attempts from t_scan where id = ?"))
+                    .bind(scan_id)
+                    .fetch_one(&mut *transaction)
+                    .await?;
+            transaction.commit().await?;
+            Ok(Some(attempts))
+        })
+    };
+    match attempt.await {
+        Err(StorageError::Database(error)) if crate::is_lock_failure(&error) => Ok(None),
+        other => other,
+    }
+}
+
 /// Puts back a scan claimed for an agent that never received it — the attempt stays counted, or a
 /// scan that keeps going undelivered would circulate for ever.
 pub async fn requeue(db: &Database, scan_id: i64, worker: &str) -> Result<bool> {

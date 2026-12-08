@@ -203,6 +203,28 @@ pub fn parse_literal(text: &str) -> Option<IpAddr> {
         .or_else(|| parse_v6_literal(text))
 }
 
+/// An address literal as `InetAddress.getByName` reads one — the path Spring's `IpAddressMatcher` takes —
+/// or `None` where the JDK would ask DNS. Not [`parse_literal`]: one pair of brackets means IPv6 and
+/// nothing else (`[1.2.3.4]` is refused), and only a text starting with a hexadecimal digit or `:` is
+/// read as a literal at all. A name is never resolved here, so what Java would have resolved is `None`.
+#[must_use]
+pub fn parse_host_literal(text: &str) -> Option<IpAddr> {
+    let chars: Vec<char> = text.chars().collect();
+    let (host, ipv6_expected) = match chars.as_slice() {
+        ['[', inner @ .., ']'] if chars.len() > 2 => (inner.iter().collect::<String>(), true),
+        ['[', ..] => return None,
+        _ => (text.to_owned(), false),
+    };
+    let first = host.chars().next()?;
+    if !(first.is_ascii_hexdigit() || first == ':') {
+        return None;
+    }
+    if !ipv6_expected && let Some(v4) = parse_v4(&host) {
+        return Some(IpAddr::V4(v4));
+    }
+    parse_v6_literal(&host)
+}
+
 /// `IPAddressUtil.textToNumericFormatV4`, with `jdk.net.allowAmbiguousIPAddressLiterals` unset (the
 /// default): ASCII decimal digits only.
 fn parse_v4(text: &str) -> Option<Ipv4Addr> {

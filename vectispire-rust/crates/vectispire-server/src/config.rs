@@ -70,6 +70,12 @@ pub struct Config {
     /// The report plugins' executor: `VECTISPIRE_EMBEDDED_WORKER` (the built-in worker's switch, which Java puts
     /// it under), `VECTISPIRE_REPORT_CONCURRENCY`, `VECTISPIRE_REPORT_INTERVAL`, `VECTISPIRE_PLUGIN_REGISTRY`.
     pub reports: crate::reports::ReportSettings,
+    /// The built-in worker: `VECTISPIRE_EMBEDDED_WORKER`, `VECTISPIRE_SCAN_MAX_CONCURRENT`,
+    /// `VECTISPIRE_WORKER_LABELS`, `VECTISPIRE_WORKER_INTERVAL`.
+    pub worker: crate::worker::WorkerSettings,
+    /// The trusted proxies, each integration key's budget, the password throttle's ceilings and the audit
+    /// mirror ([`crate::controls`]).
+    pub controls: crate::controls::Controls,
 }
 
 impl std::fmt::Debug for Config {
@@ -87,6 +93,8 @@ impl std::fmt::Debug for Config {
             .field("bearer_failures", &self.bearer_failures)
             .field("signing", &self.signing)
             .field("reports", &self.reports)
+            .field("worker", &self.worker)
+            .field("controls", &self.controls)
             .finish_non_exhaustive()
     }
 }
@@ -210,6 +218,8 @@ impl Config {
                 .as_deref(),
             ),
             reports: report_settings(env)?,
+            worker: worker_settings(env)?,
+            controls: crate::controls::Controls::from_lookup(env)?,
         })
     }
 }
@@ -257,6 +267,52 @@ fn report_settings(
         concurrency,
         interval,
         mirror,
+    })
+}
+
+/// `vectispire.worker.*` — Java's `WorkerProperties`: on by default; the concurrency **refused at start below
+/// one**, never read as another number — the switch for a host that does not scan is
+/// `VECTISPIRE_EMBEDDED_WORKER`; the labels read as an agent's are; the interval positive.
+fn worker_settings(
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<crate::worker::WorkerSettings, ConfigError> {
+    const CONCURRENCY: &str = "VECTISPIRE_SCAN_MAX_CONCURRENT";
+    let defaults = crate::worker::WorkerSettings::default();
+    let max_concurrent = match env(CONCURRENCY).filter(|v| !v.trim().is_empty()) {
+        None => defaults.max_concurrent,
+        Some(raw) => {
+            let count = raw
+                .trim()
+                .parse::<i64>()
+                .map_err(|_| ConfigError::Invalid {
+                    name: CONCURRENCY,
+                    reason: format!("{raw:?} is not a number"),
+                })?;
+            u32::try_from(count)
+                .ok()
+                .filter(|&n| n >= 1)
+                .ok_or_else(|| ConfigError::Invalid {
+                    name: CONCURRENCY,
+                    reason: "must be at least 1; to stop the built-in worker, set VECTISPIRE_EMBEDDED_WORKER=false (vectispire.worker.enabled)".to_owned(),
+                })?
+        }
+    };
+    let interval =
+        spring_duration(env, "VECTISPIRE_WORKER_INTERVAL")?.map_or(Ok(defaults.interval), |d| {
+            u64::try_from(d.whole_milliseconds())
+                .ok()
+                .filter(|&ms| ms > 0)
+                .map(std::time::Duration::from_millis)
+                .ok_or_else(|| ConfigError::Invalid {
+                    name: "VECTISPIRE_WORKER_INTERVAL",
+                    reason: "the built-in worker's interval is positive".to_owned(),
+                })
+        })?;
+    Ok(crate::worker::WorkerSettings {
+        enabled: boolean(env, "VECTISPIRE_EMBEDDED_WORKER", true)?,
+        max_concurrent,
+        labels: vectispire_domain::agent::labels(env("VECTISPIRE_WORKER_LABELS").as_deref()),
+        interval,
     })
 }
 
@@ -451,7 +507,7 @@ fn bearer_failures(
 
 /// A `Duration` setting as Spring Boot reads one — ISO-8601 (`PT5M`) or a number with a unit (`300s`, `5m`;
 /// milliseconds without one); unset or blank is `None`, anything else stops the start, naming the setting.
-fn spring_duration(
+pub(crate) fn spring_duration(
     env: &dyn Fn(&str) -> Option<String>,
     name: &'static str,
 ) -> Result<Option<vectispire_domain::instant::Duration>, ConfigError> {
@@ -1038,5 +1094,53 @@ mod tests {
             (None, "Single sign-on")
         );
         assert!(sign_on(&[("VECTISPIRE_OIDC_LINK_BY_CLAIM", "perhaps")], &[]).is_err());
+    }
+
+    /// `WorkerProperties` and its `ConfigurationPropertiesValidationTest`: on by default, two at once, no label,
+    /// fifteen seconds; a concurrency below one stops the start naming the switch instead.
+    #[test]
+    fn the_built_in_worker_is_read_as_worker_properties_reads_it() {
+        let worker = |vars: &[(&str, &str)]| config(vars, &[]).map(|c| c.worker);
+        assert_eq!(
+            worker(&[]).expect("defaults"),
+            crate::worker::WorkerSettings::default()
+        );
+        let read = worker(&[
+            ("VECTISPIRE_EMBEDDED_WORKER", "off"),
+            ("VECTISPIRE_SCAN_MAX_CONCURRENT", "5"),
+            ("VECTISPIRE_WORKER_LABELS", " DMZ, gpu ,"),
+            ("VECTISPIRE_WORKER_INTERVAL", "2s"),
+        ])
+        .expect("read");
+        assert_eq!(
+            read,
+            crate::worker::WorkerSettings {
+                enabled: false,
+                max_concurrent: 5,
+                labels: vec!["dmz".into(), "gpu".into()],
+                interval: std::time::Duration::from_secs(2),
+            }
+        );
+        for (name, value) in [
+            ("VECTISPIRE_SCAN_MAX_CONCURRENT", "0"),
+            ("VECTISPIRE_SCAN_MAX_CONCURRENT", "-1"),
+            ("VECTISPIRE_SCAN_MAX_CONCURRENT", "two"),
+            ("VECTISPIRE_WORKER_INTERVAL", "0s"),
+            ("VECTISPIRE_EMBEDDED_WORKER", "perhaps"),
+        ] {
+            match worker(&[(name, value)]) {
+                Err(ConfigError::Invalid { name: named, .. }) => assert_eq!(named, name),
+                other => panic!("{name}={value} not refused: {other:?}"),
+            }
+        }
+        let Err(ConfigError::Invalid { reason, .. }) =
+            worker(&[("VECTISPIRE_SCAN_MAX_CONCURRENT", "0")])
+        else {
+            panic!("refused");
+        };
+        assert!(
+            reason.contains("set VECTISPIRE_EMBEDDED_WORKER=false"),
+            "{reason}"
+        );
     }
 }

@@ -232,11 +232,18 @@ impl Api {
             .await
     }
 
-    pub async fn login(&self, username: String, password: String) -> ApiResult<LoginResponse> {
+    /// `mfa_code` only once the server answered `account-throttled`: past the account's budget across
+    /// clients, the second factor sent with the password is what lets the owner in from a new place.
+    pub async fn login(
+        &self,
+        username: String,
+        password: String,
+        mfa_code: Option<String>,
+    ) -> ApiResult<LoginResponse> {
         let body = LoginRequest {
             username: Some(username),
             password: Some(password),
-            mfa_code: None,
+            mfa_code,
         };
         self.post("/api/v1/auth/login", &body, None).await
     }

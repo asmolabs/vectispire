@@ -1977,3 +1977,347 @@ async fn the_weekly_reminders_write_to_each_contact_and_to_the_cisos_once_a_week
     );
     assert_eq!(smtp.messages().len(), 2);
 }
+
+/// Java's `ChangeReviewRoutesTest`: a `change_review` line from the forge to the checklist — a GitLab over TLS
+/// reached through the connection's pinned CA alone, a Community Edition answering 404 to the paid tiers' settings;
+/// one target imported from it, one matched by its URL's identity; the hourly turn reading each, its claim keeping a
+/// fresh reading from being read again; the forge switched off sending nothing and reading no data, then on again;
+/// a target no connection knows, unlinked; a target filed out of the project, its reading swept.
+#[tokio::test]
+async fn change_review_lines_are_read_from_the_forge_by_the_hourly_turn() {
+    use common::{Answer, FakeServer, Seen};
+    use vectispire_domain::forges::reviews::ReviewBounds;
+    use vectispire_domain::instant::Duration;
+    use vectispire_server::forges::reviews::read_due;
+
+    let mut app = App::new("change_reviews").await;
+    let imported_workbook = app
+        .import("reviews", &app.lead, &book(jvm::WORKBOOK_BASE64))
+        .await;
+    assert_eq!(imported_workbook.status, StatusCode::CREATED);
+    let confirmed = app
+        .call(
+            Method::PUT,
+            "/api/v1/checklist-templates/reviews/versions/1/layout?revision=1",
+            &app.lead,
+            Some(App::layout()),
+        )
+        .await;
+    let key = confirmed.body["items"][0]["itemKey"].clone();
+    let bound = app
+        .call(
+            Method::PUT,
+            "/api/v1/checklist-templates/reviews/versions/1/rules?revision=2",
+            &app.lead,
+            Some(json!({"items": [{"itemKey": key, "rule": {"kind": "change_review", "maxAgeDays": 1, "minimumApprovals": 1, "windowDays": 30, "minimumRatio": 1}}]})),
+        )
+        .await;
+    assert_eq!(bound.status, StatusCode::OK, "{}", bound.body);
+    let published = app
+        .call(
+            Method::POST,
+            "/api/v1/checklist-templates/reviews/versions/1/publish",
+            &app.ciso,
+            Some(json!({"revision": 3})),
+        )
+        .await;
+    assert_eq!(published.status, StatusCode::OK, "{}", published.body);
+    // Into the test CA's validity: the connection's pinned CA is checked current at every use.
+    app.state.clock.advance(Duration::days(70));
+    let now = app.state.clock.now();
+    // The sessions lapsed with the time: signed in again.
+    app.lead = app.login("lead").await;
+    app.user = app.login("user").await;
+    app.auditor = app.login("auditor").await;
+    let ago = |days: i64| (now - Duration::days(days)).to_string();
+
+    let merge_request = |iid: i64, days: i64, author: i64| json!({"iid": iid, "state": "merged", "merged_at": ago(days), "updated_at": ago(days), "author": {"id": author}});
+    let mr42 = json!([merge_request(5, 1, 7), merge_request(4, 9, 7)]);
+    let mr43 = json!([merge_request(2, 2, 8)]);
+    let listed = |id: i64, path: &str, branch: &str| {
+        json!({"id": id, "path_with_namespace": path, "name": path.rsplit('/').next(), "namespace": {"full_path": "acme", "kind": "group"},
+               "default_branch": branch, "archived": false, "visibility": "private", "last_activity_at": "2026-12-01T10:00:00Z",
+               "http_url_to_repo": format!("https://git.example.org/{path}.git"), "ssh_url_to_repo": format!("git@git.example.org:{path}.git"),
+               "web_url": format!("https://git.example.org/{path}")})
+    };
+    let projects = json!([
+        listed(42, "acme/app", "main"),
+        listed(43, "acme/web", "trunk")
+    ]);
+    let route = move |seen: &Seen| -> Answer {
+        let target = seen.target.as_str();
+        let approved = |users: &[i64]| {
+            let by: Vec<Value> = users.iter().map(|u| json!({"user": {"id": u}})).collect();
+            Answer::json(
+                200,
+                json!({"approved": !users.is_empty(), "approved_by": by}),
+            )
+        };
+        match target {
+            "/api/v4/personal_access_tokens/self" => Answer::json(
+                200,
+                json!({"scopes": ["read_api"], "active": true, "expires_at": "2027-06-01"}),
+            ),
+            "/api/v4/version" => Answer::json(200, json!({"version": "17.4.1"})),
+            "/api/v4/user" => Answer::json(200, json!({"username": "bot", "bot": true})),
+            t if t.starts_with("/api/v4/groups?") => {
+                Answer::json(200, json!([{"full_path": "acme"}]))
+            }
+            t if t.starts_with("/api/v4/projects?") => Answer::json(200, projects.clone()),
+            "/api/v4/projects/42" => Answer::json(
+                200,
+                json!({"id": 42, "path_with_namespace": "acme/app", "default_branch": "main"}),
+            ),
+            "/api/v4/projects/43" => Answer::json(
+                200,
+                json!({"id": 43, "path_with_namespace": "acme/web", "default_branch": "trunk"}),
+            ),
+            "/api/v4/projects/42/approvals" | "/api/v4/projects/43/approvals" => {
+                Answer::json(404, json!({"message": "404 Not found"}))
+            }
+            t if t.starts_with("/api/v4/projects/42/merge_requests?state=merged&target_branch=main&updated_after=") => {
+                Answer::json(200, mr42.clone())
+            }
+            t if t.starts_with("/api/v4/projects/43/merge_requests?state=merged&target_branch=trunk&updated_after=") => {
+                Answer::json(200, mr43.clone())
+            }
+            "/api/v4/projects/42/merge_requests/5/approvals" => approved(&[8]),
+            "/api/v4/projects/42/merge_requests/4/approvals" => approved(&[7, 9]),
+            "/api/v4/projects/43/merge_requests/2/approvals" => approved(&[7]),
+            _ => Answer::json(404, json!({"message": "404 Not found"})),
+        }
+    };
+    let gitlab = FakeServer::start_tls(route).await;
+    let created = app
+        .call(
+            Method::POST,
+            "/api/v1/forge-connections",
+            &app.lead,
+            Some(json!({"name": "Corp GitLab", "kind": "gitlab", "baseUrl": gitlab.secure_origin(),
+                        "internalNetwork": true, "token": "glpat-read-only-token", "caPem": common::CA})),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    let connection = created.body["id"].as_str().expect("id").to_owned();
+    let discovery = app
+        .call(
+            Method::POST,
+            &format!("/api/v1/forge-connections/{connection}/discoveries"),
+            &app.lead,
+            None,
+        )
+        .await;
+    assert_eq!(discovery.status, StatusCode::ACCEPTED, "{}", discovery.body);
+    vectispire_server::forges::worker::drain(&app.state).await;
+
+    let project = fixtures::project(&app.db, "Checkout", now)
+        .await
+        .expect("project");
+    let repository = |url: &'static str| {
+        let db = app.db.clone();
+        async move {
+            let id = fixtures::repository(&db, url, "target")
+                .await
+                .expect("repository");
+            fixtures::file_in_project(&db, true, id, project)
+                .await
+                .expect("filed");
+            id
+        }
+    };
+    let imported = repository("https://example.invalid/imported-under-another-name.git").await;
+    fixtures::execute(
+        &app.db,
+        &format!(
+            "insert into t_forge_import_link (repository_id, connection_id, forge_id, discovery_id, imported_at, imported_by)
+             values ({imported}, '{connection}', '42', 1, '2026-12-01 10:00:00', 'lead')"
+        ),
+    )
+    .await
+    .expect("import link");
+    // The discovery listed acme/web with this clone URL: the same repository, by its identity.
+    let by_url = repository("https://git.example.org/acme/web.git").await;
+
+    let base = format!("/api/v1/projects/{project}/checklists");
+    let opened = app
+        .call(
+            Method::POST,
+            &base,
+            &app.user,
+            Some(json!({"template": "reviews", "version": 1})),
+        )
+        .await;
+    assert_eq!(opened.status, StatusCode::CREATED, "{}", opened.body);
+    async fn measured_line(app: &App, base: &str) -> Value {
+        let reply = app
+            .call(
+                Method::GET,
+                &format!("{base}/1/measurements"),
+                &app.auditor,
+                None,
+            )
+            .await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        reply.body["lines"][0]["measurement"].clone()
+    }
+    assert_eq!(
+        measured_line(&app, &base).await["reason"],
+        "never_examined",
+        "nothing read yet: no data, never a pass"
+    );
+
+    let bounds = ReviewBounds::default();
+    let before = gitlab.requests().len();
+    assert_eq!(read_due(&app.state, &bounds).await, 2);
+    let line = measured_line(&app, &base).await;
+    assert_eq!(line["outcome"], "pass", "{line}");
+    let asked: Vec<Seen> = gitlab.requests()[before..].to_vec();
+    assert!(
+        asked
+            .iter()
+            .all(|r| r.header("private-token") == Some("glpat-read-only-token")),
+        "{asked:?}"
+    );
+    assert!(
+        !asked.iter().any(|r| r.target.contains("approval_rules")),
+        "the paid tiers' rules are not asked once the settings answered 404"
+    );
+    let rows = vectispire_storage::forge_reviews::all(&app.db)
+        .await
+        .expect("readings");
+    assert_eq!(rows.len(), 2);
+    for row in &rows {
+        assert_eq!(row.state, "read");
+        assert_eq!(row.claimed_until, None);
+        assert_eq!(row.connection_id.as_deref(), Some(connection.as_str()));
+        let evidence = row.evidence.as_deref().expect("evidence");
+        assert_eq!(
+            row.evidence_sha256.as_deref(),
+            Some(vectispire_domain::digest::sha256_hex(evidence).as_str()),
+            "the look's digest is the stored evidence's"
+        );
+    }
+    let by_url_row = rows
+        .iter()
+        .find(|r| r.repository_id == by_url)
+        .expect("by URL");
+    assert_eq!(
+        by_url_row.forge_id.as_deref(),
+        Some("43"),
+        "matched by the identity of its URL"
+    );
+    assert!(
+        by_url_row
+            .evidence
+            .as_deref()
+            .is_some_and(|e| e.contains("\"branch\":\"trunk\"")),
+        "the default branch the forge names"
+    );
+
+    let requests = gitlab.requests().len();
+    assert_eq!(
+        read_due(&app.state, &bounds).await,
+        0,
+        "read an hour ago: not due again"
+    );
+    assert_eq!(gitlab.requests().len(), requests);
+
+    // forge.gitlab switched off: the line reads no data, nothing is sent, the readings are kept and let go.
+    vectispire_storage::integrations::switch(
+        &app.db,
+        vectispire_domain::integrations::Integration::ForgeGitlab,
+        false,
+        "test",
+        now,
+    )
+    .await
+    .expect("switch")
+    .expect("switched");
+    assert_eq!(
+        measured_line(&app, &base).await["reason"],
+        "forge_integration_disabled"
+    );
+    fixtures::execute(
+        &app.db,
+        "update t_forge_review_reading set read_at = '2026-12-01 10:00:00'",
+    )
+    .await
+    .expect("stale");
+    let requests = gitlab.requests().len();
+    assert_eq!(read_due(&app.state, &bounds).await, 0);
+    assert_eq!(
+        gitlab.requests().len(),
+        requests,
+        "nothing sent to a disabled forge"
+    );
+    for row in vectispire_storage::forge_reviews::all(&app.db)
+        .await
+        .expect("readings")
+    {
+        assert_eq!(row.state, "read", "the reading is kept");
+        assert_eq!(row.claimed_until, None, "the claim is let go");
+    }
+    vectispire_storage::integrations::switch(
+        &app.db,
+        vectispire_domain::integrations::Integration::ForgeGitlab,
+        true,
+        "test",
+        now,
+    )
+    .await
+    .expect("switch")
+    .expect("switched");
+    assert_eq!(
+        read_due(&app.state, &bounds).await,
+        2,
+        "re-enabled: read again, as it was due"
+    );
+    assert_eq!(measured_line(&app, &base).await["outcome"], "pass");
+
+    // A target no connection knows: unlinked, and the line says so.
+    let elsewhere = repository("https://example.invalid/elsewhere.git").await;
+    assert_eq!(read_due(&app.state, &bounds).await, 1);
+    let line = measured_line(&app, &base).await;
+    assert_eq!(
+        (&line["outcome"], &line["reason"]),
+        (&json!("no_data"), &json!("forge_unlinked")),
+        "{line}"
+    );
+    let unlinked = vectispire_storage::forge_reviews::all(&app.db)
+        .await
+        .expect("readings")
+        .into_iter()
+        .find(|r| r.repository_id == elsewhere)
+        .expect("its reading");
+    assert_eq!(unlinked.state, "unlinked");
+    assert!(
+        unlinked
+            .reason
+            .as_deref()
+            .is_some_and(|r| r.starts_with("no forge connection imported this repository"))
+    );
+
+    // Filed out of the project: no line asks, and the turn sweeps its reading.
+    fixtures::execute(
+        &app.db,
+        &format!("update t_repository set project_id = null where id = {by_url}"),
+    )
+    .await
+    .expect("filed out");
+    read_due(&app.state, &bounds).await;
+    let left: Vec<i64> = vectispire_storage::forge_reviews::all(&app.db)
+        .await
+        .expect("readings")
+        .into_iter()
+        .map(|r| r.repository_id)
+        .collect();
+    assert!(!left.contains(&by_url), "{left:?}");
+    assert!(left.contains(&imported) && left.contains(&elsewhere));
+
+    let jobs = vectispire_server::maintenance::spawn(&app.state);
+    let names: Vec<&str> = jobs.iter().map(|job| job.name).collect();
+    for job in &jobs {
+        job.handle.abort();
+    }
+    assert!(names.contains(&"change-reviews"), "{names:?}");
+}

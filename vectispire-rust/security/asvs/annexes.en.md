@@ -30,12 +30,12 @@ published keys — and a test calls every route without a credential to check it
 | Limit | Value | Scope | Answer |
 |---|---|---|---|
 | Attempts on a door that verifies a secret (sign-in, second factor's code and removal, password change, hand-off exchange) | 10 / minute, refilled continuously (`VECTISPIRE_SECURITY_LOGIN_ATTEMPTS_PER_WINDOW`, `…_LOGIN_ATTEMPT_WINDOW`); 10,000 addresses at most | per address (/64 in IPv6), before any lookup | 429, `Retry-After`, `X-Rate-Limit-Retry-After-Seconds` |
-| Sign-in failures of an account from one client | 5 / 15 min | per account **and** per typed name (case folded), per address | 429, `Retry-After`, `retryAfterSeconds` |
-| Sign-in failures of an account from everywhere | 50 / 15 min | per account and per typed name | same |
-| Sign-in failures of a client, all accounts | 20 / 15 min | per address | same |
+| Sign-in failures of an account from one client | 5 / 15 min (`VECTISPIRE_SIGN_IN_FAILURES_PER_ACCOUNT_FROM_CLIENT`) | per account **and** per typed name (folded as the collation folds it), per client — counted in `t_login_attempt` by every instance | 429, `Retry-After`, `retryAfterSeconds` |
+| Sign-in failures of an account from everywhere | 50 / 15 min (`VECTISPIRE_SIGN_IN_FAILURES_PER_ACCOUNT`), a **budget**: past it, only a client that signed in to the account within `VECTISPIRE_SIGN_IN_KNOWN_CLIENT_RETENTION` (30 days) reaches the password, or one sending the second factor with it | per account and per typed name | 429 `account-throttled` before any derivation; with a code, at a one-second deadline |
+| Sign-in failures of a client, all accounts | 20 / 15 min (`VECTISPIRE_SIGN_IN_FAILURES_PER_CLIENT`) | per client | 429, `Retry-After`, `retryAfterSeconds` |
 | Second-factor codes | 3 a challenge (five minutes, 10,000 live challenges at most); 5 wrong codes an account in 15 minutes, across challenges and removal, counted before the code is checked | per challenge, per account | 401 for a wrong code; past the ceiling the factor is locked for the window and no challenge is issued, `MFA_FAILURE_CEILING` signalled |
 | Refused bearer credentials (session tokens, API keys, the SCIM token) | 60 / 5 min (`VECTISPIRE_BEARER_FAILURES_PER_WINDOW`, `_WINDOW`); only failures, only requests carrying one | per address (/64 in IPv6) | 429, `Retry-After`, `retryAfterSeconds`; one `ACCESS_DENIED` entry when the budget empties, signalled to the SIEM (`BEARER_TOKEN_THROTTLED`) |
-| Requests of an integration API key | 600 / minute, fixed | per key | 429 |
+| Requests of an integration API key | 600 / minute unless `VECTISPIRE_API_KEY_REQUESTS_PER_MINUTE` says otherwise | per key, per process | 429 |
 | Tracker webhook deliveries | 300 / minute | per address (/64 in IPv6), before any secret is read | 429, `Retry-After`; refusals audited sparingly |
 | Concurrent Argon2 derivations | 4, 10 s wait | process | 503, `Retry-After: 5` |
 | Request body | 1 MiB unless the route sets its own (a checklist workbook 10 MiB, a checklist proof 25 MiB, each import its own) | route | 413 |
@@ -45,11 +45,12 @@ published keys — and a test calls every route without a credential to check it
 name does not lock its owner out, who signs in from another address. A successful sign-in clears the
 counters it proves (this account, this name, this client) and only those.
 
-**A difference with Java, accepted for this version**: the windows are kept in memory, per process (Java
-shares them in `t_rate_window` and `t_login_attempt`), and the global budget does not let through a client
-known to the account. An installation of this version therefore runs **one instance**. The addresses are the
-peer's: `X-Forwarded-For` is not read (trusted proxies are not ported), so behind a proxy every client
-shares one address.
+**The client** is the address the trusted proxies resolve (`VECTISPIRE_TRUSTED_PROXIES`, Java's rule):
+the peer, or behind a proxy of the deployment's the hop it names — so behind a balancer each client keeps
+its own ceilings. **Shared by every instance**: the password throttle and the second factor's budget
+(`t_login_attempt`) and the known clients (`t_sign_in_client`). **Per process, as in Java**: the doors'
+bucket, the bearer ceiling and a key's budget. **A difference with Java, accepted for this version**: the
+webhook's ceiling is per process only, where Java also counts it across instances in `t_rate_window`.
 
 **Not counted**: a signed-in session's own requests. A person may ask for documents (PDFs, exports,
 evidence bundles) as fast as they like, as on the Java control plane.
@@ -135,9 +136,11 @@ password — waits for a second, independent administrator.
 **`ENCRYPTION_KEY`'s life cycle**: supplied by file or variable; a template key or a passphrase under 20
 characters stops the start; rotation reads with the previous keys and says which one opened a value; a
 second factor opened under a previous key is re-sealed under the current one at its next check, the signing
-key at the next start, every other value when it is saved again (`docs/*/KEY_ROTATION*`). Not ported: Java's
-census (`/actuator/encryption`), which says when a previous key may be removed, and the Vault Transit
-provider (a `vault:` value is refused, never opened).
+key at the next start, every other value when it is saved again (`docs/*/KEY_ROTATION*`). Java's census is
+served — `GET /actuator/encryption`, an administrator's session — counting each store's values per key and
+answering `rotationFinished` when a previous key may be removed; a store still depending on one is named in
+the log at every start. Not ported: the Vault Transit provider (a `vault:` value is counted unreadable, never
+opened).
 
 **The document signing key's life cycle**: configured (checked at start: a malformed, non-P-256 or revoked
 key stops it) or generated once and stored sealed, never replaced when it cannot be opened; re-sealed under
@@ -157,6 +160,7 @@ verifying nothing. The secret scalar is zeroized on drop and prints as the key's
 | Control plane | notification webhooks, Slack, Teams, Discord, trackers, forges, the SIEM webhook, model endpoints, threat feeds, the identity provider | HTTP(S) as configured (forges HTTPS only) | each destination's own (a token, a header, HMAC-signed bodies, the OIDC client's secret) | through the outbound guard and the pinned sender: every address checked at every call, the connection pinned, no redirect, 4 MiB and a deadline; the identity provider behind the CA `VECTISPIRE_OIDC_CA` names, alone, when set |
 | Control plane | the SIEM collector over syslog | UDP, TCP or TLS | — | behind the same guard; TLS against the public roots or a pinned CA |
 | Control plane | the mail relay | SMTP with STARTTLS, required by default | the relay's user and password, never sent without TLS | the operator's configuration, read at start — not behind the guard |
+| Control plane (its built-in worker, on with `VECTISPIRE_EMBEDDED_WORKER`) | the Docker daemon, the forges it clones from | the daemon's socket; HTTPS, SSH or `git://` | the deployment's | the agent's own executor, in process; the clone's URL held to the host list before the task; the deployment key opened in this process and handed to `git` alone, never sealed nor sent |
 | Agent | the Docker daemon or the Kubernetes API, the forges it clones from | the daemon's socket or TLS; HTTPS, SSH or `git://` | the deployment's | the clone's URL checked again on the agent's network |
 
 The agent has no way to the database: no database crate is in its build graph
@@ -185,7 +189,6 @@ The agent has no way to the database: no database crate is in its build graph
 | Control plane, audit | sign-ins succeeded, failed and blocked, second-factor events, password changes, account, grant, key, agent, setting and integration changes, triage decisions, imports and their refusals, exports, sign-offs, access refused | `t_audit_log`, chained | typed columns, UTC |
 | Control plane, SIEM | the security events of `SecurityEventType`, from the audit entries that signal them and the transactions that cause them | the collector: CEF over HTTP, or syslog over UDP, TCP or TLS, through the outbox | CEF |
 | Agent | announcement, contract refusal, plain-text link, scans | standard output | JSON (`tracing`) |
+| Control plane, audit mirror | every audit entry, as stored, with its hash (`VECTISPIRE_AUDIT_MIRROR`) | a file outside the database, appended, for a collector to ship off the host | one JSON object per line, Java's members |
 
-Never logged: passwords, tokens, keys, decrypted values, the full database URL. Not ported: the
-off-database audit mirror (a deletion of the newest entries is invisible to the chain), and the
-`SLA_BREACHED` event.
+Never logged: passwords, tokens, keys, decrypted values, the full database URL.

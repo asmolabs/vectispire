@@ -51,7 +51,9 @@ pub struct RepositoryTarget {
     pub branch: String,
     /// `""` for the whole tree, never absent.
     pub sub_path: String,
-    /// Sealed for the agent's verified key, or absent: never in the clear (decision 0031).
+    /// On the wire, sealed for the agent's verified key, or absent: never in the clear (decision 0031). Only the
+    /// built-in worker's task holds it opened, in the control plane's own process, and moves it straight into its
+    /// executor's credentials.
     pub private_key: Option<String>,
     pub https: Option<HttpsCredential>,
 }

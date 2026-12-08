@@ -50,15 +50,15 @@ impl From<UnknownFramework> for ApiError {
     }
 }
 
-/// What this deployment has switched on. No Vault and no audit mirror are ported: each reads as off,
-/// which caps the controls resting on it — never as on. The identity provider and the password door are
+/// What this deployment has switched on. Vault is not ported and reads as off, which caps the controls
+/// resting on it — never as on; the audit mirror is the writer's own (`VECTISPIRE_AUDIT_MIRROR`). The identity provider and the password door are
 /// the sign-in's own (`SignInMethodPolicy`, as Java's compliance reads it).
 fn platform(state: &AppState, four_eyes_required: bool, accounts: PasswordAccounts) -> Platform {
     let methods = state.sign_on.methods();
     Platform {
         encryption_configured: !state.keys.is_empty(),
         external_kms: false,
-        audit_mirror_configured: false,
+        audit_mirror_configured: state.audit.has_mirror(),
         four_eyes_required,
         single_sign_on_configured: methods.single_sign_on(),
         password_login_open: methods.password_allowed(),

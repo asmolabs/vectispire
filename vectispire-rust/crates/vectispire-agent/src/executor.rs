@@ -10,6 +10,7 @@ use crate::protocol::{Client, ProtocolError};
 use crate::secret::Secret;
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use vectispire_domain::agent::ExecutorTarget;
 use vectispire_domain::failure::FailureKind;
@@ -128,13 +129,48 @@ pub trait Executor: Send + Sync + 'static {
     ) -> impl Future<Output = Result<ScanArtifacts, ExecutionError>> + Send;
 }
 
-/// What an executor fetches from the control plane during a run — the rule set and the plugin
-/// manifests its task named, each **cached by what names its content** (a hash, an id with a digest),
-/// so the cache never needs invalidating: a new set is a hash not yet held. In memory, not on disk: a
-/// restarted agent fetches a few megabytes once, which is cheaper than a disk cache to lock and purge.
+/// Where an executor's supplies come from: the control plane over the protocol on an agent
+/// ([`Client`]), the control plane's own tables on its built-in worker. **Each source checks what it
+/// hands over** — a hash that is not one, a manifest that does not hash to the digest its task named —
+/// so an executor runs exactly what the task named or nothing.
+pub trait Source: Send + Sync + std::fmt::Debug {
+    /// The rule set a content hash names.
+    fn rule_set<'a>(&'a self, hash: &'a str) -> Fetched<'a, Vec<StoredFile>>;
+    /// The manifest a plugin reference names, already checked against its digest.
+    fn plugin<'a>(&'a self, reference: &'a PluginRef) -> Fetched<'a, PluginManifest>;
+}
+
+/// A boxed fetch, as a [`Source`] trait object returns one.
+pub type Fetched<'a, T> = Pin<Box<dyn Future<Output = Result<T, SupplyError>> + Send + 'a>>;
+
+/// Why a supply could not be had: the step that needed it is then absent, never run on something else.
+#[derive(Debug, thiserror::Error)]
+pub enum SupplyError {
+    /// The control plane's answer over the protocol.
+    #[error(transparent)]
+    Protocol(#[from] ProtocolError),
+    /// The control plane's own tables, on its built-in worker: not there, or not readable.
+    #[error("{0}")]
+    Unavailable(String),
+}
+
+impl Source for Client {
+    fn rule_set<'a>(&'a self, hash: &'a str) -> Fetched<'a, Vec<StoredFile>> {
+        Box::pin(async move { Ok(Client::rule_set(self, hash).await?) })
+    }
+
+    fn plugin<'a>(&'a self, reference: &'a PluginRef) -> Fetched<'a, PluginManifest> {
+        Box::pin(async move { Ok(Client::plugin(self, reference).await?) })
+    }
+}
+
+/// What an executor fetches during a run — the rule set and the plugin manifests its task named, each
+/// **cached by what names its content** (a hash, an id with a digest), so the cache never needs
+/// invalidating: a new set is a hash not yet held. In memory, not on disk: a restarted agent fetches a
+/// few megabytes once, which is cheaper than a disk cache to lock and purge.
 #[derive(Debug, Clone)]
 pub struct Supplies {
-    client: Arc<Client>,
+    source: Arc<dyn Source>,
     rule_sets: Cache<String, Arc<[StoredFile]>>,
     /// By plugin id and manifest digest.
     plugins: Cache<(String, String), Arc<PluginManifest>>,
@@ -143,10 +179,17 @@ pub struct Supplies {
 type Cache<K, V> = Arc<Mutex<HashMap<K, V>>>;
 
 impl Supplies {
+    /// An agent's: fetched from the control plane over the protocol.
     #[must_use]
     pub fn new(client: Arc<Client>) -> Self {
+        Self::from_source(client)
+    }
+
+    /// From any source — the control plane's built-in worker reads its own tables.
+    #[must_use]
+    pub fn from_source(source: Arc<dyn Source>) -> Self {
         Self {
-            client,
+            source,
             rule_sets: Arc::default(),
             plugins: Arc::default(),
         }
@@ -154,26 +197,29 @@ impl Supplies {
 
     /// The rule set a task's `rulesHash` names. A failure is the SAST step's, which is then absent —
     /// never the bundled rules alone, whose shorter list would read as issues fixed.
-    pub async fn rules(&self, hash: &str) -> Result<Arc<[StoredFile]>, ProtocolError> {
+    ///
+    /// # Errors
+    /// [`SupplyError`]: the set could not be had.
+    pub async fn rules(&self, hash: &str) -> Result<Arc<[StoredFile]>, SupplyError> {
         if let Some(cached) = lock(&self.rule_sets).get(hash) {
             return Ok(cached.clone());
         }
-        let files: Arc<[StoredFile]> = self.client.rule_set(hash).await?.into();
+        let files: Arc<[StoredFile]> = self.source.rule_set(hash).await?.into();
         lock(&self.rule_sets).insert(hash.to_owned(), files.clone());
         Ok(files)
     }
 
     /// The manifest a task's plugin reference names, checked against its digest — a failure leaves the
     /// plugin absent, never replaced by something else.
-    pub async fn plugin(
-        &self,
-        reference: &PluginRef,
-    ) -> Result<Arc<PluginManifest>, ProtocolError> {
+    ///
+    /// # Errors
+    /// [`SupplyError`]: the manifest could not be had.
+    pub async fn plugin(&self, reference: &PluginRef) -> Result<Arc<PluginManifest>, SupplyError> {
         let key = (reference.id.clone(), reference.digest.clone());
         if let Some(cached) = lock(&self.plugins).get(&key) {
             return Ok(cached.clone());
         }
-        let manifest = Arc::new(self.client.plugin(reference).await?);
+        let manifest = Arc::new(self.source.plugin(reference).await?);
         lock(&self.plugins).insert(key, manifest.clone());
         Ok(manifest)
     }
