@@ -183,3 +183,39 @@ bb5cb76c1065fdaf7632cf58283a0fea6d603361:vectispire-java/vectispire-common/src/t
 bb5cb76c1065fdaf7632cf58283a0fea6d603361:vectispire-java/vectispire-core/src/test/java/com/asmolabs/vectispire/core/api/ProjectExportRoutesTest.java:generic-api-key:83
 bb5cb76c1065fdaf7632cf58283a0fea6d603361:vectispire-java/vectispire-core/src/test/java/com/asmolabs/vectispire/core/api/SiemCollectorCaRoutesTest.java:private-key:137
 bb5cb76c1065fdaf7632cf58283a0fea6d603361:vectispire-java/vectispire-core/src/test/java/com/asmolabs/vectispire/core/api/TicketWebhookLogTest.java:generic-api-key:24
+
+# The Rust port (rust-2, 2026-12-01 to 2026-12-08), read one by one on 2026-12-08 — none is a secret:
+# throwaway keys generated for the tests or printed by the JVM parity drivers (OIDC provider keys,
+# cosign vectors, the TLS leaf keys of the fake servers, PinnedCa's "a private key is refused" cases);
+# bare PEM headers (a test's "-----BEGIN PRIVATE KEY-----\n", the SSH key screen's placeholder,
+# "b3BlbnNzaA==" which is "openssh", the cipher vectors' key "written by hand"); test identifiers shaped
+# like keys (deployment key UUIDs, RFC 6238's TOTP test secret "12345678901234567890" in base32,
+# "vsk_ab12.secret", a test encryption key BAQEBAQ…); field names ("signature/key" in plugins.rs);
+# and the leaks the scrubbing tests must mask (ghp_abcdefghij, hunter2xyz in parity/Golden.java).
+2c7b6e585520f7b8a9248b3e7e9c963dce9f50fc:vectispire-rust/crates/vectispire-crypto/src/cipher.rs:private-key:277
+2c7b6e585520f7b8a9248b3e7e9c963dce9f50fc:vectispire-rust/crates/vectispire-domain/src/credentials.rs:private-key:324
+2c7b6e585520f7b8a9248b3e7e9c963dce9f50fc:vectispire-rust/crates/vectispire-ui/src/i18n.rs:private-key:2819
+2c7b6e585520f7b8a9248b3e7e9c963dce9f50fc:vectispire-rust/parity/Golden.java:generic-api-key:32
+2c7b6e585520f7b8a9248b3e7e9c963dce9f50fc:vectispire-rust/parity/Golden.java:private-key:31
+2d341cb7b69157f7f6187434d122ab29df8d2864:vectispire-rust/crates/vectispire-server/tests/http.rs:generic-api-key:2182
+2d341cb7b69157f7f6187434d122ab29df8d2864:vectispire-rust/crates/vectispire-server/tests/http.rs:generic-api-key:2417
+3bcdf01976422ab286fa14715b3ed07ed45590de:vectispire-rust/crates/vectispire-ui/tests/render.rs:generic-api-key:795
+8087a8381c2b97da9d87a3e8a4b37b8877cd026d:vectispire-rust/parity/Golden.java:private-key:51
+8e786fd6a3784e44cbce013d31877c9f7903b2ca:vectispire-rust/crates/vectispire-crypto/tests/fixtures/oidc/provider-a.pem:private-key:1
+8e786fd6a3784e44cbce013d31877c9f7903b2ca:vectispire-rust/crates/vectispire-crypto/tests/fixtures/oidc/provider-b.pem:private-key:1
+8e786fd6a3784e44cbce013d31877c9f7903b2ca:vectispire-rust/crates/vectispire-crypto/tests/oidc.rs:jwt:171
+8e786fd6a3784e44cbce013d31877c9f7903b2ca:vectispire-rust/crates/vectispire-domain/tests/java_parity_pinned_ca.rs:private-key:114
+8e786fd6a3784e44cbce013d31877c9f7903b2ca:vectispire-rust/crates/vectispire-domain/tests/java_parity_pinned_ca.rs:private-key:515
+8e786fd6a3784e44cbce013d31877c9f7903b2ca:vectispire-rust/crates/vectispire-domain/tests/java_parity_pinned_ca.rs:private-key:557
+8e786fd6a3784e44cbce013d31877c9f7903b2ca:vectispire-rust/crates/vectispire-server/src/config.rs:private-key:549
+8e786fd6a3784e44cbce013d31877c9f7903b2ca:vectispire-rust/crates/vectispire-server/tests/siem.rs:private-key:734
+9326d6ba4770760534af283149c53c63a8e6a697:vectispire-rust/crates/vectispire-server/tests/siem_send.rs:private-key:68
+9f79467774bac227b8f42787258f93ce39998280:vectispire-rust/crates/vectispire-domain/src/plugins.rs:generic-api-key:400
+9f79467774bac227b8f42787258f93ce39998280:vectispire-rust/crates/vectispire-domain/src/plugins.rs:generic-api-key:401
+cdd9957bb729286c174e6425e9b1f3c2d13faeec:vectispire-rust/crates/vectispire-server/tests/common/mod.rs:private-key:43
+cdd9957bb729286c174e6425e9b1f3c2d13faeec:vectispire-rust/crates/vectispire-ui/tests/render_access.rs:generic-api-key:40
+cdd9957bb729286c174e6425e9b1f3c2d13faeec:vectispire-rust/crates/vectispire-ui/tests/render_access.rs:generic-api-key:41
+e75f60917cd673ff6a4945814c310731f24fa3b9:vectispire-rust/crates/vectispire-crypto/src/cosign.rs:private-key:369
+e75f60917cd673ff6a4945814c310731f24fa3b9:vectispire-rust/crates/vectispire-crypto/tests/java_parity_cosign.rs:private-key:215
+e75f60917cd673ff6a4945814c310731f24fa3b9:vectispire-rust/crates/vectispire-crypto/tests/java_parity_cosign.rs:private-key:32
+eae1a9931393983d6ccb6b3b096431c3636e55fb:vectispire-rust/crates/vectispire-server/tests/agent_e2e.rs:generic-api-key:99
