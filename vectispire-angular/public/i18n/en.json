@@ -1096,7 +1096,10 @@
   "footer": {
     "tagline": "Application security posture management",
     "powered_by": "Powered by",
-    "repository_link": "Vectispire source repository"
+    "repository_link": "Vectispire source repository",
+    "version": "Version {{version}}",
+    "commit": "commit",
+    "commit_title": "Built from commit {{commit}}"
   },
   "forbidden": {
     "need_administrator": "This page is for administrators",

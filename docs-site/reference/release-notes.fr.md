@@ -44,6 +44,8 @@ Tous additifs.
 - **Deux événements SIEM** : `VECTI-SEC-042` quand une règle permanente devient active, `VECTI-SEC-043` quand
   elle est retirée ou révoquée. Sept opérations d'audit `TRIAGE_RULE_*`.
 - **SARIF** : une issue réglée par une règle le dit dans sa suppression, avec la règle et son approbateur.
+- **`GET /api/v1/build`** : la `version` du build en service et le `commit` complet dont il est issu, pour
+  tout compte connecté et jamais en anonyme. `META-INF/build-info.properties` porte `build.commit`.
 
 ### Nouveautés {#nouveautes-100-rc4}
 
@@ -57,6 +59,10 @@ Tous additifs.
   règle renvoie ses issues en examen ; la retirer les laisse réglées. Les issues qui existent déjà relèvent
   d'un triage en masse, depuis le backlog vers lequel renvoie la page de la règle. Les revues de règle et la
   portée solution viendront dans une mineure.
+- **Le pied de page nomme le build** : la version et les douze premiers caractères du commit, le commit
+  complet dans son infobulle. La version seule ne distingue pas deux builds — chaque build de `develop` après
+  un tag annonce la version de ce tag. Une image construite depuis un Dockerfile, dont le contexte ne porte
+  pas de `.git`, montre la version seule.
 
 ## 1.0.0-rc.3 — 2 décembre 2026
 

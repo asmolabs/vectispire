@@ -768,6 +768,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/build": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["identity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/checklist-templates": {
         parameters: {
             query?: never;
@@ -5440,6 +5456,10 @@ export interface components {
             /** Format: int64 */
             count: number;
             label?: string;
+        };
+        BuildIdentity: {
+            commit?: string;
+            version?: string;
         };
         BuildSbomView: {
             /** Format: uuid */
@@ -11088,6 +11108,26 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["TopImpactPackage"][];
+                };
+            };
+        };
+    };
+    identity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["BuildIdentity"];
                 };
             };
         };

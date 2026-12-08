@@ -42,6 +42,8 @@ All additive.
 - **Two SIEM events**: `VECTI-SEC-042` when a standing rule becomes active, `VECTI-SEC-043` when one is
   retired or revoked. Seven audit operations `TRIAGE_RULE_*`.
 - **SARIF**: an issue a rule settled says so in its suppression, with the rule and its approver.
+- **`GET /api/v1/build`**: the running build's `version` and the full `commit` it was built from, for any
+  signed-in account and never anonymously. `META-INF/build-info.properties` carries `build.commit`.
 
 ### New {#new-100-rc4}
 
@@ -54,6 +56,10 @@ All additive.
   and always takes two people. Revoking a rule sends its issues back to review; retiring it leaves them
   settled. Issues that already exist are left to a bulk triage, from the backlog the rule's page links to.
   Rule reviews and a solution scope come in a later minor.
+- **The footer names the build**: the version and the first twelve characters of the commit, the full
+  commit in its tooltip. The version alone does not tell two builds apart — every build of `develop` after
+  a tag states that tag's version. An image built from a Dockerfile, whose context carries no `.git`, shows
+  the version alone.
 
 ## 1.0.0-rc.3 — 2026-12-02
 

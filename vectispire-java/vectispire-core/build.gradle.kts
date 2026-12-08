@@ -385,10 +385,36 @@ tasks.named<Jar>("bootJar") {
  * after that one would have gone on claiming it. Spring Boot reads this file into `BuildProperties`.
  * **Without the build time**: a timestamp in a resource makes every build a different jar and a
  * different Jib layer, for a field nothing reads.
+ *
+ * **With the commit**, which the footer shows beside the version: an auditor asked how to tell which
+ * build an installation runs, and the version does not say it: `gradle.properties` keeps the last
+ * tag's, so every build of `develop` after `v1.0.0-rc.3` also calls itself 1.0.0-rc.3. Unlike the time,
+ * it is a field somebody reads, and it
+ * changes only when the source does — a build of the same commit is still the same jar.
+ * `GITHUB_SHA` on a runner, `git rev-parse HEAD` in a checkout; **absent, never guessed**, where neither
+ * answers — a Dockerfile build, whose context carries no `.git` — and the footer then shows the version
+ * alone.
  */
+val sourceCommit: Provider<String> = providers.environmentVariable("GITHUB_SHA")
+    .orElse(
+        if (rootDir.resolve("../.git").exists()) {
+            providers.exec {
+                commandLine("git", "rev-parse", "HEAD")
+                isIgnoreExitValue = true
+            }.standardOutput.asText.map { it.trim() }
+        } else {
+            providers.provider { "" }
+        }
+    )
+    .map { it.lowercase() }
+    .filter { it.matches(Regex("[0-9a-f]{40}")) }
+
 springBoot {
     buildInfo {
         excludes = setOf("time")
+        properties {
+            additional.putAll(sourceCommit.map { mapOf("commit" to it) })
+        }
     }
 }
 

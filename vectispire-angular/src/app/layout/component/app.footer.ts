@@ -1,5 +1,8 @@
-import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { BrandingService } from '@/app/core/branding.service';
+import { BuildApi } from '@/app/core/api/build.api';
+import { BuildIdentity } from '@/app/core/api.models';
 import { TranslatePipe } from '@/app/core/i18n/translate.pipe';
 
 @Component({
@@ -27,8 +30,39 @@ import { TranslatePipe } from '@/app/core/i18n/translate.pipe';
                 <span>Vectispire</span>
             </a>
         </div>
+        @if (build(); as identity) {
+            @if (identity.version || identity.commit) {
+                <!-- Which build this is, for an auditor or a defect report: the version alone does not
+                     say it, since every build of develop after a tag states that tag's version. The short
+                     commit is what fits; the full one is in the title and selectable as text. -->
+                <div class="basis-full text-center opacity-80" data-testid="footer-build">
+                    @if (identity.version) {
+                        <span>{{ 'footer.version' | translate: { version: identity.version } }}</span>
+                    }
+                    @if (identity.version && identity.commit) {
+                        <span class="mx-1.5 opacity-40">·</span>
+                    }
+                    @if (identity.commit; as commit) {
+                        <span [attr.title]="'footer.commit_title' | translate: { commit }">
+                            {{ 'footer.commit' | translate }}
+                            <code class="font-mono select-all">{{ commit.slice(0, 12) }}</code>
+                        </span>
+                    }
+                </div>
+            }
+        }
     </div>`
 })
 export class AppFooter {
     branding = inject(BrandingService);
+
+    /** Null until the server answers, and left null if it does not: the footer then says nothing of the build. */
+    readonly build = signal<BuildIdentity | null>(null);
+
+    constructor() {
+        inject(BuildApi)
+            .identity()
+            .pipe(takeUntilDestroyed())
+            .subscribe({ next: (identity) => this.build.set(identity), error: () => this.build.set(null) });
+    }
 }

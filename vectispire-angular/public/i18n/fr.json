@@ -1096,7 +1096,10 @@
   "footer": {
     "tagline": "Gestion de la posture de sécurité applicative",
     "powered_by": "Propulsé par",
-    "repository_link": "Dépôt des sources de Vectispire"
+    "repository_link": "Dépôt des sources de Vectispire",
+    "version": "Version {{version}}",
+    "commit": "commit",
+    "commit_title": "Construit à partir du commit {{commit}}"
   },
   "forbidden": {
     "need_administrator": "Cette page est réservée aux administrateurs",

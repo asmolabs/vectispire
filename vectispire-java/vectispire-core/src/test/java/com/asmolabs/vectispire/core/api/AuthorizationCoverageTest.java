@@ -74,6 +74,9 @@ class AuthorizationCoverageTest {
             // Signing material and the public key a user verifies a release with — the same for
             // everybody, by design.
             "CryptoController",
+            // The version and commit of the running build — about the installation, the same for
+            // every account; nothing of a target, a scan or a finding.
+            "BuildController",
             // The agent protocol. An agent is authenticated by its own key and given work already
             // narrowed by the queue's label routing; it never reads a backlog.
             "AgentsController",
