@@ -2138,15 +2138,18 @@ async fn a_scan_whose_target_is_gone_fails_at_the_claim_and_a_wait_is_honoured()
         };
         fixtures::pending_scan(&db, &scan).await.expect("scan")
     });
+    // A wait far longer than the scan takes to arrive: what is checked is that it is handed over before
+    // the wait runs out, not how fast a loaded server writes a row — five seconds failed under four
+    // campaigns at once.
     let started = std::time::Instant::now();
-    let (status, _, task) = app.poll(&key, "5").await;
+    let (status, _, task) = app.poll(&key, "25").await;
     let late = queue.await.expect("queued");
     assert_eq!(
         (status, task["scanId"].as_i64()),
         (StatusCode::OK, Some(late)),
         "{task}"
     );
-    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    assert!(started.elapsed() < std::time::Duration::from_secs(25));
 
     // Nothing to take: the answer comes when the wait has run out, not before.
     let started = std::time::Instant::now();

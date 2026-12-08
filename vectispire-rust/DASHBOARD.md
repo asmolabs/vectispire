@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 08/12/2026, `c71b82a14` sur `rust-2` + 90 fichier(s) non commités.
+État au 08/12/2026, `d6d1c2559` sur `rust-2` + 3 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -49,7 +49,7 @@ _**Le refus des mots de passe courants est fait** (à commiter) : 46 296 mots de
 
 _Fait et commité (`77ff44ef6`), campagne verte sur les quatre serveurs (56 suites chacun) et en mode `cross` (MySQL ↔ PostgreSQL), maintenant aussi dans `rust.yml` : **la migration d'une base Java vers une base Rust** — `vectispire migrate --from <java> --to <rust>` : refuse une version Flyway inconnue, une migration échouée ou une cible non vide ; copie table par table dans l'ordre des clés (cycles traités), MySQL ↔ PostgreSQL ; vérifie les comptes, l'empreinte de chaque table relue, la chaîne d'audit, l'ouverture des valeurs scellées et le démarrage ; ne marque la cible terminée qu'à la fin. **Rust a son propre historique de schéma** (`vectispire_schema_history`, base V1 = le schéma de Java prouvé identique, puis les migrations Rust) ; un serveur Rust refuse d'ouvrir une base Java et nomme la commande. Guide de bascule en anglais et en français (`docs/*/SWITCH_TO_RUST*`)._
 
-_Fait et commité (09/12/2026), campagne en cours : **durcissement après une revue de sécurité en quatre domaines** (aucun constat critique ni élevé) — options TLS d'une URL JDBC traduites et TLS exigé par défaut hors de la machine, clé de chiffrement courante séparée des anciennes, identifiants du migrateur hors ligne de commande, démarrage SSO limité par adresse, liaison SSO par e-mail vérifié par défaut, jeton de passage distinct d'une session, défis MFA plafonnés par compte, `VECTISPIRE_PUBLIC_URL` exigé avec un fournisseur, suppressions en ligne des scanners (`nosemgrep`, `gitleaks:allow`, `checkov:skip`) remontées et marquées au lieu d'effacer, liens de ticket `http(s)` seulement, test des routes anonymes tiré du vrai routeur (328 couples), suppression d'un administrateur comptée dans les quatre yeux, gitleaks et `persist-credentials: false` dans `rust.yml`. ASVS : 170 exigences implémentées sur 201._
+_Fait et commité (`d6d1c2559`), campagne verte sur les quatre serveurs (58 suites chacun) et en mode `cross` : **durcissement après une revue de sécurité en quatre domaines** (aucun constat critique ni élevé) — options TLS d'une URL JDBC traduites et TLS exigé par défaut hors de la machine, clé de chiffrement courante séparée des anciennes, identifiants du migrateur hors ligne de commande, démarrage SSO limité par adresse, liaison SSO par e-mail vérifié par défaut, jeton de passage distinct d'une session, défis MFA plafonnés par compte, `VECTISPIRE_PUBLIC_URL` exigé avec un fournisseur, suppressions en ligne des scanners (`nosemgrep`, `gitleaks:allow`, `checkov:skip`) remontées et marquées au lieu d'effacer, liens de ticket `http(s)` seulement, test des routes anonymes tiré du vrai routeur (328 couples), suppression d'un administrateur comptée dans les quatre yeux, gitleaks et `persist-credentials: false` dans `rust.yml`. ASVS : 170 exigences implémentées sur 201._
 
 1. **Ce qui reste pour la bascule** : `ForgeReviewService` (un module : lecteurs de merge requests GitLab et GitHub, sa table) ; le chart Helm et le site de documentation, qui décrivent encore le magasin de confiance de la JVM.
 2. **Les manques de second rang** : Vault Transit (rendre `seal`/`open` asynchrones), le plafond des webhooks partagé entre instances (`t_rate_window`), le catalogue de règles amont, la veille des jetons de forge et `ForgeReviewService`, le balayage des orphelins, les purges (fenêtre de preuves, revues IA).
@@ -289,6 +289,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-08 | `23562a179+` | 322 (+0) | 70 (+0) | 169 / 20 / 4 | 1860 (+36) | 214949 (+3455) |
 | 2026-12-08 | `77ff44ef6+` | 322 (+0) | 70 (+0) | 169 / 20 / 4 | 1860 (+0) | 214949 (+0) |
 | 2026-12-08 | `c71b82a14+` | 322 (+0) | 70 (+0) | 170 / 20 / 4 | 1896 (+36) | 216914 (+1965) |
+| 2026-12-08 | `d6d1c2559+` | 322 (+0) | 70 (+0) | 170 / 20 / 4 | 1896 (+0) | 216914 (+0) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -296,6 +297,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-08 | `d6d1c2559` | feat(rust): hardening across authentication, secrets, scanning and the interface |
 | 2026-12-08 | `c71b82a14` | ci(rust): the cross-engine switch in rust.yml's database matrix |
 | 2026-12-08 | `77ff44ef6` | feat(rust): migrate a Java database to a Rust one, Rust's own schema history, common passwords refused |
 | 2026-12-08 | `23562a179` | feat(rust): the built-in worker, change reviews, trusted proxies, the database throttle, the audit mirror |
@@ -325,5 +327,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-03 | `25c7a4c56` | docs(rust): the dashboard brought up to date — every agent route served, the guard asked by the claim |
 | 2026-12-03 | `9f7946777` | feat(rust): agent results ingested — the backlog fold, findings, enrichment, rules and plugin fetches |
 | 2026-12-02 | `2d341cb7b` | feat(rust): repository tasks for agents — the outbound guard, sealed credentials, rules and plugins |
-| 2026-12-02 | `3e04fcc89` | feat(rust): the claim for image scans, the repository URL rules, and a dashboard |
 <!-- /generated:commits -->
