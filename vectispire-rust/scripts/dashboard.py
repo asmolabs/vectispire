@@ -40,14 +40,17 @@ def git(*args: str) -> str:
 
 
 def shape(path: str) -> str:
-    """A path with its parameters unnamed: `{scan_id}` and `{scanId}` are one route."""
-    return re.sub(r"\{[^}]+\}", "{}", path)
+    """A path with its parameters unnamed: `{scan_id}` and `{scanId}` are one route. A last segment
+    with a suffix (`{token}.svg`) is one parameter: axum takes no suffix after a capture, so the Rust
+    router names `{file}` and reads the extension itself."""
+    return re.sub(r"\{[^}]+\}", "{}", re.sub(r"\{[^}]+\}\.[a-z]+$", "{}", path))
 
 
 def served() -> set[tuple[str, str]]:
-    text = ROUTER.read_text()
+    # Every module of the router: a module may declare its own routes and be merged (`posture::routes()`).
+    text = "\n".join(f.read_text() for f in sorted(ROUTER.parent.glob("*.rs")))
     routes = set()
-    for match in re.finditer(r'\.route\(\s*"([^"]+)",\s*(.*?)\)\s*(?=\.route|\.with_state|//)', text, re.S):
+    for match in re.finditer(r'\.route\(\s*"([^"]+)",\s*(.*?)\)\s*(?=\.route|\.with_state|\n\s*\.merge|//|\n\s*\})', text, re.S):
         path, handlers = match.groups()
         for method in re.findall(r"\b(get|post|put|patch|delete)\(", handlers):
             routes.add((method.upper(), shape(path)))

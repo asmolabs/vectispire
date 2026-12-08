@@ -12,12 +12,12 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 07/12/2026, `eae1a9931` sur `rust-2` + 29 fichier(s) non commités.
+État au 08/12/2026, `9153498a3` sur `rust-2` + 3 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
-| Routes Java servies par Rust | 299 / 322 | ███████████████████░ 93 % |
-| Contrats externes (agent, CI/CD, entrants) | 63 / 70 | ██████████████████░░ 90 % |
+| Routes Java servies par Rust | 318 / 322 | ████████████████████ 99 % |
+| Contrats externes (agent, CI/CD, entrants) | 68 / 70 | ███████████████████░ 97 % |
 | Exigences ASVS niveau 2 implémentées | 134 / 208 applicables | █████████████░░░░░░░ 64 % |
 | Exigences ASVS partielles / à faire | 28 / 41 | |
 | Tests (déclarés) | 1609 | |
@@ -37,23 +37,24 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 
 ## Prochaines étapes
 
-_Fait (07/12/2026), campagne en cours : **les exécuteurs et les scanners de l'agent Rust** — exécuteur Docker (scan réel de bout en bout sur les quatre serveurs : clone, syft, grype, gitleaks, checkov, semgrep aux images de `ScannerImages`), exécuteur Kubernetes (manifestes identiques à Java, jamais exécuté sur un cluster ici), lecture de chaque sortie prouvée par la JVM sur 63 cas, `sensitivePath` manquant dans le corps du résultat corrigé._
+_Fait et commité (`9153498a3`), campagne relancée après un blocage de Docker sur disque plein, verte sur les quatre serveurs (43 suites chacun) : **les exécuteurs et les scanners de l'agent Rust** — exécuteur Docker (scan réel de bout en bout sur les quatre serveurs : clone, syft, grype, gitleaks, checkov, semgrep aux images de `ScannerImages`), exécuteur Kubernetes (manifestes identiques à Java, jamais exécuté sur un cluster ici), lecture de chaque sortie prouvée par la JVM sur 63 cas, `sensitivePath` manquant dans le corps du résultat corrigé._
 
-1. **Projets et conformité** (voir 3) — prochain lot.
-2. **SSO/OIDC** et le seau de connexion par adresse (`LoginRateLimitFilter`).
-3. **Les checklists et le rapport OWASP** : modèles (12 routes), checklists de projet (~20 routes), lecture et rendu XLSX, mesure des règles, document signé, livraison de `checklist_answer` et `owasp_report` ; puis la conformité par projet et par solution (attend la scorecard de périmètre de la posture), l'historique de conformité et le paquet de preuves.
-4. **Le côté sortant des tickets** (ouverture, fermeture, balayage, réglages) et les routes de scorecard.
-5. **L'agent Rust** : fait ; restent l'exécuteur Kubernetes sur un vrai cluster (job `kubernetes` de la CI), les clones SSH et HTTPS contre une vraie forge, et un passage contre un plan de contrôle Java démarré.
-6. **Les rapports et l'export de projet** (contrat CI/CD : rendu par plugin de rapport, signature cosign), le catalogue de règles amont, l'AC épinglée des trackers et le client IA. Les PDF (posture, conformité), le mail (SMTP), le miroir d'audit, l'autorité de certification épinglée (`PinnedCa`).
-7. **Le schéma Rust et la migration depuis Java 1.0 final** (décidé le 06/12/2026) : un schéma propre à Rust, une migration unique hors ligne, sans cohabitation. Le schéma se conçoit d'un seul tenant, une fois les modules portés ; la migration se teste sur une base migrée par le vrai Java 1.0, qui doit donc être publié.
+_En cours (08/12/2026) : **les quatre PDF**, les dernières routes Java non servies (export de conformité, historique d'un dépôt, revue OWASP, posture d'une cible) — même contenu que Java, vérifié par extraction du texte des deux côtés._
+
+1. **Les quatre PDF** (en cours) — les dernières routes Java non servies.
+2. **Ce qui bloque la bascule** (sans cohabitation, Rust doit tout faire seul) : le mail (SMTP : notifications, alertes de jeton, résumé hebdomadaire, rappels), l'autorité de certification épinglée (`PinnedCa` : collecteur SIEM, trackers, forges, flux), SSO/OIDC, l'exécution des plugins de rapport (exécuteur, file, provenance DSSE).
+3. **Les manques de second rang** : le seau de connexion par adresse (`LoginRateLimitFilter`), les proxys de confiance, `VECTISPIRE_API_KEY_REQUESTS_PER_MINUTE`, le throttle en base et les clients connus, le miroir d'audit, le recensement du chiffrement et Vault Transit, le catalogue de règles amont, la veille des jetons de forge et `ForgeReviewService`, le balayage des orphelins, les purges (fenêtre de preuves, revues IA).
+4. **Les vérifications jamais faites** : le build navigateur (wasm32, `dx`), l'exécuteur Kubernetes sur un vrai cluster, les clones SSH et HTTPS contre une vraie forge, l'agent Rust contre un plan de contrôle Java démarré, une première exécution de la CI (`rust.yml`) — donc un push.
+5. **Le schéma Rust et la migration depuis Java 1.0 final** (décidé le 06/12/2026) : un schéma propre à Rust, une migration unique hors ligne, sans cohabitation ; testée sur une base migrée par le vrai Java 1.0, qui doit donc être publié.
+6. **Le ménage d'`ARCHITECTURE.md`** : plusieurs lignes « Missing » de la table des modules sont périmées (checklists, réactions, vues de la file…) et doivent être relues module par module.
 
 ## Points d'attention
 
-- **Les notifications par mail ne partent pas côté Rust** : aucune ligne mail n'est mise en file (étape 6) — sans cohabitation, ce manque bloque la bascule.
-- **`checklist_answer` et `owasp_report` sont mis en file mais pas livrés par le relais Rust** : seul un relais Java les traiterait. Sans cohabitation, ils s'accumulent jusqu'au portage des checklists (étape 3).
+- **Les notifications par mail ne partent pas côté Rust** : aucune ligne mail n'est mise en file (étape 2) — sans cohabitation, ce manque bloque la bascule.
 - **Le répertoire de build** était remonté à 97 Go (cache incrémental de plusieurs compilations parallèles) : `incremental = false` dans le profil dev, binaires de test périmés supprimés, 31 Go maintenant.
-- **Les bases de test sont clonées d'un modèle migré une fois** (`fixtures::migrated_database`) : les migrations restent vérifiées depuis une base vide par `tests/database.rs` ; un manque de place sur le disque bloque OrbStack et MySQL (98 % le 07/12, instantanés Time Machine élagués).
-- **Le portage lit encore le schéma Java V102** alors que Java est à V106 : sans conséquence tant que le schéma Rust et la migration (étape 7) remplacent cette lecture.
+- **Le compte des routes servies était sous-estimé** jusqu'au 08/12 : `dashboard.py` ne lisait que `routes/mod.rs`, et les routes déclarées dans un module puis fusionnées (la posture) ou suffixées (`{token}.svg`) n'étaient pas vues. Corrigé.
+- **Les bases de test sont clonées d'un modèle migré une fois** (`fixtures::migrated_database`) : les migrations restent vérifiées depuis une base vide par `tests/database.rs`. **Le disque plein bloque Docker** (deux fois, les 07 et 08/12) : les instantanés locaux de Time Machine retiennent l'espace libéré ; procédure autorisée — élaguer les instantanés et redémarrer OrbStack.
+- **Le portage lit encore le schéma Java V102** alors que Java est à V106 : sans conséquence tant que le schéma Rust et la migration (étape 5) remplacent cette lecture.
 - **Le magasin de confiance TLS sortant est webpki** (pas le `cacerts` de la JVM) : une destination signée par une AC interne est refusée tant que `PinnedCa` n'est pas porté.
 - **Le plafond de requêtes par clé d'API est fixe (600/min)** : `VECTISPIRE_API_KEY_REQUESTS_PER_MINUTE` n'est pas lu. Les plafonds par adresse comptent l'adresse du pair : derrière un proxy, tous les clients en partagent un (proxys de confiance non portés).
 - **`cargo deny` n'est pas installé sur cette machine** : la vérification des licences et des avis tourne seulement en CI, qui n'a jamais tourné.
@@ -71,8 +72,8 @@ intégrations — et qui doit répondre exactement comme Java.
 | Famille | Servies | Progression |
 |---|---|---|
 | Protocole agent | 9 / 9 | ████████████████████ 100 % |
-| API CI/CD et intégrations | 38 / 43 | ██████████████████░░ 88 % |
-| Intégrations entrantes | 16 / 18 | ██████████████████░░ 89 % |
+| API CI/CD et intégrations | 41 / 43 | ███████████████████░ 95 % |
+| Intégrations entrantes | 18 / 18 | ████████████████████ 100 % |
 
 <details><summary>Le détail, route par route</summary>
 
@@ -100,9 +101,9 @@ intégrations — et qui doit répondre exactement comme Java.
 - ✅ `GET /api/v1/repositories`
 - ✅ `GET /api/v1/containers`
 - ✅ `GET /api/v1/solutions`
-- ⬜ `GET /api/v1/solutions/{}/compliance`
+- ✅ `GET /api/v1/solutions/{}/compliance`
 - ✅ `GET /api/v1/projects/{}`
-- ⬜ `GET /api/v1/projects/{}/compliance`
+- ✅ `GET /api/v1/projects/{}/compliance`
 - ✅ `GET /api/v1/projects/{}/components`
 - ✅ `GET /api/v1/projects/{}/export`
 - ✅ `GET /api/v1/projects/{}/checklists/{}/document`
@@ -132,13 +133,13 @@ intégrations — et qui doit répondre exactement comme Java.
 - ✅ `GET /api/v1/compliance/summary`
 - ✅ `GET /api/v1/compliance/frameworks/{}`
 - ⬜ `GET /api/v1/compliance/export.pdf`
-- ⬜ `GET /api/v1/compliance/evidence-bundle.zip`
+- ✅ `GET /api/v1/compliance/evidence-bundle.zip`
 
 **Intégrations entrantes**
 
 - ✅ `GET /api/v1/crypto/public-key.pub`
 - ✅ `GET /api/v1/crypto/public-keys`
-- ⬜ `GET /api/v1/crypto/public-keys/{}.pub`
+- ✅ `GET /api/v1/crypto/public-keys/{}`
 - ✅ `GET /scim/v2/Users`
 - ✅ `POST /scim/v2/Users`
 - ✅ `GET /scim/v2/Users/{}`
@@ -152,7 +153,7 @@ intégrations — et qui doit répondre exactement comme Java.
 - ✅ `PATCH /scim/v2/Groups/{}`
 - ✅ `DELETE /scim/v2/Groups/{}`
 - ✅ `POST /api/v1/tickets/webhook/{}`
-- ⬜ `GET /api/v1/scorecards/badges/{}.svg`
+- ✅ `GET /api/v1/scorecards/badges/{}`
 - ✅ `GET /actuator/health`
 
 </details>
@@ -267,6 +268,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-07 | `e75f60917+` | 299 (+6) | 63 (+0) | 129 / 28 / 41 | 1510 (+63) | 176574 (+12367) |
 | 2026-12-07 | `424fe9906+` | 299 (+0) | 63 (+0) | 129 / 28 / 41 | 1540 (+30) | 179175 (+2601) |
 | 2026-12-07 | `eae1a9931+` | 299 (+0) | 63 (+0) | 134 / 28 / 41 | 1609 (+69) | 191135 (+11960) |
+| 2026-12-08 | `9153498a3+` | 318 (+19) | 68 (+5) | 134 / 28 / 41 | 1609 (+0) | 191135 (+0) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -274,6 +276,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-07 | `9153498a3` | feat(rust): the agent's executors and scanners, a real scan end to end |
 | 2026-12-07 | `eae1a9931` | feat(rust): the agent's protocol side, end to end against the Rust server |
 | 2026-12-07 | `424fe9906` | feat(rust): OWASP and the AI client, checklist screens, scheduled feeds, cloned test databases |
 | 2026-12-07 | `e75f60917` | feat(rust): document signing, posture, exploration views, and MySQL 8.4 in the campaign |
