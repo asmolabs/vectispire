@@ -54,6 +54,7 @@ decides who the caller is.
 |---|---|---|---|---|
 | **Auth** | `POST` | `/api/v1/auth/login` | Public | User credentials authentication (username / password). |
 | **Auth** | `GET` | `/api/v1/auth/methods` | Public | Discover active login methods (Password, SSO OIDC). |
+| **Build** | `GET` | `/api/v1/build` | Account | The running build: `version` and the full `commit` it was built from (`null` when the build could not tell). Not anonymous: the exact build names the published defects a server still carries. |
 | **Auth** | `POST` | `/api/v1/auth/session/exchange` | Public | Exchange SSO hand-off cookie for a session token. |
 | **Auth** | `POST` | `/api/v1/auth/mfa/verify` | Public | Verify TOTP code for active MFA challenge. |
 | **Auth** | `POST` | `/api/v1/auth/mfa/setup` | Account | Initialize two-factor authentication (generate TOTP secret). |

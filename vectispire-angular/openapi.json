@@ -1190,6 +1190,17 @@
         "required" : [ "count" ],
         "type" : "object"
       },
+      "BuildIdentity" : {
+        "properties" : {
+          "commit" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "BuildSbomView" : {
         "properties" : {
           "apiKeyId" : {
@@ -14271,6 +14282,24 @@
           }
         },
         "tags" : [ "blast-radius-controller" ]
+      }
+    },
+    "/api/v1/build" : {
+      "get" : {
+        "operationId" : "identity",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/BuildIdentity"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "build-controller" ]
       }
     },
     "/api/v1/checklist-templates" : {

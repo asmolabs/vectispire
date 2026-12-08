@@ -45,6 +45,7 @@ export interface SchemaModels {
     Block: Models.OwaspBlock;
     Bucket: Models.Tally;
     Builder: Models.AttestationBuilder;
+    BuildIdentity: Models.BuildIdentity;
     BuiltInWorkerState: Models.BuiltInWorkerState;
     BulkTriageRequest: Models.BulkTriageRequest;
     BySeverityView: Models.RemediationBySeverity;

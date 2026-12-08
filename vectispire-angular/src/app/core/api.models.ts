@@ -1616,6 +1616,19 @@ export type IssueDetail = Refine<
     }
 >;
 
+/**
+ * Which build this installation runs, as the footer shows it — read once signed in, never on the
+ * sign-in page: the exact build names the published defects a server still carries.
+ */
+export type BuildIdentity = Refine<
+    Schema<'BuildIdentity'>,
+    {
+        version: string | null;
+        /** The full commit; `null` when the build could not tell (an image built from a Dockerfile). */
+        commit: string | null;
+    }
+>;
+
 /** Which ways in this deployment accepts. Read before anybody is authenticated. */
 export type SignInMethods = Refine<
     Schema<'SignInMethods'>,
