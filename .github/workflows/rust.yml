@@ -104,7 +104,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [mysql, mysql84, postgres17, postgres19]
+        # `cross` converts a Java database on one engine into a Rust one on the other (MySQL <-> PostgreSQL):
+        # the switch an installation runs, `vectispire migrate`, on both servers at once.
+        engine: [mysql, mysql84, postgres17, postgres19, cross]
     defaults:
       run:
         working-directory: vectispire-rust

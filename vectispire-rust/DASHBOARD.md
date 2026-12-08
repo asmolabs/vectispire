@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 08/12/2026, `23562a179` sur `rust-2` + 41 fichier(s) non commités.
+État au 08/12/2026, `77ff44ef6` sur `rust-2` + 2 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -47,12 +47,12 @@ _Fait et commité (`23562a179`), campagne verte sur les quatre serveurs (52 suit
 
 _**Le refus des mots de passe courants est fait** (à commiter) : 46 296 mots de passe courants d'au moins 12 caractères (SecLists, MIT ; données du domaine public), vérifiés hors ligne après normalisation Unicode, plus les mots du contexte (identifiant, marque, « vectispire ») ; un code et une phrase française par refus ; le mot de passe d'amorçage, qui n'était soumis à aucune règle, arrête maintenant le démarrage s'il est faible. ASVS V6.1.2, V6.2.4, V6.2.11 faits._
 
-_Fait et commité (08/12/2026), campagne en cours : **la migration d'une base Java vers une base Rust** — `vectispire migrate --from <java> --to <rust>` : refuse une version Flyway inconnue, une migration échouée ou une cible non vide ; copie table par table dans l'ordre des clés (cycles traités), MySQL ↔ PostgreSQL ; vérifie les comptes, l'empreinte de chaque table relue, la chaîne d'audit, l'ouverture des valeurs scellées et le démarrage ; ne marque la cible terminée qu'à la fin. **Rust a son propre historique de schéma** (`vectispire_schema_history`, base V1 = le schéma de Java prouvé identique, puis les migrations Rust) ; un serveur Rust refuse d'ouvrir une base Java et nomme la commande. Guide de bascule en anglais et en français (`docs/*/SWITCH_TO_RUST*`)._
+_Fait et commité (`77ff44ef6`), campagne verte sur les quatre serveurs (56 suites chacun) et en mode `cross` (MySQL ↔ PostgreSQL), maintenant aussi dans `rust.yml` : **la migration d'une base Java vers une base Rust** — `vectispire migrate --from <java> --to <rust>` : refuse une version Flyway inconnue, une migration échouée ou une cible non vide ; copie table par table dans l'ordre des clés (cycles traités), MySQL ↔ PostgreSQL ; vérifie les comptes, l'empreinte de chaque table relue, la chaîne d'audit, l'ouverture des valeurs scellées et le démarrage ; ne marque la cible terminée qu'à la fin. **Rust a son propre historique de schéma** (`vectispire_schema_history`, base V1 = le schéma de Java prouvé identique, puis les migrations Rust) ; un serveur Rust refuse d'ouvrir une base Java et nomme la commande. Guide de bascule en anglais et en français (`docs/*/SWITCH_TO_RUST*`)._
 
 1. **Ce qui reste pour la bascule** : `ForgeReviewService` (un module : lecteurs de merge requests GitLab et GitHub, sa table) ; le chart Helm et le site de documentation, qui décrivent encore le magasin de confiance de la JVM.
 2. **Les manques de second rang** : Vault Transit (rendre `seal`/`open` asynchrones), le plafond des webhooks partagé entre instances (`t_rate_window`), le catalogue de règles amont, la veille des jetons de forge et `ForgeReviewService`, le balayage des orphelins, les purges (fenêtre de preuves, revues IA).
 3. **Les vérifications jamais faites** : le build navigateur (wasm32, `dx`), l'exécuteur Kubernetes sur un vrai cluster, les clones SSH et HTTPS contre une vraie forge, l'agent Rust contre un plan de contrôle Java démarré, une première exécution de la CI (`rust.yml`) — donc un push.
-4. **Le schéma Rust** : les améliorations une par une en migrations Rust (identifiants `char(36)`, `NULL` pour faux, orthographes d'Hibernate) ; un job `cross` (MySQL ↔ PostgreSQL) dans `rust.yml` ; pour une version Java plus récente que V102, régénérer la base V1.
+4. **Le schéma Rust** : les améliorations une par une en migrations Rust (identifiants `char(36)`, `NULL` pour faux, orthographes d'Hibernate) ; pour une version Java plus récente que V102, régénérer la base V1.
 5. **Les manques ASVS propres à Rust** (registre relu le 08/12) : mots de passe divulgués (V6.2.12, écarté : pas d'appel externe ; les courants sont en cours), SBOM des binaires (`cargo cyclonedx`), délai de remédiation écrit (V15.1.1), antivirus des preuves (V5.4.3), rechiffrement après rotation (V11.1.1).
 
 ## Points d'attention
@@ -285,6 +285,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-08 | `416cc0e17+` | 322 (+0) | 70 (+0) | 161 / 24 / 8 | 1757 (+0) | 205852 (+16) |
 | 2026-12-08 | `8c5ec048d+` | 322 (+0) | 70 (+0) | 166 / 20 / 7 | 1824 (+67) | 211494 (+5642) |
 | 2026-12-08 | `23562a179+` | 322 (+0) | 70 (+0) | 169 / 20 / 4 | 1860 (+36) | 214949 (+3455) |
+| 2026-12-08 | `77ff44ef6+` | 322 (+0) | 70 (+0) | 169 / 20 / 4 | 1860 (+0) | 214949 (+0) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -292,6 +293,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-08 | `77ff44ef6` | feat(rust): migrate a Java database to a Rust one, Rust's own schema history, common passwords refused |
 | 2026-12-08 | `23562a179` | feat(rust): the built-in worker, change reviews, trusted proxies, the database throttle, the audit mirror |
 | 2026-12-08 | `8c5ec048d` | test(rust): a test database's setup waits for a busy server instead of failing the case |
 | 2026-12-08 | `620163b1a` | feat(rust): report plugins run, the gate's coverage rule, Java's maintenance tasks, private CAs |
@@ -321,5 +323,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-02 | `2d341cb7b` | feat(rust): repository tasks for agents — the outbound guard, sealed credentials, rules and plugins |
 | 2026-12-02 | `3e04fcc89` | feat(rust): the claim for image scans, the repository URL rules, and a dashboard |
 | 2026-12-02 | `8087a8381` | feat(rust): the agent protocol, server side — authentication, hello, executors, heartbeat, failure |
-| 2026-12-02 | `f4ad34bc8` | refactor(rust): Rust first, identical to Java only on external contracts |
 <!-- /generated:commits -->
