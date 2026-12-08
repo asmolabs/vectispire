@@ -4,12 +4,12 @@
 //! policy (`PUBLIC_ONLY` unless the administrator stated the server is internal), the connection pinned to the
 //! addresses checked, no redirect, bounded in time and size.
 //!
-//! **A pinned CA is not honoured yet** (`PinnedCa` is not ported): a connection carrying one is neither probed
-//! nor listed — falling back on the runtime's trust store would be the opposite of what was pinned — and its
-//! discovery fails `connection_unusable`, saying so.
+//! **A pinned CA** (`caPem`) is the only authority a connection's requests are presented through, checked
+//! current at every use. And [`token_watch`] announces each connection's token expiry — `ForgeTokenWatch`.
 
 mod pager;
 pub mod probe;
+pub mod token_watch;
 pub mod worker;
 
 pub use pager::{Pager, PagerFailure};

@@ -67,6 +67,9 @@ pub struct Config {
     /// `VECTISPIRE_INSTANCE_NAME`): the first one set wins, even empty, as Spring's nested placeholders read
     /// them; trimmed, and `Vectispire` when blank.
     pub brand: vectispire_domain::report::Brand,
+    /// The report plugins' executor: `VECTISPIRE_EMBEDDED_WORKER` (the built-in worker's switch, which Java puts
+    /// it under), `VECTISPIRE_REPORT_CONCURRENCY`, `VECTISPIRE_REPORT_INTERVAL`, `VECTISPIRE_PLUGIN_REGISTRY`.
+    pub reports: crate::reports::ReportSettings,
 }
 
 impl std::fmt::Debug for Config {
@@ -83,6 +86,7 @@ impl std::fmt::Debug for Config {
             .field("sign_in_attempts", &self.sign_in_attempts)
             .field("bearer_failures", &self.bearer_failures)
             .field("signing", &self.signing)
+            .field("reports", &self.reports)
             .finish_non_exhaustive()
     }
 }
@@ -205,8 +209,55 @@ impl Config {
                 .find_map(|name| env(name))
                 .as_deref(),
             ),
+            reports: report_settings(env)?,
         })
     }
+}
+
+/// `vectispire.worker.enabled` and `vectispire.reports.*`: the executor under the built-in worker's switch (on
+/// by default), the pool's size (at least one), the worker's interval, and the plugins' mirror — refused at the
+/// start when it is not a registry host, as the agent refuses it.
+fn report_settings(
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<crate::reports::ReportSettings, ConfigError> {
+    let defaults = crate::reports::ReportSettings::default();
+    let concurrency = match env("VECTISPIRE_REPORT_CONCURRENCY").filter(|v| !v.trim().is_empty()) {
+        None => defaults.concurrency,
+        Some(raw) => raw
+            .trim()
+            .parse::<i64>()
+            .map_err(|_| ConfigError::Invalid {
+                name: "VECTISPIRE_REPORT_CONCURRENCY",
+                reason: format!("{raw:?} is not a number"),
+            })?
+            .clamp(1, 64)
+            .try_into()
+            .unwrap_or(1),
+    };
+    let interval = spring_duration(env, "VECTISPIRE_REPORT_INTERVAL")?
+        .map_or(defaults.interval, |d| {
+            std::time::Duration::from_millis(u64::try_from(d.whole_milliseconds()).unwrap_or(0))
+        });
+    if interval.is_zero() {
+        return Err(ConfigError::Invalid {
+            name: "VECTISPIRE_REPORT_INTERVAL",
+            reason: "the report worker's interval is positive".to_owned(),
+        });
+    }
+    let mirror = env("VECTISPIRE_PLUGIN_REGISTRY")
+        .filter(|m| !m.trim().is_empty())
+        .map(|m| vectispire_agent::scanning::plugins::require_mirror(&m))
+        .transpose()
+        .map_err(|refused| ConfigError::Invalid {
+            name: "VECTISPIRE_PLUGIN_REGISTRY",
+            reason: refused.to_string(),
+        })?;
+    Ok(crate::reports::ReportSettings {
+        executor: boolean(env, "VECTISPIRE_EMBEDDED_WORKER", true)?,
+        concurrency,
+        interval,
+        mirror,
+    })
 }
 
 /// Spring's reading of a boolean setting (`StringToBooleanConverter`): `true`, `on`, `yes`, `1` and their
@@ -341,6 +392,22 @@ fn sign_on_settings(
                 public_url: env("VECTISPIRE_PUBLIC_URL")
                     .map(|u| u.trim().to_owned())
                     .filter(|u| !u.is_empty()),
+                // A realm behind a private CA, trusted for the provider alone and in place of the public
+                // roots; a bundle that is not one, or has lapsed, stops the start in `PinnedCa`'s words.
+                ca: secret("VECTISPIRE_OIDC_CA")
+                    .filter(|pem| !pem.trim().is_empty())
+                    .map(|pem| {
+                        vectispire_domain::pinned_ca::PinnedCa::parse(
+                            &pem,
+                            vectispire_domain::instant::Instant::now(),
+                            vectispire_domain::pinned_ca::Subject::IDENTITY_PROVIDER,
+                        )
+                    })
+                    .transpose()
+                    .map_err(|refused| ConfigError::Invalid {
+                        name: "VECTISPIRE_OIDC_CA",
+                        reason: refused.0,
+                    })?,
             })
         }
     };

@@ -60,6 +60,10 @@ name = "triage"
 required-features = ["db-tests"]
 
 [[test]]
+name = "housekeeping"
+required-features = ["db-tests"]
+
+[[test]]
 name = "posture"
 required-features = ["db-tests"]
 
@@ -136,7 +140,15 @@ name = "reports"
 required-features = ["db-tests"]
 
 [[test]]
+name = "report_runs"
+required-features = ["db-tests"]
+
+[[test]]
 name = "agent_docker_e2e"
+required-features = ["agent-docker-tests"]
+
+[[test]]
+name = "report_docker_e2e"
 required-features = ["agent-docker-tests"]
 
 [[test]]
@@ -172,6 +184,10 @@ tower-http.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
+# The report plugins' executor (`reports`): the container backend and the renderer Java keeps in
+# vectispire-common beside the scanners, which this tree keeps in the agent's crate. The dependency points
+# this way only — the agent's graph still has no path to storage (its tests/isolation.rs).
+vectispire-agent.workspace = true
 vectispire-crypto.workspace = true
 vectispire-domain.workspace = true
 vectispire-storage.workspace = true
@@ -189,9 +205,6 @@ lopdf = { version = "0.48", default-features = false }
 # already in the graph through rustls.
 ring.workspace = true
 serde_json.workspace = true
-# The real agent against this server, end to end (tests/agent_e2e.rs). A dev-dependency only: the
-# agent's own graph keeps no path to storage (its tests/isolation.rs), whatever the server's tests use.
-vectispire-agent.workspace = true
 
 [lints]
 workspace = true

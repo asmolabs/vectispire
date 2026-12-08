@@ -62,7 +62,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     ))?
     .with_brand(config.brand)?
     .with_threat_feeds(vectispire_server::threat_feeds::FeedSources::from_env()?)?
-    .with_mail(vectispire_server::mail::Relay::from_env(clock.now())?)?;
+    .with_mail(vectispire_server::mail::Relay::from_env(clock.now())?)?
+    .with_reports(report_executor(&config.reports)?)?;
     if let Some(relay) = &state.mail {
         tracing::info!(relay = ?relay, "mail relay configured");
     }
@@ -101,6 +102,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     .with_graceful_shutdown(shutdown())
     .await?;
     Ok(())
+}
+
+/// The report plugins' executor on this control plane's container endpoint — none when the built-in worker's
+/// switch is off, and requests are then refused rather than queued for nobody.
+fn report_executor(
+    settings: &vectispire_server::reports::ReportSettings,
+) -> Result<vectispire_server::reports::Reports, Box<dyn std::error::Error>> {
+    use vectispire_server::reports::{DockerExecutor, ReportExecutor, Reports};
+    if !settings.executor {
+        tracing::info!(
+            "VECTISPIRE_EMBEDDED_WORKER is off: no report plugin runs on this control plane"
+        );
+        return Ok(Reports::new(None, settings));
+    }
+    let docker =
+        DockerExecutor::from_env(&|name| std::env::var(name).ok(), settings.mirror.clone())
+            .map_err(|refused| format!("the report plugins' container endpoint: {refused}"))?;
+    let executor: std::sync::Arc<dyn ReportExecutor> = std::sync::Arc::new(docker);
+    Ok(Reports::new(Some(executor), settings))
 }
 
 /// The first account, from `VECTISPIRE_BOOTSTRAP_USERNAME`/`_PASSWORD`, when there is none: a

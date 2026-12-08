@@ -76,12 +76,32 @@ impl App {
             .expect("a fresh database");
         let mut settings = Scanning::default();
         scanning(&mut settings);
-        Self::on(db, keys, signing, settings)
+        Self::on(db, keys, signing, settings, None)
+    }
+
+    /// [`Self::build`] with a report executor — a test's own, standing for the container endpoint.
+    pub async fn reporting(
+        name: &str,
+        keys: Vec<EncryptionKey>,
+        reports: vectispire_server::reports::Reports,
+    ) -> Self {
+        let url = std::env::var("VECTISPIRE_TEST_DB_URL")
+            .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
+        let db = fixtures::migrated_database(&url, name)
+            .await
+            .expect("a fresh database");
+        Self::on(
+            db,
+            keys,
+            SigningSettings::default(),
+            Scanning::default(),
+            Some(reports),
+        )
     }
 
     /// Another instance over the same database — a restart, a second instance behind the balancer.
     pub async fn over(db: &Database, keys: Vec<EncryptionKey>, signing: SigningSettings) -> Self {
-        Self::on(db.clone(), keys, signing, Scanning::default())
+        Self::on(db.clone(), keys, signing, Scanning::default(), None)
     }
 
     fn on(
@@ -89,6 +109,7 @@ impl App {
         keys: Vec<EncryptionKey>,
         signing: SigningSettings,
         scanning: Scanning,
+        reports: Option<vectispire_server::reports::Reports>,
     ) -> Self {
         let state = AppState::configured(
             db.clone(),
@@ -99,7 +120,9 @@ impl App {
         )
         .expect("state")
         .with_signing(signing)
-        .expect("signing");
+        .expect("signing")
+        .with_reports(reports.unwrap_or_default())
+        .expect("reports");
         let router = router(state.clone(), None)
             .layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
         Self { router, db, state }

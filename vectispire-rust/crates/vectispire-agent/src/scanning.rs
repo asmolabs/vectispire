@@ -25,6 +25,7 @@ pub mod kubernetes;
 pub mod manifest;
 pub mod paths;
 pub mod plugins;
+pub mod report;
 pub mod rules;
 pub mod runner;
 pub mod sast;

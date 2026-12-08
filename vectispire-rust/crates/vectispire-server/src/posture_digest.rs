@@ -13,7 +13,7 @@
 use crate::notify::{self, Channels, Undelivered};
 use crate::state::AppState;
 use vectispire_domain::audit::AuditOperation;
-use vectispire_domain::compliance::summary::{self, CoverageUnmeasurable};
+use vectispire_domain::compliance::summary;
 use vectispire_domain::issue::Severity;
 use vectispire_domain::notifications::ChannelKind;
 use vectispire_domain::notifications::mail::MailContent;
@@ -21,6 +21,7 @@ use vectispire_domain::notifications::posture_digest::{Counts, PostureDigest};
 use vectispire_domain::posture::day::Day;
 use vectispire_domain::posture::security::OverviewCounts;
 use vectispire_domain::posture::trends::{self, WindowDays};
+use vectispire_domain::rule_set::InvalidRuleSet;
 use vectispire_domain::settings::Setting;
 use vectispire_domain::visibility::Visibility;
 use vectispire_storage::audit::Record;
@@ -38,7 +39,8 @@ pub enum DigestFailure {
     #[error(transparent)]
     Storage(#[from] StorageError),
     #[error(transparent)]
-    Unmeasurable(#[from] CoverageUnmeasurable),
+    /// The active rule set no longer reads back: the overview's coverage cannot be measured.
+    UnreadableRules(#[from] InvalidRuleSet),
     #[error("{0}")]
     Undelivered(#[from] Undelivered),
 }

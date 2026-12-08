@@ -20,9 +20,10 @@ use vectispire_domain::gate::{
     self, GatePolicy, Observation, PolicyScope, PolicyVersion, ResolveFor, VerdictQuery,
 };
 use vectispire_domain::issue::Severity;
-use vectispire_domain::problem::ProblemCode;
+use vectispire_domain::rule_set;
 use vectispire_domain::target::{ScanTarget, TargetKind};
 use vectispire_storage::gate::{self as store, VerdictRecord};
+use vectispire_storage::rule_sets;
 
 /// `BoundedText.TEXT_MAX`, in UTF-16 units as Java counts them.
 const NOTE_MAX: usize = 16_000;
@@ -52,20 +53,20 @@ pub async fn evaluate(
         ResolveFor::Target,
     );
 
-    if resolved.policy.fail_on_uncovered_languages {
-        // **Fail closed.** The rule asks which ecosystems no installed rule reads, and the rules
-        // module that answers it is not here yet. Evaluating with "nothing uncovered" would pass a
-        // target the policy says to fail.
-        return Err(ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            ProblemCode::Unavailable,
-            "The applicable gate policy fails on uncovered languages, which this control plane cannot measure yet.",
-        ));
-    }
-
     let issues = store::open_issues(db, target).await?;
     let examination = Observation::of(store::latest_finished_scan(db, target).await?);
-    let verdict = gate::evaluate(&issues, &resolved.policy, &[], Some(examination));
+    // The coverage rule: the ecosystems of this target's inventory no installed rule reads. Asked only
+    // when the policy applies it — the verdict reads it nowhere else.
+    let uncovered = if resolved.policy.fail_on_uncovered_languages {
+        let active = rule_sets::active_set(db).await?;
+        rule_set::uncovered_ecosystems(
+            &rule_set::installed(active.as_ref())?,
+            &rule_sets::purl_types_of(db, target).await?,
+        )
+    } else {
+        Vec::new()
+    };
+    let verdict = gate::evaluate(&issues, &resolved.policy, &uncovered, Some(examination));
 
     let count = |severity| {
         verdict

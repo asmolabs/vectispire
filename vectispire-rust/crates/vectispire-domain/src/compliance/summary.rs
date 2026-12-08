@@ -15,6 +15,7 @@ use crate::gate::{
 };
 use crate::instant::{Duration, Instant};
 use crate::issue::{FindingType, Severity};
+use crate::rule_set::{ActiveSet, InvalidRuleSet, installed, uncovered_by_target};
 use crate::scan::ScanStatus;
 use crate::target::{ContainerId, RepositoryId, ScanTarget};
 use crate::text::{is_java_whitespace, java_equals_ignore_case, java_trim};
@@ -40,6 +41,10 @@ pub struct OverviewInput {
     pub latest_scans: HashMap<ScanTarget, LatestScan>,
     /// Each target's newest scan no longer in flight — what the verdict rests on.
     pub latest_finished: HashMap<ScanTarget, LatestScan>,
+    /// The active rule set, for the coverage rule: what reads each target's ecosystems.
+    pub active_rules: Option<ActiveSet>,
+    /// Every package type of the estate's inventory with its target — the coverage rule's other half.
+    pub purl_types: Vec<(ScanTarget, String)>,
 }
 
 /// Where one target stands.
@@ -78,21 +83,16 @@ impl TargetPosture {
     }
 }
 
-/// A target whose policy asks for the coverage rule, which this control plane cannot measure yet.
-/// Fail closed, as the gate endpoint does: judging it with nothing uncovered would pass a target the
-/// policy says to fail.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error(
-    "The gate policy applicable to {0} fails on uncovered languages, which this control plane cannot measure yet."
-)]
-pub struct CoverageUnmeasurable(pub ScanTarget);
-
 /// `SecurityOverview.build`: each target judged under the policy `PolicyResolution.resolve` gives it,
-/// with no request, over its open issues and its newest finished scan.
+/// with no request, over its open issues, its newest finished scan and the ecosystems of its inventory no
+/// installed rule covers (`RuleCoverageService.uncoveredEcosystemsByTarget`).
 ///
 /// # Errors
-/// A target's resolved policy asks for the coverage rule.
-pub fn overview(input: &OverviewInput) -> Result<Vec<TargetPosture>, CoverageUnmeasurable> {
+/// The active rule set's stored rules do not read back — Java's `InvalidRuleSetException`, asked of every
+/// overview whatever the policies, as `GateService.overview` reads the coverage for all of them.
+pub fn overview(input: &OverviewInput) -> Result<Vec<TargetPosture>, InvalidRuleSet> {
+    let uncovered =
+        uncovered_by_target(&installed(input.active_rules.as_ref())?, &input.purl_types);
     let stored = |scope: PolicyScope| {
         input
             .policies
@@ -101,7 +101,7 @@ pub fn overview(input: &OverviewInput) -> Result<Vec<TargetPosture>, CoverageUnm
             .map(|version| version.stored)
     };
     let global = stored(PolicyScope::Global);
-    input
+    Ok(input
         .targets
         .iter()
         .map(|(target, name)| {
@@ -111,19 +111,16 @@ pub fn overview(input: &OverviewInput) -> Result<Vec<TargetPosture>, CoverageUnm
                 &RequestedPolicy::default(),
                 ResolveFor::Target,
             );
-            if resolved.policy.fail_on_uncovered_languages {
-                return Err(CoverageUnmeasurable(*target));
-            }
             let last_scan = input.latest_scans.get(target).copied();
             let examination =
                 Observation::of(input.latest_finished.get(target).map(|scan| scan.status));
             let verdict = gate::evaluate(
                 input.open_issues.get(target).map_or(&[][..], Vec::as_slice),
                 &resolved.policy,
-                &[],
+                uncovered.get(target).map_or(&[][..], Vec::as_slice),
                 Some(examination),
             );
-            Ok(TargetPosture {
+            TargetPosture {
                 target: *target,
                 name: name.clone(),
                 observation: Observation::of(last_scan.map(|scan| scan.status)),
@@ -131,9 +128,9 @@ pub fn overview(input: &OverviewInput) -> Result<Vec<TargetPosture>, CoverageUnm
                 passed: verdict.passed,
                 verdict,
                 policy: resolved,
-            })
+            }
         })
-        .collect()
+        .collect())
 }
 
 /// Open, unsettled issues counted by where they are and what they are — one row of

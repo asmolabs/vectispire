@@ -11,7 +11,8 @@
 use crate::{Database, InTransaction, Result, on, within};
 use std::collections::BTreeMap;
 use vectispire_domain::instant::Instant;
-use vectispire_domain::rule_set::{AcceptedSet, RuleSetSummary};
+use vectispire_domain::rule_set::{AcceptedSet, ActiveSet, RuleSetSummary};
+use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
 
 /// The columns a listing shows.
 const SUMMARY: &str = "id, name, content_hash, rule_count, file_count, size_bytes, uploaded_by, uploaded_at, activation_note";
@@ -176,6 +177,60 @@ pub async fn purl_types(db: &Database) -> Result<Vec<String>> {
         .fetch_all(pool)
         .await?)
     })
+}
+
+/// The package types of one target's inventory — `ComponentRepository.distinctPurlTypesOfRepository` and
+/// `…OfContainer`, the gate's coverage question, asked of that target's rows alone (the estate's answer
+/// read every component row at every verdict: 1.8 s a call on Java's load-test estate). An image's are
+/// the rows naming it and no repository, as [`purl_types_by_target`] keys them.
+pub async fn purl_types_of(db: &Database, target: ScanTarget) -> Result<Vec<String>> {
+    let sql = match target {
+        ScanTarget::Repository(_) => {
+            "select distinct purl_type from t_component where repo_id = ? and purl_type is not null"
+        }
+        ScanTarget::Container(_) => {
+            "select distinct purl_type from t_component
+              where repo_id is null and container_id = ? and purl_type is not null"
+        }
+    };
+    on!(db, |pool, engine| {
+        Ok(sqlx::query_scalar(&engine.sql(sql))
+            .bind(target.id())
+            .fetch_all(pool)
+            .await?)
+    })
+}
+
+/// Every package type of the inventory with its target — `ComponentRepository.distinctPurlTypesByTarget`,
+/// one query for the whole estate rather than one per target. A row's repository wins over its image; a
+/// row naming neither is nobody's.
+pub async fn purl_types_by_target(db: &Database) -> Result<Vec<(ScanTarget, String)>> {
+    let rows: Vec<(Option<i64>, Option<i64>, String)> = on!(db, |pool, engine| {
+        sqlx::query_as(&engine.sql(
+            "select distinct repo_id, container_id, purl_type from t_component where purl_type is not null",
+        ))
+        .fetch_all(pool)
+        .await?
+    });
+    Ok(rows
+        .into_iter()
+        .filter_map(|(repository, container, purl_type)| {
+            let target = match (repository, container) {
+                (Some(id), _) => ScanTarget::Repository(RepositoryId(id)),
+                (None, Some(id)) => ScanTarget::Container(ContainerId(id)),
+                (None, None) => return None,
+            };
+            Some((target, purl_type))
+        })
+        .collect())
+}
+
+/// The active set as the security overview is handed it.
+pub async fn active_set(db: &Database) -> Result<Option<ActiveSet>> {
+    Ok(active(db).await?.map(|set| ActiveSet {
+        id: set.id,
+        files: set.files,
+    }))
 }
 
 /// What a change of the active set is decided on, read in its transaction.

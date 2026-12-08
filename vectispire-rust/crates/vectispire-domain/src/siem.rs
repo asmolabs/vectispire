@@ -34,7 +34,7 @@ pub use config::{
 pub use endpoint::{InvalidEndpoint, SiemEndpoint, SiemProtocol};
 pub use event_type::{FixedSeverity, Outcome, SecurityEventType, cef_severity_of, signalled_by};
 pub use queued::{QueuedEvent, TYPE, UnreadableEvent};
-pub use signals::{gate_refused, secret_leak};
+pub use signals::{LateIssue, gate_refused, secret_leak, sla_breach};
 pub use syslog::{format as syslog_message, octet_counted, priority, syslog_severity};
 
 /// What every refusal and log line calls the export — Java's `SiemSender.LABEL`.

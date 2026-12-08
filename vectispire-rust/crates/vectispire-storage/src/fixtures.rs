@@ -192,6 +192,19 @@ pub async fn execute(db: &Database, sql: &str) -> Result<u64> {
         .rows_affected()))
 }
 
+/// A statement with text values bound — for a value a literal would mangle (MySQL reads a backslash in a
+/// literal as an escape).
+pub async fn execute_bound(db: &Database, sql: &str, values: &[&str]) -> Result<u64> {
+    on!(db, |pool, engine| {
+        let text = engine.sql(sql);
+        let mut query = sqlx::query(&text);
+        for value in values {
+            query = query.bind(*value);
+        }
+        Ok(query.execute(pool).await?.rows_affected())
+    })
+}
+
 /// A single integer — a count, a flag.
 pub async fn scalar(db: &Database, sql: &str) -> Result<i64> {
     on!(db, |pool, engine| Ok(sqlx::query_scalar(&engine.sql(sql))
@@ -1093,4 +1106,33 @@ pub async fn account_gesture(
         .await?;
         Ok(())
     })
+}
+
+/// A target deleted as before the keys were enforced: the row goes, what names it stays — the orphans the
+/// maintenance sweeps. On one connection, since the switch is per session: MySQL's `foreign_key_checks`,
+/// PostgreSQL's `session_replication_role` (the test servers' user is a superuser).
+pub async fn delete_bypassing_keys(db: &Database, table: &str, id: i64) -> Result<()> {
+    let delete = format!("delete from {table} where id = {id}");
+    match db.pool() {
+        Pool::MySql(pool) => {
+            let mut connection = pool.acquire().await?;
+            sqlx::raw_sql("set foreign_key_checks = 0")
+                .execute(&mut *connection)
+                .await?;
+            let deleted = sqlx::raw_sql(&delete).execute(&mut *connection).await;
+            sqlx::raw_sql("set foreign_key_checks = 1")
+                .execute(&mut *connection)
+                .await?;
+            deleted?;
+        }
+        Pool::Postgres(pool) => {
+            let mut transaction = pool.begin().await?;
+            sqlx::raw_sql("set local session_replication_role = replica")
+                .execute(&mut *transaction)
+                .await?;
+            sqlx::raw_sql(&delete).execute(&mut *transaction).await?;
+            transaction.commit().await?;
+        }
+    }
+    Ok(())
 }

@@ -291,6 +291,8 @@ pub async fn overview(db: &Database, visible: &Visibility) -> Result<OverviewInp
         open_issues: gate::open_issues_by_target(db, visible).await?,
         latest_scans: by_target(latest),
         latest_finished: by_target(latest_finished),
+        active_rules: crate::rule_sets::active_set(db).await?,
+        purl_types: crate::rule_sets::purl_types_by_target(db).await?,
     })
 }
 

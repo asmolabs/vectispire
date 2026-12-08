@@ -33,6 +33,11 @@ pub struct AgentConfig {
     pub timing: Timing,
     /// What runs the scanners, and with what.
     pub executor: ExecutorConfig,
+    /// `VECTISPIRE_TLS_CA_BUNDLE`: the PEM file of the CA the control plane's certificate comes from, trusted
+    /// for the agent's link **in place of** the public roots — Java's agent read the JVM's trust store, which
+    /// `-Djavax.net.ssl.trustStore` replaces as a whole. Checked at the start and current at every call; the
+    /// control plane's name is verified either way. `None`: the webpki roots.
+    pub trust: Option<vectispire_domain::pinned_ca::PinnedCa>,
 }
 
 /// The loop's three durations.
@@ -166,11 +171,13 @@ impl AgentConfig {
         };
         let defaults = Timing::default();
         let executor = ExecutorConfig::from_lookup(env)?;
+        let trust = trust(env, read_file, &url)?;
         Ok(Self {
             url,
             token,
             signing_key,
             executor,
+            trust,
             timing: Timing {
                 claim_wait: duration(
                     ["VECTISPIRE_AGENT_CLAIM_WAIT", "VECTISPIRE_AGENT_WAIT"],
@@ -232,6 +239,44 @@ fn spoken(value: Duration) -> String {
     } else {
         format!("{seconds}s")
     }
+}
+
+/// `VECTISPIRE_TLS_CA_BUNDLE`, read: a file that cannot be read, a bundle that is not one of CA certificates or
+/// has lapsed, and a CA pinned for a plain-HTTP control plane — nothing would be verified against it — each stop
+/// the start, naming the variable.
+fn trust(
+    env: &dyn Fn(&str) -> Option<String>,
+    read_file: &dyn Fn(&str) -> Option<String>,
+    url: &str,
+) -> Result<Option<vectispire_domain::pinned_ca::PinnedCa>, ConfigError> {
+    use vectispire_domain::pinned_ca::{PinnedCa, Subject};
+    const NAME: &str = "VECTISPIRE_TLS_CA_BUNDLE";
+    let Some(path) = env(NAME)
+        .map(|p| p.trim().to_owned())
+        .filter(|p| !p.is_empty())
+    else {
+        return Ok(None);
+    };
+    let pem = read_file(&path).ok_or_else(|| ConfigError::Invalid {
+        name: NAME,
+        reason: format!("{path:?} cannot be read"),
+    })?;
+    if url.starts_with("http://") {
+        return Err(ConfigError::Invalid {
+            name: NAME,
+            reason: "a CA is pinned for the control plane and VECTISPIRE_AGENT_URL is plain HTTP: nothing would be verified against it".to_owned(),
+        });
+    }
+    PinnedCa::parse(
+        &pem,
+        vectispire_domain::instant::Instant::now(),
+        Subject::CONTROL_PLANE,
+    )
+    .map(Some)
+    .map_err(|refused| ConfigError::Invalid {
+        name: NAME,
+        reason: refused.0,
+    })
 }
 
 #[cfg(test)]

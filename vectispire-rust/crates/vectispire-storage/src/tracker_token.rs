@@ -1,6 +1,7 @@
 //! What is known and said of the tracker token — `TrackerTokenState`'s internal rows of `t_setting`
 //! (`ticket_token_reported_expiry`, `_refused`, `_checked_at`, `_announced`), outside the catalogue: what the
-//! tracker said is not a setting anybody writes.
+//! tracker said is not a setting anybody writes. And what was said of each forge connection's token, in a row
+//! of its own (`forge_token_announced:<id>`, `ForgeTokenWatch`), moved the same way.
 //!
 //! **The announcement is a conditional update**: of two instances noticing the same change, the one whose
 //! update finds the row still holding what it read announces it — and queues the alert's audit entry in the
@@ -21,10 +22,15 @@ pub async fn set_internal(db: &Database, key: &str, value: &str) -> Result<()> {
     crate::settings::put(db, key, value).await
 }
 
-/// What was last announced; the row created empty — "nothing said" — when there is none, since the
-/// conditional update needs a row to arbitrate on.
+/// What was last announced of the tracker token; the row created empty — "nothing said" — when there is
+/// none, since the conditional update needs a row to arbitrate on.
 pub async fn announced(db: &Database) -> Result<String> {
-    if let Some(stored) = internal(db, ANNOUNCED).await? {
+    announced_under(db, ANNOUNCED).await
+}
+
+/// [`announced`], of the row `key` — a forge connection's (`forge_token_announced:<id>`).
+pub async fn announced_under(db: &Database, key: &str) -> Result<String> {
+    if let Some(stored) = internal(db, key).await? {
         return Ok(stored);
     }
     on!(db, |pool, engine| {
@@ -34,9 +40,9 @@ pub async fn announced(db: &Database) -> Result<String> {
                 "insert into t_setting (\"key\", value) values ($1, '') on conflict (\"key\") do nothing"
             }
         };
-        sqlx::query(insert).bind(ANNOUNCED).execute(pool).await?;
+        sqlx::query(insert).bind(key).execute(pool).await?;
     });
-    Ok(internal(db, ANNOUNCED).await?.unwrap_or_default())
+    Ok(internal(db, key).await?.unwrap_or_default())
 }
 
 /// Moves what was announced from `expected` to `current` and queues `alerts` — the audit entry and one
@@ -49,10 +55,23 @@ pub async fn announce(
     alerts: &[Outgoing],
     now: Instant,
 ) -> Result<bool> {
+    announce_under(db, ANNOUNCED, expected, current, alerts, now).await
+}
+
+/// [`announce`], of the row `key`.
+pub async fn announce_under(
+    db: &Database,
+    key: &str,
+    expected: &str,
+    current: &str,
+    alerts: &[Outgoing],
+    now: Instant,
+) -> Result<bool> {
     on!(db, |pool, _engine| {
         let mut transaction = pool.begin().await?;
         let said = announce_in(
             &mut (&mut transaction).into(),
+            key,
             expected,
             current,
             alerts,
@@ -68,6 +87,7 @@ pub async fn announce(
 
 async fn announce_in(
     tx: &mut InTransaction<'_, '_>,
+    key: &str,
     expected: &str,
     current: &str,
     alerts: &[Outgoing],
@@ -79,7 +99,7 @@ async fn announce_in(
                 .sql("update t_setting set value = ? where `key` = ? and coalesce(value, '') = ?"),
         )
         .bind(current)
-        .bind(ANNOUNCED)
+        .bind(key)
         .bind(expected)
         .execute(&mut *connection)
         .await?

@@ -1,13 +1,14 @@
 //! A project's reports and their documents' standing — Java's `ProjectReportsController`,
-//! `ReportDocumentsController`, `ReportRunService` and `ReportDocumentStatusService` (decision 0035 §2–§4).
-//! Screen routes, session only.
+//! `ReportDocumentsController`, `ReportRunService` and `ReportDocumentStatusService` (decisions 0035 §2–§4,
+//! 0042). Screen routes, session only.
 //!
-//! **No report runs here.** A report plugin runs on the control plane's own container endpoint, which this
-//! build does not have — as a Java installation whose built-in worker is switched off: a request is answered
-//! 409 `report-executor-unavailable` once the project, the role and the plugin's name are judged, and nothing
-//! is queued for nobody to claim. The runs a Java control plane produced are listed, read and downloaded as it
-//! served them: the package as stored, an attachment, `nosniff`, `Content-Security-Policy: sandbox`, and
-//! `Vectispire-Document-Status` saying whether the installation still stands by it.
+//! **A request queues a run** for the control plane's executor ([`crate::reports`]), refused before anything
+//! is queued for a plugin not switched on (404, the same words for one not registered), disabled, without an
+//! approved manifest, an installation without a container endpoint (409 `report-executor-unavailable`, as a
+//! Java installation whose built-in worker is switched off), and a run of the same plugin for the project
+//! already pending or running. Read back with what came of it; a produced run's package is downloaded as
+//! stored: an attachment, `nosniff`, `Content-Security-Policy: sandbox`, and `Vectispire-Document-Status`
+//! saying whether the installation still stands by it.
 
 use super::accounts::{ListQuery, path_id};
 use super::report_plugins::require_whole_project;
@@ -17,7 +18,7 @@ use crate::extract::{Body, Params};
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use vectispire_domain::audit::AuditOperation;
@@ -25,7 +26,7 @@ use vectispire_domain::paging::ListWindow;
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::project_export::{GOVERNOR_REFUSED, may_export};
 use vectispire_domain::report_runs::{
-    self as runs, DocumentStatus, Production, RunState, RunView, Standing,
+    self as runs, DocumentStatus, Production, RequestRefused, RunState, RunView, Standing,
 };
 use vectispire_domain::siem::SecurityEventType;
 use vectispire_storage::report_runs as store;
@@ -36,36 +37,85 @@ pub struct ReportRequest {
     plugin_id: Option<String>,
 }
 
-/// `POST /api/v1/projects/{id}/reports`: judged as Java judges it — the project, the role, the plugin's
-/// name — then refused, since this build has no executor.
+/// `POST /api/v1/projects/{id}/reports`: the project, the role, the plugin's name, the executor — then queued,
+/// 202 with the run, pending. Audited `REPORT_REQUESTED`.
 pub async fn request(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path(raw): Path<String>,
+    headers: HeaderMap,
     Body(body): Body<ReportRequest>,
 ) -> ApiResult<Response> {
     let project = path_id(&raw, "project")?;
     let allowance = caller.allowance(&state).await?;
-    require_whole_project(&state, &allowance, project).await?;
+    let project_name = require_whole_project(&state, &allowance, project).await?;
     if !may_export(caller.account.role) {
         return Err(ApiError::forbidden(GOVERNOR_REFUSED));
     }
-    if body
+    let Some(plugin) = body
         .plugin_id
-        .as_deref()
-        .is_none_or(|p| p.chars().all(vectispire_domain::text::is_java_whitespace))
-    {
+        .filter(|p| !p.chars().all(vectispire_domain::text::is_java_whitespace))
+    else {
         return Err(ApiError::bad_request(
             "A report request names the report plugin to render it with (pluginId).",
         ));
+    };
+    if !state.reports.has_executor() {
+        return Err(RequestRefused::ExecutorUnavailable.into());
     }
-    let mut refused = ApiError::new(
-        StatusCode::CONFLICT,
-        ProblemCode::Conflict,
-        runs::EXECUTOR_UNAVAILABLE,
-    );
-    refused.code = "report-executor-unavailable".to_owned();
-    Err(refused)
+    // The requester's locale as a run keeps it: nothing past a BCP 47 tag's usual length.
+    let locale = vectispire_domain::project_export::locale(
+        headers
+            .get(header::ACCEPT_LANGUAGE)
+            .and_then(|v| v.to_str().ok()),
+    )
+    .filter(|l| l.len() <= 35);
+    let asked = store::NewRun {
+        project_id: project,
+        project_name: &project_name,
+        plugin_id: &plugin,
+        // At the precision the column keeps: the 202 states it, the provenance reads it back from the row.
+        requested_at: state.clock.now().truncated_to_micros(),
+        requested_by: &caller.account.username,
+        requested_by_id: caller.account.id,
+        requester_locale: locale.as_deref(),
+    };
+    let run = match store::request(&state.db, &asked).await? {
+        store::Requested::Queued(run) => run,
+        store::Requested::NotSwitchedOn => {
+            return Err(RequestRefused::NotSwitchedOn { plugin, project }.into());
+        }
+        store::Requested::Disabled => return Err(RequestRefused::Disabled(plugin).into()),
+        store::Requested::NotApproved => return Err(RequestRefused::NotApproved(plugin).into()),
+        store::Requested::InProgress => {
+            return Err(RequestRefused::InProgress { plugin, project }.into());
+        }
+    };
+    state
+        .audit(caller.record(
+            AuditOperation::ReportRequested,
+            run.id.to_string(),
+            runs::requested_description(&plugin, &project_name, project, run.id),
+        ))
+        .await;
+    Ok((StatusCode::ACCEPTED, Json(RunView::of(&run, None))).into_response())
+}
+
+impl From<RequestRefused> for ApiError {
+    fn from(refused: RequestRefused) -> Self {
+        match refused.code() {
+            None => Self::not_found(refused.to_string()),
+            Some(code) => {
+                let mut error = Self::new(
+                    StatusCode::CONFLICT,
+                    ProblemCode::Conflict,
+                    refused.to_string(),
+                );
+                code.clone_into(&mut error.code);
+                error
+            }
+        }
+    }
 }
 
 /// `GET /api/v1/projects/{id}/reports`: newest first, the latest 200 — or one window of them.

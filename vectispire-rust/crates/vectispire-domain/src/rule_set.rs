@@ -18,8 +18,9 @@
 use crate::digest::sha256_hex;
 use crate::instant::Instant;
 use crate::rules::{BUNDLED, StoredFile};
+use crate::target::ScanTarget;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// `RuleSet.MAX_FILES`: above the upstream catalogue's few thousand files.
 pub const MAX_FILES: usize = 8_000;
@@ -561,46 +562,136 @@ fn ecosystem_of(purl: &str) -> Option<String> {
     (slash > 0).then(|| rest[..slash].to_lowercase())
 }
 
+/// `RuleCoverage.assess` without the OWASP tally: the languages the installed rules read, the ecosystems
+/// the inventory names, and which of those no rule covers.
+struct Assessed {
+    state: CoverageState,
+    languages: BTreeSet<String>,
+    ecosystems: BTreeSet<String>,
+    /// Empty unless partial: with only the shipped rule installed, nothing is said to be missing.
+    uncovered: Vec<String>,
+    rule_files: usize,
+}
+
+fn assessed(active: &[StoredFile], purl_types: &[String]) -> Assessed {
+    let paths: Vec<String> = BUNDLED
+        .iter()
+        .map(|p| (*p).to_owned())
+        .chain(active.iter().map(StoredFile::rule_tree_path))
+        .collect();
+    let languages: BTreeSet<String> = paths.iter().filter_map(|p| rule_directory(p)).collect();
+    let ecosystems: BTreeSet<String> = purl_types.iter().filter_map(|p| ecosystem_of(p)).collect();
+    let uncovered: BTreeSet<String> = ecosystems
+        .iter()
+        .filter(|e| covering_language(e).is_some_and(|l| !languages.contains(l)))
+        .cloned()
+        .collect();
+    let only_bundled =
+        languages.is_empty() || languages.iter().eq(std::iter::once(&"python".to_owned()));
+    let state = if only_bundled {
+        CoverageState::Unconfigured
+    } else if uncovered.is_empty() {
+        CoverageState::Covered
+    } else {
+        CoverageState::Partial
+    };
+    Assessed {
+        state,
+        languages,
+        ecosystems,
+        uncovered: if state == CoverageState::Partial {
+            uncovered.into_iter().collect()
+        } else {
+            Vec::new()
+        },
+        rule_files: paths.len(),
+    }
+}
+
 impl Coverage {
     /// `RuleCoverage.assess`: the bundled files and the active set's (by their uploaded paths), against
     /// the package ecosystems the inventory holds.
     #[must_use]
     pub fn assess(active: &[StoredFile], purl_types: &[String]) -> Self {
-        let paths: Vec<String> = BUNDLED
-            .iter()
-            .map(|p| (*p).to_owned())
-            .chain(active.iter().map(StoredFile::rule_tree_path))
-            .collect();
-        let languages: BTreeSet<String> = paths.iter().filter_map(|p| rule_directory(p)).collect();
-        let ecosystems: BTreeSet<String> =
-            purl_types.iter().filter_map(|p| ecosystem_of(p)).collect();
-        let uncovered: BTreeSet<String> = ecosystems
-            .iter()
-            .filter(|e| covering_language(e).is_some_and(|l| !languages.contains(l)))
-            .cloned()
-            .collect();
-        let only_bundled =
-            languages.is_empty() || languages.iter().eq(std::iter::once(&"python".to_owned()));
-        let state = if only_bundled {
-            CoverageState::Unconfigured
-        } else if uncovered.is_empty() {
-            CoverageState::Covered
-        } else {
-            CoverageState::Partial
-        };
+        let assessed = assessed(active, purl_types);
         Self {
-            state,
-            languages_with_rules: languages.into_iter().collect(),
-            ecosystems_in_estate: ecosystems.into_iter().collect(),
-            uncovered: if state == CoverageState::Partial {
-                uncovered.into_iter().collect()
-            } else {
-                Vec::new()
-            },
-            rule_files: i64::try_from(paths.len()).unwrap_or(i64::MAX),
+            state: assessed.state,
+            languages_with_rules: assessed.languages.into_iter().collect(),
+            ecosystems_in_estate: assessed.ecosystems.into_iter().collect(),
+            uncovered: assessed.uncovered,
+            rule_files: i64::try_from(assessed.rule_files).unwrap_or(i64::MAX),
             owasp: crate::owasp::tag::installed(active).tagging,
         }
     }
+}
+
+/// The ecosystems of one target's inventory that no installed rule covers — `RuleCoverageService
+/// .uncoveredEcosystemsOf`, what the gate's coverage rule fails on. Empty when the target has no
+/// inventory, and while only the shipped rule is installed: an instance nobody configured is
+/// `unconfigured`, not partial, and Java fails no build for it.
+///
+/// **In the order of their names.** Java hands the gate `List.copyOf` of a `Set.copyOf`, whose iteration
+/// order is salted per JVM run: two ecosystems come out in either order from one start to the next. The
+/// order of the sorted set it was copied from is one of those, and the one a reader can predict.
+#[must_use]
+pub fn uncovered_ecosystems(active: &[StoredFile], purl_types: &[String]) -> Vec<String> {
+    if purl_types.is_empty() {
+        return Vec::new();
+    }
+    assessed(active, purl_types).uncovered
+}
+
+/// [`uncovered_ecosystems`] for every target with an inventory, from the estate's rows (a target and a
+/// package type each) — `RuleCoverageService.uncoveredEcosystemsByTarget`, what the security overview
+/// judges each target with. A target with nothing uncovered is absent, as in Java: a miss and a clean
+/// answer read the same.
+#[must_use]
+pub fn uncovered_by_target(
+    active: &[StoredFile],
+    rows: &[(ScanTarget, String)],
+) -> HashMap<ScanTarget, Vec<String>> {
+    let mut by_target: HashMap<ScanTarget, Vec<String>> = HashMap::new();
+    for (target, purl_type) in rows {
+        by_target
+            .entry(*target)
+            .or_default()
+            .push(purl_type.clone());
+    }
+    by_target
+        .into_iter()
+        .filter_map(|(target, types)| {
+            let gaps = assessed(active, &types).uncovered;
+            (!gaps.is_empty()).then_some((target, gaps))
+        })
+        .collect()
+}
+
+/// The active set as stored, its rules read back only when coverage is asked — what the security
+/// overview is handed beside the inventory's rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveSet {
+    pub id: i64,
+    /// `t_semgrep_rule_set.files`, the JSON array.
+    pub files: String,
+}
+
+impl ActiveSet {
+    /// The set's rules, or Java's refusal that they no longer read back — never the bundled rule alone,
+    /// which would silently narrow what the coverage rule measures.
+    ///
+    /// # Errors
+    /// The stored array does not parse.
+    pub fn files(&self) -> Result<Vec<StoredFile>, InvalidRuleSet> {
+        crate::rules::read_files(&self.files).ok_or_else(|| unreadable(self.id))
+    }
+}
+
+/// The rules beside the bundled ones: none without an active set.
+///
+/// # Errors
+/// The active set's stored rules do not parse.
+pub fn installed(active: Option<&ActiveSet>) -> Result<Vec<StoredFile>, InvalidRuleSet> {
+    active.map_or_else(|| Ok(Vec::new()), ActiveSet::files)
 }
 
 #[cfg(test)]

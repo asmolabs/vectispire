@@ -672,3 +672,338 @@ async fn an_image_is_exported_for_its_platform_catalogued_offline_and_matched() 
         (None, None, None)
     );
 }
+
+// ------------------------------------------------------------------------------------ report plugins
+
+/// distroless static, debian 12, by index digest — Java's `ReportPluginRendererIntegrationTest`'s: signed
+/// keyless by Google's distroless identity, its entrypoint a busybox shell, so a renderer is a script handed as
+/// the manifest's arguments, `$1` the export and `$2` the output.
+const SIGNED: &str = "gcr.io/distroless/static-debian12@sha256:d5563cc7f2f44313f332e91138cc8c6a158899afeeeab2fce3b0f9ccdb3cf9ee";
+const REPORT_PLUGIN: &str = "vectispire-rust-agent-test-probe";
+const REPORT_CEILING: i64 = 1024 * 1024;
+const REPORT_EXPORT: &[u8] =
+    b"{\"schema\":\"vectispire-project-export\",\"schema_version\":\"1.0\"}";
+
+/// The probes a well-behaved renderer passes, each failing on its own code: the network (7), a write into the
+/// input (8), anything but the export beside it (9). Then the export's digest is the document.
+const RENDERER: &str = "if wget -q -T 5 -O /dev/null http://1.1.1.1/ 2>/dev/null; then echo 'network reached' >&2; exit 7; fi
+if touch \"$(dirname \"$1\")/written\" 2>/dev/null; then echo 'input writable' >&2; exit 8; fi
+if [ \"$(ls -A \"$(dirname \"$1\")\")\" != 'export.json' ]; then ls -A \"$(dirname \"$1\")\" >&2; exit 9; fi
+sha256sum \"$1\" | cut -d ' ' -f 1 > \"$2\"";
+
+fn report_plugin(
+    script: &str,
+    output: &str,
+    media_type: &str,
+    timeout_seconds: i32,
+    identity: &str,
+) -> vectispire_domain::report_plugins::ReportPluginManifest {
+    let manifest: vectispire_domain::report_plugins::ReportPluginManifest =
+        serde_json::from_value(serde_json::json!({
+            "id": REPORT_PLUGIN,
+            "name": "Probe",
+            "image": SIGNED,
+            "export_schema": 1,
+            "arguments": ["-c", script, "probe", "{input}", "{output}"],
+            "output": output,
+            "media_type": media_type,
+            "max_output_bytes": REPORT_CEILING,
+            "timeout_seconds": timeout_seconds,
+            "signature": {"identity": identity, "issuer": "https://accounts.google.com"},
+        }))
+        .expect("manifest");
+    manifest.validated().expect("valid");
+    manifest
+}
+
+const DISTROLESS: &str = "keyless@distroless.iam.gserviceaccount.com";
+
+fn report_containers_left() -> usize {
+    running(&format!("report plugin {REPORT_PLUGIN}"))
+}
+
+#[tokio::test]
+async fn a_report_plugin_is_verified_then_run_closed_with_the_export_alone() {
+    use vectispire_agent::scanning::report::render;
+    use vectispire_domain::report_runs::{Outcome, RunReason};
+    let docker = docker();
+
+    let produced = render(
+        &docker,
+        None,
+        &report_plugin(RENDERER, "probe.txt", "text/plain", 60, DISTROLESS),
+        REPORT_EXPORT,
+    )
+    .await;
+    let Outcome::Produced(output) = produced else {
+        panic!("{produced:?}");
+    };
+    assert_eq!(
+        String::from_utf8_lossy(&output).trim(),
+        vectispire_domain::digest::sha256_hex(REPORT_EXPORT),
+        "the plugin read the export it was given, byte for byte — no network, the input read-only and alone"
+    );
+
+    let bounded = render(
+        &docker,
+        None,
+        &report_plugin(
+            &format!("head -c {} /dev/zero > \"$2\"; exit 0", 2 * REPORT_CEILING),
+            "probe.txt",
+            "text/plain",
+            60,
+            DISTROLESS,
+        ),
+        REPORT_EXPORT,
+    )
+    .await;
+    assert!(
+        matches!(&bounded, Outcome::Failed { reason: RunReason::OutputFull, detail, .. } if detail.contains(&REPORT_CEILING.to_string())),
+        "{bounded:?}"
+    );
+
+    let inodes = render(
+        &docker,
+        None,
+        &report_plugin(
+            "cd \"$(dirname \"$2\")\" && seq 1 20 | xargs touch 2>/dev/null; echo done > \"$2\"; exit 0",
+            "probe.txt",
+            "text/plain",
+            60,
+            DISTROLESS,
+        ),
+        REPORT_EXPORT,
+    )
+    .await;
+    assert!(
+        matches!(
+            inodes,
+            Outcome::Failed {
+                reason: RunReason::OutputFull,
+                ..
+            }
+        ),
+        "{inodes:?}"
+    );
+
+    let exited = render(
+        &docker,
+        None,
+        &report_plugin(
+            "echo partial > \"$2\"; echo 'template missing' >&2; exit 3",
+            "probe.txt",
+            "text/plain",
+            60,
+            DISTROLESS,
+        ),
+        REPORT_EXPORT,
+    )
+    .await;
+    assert!(
+        matches!(&exited, Outcome::Failed { reason: RunReason::ExitCode, detail, export_handed_over: true } if detail.contains("exited with 3") && detail.contains("template missing")),
+        "{exited:?}"
+    );
+
+    let started = std::time::Instant::now();
+    let timed_out = render(
+        &docker,
+        None,
+        &report_plugin(
+            "sleep 120; echo late > \"$2\"",
+            "probe.txt",
+            "text/plain",
+            10,
+            DISTROLESS,
+        ),
+        REPORT_EXPORT,
+    )
+    .await;
+    assert!(
+        matches!(
+            timed_out,
+            Outcome::Failed {
+                reason: RunReason::Timeout,
+                export_handed_over: true,
+                ..
+            }
+        ),
+        "{timed_out:?}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(100),
+        "stopped at its ten seconds"
+    );
+
+    // Another signer: refused before anything starts, the export never handed over.
+    let impostor = render(
+        &docker,
+        None,
+        &report_plugin(
+            RENDERER,
+            "probe.txt",
+            "text/plain",
+            60,
+            "https://github.com/acme/reports/.github/workflows/release.yml@refs/tags/v1",
+        ),
+        REPORT_EXPORT,
+    )
+    .await;
+    assert!(
+        matches!(&impostor, Outcome::Refused { reason: RunReason::SignatureUnverified, detail } if detail.contains("was not run")),
+        "{impostor:?}"
+    );
+    assert!(!impostor.export_handed_over());
+    assert_eq!(
+        report_containers_left(),
+        0,
+        "neither the plugin nor its holder survives"
+    );
+}
+
+/// The rest of a produced run, on the file a real container wrote (decision 0035 §3): checked against its
+/// declared type, signed and packaged with its provenance as the control plane does, then verified by the
+/// pinned cosign — the commands the guide gives a recipient — from the package's own entries. A byte changed
+/// in the file and the attestation is refused.
+#[tokio::test]
+async fn a_produced_report_s_package_verifies_with_cosign() {
+    use vectispire_agent::scanning::images::COSIGN;
+    use vectispire_agent::scanning::report::render;
+    use vectispire_domain::digest::sha256_hex;
+    use vectispire_domain::instant::Instant;
+    use vectispire_domain::report_package::{self as p, Provenance};
+    use vectispire_domain::report_runs::Outcome;
+    let docker = docker();
+    let manifest = report_plugin(
+        "printf 'export_sha256\\n%s\\n' \"$(sha256sum \"$1\" | cut -d ' ' -f 1)\" > \"$2\"",
+        "probe.csv",
+        "text/csv",
+        60,
+        DISTROLESS,
+    );
+    let Outcome::Produced(output) = render(&docker, None, &manifest, REPORT_EXPORT).await else {
+        panic!("not produced");
+    };
+    assert_eq!(
+        output,
+        format!("export_sha256\n{}\n", sha256_hex(REPORT_EXPORT)).into_bytes()
+    );
+    assert_eq!(
+        vectispire_domain::report_output::check(
+            vectispire_domain::report_plugins::ReportMediaType::Csv,
+            &output,
+            REPORT_CEILING
+        ),
+        vectispire_domain::report_output::Verdict::Accepted
+    );
+
+    let key = vectispire_crypto::cosign::SigningKey::generate().expect("key");
+    let now = Instant::now().truncated_to_micros();
+    let provenance = Provenance::of(p::Predicate {
+        run: p::Run {
+            id: 7,
+            requested_at: now,
+            started_at: Some(now),
+            exported_at: Some(now),
+            finished_at: now,
+        },
+        project: p::Project {
+            id: 12,
+            name: "Checkout".to_owned(),
+        },
+        requester: p::Requester {
+            account_id: 3,
+            display_name: Some("Ada Lovelace".to_owned()),
+        },
+        plugin: p::Plugin {
+            id: REPORT_PLUGIN.to_owned(),
+            manifest_digest: manifest.digest(),
+            image: SIGNED.to_owned(),
+            image_digest: manifest.image_digest().to_owned(),
+            signer: p::Signer {
+                identity: Some(DISTROLESS.to_owned()),
+                issuer: Some("https://accounts.google.com".to_owned()),
+                public_key_sha256: None,
+            },
+        },
+        export: p::Export {
+            schema: "vectispire-project-export".to_owned(),
+            schema_version: "1.0".to_owned(),
+            id: "export-1".to_owned(),
+            sha256: sha256_hex(REPORT_EXPORT),
+            size: i64::try_from(REPORT_EXPORT.len()).expect("size"),
+        },
+        output: p::Output {
+            name: "probe.csv".to_owned(),
+            media_type: "text/csv".to_owned(),
+            sha256: sha256_hex(&output),
+            size: i64::try_from(output.len()).expect("size"),
+        },
+        producer: p::Producer {
+            product_version: Some("test".to_owned()),
+            signing_key_id: key.key_id(),
+        },
+        claim: p::CLAIM,
+    });
+    let statement = provenance.statement().expect("statement");
+    let envelope = key.wrap_and_sign_dsse(p::PAYLOAD_TYPE, &statement);
+    let packed = p::package("probe.csv", &output, &provenance, &envelope).expect("package");
+
+    let unpacked = private_directory(&std::env::temp_dir(), "vectispire-rust-agent-test-package-")
+        .expect("directory");
+    let entries =
+        vectispire_domain::checklists::document_zip::entries(&packed.content).expect("zip");
+    assert_eq!(
+        entries
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect::<Vec<_>>(),
+        ["probe.csv", "provenance.json"],
+        "the file is never signed raw by the key VEX and CSAF are signed with"
+    );
+    for (name, bytes) in &entries {
+        std::fs::write(unpacked.join(name), bytes).expect("entry");
+    }
+    std::fs::write(
+        unpacked.join("vectispire-signing-key.pub"),
+        key.public().to_pem(),
+    )
+    .expect("key");
+    std::fs::write(
+        unpacked.join("tampered.csv"),
+        [output.clone(), b"1\n".to_vec()].concat(),
+    )
+    .expect("tampered");
+    let cosign = |file: &str| {
+        let docker = &docker;
+        let unpacked = unpacked.clone();
+        let file = file.to_owned();
+        async move {
+            docker
+                .run(
+                    ContainerRun::of(
+                        COSIGN,
+                        vec![
+                            "verify-blob-attestation".to_owned(),
+                            "--key=/package/vectispire-signing-key.pub".to_owned(),
+                            "--insecure-ignore-tlog=true".to_owned(),
+                            format!("--type={}", p::PREDICATE_TYPE),
+                            "--signature=/package/provenance.json".to_owned(),
+                            format!("/package/{file}"),
+                        ],
+                        vec![vectispire_agent::scanning::container::Mount::read_only(
+                            &unpacked, "/package",
+                        )],
+                        "vectispire-rust-agent-test-package",
+                    )
+                    .running_as_owner_of(&unpacked),
+                )
+                .await
+                .expect("cosign ran")
+        }
+    };
+    let verified = cosign("probe.csv").await;
+    let tampered = cosign("tampered.csv").await;
+    remove_tree(&unpacked);
+    assert_eq!(verified.exit_code, 0, "{}", verified.stderr);
+    assert_ne!(tampered.exit_code, 0, "the statement names another file");
+}

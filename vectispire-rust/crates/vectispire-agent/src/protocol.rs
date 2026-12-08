@@ -48,14 +48,20 @@ pub enum ProtocolError {
     Mismatch(String),
     #[error("the control plane could not be reached: {0}")]
     Transport(#[from] reqwest::Error),
+    /// The control plane's pinned CA lapsed since the start: nothing is sent until it is replaced.
+    #[error("{0} Replace VECTISPIRE_TLS_CA_BUNDLE.")]
+    Untrusted(String),
 }
 
 impl ProtocolError {
-    /// A refused key or a contract gap: neither is fixed by looping, and a loop that logged them as
-    /// a failed claim would retry a revoked key every ten seconds for ever.
+    /// A refused key, a contract gap or a pinned CA that lapsed: none is fixed by looping, and a loop that
+    /// logged them as a failed claim would retry a revoked key every ten seconds for ever.
     #[must_use]
     pub const fn is_fatal(&self) -> bool {
-        matches!(self, Self::Unauthorized(_) | Self::ContractMismatch(_))
+        matches!(
+            self,
+            Self::Unauthorized(_) | Self::ContractMismatch(_) | Self::Untrusted(_)
+        )
     }
 }
 
@@ -224,6 +230,9 @@ pub struct Client {
     http: reqwest::Client,
     base: String,
     token: Secret,
+    /// The control plane's pinned CA, held current at every call: the TLS stack does not read an anchor's
+    /// own dates.
+    trust: Option<vectispire_domain::pinned_ca::PinnedCa>,
 }
 
 const ATTESTATION_REFUSED: &str = "The control plane refused this report's attestation. The key in \
@@ -231,16 +240,25 @@ const ATTESTATION_REFUSED: &str = "The control plane refused this report's attes
 
 impl Client {
     pub fn new(config: &AgentConfig) -> Result<Self, ProtocolError> {
-        let http = reqwest::Client::builder()
+        let mut builder = reqwest::Client::builder()
             // No redirect: the key goes to the host it was issued for, and nowhere a 302 points. A
             // proxy redirecting HTTP to HTTPS fails the agent loudly, which is the right outcome.
             .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(15))
-            .build()?;
+            .connect_timeout(Duration::from_secs(15));
+        if let Some(ca) = &config.trust {
+            // In place of the public roots, never beside them: a certificate some public CA issued for the
+            // control plane's name does not pass. The name is verified either way.
+            builder = builder.tls_built_in_root_certs(false);
+            for anchor in ca.anchors() {
+                builder =
+                    builder.add_root_certificate(reqwest::Certificate::from_der(&anchor.der)?);
+            }
+        }
         Ok(Self {
-            http,
+            http: builder.build()?,
             base: config.url.clone(),
             token: config.token.clone(),
+            trust: config.trust.clone(),
         })
     }
 
@@ -251,6 +269,14 @@ impl Client {
         sent: Sent,
         timeout: Duration,
     ) -> Result<Answer, ProtocolError> {
+        if let Some(ca) = &self.trust {
+            ca.clone()
+                .require_current(
+                    vectispire_domain::instant::Instant::now(),
+                    vectispire_domain::pinned_ca::Subject::CONTROL_PLANE,
+                )
+                .map_err(|lapsed| ProtocolError::Untrusted(lapsed.0))?;
+        }
         let mut request = self
             .http
             .request(method, format!("{}{path}", self.base))

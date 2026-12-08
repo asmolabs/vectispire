@@ -18,6 +18,10 @@ use serde::{Deserialize, Serialize};
 /// The row the standing last announced is kept in.
 pub const ANNOUNCED: &str = "ticket_token_announced";
 
+/// The prefix of the row holding what was last said of a forge connection's token, the connection's id after
+/// it — `ForgeTokenWatch.ANNOUNCED`. A data contract: it must not move.
+pub const FORGE_ANNOUNCED: &str = "forge_token_announced:";
+
 /// What `TokenAlert.reference` names for the tracker: its token's setting.
 pub const REFERENCE: &str = "ticket_token";
 
@@ -229,6 +233,33 @@ impl TokenAlert {
             expires_at: state.expires_at,
             refused_status: state.refused_status,
             refused_since: state.refused_since,
+            observed_at: now,
+        }
+    }
+
+    /// A forge connection's alert — `ForgeTokenWatch`: named by the connection's name and its server (the edition
+    /// and the address an administrator typed), never its token. Only the expiry is watched: a token the forge
+    /// refuses fails the discovery that meets it, which says so on the list.
+    #[must_use]
+    pub fn forge(
+        connection: &str,
+        name: &str,
+        where_: &str,
+        notice: Notice,
+        previous: Notice,
+        expires_at: Option<Instant>,
+        now: Instant,
+    ) -> Self {
+        Self {
+            credential: Credential::ForgeConnection,
+            reference: connection.to_owned(),
+            name: name.to_owned(),
+            where_: where_.to_owned(),
+            notice,
+            previous,
+            expires_at,
+            refused_status: None,
+            refused_since: None,
             observed_at: now,
         }
     }

@@ -5,7 +5,8 @@ use super::cef::CefEvent;
 use super::event_type::SecurityEventType;
 use crate::backlog::Filed;
 use crate::gate::PolicySource;
-use crate::instant::Instant;
+use crate::instant::{Duration, Instant};
+use crate::issue::Severity;
 use crate::target::ScanTarget;
 
 /// `VECTI-SEC-029`, once per new high secret ([`crate::backlog::Issue::is_leak`]), at the issue's first
@@ -50,6 +51,50 @@ pub fn gate_refused(
         .source_ip(ip_address)
         .action(Some("GATE_EVALUATED"))
         .target(Some(&target_of(target)))
+        .build()
+}
+
+/// An open, undecided issue whose remediation deadline passed — what [`sla_breach`] tells the SOC of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LateIssue {
+    pub id: i64,
+    pub identifier: Option<String>,
+    pub package_name: Option<String>,
+    pub first_seen_at: Instant,
+    /// `None` for a row naming no target, which Java's event names as no target either.
+    pub target: Option<ScanTarget>,
+}
+
+/// `VECTI-SEC-030`, once per issue, when its remediation deadline passed — Java's `IssueSignals.slaBreach`.
+/// Stamped with the moment the window closed (`due_at`), not with the turn that noticed; as severe as the
+/// issue, so the export's minimum is compared with that. Its number, its target, its identifier and its
+/// package — never its description, which for a secret is the scanner's prose.
+#[must_use]
+pub fn sla_breach(
+    issue: &LateIssue,
+    severity: Severity,
+    window: Duration,
+    due_at: Instant,
+) -> CefEvent {
+    let builder = CefEvent::builder(SecurityEventType::SlaBreached, due_at);
+    // The type follows the issue's severity: the builder refuses only a type that does not.
+    let builder = match builder.issue_severity(severity) {
+        Ok(graded) => graded,
+        Err(fixed) => CefEvent::builder(fixed.0, due_at),
+    };
+    // Java concatenates: an absent identifier reads "null".
+    builder
+        .message(Some(&format!(
+            "{} issue {} ({}) passed its {}-day remediation deadline, open since {}",
+            severity.wire_name().to_uppercase(),
+            issue.id,
+            issue.identifier.as_deref().unwrap_or("null"),
+            window.whole_days(),
+            issue.first_seen_at.java_string()
+        )))
+        .target(issue.target.map(target_of).as_deref())
+        .identifier(issue.identifier.as_deref())
+        .component(issue.package_name.as_deref())
         .build()
 }
 

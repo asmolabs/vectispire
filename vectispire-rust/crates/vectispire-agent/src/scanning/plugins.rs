@@ -503,7 +503,7 @@ static REGISTRY_REFUSED: LazyLock<Regex> = LazyLock::new(|| {
 /// `cosign verify`, run as a scanner — Java's `ImageSignatureVerifier`. Anything but exit 0 is a
 /// refusal, with cosign's own words; a verifier that could not be started said nothing about the image,
 /// and that is a failure of the step.
-async fn verify(
+pub(crate) async fn verify(
     containers: &impl Containers,
     reference: &str,
     signature: &PluginSignature,

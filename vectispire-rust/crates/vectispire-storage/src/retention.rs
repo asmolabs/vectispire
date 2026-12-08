@@ -1,0 +1,281 @@
+//! The hourly purges — Java's `RetentionService` (the scans' raw payloads), `GateVerdictRepository
+//! .deleteBefore`, `BuildSbomInventory.purgeImportedBefore` and `SessionCleanupService`'s five tables.
+//!
+//! **Every write is idempotent, so every instance runs them**: dropping a payload twice, or deleting a row
+//! another instance already deleted, costs nothing and changes nothing — no election is needed.
+//!
+//! **Bounded, on the tables that grow with use.** A long-neglected database is exactly the case these exist
+//! for: the payloads go `PAYLOAD_BATCH` identifiers to a statement, the verdicts and the build SBOMs
+//! `PURGE_BATCH` to a statement and at most `PURGE_BATCHES` statements a turn — the next turn takes what
+//! this one left. The authentication tables hold what a few minutes or days of sign-ins wrote, and go in
+//! one statement each, as in Java.
+
+use crate::{Database, Result, on};
+use vectispire_domain::instant::{Duration, Instant};
+use vectispire_domain::retention::{Candidate, RetentionPolicy};
+use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+
+/// Identifiers to one `in (…)` of the payload purge — Java's `RetentionService.BATCH_SIZE`: far under every
+/// driver's parameter ceiling.
+const PAYLOAD_BATCH: usize = 500;
+
+/// Rows to one statement of an evidence purge — `BuildSbomInventory.PURGE_BATCH`.
+pub const PURGE_BATCH: usize = 1_000;
+
+/// Statements an evidence purge runs a turn — `BuildSbomInventory.PURGE_BATCHES`.
+pub const PURGE_BATCHES: usize = 50;
+
+fn marks(n: usize) -> String {
+    vec!["?"; n].join(", ")
+}
+
+#[derive(sqlx::FromRow)]
+struct PayloadRow {
+    id: i64,
+    repo_id: Option<i64>,
+    container_id: Option<i64>,
+    #[sqlx(try_from = "time::OffsetDateTime")]
+    created_at: Instant,
+}
+
+impl From<PayloadRow> for Candidate {
+    /// A scan with neither target is grouped as repository 0, as in Java: no code path writes one, and one
+    /// impossible row must not stop the purge.
+    fn from(row: PayloadRow) -> Self {
+        let target = match (row.repo_id, row.container_id) {
+            (Some(id), _) => ScanTarget::Repository(RepositoryId(id)),
+            (None, Some(id)) => ScanTarget::Container(ContainerId(id)),
+            (None, None) => ScanTarget::Repository(RepositoryId(0)),
+        };
+        Self {
+            scan_id: row.id,
+            target,
+            created_at: row.created_at,
+        }
+    }
+}
+
+/// Drops the raw payloads (`sbom`, `cves`) of every scan `policy` lets go, and answers how many —
+/// `RetentionService.prune`. The summary, the findings and the issues stay.
+///
+/// **Only the deciding columns are read**, never the payloads: loading them to decide to erase them is
+/// what the purge exists to stop. **Newest first**, which gives the policy's rank its meaning. The columns
+/// are set to SQL `NULL` — `has_sbom` is generated from `sbom` (V98), so a dropped scan is not read again.
+pub async fn drop_payloads(db: &Database, policy: &RetentionPolicy, now: Instant) -> Result<usize> {
+    if !policy.is_enabled() {
+        return Ok(0);
+    }
+    on!(db, |pool, engine| {
+        let candidates: Vec<PayloadRow> = sqlx::query_as(&format!(
+            "select id, repo_id, container_id, created_at from t_scan
+              where {} = 1 or cves is not null
+              order by created_at desc, id desc",
+            engine.flag("has_sbom")
+        ))
+        .fetch_all(pool)
+        .await?;
+        let candidates: Vec<Candidate> = candidates.into_iter().map(Candidate::from).collect();
+        let ids = policy.prunable(&candidates, now);
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        // One transaction, as Java's: a turn that fails half-way leaves the payloads for the next.
+        let mut tx = pool.begin().await?;
+        for batch in ids.chunks(PAYLOAD_BATCH) {
+            let text = format!(
+                "update t_scan set sbom = null, cves = null where id in ({})",
+                marks(batch.len())
+            );
+            let sql = engine.sql(&text);
+            let mut query = sqlx::query(&sql);
+            for id in batch {
+                query = query.bind(*id);
+            }
+            query.execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(ids.len())
+    })
+}
+
+/// The gate's verdicts decided before `cutoff`, removed; how many. The register grows with the build rate —
+/// a pipeline asks on every push — so it goes [`PURGE_BATCH`] rows a statement, [`PURGE_BATCHES`] a turn,
+/// oldest first: a register purged half-way is still a register with no hole in it.
+pub async fn purge_verdicts_before(db: &Database, cutoff: Instant) -> Result<u64> {
+    let mut purged = 0;
+    for _ in 0..PURGE_BATCHES {
+        let batch = purge_verdict_batch(db, cutoff).await?;
+        purged += batch.removed;
+        // Stopped by what was listed, not by what this statement removed: another instance purging at
+        // once takes some of the rows, and the turn must still go on while the backlog is long.
+        if batch.listed < PURGE_BATCH {
+            break;
+        }
+    }
+    Ok(purged)
+}
+
+async fn purge_verdict_batch(db: &Database, cutoff: Instant) -> Result<Batch> {
+    on!(db, |pool, engine| {
+        let ids: Vec<String> = sqlx::query_scalar(&engine.sql(&format!(
+            "select id from t_gate_verdict where decided_at < ? order by decided_at, id limit {PURGE_BATCH}"
+        )))
+        .bind(cutoff.offset_date_time())
+        .fetch_all(pool)
+        .await?;
+        if ids.is_empty() {
+            return Ok(Batch::EMPTY);
+        }
+        let text = format!(
+            "delete from t_gate_verdict where id in ({})",
+            marks(ids.len())
+        );
+        let sql = engine.sql(&text);
+        let mut query = sqlx::query(&sql);
+        for id in &ids {
+            query = query.bind(id);
+        }
+        Ok(Batch {
+            listed: ids.len(),
+            removed: query.execute(pool).await?.rows_affected(),
+        })
+    })
+}
+
+/// One statement's work: the rows it listed, and those it removed.
+struct Batch {
+    listed: usize,
+    removed: u64,
+}
+
+impl Batch {
+    const EMPTY: Self = Self {
+        listed: 0,
+        removed: 0,
+    };
+}
+
+/// The build SBOMs imported before `cutoff`, and their components, removed; how many imports —
+/// `BuildSbomInventory.purgeImportedBefore`. **The import, not what it gave**: a scan's inventory keeps
+/// the rows it was completed with, which name the import as a reference only.
+pub async fn purge_build_sboms_before(db: &Database, cutoff: Instant) -> Result<u64> {
+    let mut purged = 0;
+    for _ in 0..PURGE_BATCHES {
+        let batch = purge_build_sbom_batch(db, cutoff).await?;
+        purged += batch.removed;
+        if batch.listed < PURGE_BATCH {
+            break;
+        }
+    }
+    Ok(purged)
+}
+
+/// One batch, children before parents in one transaction: a component never outlives its import.
+async fn purge_build_sbom_batch(db: &Database, cutoff: Instant) -> Result<Batch> {
+    on!(db, |pool, engine| {
+        let ids: Vec<i64> = sqlx::query_scalar(&engine.sql(&format!(
+            "select id from t_build_sbom where imported_at < ? order by id limit {PURGE_BATCH}"
+        )))
+        .bind(cutoff.offset_date_time())
+        .fetch_all(pool)
+        .await?;
+        if ids.is_empty() {
+            return Ok(Batch::EMPTY);
+        }
+        let mut tx = pool.begin().await?;
+        let mut removed = 0;
+        for table in [
+            "t_build_sbom_component where import_id",
+            "t_build_sbom where id",
+        ] {
+            let text = format!("delete from {table} in ({})", marks(ids.len()));
+            let sql = engine.sql(&text);
+            let mut query = sqlx::query(&sql);
+            for id in &ids {
+                query = query.bind(*id);
+            }
+            removed = query.execute(&mut *tx).await?.rows_affected();
+        }
+        tx.commit().await?;
+        Ok(Batch {
+            listed: ids.len(),
+            removed,
+        })
+    })
+}
+
+/// The authentication tables' rows nobody will read again — `SessionCleanupService`'s five purges.
+///
+/// **Not a security control**: an expired session is already refused on read, an attempt outside the
+/// window already not counted, a closed rate window never read again. They only stop five tables growing,
+/// so each is a statement of its own, and one failing stops none of the others.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthTable {
+    /// Past their absolute lifetime, whatever their idle state.
+    Sessions,
+    /// Past twice the throttle's window.
+    Attempts,
+    /// Sign-ins abandoned between the password and the code: the sweep on write only clears what a new
+    /// sign-in pays for, and an instance nobody signs into would keep them.
+    Challenges,
+    /// The windows that have closed.
+    RateWindows,
+    /// Clients that have not signed in to their account for the retention.
+    KnownClients,
+}
+
+/// How long a sign-in attempt is kept: **twice** the throttle's fifteen-minute window. A purge flush with
+/// the window could remove a row a count in progress is reading, and lower a counter at the wrong moment
+/// — open a window for whoever is trying passwords.
+pub const ATTEMPT_RETENTION: Duration = Duration::minutes(30);
+
+/// How long a client that signed in to an account stays known to it — Java's default of
+/// `VECTISPIRE_SIGN_IN_KNOWN_CLIENT_RETENTION`, the only value this build has: it neither reads nor writes
+/// the table, which a database Java used still holds.
+pub const KNOWN_CLIENT_RETENTION: Duration = Duration::days(30);
+
+impl AuthTable {
+    pub const ALL: [Self; 5] = [
+        Self::Sessions,
+        Self::Attempts,
+        Self::Challenges,
+        Self::RateWindows,
+        Self::KnownClients,
+    ];
+
+    /// The table, and the column a row is judged by.
+    #[must_use]
+    pub const fn table(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Sessions => ("t_session", "expires_at"),
+            Self::Attempts => ("t_login_attempt", "occurred_at"),
+            Self::Challenges => ("t_mfa_challenge", "expires_at"),
+            Self::RateWindows => ("t_rate_window", "expires_at"),
+            Self::KnownClients => ("t_sign_in_client", "last_signed_in_at"),
+        }
+    }
+
+    /// The instant before which a row goes.
+    #[must_use]
+    pub fn cutoff(self, now: Instant) -> Instant {
+        match self {
+            Self::Sessions | Self::Challenges | Self::RateWindows => now,
+            Self::Attempts => now - ATTEMPT_RETENTION,
+            Self::KnownClients => now - KNOWN_CLIENT_RETENTION,
+        }
+    }
+}
+
+/// One authentication table's purge; how many rows went.
+pub async fn purge_authentication(db: &Database, table: AuthTable, now: Instant) -> Result<u64> {
+    let (name, column) = table.table();
+    on!(db, |pool, engine| {
+        Ok(
+            sqlx::query(&engine.sql(&format!("delete from {name} where {column} < ?")))
+                .bind(table.cutoff(now).offset_date_time())
+                .execute(pool)
+                .await?
+                .rows_affected(),
+        )
+    })
+}

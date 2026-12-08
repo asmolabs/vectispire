@@ -44,6 +44,8 @@ pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
         loop {
             tick.tick().await;
             expire_stale(&state).await;
+            // Java's `SlaBreachTask`, right after the expiry (`MaintenanceTask.Sequence.SLA_BREACHES`).
+            crate::housekeeping::signal_sla_breaches(&state).await;
         }
     })
 }

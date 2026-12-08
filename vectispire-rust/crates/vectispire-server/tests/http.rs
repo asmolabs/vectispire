@@ -1181,17 +1181,122 @@ async fn gate_inputs_and_refusals() {
         (Some(false), Some("observation"))
     );
     assert!(verdict["violations"][0]["issueId"].is_null());
+}
 
-    // A stored rule this build cannot measure fails closed.
+/// The coverage rule, as Java's gate applies it: the ecosystems of the target's inventory no installed rule
+/// reads fail the verdict once a stored policy asks — not while only the shipped rule is installed (an
+/// unconfigured instance), not for a target with no inventory — and the refusal is recorded and told to
+/// the SIEM like any other.
+#[tokio::test]
+async fn the_coverage_rule_fails_a_target_whose_ecosystem_no_installed_rule_reads() {
+    let app = App::new("gate_coverage").await;
+    app.siem_on().await;
+    app.account("ciso", Role::Ciso, false).await;
+    let ciso = app.token("ciso").await;
+    let target = scanned_repository(&app).await;
+    let other = fixtures::repository(&app.db, "https://git.example/org/other.git", "other")
+        .await
+        .expect("repository");
+    fixtures::scan(&app.db, other, "completed", app.clock.now())
+        .await
+        .expect("scan");
     let mut uncovered = full_policy("high");
     uncovered["failOnUncoveredLanguages"] = json!(true);
-    app.call(
-        Method::PUT,
-        "/api/v1/gate/policies/global",
-        Some(&ciso),
-        Some(uncovered),
+    let (status, _, _) = app
+        .call(
+            Method::PUT,
+            "/api/v1/gate/policies/global",
+            Some(&ciso),
+            Some(uncovered),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let scan = fixtures::scalar(
+        &app.db,
+        &format!("select max(id) from t_scan where repo_id = {target}"),
     )
-    .await;
+    .await
+    .expect("scan");
+    fixtures::execute(
+        &app.db,
+        &format!(
+            "insert into t_component (scan_id, repo_id, name, version, purl, type) values
+               ({scan}, {target}, 'left-pad', '1.3.0', 'pkg:npm/left-pad@1.3.0', 'library'),
+               ({scan}, {target}, 'log4j-core', '2.17.1', 'pkg:maven/org.apache.logging.log4j/log4j-core@2.17.1', 'library')"
+        ),
+    )
+    .await
+    .expect("inventory");
+    let verdict_of = |repository: i64| {
+        let app = &app;
+        let ciso = &ciso;
+        async move {
+            let (status, _, verdict) = app
+                .call(
+                    Method::POST,
+                    "/api/v1/gate",
+                    Some(ciso),
+                    Some(json!({"repository_id": repository})),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{verdict}");
+            verdict
+        }
+    };
+
+    // Only the shipped rule installed: unconfigured, and Java fails no build for it.
+    assert_eq!(verdict_of(target).await["passed"], true);
+
+    fixtures::execute(
+        &app.db,
+        r#"insert into t_semgrep_rule_set (name, files, content_hash, rule_count, file_count, size_bytes, is_active, uploaded_at)
+           values ('team rules', '[{"path":"rule-0001.yaml","originalName":"java/sqli.yaml","content":"rules: []"}]', 'abc123', 1, 1, 9, true, '2026-06-01 12:00:00')"#,
+    )
+    .await
+    .expect("rules");
+    let verdict = verdict_of(target).await;
+    assert_eq!(verdict["passed"], false, "{verdict}");
+    let violations = verdict["violations"].as_array().expect("violations");
+    assert_eq!(violations.len(), 1, "{verdict}");
+    assert_eq!(violations[0]["rule"], "coverage");
+    assert!(violations[0]["issueId"].is_null());
+    assert_eq!(
+        violations[0]["reason"],
+        "no installed rule covers npm \u{2014} this target's code was not examined"
+    );
+    // The same verdict on a target with no inventory: nothing uncovered.
+    assert_eq!(verdict_of(other).await["passed"], true);
+
+    // Recorded, and told to the SIEM, as a refusal for any other rule.
+    assert_eq!(
+        fixtures::scalar(
+            &app.db,
+            &format!("select count(*) from t_gate_verdict where repo_id = {target} and passed = false and violations = 1"),
+        )
+        .await
+        .expect("register"),
+        1
+    );
+    let events = app.siem_events().await;
+    assert!(
+        events.iter().any(|e| e.contains("SECURITY_GATE_FAILED")
+            && e.contains("1 violation(s) against the global policy")),
+        "{events:?}"
+    );
+
+    // A rule for the language closes the gap.
+    fixtures::execute(
+        &app.db,
+        r#"update t_semgrep_rule_set set files = '[{"path":"rule-0001.yaml","originalName":"java/sqli.yaml","content":"rules: []"},{"path":"rule-0002.yaml","originalName":"javascript/xss.yaml","content":"rules: []"}]'"#,
+    )
+    .await
+    .expect("rules");
+    assert_eq!(verdict_of(target).await["passed"], true);
+
+    // Stored rules that no longer read back are Java's refusal, never the bundled rule alone.
+    fixtures::execute(&app.db, "update t_semgrep_rule_set set files = 'not json'")
+        .await
+        .expect("corrupt");
     let (status, _, problem) = app
         .call(
             Method::POST,
@@ -1200,10 +1305,7 @@ async fn gate_inputs_and_refusals() {
             Some(json!({"repository_id": target})),
         )
         .await;
-    assert_eq!(
-        (status, problem["code"].as_str()),
-        (StatusCode::SERVICE_UNAVAILABLE, Some("unavailable"))
-    );
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{problem}");
 }
 
 // ---- The agent protocol: an external contract, Java's answers. ----
@@ -2098,11 +2200,13 @@ async fn a_scan_whose_target_is_gone_fails_at_the_claim_and_a_wait_is_honoured()
     // A scan queued while the agent waits is handed to it before the wait runs out.
     let db = app.db.clone();
     let now = app.clock.now();
+    // Only the scan is written inside the wait: the target is filed before it, so a loaded server
+    // cannot spend the five seconds on rows the test needs nothing from.
+    let container = fixtures::container(&app.db, "team/late", "2.0")
+        .await
+        .expect("container");
     let queue = tokio::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_millis(1_200)).await;
-        let container = fixtures::container(&db, "team/late", "2.0")
-            .await
-            .expect("container");
         let scan = fixtures::PendingScan {
             repository: None,
             container: Some(container),

@@ -12,7 +12,7 @@ use crate::extract::{Body, Params};
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::{StatusCode, header};
+use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use vectispire_domain::audit::AuditOperation;
@@ -21,12 +21,11 @@ use vectispire_domain::compliance::soa::{
     self, Declaration, DeclarationError, DeclarationRequest, NewDeclaration, SoaStatement,
     UnknownControl,
 };
-use vectispire_domain::compliance::summary::{self, CoverageUnmeasurable, Estate, MalformedTarget};
+use vectispire_domain::compliance::summary::{self, Estate, MalformedTarget};
 use vectispire_domain::compliance::{
     ComplianceEvaluation, ComplianceSummary, Framework, PasswordAccounts, Platform, SummaryScope,
     UnknownFramework,
 };
-use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::query_param;
 use vectispire_domain::report;
 use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
@@ -48,18 +47,6 @@ impl From<MalformedTarget> for ApiError {
 impl From<UnknownFramework> for ApiError {
     fn from(error: UnknownFramework) -> Self {
         Self::bad_request(error.to_string())
-    }
-}
-
-/// Fail closed, as the gate endpoint does: a target judged with nothing uncovered would pass where its
-/// policy says to fail.
-impl From<CoverageUnmeasurable> for ApiError {
-    fn from(error: CoverageUnmeasurable) -> Self {
-        Self::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            ProblemCode::Unavailable,
-            error.to_string(),
-        )
     }
 }
 

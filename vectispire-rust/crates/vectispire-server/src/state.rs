@@ -71,6 +71,9 @@ pub struct Inner {
     pub mail: Option<Arc<crate::mail::Relay>>,
     /// The name the exported documents state for this installation — `vectispire.branding.name`.
     pub brand: vectispire_domain::report::Brand,
+    /// The report plugins' executor, its worker and its lease ([`crate::reports`]); none by default — a
+    /// request is then refused `report-executor-unavailable`.
+    pub reports: crate::reports::Reports,
     /// Argon2 holds 19 MiB a derivation: a burst of sign-ins without a bound is a way to exhaust
     /// the process's memory.
     derivations: Semaphore,
@@ -177,6 +180,7 @@ impl AppState {
             owasp_reports: crate::owasp::AfterScans::default(),
             mail: None,
             brand: vectispire_domain::report::Brand::default(),
+            reports: crate::reports::Reports::default(),
             derivations: Semaphore::new(CONCURRENT_DERIVATIONS),
             stand_in_hash: vectispire_crypto::hash_password(
                 "stand-in: no account has this password",
@@ -229,6 +233,13 @@ impl AppState {
         Arc::get_mut(&mut self.0)
             .ok_or(AlreadyShared)?
             .owasp_reports = writer;
+        Ok(self)
+    }
+
+    /// The report plugins' executor ([`crate::reports::DockerExecutor`] in a deployment, a test's own), on a
+    /// state nothing else holds yet, as [`Self::with_access`].
+    pub fn with_reports(mut self, reports: crate::reports::Reports) -> Result<Self, AlreadyShared> {
+        Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?.reports = reports;
         Ok(self)
     }
 

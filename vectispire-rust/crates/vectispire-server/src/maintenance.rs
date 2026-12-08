@@ -28,9 +28,19 @@ pub fn spawn(state: &AppState) -> Vec<Job> {
             name: "lease-reclaim",
             handle: crate::dispatch::spawn_reclaim(state.clone()),
         },
+        // The decisions past their review date returned under review, then the remediation deadlines
+        // passed told to the SOC — after, so a lapsed acceptance's deadline is announced in the same turn.
+        // Each mark is written over the issue as read, so two instances announce a breach once.
         Job {
             name: "triage-expiry",
             handle: crate::triage::spawn(state.clone()),
+        },
+        // The scans' payloads past their retention, the repository rows keyed, the authentication tables,
+        // the verdicts and build SBOMs past the evidence window, the rows of deleted targets: hourly, in
+        // Java's order. Every write is idempotent or conditional on the row as read.
+        Job {
+            name: "housekeeping",
+            handle: crate::housekeeping::spawn(state.clone()),
         },
         // The periodic rescan: the lease elects one instance, and each target is taken up under its row
         // lock, so two instances queue it once.
@@ -49,6 +59,12 @@ pub fn spawn(state: &AppState) -> Vec<Job> {
         Job {
             name: "forge-discovery",
             handle: crate::forges::worker::spawn(state.clone()),
+        },
+        // Each forge connection's token expiry compared with the clock, hourly, every instance: the conditional
+        // update of what was said lets one of them announce each change.
+        Job {
+            name: "forge-token-watch",
+            handle: crate::forges::token_watch::spawn(state.clone()),
         },
         // This month's compliance capture, rewritten at every pass, and the captures past the evidence
         // window purged: hourly. The unique key on period and framework keeps two instances to one row.
@@ -78,6 +94,22 @@ pub fn spawn(state: &AppState) -> Vec<Job> {
         Job {
             name: "checklist-reminders",
             handle: crate::reminders::spawn(state.clone()),
+        },
+        // The report plugins' worker: idle where there is no executor; the conditional take gives each run to
+        // one instance, renewed while it is carried out.
+        Job {
+            name: "report-worker",
+            handle: crate::reports::spawn(state.clone()),
+        },
+        // The runs no executor holds or will claim, failed — on every instance, executor or not, each minute.
+        Job {
+            name: "report-run-sweep",
+            handle: crate::reports::spawn_sweep(state.clone()),
+        },
+        // The exports and documents of report runs past the evidence window, purged hourly.
+        Job {
+            name: "report-evidence-retention",
+            handle: crate::reports::spawn_retention(state.clone()),
         },
     ]
 }

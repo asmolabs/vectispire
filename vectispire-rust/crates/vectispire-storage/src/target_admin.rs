@@ -414,7 +414,7 @@ fn statement(table: &str, scope: &Scope, target: ScanTarget) -> String {
 /// MySQL's "Prepared statement needs to be re-prepared": a table definition evicted from the server's
 /// cache between a statement's preparation and its execution. The purge names some thirty tables, and
 /// on a server holding many schemas (the test servers hold hundreds) the eviction is ordinary.
-fn needs_preparing_again(error: &StorageError) -> bool {
+pub(crate) fn needs_preparing_again(error: &StorageError) -> bool {
     const MYSQL_NEEDS_REPREPARE: u16 = 1615;
     matches!(error, StorageError::Database(e) if e.as_database_error()
         .and_then(|d| d.try_downcast_ref::<sqlx::mysql::MySqlDatabaseError>())

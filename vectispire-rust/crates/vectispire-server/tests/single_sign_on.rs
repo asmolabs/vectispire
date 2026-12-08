@@ -140,6 +140,7 @@ impl Default for Script {
 struct Provider {
     server: FakeServer,
     script: Arc<Mutex<Script>>,
+    tls: bool,
 }
 
 fn form(body: &str) -> HashMap<String, String> {
@@ -152,11 +153,21 @@ fn form(body: &str) -> HashMap<String, String> {
 
 impl Provider {
     async fn start() -> Self {
+        Self::serving(false).await
+    }
+
+    /// A realm over TLS, its certificate issued by the test authority (`common::CA`) — a private CA.
+    async fn start_tls() -> Self {
+        Self::serving(true).await
+    }
+
+    async fn serving(tls: bool) -> Self {
         let script = Arc::new(Mutex::new(Script::default()));
         let held = Arc::clone(&script);
-        let server = FakeServer::start(move |seen: &Seen| {
+        let scheme = if tls { "https" } else { "http" };
+        let route = move |seen: &Seen| {
             let mut script = held.lock().expect("script");
-            let origin = format!("http://{}", seen.header("host").unwrap_or_default());
+            let origin = format!("{scheme}://{}", seen.header("host").unwrap_or_default());
             let issuer = format!("{origin}{REALM}");
             let path = seen.target.split('?').next().unwrap_or_default();
             match path.strip_prefix(REALM).unwrap_or_default() {
@@ -189,7 +200,8 @@ impl Provider {
                     }
                     let form = form(&seen.body);
                     // The code is single-use at the provider, and held to what the request asked.
-                    let Some(grant) = form.get("code").and_then(|code| script.codes.remove(code)) else {
+                    let Some(grant) = form.get("code").and_then(|code| script.codes.remove(code))
+                    else {
                         return Answer::json(400, json!({"error": "invalid_grant"}));
                     };
                     let verifier_holds = form
@@ -201,7 +213,12 @@ impl Provider {
                     {
                         return Answer::json(400, json!({"error": "invalid_grant"}));
                     }
-                    let at = script.clock.as_ref().map_or_else(now, Clock::now).unix_millis() / 1000;
+                    let at = script
+                        .clock
+                        .as_ref()
+                        .map_or_else(now, Clock::now)
+                        .unix_millis()
+                        / 1000;
                     let mut claims = json!({
                         "iss": issuer, "sub": "subject-alice", "aud": CLIENT_ID, "azp": CLIENT_ID,
                         "iat": at, "exp": at + 300, "nonce": grant.nonce,
@@ -214,10 +231,9 @@ impl Provider {
                             claims[name] = value;
                         }
                     }
-                    let header = script
-                        .header
-                        .clone()
-                        .unwrap_or_else(|| json!({"alg": "RS256", "kid": script.signer.1, "typ": "JWT"}));
+                    let header = script.header.clone().unwrap_or_else(
+                        || json!({"alg": "RS256", "kid": script.signer.1, "typ": "JWT"}),
+                    );
                     let id_token = signed(script.signer.0, &header, &claims);
                     Answer::json(
                         200,
@@ -229,13 +245,26 @@ impl Provider {
                 }
                 _ => Answer::json(404, json!({})),
             }
-        })
-        .await;
-        Self { server, script }
+        };
+        let server = if tls {
+            FakeServer::start_tls(route).await
+        } else {
+            FakeServer::start(route).await
+        };
+        Self {
+            server,
+            script,
+            tls,
+        }
     }
 
     fn issuer(&self) -> String {
-        format!("{}{REALM}", self.server.origin())
+        let origin = if self.tls {
+            self.server.secure_origin()
+        } else {
+            self.server.origin()
+        };
+        format!("{origin}{REALM}")
     }
 
     fn script(&self) -> std::sync::MutexGuard<'_, Script> {
@@ -272,6 +301,7 @@ fn settings(provider: &Provider) -> SignOnSettings {
             client_secret: ClientSecret::new(CLIENT_SECRET),
             name: "Keycloak".to_owned(),
             public_url: Some(PUBLIC_URL.to_owned()),
+            ca: None,
         }),
         ..SignOnSettings::default()
     }
@@ -1479,5 +1509,104 @@ async fn the_sign_in_doors_are_bucketed_per_address() {
     assert_eq!(
         attempt(rotated, "/api/v1/auth/login").await.0,
         StatusCode::TOO_MANY_REQUESTS
+    );
+}
+
+/// A realm behind a private CA (`VECTISPIRE_OIDC_CA`): reached through that CA alone, for the discovery, the
+/// keys, the token and the user info — never through the public roots, nor through another CA pinned in its
+/// place, which leave the sign-on failed before a byte of HTTP reached the provider.
+#[tokio::test]
+async fn a_realm_behind_a_private_ca_is_reached_through_its_pinned_ca_alone() {
+    use vectispire_domain::pinned_ca::{PinnedCa, Subject};
+    let provider = Provider::start_tls().await;
+    provider.script().user_info =
+        Some(json!({"sub": "subject-alice", "preferred_username": "alice"}));
+    // After the test authority's first valid day: a pinned CA is held current at every call.
+    let later = now() + Duration::days(191);
+    let pinned = |pem: Option<&str>| {
+        let mut sign_on = settings(&provider);
+        if let Some(provider) = sign_on.provider.as_mut() {
+            provider.ca = pem
+                .map(|pem| PinnedCa::parse(pem, later, Subject::IDENTITY_PROVIDER).expect("a CA"));
+        }
+        sign_on
+    };
+    for (name, pem) in [
+        ("public_roots", None),
+        ("another_ca", Some(common::OTHER_CA)),
+    ] {
+        let app = App::new(name, pinned(pem)).await;
+        app.clock.advance(Duration::days(191));
+        let (status, headers, _) = app.get("/oauth2/authorization/oidc", None, None).await;
+        assert_eq!(status, StatusCode::FOUND);
+        assert_eq!(headers[header::LOCATION], "/login?sso=failed", "{name}");
+        assert!(
+            provider.server.requests().is_empty(),
+            "{name}: the handshake failed, nothing was sent"
+        );
+    }
+
+    let app = App::new("own_ca", pinned(Some(common::CA))).await;
+    app.clock.advance(Duration::days(191));
+    provider.script().clock = Some(app.clock.clone());
+    app.account("alice", Role::User).await;
+    let landing = app.sign_on(&provider, None).await;
+    assert_eq!(landing.location, "/login?sso=complete");
+    assert_eq!(app.bound_subject("alice").await, ["subject-alice"]);
+    for path in ["/openid-configuration", "/certs", "/token", "/userinfo"] {
+        assert_eq!(
+            provider.requests_to(path).len(),
+            1,
+            "{path}, through the pinned CA"
+        );
+    }
+}
+
+/// `VECTISPIRE_OIDC_CA[_FILE]` read at the start: a CA pinned, and a bundle that is no CA or has lapsed stopping
+/// the start in `PinnedCa`'s words, naming the setting.
+#[test]
+fn the_provider_s_ca_is_read_at_the_start_and_refused_in_its_words() {
+    let config = |extra: &[(&str, &str)]| {
+        let mut vars = vec![
+            (
+                "VECTISPIRE_OIDC_ISSUER",
+                "https://keycloak.internal/realms/v",
+            ),
+            ("VECTISPIRE_OIDC_CLIENT_ID", "vectispire"),
+        ];
+        vars.extend_from_slice(extra);
+        vectispire_server::config::Config::from_lookup(
+            &|name| {
+                vars.iter()
+                    .find(|(n, _)| *n == name)
+                    .map(|(_, v)| (*v).to_owned())
+            },
+            &|path| (path == "/etc/vectispire/oidc-ca.pem").then(|| common::CA.to_owned()),
+        )
+    };
+    let pinned = config(&[("VECTISPIRE_OIDC_CA_FILE", "/etc/vectispire/oidc-ca.pem")])
+        .expect("a CA from its file");
+    let ca = pinned.sign_on.provider.and_then(|p| p.ca).expect("pinned");
+    assert_eq!(ca.subject(), "CN=Vectispire test collector CA");
+    assert!(
+        config(&[])
+            .expect("none")
+            .sign_on
+            .provider
+            .is_some_and(|p| p.ca.is_none())
+    );
+    let refused = |pem: &str| match config(&[("VECTISPIRE_OIDC_CA", pem)]) {
+        Err(error) => error.to_string(),
+        Ok(_) => String::new(),
+    };
+    // A leaf pasted in place of its issuer, and what is not a certificate: refused in `PinnedCa`'s words. (Its
+    // dates are read against the wall clock here, the configuration's: no fixed instant would stay valid.)
+    assert_eq!(
+        refused(common::LEAF),
+        "VECTISPIRE_OIDC_CA: \"CN=localhost\" is not a certificate authority (its basic constraints do not say CA): pin the CA that issued the identity provider's certificate, not the identity provider's own."
+    );
+    assert_eq!(
+        refused("not a certificate"),
+        "VECTISPIRE_OIDC_CA: The identity provider's CA holds no certificate. Paste it in PEM form, -----BEGIN CERTIFICATE----- included."
     );
 }

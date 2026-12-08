@@ -47,6 +47,7 @@ use vectispire_domain::oidc::{
     signed_in_through,
 };
 use vectispire_domain::outbound::Policy;
+use vectispire_domain::pinned_ca::{self, PinnedCa};
 use vectispire_domain::return_path::{ReturnPath, form_encoded};
 use vectispire_domain::session::HANDOFF_LIFETIME;
 use vectispire_storage::audit::Record;
@@ -118,6 +119,10 @@ pub struct ProviderSettings {
     /// The origin the provider sends the browser back to (`VECTISPIRE_PUBLIC_URL`); `None`, the request's
     /// `Host` over plain HTTP, as Java's client built it without a forwarded-headers strategy.
     pub public_url: Option<String>,
+    /// `VECTISPIRE_OIDC_CA[_FILE]`: a realm behind a private CA, trusted for the provider's calls alone — the
+    /// discovery, the keys, the token and the user info — **in place of** the public CAs, and checked current
+    /// at every call. `None`: the webpki roots.
+    pub ca: Option<PinnedCa>,
 }
 
 /// Everything single sign-on reads from the configuration.
@@ -457,6 +462,19 @@ struct TokenResponse {
 const LABEL: &str = "Identity provider";
 
 impl Provider {
+    /// The provider's pinned CA, when one is configured — refused once it lapsed, as every pinned CA is at
+    /// each use: the TLS stack does not read an anchor's own dates.
+    fn trust(&self, state: &AppState) -> Result<Option<&PinnedCa>, Failure> {
+        let Some(ca) = &self.settings.ca else {
+            return Ok(None);
+        };
+        let now = state.clock.now();
+        ca.clone()
+            .require_current(now, pinned_ca::Subject::IDENTITY_PROVIDER)
+            .map(|_| Some(ca))
+            .map_err(|lapsed| Failure::Unreachable(lapsed.0))
+    }
+
     /// Whether the browser reaches this instance over HTTPS, as far as this process can know: the public
     /// URL's scheme. Without one, the scheme is the TLS proxy's and unknown here: no `Secure`.
     fn secure(&self) -> bool {
@@ -476,7 +494,7 @@ impl Provider {
             "{}/.well-known/openid-configuration",
             self.settings.issuer.trim_end_matches('/')
         );
-        let document = get_json(state, &url, &[]).await?;
+        let document = get_json(state, &url, &[], self.trust(state)?).await?;
         let metadata = Arc::new(ProviderMetadata::read(&document, &self.settings.issuer)?);
         *held = Some(Arc::clone(&metadata));
         Ok(metadata)
@@ -498,7 +516,7 @@ impl Provider {
                 return Ok(Arc::clone(keys));
             }
         }
-        let document = get_json(state, &metadata.jwks_uri, &[]).await?;
+        let document = get_json(state, &metadata.jwks_uri, &[], self.trust(state)?).await?;
         let keys = Arc::new(KeySet::parse(&document.to_string())?);
         *held = Some((Arc::clone(&keys), now));
         Ok(keys)
@@ -678,6 +696,7 @@ impl Provider {
                     state,
                     endpoint,
                     &[("Authorization".to_owned(), format!("Bearer {access_token}"))],
+                    self.trust(state)?,
                 )
                 .await
                 .map_err(|_| Failure::UserInfo("the endpoint did not answer a JSON document"))?;
@@ -738,9 +757,7 @@ impl Provider {
                 label: LABEL,
                 headers: &headers,
                 body: Some(&body),
-                // The public CAs: a realm on a private CA is the pinned-CA mechanism's to carry (see
-                // ARCHITECTURE.md), Java's client trusting the JVM's store.
-                trust: None,
+                trust: self.trust(state)?,
             })
             .await
             .map_err(|e| Failure::Unreachable(e.to_string()))?;
@@ -779,6 +796,7 @@ async fn get_json(
     state: &AppState,
     url: &str,
     extra: &[(String, String)],
+    trust: Option<&PinnedCa>,
 ) -> Result<Value, Failure> {
     let mut headers = vec![("Accept".to_owned(), "application/json".to_owned())];
     headers.extend_from_slice(extra);
@@ -791,7 +809,7 @@ async fn get_json(
             label: LABEL,
             headers: &headers,
             body: None,
-            trust: None,
+            trust,
         })
         .await
         .map_err(|e| Failure::Unreachable(e.to_string()))?;

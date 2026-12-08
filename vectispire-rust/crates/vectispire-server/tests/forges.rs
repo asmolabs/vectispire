@@ -1094,3 +1094,129 @@ async fn a_pinned_ca_is_the_only_authority_a_connection_is_presented_through() {
         .await;
     assert_eq!(view["caSubject"], "CN=Expired CA");
 }
+
+/// `ForgeTokenWatchTest`: a connection's token expiry announced fourteen days ahead and when it passes, once per
+/// change and not again after a restart; a token replaced is said to work again; an unknown expiry is never
+/// announced; the alert names the connection and its server, never the token; the record goes with the
+/// connection; and the composition starts the watch.
+#[tokio::test]
+async fn a_forge_token_s_expiry_is_announced_once_per_change() {
+    use vectispire_server::forges::token_watch;
+    let mut app = App::new("token_watch").await;
+    let forge = FakeServer::start_tls(gitlab).await;
+    let id = app.connect(&forge, "Platform GitLab").await;
+    let unknown = app.connect(&forge, "Zeta GitLab").await;
+    fixtures::execute(
+        &app.db,
+        &format!("update t_forge_connection set token_expires_at = null where id = '{unknown}'"),
+    )
+    .await
+    .expect("unknown expiry");
+    let row = |app: &App| {
+        let db = app.db.clone();
+        let key = format!("forge_token_announced:{id}");
+        async move {
+            fixtures::texts(
+                &db,
+                &format!("select coalesce(value, '') from t_setting where `key` = '{key}'"),
+            )
+            .await
+            .expect("row")
+        }
+    };
+
+    // Seven months ahead: nothing to say, the row created "nothing said".
+    assert_eq!(token_watch::watch(&app.state).await, 0);
+    assert_eq!(row(&app).await, [""]);
+    // Twelve days ahead of 2027-01-01: announced, once — not at the next hour, nor by a restarted instance.
+    app.state
+        .clock
+        .advance(vectispire_domain::instant::Duration::days(201));
+    assert_eq!(token_watch::watch(&app.state).await, 1);
+    assert_eq!(token_watch::watch(&app.state).await, 0);
+    assert_eq!(row(&app).await, ["expires_soon"]);
+    vectispire_server::relay::relay(&app.state, 20).await;
+    let expiring = app.audited("INTEGRATION_TOKEN_EXPIRING").await;
+    assert_eq!(expiring.len(), 1, "{expiring:?}");
+    assert!(
+        expiring[0].contains("\"Platform GitLab\"")
+            && expiring[0].contains(&format!(
+                "GitLab self-managed or Dedicated at {}",
+                forge.secure_origin()
+            )),
+        "{}",
+        expiring[0]
+    );
+    assert!(!expiring[0].contains(TOKEN) && !expiring[0].contains("glpat"));
+    assert!(expiring[0].contains("expires on 2027-01-01T00:00:00Z"));
+
+    // Past it: said to have stopped working, once.
+    app.state
+        .clock
+        .advance(vectispire_domain::instant::Duration::days(13));
+    assert_eq!(token_watch::watch(&app.state).await, 1);
+    assert_eq!(token_watch::watch(&app.state).await, 0);
+    vectispire_server::relay::relay(&app.state, 20).await;
+    assert_eq!(app.audited("INTEGRATION_TOKEN_STOPPED").await.len(), 1);
+
+    // Another instance that read "expires_soon" before this one moved the row: its update finds no row to move.
+    let key = format!("forge_token_announced:{id}");
+    assert!(
+        !vectispire_storage::tracker_token::announce_under(
+            &app.db,
+            &key,
+            "expires_soon",
+            "expired",
+            &[],
+            app.state.clock.now()
+        )
+        .await
+        .expect("announce")
+    );
+
+    // Replaced: said to work again, once.
+    fixtures::execute(
+        &app.db,
+        &format!(
+            "update t_forge_connection set token_expires_at = '2028-01-01 00:00:00' where id = '{id}'"
+        ),
+    )
+    .await
+    .expect("replaced");
+    assert_eq!(token_watch::watch(&app.state).await, 1);
+    vectispire_server::relay::relay(&app.state, 20).await;
+    let restored = app.audited("INTEGRATION_TOKEN_RESTORED").await;
+    assert_eq!(restored.len(), 1);
+    assert!(
+        restored[0].contains(") works again. Delivery "),
+        "{}",
+        restored[0]
+    );
+    assert_eq!(
+        app.count(&format!(
+            "select count(*) from t_setting where `key` = 'forge_token_announced:{unknown}' and value <> ''"
+        ))
+        .await,
+        0,
+        "an unknown expiry is never announced"
+    );
+
+    // The record goes with its connection.
+    app.admin = app.signed_in("later", Role::Admin).await;
+    let (status, _) = app
+        .call(
+            Method::DELETE,
+            &format!("/api/v1/forge-connections/{id}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(row(&app).await.is_empty());
+
+    let jobs = vectispire_server::maintenance::spawn(&app.state);
+    let names: Vec<&str> = jobs.iter().map(|job| job.name).collect();
+    for job in &jobs {
+        job.handle.abort();
+    }
+    assert!(names.contains(&"forge-token-watch"), "{names:?}");
+}

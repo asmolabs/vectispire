@@ -22,13 +22,18 @@ use crate::plugins::{
 use crate::text::java_strip;
 use serde::{Deserialize, Serialize};
 
+/// Where the plugin reads the export, alone and read-only.
+pub const INPUT: &str = "/report/input";
 /// Where the plugin writes its one file.
 pub const OUTPUT: &str = "/report/output";
+/// What an argument names the export's path and the output's by.
+pub const INPUT_PLACEHOLDER: &str = "{input}";
+pub const OUTPUT_PLACEHOLDER: &str = "{output}";
 pub const DEFAULT_OUTPUT_BYTES: i64 = 20 * 1024 * 1024;
 pub const MAX_OUTPUT_BYTES: i64 = 50 * 1024 * 1024;
 pub const DEFAULT_TIMEOUT_SECONDS: i32 = 120;
-const MIN_TIMEOUT_SECONDS: i32 = 10;
-const MAX_TIMEOUT_SECONDS: i32 = 300;
+pub const MIN_TIMEOUT_SECONDS: i32 = 10;
+pub const MAX_TIMEOUT_SECONDS: i32 = 300;
 /// `ProjectExportSchema`: the export this installation produces.
 pub const EXPORT_NAME: &str = "vectispire-project-export";
 pub const EXPORT_MAJOR: i32 = 1;
@@ -189,6 +194,75 @@ impl ReportPluginManifest {
     #[must_use]
     pub fn name(&self) -> &str {
         self.name.as_deref().unwrap_or_default()
+    }
+
+    /// The image, `repository@sha256:…`; empty only on a manifest [`Self::validated`] refuses.
+    #[must_use]
+    pub fn image(&self) -> &str {
+        self.image.as_deref().unwrap_or_default()
+    }
+
+    /// `ImageDigest.parse(image).digest()`: what follows the `@`, `sha256:<hex>`.
+    #[must_use]
+    pub fn image_digest(&self) -> &str {
+        self.image()
+            .split_once('@')
+            .map_or("", |(_, digest)| digest)
+    }
+
+    /// The export major it reads.
+    #[must_use]
+    pub const fn export_schema(&self) -> Option<i32> {
+        self.export_schema
+    }
+
+    /// The one file it writes in [`OUTPUT`].
+    #[must_use]
+    pub fn output(&self) -> &str {
+        self.output.as_deref().unwrap_or_default()
+    }
+
+    #[must_use]
+    pub const fn media_type(&self) -> Option<ReportMediaType> {
+        self.media_type
+    }
+
+    #[must_use]
+    pub const fn max_output_bytes(&self) -> i64 {
+        self.max_output_bytes
+    }
+
+    #[must_use]
+    pub const fn timeout_seconds(&self) -> i32 {
+        self.timeout_seconds
+    }
+
+    #[must_use]
+    pub const fn signature(&self) -> Option<&PluginSignature> {
+        self.signature.as_ref()
+    }
+
+    /// `command`: the arguments, each placeholder replaced by its path.
+    #[must_use]
+    pub fn command(&self, input: &str, output: &str) -> Vec<String> {
+        self.arguments
+            .iter()
+            .map(|argument| {
+                argument
+                    .replace(INPUT_PLACEHOLDER, input)
+                    .replace(OUTPUT_PLACEHOLDER, output)
+            })
+            .collect()
+    }
+
+    /// `withMaxOutputBytes`: this manifest with a lower ceiling — the run's, where the database could not
+    /// keep the manifest's. Never stored: the digest is the registered manifest's.
+    #[must_use]
+    pub fn with_max_output_bytes(&self, ceiling: i64) -> Self {
+        Self {
+            max_output_bytes: ceiling,
+            ..self.clone()
+        }
     }
 
     /// `ReportPluginService.requireManifest`: [`Self::validated`], and an export major this installation

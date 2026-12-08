@@ -35,6 +35,277 @@ impl RunState {
     }
 }
 
+wire_enum! {
+    /// Why a run ended without producing — Java's `ReportRunReason`: a closed word a screen and a SIEM rule
+    /// read without parsing a sentence, and the state it belongs to ([`RunReason::state`]).
+    pub enum RunReason {
+        /// The manifest declares no signer. A report plugin always needs one, and there is no waiver.
+        Unsigned => "unsigned",
+        /// cosign did not verify the image against the declared signer.
+        SignatureUnverified => "signature_unverified",
+        /// The registry would not be read with the control plane's Docker configuration.
+        RegistryAuthenticationRequired => "registry_authentication_required",
+        /// The manifest reads an export major this installation no longer produces.
+        ExportSchemaUnavailable => "export_schema_unavailable",
+        /// The plugin wrote a file that is not what its manifest declares: refused, never signed.
+        OutputRefused => "output_refused",
+        /// The plugin exited with a code other than `0`.
+        ExitCode => "exit_code",
+        /// The plugin ran past its manifest's timeout and was stopped.
+        Timeout => "timeout",
+        /// Its output directory filled, or a file outgrew the ceiling.
+        OutputFull => "output_full",
+        /// It exited without writing the file its manifest names.
+        OutputMissing => "output_missing",
+        /// The file it names is a link, a directory or a device: never read.
+        OutputNotRegular => "output_not_regular",
+        /// The project's export is over its bounds: refused, never cut short.
+        ExportTooLarge => "export_too_large",
+        /// The requester no longer sees the whole project, no longer holds a role that may ask, or is gone.
+        RequesterNotAllowed => "requester_not_allowed",
+        /// Between the request and the claim the plugin was switched off, disabled, or lost its approval.
+        PluginUnavailable => "plugin_unavailable",
+        /// The executor holding the run stopped answering: its lease lapsed.
+        ExecutorLost => "executor_lost",
+        /// Nothing claimed the run for a whole lease while no executor ran or started anything.
+        ExecutorUnavailable => "executor_unavailable",
+        /// The executor could not do its part — the daemon, the pull, the verifier, the host.
+        ExecutorError => "executor_error",
+    }
+}
+
+impl RunReason {
+    /// [`RunState::Refused`] for what is never started (or whose file is not what was declared),
+    /// [`RunState::Failed`] for everything else.
+    #[must_use]
+    pub const fn state(self) -> RunState {
+        match self {
+            Self::Unsigned
+            | Self::SignatureUnverified
+            | Self::RegistryAuthenticationRequired
+            | Self::ExportSchemaUnavailable
+            | Self::OutputRefused => RunState::Refused,
+            _ => RunState::Failed,
+        }
+    }
+}
+
+/// What came of a plugin's run — Java's `ReportPluginRenderer.Outcome`. Never an error for something the
+/// plugin or its provenance did: each is recorded as a state with its reason.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    /// The plugin exited `0` and wrote its file, read back as written — unchecked.
+    Produced(Vec<u8>),
+    /// Not started: no verified signer (the reason is a refusal's, [`RunReason::state`]).
+    Refused { reason: RunReason, detail: String },
+    /// Started, or about to be, and went wrong.
+    Failed {
+        reason: RunReason,
+        detail: String,
+        /// Whether the container may have read the export — what decides `PROJECT_EXPORTED`.
+        export_handed_over: bool,
+    },
+}
+
+impl Outcome {
+    /// Whether the plugin's container may have read the export: false for every refusal, which happens
+    /// before the export is written, and for a failure before the container started.
+    #[must_use]
+    pub const fn export_handed_over(&self) -> bool {
+        match self {
+            Self::Produced(_) => true,
+            Self::Refused { .. } => false,
+            Self::Failed {
+                export_handed_over, ..
+            } => *export_handed_over,
+        }
+    }
+
+    #[must_use]
+    pub fn failed(reason: RunReason, detail: impl Into<String>, export_handed_over: bool) -> Self {
+        Self::Failed {
+            reason,
+            detail: detail.into(),
+            export_handed_over,
+        }
+    }
+
+    #[must_use]
+    pub fn refused(reason: RunReason, detail: impl Into<String>) -> Self {
+        Self::Refused {
+            reason,
+            detail: detail.into(),
+        }
+    }
+}
+
+/// `ReportExecution.DETAIL`: the detail column's bound — a sentence and the start of what the plugin said.
+pub const DETAIL: usize = 2000;
+
+/// `ReportExecution.bounded`: at most [`DETAIL`] UTF-16 units, an ellipsis marking the cut.
+#[must_use]
+pub fn bounded_detail(detail: &str) -> String {
+    if detail.encode_utf16().count() <= DETAIL {
+        return detail.to_owned();
+    }
+    format!("{}…", crate::text::truncate_utf16(detail, DETAIL - 1))
+}
+
+/// `ReportRunService.activeKey`: what keeps one run of a plugin per project pending or running at a time.
+#[must_use]
+pub fn active_key(plugin: &str, project: i64) -> String {
+    format!("{plugin}@{project}")
+}
+
+/// Why a report request is refused before anything is queued — Java's `ReportPluginConflict` causes and
+/// `ReportRunService`'s sentences.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum RequestRefused {
+    /// The same words for a plugin that does not exist and one not switched on here: 404.
+    #[error("Report plugin \"{plugin}\" is not switched on for project {project}.")]
+    NotSwitchedOn { plugin: String, project: i64 },
+    #[error(
+        "Report plugin \"{0}\" is disabled: it renders no report until the platform governor enables it again."
+    )]
+    Disabled(String),
+    #[error(
+        "Report plugin \"{0}\" has no approved manifest — awaiting approval, or withdrawn — so it renders nothing."
+    )]
+    NotApproved(String),
+    #[error(
+        "A report of \"{plugin}\" for project {project} is already pending or running: it is the one to wait for."
+    )]
+    InProgress { plugin: String, project: i64 },
+    #[error("{EXECUTOR_UNAVAILABLE}")]
+    ExecutorUnavailable,
+}
+
+impl RequestRefused {
+    /// The problem's `code`: Java's `ReportPluginConflict.Cause`, absent for the 404.
+    #[must_use]
+    pub const fn code(&self) -> Option<&'static str> {
+        match self {
+            Self::NotSwitchedOn { .. } => None,
+            Self::Disabled(_) => Some("report-plugin-disabled"),
+            Self::NotApproved(_) => Some("report-plugin-not-approved"),
+            Self::InProgress { .. } => Some("report-run-in-progress"),
+            Self::ExecutorUnavailable => Some("report-executor-unavailable"),
+        }
+    }
+}
+
+/// `REPORT_REQUESTED`'s sentence.
+#[must_use]
+pub fn requested_description(plugin: &str, project_name: &str, project: i64, run: i64) -> String {
+    format!(
+        "Report requested of report plugin \"{plugin}\" for project \"{project_name}\" ({project}), run {run}: queued for the control plane's executor."
+    )
+}
+
+/// The details and audit sentences of the queue's two sweeps — Java's `ReportQueue`.
+pub mod sweep {
+    /// `failLapsed`'s detail.
+    pub const LOST: &str = "The executor that claimed this run stopped answering before it ended; nothing it produced is kept. Request the report again.";
+
+    /// `failUnclaimed`'s detail, the lease in minutes (at least one).
+    #[must_use]
+    pub fn unclaimed(minutes: i64) -> String {
+        format!(
+            "No executor claimed this run in the {minutes} minute(s) after it was asked, and none ran anything meanwhile: no instance of the control plane with a container endpoint — the built-in worker — was there to run it. Nothing was run. Request the report again once one is."
+        )
+    }
+
+    #[must_use]
+    pub fn lost_audit(run: i64, plugin: &str, project: i64) -> String {
+        format!(
+            "Report run {run} of report plugin \"{plugin}\" for project {project} failed, executor_lost: its executor stopped answering."
+        )
+    }
+
+    #[must_use]
+    pub fn unclaimed_audit(run: i64, plugin: &str, project: i64) -> String {
+        format!(
+            "Report run {run} of report plugin \"{plugin}\" for project {project} failed, executor_unavailable: no executor claimed it."
+        )
+    }
+}
+
+/// How large a run's export and file may be where the database keeps them — Java's `ReportExportCeiling`:
+/// **refused before the plugin runs, not lost after it produced**.
+///
+/// A produced run keeps its export and its package in a row each, written in one statement, and MySQL
+/// refuses a statement larger than its `max_allowed_packet` (64 MiB by default, the export's own bound).
+/// Java's driver sent a `byte[]` hex-encoded, twice its size, and halved the bound for it; this build keeps
+/// the halving — sqlx sends the bytes raw, so the margin is only wider — so that one database lowers the
+/// bounds alike under either control plane. PostgreSQL's `bytea` has no such ceiling below a gigabyte:
+/// `None` there.
+pub mod ceiling {
+    use crate::project_export::Bounds;
+
+    /// Room for the statement around the value.
+    pub const STATEMENT_MARGIN: i64 = 64 * 1024;
+    /// What a package adds to the file it carries, at most.
+    pub const PACKAGE_MARGIN: i64 = 256 * 1024;
+    /// What `max_allowed_packet` restores the standard bounds.
+    pub const RAISED_PACKET: &str = "160M";
+
+    /// The largest export one statement carries under `largest_statement`, never above the standard bound.
+    #[must_use]
+    pub fn storable(largest_statement: Option<i64>) -> u64 {
+        let standard = Bounds::STANDARD.json_bytes;
+        largest_statement.map_or(standard, |packet| {
+            u64::try_from(((packet - STATEMENT_MARGIN) / 2).max(1))
+                .unwrap_or(1)
+                .min(standard)
+        })
+    }
+
+    /// The bounds a run's export is built under.
+    #[must_use]
+    pub fn bounds(largest_statement: Option<i64>) -> Bounds {
+        Bounds {
+            json_bytes: storable(largest_statement),
+            ..Bounds::STANDARD
+        }
+    }
+
+    /// The ceiling of a run's file: the manifest's, lowered to what one statement keeps of its package.
+    #[must_use]
+    pub fn output_bytes(largest_statement: Option<i64>, manifest_ceiling: i64) -> i64 {
+        match largest_statement {
+            None => manifest_ceiling,
+            Some(packet) => {
+                let storable = (packet - STATEMENT_MARGIN) / 2;
+                manifest_ceiling.min(storable - PACKAGE_MARGIN).max(1)
+            }
+        }
+    }
+
+    /// What a run refused under `bounds` adds to the refusal's sentence, or nothing at the standard bound.
+    #[must_use]
+    pub fn why(bounds: Bounds) -> String {
+        let standard = Bounds::STANDARD.json_bytes;
+        if bounds.json_bytes >= standard {
+            return String::new();
+        }
+        format!(
+            " A report's export is kept with its run, and this database stores at most {} bytes of it in one statement (MySQL's max_allowed_packet, the export travelling hex-encoded at twice its size); a max_allowed_packet of {RAISED_PACKET} restores the {standard} bytes every export may reach.",
+            bounds.json_bytes
+        )
+    }
+
+    /// What a run whose file filled `ceiling` adds to its detail, or nothing at the manifest's own.
+    #[must_use]
+    pub fn why_output(ceiling: i64, manifest_ceiling: i64) -> String {
+        if ceiling >= manifest_ceiling {
+            return String::new();
+        }
+        format!(
+            " Its file's ceiling was lowered from the manifest's {manifest_ceiling} bytes to {ceiling}: a report's signed package is kept with its run, and this database stores at most so much of it in one statement (MySQL's max_allowed_packet, the package travelling hex-encoded at twice its size); a max_allowed_packet of {RAISED_PACKET} restores the manifest's."
+        )
+    }
+}
+
 /// A run as `t_report_run` holds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunRow {

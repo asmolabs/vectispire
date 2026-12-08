@@ -66,6 +66,18 @@ impl Subject {
         field: "The mail relay's CA",
         server: "the mail relay",
     };
+    /// The identity provider's (`VECTISPIRE_OIDC_CA`) — Rust's own: Java's client trusted the JVM's store,
+    /// replaced as a whole by `-Djavax.net.ssl.trustStore`.
+    pub const IDENTITY_PROVIDER: Self = Self {
+        field: "The identity provider's CA",
+        server: "the identity provider",
+    };
+    /// The control plane's, as the agent reaches it (`VECTISPIRE_TLS_CA_BUNDLE`) — Rust's own: Java's agent
+    /// trusted its JVM's store, replaced as a whole by `-Djavax.net.ssl.trustStore`.
+    pub const CONTROL_PLANE: Self = Self {
+        field: "The control plane's CA",
+        server: "the control plane",
+    };
 }
 
 /// One certificate of the bundle.

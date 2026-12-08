@@ -523,13 +523,32 @@ async fn a_restricted_reader_is_summarised_over_their_own_estate() {
     );
 }
 
-/// A gate policy asking for the coverage rule cannot be judged here: the summary fails closed, as the
-/// gate endpoint does, rather than reading such a target as passing.
+/// A gate policy asking for the coverage rule is judged as Java judges it: a target whose inventory holds an
+/// ecosystem no installed rule reads fails its gate in the summary — once rules beyond the shipped one are
+/// installed — and one whose ecosystems are covered passes.
 #[tokio::test]
-async fn a_policy_asking_for_the_coverage_rule_fails_closed() {
+async fn a_policy_asking_for_the_coverage_rule_judges_each_target_by_its_inventory() {
     let app = App::new("coverage").await;
     let (_, admin) = app.account("admin", Role::Admin).await;
-    app.repository("api").await;
+    let uncovered = app.repository("web").await;
+    let covered = app.repository("api").await;
+    for (repository, purl) in [
+        (uncovered, "pkg:npm/left-pad@1.3.0"),
+        (covered, "pkg:maven/org.example/lib@1.0"),
+    ] {
+        fixtures::scan(&app.db, repository, "completed", now() - Duration::days(1))
+            .await
+            .expect("scan");
+        fixtures::execute(
+            &app.db,
+            &format!(
+                "insert into t_component (scan_id, repo_id, name, version, purl, type)
+                 select max(id), {repository}, 'lib', '1.0', '{purl}', 'library' from t_scan where repo_id = {repository}"
+            ),
+        )
+        .await
+        .expect("component");
+    }
     fixtures::execute(
         &app.db,
         "insert into t_gate_policy (target_kind, target_id, version, fail_on_kev, fixable_only, include_triaged,
@@ -538,11 +557,25 @@ async fn a_policy_asking_for_the_coverage_rule_fails_closed() {
     )
     .await
     .expect("policy");
-    let (status, body) = app.get("/api/v1/compliance/summary", &admin).await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
-    assert_eq!(body["code"], "unavailable");
+
+    // Only the shipped rule installed: nothing is said to be missing, both pass.
+    let (status, summary) = app.get("/api/v1/compliance/summary", &admin).await;
+    assert_eq!(status, StatusCode::OK, "{summary}");
+    assert_eq!(target(&summary, uncovered)["gateStatus"], "PASSED");
+
+    fixtures::execute(
+        &app.db,
+        r#"insert into t_semgrep_rule_set (name, files, content_hash, rule_count, file_count, size_bytes, is_active, uploaded_at)
+           values ('team rules', '[{"path":"rule-0001.yaml","originalName":"java/sqli.yaml","content":"rules: []"}]', 'abc123', 1, 1, 9, true, '2026-06-01 12:00:00')"#,
+    )
+    .await
+    .expect("rules");
+    let (status, summary) = app.get("/api/v1/compliance/summary", &admin).await;
+    assert_eq!(status, StatusCode::OK, "{summary}");
+    assert_eq!(target(&summary, uncovered)["gateStatus"], "FAILED");
+    assert_eq!(target(&summary, covered)["gateStatus"], "PASSED");
     let (status, _) = app.get("/api/v1/compliance/frameworks/nis2", &admin).await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(status, StatusCode::OK);
 }
 
 /// A scanned, clean, current estate with an inventory is measured: the supply chain and governance
