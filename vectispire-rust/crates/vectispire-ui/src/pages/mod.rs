@@ -42,7 +42,7 @@ mod words;
 pub use account::{Enrolment, MyAccount, SecondFactorPanel, grouped};
 pub use account_requests::{PendingRequests, RequestAction, RequestTable, described};
 pub use accounts::{AccountAction, AccountTable, Accounts};
-pub use admin::{Confirm, GrantEditor, Grantee, GrantsPanel, SecretOnce};
+pub use admin::{Confirm, Dialog, GrantEditor, Grantee, GrantsPanel, SecretOnce};
 pub use agents::{AgentAction, AgentTable, Agents};
 pub use api_keys::{ApiKeyTable, ApiKeys, IssueKeyForm};
 pub use audit_log::AuditLog;

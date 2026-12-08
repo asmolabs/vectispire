@@ -384,13 +384,15 @@ pub fn Plugins() -> Element {
             if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
             if let Some(message) = notice() { p { class: "ok", role: "status", "{message}" } }
             if let Some(question) = asked() {
-                aside { class: "confirm", role: "alertdialog",
+                super::Dialog { on_cancel: move |()| asked.set(None),
                     label {
                         {if matches!(question, Asked::Waiver(_)) { Words::PluginsJustification.get(l) } else { Words::ReportPluginsWithdrawalJustification.get(l) }}
                         textarea { value: "{justification}", oninput: move |e| justification.set(e.value()) }
                     }
-                    button { r#type: "button", class: "danger", onclick: answer, {if matches!(question, Asked::Waiver(_)) { Words::PluginsWaive.get(l) } else { Words::ReportPluginsWithdraw.get(l) }} }
-                    button { r#type: "button", onclick: move |_| asked.set(None), {Words::CommonCancel.get(l)} }
+                    div { class: "actions",
+                        button { r#type: "button", class: "danger", onclick: answer, {if matches!(question, Asked::Waiver(_)) { Words::PluginsWaive.get(l) } else { Words::ReportPluginsWithdraw.get(l) }} }
+                        button { r#type: "button", onclick: move |_| asked.set(None), {Words::CommonCancel.get(l)} }
+                    }
                 }
             }
             match &*plugins.read() {

@@ -1449,7 +1449,7 @@ pub fn ChecklistTemplates() -> Element {
                                 _ => rsx! {},
                             }
                             if let Some(act) = confirming() {
-                                aside { class: "confirm", role: "alertdialog",
+                                super::Dialog { on_cancel: move |()| confirming.set(None),
                                     p { {match (act, summary.status.as_str()) {
                                         (Act::Publish, _) => fill(Words::TConfirmPublish.get(l), &[("revision", &revision.to_string())]),
                                         (_, "draft") => Words::TConfirmSetAside.get(l).to_owned(),

@@ -210,7 +210,7 @@ pub fn RepositoryTable(
                                 if let Some(sub) = &row.sub_path { br {} small { "{sub}" } }
                                 if let Some(project) = &row.project_name { br {} small { {Text::RepositoriesProject.get(l)} " {project}" } }
                             }
-                            td { "{row.url}" }
+                            td { class: "path", "{row.url}" }
                             td { "{row.branch}" }
                             td { {tier_label(l, &row.tier)} }
                             td { {schedule_label(l, &row.schedule, row.scan_cron.as_deref())} }

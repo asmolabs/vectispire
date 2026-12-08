@@ -7,7 +7,9 @@
 pub mod api;
 pub mod app;
 pub mod i18n;
+pub mod menu;
 pub mod pages;
 pub mod session;
+pub mod theme;
 
 pub use app::App;

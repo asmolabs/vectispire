@@ -203,9 +203,10 @@ jobs:
           # `--debug-symbols false`: dx's flag, which overrides Dioxus.toml's `debug` and is true by default — the
           # standard library's DWARF would otherwise ship to every browser.
           dx build --release --features web --locked --debug-symbols false
-      # The content security policy (vectispire_server::headers) allows no inline script: a dx that wrote its loader
-      # inline would build a page every browser refuses to start. And a build that wrote no module is no build.
-      - name: the page loads no inline script, and the module is there
+      # The content security policy (vectispire_server::headers) allows no inline script and no inline style: a dx
+      # that wrote its loader inline would build a page every browser refuses to start, and a `<style>` or `style=`
+      # would render unstyled. And a build that wrote no module, or lost its stylesheet, is no build.
+      - name: the page loads no inline script or style, and the module and the stylesheet are there
         run: |
           out=target/dx/vectispire-ui/release/web/public
           python3 - "$out/index.html" <<'EOF'
@@ -216,6 +217,8 @@ jobs:
                   super().__init__()
                   self.inline, self.current = [], None
               def handle_starttag(self, tag, attrs):
+                  if tag == "style" or any(name == "style" for name, _ in attrs):
+                      self.inline.append(f"<{tag}> with a style")
                   if tag == "script":
                       self.current = dict(attrs)
                       if "src" not in self.current:
@@ -229,10 +232,11 @@ jobs:
           page = Scripts()
           page.feed(open(sys.argv[1], encoding="utf-8").read())
           if page.inline:
-              sys.exit(f"index.html has an inline script the CSP refuses: {page.inline}")
+              sys.exit(f"index.html has an inline script or style the CSP refuses: {page.inline}")
           EOF
-          ls "$out"/assets/*.wasm "$out"/assets/*.js > /dev/null
-          wc -c "$out"/index.html "$out"/assets/*
+          grep -q '<link rel="stylesheet" href="/vectispire.css">' "$out/index.html"
+          ls "$out"/assets/*.wasm "$out"/assets/*.js "$out"/vectispire.css > /dev/null
+          wc -c "$out"/index.html "$out"/vectispire.css "$out"/assets/*
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rust-ui

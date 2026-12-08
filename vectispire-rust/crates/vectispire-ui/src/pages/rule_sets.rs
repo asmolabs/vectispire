@@ -262,15 +262,17 @@ pub fn RuleSets() -> Element {
             if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
             if let Some(message) = notice() { p { class: "ok", role: "status", "{message}" } }
             if let Some(change) = pending() {
-                aside { class: "confirm", role: "alertdialog",
+                super::Dialog { on_cancel: move |()| pending.set(None),
                     p { {impact_line(l, match &change { Pending::Activate(_, i) | Pending::Deactivate(i) => i })} }
                     if matches!(change, Pending::Activate(..)) {
                         label { {Words::RuleSetsNote.get(l)}
                             textarea { value: "{note}", oninput: move |e| note.set(e.value()) } }
                     }
-                    button { r#type: "button", class: "danger", onclick: confirm.clone(),
-                        {if matches!(change, Pending::Activate(..)) { Words::RuleSetsConfirmActivate.get(l) } else { Words::RuleSetsConfirmDeactivate.get(l) }} }
-                    button { r#type: "button", onclick: move |_| pending.set(None), {Words::CommonCancel.get(l)} }
+                    div { class: "actions",
+                        button { r#type: "button", class: "danger", onclick: confirm.clone(),
+                            {if matches!(change, Pending::Activate(..)) { Words::RuleSetsConfirmActivate.get(l) } else { Words::RuleSetsConfirmDeactivate.get(l) }} }
+                        button { r#type: "button", onclick: move |_| pending.set(None), {Words::CommonCancel.get(l)} }
+                    }
                 }
             }
             match &*sets.read() {

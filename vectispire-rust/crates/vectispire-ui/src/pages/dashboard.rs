@@ -270,31 +270,43 @@ pub fn Dashboard() -> Element {
                     {Words::LoadFailed.get(l)} " " {failure_text(l, failure)} } },
                 Some(Ok(overview)) => rsx! {
                     PostureBanner { lang: l, posture: overview.posture }
-                    BacklogBySeverity { lang: l, counts: overview.backlog_by_severity.clone(), quality: overview.quality_total }
-                    Link { to: Route::Issues {}, {crate::i18n::Text::MenuIssues.get(l)} }
-                    FailingTargets { lang: l, rows: overview.failing.clone() }
-                    RecentScans { lang: l, rows: overview.recent_scans.clone() }
-                },
-            }
-            h2 { {Words::TrendTitle.get(l)} }
-            nav { class: "window",
-                for choice in [30_u32, 90, 365] {
-                    button { key: "{choice}", r#type: "button", aria_pressed: days() == choice,
-                        onclick: move |_| days.set(choice),
-                        {fill(Words::TrendDays.get(l), &[("days", &choice.to_string())])}
+                    div { class: "cards",
+                        div { class: "card",
+                            BacklogBySeverity { lang: l, counts: overview.backlog_by_severity.clone(), quality: overview.quality_total }
+                            Link { to: Route::Issues {}, {crate::i18n::Text::MenuIssues.get(l)} " \u{2192}" }
+                        }
+                        div { class: "card",
+                            h2 { {Words::ScorecardsTitle.get(l)} }
+                            match &*portfolio.read() {
+                                Some(Ok(portfolio)) => rsx! { GradeDistribution { lang: l, portfolio: portfolio.clone() } },
+                                Some(Err(failure)) => rsx! { p { class: "error", {failure_text(l, failure)} } },
+                                None => rsx! { p { {Words::Loading.get(l)} } },
+                            }
+                        }
+                        div { class: "card wide",
+                            h2 { {Words::TrendTitle.get(l)} }
+                            nav { class: "window",
+                                for choice in [30_u32, 90, 365] {
+                                    button { key: "{choice}", r#type: "button", aria_pressed: days() == choice,
+                                        onclick: move |_| days.set(choice),
+                                        {fill(Words::TrendDays.get(l), &[("days", &choice.to_string())])}
+                                    }
+                                }
+                            }
+                            match &*trends.read() {
+                                Some(Ok(trends)) => rsx! { TrendChart { lang: l, trends: trends.clone() } },
+                                Some(Err(failure)) => rsx! { p { class: "error", {failure_text(l, failure)} } },
+                                None => rsx! { p { {Words::Loading.get(l)} } },
+                            }
+                        }
+                        div { class: "card",
+                            FailingTargets { lang: l, rows: overview.failing.clone() }
+                        }
+                        div { class: "card",
+                            RecentScans { lang: l, rows: overview.recent_scans.clone() }
+                        }
                     }
-                }
-            }
-            match &*trends.read() {
-                Some(Ok(trends)) => rsx! { TrendChart { lang: l, trends: trends.clone() } },
-                Some(Err(failure)) => rsx! { p { class: "error", {failure_text(l, failure)} } },
-                None => rsx! { p { {Words::Loading.get(l)} } },
-            }
-            h2 { {Words::ScorecardsTitle.get(l)} }
-            match &*portfolio.read() {
-                Some(Ok(portfolio)) => rsx! { GradeDistribution { lang: l, portfolio: portfolio.clone() } },
-                Some(Err(failure)) => rsx! { p { class: "error", {failure_text(l, failure)} } },
-                None => rsx! {},
+                },
             }
         }
     }

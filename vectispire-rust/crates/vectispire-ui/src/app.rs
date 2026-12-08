@@ -2,12 +2,9 @@
 
 use crate::api::Api;
 use crate::i18n::access::AccessWords;
-use crate::i18n::checklists::Words as ChecklistWords;
-use crate::i18n::configuration::Words;
-use crate::i18n::exploration::Words as ExplorationWords;
-use crate::i18n::integrations::Words as IntegrationWords;
-use crate::i18n::posture::Words as PostureWords;
+use crate::i18n::shell::Words as ShellWords;
 use crate::i18n::{Lang, Text};
+use crate::menu::menu;
 use crate::pages::MyAccount;
 use crate::pages::{
     Accounts, Agents, ApiKeys, AuditLog, ChangePassword, Containers, Credentials, Dashboard,
@@ -29,6 +26,7 @@ use crate::pages::{Licenses, Plugins, RuleSets, Settings};
 use crate::pages::{OwaspCoverage, OwaspReport};
 use crate::pages::{ProjectPage, Solutions};
 use crate::session::{Session, SessionSignal, use_session};
+use crate::theme::{self, Theme};
 use dioxus::prelude::*;
 
 #[derive(Clone, Debug, PartialEq, Routable)]
@@ -147,6 +145,12 @@ pub fn App() -> Element {
     use_context_provider::<SessionSignal>(|| Signal::new(None::<Session>));
     use_context_provider(|| Signal::new(Lang::default()));
     use_context_provider(Api::default);
+    // The theme this browser remembers, applied once at the start; the button changes it from there.
+    use_context_provider(|| {
+        let remembered = theme::remembered();
+        theme::apply(remembered);
+        Signal::new(remembered)
+    });
     rsx! { Router::<Route> {} }
 }
 
@@ -155,20 +159,58 @@ pub fn use_lang() -> Signal<Lang> {
     use_context::<Signal<Lang>>()
 }
 
+/// The language and the theme, on the top bar and on the sign-in.
+#[component]
+fn Preferences() -> Element {
+    let mut lang = use_lang();
+    let mut chosen = use_context::<Signal<Theme>>();
+    let l = lang();
+    let current = chosen();
+    let label = match current {
+        Theme::System => ShellWords::ThemeSystem,
+        Theme::Light => ShellWords::ThemeLight,
+        Theme::Dark => ShellWords::ThemeDark,
+    }
+    .get(l);
+    rsx! {
+        div { class: "preferences",
+            button { r#type: "button", class: "secondary", aria_label: label, title: label,
+                onclick: move |_| {
+                    let next = current.next();
+                    theme::apply(next);
+                    chosen.set(next);
+                },
+                span { aria_hidden: "true", {current.glyph()} }
+            }
+            button { r#type: "button", class: "secondary", lang: if l == Lang::En { "fr" } else { "en" },
+                aria_label: Text::TopbarLanguage.get(l), title: Text::TopbarLanguage.get(l),
+                onclick: move |_| lang.set(if l == Lang::En { Lang::Fr } else { Lang::En }),
+                if l == Lang::En { "FR" } else { "EN" }
+            }
+        }
+    }
+}
+
 /// Every screen behind it needs a session; signed out, it is the sign-in. Owing a password
 /// change, it is the change and nothing else — the server refuses the rest anyway, and a menu of
 /// screens that all answer 403 is no use to anyone.
 #[component]
 fn Shell() -> Element {
     let session = use_session();
-    let mut lang = use_lang();
+    let lang = use_lang();
     let api = use_context::<Api>();
+    // The phone's menu: closed until its button opens it, closed again by the choice of a screen.
+    let mut open = use_signal(|| false);
     let current = session.read().clone();
     let Some(signed_in) = current else {
-        return rsx! { Login {} };
+        return rsx! {
+            div { class: "auth-page", Preferences {} Login {} }
+        };
     };
     if signed_in.user.must_change_password {
-        return rsx! { ChangePassword {} };
+        return rsx! {
+            div { class: "auth-page", Preferences {} ChangePassword {} }
+        };
     }
     let l = lang();
     let token = signed_in.token.clone();
@@ -182,64 +224,46 @@ fn Shell() -> Element {
             session.set(None);
         });
     };
+    let groups = menu(l, signed_in.role());
+    let toggle = if open() {
+        ShellWords::MenuClose
+    } else {
+        ShellWords::MenuOpen
+    };
     rsx! {
+        a { class: "skip-link", href: "#content", {ShellWords::SkipToContent.get(l)} }
         div { class: "layout",
-            nav { class: "menu", aria_label: "Menu",
-                Link { to: Route::Dashboard {}, {Text::MenuDashboard.get(l)} }
-                Link { to: Route::Repositories {}, {Text::MenuRepositories.get(l)} }
-                Link { to: Route::Containers {}, {Text::MenuContainers.get(l)} }
-                Link { to: Route::Issues {}, {Text::MenuIssues.get(l)} }
-                Link { to: Route::Scans {}, {Text::HistoryScans.get(l)} }
-                Link { to: Route::Solutions {}, {Text::MenuSolutions.get(l)} }
-                Link { to: Route::Security {}, {PostureWords::MenuSecurity.get(l)} }
-                Link { to: Route::Quality {}, {PostureWords::MenuQuality.get(l)} }
-                Link { to: Route::Remediation {}, {PostureWords::MenuRemediation.get(l)} }
-                Link { to: Route::PostureAnalytics {}, {PostureWords::MenuPosture.get(l)} }
-                Link { to: Route::Scorecards {}, {PostureWords::MenuScorecards.get(l)} }
-                Link { to: Route::Compliance {}, {Text::MenuCompliance.get(l)} }
-                Link { to: Route::OwaspCoverage {}, {crate::i18n::owasp::Words::Menu.get(l)} }
-                Link { to: Route::ComponentInventory {}, {ExplorationWords::MenuInventory.get(l)} }
-                Link { to: Route::BlastRadius {}, {ExplorationWords::MenuBlastRadius.get(l)} }
-                Link { to: Route::AttackSurface {}, {ExplorationWords::MenuAttackSurface.get(l)} }
-                Link { to: Route::AttackPaths {}, {ExplorationWords::MenuAttackPaths.get(l)} }
-                Link { to: Route::TriageHistory {}, {ExplorationWords::MenuHistory.get(l)} }
-                Link { to: Route::Exceptions {}, {ExplorationWords::MenuExceptions.get(l)} }
-                Link { to: Route::ThreatIntel {}, {ExplorationWords::MenuThreatIntel.get(l)} }
-                Link { to: Route::NotificationCenter {}, {ExplorationWords::MenuNotifications.get(l)} }
-                Link { to: Route::Licenses {}, {Words::MenuLicenses.get(l)} }
-                Link { to: Route::Plugins {}, {Words::MenuPlugins.get(l)} }
-                Link { to: Route::Settings {}, {Words::MenuSettings.get(l)} }
-                Link { to: Route::Integrations {}, {IntegrationWords::MenuIntegrations.get(l)} }
-                if signed_in.can_read_governance() {
-                    Link { to: Route::GatePolicies {}, {Text::MenuGatePolicies.get(l)} }
-                    Link { to: Route::StatementOfApplicability {}, {Text::MenuSoa.get(l)} }
-                    Link { to: Route::ComplianceHistory {}, {PostureWords::MenuComplianceHistory.get(l)} }
-                    Link { to: Route::AuditLog {}, {Text::MenuAuditLog.get(l)} }
-                    Link { to: Route::SarifSources {}, {Text::MenuSarifSources.get(l)} }
-                    Link { to: Route::RuleSets {}, {Words::MenuRuleSets.get(l)} }
-                    Link { to: Route::ChecklistTemplates {}, {ChecklistWords::MenuChecklistTemplates.get(l)} }
+            header { class: "topbar",
+                button { r#type: "button", class: "menu-toggle secondary",
+                    aria_expanded: if open() { "true" } else { "false" },
+                    aria_controls: "menu", aria_label: toggle.get(l),
+                    onclick: move |_| open.set(!open()),
+                    span { aria_hidden: "true", if open() { "\u{2715}" } else { "\u{2630}" } }
                 }
-                if signed_in.can_administer() {
-                    Link { to: Route::Agents {}, {Text::MenuAgents.get(l)} }
-                    Link { to: Route::ScanQueue {}, {ExplorationWords::MenuQueue.get(l)} }
-                    Link { to: Route::Accounts {}, {Text::MenuUsers.get(l)} }
-                    Link { to: Route::Teams {}, {Text::MenuTeams.get(l)} }
-                    Link { to: Route::ApiKeys {}, {Text::MenuApiKeys.get(l)} }
-                    Link { to: Route::Credentials {}, {Text::MenuCredentials.get(l)} }
-                    Link { to: Route::ForgeConnections {}, {IntegrationWords::MenuForges.get(l)} }
+                Link { to: Route::Dashboard {}, class: "brand",
+                    span { class: "brand-mark", aria_hidden: "true", "V" }
+                    span { class: "brand-name", "Vectispire" }
                 }
                 span { class: "spacer" }
-                button {
-                    r#type: "button",
-                    aria_label: Text::TopbarLanguage.get(l),
-                    onclick: move |_| lang.set(if l == Lang::En { Lang::Fr } else { Lang::En }),
-                    if l == Lang::En { "FR" } else { "EN" }
-                }
+                Preferences {}
                 Link { to: Route::MyAccount {}, class: "user", aria_label: AccessWords::MenuAccount.get(l),
                     "{signed_in.user.username}" }
-                button { r#type: "button", onclick: sign_out, {Text::TopbarSignOut.get(l)} }
+                button { r#type: "button", class: "secondary", onclick: sign_out, {Text::TopbarSignOut.get(l)} }
             }
-            main { Outlet::<Route> {} }
+            nav { id: "menu", class: if open() { "menu open" } else { "menu" }, aria_label: ShellWords::Menu.get(l),
+                onclick: move |_| open.set(false),
+                for group in groups {
+                    div { key: "{group.heading:?}", class: "menu-group",
+                        p { class: "menu-heading", {group.heading.get(l)} }
+                        ul {
+                            for (route, name) in group.entries {
+                                li { key: "{route}", Link { to: route, active_class: "active", "{name}" } }
+                            }
+                        }
+                    }
+                }
+            }
+            main { id: "content", tabindex: "-1", Outlet::<Route> {} }
         }
     }
 }

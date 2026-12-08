@@ -211,7 +211,7 @@ pub fn Login() -> Element {
                 if let Some(message) = error() {
                     p { class: "error", role: "alert", "{message}" }
                 }
-                button { r#type: "submit", disabled: busy(), {Text::AuthSigninBtn.get(l)} }
+                button { r#type: "submit", disabled: busy(), aria_busy: busy(), {Text::AuthSigninBtn.get(l)} }
             }
             }
             ProviderChoice { lang: l, methods: offered, start }
@@ -434,7 +434,7 @@ pub fn SecondStepForm(
                 if let Some(message) = error {
                     p { class: "error", role: "alert", "{message}" }
                 }
-                button { r#type: "submit", disabled: busy, {AccessWords::MfaVerifyBtn.get(l)} }
+                button { r#type: "submit", disabled: busy, aria_busy: busy, {AccessWords::MfaVerifyBtn.get(l)} }
                 button { r#type: "button", onclick: move |_| on_back.call(()), {AccessWords::MfaBackBtn.get(l)} }
             }
         }

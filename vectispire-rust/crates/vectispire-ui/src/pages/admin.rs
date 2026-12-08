@@ -44,11 +44,36 @@ pub fn Confirm(
     on_cancel: EventHandler<()>,
 ) -> Element {
     rsx! {
-        aside { class: "confirm", role: "alertdialog", aria_label: "{question}",
+        Dialog { label: question.clone(), on_cancel,
             h2 { "{question}" }
             p { "{consequence}" }
-            button { r#type: "button", class: "danger", onclick: move |_| on_confirm.call(()), "{action}" }
-            button { r#type: "button", onclick: move |_| on_cancel.call(()), {Text::CommonCancel.get(lang)} }
+            div { class: "actions",
+                button { r#type: "button", class: "danger", onclick: move |_| on_confirm.call(()), "{action}" }
+                button { r#type: "button", onclick: move |_| on_cancel.call(()), {Text::CommonCancel.get(lang)} }
+            }
+        }
+    }
+}
+
+/// A question over the page, which waits for its answer: the page behind is dimmed and out of reach of the
+/// pointer, the focus moves into the question when it opens — a keyboard or a screen reader is not left on the
+/// button that asked it, out of sight below —, and Escape is the cancel.
+#[component]
+pub fn Dialog(label: Option<String>, on_cancel: EventHandler<()>, children: Element) -> Element {
+    rsx! {
+        div { class: "dialog-backdrop",
+            aside { class: "confirm", role: "alertdialog", aria_modal: "true", aria_label: label, tabindex: "-1",
+                onmounted: move |mounted| async move {
+                    // Best effort: a renderer without focus (the tests' SSR) leaves it where it was.
+                    let _ = mounted.set_focus(true).await;
+                },
+                onkeydown: move |event| {
+                    if event.key() == Key::Escape {
+                        on_cancel.call(());
+                    }
+                },
+                {children}
+            }
         }
     }
 }

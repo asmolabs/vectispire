@@ -120,8 +120,11 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
     let app = match ui_dir {
         // The interface's routes are the client's: an unknown path under `/` is the page, which
         // routes it; an unknown path under `/api` is a 404 problem (`api`'s last route).
-        Some(dir) => api
-            .fallback_service(ServeDir::new(dir).fallback(ServeFile::new(dir.join("index.html")))),
+        Some(dir) => api.fallback_service(
+            tower::ServiceBuilder::new()
+                .layer(axum::middleware::from_fn(ui_cache_control))
+                .service(ServeDir::new(dir).fallback(ServeFile::new(dir.join("index.html")))),
+        ),
         None => api.fallback(no_such_route),
     };
     app.layer(DefaultBodyLimit::max(DEFAULT_BODY_LIMIT))
@@ -137,6 +140,41 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
             crate::client_address::resolve,
         ))
         .layer(axum::middleware::from_fn(security_headers))
+}
+
+/// How long a browser keeps a file of the interface. dx names what it builds under `/assets/` by its content's
+/// hash, so those never change under their name and are kept a year; everything else — `index.html`, which
+/// names the current hashes, and the stylesheet, whose name has none — is revalidated on every load, so an
+/// upgrade is seen at once rather than after a freshness the browser guessed from `Last-Modified`. The page
+/// answered for an unknown path is the page, even under `/assets/`: kept a year, a mistyped asset would
+/// stay the page after the asset exists.
+#[must_use]
+pub fn ui_cache_policy(path: &str, answered_the_page: bool) -> &'static str {
+    if path.starts_with("/assets/") && !answered_the_page {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    }
+}
+
+async fn ui_cache_control(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let path = request.uri().path().to_owned();
+    let mut response = next.run(request).await;
+    if response.status().is_success() {
+        let page = response
+            .headers()
+            .get(axum::http::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.starts_with("text/html"));
+        response.headers_mut().insert(
+            axum::http::header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static(ui_cache_policy(&path, page)),
+        );
+    }
+    response
 }
 
 /// Every route, unbound to a state.
@@ -973,4 +1011,21 @@ async fn no_such_route() -> ApiError {
         ProblemCode::NoSuchRoute,
         "No such route.",
     )
+}
+
+#[cfg(test)]
+mod ui_cache_tests {
+    use super::ui_cache_policy;
+
+    #[test]
+    fn only_a_hashed_asset_is_kept_and_the_page_never_is() {
+        assert_eq!(
+            ui_cache_policy("/assets/vectispire-ui-dxh1c62baa4ec32a9.js", false),
+            "public, max-age=31536000, immutable"
+        );
+        assert_eq!(ui_cache_policy("/assets/missing.js", true), "no-cache");
+        assert_eq!(ui_cache_policy("/", true), "no-cache");
+        assert_eq!(ui_cache_policy("/issues/12", true), "no-cache");
+        assert_eq!(ui_cache_policy("/vectispire.css", false), "no-cache");
+    }
 }

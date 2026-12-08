@@ -9,8 +9,9 @@ publish.workspace = true
 
 [features]
 default = []
-# The browser build: `dx build --release --features web`.
-web = ["dioxus/web", "dioxus/launch"]
+# The browser build: `dx build --release --features web`. `mounted`: a dialog takes the focus as it opens
+# (`pages::Dialog`).
+web = ["dioxus/web", "dioxus/launch", "dioxus/mounted"]
 
 [[bin]]
 name = "vectispire-ui"
@@ -32,7 +33,8 @@ vectispire-domain.workspace = true
 dioxus-ssr = "0.7.10"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-web-sys = { version = "0.3", features = ["Window", "Location"] }
+# `Document`, `Element` and `Storage`: the theme, applied as `data-theme` on `<html>` and remembered (`theme.rs`).
+web-sys = { version = "0.3", features = ["Window", "Location", "Document", "Element", "Storage"] }
 
 [lints]
 workspace = true
