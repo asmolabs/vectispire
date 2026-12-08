@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 08/12/2026, `8e786fd6a` sur `rust-2` + 66 fichier(s) non commités.
+État au 08/12/2026, `416cc0e17` sur `rust-2` + 3 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -21,7 +21,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | Exigences ASVS niveau 2 implémentées | 161 / 200 applicables | ████████████████░░░░ 80 % |
 | Exigences ASVS partielles / à faire | 24 / 8 | |
 | Tests (déclarés) | 1757 | |
-| Lignes de Rust (`src/`) | 205836 | |
+| Lignes de Rust (`src/`) | 205852 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -39,7 +39,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 
 _Fait et commité (`8e786fd6a`), campagne verte sur MySQL 8.4, PostgreSQL 17.6 et 19.0 (49 suites chacun) ; sur MySQL 9.4, un test de délai de réclamation a échoué sous la charge de quatre campagnes et deux agents, puis est passé deux fois seul (sa préparation sortie de la fenêtre d'attente, à commiter) : **les quatre PDF** (contenu comparé page par page à PDFBox), **SSO/OIDC** (code + PKCE S256, RS256 par `ring`, liaison dans l'ordre de refus de Java, second facteur fédéré, seau de connexion par adresse), **le mail SMTP** (STARTTLS exigé, chaque texte de mail aux octets de la JVM sur 66 cas, résumé hebdomadaire et rappels démarrés par la maintenance) et **`PinnedCa`** (une AC épinglée remplace les racines publiques pour sa destination : tracker, forge, collecteur SIEM, relais mail). **Toutes les routes Java et tous les contrats externes sont servis.** Reste de la bascule : l'exécution des plugins de rapport._
 
-_Fait et commité (08/12/2026), campagne en cours : **l'exécution des plugins de rapport** (Docker du plan de contrôle comme Java, cosign avant le téléchargement, conteneur fermé, provenance DSSE aux octets de Java), **les AC privées** du fournisseur SSO et du lien de l'agent, **la veille des jetons de forge**, **la règle de couverture du gate** (le 503 d'un contrat CI/CD levé : les types de paquets de l'inventaire comparés aux règles installées, comme Java), **les tâches de maintenance** (rétention des scans, purges des verdicts et des SBOM de build, sessions, `SLA_BREACHED`, identités des dépôts, rangées orphelines) et **le registre ASVS relu** (161 exigences implémentées)._
+_Fait et commité (`620163b1a`), campagne verte sur les quatre serveurs (51 suites chacun ; PostgreSQL 17 relancé après une connexion d'administration saturée pendant la préparation d'une base, préparation rendue patiente) : **l'exécution des plugins de rapport** (Docker du plan de contrôle comme Java, cosign avant le téléchargement, conteneur fermé, provenance DSSE aux octets de Java), **les AC privées** du fournisseur SSO et du lien de l'agent, **la veille des jetons de forge**, **la règle de couverture du gate** (le 503 d'un contrat CI/CD levé : les types de paquets de l'inventaire comparés aux règles installées, comme Java), **les tâches de maintenance** (rétention des scans, purges des verdicts et des SBOM de build, sessions, `SLA_BREACHED`, identités des dépôts, rangées orphelines) et **le registre ASVS relu** (161 exigences implémentées)._
 
 1. **Ce qui reste pour la bascule** : `ForgeReviewService` (un module : lecteurs de merge requests GitLab et GitHub, sa table) ; le chart Helm et le site de documentation, qui décrivent encore le magasin de confiance de la JVM.
 2. **Les manques de second rang** : les proxys de confiance, `VECTISPIRE_API_KEY_REQUESTS_PER_MINUTE`, le throttle en base et les clients connus, le miroir d'audit, le recensement du chiffrement et Vault Transit, le catalogue de règles amont, la veille des jetons de forge et `ForgeReviewService`, le balayage des orphelins, les purges (fenêtre de preuves, revues IA).
@@ -52,6 +52,7 @@ _Fait et commité (08/12/2026), campagne en cours : **l'exécution des plugins d
 - **Le répertoire de build** était remonté à 97 Go (cache incrémental de plusieurs compilations parallèles) : `incremental = false` dans le profil dev, binaires de test périmés supprimés, 31 Go maintenant.
 - **Le compte des routes servies était sous-estimé** jusqu'au 08/12 : `dashboard.py` ne lisait que `routes/mod.rs`, et les routes déclarées dans un module puis fusionnées (la posture) ou suffixées (`{token}.svg`) n'étaient pas vues. Corrigé.
 - **Les bases de test sont clonées d'un modèle migré une fois** (`fixtures::migrated_database`) : les migrations restent vérifiées depuis une base vide par `tests/database.rs`. **Le disque plein bloque Docker** (deux fois, les 07 et 08/12) : les instantanés locaux de Time Machine retiennent l'espace libéré ; procédure autorisée — élaguer les instantanés et redémarrer OrbStack.
+- **gitleaks** passé sur l'historique de `rust-2` le 08/12 avec l'image que `ci.yml` épingle : 28 détections, toutes des fixtures de test relues une à une et épinglées dans `.gitleaksignore` (`416cc0e17`) ; aucune fuite ensuite.
 - **Le portage lit encore le schéma Java V102** alors que Java est à V106 : sans conséquence tant que le schéma Rust et la migration (étape 5) remplacent cette lecture.
 - **Le magasin de confiance TLS sortant est webpki** (pas le `cacerts` de la JVM) : une AC interne s'épingle par destination (`PinnedCa`, `VECTISPIRE_MAIL_CA`) ; le fournisseur SSO et le lien de l'agent n'ont pas encore d'AC épinglée.
 - **Le plafond de requêtes par clé d'API est fixe (600/min)** : `VECTISPIRE_API_KEY_REQUESTS_PER_MINUTE` n'est pas lu. Les plafonds par adresse comptent l'adresse du pair : derrière un proxy, tous les clients en partagent un (proxys de confiance non portés).
@@ -237,7 +238,7 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 | `crypto` | 50 | 2854 |
 | `domain` | 918 | 94890 |
 | `server` | 513 | 35798 |
-| `storage` | 85 | 30887 |
+| `storage` | 85 | 30903 |
 | `ui` | 89 | 26959 |
 
 _Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
@@ -271,6 +272,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-08 | `9153498a3+` | 318 (+19) | 68 (+5) | 134 / 28 / 41 | 1609 (+0) | 191135 (+0) |
 | 2026-12-08 | `86615b8a6+` | 322 (+4) | 70 (+2) | 153 / 28 / 9 | 1712 (+103) | 200507 (+9372) |
 | 2026-12-08 | `8e786fd6a+` | 322 (+0) | 70 (+0) | 161 / 24 / 8 | 1757 (+45) | 205836 (+5329) |
+| 2026-12-08 | `416cc0e17+` | 322 (+0) | 70 (+0) | 161 / 24 / 8 | 1757 (+0) | 205852 (+16) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -278,6 +280,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-08 | `620163b1a` | feat(rust): report plugins run, the gate's coverage rule, Java's maintenance tasks, private CAs |
 | 2026-12-08 | `8e786fd6a` | feat(rust): the four PDFs, single sign-on, SMTP mail and pinned CAs — every Java route served |
 | 2026-12-08 | `86615b8a6` | fix(rust): the dashboard counts every route the router serves |
 | 2026-12-07 | `9153498a3` | feat(rust): the agent's executors and scanners, a real scan end to end |
@@ -307,5 +310,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-02 | `f4ad34bc8` | refactor(rust): Rust first, identical to Java only on external contracts |
 | 2026-12-02 | `23b303d57` | feat(rust): the gate — verdicts recorded, policies versioned, on both engines |
 | 2026-12-01 | `4844133cf` | chore(agents): the rust-rewriter agent and the rust-port-module and owasp-asvs skills |
-| 2026-12-01 | `c49ae09b3` | docs(security): the Rust rewrite's OWASP ASVS 5.0 register, in English and French |
 <!-- /generated:commits -->

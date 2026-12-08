@@ -34,7 +34,7 @@ pub async fn fresh_database(url: &str, name: &str) -> Result<Database> {
 /// database natively (`create database … template`); MySQL has no such statement, so the copy replays
 /// each table's own `show create table` — keys and foreign keys included — and its rows.
 pub async fn migrated_database(url: &str, name: &str) -> Result<Database> {
-    let admin = Database::connect(url, 1).await?;
+    let admin = patient_connect(url, 1).await?;
     let engine = admin.engine();
     let template = template(url, engine).await?;
     let drop = match engine {
@@ -64,7 +64,7 @@ pub async fn migrated_database(url: &str, name: &str) -> Result<Database> {
             copy_mysql(&sibling(url, name), &template, name).await?;
         }
     }
-    Database::connect(&sibling(url, name), 4).await
+    patient_connect(&sibling(url, name), 4).await
 }
 
 /// The template's name for this build's migrations, migrated once per process.
@@ -88,7 +88,7 @@ async fn template(url: &str, engine: Engine) -> Result<String> {
         }
     }
     let name = format!("vectispire_rust_template_{print:016x}");
-    let admin = Database::connect(url, 1).await?;
+    let admin = patient_connect(url, 1).await?;
     let exists =
         match engine {
             Engine::MySql => scalar(
@@ -116,7 +116,7 @@ async fn template(url: &str, engine: Engine) -> Result<String> {
         let _ = execute(&admin, &create).await;
     }
     // The migration holds its lock on one connection and works on another.
-    let migrated = Database::connect(&sibling(url, &name), 4).await?;
+    let migrated = patient_connect(&sibling(url, &name), 4).await?;
     crate::migrate::migrate(&migrated).await?;
     // No session may stay on a PostgreSQL template while it is copied.
     match migrated.pool() {
@@ -131,7 +131,7 @@ async fn template(url: &str, engine: Engine) -> Result<String> {
 /// neither while the tables are created in an arbitrary order nor while rows the template already
 /// held consistent are copied.
 async fn copy_mysql(target_url: &str, template: &str, target: &str) -> Result<()> {
-    let db = Database::connect(target_url, 1).await?;
+    let db = patient_connect(target_url, 1).await?;
     let Pool::MySql(pool) = db.pool() else {
         return Ok(());
     };
@@ -175,6 +175,22 @@ async fn copy_mysql(target_url: &str, template: &str, target: &str) -> Result<()
         .execute(&mut *connection)
         .await?;
     Ok(())
+}
+
+/// A connection a busy test server may be slow to give: four campaigns and their suites copying
+/// templates at once kept one waiting past the pool's ten seconds (`PoolTimedOut`), and the case
+/// failed on its setup, not on what it checks. Tried again three times before giving up.
+async fn patient_connect(url: &str, max_connections: u32) -> Result<Database> {
+    let mut attempt = 0;
+    loop {
+        match Database::connect(url, max_connections).await {
+            Err(crate::StorageError::Database(sqlx::Error::PoolTimedOut)) if attempt < 3 => {
+                attempt += 1;
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            }
+            other => return other,
+        }
+    }
 }
 
 /// `url` with its database replaced.
