@@ -21,7 +21,7 @@ sqlx.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["time", "sync"] }
 tracing.workspace = true
-uuid.workspace = true
+uuid = { workspace = true, features = ["v4"] }
 vectispire-domain.workspace = true
 
 [dev-dependencies]

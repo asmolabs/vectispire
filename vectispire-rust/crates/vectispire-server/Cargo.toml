@@ -218,7 +218,7 @@ tower.workspace = true
 tower-http.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-uuid.workspace = true
+uuid = { workspace = true, features = ["v4"] }
 # The report plugins' executor (`reports`): the container backend and the renderer Java keeps in
 # vectispire-common beside the scanners, which this tree keeps in the agent's crate. The dependency points
 # this way only — the agent's graph still has no path to storage (its tests/isolation.rs).

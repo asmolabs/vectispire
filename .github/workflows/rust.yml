@@ -2,7 +2,8 @@
 #
 # Every `uses:` is pinned to a commit SHA, as in ci.yml, and every image to a digest
 # (vectispire-rust/scripts/test-databases.sh). The toolchain is the one rust-toolchain.toml names,
-# installed by the runner's rustup; cargo-deny is installed at the version security/tools.txt pins.
+# installed by the runner's rustup; cargo-deny, cargo-cyclonedx, dx and wasm-bindgen are installed at the versions
+# security/tools.txt pins, and a tool downloaded as a binary (the browser job's wasm-opt and esbuild) by its digest.
 name: rust
 
 on:
@@ -133,6 +134,109 @@ jobs:
         with:
           name: rust-sbom
           path: vectispire-rust/sbom/*.cdx.json
+          retention-days: 30
+
+  # **The interface as a browser runs it**: the wasm32 build of crates/vectispire-ui, through dx, into the static
+  # files the control plane serves as VECTISPIRE_UI_DIR. `checks` renders the screens with dioxus-ssr on the host,
+  # which compiles none of the browser's code paths (web-sys, the fetch client, the wasm randomness a dependency may
+  # ask for): until this job, the interface had never been built for the browser at all.
+  #
+  # dx fetches nothing: with NO_DOWNLOADS it runs the wasm-bindgen, wasm-opt and esbuild found on PATH, instead of
+  # downloading them unverified at build time. wasm-bindgen is built by install-tools.sh at the version tools.txt
+  # pins (Cargo.lock's — dx refuses another); binaryen and esbuild are the releases dx 0.7.10 itself would fetch
+  # (`wasm_opt.rs`: version_127, `esbuild.rs`: 0.27.3), each checked against its digest here — the publisher's own
+  # (binaryen's `.sha256`, npm's sha512 integrity), taken 2026-12-08. Moving dx in tools.txt means checking these.
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: vectispire-rust
+    env:
+      BINARYEN_URL: https://github.com/WebAssembly/binaryen/releases/download/version_127/binaryen-version_127-x86_64-linux.tar.gz
+      BINARYEN_SHA256: c8ebe5d00c978601086bcad33b2c80fcfe33d6a8b87b754ba4ea86a9a16cc316
+      ESBUILD_URL: https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.27.3.tgz
+      ESBUILD_SHA256: 066e20cdb882994160e18524a552b97e03648eb9aa0c7cdf5680a6493be65ab2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No job pushes: the token is not left in .git/config for a build script or a test to read.
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.cache/vectispire/rust-tools
+            vectispire-rust/target
+          key: rust-browser-${{ runner.os }}-${{ hashFiles('vectispire-rust/Cargo.lock', 'vectispire-rust/rust-toolchain.toml', 'vectispire-rust/security/tools.txt') }}
+          restore-keys: rust-browser-${{ runner.os }}-
+      - name: the pinned toolchain, and the browser's target
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add wasm32-unknown-unknown
+      - name: dx and wasm-bindgen, at the versions tools.txt pins
+        run: ./security/install-tools.sh dioxus-cli wasm-bindgen-cli
+      - name: wasm-opt and esbuild, checked against their digests
+        run: |
+          tools="$RUNNER_TEMP/browser-tools"
+          mkdir -p "$tools/binaryen" "$tools/bin"
+          curl -sSfL -o "$tools/binaryen.tgz" "$BINARYEN_URL"
+          echo "$BINARYEN_SHA256  $tools/binaryen.tgz" | sha256sum -c -
+          curl -sSfL -o "$tools/esbuild.tgz" "$ESBUILD_URL"
+          echo "$ESBUILD_SHA256  $tools/esbuild.tgz" | sha256sum -c -
+          # bin/ beside lib/, as the archive has them: a build linking libbinaryen dynamically finds it at ../lib.
+          tar xzf "$tools/binaryen.tgz" --strip-components=1 -C "$tools/binaryen"
+          tar xzf "$tools/esbuild.tgz" --strip-components=2 -C "$tools/bin" package/bin/esbuild
+          echo "$tools/binaryen/bin" >> "$GITHUB_PATH"
+          echo "$tools/bin" >> "$GITHUB_PATH"
+      # The browser's cfg (web-sys, `target_arch = "wasm32"`) is code clippy on the host never reads.
+      - name: clippy for the browser, every warning an error
+        run: cargo clippy -p vectispire-ui --target wasm32-unknown-unknown --features web --locked -- -D warnings
+      - name: the browser build
+        working-directory: vectispire-rust/crates/vectispire-ui
+        env:
+          NO_DOWNLOADS: '1'
+        run: |
+          export PATH="$(../../security/install-tools.sh --bin):$PATH"
+          # `--debug-symbols false`: dx's flag, which overrides Dioxus.toml's `debug` and is true by default — the
+          # standard library's DWARF would otherwise ship to every browser.
+          dx build --release --features web --locked --debug-symbols false
+      # The content security policy (vectispire_server::headers) allows no inline script: a dx that wrote its loader
+      # inline would build a page every browser refuses to start. And a build that wrote no module is no build.
+      - name: the page loads no inline script, and the module is there
+        run: |
+          out=target/dx/vectispire-ui/release/web/public
+          python3 - "$out/index.html" <<'EOF'
+          import sys
+          from html.parser import HTMLParser
+          class Scripts(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.inline, self.current = [], None
+              def handle_starttag(self, tag, attrs):
+                  if tag == "script":
+                      self.current = dict(attrs)
+                      if "src" not in self.current:
+                          self.inline.append(self.current)
+              def handle_data(self, data):
+                  if self.current is not None and data.strip():
+                      self.inline.append(data.strip()[:80])
+              def handle_endtag(self, tag):
+                  if tag == "script":
+                      self.current = None
+          page = Scripts()
+          page.feed(open(sys.argv[1], encoding="utf-8").read())
+          if page.inline:
+              sys.exit(f"index.html has an inline script the CSP refuses: {page.inline}")
+          EOF
+          ls "$out"/assets/*.wasm "$out"/assets/*.js > /dev/null
+          wc -c "$out"/index.html "$out"/assets/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-ui
+          path: vectispire-rust/target/dx/vectispire-ui/release/web/public/
           retention-days: 30
 
   databases:

@@ -1,0 +1,23 @@
+# The browser build: `dx build --release --features web --locked --debug-symbols false`, from this directory,
+# with the dx version security/tools.txt pins. It writes static files — `index.html` and `assets/` (the wasm and its loader, names
+# hashed) — into `target/dx/vectispire-ui/release/web/public/`; the control plane serves that directory as
+# `VECTISPIRE_UI_DIR`, on the API's origin, every unknown path outside `/api` answered by `index.html`.
+#
+# The loader dx writes into `index.html` is an external `<script type="module" src=…>`: the content security
+# policy (`vectispire_server::headers`) allows `'self'` and `'wasm-unsafe-eval'` and no inline script, and
+# nothing here needs more.
+
+[application]
+name = "vectispire-ui"
+
+[web.app]
+title = "Vectispire"
+
+# Optimise for size, drop the DWARF and the name section after wasm-bindgen has read the module (the workspace's
+# `wasm-release` profile does not strip, for that reason — Cargo.toml). dx 0.7.10 replaces `debug` with its own
+# `--debug-symbols` flag, which defaults to true: without `--debug-symbols false` on the command line, 0.8 MB of
+# the standard library's DWARF ships to every browser whatever this says.
+[web.wasm_opt]
+level = "z"
+debug = false
+keep_names = false

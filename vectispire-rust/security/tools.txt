@@ -1,5 +1,13 @@
-# The cargo subcommands the Rust gate runs, at the versions CI runs: `install-tools.sh` installs them,
-# and .github/workflows/rust.yml installs through it, so a version changes here and nowhere else.
-# The versions are the ones the `rust/main` port already ran in CI.
+# The cargo subcommands and build tools the Rust gate runs, at the versions CI runs: `install-tools.sh` installs
+# them, and .github/workflows/rust.yml installs through it, so a version changes here and nowhere else.
+# The versions of cargo-deny and cargo-cyclonedx are the ones the `rust/main` port already ran in CI.
+#
+#   crate version [binary]    — the binary's name when it is not the crate's
 cargo-deny 0.20.2
 cargo-cyclonedx 0.5.9
+# The browser build (`dx build`, crates/vectispire-ui/Dioxus.toml). dx's version is dioxus's, in Cargo.lock.
+dioxus-cli 0.7.10 dx
+# The wasm-bindgen dx runs, given on PATH (CI sets NO_DOWNLOADS so that dx fetches nothing unverified): it must
+# be the version of the `wasm-bindgen` crate in Cargo.lock — dx refuses any other, so a bump of one without the
+# other fails the build, not the browser.
+wasm-bindgen-cli 0.2.130 wasm-bindgen

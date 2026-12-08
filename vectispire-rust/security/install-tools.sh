@@ -23,13 +23,16 @@ pins="$(grep -v '^#' "$here/tools.txt" | grep -v '^$')"
 for tool in "$@"; do
   version="$(echo "$pins" | awk -v t="$tool" '$1 == t { print $2 }')"
   [ -n "$version" ] || { echo "install-tools.sh: $tool is not pinned in tools.txt" >&2; exit 2; }
+  # The binary, when the crate installs one of another name (`dioxus-cli` installs `dx`).
+  bin="$(echo "$pins" | awk -v t="$tool" '$1 == t { print ($3 == "" ? $1 : $3) }')"
   # Run as cargo runs it (`cargo-deny deny --version`) and on its own: the tools differ in which one answers,
-  # and in the name they print before the version ("cargo-cyclonedx-cyclonedx 0.5.9"), so the version is
-  # what is compared — the last word of a line naming the tool, or the word before the commit nextest adds
+  # and in the name they print before the version ("cargo-cyclonedx-cyclonedx 0.5.9", "dioxus 0.7.10 (57d6794)"
+  # for dioxus-cli, "wasm-bindgen 0.2.130"), so the version is what is compared — the last word of a line naming
+  # the tool, its binary or the crate without `-cli`, or the word before the commit nextest and dx add
   # ("cargo-nextest 0.9.150 (d225b1daf 2026-10-26)").
-  if [ -x "$root/bin/$tool" ] && { "$root/bin/$tool" "${tool#cargo-}" --version 2>/dev/null
-                                   "$root/bin/$tool" --version 2>/dev/null; } \
-      | grep -Eq "^${tool}[a-z-]* ${version}( \([^)]*\))?\$"; then
+  if [ -x "$root/bin/$bin" ] && { "$root/bin/$bin" "${tool#cargo-}" --version 2>/dev/null
+                                  "$root/bin/$bin" --version 2>/dev/null; } \
+      | grep -Eq "^(${tool}|${bin}|${tool%-cli})[a-z-]* ${version}( \([^)]*\))?\$"; then
     continue
   fi
   echo "installing $tool $version into $root" >&2

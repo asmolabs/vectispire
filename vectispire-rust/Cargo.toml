@@ -111,7 +111,10 @@ tower-http = { version = "0.6", features = ["fs", "trace", "set-header", "limit"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["fmt", "json", "env-filter"] }
 unicode-normalization = "0.1"
-uuid = { version = "1", features = ["v4", "v7", "serde"] }
+# No generator here: only the crates that mint an id (`v4`: storage, the server, the agent) ask for one, so the
+# domain and the interface — built for wasm32-unknown-unknown, which has no randomness source uuid may assume —
+# carry no RNG. A `v4` here would make the browser build choose a JavaScript entropy backend for code it never runs.
+uuid = { version = "1", features = ["serde"] }
 webpki-roots = "1"
 x25519-dalek = { version = "3", features = ["static_secrets"] }
 # A pinned certificate authority (`vectispire_domain::pinned_ca`, Java's `PinnedCa`): the certificates' names,
@@ -140,3 +143,13 @@ lto = "fat"
 opt-level = "s"
 strip = "symbols"
 overflow-checks = true
+
+# The browser build (`dx build --release`, crates/vectispire-ui): `wasm-release` is the profile dx builds the web
+# bundle with, and when the workspace defines it dx takes it as it is. Release's settings, except stripping: dx
+# applies `strip` itself with `rust-objcopy --strip-all` *before* wasm-bindgen runs, and since LLVM 23 that removes
+# every custom section, wasm-bindgen's `__wasm_bindgen_unstable` metadata included — the build then fails with
+# "the `__wasm_bindgen_unstable` custom section is missing". wasm-opt drops the names and debug sections after
+# wasm-bindgen, where it is safe.
+[profile.wasm-release]
+inherits = "release"
+strip = "none"

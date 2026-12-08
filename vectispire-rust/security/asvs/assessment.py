@@ -242,8 +242,8 @@ RULES = {
         "No CORS header is ever sent: the interface and the API share one origin, so a cross-origin read is refused by the browser.",
         "Aucun en-tête CORS n'est jamais envoyé : l'interface et l'API partagent une origine, une lecture d'une autre origine est donc refusée par le navigateur."),
     "V3.4.3": rule("done",
-        "A global policy on every response: `default-src 'self'`, `object-src 'none'`, `base-uri 'none'`, `frame-ancestors 'none'`, no `'unsafe-eval'`, no inline script. `style-src` allows `'unsafe-inline'`, as in Java. **To check at the first browser build**: the loader `dx` writes into `index.html` must be an external script, or this policy refuses it.",
-        "Une politique globale sur chaque réponse : `default-src 'self'`, `object-src 'none'`, `base-uri 'none'`, `frame-ancestors 'none'`, pas d'`'unsafe-eval'`, pas de script en ligne. `style-src` autorise `'unsafe-inline'`, comme en Java. **À vérifier au premier build navigateur** : le chargeur que `dx` écrit dans `index.html` doit être un script externe, sinon cette politique le refuse.",
+        "A global policy on every response: `default-src 'self'`, `object-src 'none'`, `base-uri 'none'`, `frame-ancestors 'none'`, no `'unsafe-eval'`, no inline script. `style-src` allows `'unsafe-inline'`, as in Java. The browser build's `index.html` loads its module with an external `<script type=\"module\" src=…>` and nothing inline: served by the control plane under this policy, the interface started in Chromium with no CSP refusal and no console error (08/12/2026), and the `browser` job of `.github/workflows/rust.yml` fails on a build whose page carries an inline script.",
+        "Une politique globale sur chaque réponse : `default-src 'self'`, `object-src 'none'`, `base-uri 'none'`, `frame-ancestors 'none'`, pas d'`'unsafe-eval'`, pas de script en ligne. `style-src` autorise `'unsafe-inline'`, comme en Java. L'`index.html` du build navigateur charge son module par un `<script type=\"module\" src=…>` externe et rien en ligne : servie par le plan de contrôle sous cette politique, l'interface a démarré dans Chromium sans refus CSP ni erreur de console (08/12/2026), et le job `browser` de `.github/workflows/rust.yml` échoue sur un build dont la page porte un script en ligne.",
         f"{SRV}/src/headers.rs (tests::the_policy_carries_what_asvs_asks_and_no_eval)"),
     "V3.4.4": rule("done", "`X-Content-Type-Options: nosniff` on every response.", "`X-Content-Type-Options: nosniff` sur chaque réponse.", f"{SRV}/src/headers.rs"),
     "V3.4.5": rule("done", "`Referrer-Policy: no-referrer` on every response.", "`Referrer-Policy: no-referrer` sur chaque réponse.", f"{SRV}/src/headers.rs"),
@@ -782,12 +782,14 @@ RULES = {
     "V15.1.2": rule("partial",
         "`Cargo.lock` pins every dependency, `cargo deny` refuses an unknown source, a yanked or unmaintained crate; `.github/workflows/rust.yml` builds a "
         "CycloneDX 1.5 SBOM of each binary that ships — the control plane and the agent for Linux, the interface for WebAssembly — with `cargo cyclonedx` at the "
-        "version `security/tools.txt` pins, and fails on one that lists nothing. Run by hand (292, 215 and 171 components); partial until that workflow has run on a "
-        "push.",
+        "version `security/tools.txt` pins, and fails on one that lists nothing. The tools that build the interface are pinned as well: dx and wasm-bindgen in "
+        "`security/tools.txt`, binaryen's wasm-opt and esbuild by their digests, and dx forbidden to download anything (`NO_DOWNLOADS`). Run by hand (292, 215 and "
+        "171 components); partial until that workflow has run on a push.",
         "`Cargo.lock` épingle chaque dépendance, `cargo deny` refuse une source inconnue, une crate retirée ou non maintenue ; `.github/workflows/rust.yml` construit "
         "un SBOM CycloneDX 1.5 de chaque binaire livré — le plan de contrôle et l'agent pour Linux, l'interface pour WebAssembly — avec `cargo cyclonedx` à la "
-        "version qu'épingle `security/tools.txt`, et échoue sur un SBOM vide. Lancé à la main (292, 215 et 171 composants) ; partiel tant que ce workflow n'a pas "
-        "tourné sur un push."),
+        "version qu'épingle `security/tools.txt`, et échoue sur un SBOM vide. Les outils qui construisent l'interface sont épinglés eux aussi : dx et wasm-bindgen "
+        "dans `security/tools.txt`, le wasm-opt de binaryen et esbuild par leur empreinte, et dx interdit de télécharger quoi que ce soit (`NO_DOWNLOADS`). Lancé à "
+        "la main (292, 215 et 171 composants) ; partiel tant que ce workflow n'a pas tourné sur un push."),
     "V15.1.3": rule("done", "The annex \"Limits and anti-automation\" names the expensive operations (Argon2, migrations).", "L'annexe « Limites et anti-automatisation » nomme les opérations coûteuses (Argon2, migrations)."),
     "V15.2.1": rule("partial",
         "`cargo deny check` (RustSec advisories, yanked and unmaintained crates, licences, sources) is configured in `deny.toml` and run by `.github/workflows/rust.yml` — it already made the workspace leave chrono, declared unmaintained — against the time frames `docs/*/DEPENDENCY_UPDATES*` sets (V15.1.1). Partial until that workflow has run green on a push.",

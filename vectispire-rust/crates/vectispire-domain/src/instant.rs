@@ -37,6 +37,10 @@ impl Instant {
     pub const EPOCH: Self = Self(OffsetDateTime::UNIX_EPOCH);
 
     /// The system clock. Only a clock calls this — the domain takes its moment as a parameter.
+    ///
+    /// Absent from the browser build: on `wasm32-unknown-unknown` `SystemTime::now` panics, so the
+    /// interface calling it would compile and then die in the browser. Without it, it fails to compile.
+    #[cfg(not(target_arch = "wasm32"))]
     #[must_use]
     pub fn now() -> Self {
         Self(OffsetDateTime::now_utc())

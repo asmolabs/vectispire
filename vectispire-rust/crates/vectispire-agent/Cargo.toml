@@ -25,7 +25,7 @@ tokio-rustls.workspace = true
 tokio-tungstenite.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-uuid.workspace = true
+uuid = { workspace = true, features = ["v4"] }
 vectispire-crypto.workspace = true
 vectispire-domain.workspace = true
 zeroize.workspace = true
