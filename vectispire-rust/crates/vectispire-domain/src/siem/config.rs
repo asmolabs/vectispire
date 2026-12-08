@@ -10,6 +10,7 @@ use super::endpoint::{InvalidEndpoint, SiemEndpoint, SiemProtocol};
 use super::event_type::SecurityEventType;
 use crate::audit::AuditOperation;
 use crate::instant::Instant;
+use crate::pinned_ca::{PinnedCa, Refused, Subject};
 use crate::text::{java_strip, java_trim};
 use serde::{Deserialize, Serialize};
 
@@ -90,6 +91,24 @@ impl StoredConfig {
         non_blank(self.tls_ca_pem.as_deref())
     }
 
+    /// `SiemDelivery.pinnedCa`: the collector CA `protocol` verifies against, **checked current now** — the
+    /// save checked it once, and a CA expires while its row sits unchanged. `None` for another protocol or
+    /// when none is pinned.
+    ///
+    /// # Errors
+    /// The stored bundle no longer reads, or is no longer valid.
+    pub fn trust(&self, protocol: SiemProtocol, now: Instant) -> Result<Option<PinnedCa>, Refused> {
+        if protocol != SiemProtocol::SyslogTls || !self.pins_a_ca() {
+            return Ok(None);
+        }
+        PinnedCa::parse(
+            self.tls_ca_pem.as_deref().unwrap_or_default(),
+            now,
+            Subject::COLLECTOR,
+        )
+        .map(Some)
+    }
+
     /// The row a checked save leaves, over `previous` (`None`: the first save). `sealed_header` is the
     /// header typed with this save, already encrypted.
     #[must_use]
@@ -128,8 +147,10 @@ impl StoredConfig {
         }
         // Leaving TLS drops the CA with it: kept, it would come back unannounced the day TLS is chosen
         // again, for a collector it was perhaps never issued for.
-        if checked.ca == CaChange::Remove {
-            row.tls_ca_pem = None;
+        match &checked.ca {
+            CaChange::Keep => {}
+            CaChange::Remove => row.tls_ca_pem = None,
+            CaChange::Pin(pem) => row.tls_ca_pem = Some(pem.clone()),
         }
         // In capitals, as the screen sends it and the default has always been written.
         row.min_severity = checked.minimum.wire_name().to_owned();
@@ -189,10 +210,12 @@ pub struct SiemConfigRequest {
 }
 
 /// What happens to the stored collector CA.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CaChange {
     Keep,
     Remove,
+    /// A pasted bundle, read and checked (`CollectorCa.parsePasted`), stored as it was read: trimmed.
+    Pin(String),
 }
 
 /// A save every field of which was checked — **before the row is touched**, so a refusal leaves the
@@ -241,20 +264,9 @@ pub enum InvalidConfig {
         "A collector CA applies to syslog over TLS only: the other protocols do not verify a collector's certificate against it."
     )]
     CaForOtherProtocol,
-    /// **Fail closed**: reading and checking a CA bundle (Java's `CollectorCa`, BouncyCastle) is not in
-    /// this control plane yet, and storing one it cannot read would leave a TLS collector unverifiable.
-    #[error(
-        "Pinning a collector CA is not available in this control plane yet. Save the configuration without one, or keep the Java control plane for a collector only a private CA vouches for."
-    )]
-    CaUnsupported,
-}
-
-impl InvalidConfig {
-    /// Whether the refusal is about this control plane rather than the input: a 503, not a 400.
-    #[must_use]
-    pub const fn is_unsupported(&self) -> bool {
-        matches!(self, Self::CaUnsupported)
-    }
+    /// The bundle pasted is not one: `CollectorCa`'s sentence.
+    #[error(transparent)]
+    Ca(#[from] Refused),
 }
 
 impl SiemConfigRequest {
@@ -267,12 +279,16 @@ impl SiemConfigRequest {
         protocol_of(self.protocol.as_deref())
     }
 
-    /// Every other field, checked for `protocol`.
+    /// Every other field, checked for `protocol` — a pasted CA read and checked current at `now`.
     ///
     /// # Errors
     /// The first field refused, in Java's order: the minimum, the endpoint's length and form, the
     /// header, the collector CA.
-    pub fn check(&self, protocol: SiemProtocol) -> Result<CheckedConfig, InvalidConfig> {
+    pub fn check(
+        &self,
+        protocol: SiemProtocol,
+        now: Instant,
+    ) -> Result<CheckedConfig, InvalidConfig> {
         let minimum = match self.min_severity.as_deref() {
             None => MinimumSeverity::High,
             Some(text) if java_strip(text).is_empty() => MinimumSeverity::High,
@@ -317,10 +333,14 @@ impl SiemConfigRequest {
         if ca_given && protocol != SiemProtocol::SyslogTls {
             return Err(InvalidConfig::CaForOtherProtocol);
         }
-        if ca_given {
-            return Err(InvalidConfig::CaUnsupported);
-        }
-        let ca = if protocol != SiemProtocol::SyslogTls || self.tls_ca_pem.is_some() {
+        let ca = if ca_given {
+            let pem = self.tls_ca_pem.as_deref().unwrap_or_default();
+            CaChange::Pin(
+                PinnedCa::parse_pasted(pem, now, Subject::COLLECTOR)?
+                    .pem()
+                    .to_owned(),
+            )
+        } else if protocol != SiemProtocol::SyslogTls || self.tls_ca_pem.is_some() {
             CaChange::Remove
         } else {
             CaChange::Keep
@@ -353,14 +373,25 @@ pub struct Collector {
     pub endpoint: SiemEndpoint,
     /// The stored header, still sealed; read only for a webhook.
     pub sealed_header: Option<String>,
-    pub pins_a_ca: bool,
+    /// The collector CA syslog over TLS verifies it against, checked current.
+    pub trust: Option<PinnedCa>,
+}
+
+/// Why the collector being left cannot be read — and so is not told.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum UnreadableCollector {
+    #[error(transparent)]
+    Endpoint(#[from] InvalidEndpoint),
+    /// A lapsed CA must not vouch for the collector, even for a last message.
+    #[error(transparent)]
+    Ca(#[from] Refused),
 }
 
 impl Collector {
     /// # Errors
-    /// The stored endpoint no longer reads for its protocol: there is no collector to tell, and the
-    /// delivery would refuse it too.
-    pub fn of(row: &StoredConfig) -> Result<Option<Self>, InvalidEndpoint> {
+    /// The stored endpoint no longer reads for its protocol, or its CA is no longer valid at `now`: there is
+    /// no collector to tell, and the delivery would refuse it too.
+    pub fn of(row: &StoredConfig, now: Instant) -> Result<Option<Self>, UnreadableCollector> {
         let (Some(protocol), Some(endpoint)) = (row.protocol(), row.endpoint.as_deref()) else {
             return Ok(None);
         };
@@ -375,7 +406,7 @@ impl Collector {
                 .auth_header
                 .clone()
                 .filter(|_| protocol.carries_headers()),
-            pins_a_ca: protocol == SiemProtocol::SyslogTls && row.pins_a_ca(),
+            trust: row.trust(protocol, now)?,
         }))
     }
 
@@ -433,8 +464,8 @@ pub fn audit_description(saved: &StoredConfig, notice: &str) -> String {
 }
 
 /// What the screen reads. **The header is not here, only whether one is set**; the pinned CA is, being
-/// public. Its subject and earliest expiry are `null` here: reading a certificate is not in this control
-/// plane yet.
+/// public, with its first subject and earliest expiry — read without the dates, so a lapsed one is shown to
+/// be replaced, and `null` for a stored text that no longer reads.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SiemConfigView {
@@ -468,6 +499,11 @@ impl Default for SiemConfigView {
 
 impl From<&StoredConfig> for SiemConfigView {
     fn from(row: &StoredConfig) -> Self {
+        let ca = row
+            .tls_ca_pem
+            .as_deref()
+            .filter(|pem| non_blank(Some(pem)))
+            .and_then(|pem| PinnedCa::read(pem, Subject::COLLECTOR).ok());
         Self {
             enabled: row.enabled,
             protocol: row.protocol.clone(),
@@ -475,8 +511,8 @@ impl From<&StoredConfig> for SiemConfigView {
             has_auth_header: non_blank(row.auth_header.as_deref()),
             min_severity: row.min_severity.clone(),
             tls_ca_pem: row.tls_ca_pem.clone(),
-            tls_ca_subject: None,
-            tls_ca_not_after: None,
+            tls_ca_subject: ca.as_ref().map(|ca| ca.subject().to_owned()),
+            tls_ca_not_after: ca.as_ref().map(PinnedCa::not_after),
             updated_at: Some(row.updated_at),
         }
     }
@@ -508,14 +544,28 @@ impl SiemTestRequest {
         }
     }
 
-    /// Whether the test would verify against a pinned CA: the one on the form, else the stored one.
-    #[must_use]
-    pub fn pins_a_ca(&self, protocol: SiemProtocol, stored: Option<&StoredConfig>) -> bool {
-        protocol == SiemProtocol::SyslogTls
-            && match self.tls_ca_pem.as_deref() {
-                Some(pem) => non_blank(Some(pem)),
-                None => stored.is_some_and(StoredConfig::pins_a_ca),
+    /// The CA the test verifies against: the one on the form — a paste — else the stored one, read as it was
+    /// accepted; `None` for another protocol, or when none is given or stored (blank on the form: the
+    /// default store).
+    ///
+    /// # Errors
+    /// The bundle does not read, or is not valid at `now`.
+    pub fn trust(
+        &self,
+        protocol: SiemProtocol,
+        stored: Option<&StoredConfig>,
+        now: Instant,
+    ) -> Result<Option<PinnedCa>, Refused> {
+        if protocol != SiemProtocol::SyslogTls {
+            return Ok(None);
+        }
+        match self.tls_ca_pem.as_deref() {
+            Some(pem) if non_blank(Some(pem)) => {
+                PinnedCa::parse_pasted(pem, now, Subject::COLLECTOR).map(Some)
             }
+            Some(_) => Ok(None),
+            None => stored.map_or(Ok(None), |row| row.trust(protocol, now)),
+        }
     }
 }
 

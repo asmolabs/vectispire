@@ -25,6 +25,9 @@ use vectispire_server::{AppState, router};
 use vectispire_storage::fixtures;
 use vectispire_storage::{Database, users};
 
+mod common;
+mod fake_smtp;
+
 #[rustfmt::skip]
 mod jvm {
     pub const WORKBOOK_BASE64: &str = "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";
@@ -79,6 +82,11 @@ struct App {
 
 impl App {
     async fn new(name: &str) -> Self {
+        Self::with_mail(name, None).await
+    }
+
+    /// The application with a mail relay, for the weekly reminders.
+    async fn with_mail(name: &str, relay: Option<vectispire_server::mail::Relay>) -> Self {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL")
             .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
         let db = fixtures::migrated_database(&url, &format!("vectispire_rust_checklists_{name}"))
@@ -92,7 +100,10 @@ impl App {
             )
             .expect("key")
         };
-        let state = AppState::new(db.clone(), Clock::fixed(now()), vec![key]).expect("state");
+        let state = AppState::new(db.clone(), Clock::fixed(now()), vec![key])
+            .expect("state")
+            .with_mail(relay)
+            .expect("mail");
         let router = router(state.clone(), None)
             .layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
         let hash = vectispire_crypto::hash_password_with(PASSWORD, 64, 1, 1).expect("hash");
@@ -1823,4 +1834,146 @@ async fn the_relay_answers_a_draft_from_a_repository_s_new_evidence() {
         .call(Method::GET, &format!("{base}/1"), &app.user, None)
         .await;
     assert_eq!(again.body["checklist"]["edition"], edition);
+}
+
+/// The weekly reminders (decision 0044), started by the composition the binary starts: the contact linked to a
+/// profile is written to at its own address with its lines, the CISO about the profile nobody is linked to —
+/// once a week each, the audit log the ledger.
+#[tokio::test]
+async fn the_weekly_reminders_write_to_each_contact_and_to_the_cisos_once_a_week() {
+    let smtp = fake_smtp::FakeSmtp::start(fake_smtp::Options {
+        starttls: false,
+        ..fake_smtp::Options::default()
+    })
+    .await;
+    let port = smtp.port.to_string();
+    let relay = vectispire_server::mail::Relay::from_lookup(
+        &|name| match name {
+            "VECTISPIRE_MAIL_HOST" => Some("127.0.0.1".to_owned()),
+            "VECTISPIRE_MAIL_PORT" => Some(port.clone()),
+            "VECTISPIRE_MAIL_STARTTLS" => Some("false".to_owned()),
+            _ => None,
+        },
+        &|_| None,
+        now(),
+    )
+    .expect("configuration");
+    let app = App::with_mail("reminders", relay).await;
+    app.published("release").await;
+    let project = fixtures::project(&app.db, "Ledger", now())
+        .await
+        .expect("project");
+    let repository = fixtures::repository(&app.db, "https://git.example/ledger.git", "ledger")
+        .await
+        .expect("repo");
+    fixtures::file_in_project(&app.db, true, repository, project)
+        .await
+        .expect("filed");
+    let opened = app
+        .call(
+            Method::POST,
+            &format!("/api/v1/projects/{project}/checklists"),
+            &app.lead,
+            Some(json!({"template": "release", "version": 1})),
+        )
+        .await;
+    assert_eq!(opened.status, StatusCode::CREATED, "{}", opened.body);
+    fixtures::execute(
+        &app.db,
+        "update t_user set email = 'lead@example.org' where username = 'lead'",
+    )
+    .await
+    .expect("address");
+    fixtures::execute(
+        &app.db,
+        "update t_user set email = 'ciso@example.org' where username = 'ciso'",
+    )
+    .await
+    .expect("address");
+    let linked = app
+        .call(
+            Method::PUT,
+            &format!("/api/v1/projects/{project}/checklists/contacts/SECURITY%20OFFICER"),
+            &app.lead,
+            Some(json!({"accountId": app.lead_id})),
+        )
+        .await;
+    assert_eq!(linked.status, StatusCode::OK, "{}", linked.body);
+    vectispire_storage::settings::put(&app.db, "checklist_reminders_enabled", "true")
+        .await
+        .expect("switched on");
+
+    let jobs = vectispire_server::maintenance::spawn(&app.state);
+    let mut marked = 0;
+    for _ in 0..100 {
+        marked = app.audited("CHECKLIST_REMINDER_SENT").await;
+        if marked == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    for job in jobs {
+        job.handle.abort();
+    }
+    assert_eq!(
+        marked, 2,
+        "the started tasks never wrote the week's reminders"
+    );
+    let ciso: i64 = fixtures::scalar(&app.db, "select id from t_user where username = 'ciso'")
+        .await
+        .expect("id");
+    let resources = fixtures::texts(
+        &app.db,
+        "select resource_id from t_audit_log where operation_type = 'CHECKLIST_REMINDER_SENT' order by resource_id",
+    )
+    .await
+    .expect("entries");
+    assert_eq!(
+        resources,
+        vec![
+            format!("2026-09-28/ciso/{ciso}"),
+            format!("2026-09-28/contact/{}", app.lead_id)
+        ]
+    );
+    let mut messages = smtp.messages();
+    messages.sort_by_key(|session| session.recipients.clone());
+    assert_eq!(messages.len(), 2);
+    assert_eq!(
+        messages[0].recipients,
+        vec!["<ciso@example.org>".to_owned()]
+    );
+    assert_eq!(
+        messages[0].decoded_header("Subject").as_deref(),
+        Some("[Vectispire] 1 checklist profile without a contact")
+    );
+    assert!(
+        messages[0]
+            .body()
+            .contains("profile Development lead — 3 lines: no account is linked to it"),
+        "{}",
+        messages[0].body()
+    );
+    assert_eq!(
+        messages[1].recipients,
+        vec!["<lead@example.org>".to_owned()]
+    );
+    assert_eq!(
+        messages[1].decoded_header("Subject").as_deref(),
+        Some("[Vectispire] 2 checklist lines wait for you")
+    );
+    assert!(
+        messages[1]
+            .body()
+            .contains("Project \"Ledger\", profile Security officer — 2 lines"),
+        "{}",
+        messages[1].body()
+    );
+
+    // Once a week: the log says each went, whatever this process remembers.
+    let mut ledger = vectispire_server::reminders::Ledger::default();
+    assert_eq!(
+        vectispire_server::reminders::run_once(&app.state, &mut ledger).await,
+        0
+    );
+    assert_eq!(smtp.messages().len(), 2);
 }

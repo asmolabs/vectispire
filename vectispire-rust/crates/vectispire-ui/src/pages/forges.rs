@@ -138,7 +138,13 @@ pub fn ForgeConnectionTable(
                             td { "{row.base_url}"
                                 if let Some(owner) = &row.owner { " · {owner}" }
                                 if row.internal_network { br {} small { {Words::ForgesInternal.get(l)} } }
-                                if row.ca_pinned { br {} small { class: "warning", {Words::ForgesCaPinned.get(l)} } }
+                                if row.ca_pinned {
+                                    br {}
+                                    match (&row.ca_subject, row.ca_not_after) {
+                                        (Some(subject), Some(until)) => rsx! { small { {fill(Words::ForgesCaPinned.get(l), &[("subject", subject), ("date", &day(until))])} } },
+                                        _ => rsx! { small { class: "warning", {Words::ForgesCaUnreadable.get(l)} } },
+                                    }
+                                }
                             }
                             td {
                                 code { "{row.credential_kind}" }
@@ -195,6 +201,7 @@ pub fn NewConnectionForm(lang: Lang, on_create: EventHandler<ForgeConnectionRequ
     let mut base_url = use_signal(String::new);
     let mut owner = use_signal(String::new);
     let mut internal = use_signal(|| false);
+    let mut ca = use_signal(String::new);
     let mut token = use_signal(String::new);
     let submit = move |event: FormEvent| {
         event.prevent_default();
@@ -208,7 +215,7 @@ pub fn NewConnectionForm(lang: Lang, on_create: EventHandler<ForgeConnectionRequ
                 None
             },
             internal_network: Some(internal()),
-            ca_pem: None,
+            ca_pem: Some(ca()).filter(|pem| !pem.trim().is_empty()),
             token: Some(token()),
         });
         // Forgotten at once, whatever the server answers: a refused token is pasted again.
@@ -236,6 +243,9 @@ pub fn NewConnectionForm(lang: Lang, on_create: EventHandler<ForgeConnectionRequ
                 input { r#type: "checkbox", checked: internal(), onchange: move |e| internal.set(e.checked()) }
                 {Words::ForgesInternalNetwork.get(l)}
                 br {} small { {Words::ForgesInternalHint.get(l)} } }
+            label { {Words::ForgesCaPem.get(l)}
+                textarea { rows: "4", value: "{ca}", oninput: move |e| ca.set(e.value()) }
+                small { {Words::ForgesCaPemHint.get(l)} } }
             label { {Words::ForgesToken.get(l)}
                 input { r#type: "password", value: "{token}", required: true, autocomplete: "new-password",
                     oninput: move |e| token.set(e.value()) }

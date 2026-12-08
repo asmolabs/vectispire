@@ -69,5 +69,15 @@ pub fn spawn(state: &AppState) -> Vec<Job> {
             name: "threat-feeds",
             handle: crate::threat_feeds::spawn(state.clone()),
         },
+        // The weekly posture report, offered hourly: the audit log's entry since Monday says whether it went.
+        Job {
+            name: "posture-digest",
+            handle: crate::posture_digest::spawn(state.clone()),
+        },
+        // The weekly checklist reminders, offered hourly: one audit entry per recipient and week.
+        Job {
+            name: "checklist-reminders",
+            handle: crate::reminders::spawn(state.clone()),
+        },
     ]
 }

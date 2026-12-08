@@ -354,6 +354,38 @@ impl StoredReview {
     }
 }
 
+/// Why the newest review has no document (409): **a failed run has no PDF** — "the model could not be
+/// reached" under an OWASP title is an artefact that looks like a report and says nothing, and a file is
+/// forwarded away from the screen that explains it.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum NoDocument {
+    #[error("The report is still being written. Export it once the model has answered.")]
+    StillWriting,
+    #[error("The last run did not produce a report: {0}")]
+    Failed(String),
+    /// A failed row with no reason recorded — Java writes "…: null".
+    #[error("The last run did not produce a report.")]
+    FailedUnexplained,
+}
+
+impl StoredReview {
+    /// The model's text, when the review is a report as of `now` — completed; running and failed are
+    /// refused, a running one past its deadline read as failed.
+    ///
+    /// # Errors
+    /// The review is still under way, or did not complete.
+    pub fn document(&self, now: Instant) -> Result<&str, NoDocument> {
+        let (status, error) = self.effective(now);
+        if status == ReviewStatus::Running.wire_name() {
+            return Err(NoDocument::StillWriting);
+        }
+        if status != ReviewStatus::Completed.wire_name() {
+            return Err(error.map_or(NoDocument::FailedUnexplained, NoDocument::Failed));
+        }
+        Ok(self.response.as_deref().unwrap_or_default())
+    }
+}
+
 /// Where a cited identifier leads: the issue when exactly one carries it, and how many do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

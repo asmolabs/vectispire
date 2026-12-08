@@ -14,6 +14,7 @@ use vectispire_domain::forges::{
     Probe, RefusalReason, too_old,
 };
 use vectispire_domain::outbound::Policy;
+use vectispire_domain::pinned_ca::PinnedCa;
 
 /// Where and how to reach the forge.
 #[derive(Debug, Clone)]
@@ -22,7 +23,8 @@ pub struct Target {
     /// GitHub's organisation or user; `None` for GitLab.
     pub owner: Option<String>,
     pub policy: Policy,
-    pub ca_pinned: bool,
+    /// The CA pinned for the server, trusted in place of the public CAs; `None` for the webpki roots.
+    pub trust: Option<PinnedCa>,
 }
 
 impl Target {
@@ -54,6 +56,7 @@ pub(crate) async fn get(
             label,
             headers,
             body: None,
+            trust: target.trust.as_ref(),
         })
         .await
 }
@@ -84,12 +87,6 @@ pub async fn probe(
     target: &Target,
     token: &str,
 ) -> Result<Probe, ConnectionRefusal> {
-    if target.ca_pinned {
-        return Err(ConnectionRefusal::new(
-            RefusalReason::Unreachable,
-            "A CA is pinned for this server, and this build does not honour a pinned CA yet: the token is not presented rather than verified against the runtime's trust store instead.",
-        ));
-    }
     match target.address.edition.kind() {
         ForgeKind::Gitlab => gitlab(state, target, token).await,
         ForgeKind::Github => github(state, target, token).await,

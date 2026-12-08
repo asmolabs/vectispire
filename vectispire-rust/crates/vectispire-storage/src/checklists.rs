@@ -1849,3 +1849,17 @@ pub async fn project_of_repository(db: &Database, repository: i64) -> Result<Opt
     });
     Ok(project.flatten())
 }
+
+/// Every draft revision, by project — `findByStatusOrderByProjectIdAsc(DRAFT)`: what the weekly reminders read.
+pub async fn drafts(db: &Database) -> Result<Vec<ChecklistRow>> {
+    let rows: Vec<ChecklistRecord> = on!(db, |pool, engine| {
+        sqlx::query_as(&engine.sql(&format!(
+            "{} where status = ? order by project_id, id",
+            checklist_select(engine)
+        )))
+        .bind("draft")
+        .fetch_all(pool)
+        .await?
+    });
+    Ok(rows.into_iter().map(Into::into).collect())
+}

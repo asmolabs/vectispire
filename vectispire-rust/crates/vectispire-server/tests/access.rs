@@ -73,7 +73,15 @@ impl App {
             Default::default(),
             vectispire_server::outbound::Outbound::unrestricted(),
         )
-        .expect("state");
+        .expect("state")
+        // The per-address bucket (ten a minute, `tests/single_sign_on.rs`) would refuse the eleventh code
+        // these cases send from one address in one instant: what they test is the account's and the
+        // challenge's own budget behind it — Java's suite resets its limiter for the same reason.
+        .with_sign_in_bucket(vectispire_server::sign_in_bucket::SignInBucket::new(
+            10_000,
+            vectispire_domain::instant::Duration::minutes(1),
+        ))
+        .expect("not shared yet");
         let router =
             router(state, None).layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 9], 4242))));
         Self { router, db }

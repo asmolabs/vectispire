@@ -538,7 +538,7 @@ fn settings_read_as_java_reads_them_absent_is_the_default_and_a_cleared_row_is_e
 }
 
 #[test]
-fn a_channel_is_configured_by_its_destination_teams_by_its_switch_too_and_mail_never_here() {
+fn a_channel_is_configured_by_its_destination_teams_by_its_switch_too_and_mail_by_its_relay() {
     let all = settings(&[
         (setting::WEBHOOK_URL.key, "https://a"),
         (setting::TEAMS_WEBHOOK_URL.key, "https://b"),
@@ -551,7 +551,18 @@ fn a_channel_is_configured_by_its_destination_teams_by_its_switch_too_and_mail_n
         .copied()
         .filter(|k| all.is_configured(*k))
         .collect();
-    assert_eq!(configured, DELIVERED);
+    // Mail needs the relay as well as recipients: Java's "both halves, because either alone sends nothing".
+    assert_eq!(configured, DELIVERED[..4]);
+    let relayed = all.clone().with_mail_relay(MailRelay::Configured);
+    assert!(relayed.is_configured(ChannelKind::Mail));
+    // Recipients `String.trim`med, the empty ones dropped: commas alone are no recipient.
+    let no_one =
+        settings(&[(setting::MAIL_RECIPIENTS.key, " , ,")]).with_mail_relay(MailRelay::Configured);
+    assert!(!no_one.is_configured(ChannelKind::Mail));
+    assert_eq!(
+        settings(&[(setting::MAIL_RECIPIENTS.key, " a@x.org ,,b@y.org")]).mail_recipients(),
+        vec!["a@x.org".to_owned(), "b@y.org".to_owned()]
+    );
 
     let teams_off = settings(&[
         (setting::TEAMS_WEBHOOK_URL.key, "https://b"),

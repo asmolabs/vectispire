@@ -37,6 +37,16 @@ use vectispire_storage::audit::Record;
 use vectispire_storage::owasp::{self as store, OpenCount, Outcome, ReportedScan};
 use vectispire_storage::{rule_sets, settings_admin};
 
+impl From<vectispire_domain::owasp::review::NoDocument> for ApiError {
+    fn from(refused: vectispire_domain::owasp::review::NoDocument) -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            ProblemCode::Conflict,
+            refused.to_string(),
+        )
+    }
+}
+
 impl From<ReviewRefused> for ApiError {
     fn from(refused: ReviewRefused) -> Self {
         Self::new(

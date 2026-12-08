@@ -67,6 +67,19 @@ impl Role {
     pub const fn approves(self) -> bool {
         self.can_approve_triage() || self.is_administrative()
     }
+
+    /// Too much to hand over on an identity provider's claim — `ExternalIdentityService.privileged`:
+    /// **everything but a plain account**. A CISO rewrites the gate policy, an auditor reads every
+    /// account's actions, a security champion's dismissals settle: none is bound by name to whoever
+    /// claims it, by single sign-on or by SCIM, unless the operator allows privileged linking.
+    #[must_use]
+    pub const fn is_privileged(self) -> bool {
+        self.is_administrative()
+            || self.governs_platform()
+            || self.has_global_security_scope()
+            || self.can_write_governance()
+            || self.can_approve_triage()
+    }
 }
 
 #[cfg(test)]

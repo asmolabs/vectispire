@@ -13,16 +13,19 @@ targets = [
 yanked = "deny"
 unmaintained = "all"
 ignore = [
-    # The Marvin attack is a timing side channel against whoever holds an RSA *private* key.
-    # sqlx-mysql only *encrypts* the password to the server's public key, on a connection without
-    # TLS: no private-key operation runs here. A deployment reaches MySQL over TLS anyway.
-    { id = "RUSTSEC-2023-0071", reason = "rsa: sqlx-mysql encrypts to a public key only; no private-key operation runs" },
+    # The Marvin attack is a timing side channel against whoever holds an RSA *private* key, in the
+    # `rsa` crate. sqlx-mysql only *encrypts* the password to the server's public key, on a connection
+    # without TLS: no private-key operation runs here. A deployment reaches MySQL over TLS anyway.
+    # Single sign-on's RS256 ID tokens are *verified* — a public-key operation — and on `ring`
+    # (`vectispire_crypto::oidc`), not on `rsa`: this process holds no RSA private key at all.
+    { id = "RUSTSEC-2023-0071", reason = "rsa: sqlx-mysql encrypts to a public key only; OIDC verifies RS256 on ring; no RSA private-key operation runs" },
 ]
 
 [licenses]
 confidence-threshold = 0.9
 unused-allowed-license = "deny"
 allow = [
+    "0BSD",                # quoted_printable (lettre's body encoding): BSD without even the notice to keep
     "Apache-2.0",
     "BSD-2-Clause",
     "BSD-3-Clause",

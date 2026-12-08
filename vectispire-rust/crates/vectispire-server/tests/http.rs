@@ -157,10 +157,14 @@ const ROUTES: &[(Method, &str)] = &[
     (Method::GET, "/api/v1/auth/me"),
     (Method::DELETE, "/api/v1/auth/session"),
     (Method::POST, "/api/v1/auth/change-password"),
+    // Single sign-on's browser routes: anonymous, and absent here — no provider is configured.
+    (Method::GET, "/oauth2/authorization/oidc"),
+    (Method::GET, "/login/oauth2/code/oidc"),
     (Method::GET, "/api/v1/audit-log"),
     (Method::GET, "/api/v1/audit-log/operation-types"),
     (Method::GET, "/api/v1/audit-log/verify"),
     (Method::GET, "/api/v1/compliance/summary"),
+    (Method::GET, "/api/v1/compliance/export.pdf"),
     (Method::GET, "/api/v1/compliance/frameworks/dora"),
     (Method::GET, "/api/v1/compliance/scope"),
     (Method::PUT, "/api/v1/compliance/scope/repositories/1"),
@@ -255,6 +259,12 @@ const ROUTES: &[(Method, &str)] = &[
     (Method::GET, "/api/v1/gate/verdicts"),
     (Method::GET, "/api/v1/targets/repository/1/issues.sarif"),
     (Method::GET, "/api/v1/targets/repository/1/issues.csv"),
+    (Method::GET, "/api/v1/targets/repository/1/posture.pdf"),
+    (Method::GET, "/api/v1/history/repositories/1/export.pdf"),
+    (
+        Method::GET,
+        "/api/v1/repositories/1/owasp-review/export.pdf",
+    ),
     (Method::GET, "/api/v1/targets/repository/1/issues.csaf.json"),
     (Method::GET, "/api/v1/targets/repository/1/vex"),
     (Method::GET, "/api/v1/csaf/scans/1/csaf.json"),
@@ -3160,7 +3170,7 @@ async fn a_result_is_refused_unsigned_from_a_pinned_agent_unreadable_or_too_larg
 }
 
 #[tokio::test]
-async fn the_relay_retries_abandons_and_leaves_what_it_cannot_deliver_to_java() {
+async fn the_relay_retries_abandons_and_leaves_what_it_does_not_deliver() {
     let app = App::new("outbox_relay").await;
     for (id, kind, payload, attempts, status, sent_at) in [
         (
@@ -3179,10 +3189,10 @@ async fn the_relay_retries_abandons_and_leaves_what_it_cannot_deliver_to_java() 
             "pending",
             "null",
         ),
-        // Java's own: a mail notification, which only Java's relay delivers yet.
+        // A type this build delivers nothing of — a newer version's, during an upgrade: not ours to spend.
         (
             "00000000-0000-4000-8000-000000000003",
-            "scan_delta_mail",
+            "scan_delta_pager",
             "{}",
             0,
             "pending",
@@ -3244,7 +3254,7 @@ async fn the_relay_retries_abandons_and_leaves_what_it_cannot_deliver_to_java() 
     );
     assert_eq!(
         rows[2].1, "pending|0|-|none",
-        "Java's message is not ours to spend"
+        "a type this build does not deliver is not ours to spend"
     );
     // Not due again until its wait has passed.
     assert_eq!(

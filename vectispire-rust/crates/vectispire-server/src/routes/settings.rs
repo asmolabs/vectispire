@@ -59,11 +59,6 @@ impl From<SaveRefusal> for ApiError {
             SaveRefusal::Invalid(detail) => Self::bad_request(detail),
             SaveRefusal::Forbidden(detail) => Self::forbidden(detail),
             SaveRefusal::IntegrationDisabled(key) => integration_disabled(&key),
-            SaveRefusal::Unavailable(detail) => Self::new(
-                StatusCode::SERVICE_UNAVAILABLE,
-                ProblemCode::Unavailable,
-                detail,
-            ),
         }
     }
 }
@@ -108,7 +103,7 @@ pub async fn update(
 ) -> ApiResult<Json<Updated>> {
     let body = members(body)?;
     let snapshot = store::snapshot(&state.db).await?;
-    let plan = settings::plan(&body, caller.account.role, &snapshot)?;
+    let plan = settings::plan(&body, caller.account.role, &snapshot, state.clock.now())?;
     if let Some((provider, url)) = &plan.internal_destination {
         hold_internal(&state, *provider, url).await?;
     }
@@ -327,25 +322,35 @@ pub async fn ticket_webhook_secret(
     }))
 }
 
-/// `GET /api/v1/settings/ticket-ca`: nothing pinned is answered; a pinned CA is not read by this build
-/// (`PinnedCa` is not ported) and fails closed rather than be shown as unreadable.
+/// `GET /api/v1/settings/ticket-ca`: whether a CA is pinned, its first certificate's subject and the bundle's
+/// earliest expiry — read without the dates, so a lapsed CA is shown to be replaced; a stored text that no
+/// longer reads as a CA (a row edited by hand) is pinned with neither. An administrator's: the CA's name maps
+/// the internal PKI the tracker's URL, withheld from other roles, sits behind.
 pub async fn ticket_ca(
     State(state): State<AppState>,
     _caller: Caller<Administrator>,
 ) -> ApiResult<Json<TicketCaState>> {
     let stored = stored(&state, Setting::TicketCaPem).await?;
-    if java_trim(&stored).is_empty() {
+    let stored = java_trim(&stored);
+    if stored.is_empty() {
         return Ok(Json(TicketCaState {
             pinned: false,
             subject: None,
             not_after: None,
         }));
     }
-    Err(ApiError::new(
-        StatusCode::SERVICE_UNAVAILABLE,
-        ProblemCode::Unavailable,
-        "A tracker CA is pinned, and this version cannot read its certificate to describe it.",
-    ))
+    let read = vectispire_domain::pinned_ca::PinnedCa::read(
+        stored,
+        vectispire_domain::pinned_ca::Subject::TRACKER,
+    )
+    .ok();
+    Ok(Json(TicketCaState {
+        pinned: true,
+        subject: read.as_ref().map(|ca| ca.subject().to_owned()),
+        not_after: read
+            .as_ref()
+            .map(vectispire_domain::pinned_ca::PinnedCa::not_after),
+    }))
 }
 
 /// `POST /api/v1/settings/ollama-test`: what the configured endpoint answers, asked as a real call asks it

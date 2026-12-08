@@ -404,6 +404,7 @@ pub async fn submit_result(
         observed: &observed,
         alongside: &[audit],
         lease_until: now + state.queue.lease,
+        mail_relay: state.mail_relay(),
     };
     let recorded = results::record(&state.db, &submission, now)
         .await

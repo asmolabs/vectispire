@@ -142,6 +142,7 @@ pub async fn available_models(state: &AppState, model: &ModelSettings) -> Vec<St
                 label,
                 headers: &headers,
                 body: None,
+                trust: None,
             })
             .await
             .map_err(|e| ModelError::Failed(e.to_string()))?;
@@ -192,6 +193,7 @@ pub async fn chat(
             label,
             headers: &headers,
             body: Some(&body),
+            trust: None,
         })
         .await
         .map_err(|e| ModelError::Failed(e.to_string()))?;

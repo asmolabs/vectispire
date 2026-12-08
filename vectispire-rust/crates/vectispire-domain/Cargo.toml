@@ -23,6 +23,7 @@ thiserror.workspace = true
 # A checklist template's words are NFKC-normalised before they identify an item (`checklists::text`).
 unicode-normalization.workspace = true
 uuid = { workspace = true, features = ["serde"] }
+x509-cert.workspace = true
 
 
 [lints]

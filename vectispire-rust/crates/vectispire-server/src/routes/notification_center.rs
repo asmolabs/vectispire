@@ -15,7 +15,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use vectispire_domain::integrations::{Integration, IntegrationDisabled};
 use vectispire_domain::notification_center::{self, ChannelStatus, NOT_DELIVERED, TestResult};
-use vectispire_domain::notifications::{ChannelKind, DELIVERED};
+use vectispire_domain::notifications::ChannelKind;
 use vectispire_storage::notifications as store;
 
 fn integration_of(kind: ChannelKind) -> Integration {
@@ -34,7 +34,9 @@ pub async fn channels(
     State(state): State<AppState>,
     _caller: Caller<AnyAccount>,
 ) -> ApiResult<Json<Vec<ChannelStatus>>> {
-    let settings = store::settings(&state.db).await?;
+    let settings = store::settings(&state.db)
+        .await?
+        .with_mail_relay(state.mail_relay());
     let mut on = Vec::new();
     for kind in ChannelKind::ALL {
         if store::switched_on(&state.db, *kind).await? {
@@ -63,14 +65,16 @@ pub async fn test(
     if !store::switched_on(&state.db, kind).await? {
         return Err(IntegrationDisabled(integration_of(kind)).into());
     }
-    let settings = store::settings(&state.db).await?;
+    let settings = store::settings(&state.db)
+        .await?
+        .with_mail_relay(state.mail_relay());
     let result = |success: bool, message: String| TestResult {
         kind,
         success,
         message,
         tested_at: now,
     };
-    if !settings.is_configured(kind) || !DELIVERED.contains(&kind) {
+    if !settings.is_configured(kind) {
         return Ok(Json(result(
             false,
             "Channel is not configured with a destination URL/recipient.".to_owned(),
@@ -83,6 +87,7 @@ pub async fn test(
         keys: &state.keys,
         http: state.http.as_ref(),
         public_url: state.scanning.public_url.as_deref(),
+        mail: state.mail.as_deref(),
     };
     match crate::notify::deliver(&channels, kind.outbox_type(), &payload, None, now).await {
         Ok(()) => Ok(Json(result(

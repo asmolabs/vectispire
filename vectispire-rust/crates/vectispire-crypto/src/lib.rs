@@ -9,6 +9,7 @@ pub mod attestation;
 mod cipher;
 pub mod cosign;
 mod key;
+pub mod oidc;
 mod password;
 pub mod sealing;
 pub mod signing_record;

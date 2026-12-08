@@ -753,3 +753,19 @@ pub async fn repository(
         )
     })
 }
+
+/// The repository's open issues, every one of them — `IssueCatalog.countByStateAndRepository("open", id)`,
+/// the figure a report's PDF prints beside its provenance. The repository was already checked visible.
+pub async fn open_issue_count(db: &Database, repository: RepositoryId) -> Result<i64> {
+    on!(db, |pool, engine| {
+        let text = format!(
+            "select {} from t_issue where repo_id = ? and state = 'open'",
+            engine.as_bigint("count(*)")
+        );
+        let (count,): (i64,) = sqlx::query_as(&engine.sql(&text))
+            .bind(repository.0)
+            .fetch_one(pool)
+            .await?;
+        Ok(count)
+    })
+}

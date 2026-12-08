@@ -5,7 +5,8 @@
 //!
 //! **TLS** is layered on the pinned connection with the host **as written**, so SNI and the certificate's
 //! verification are about the name the operator typed. Hostname verification is always on, TLS 1.3 and
-//! 1.2 only, and the trust store is the webpki roots — the one the HTTP sender uses. **One connection per
+//! 1.2 only, and the trust store is the webpki roots — the one the HTTP sender uses — or, for a collector
+//! whose CA is pinned, that CA **alone** ([`SyslogSender::pinned`]). **One connection per
 //! message**: at the relay's twenty a minute a pooled one would save little, and would turn "we checked
 //! this destination" into "we checked it once".
 //!
@@ -68,6 +69,28 @@ impl SyslogSender {
             roots: Arc::new(roots),
             ..Self::new()
         }
+    }
+
+    /// This sender trusting the collector's pinned CA **in place of** its roots — Java's `pinnedTls`: the public
+    /// CAs are exactly what the pin excludes. Built per message, so a CA just replaced is the one used.
+    ///
+    /// # Errors
+    /// A certificate the TLS stack refuses as an anchor: "the pinned CA could not be loaded".
+    pub fn pinned(&self, ca: &vectispire_domain::pinned_ca::PinnedCa) -> Result<Self, SendError> {
+        let mut roots = RootCertStore::empty();
+        for anchor in ca.anchors() {
+            roots
+                .add(tokio_rustls::rustls::pki_types::CertificateDer::from(
+                    anchor.der.clone(),
+                ))
+                .map_err(|unusable| {
+                    failure(format!("the pinned CA could not be loaded ({unusable})."))
+                })?;
+        }
+        Ok(Self {
+            roots: Arc::new(roots),
+            timeout: self.timeout,
+        })
     }
 
     /// A test's shorter bound.

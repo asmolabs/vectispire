@@ -7,6 +7,7 @@ use crate::{Database, StorageError, inventory, notifications, on, outbox, reacti
 use vectispire_domain::dependency_graph::DependencyGraph;
 use vectispire_domain::ingest::Observed;
 use vectispire_domain::instant::Instant;
+use vectispire_domain::notifications::MailRelay;
 use vectispire_domain::outbox::Outgoing;
 use vectispire_domain::reactions::Evidence;
 use vectispire_domain::scan::ScanStatus;
@@ -26,6 +27,8 @@ pub struct Submission<'a> {
     pub alongside: &'a [Outgoing],
     /// The lease the write holds the scan under until it commits.
     pub lease_until: Instant,
+    /// Whether the deployment has a mail relay: mail is a channel only then.
+    pub mail_relay: MailRelay,
 }
 
 /// What became of a result.
@@ -77,6 +80,7 @@ async fn write(
         observed,
         alongside,
         lease_until,
+        mail_relay,
     } = *submission;
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
@@ -206,8 +210,9 @@ async fn write(
         }
         // And what the scan changed, one row per listening destination: written here, never after,
         // a notification queued one line later is lost by the very crash the outbox exists to cover.
-        let listeners =
-            notifications::listeners_in(&mut transaction, observed.observation.target).await?;
+        let listeners = notifications::listeners_in(&mut transaction, observed.observation.target)
+            .await?
+            .with_mail_relay(mail_relay);
         let addressed = listeners
             .route(&notifications::delta(scan_id, &fold))
             .map_err(|e| {

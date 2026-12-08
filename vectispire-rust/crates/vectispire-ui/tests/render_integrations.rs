@@ -39,6 +39,8 @@ fn connection(state: ConnectionState) -> ForgeConnectionView {
         owner: None,
         internal_network: true,
         ca_pinned: false,
+        ca_subject: None,
+        ca_not_after: None,
         credential_kind: "github_classic".into(),
         scopes: Some(vec!["repo".into()]),
         can_write: Some(true),
@@ -135,7 +137,15 @@ fn Host(props: HostProps) -> Element {
             rsx! { IntegrationTable { lang, rows, may_switch: props.governs, on_switch: move |_| {} } }
         }
         "forges" => rsx! {
-            ForgeConnectionTable { lang, rows: vec![connection(ConnectionState::Active), ForgeConnectionView { id: uuid::Uuid::from_u128(1), ..connection(ConnectionState::Suspended) }], on_action: move |_| {} }
+            ForgeConnectionTable { lang, rows: vec![
+                ForgeConnectionView {
+                    ca_pinned: true,
+                    ca_subject: Some("CN=Corp Root".into()),
+                    ca_not_after: Some(at()),
+                    ..connection(ConnectionState::Active)
+                },
+                ForgeConnectionView { id: uuid::Uuid::from_u128(1), ca_pinned: true, ..connection(ConnectionState::Suspended) },
+            ], on_action: move |_| {} }
         },
         "candidates" => {
             let page = ForgeCandidatePage {
@@ -243,7 +253,14 @@ fn a_connection_says_what_the_forge_said_never_the_token() {
         "an unreadable namespace is named: {en}"
     );
     assert!(en.contains("3 new, 0 changed, 1 gone"));
+    // A pinned CA by its subject and expiry; one that no longer reads, said so.
+    assert!(
+        en.contains("CA pinned: CN=Corp Root, valid until 2026-09-26"),
+        "{en}"
+    );
+    assert!(en.contains("a CA is pinned and no longer reads: replace it"));
     let fr = render(Lang::Fr, "forges", false);
+    assert!(fr.contains("AC épinglée : CN=Corp Root"));
     assert!(fr.contains("peut écrire"));
     assert!(fr.contains("Découvrir"));
 }

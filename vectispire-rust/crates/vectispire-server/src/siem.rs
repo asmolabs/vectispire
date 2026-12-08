@@ -25,6 +25,7 @@ use vectispire_crypto::{Context, EncryptionKey, FORMAT_PREFIX, SecretState, open
 use vectispire_domain::instant::Instant;
 use vectispire_domain::notifications::jackson_json;
 use vectispire_domain::outbound::Policy;
+use vectispire_domain::pinned_ca::PinnedCa;
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::siem::{
     ALLOW_PRIVATE_DESTINATION, CefEvent, Collector, InvalidConfig, LABEL, NOT_DELIVERED,
@@ -69,6 +70,22 @@ impl Transports<'_> {
         policy: Policy,
         event: &CefEvent,
     ) -> Result<(), SendError> {
+        self.send_trusting(endpoint, header, policy, event, None)
+            .await
+    }
+
+    /// [`Self::send`], syslog over TLS verified against the collector's pinned CA when one is given.
+    ///
+    /// # Errors
+    /// As [`Self::send`]; a CA the TLS stack refuses is a transport failure.
+    pub async fn send_trusting(
+        &self,
+        endpoint: &SiemEndpoint,
+        header: Option<&str>,
+        policy: Policy,
+        event: &CefEvent,
+        trust: Option<&PinnedCa>,
+    ) -> Result<(), SendError> {
         let cef = event.to_cef_string(Some(VERSION));
         match endpoint {
             SiemEndpoint::Webhook { url } => {
@@ -97,9 +114,19 @@ impl Transports<'_> {
             } => {
                 let destination = checked(self.guard, host, *port, policy).await?;
                 let message = syslog_message(event, hostname(), &cef);
-                self.syslog
-                    .send(*protocol, &destination, *port, &message)
-                    .await
+                match trust.filter(|_| *protocol == SiemProtocol::SyslogTls) {
+                    Some(ca) => {
+                        self.syslog
+                            .pinned(ca)?
+                            .send(*protocol, &destination, *port, &message)
+                            .await
+                    }
+                    None => {
+                        self.syslog
+                            .send(*protocol, &destination, *port, &message)
+                            .await
+                    }
+                }
             }
         }
     }
@@ -112,6 +139,8 @@ pub struct Exporter<'a> {
     /// The installation's keys, current first.
     pub keys: &'a [EncryptionKey],
     pub transports: Transports<'a>,
+    /// The moment a pinned collector CA is checked current at.
+    pub now: Instant,
 }
 
 impl<'a> Exporter<'a> {
@@ -126,6 +155,7 @@ impl<'a> Exporter<'a> {
                 guard: &state.outbound,
                 syslog,
             },
+            now: state.clock.now(),
         }
     }
 
@@ -135,8 +165,11 @@ impl<'a> Exporter<'a> {
         header: Option<&str>,
         policy: Policy,
         event: &CefEvent,
+        trust: Option<&PinnedCa>,
     ) -> Result<(), SendError> {
-        self.transports.send(endpoint, header, policy, event).await
+        self.transports
+            .send_trusting(endpoint, header, policy, event, trust)
+            .await
     }
 
     /// Private destinations only when an administrator has allowed them for this channel.
@@ -256,18 +289,16 @@ pub async fn deliver(
     } else {
         None
     };
-    if protocol == SiemProtocol::SyslogTls && config.pins_a_ca() {
-        // **Never verified against another store than the one pinned**: the public roots are exactly what
-        // the pin excludes. Held, so a Java control plane beside this one still delivers it.
-        return Err(Undelivered::Held(
-            "the SIEM export pins a collector CA, which this control plane cannot read yet: the event waits for a \
-             control plane that can, or for the CA to be removed from the SIEM settings"
-                .to_owned(),
-        ));
-    }
+    // Checked current now: the save checked it once, and a CA expires while its row sits unchanged. A lapsed
+    // one is a configuration to fix, which four hours of backoff would not do: gone, with its reason.
+    let trust = config.trust(protocol, exporter.now).map_err(|unusable| {
+        Undelivered::Gone(format!(
+            "the pinned SIEM collector CA is unusable: {unusable}"
+        ))
+    })?;
     let policy = exporter.policy().await.map_err(|e| storage(&e))?;
     exporter
-        .send(&endpoint, header.as_deref(), policy, &event)
+        .send(&endpoint, header.as_deref(), policy, &event, trust.as_ref())
         .await?;
     tracing::info!(
         event = event.event_type().wire_name(),
@@ -360,15 +391,7 @@ impl From<IntegrationDisabled> for ApiError {
 
 impl From<InvalidConfig> for ApiError {
     fn from(refused: InvalidConfig) -> Self {
-        if refused.is_unsupported() {
-            Self::new(
-                StatusCode::SERVICE_UNAVAILABLE,
-                ProblemCode::Unavailable,
-                refused.to_string(),
-            )
-        } else {
-            Self::bad_request(refused.to_string())
-        }
+        Self::bad_request(refused.to_string())
     }
 }
 
@@ -407,7 +430,7 @@ pub async fn save(
         // transaction that writes the row.
         require_enabled(exporter.db, protocol).await?;
     }
-    let checked = request.check(protocol)?;
+    let checked = request.check(protocol, now)?;
     let sealed = match checked.header.as_deref() {
         None => None,
         Some(header) => {
@@ -433,7 +456,7 @@ pub async fn save(
     // as an outage — or not noticed — when it was a decision. After the commit: no outbound call holds the
     // row, and the notice announces a change that happened.
     let leaving = written.previous.as_ref().and_then(|previous| {
-        Collector::of(previous)
+        Collector::of(previous, now)
             .inspect_err(|unreadable| {
                 tracing::warn!(%unreadable, "The SIEM collector being left could not be read, so it was not told");
             })
@@ -476,13 +499,7 @@ async fn announce_stop(
                 .to_owned();
         }
     }
-    // A collector that cannot be verified, or authenticated to, is not told — Java's unreadable collector.
-    if previous.pins_a_ca {
-        tracing::warn!(
-            "The SIEM collector being left pins a CA this control plane cannot read, so it was not told"
-        );
-        return String::new();
-    }
+    // A collector that cannot be authenticated to is not told — Java's unreadable collector.
     let Ok(header) = read_header(exporter.keys, previous.sealed_header.as_deref()) else {
         tracing::warn!("The SIEM collector being left could not be read, so it was not told");
         return String::new();
@@ -497,7 +514,13 @@ async fn announce_stop(
     let sent = match exporter.policy().await {
         Ok(policy) => {
             exporter
-                .send(&previous.endpoint, header.as_deref(), policy, &event)
+                .send(
+                    &previous.endpoint,
+                    header.as_deref(),
+                    policy,
+                    &event,
+                    previous.trust.as_ref(),
+                )
                 .await
         }
         Err(error) => Err(SendError::Transport {
@@ -548,9 +571,10 @@ pub async fn test_connection(
         Ok(destination) => destination,
         Err(refused) => return Ok(TestResult::failed(refused.to_string())),
     };
-    if request.pins_a_ca(protocol, stored.as_ref()) {
-        return Err(InvalidConfig::CaUnsupported.into());
-    }
+    let trust = match request.trust(protocol, stored.as_ref(), now) {
+        Ok(trust) => trust,
+        Err(refused) => return Ok(TestResult::failed(refused.to_string())),
+    };
     let ping = CefEvent::builder(SecurityEventType::PingTest, now)
         .message(Some("Vectispire SIEM health check"))
         .build();
@@ -559,7 +583,10 @@ pub async fn test_connection(
         .as_deref()
         .filter(|_| protocol.carries_headers());
     let policy = exporter.policy().await?;
-    match exporter.send(&destination, header, policy, &ping).await {
+    match exporter
+        .send(&destination, header, policy, &ping, trust.as_ref())
+        .await
+    {
         Ok(()) => Ok(TestResult::delivered(protocol)),
         Err(SendError::Refused(reason)) => {
             tracing::warn!("SIEM connection test refused by the outbound policy: {reason}");

@@ -537,12 +537,13 @@ async fn open(state: &AppState, connection: Uuid) -> Result<(Target, String), St
     if !integrations::is_enabled(&state.db, stored.kind.integration()).await? {
         return Err(Stop::Suspended);
     }
-    if stored.ca_pem.is_some() {
-        return Err(Stop::Listing(
+    // Checked current at every use: the TLS stack does not read an anchor's own dates.
+    let trust = stored.trust(state.clock.now()).map_err(|unusable| {
+        Stop::Listing(
             DiscoveryReason::ConnectionUnusable,
-            "A CA is pinned for this server, and this build does not honour a pinned CA yet: nothing is listed rather than trusting the runtime's store instead.".to_owned(),
-        ));
-    }
+            format!("{unusable} Replace the CA on the connection."),
+        )
+    })?;
     let opened = open_with_any(
         &state.keys,
         &stored.sealed_token,
@@ -562,7 +563,7 @@ async fn open(state: &AppState, connection: Uuid) -> Result<(Target, String), St
             address,
             owner: stored.owner.clone(),
             policy: policy_of(stored.internal_network),
-            ca_pinned: false,
+            trust,
         },
         opened.plain,
     ))

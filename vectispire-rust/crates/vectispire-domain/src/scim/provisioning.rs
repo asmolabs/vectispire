@@ -95,13 +95,10 @@ pub fn grantable(requested: Option<&str>, unchanged: Role) -> Result<Role, ScimR
     Ok(role)
 }
 
-/// `ExternalIdentityService.privileged`: everything but a plain account.
+/// `ExternalIdentityService.privileged`: everything but a plain account — [`Role::is_privileged`], the one
+/// rule single sign-on's binding reads too.
 const fn privileged(role: Role) -> bool {
-    role.is_administrative()
-        || role.governs_platform()
-        || role.has_global_security_scope()
-        || role.can_write_governance()
-        || role.can_approve_triage()
+    role.is_privileged()
 }
 
 /// A creation: what the directory sent, held to the columns and the grantable roles.

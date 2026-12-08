@@ -178,6 +178,20 @@ pub enum SummaryScope {
     Target(ScanTarget),
 }
 
+/// `ComplianceService.namedTarget`: the target a `targetId` names as it was written, or `None` when it asks
+/// for the estate — absent, blank, `ALL`, or the `null` / `undefined` a client's template writes for
+/// nothing. One reading for the summary and for the audit sentence of its export, which once named a
+/// target called "ALL" while rendering the estate.
+#[must_use]
+pub fn named_target(target_id: Option<&str>) -> Option<&str> {
+    target_id.filter(|value| {
+        !value.chars().all(is_java_whitespace)
+            && !["ALL", "null", "undefined"]
+                .iter()
+                .any(|word| java_equals_ignore_case(value, word))
+    })
+}
+
 /// A `targetId` that names neither kind of target, or no number after it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("A target is written repository:<id> or container:<id>.")]
@@ -193,16 +207,9 @@ impl SummaryScope {
     /// # Errors
     /// Any other value.
     pub fn parse(target_id: Option<&str>) -> Result<Self, MalformedTarget> {
-        let Some(value) = target_id else {
+        let Some(value) = named_target(target_id) else {
             return Ok(Self::Estate);
         };
-        if value.chars().all(is_java_whitespace)
-            || ["ALL", "null", "undefined"]
-                .iter()
-                .any(|word| java_equals_ignore_case(value, word))
-        {
-            return Ok(Self::Estate);
-        }
         let repository = value.starts_with("repo:") || value.starts_with("repository:");
         if !repository && !value.starts_with("container:") {
             return Err(MalformedTarget);

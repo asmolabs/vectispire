@@ -16,6 +16,7 @@ pub mod selection;
 
 use crate::instant::Instant;
 use crate::outbound::Policy;
+use crate::pinned_ca::{PinnedCa, Refused, Subject};
 use crate::repository_url::{self, java_uri};
 use crate::text::java_trim;
 use serde::{Deserialize, Serialize};
@@ -736,6 +737,18 @@ impl StoredConnection {
         ForgeAddress::of(self.kind, Some(&self.base_url))
     }
 
+    /// `ForgeTargets.storedCa`: the pinned CA, **checked current at every use** — the TLS stack does not read an
+    /// anchor's own dates, and a lapsed CA must not vouch for the forge. `Ok(None)` when none is pinned.
+    ///
+    /// # Errors
+    /// The stored text no longer reads, or is no longer valid.
+    pub fn trust(&self, now: Instant) -> Result<Option<PinnedCa>, Refused> {
+        self.ca_pem
+            .as_deref()
+            .map(|pem| PinnedCa::parse(pem, now, Subject::FORGE))
+            .transpose()
+    }
+
     /// What the probe said, onto the row.
     pub fn apply(&mut self, probe: &Probe, now: Instant) {
         self.credential_kind = probe.credential.kind.wire_name().to_owned();
@@ -773,8 +786,13 @@ pub struct ForgeConnectionView {
     pub base_url: String,
     pub owner: Option<String>,
     pub internal_network: bool,
-    /// Whether a CA is pinned for the server — whose subject and dates this build does not read.
+    /// Whether a CA is pinned for the server.
     pub ca_pinned: bool,
+    /// The pinned CA's first subject, as BouncyCastle writes it; `None` when none is pinned, or the stored text
+    /// no longer reads as a CA (a row edited by hand) — the calls refuse it, and the screen offers to replace it.
+    pub ca_subject: Option<String>,
+    /// The pinned bundle's earliest expiry: past it, the server is no longer reachable.
+    pub ca_not_after: Option<Instant>,
     pub credential_kind: String,
     pub scopes: Option<Vec<String>>,
     pub can_write: Option<bool>,
@@ -804,6 +822,10 @@ impl ForgeConnectionView {
         last_discovery: Option<discovery::ForgeDiscoveryView>,
         imported_targets: i64,
     ) -> Self {
+        let pinned = connection
+            .ca_pem
+            .as_deref()
+            .and_then(|pem| PinnedCa::read(pem, Subject::FORGE).ok());
         Self {
             id: connection.id,
             name: connection.name.clone(),
@@ -813,6 +835,9 @@ impl ForgeConnectionView {
             owner: connection.owner.clone(),
             internal_network: connection.internal_network,
             ca_pinned: connection.ca_pem.is_some(),
+            // Read without its dates: an expired CA is shown, to be replaced.
+            ca_subject: pinned.as_ref().map(|ca| ca.subject().to_owned()),
+            ca_not_after: pinned.as_ref().map(PinnedCa::not_after),
             credential_kind: connection.credential_kind.clone(),
             scopes: connection
                 .scopes

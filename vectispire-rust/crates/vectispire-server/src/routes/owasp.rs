@@ -31,6 +31,7 @@ use vectispire_domain::owasp::coverage::{
 use vectispire_domain::owasp::review::{self, IssueLink, NO_REPORT, Report, ReviewRefused};
 use vectispire_domain::owasp::weekly::{self, Flow, WeeklyCoverage, WindowError};
 use vectispire_domain::query_param;
+use vectispire_domain::report;
 use vectispire_domain::scope::{self, Allowance, Scope};
 use vectispire_domain::target::{RepositoryId, ScanTarget};
 use vectispire_domain::visibility::Visibility;
@@ -413,4 +414,70 @@ pub async fn request_review(
     Ok(Json(
         linked(&state, repository.id, &stored, &visible).await?,
     ))
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LanguageParams {
+    language: Option<String>,
+}
+
+/// `GET /api/v1/repositories/{id}/owasp-review/export.pdf?language=`: the newest report as a document — its
+/// provenance and how to read it, the repository's grid as the rules read it **now** (narrowed to this
+/// repository), then the model's text as written. The document's own words in `language` (`en`, the
+/// default, or `fr`), read before anything is looked up; 404 for a repository absent, hidden or never
+/// reviewed; 409 while the report is being written or when the last run produced none.
+pub async fn review_pdf(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount>,
+    Path(raw): Path<String>,
+    Params(params): Params<LanguageParams>,
+) -> ApiResult<Response> {
+    let language = AdviceLanguage::parse(params.language.as_deref())?;
+    let (repository, _) = visible_repository(&state, &caller, &raw).await?;
+    let stored = store::latest_review(&state.db, repository.id)
+        .await?
+        .ok_or_else(|| ApiError::not_found(NO_REPORT))?;
+    let text = stored.document(state.clock.now())?;
+    let scan = vectispire_storage::scans::find(&state.db, stored.scan_id).await?;
+    let (grid, _) = owasp::grid(
+        &state,
+        &Visibility::only([ScanTarget::Repository(repository.id)]),
+    )
+    .await?;
+    let open_issues = store::open_issue_count(&state.db, repository.id).await?;
+    let document = report::owasp::document(
+        &report::owasp::Subject {
+            target_name: &repository.name,
+            branch: repository.branch.as_deref().unwrap_or_default(),
+            project_version: scan.as_ref().and_then(|scan| scan.version.as_deref()),
+            model: &stored.model,
+            scan_id: stored.scan_id,
+            scan_at: scan.as_ref().map(|scan| scan.created_at),
+            generated_at: stored.created_at,
+            open_issues,
+            brand: &state.brand,
+            placed_by_rule: review::placed_by_rule(stored.inputs.as_deref()),
+        },
+        text,
+        &grid,
+        language,
+    );
+    let body = crate::pdf::render_blocking(document).await?;
+    let disposition = HeaderValue::from_str(&format!(
+        "attachment; filename=\"vectispire-owasp-{}.pdf\"",
+        repository.id.0
+    ))
+    .map_err(|e| ApiError::internal(&e))?;
+    Ok((
+        [
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/pdf"),
+            ),
+            (header::CONTENT_DISPOSITION, disposition),
+        ],
+        body,
+    )
+        .into_response())
 }

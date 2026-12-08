@@ -70,6 +70,11 @@ impl Reply {
 
 impl App {
     async fn new(name: &str) -> Self {
+        Self::at(name, now()).await
+    }
+
+    /// An application whose clock stands at `at`.
+    async fn at(name: &str, at: Instant) -> Self {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL")
             .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
         let db = fixtures::migrated_database(&url, &format!("vectispire_rust_config_{name}"))
@@ -80,7 +85,7 @@ impl App {
                 .expect("key");
         let state = AppState::configured(
             db.clone(),
-            Clock::fixed(now()),
+            Clock::fixed(at),
             vec![key.clone()],
             Default::default(),
             Outbound::new(OutboundSettings::default(), Arc::new(Loopback)),
@@ -687,9 +692,28 @@ mod settings_routes {
         );
     }
 
+    /// The server tests' authority (`tests/common`): a P-256 CA, valid from 2026-12-04 to 2126-11-10.
+    const TEST_CA: &str = "-----BEGIN CERTIFICATE-----
+MIIBtTCCAVugAwIBAgIUBr9L9NF99NuHUtPpqjILwDDP53owCgYIKoZIzj0EAwIw
+JzElMCMGA1UEAwwcVmVjdGlzcGlyZSB0ZXN0IGNvbGxlY3RvciBDQTAgFw0yNjEy
+MDQxNjA5NDFaGA8yMTI2MTExMDE2MDk0MVowJzElMCMGA1UEAwwcVmVjdGlzcGly
+ZSB0ZXN0IGNvbGxlY3RvciBDQTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABFjy
+zHrEyPFATsSFZEFmrZ9L5SxHgB8gDzZt4PiZhJcSQu5XywlfJs+HV+wURVpLEdeE
+I9Aucg4x3P4gWTOY5ZajYzBhMB0GA1UdDgQWBBSuN4lOBGnavFxVyLuLxJTJ76Dr
+5TAfBgNVHSMEGDAWgBSuN4lOBGnavFxVyLuLxJTJ76Dr5TAPBgNVHRMBAf8EBTAD
+AQH/MA4GA1UdDwEB/wQEAwIBBjAKBggqhkjOPQQDAgNIADBFAiEA13PGDpCeGNGc
+MpVC/exIQhoo2KI8HbWAOrAU2jJnCrsCIDauUakqTULrp47pdqcBGc2XPW9AXSM5
+emOR9QkSkuGj
+-----END CERTIFICATE-----";
+
     #[tokio::test]
-    async fn the_ca_fails_closed_and_the_model_test_asks_the_endpoint() {
-        let app = App::new("settings_closed").await;
+    async fn the_tracker_ca_is_read_as_pasted_and_described_and_the_model_test_asks_the_endpoint() {
+        // After the test CA's first valid day: a CA is checked current when it is pasted.
+        let app = App::at(
+            "settings_closed",
+            Instant::utc(2026, 12, 8, 10, 0, 0).expect("instant"),
+        )
+        .await;
         let admin = app.token("admin", Role::Admin).await;
         let ciso = app.token("ciso", Role::Ciso).await;
         let user = app.token("user", Role::User).await;
@@ -703,26 +727,55 @@ mod settings_routes {
             none.body,
             json!({"pinned": false, "subject": null, "notAfter": null})
         );
-        let pinned = app
+        // A paste that is not a CA: `PinnedCa`'s sentence, a 400, nothing stored.
+        let refused = app
             .put(
                 "/api/v1/settings",
                 &admin,
                 json!({"ticket_ca_pem": "-----BEGIN CERTIFICATE-----"}),
             )
             .await;
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{}", refused.text);
         assert_eq!(
-            pinned.status,
-            StatusCode::SERVICE_UNAVAILABLE,
-            "{}",
-            pinned.text
+            refused.body["detail"],
+            "The tracker CA is not a readable PEM certificate."
         );
         assert_eq!(app.stored("ticket_ca_pem").await, None);
+        // A CA: stored trimmed, described by its subject and its earliest expiry; a security setting, audited and
+        // signalled as one.
+        app.siem_on(&admin).await;
+        let before = app.siem_events("SECURITY_SETTING_CHANGED").await;
+        let pinned = app
+            .put(
+                "/api/v1/settings",
+                &admin,
+                json!({"ticket_ca_pem": format!("\n{TEST_CA}\n")}),
+            )
+            .await;
+        assert_eq!(pinned.status, StatusCode::OK, "{}", pinned.text);
+        assert_eq!(app.stored("ticket_ca_pem").await.as_deref(), Some(TEST_CA));
+        assert_eq!(
+            app.siem_events("SECURITY_SETTING_CHANGED").await,
+            before + 1
+        );
+        assert!(
+            app.audited("SETTING_UPDATED")
+                .await
+                .iter()
+                .any(|(_, description)| description.contains("ticket_ca_pem"))
+        );
+        assert_eq!(
+            app.get("/api/v1/settings/ticket-ca", &admin).await.body,
+            json!({"pinned": true, "subject": "CN=Vectispire test collector CA",
+                   "notAfter": "2126-11-10T16:09:41Z"})
+        );
+        // A row edited by hand into something unreadable: pinned, and nothing to name — the calls refuse it.
         settings::put(&app.db, "ticket_ca_pem", "-----BEGIN CERTIFICATE-----x")
             .await
             .expect("setting");
         assert_eq!(
-            app.get("/api/v1/settings/ticket-ca", &admin).await.status,
-            StatusCode::SERVICE_UNAVAILABLE
+            app.get("/api/v1/settings/ticket-ca", &admin).await.body,
+            json!({"pinned": true, "subject": null, "notAfter": null})
         );
 
         assert_eq!(

@@ -39,13 +39,14 @@ pub async fn announced(db: &Database) -> Result<String> {
     Ok(internal(db, ANNOUNCED).await?.unwrap_or_default())
 }
 
-/// Moves what was announced from `expected` to `current` and queues `alert` — `false`, nothing written, when
+/// Moves what was announced from `expected` to `current` and queues `alerts` — the audit entry and one
+/// message per channel, committing with the record that they were said — `false`, nothing written, when
 /// another instance said it first or something moved since the read.
 pub async fn announce(
     db: &Database,
     expected: &str,
     current: &str,
-    alert: &Outgoing,
+    alerts: &[Outgoing],
     now: Instant,
 ) -> Result<bool> {
     on!(db, |pool, _engine| {
@@ -54,7 +55,7 @@ pub async fn announce(
             &mut (&mut transaction).into(),
             expected,
             current,
-            alert,
+            alerts,
             now,
         )
         .await?;
@@ -69,7 +70,7 @@ async fn announce_in(
     tx: &mut InTransaction<'_, '_>,
     expected: &str,
     current: &str,
-    alert: &Outgoing,
+    alerts: &[Outgoing],
     now: Instant,
 ) -> Result<bool> {
     let moved = within!(tx, |connection, engine| {
@@ -87,7 +88,9 @@ async fn announce_in(
     if moved != 1 {
         return Ok(false);
     }
-    crate::outbox::enqueue_in(reborrow(tx), alert, None, now).await?;
+    for alert in alerts {
+        crate::outbox::enqueue_in(reborrow(tx), alert, None, now).await?;
+    }
     Ok(true)
 }
 

@@ -31,6 +31,7 @@ pub mod layout;
 pub mod maven;
 pub mod measurement;
 pub mod pairing;
+pub mod reminder;
 pub mod render;
 pub mod requests;
 pub mod revision;

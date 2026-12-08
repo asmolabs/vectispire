@@ -46,7 +46,10 @@ pub use admin::{Confirm, GrantEditor, Grantee, GrantsPanel, SecretOnce};
 pub use agents::{AgentAction, AgentTable, Agents};
 pub use api_keys::{ApiKeyTable, ApiKeys, IssueKeyForm};
 pub use audit_log::AuditLog;
-pub use auth::{ChangePassword, Login, SecondStep, SecondStepForm, second_step_refusal};
+pub use auth::{
+    Arrival, ChangePassword, Login, LoginLanding, ProviderChoice, SecondStep, SecondStepForm,
+    SignOnOutcome, password_offered, provider_start, refusal_words, second_step_refusal,
+};
 pub use checklist_templates::{
     Act, ChecklistTemplates, EvidenceEdit, ItemsTable, LayoutDraft, LayoutProblem, PairingTable,
     RuleEditor, RuleReading, SheetGrid, TemplateTable, VersionFacts, cells_words, evidence_changes,

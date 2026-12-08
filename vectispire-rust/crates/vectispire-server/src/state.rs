@@ -36,6 +36,11 @@ pub struct Inner {
     pub key_budget: crate::auth::KeyBudget,
     /// SCIM provisioning's token and its binding rule ([`crate::scim_auth`]).
     pub scim: crate::scim_auth::ScimSettings,
+    /// Single sign-on: the provider, what was learnt of it, the authorization requests waiting for their
+    /// callback, and which doors are open ([`crate::single_sign_on`]).
+    pub sign_on: Arc<crate::single_sign_on::SingleSignOn>,
+    /// The per-address bucket in front of the sign-in doors ([`crate::sign_in_bucket`]).
+    pub sign_in_bucket: crate::sign_in_bucket::SignInBucket,
     /// The refused bearer tokens each client has spent ([`crate::bearer_ceiling`]). Per process, as the
     /// sign-in throttle is.
     pub bearer_failures: std::sync::Mutex<vectispire_domain::bearer_ceiling::FailureCeiling>,
@@ -61,6 +66,11 @@ pub struct Inner {
     pub threat_feeds: crate::threat_feeds::FeedSources,
     /// The OWASP reports completed scans asked for, written one at a time ([`crate::owasp::AfterScans`]).
     pub owasp_reports: crate::owasp::AfterScans,
+    /// The mail relay (`VECTISPIRE_MAIL_*`, [`crate::mail`]); `None`: no relay — no mail channel, nothing queued
+    /// for one.
+    pub mail: Option<Arc<crate::mail::Relay>>,
+    /// The name the exported documents state for this installation — `vectispire.branding.name`.
+    pub brand: vectispire_domain::report::Brand,
     /// Argon2 holds 19 MiB a derivation: a burst of sign-ins without a bound is a way to exhaust
     /// the process's memory.
     derivations: Semaphore,
@@ -151,6 +161,8 @@ impl AppState {
             inbound: crate::inbound::Inbound::default(),
             key_budget: crate::auth::KeyBudget::default(),
             scim: crate::scim_auth::ScimSettings::default(),
+            sign_on: Arc::default(),
+            sign_in_bucket: crate::sign_in_bucket::SignInBucket::default(),
             bearer_failures: std::sync::Mutex::default(),
             calls: crate::pinned::OutboundHttp::new(Arc::clone(&outbound.guard)),
             outbound: outbound.guard,
@@ -163,6 +175,8 @@ impl AppState {
             ),
             threat_feeds: crate::threat_feeds::FeedSources::default(),
             owasp_reports: crate::owasp::AfterScans::default(),
+            mail: None,
+            brand: vectispire_domain::report::Brand::default(),
             derivations: Semaphore::new(CONCURRENT_DERIVATIONS),
             stand_in_hash: vectispire_crypto::hash_password(
                 "stand-in: no account has this password",
@@ -218,8 +232,57 @@ impl AppState {
         Ok(self)
     }
 
+    /// The deployment's mail relay ([`crate::mail::Relay::from_env`]), on a state nothing else holds yet, as
+    /// [`Self::with_access`].
+    pub fn with_mail(mut self, relay: Option<crate::mail::Relay>) -> Result<Self, AlreadyShared> {
+        Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?.mail = relay.map(Arc::new);
+        Ok(self)
+    }
+
+    /// Whether this deployment has a mail relay — what decides whether mail is a channel at all.
+    #[must_use]
+    pub fn mail_relay(&self) -> vectispire_domain::notifications::MailRelay {
+        if self.mail.is_some() {
+            vectispire_domain::notifications::MailRelay::Configured
+        } else {
+            vectispire_domain::notifications::MailRelay::Absent
+        }
+    }
+
+    /// The installation's name on its documents (`VECTISPIRE_BRAND_NAME`…), on a state nothing else holds yet,
+    /// as [`Self::with_access`].
+    pub fn with_brand(
+        mut self,
+        brand: vectispire_domain::report::Brand,
+    ) -> Result<Self, AlreadyShared> {
+        Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?.brand = brand;
+        Ok(self)
+    }
+
     /// The door to trackers and forges replaced — the real-socket tests' own, trusting their authority. Called
     /// on a state nothing else holds yet, as [`Self::with_access`].
+    /// Single sign-on's provider and switches, on a state nothing else holds yet, as [`Self::with_access`].
+    pub fn with_sign_on(
+        mut self,
+        settings: crate::single_sign_on::SignOnSettings,
+    ) -> Result<Self, AlreadyShared> {
+        Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?.sign_on =
+            Arc::new(crate::single_sign_on::SingleSignOn::new(settings));
+        Ok(self)
+    }
+
+    /// The sign-in doors' per-address bucket as the deployment sets it, on a state nothing else holds yet, as
+    /// [`Self::with_access`].
+    pub fn with_sign_in_bucket(
+        mut self,
+        bucket: crate::sign_in_bucket::SignInBucket,
+    ) -> Result<Self, AlreadyShared> {
+        Arc::get_mut(&mut self.0)
+            .ok_or(AlreadyShared)?
+            .sign_in_bucket = bucket;
+        Ok(self)
+    }
+
     pub fn with_calls(mut self, calls: crate::pinned::OutboundHttp) -> Result<Self, AlreadyShared> {
         Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?.calls = calls;
         Ok(self)

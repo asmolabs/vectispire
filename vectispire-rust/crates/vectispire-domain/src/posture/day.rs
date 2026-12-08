@@ -38,6 +38,13 @@ impl Day {
         )
     }
 
+    /// The Monday of its week — `with(TemporalAdjusters.previousOrSame(MONDAY))`: the weekly report's and
+    /// the checklist reminders' week.
+    #[must_use]
+    pub fn monday(self) -> Self {
+        self.minus_days(i64::from(self.0.weekday().number_days_from_monday()))
+    }
+
     /// Every day from `self` to `last`, both included.
     pub fn through(self, last: Self) -> impl Iterator<Item = Self> {
         std::iter::successors(Some(self), move |day| {

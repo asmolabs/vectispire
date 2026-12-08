@@ -72,6 +72,7 @@ pub mod sessions;
 pub mod settings;
 pub mod settings_admin;
 pub mod siem;
+pub mod sign_on;
 pub mod signing;
 pub mod solutions;
 pub mod target_admin;

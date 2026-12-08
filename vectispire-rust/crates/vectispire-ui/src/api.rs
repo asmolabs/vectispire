@@ -28,7 +28,7 @@ use vectispire_domain::agent_admin::{
 use vectispire_domain::api::PoliciesResponse;
 use vectispire_domain::api::{
     AuditEntryView, AuditVerification, ChangePasswordRequest, LoginRequest, LoginResponse, Page,
-    PasswordChanged, Problem, RepositorySummary, UserSummary,
+    PasswordChanged, Problem, RepositorySummary, SignInMethods, UserSummary,
 };
 use vectispire_domain::api_key_admin::{ApiKeySummary, IssuedKey, KeyRequest, KeyTargets};
 use vectispire_domain::credentials::{
@@ -239,6 +239,23 @@ impl Api {
             mfa_code: None,
         };
         self.post("/api/v1/auth/login", &body, None).await
+    }
+
+    /// Which ways in this deployment accepts: the password, a provider's button and its label.
+    pub async fn sign_in_methods(&self) -> ApiResult<SignInMethods> {
+        self.send(self.http.get(self.url("/api/v1/auth/methods")), None)
+            .await
+    }
+
+    /// Trades the single sign-on's hand-off for a session. The hand-off is an `HttpOnly` cookie this page
+    /// cannot read and does not try to: the browser sends it with this same-origin request, and the server
+    /// reads it once and clears it.
+    pub async fn complete_sign_on(&self) -> ApiResult<LoginResponse> {
+        self.send(
+            self.http.post(self.url("/api/v1/auth/session/exchange")),
+            None,
+        )
+        .await
     }
 
     pub async fn me(&self, token: &str) -> ApiResult<UserSummary> {

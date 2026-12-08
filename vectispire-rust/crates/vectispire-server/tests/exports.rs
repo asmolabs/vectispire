@@ -286,7 +286,13 @@ fn issue_on(repository: i64, identifier: &str) -> BacklogIssue<'_> {
     }
 }
 
-const TARGET_ROUTES: [&str; 4] = ["issues.sarif", "issues.csv", "issues.csaf.json", "vex"];
+const TARGET_ROUTES: [&str; 5] = [
+    "issues.sarif",
+    "issues.csv",
+    "issues.csaf.json",
+    "vex",
+    "posture.pdf",
+];
 
 // ---- a target's documents ---------------------------------------------------------------------
 
@@ -625,6 +631,7 @@ async fn an_export_key_reads_the_documents_and_a_read_key_the_register() {
         format!("/api/v1/targets/repository/{repo}/issues.csv"),
         format!("/api/v1/targets/repository/{repo}/issues.csaf.json"),
         format!("/api/v1/targets/repository/{repo}/vex"),
+        format!("/api/v1/targets/repository/{repo}/posture.pdf"),
         format!("/api/v1/csaf/scans/{scan}/csaf.json"),
         "/api/v1/csaf/aggregate.json".to_owned(),
         format!("/api/v1/vex/scans/{scan}/openvex.json"),

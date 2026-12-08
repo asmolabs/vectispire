@@ -14,6 +14,7 @@ use crate::dependency_graph::Directness;
 use crate::exports::exportable::FixState;
 use crate::issue::{FindingType, Severity};
 use crate::outbound::Policy;
+use crate::pinned_ca::{PinnedCa, Refused, Subject};
 use crate::settings::{Setting, Snapshot};
 use crate::text::{java_trim, truncate_utf16};
 use serde_json::{Value, json};
@@ -47,8 +48,8 @@ pub struct TrackerConfig {
     /// lives on an internal network — `PUBLIC_ONLY` otherwise. The same policy for the base URL and every
     /// call that follows it.
     pub policy: Policy,
-    /// Whether a CA is pinned for the tracker (`ticket_ca_pem`).
-    pub ca_pinned: bool,
+    /// The CA pinned for the tracker (`ticket_ca_pem`), trimmed; empty when none is — the public CAs then.
+    pub ca_pem: String,
     /// The configured tracker's integration is switched off (decision 0040 §3).
     pub suspended: bool,
 }
@@ -72,9 +73,23 @@ impl TrackerConfig {
             } else {
                 Policy::PublicOnly
             },
-            ca_pinned: !java_trim(settings.value(Setting::TicketCaPem)).is_empty(),
+            ca_pem: java_trim(settings.value(Setting::TicketCaPem)).to_owned(),
             suspended,
         }
+    }
+
+    /// `TicketService.trust`: the stored CA, **checked current at every use** — the TLS stack does not read a
+    /// trust anchor's own dates, and a lapsed CA must not vouch for the tracker. `Ok(None)` when none is
+    /// pinned.
+    ///
+    /// # Errors
+    /// The stored text no longer reads, or is no longer valid: the gesture fails and says why, rather than
+    /// falling back on the public CAs.
+    pub fn trust(&self, now: crate::instant::Instant) -> Result<Option<PinnedCa>, Refused> {
+        if self.ca_pem.is_empty() {
+            return Ok(None);
+        }
+        PinnedCa::parse(&self.ca_pem, now, Subject::TRACKER).map(Some)
     }
 
     /// `isConfigured`: a tracker chosen, an address, a project, and a token this installation can read.

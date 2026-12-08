@@ -96,6 +96,10 @@ name = "scim"
 required-features = ["db-tests"]
 
 [[test]]
+name = "single_sign_on"
+required-features = ["db-tests"]
+
+[[test]]
 name = "compliance"
 required-features = ["db-tests"]
 
@@ -128,11 +132,19 @@ name = "owasp"
 required-features = ["db-tests"]
 
 [[test]]
+name = "reports"
+required-features = ["db-tests"]
+
+[[test]]
 name = "agent_docker_e2e"
 required-features = ["agent-docker-tests"]
 
 [[test]]
 name = "agent_e2e"
+required-features = ["db-tests"]
+
+[[test]]
+name = "mail"
 required-features = ["db-tests"]
 
 [[bin]]
@@ -142,8 +154,13 @@ path = "src/main.rs"
 [dependencies]
 axum.workspace = true
 base64.workspace = true
+miniz_oxide.workspace = true
+pdf-writer.workspace = true
+skrifa.workspace = true
+subsetter.workspace = true
 time.workspace = true
 http.workspace = true
+lettre.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -163,6 +180,14 @@ zeroize.workspace = true
 
 [dev-dependencies]
 http-body-util = "0.1"
+# Reads the PDFs back in tests (tests/java_parity_pdf.rs, tests/reports.rs): Java's, written by PDFBox
+# with object and cross-reference streams, and ours, with an embedded font and its ToUnicode map — one
+# independent reader for both, so a comparison is not our writer checked by our own parser. A test
+# dependency only, without its default features (chrono, which the workspace dropped, and rayon).
+lopdf = { version = "0.48", default-features = false }
+# Signs the fake identity provider's ID tokens (tests/single_sign_on.rs) with the throwaway RSA keys:
+# already in the graph through rustls.
+ring.workspace = true
 serde_json.workspace = true
 # The real agent against this server, end to end (tests/agent_e2e.rs). A dev-dependency only: the
 # agent's own graph keeps no path to storage (its tests/isolation.rs), whatever the server's tests use.

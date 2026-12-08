@@ -49,6 +49,7 @@ mod scans;
 mod scim;
 mod settings;
 mod siem;
+mod single_sign_on;
 mod solutions;
 mod target_admin;
 mod teams;
@@ -77,17 +78,34 @@ pub const DEFAULT_BODY_LIMIT: usize = 1024 * 1024;
 
 pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
     let ceiling = state.clone();
+    // Java's `LoginRateLimitFilter`, on the doors that verify a secret: per address, before anything runs.
+    let doors = state.clone();
+    let bucket = move || {
+        axum::middleware::from_fn_with_state(doors.clone(), crate::sign_in_bucket::sign_in_bucket)
+    };
     let api = Router::new()
-        .route("/api/v1/auth/login", post(auth::login))
+        .route("/api/v1/auth/login", post(auth::login).layer(bucket()))
         .route("/api/v1/auth/methods", get(auth::methods))
         .route("/api/v1/auth/me", get(auth::me))
         .route("/api/v1/auth/session", axum::routing::delete(auth::logout))
-        .route("/api/v1/auth/change-password", post(auth::change_password))
+        .route(
+            "/api/v1/auth/change-password",
+            post(auth::change_password).layer(bucket()),
+        )
         .route("/api/v1/auth/mfa/setup", post(mfa::setup))
         .route("/api/v1/auth/mfa/enable", post(mfa::enable))
-        .route("/api/v1/auth/mfa/disable", post(mfa::disable))
-        .route("/api/v1/auth/mfa/verify", post(mfa::verify))
-        .route("/api/v1/auth/session/exchange", post(auth::exchange))
+        .route(
+            "/api/v1/auth/mfa/disable",
+            post(mfa::disable).layer(bucket()),
+        )
+        .route("/api/v1/auth/mfa/verify", post(mfa::verify).layer(bucket()))
+        .route(
+            "/api/v1/auth/session/exchange",
+            post(auth::exchange).layer(bucket()),
+        )
+        // Single sign-on's browser routes, on Spring Security's paths: every realm lists the callback.
+        .route("/oauth2/authorization/oidc", get(single_sign_on::start))
+        .route("/login/oauth2/code/oidc", get(single_sign_on::callback))
         .route("/api/v1/audit-log", get(audit::page))
         .route(
             "/api/v1/audit-log/operation-types",
@@ -137,6 +155,7 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
             post(containers::trigger_scan),
         )
         .route("/api/v1/compliance/summary", get(compliance::summary))
+        .route("/api/v1/compliance/export.pdf", get(compliance::export_pdf))
         .route(
             "/api/v1/compliance/frameworks/{framework}",
             get(compliance::framework),
@@ -163,6 +182,10 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
         .route(
             "/api/v1/repositories/{id}/owasp-review",
             get(owasp::latest_review).post(owasp::request_review),
+        )
+        .route(
+            "/api/v1/repositories/{id}/owasp-review/export.pdf",
+            get(owasp::review_pdf),
         )
         .route("/api/v1/compliance/soa", get(compliance::statements))
         .route(
@@ -273,6 +296,10 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
         .route(
             "/api/v1/targets/{kind}/{id}/issues.csv",
             get(exports::target_csv),
+        )
+        .route(
+            "/api/v1/targets/{kind}/{id}/posture.pdf",
+            get(exports::target_posture_pdf),
         )
         .route(
             "/api/v1/targets/{kind}/{id}/issues.csaf.json",
@@ -409,6 +436,10 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
         .route(
             "/api/v1/history/repositories/{id}/export.csv",
             get(history::csv),
+        )
+        .route(
+            "/api/v1/history/repositories/{id}/export.pdf",
+            get(history::pdf),
         )
         .route("/api/v1/epss/cve/{cve}", get(threat_intel::lookup))
         .route("/api/v1/epss/priorities", get(threat_intel::priorities))

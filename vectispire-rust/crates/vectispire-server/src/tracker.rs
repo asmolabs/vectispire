@@ -13,8 +13,9 @@
 //! resumes when a governor switches it back on. The sweep says so once when the suspension begins and once
 //! when it ends.
 //!
-//! **A pinned tracker CA is not honoured yet** (`PinnedCa` is not ported): a tracker with one is not called —
-//! falling back to the runtime's trust store would be the opposite of what was pinned — and each pass says so.
+//! **A pinned tracker CA replaces the public CAs** for every call to the tracker (`TicketService.trust`): read
+//! and checked current at every use — a CA that no longer reads, or has lapsed, stops the gesture with its
+//! reason, never falls back on the public roots, which would be the opposite of what was pinned.
 
 use crate::pinned::{Call, Method, Response};
 use crate::send::SendError;
@@ -23,7 +24,7 @@ use std::sync::Mutex;
 use vectispire_crypto::{Context, FORMAT_PREFIX, SecretState, open_with_any};
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::instant::{Duration, Instant};
-use vectispire_domain::outbox::Outgoing;
+use vectispire_domain::pinned_ca::{PinnedCa, Refused};
 use vectispire_domain::settings::{
     Setting, Snapshot, TOKEN_CHECKED_AT, TOKEN_REFUSED, TOKEN_REPORTED_EXPIRY, TicketTokenState,
 };
@@ -50,6 +51,8 @@ pub const SWEEP_INTERVAL: std::time::Duration = std::time::Duration::from_secs(3
 pub struct Tracker {
     pub config: TrackerConfig,
     token: String,
+    /// The pinned CA as read at load, or why it cannot be used.
+    trust: Result<Option<PinnedCa>, Refused>,
 }
 
 impl Tracker {
@@ -62,7 +65,15 @@ impl Tracker {
         let snapshot = settings_admin::snapshot(&state.db).await?;
         let config = TrackerConfig::of(&snapshot);
         let token = readable_token(state, snapshot.value(Setting::TicketToken));
-        Ok((Self { config, token }, snapshot))
+        let trust = config.trust(state.clock.now());
+        Ok((
+            Self {
+                config,
+                token,
+                trust,
+            },
+            snapshot,
+        ))
     }
 
     #[must_use]
@@ -77,11 +88,9 @@ impl Tracker {
     }
 
     /// Why no call may be made — the base URL refused by the guard is the guard's at the call; a pinned CA
-    /// this build cannot honour is refused here.
-    fn unusable(&self) -> Option<&'static str> {
-        self.config.ca_pinned.then_some(
-            "a CA is pinned for the tracker, and this build does not honour a pinned CA yet: nothing is sent rather than trusting the runtime's store instead",
-        )
+    /// that no longer reads or has lapsed is refused here, in its own words.
+    fn unusable(&self) -> Option<&Refused> {
+        self.trust.as_ref().err()
     }
 
     async fn send(
@@ -104,6 +113,7 @@ impl Tracker {
                 label: self.config.label(),
                 headers: &headers,
                 body: request.body.as_deref(),
+                trust: self.trust.as_ref().ok().and_then(Option::as_ref),
             })
             .await
     }
@@ -149,7 +159,7 @@ impl Tracker {
             return None;
         }
         if let Some(reason) = self.unusable() {
-            tracing::error!("Ticket not created: {reason}.");
+            tracing::error!("Ticket not created: {reason}");
             return None;
         }
         let opened = async {
@@ -186,7 +196,7 @@ impl Tracker {
             return false;
         }
         if let Some(why) = self.unusable() {
-            tracing::error!("Ticket closure failed: {why}.");
+            tracing::error!("Ticket closure failed: {why}");
             return false;
         }
         let closed = async {
@@ -384,9 +394,8 @@ pub async fn announce(
         &health,
         now,
     );
-    let message = Outgoing::new(token::ALERT_AUDIT_TYPE, &alert)
-        .map_err(|e| vectispire_storage::StorageError::Corrupt(e.to_string()))?;
-    if !tracker_token::announce(&state.db, &expected, current.wire_name(), &message, now).await? {
+    let messages = crate::notify::token_alert_messages(state, &alert).await?;
+    if !tracker_token::announce(&state.db, &expected, current.wire_name(), &messages, now).await? {
         return Ok(None);
     }
     match current {
@@ -406,7 +415,7 @@ async fn ask_the_tracker(
     now: Instant,
 ) -> vectispire_storage::Result<()> {
     if let Some(reason) = tracker.unusable() {
-        tracing::warn!("The tracker token could not be checked: {reason}.");
+        tracing::warn!("The tracker token could not be checked: {reason}");
         return Ok(());
     }
     let request = match tracker.config.token_check() {

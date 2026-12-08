@@ -1,5 +1,23 @@
 use super::*;
 
+/// The test authority of the server's real-socket tests: a P-256 CA valid until 2126.
+const CA: &str = "-----BEGIN CERTIFICATE-----
+MIIBtTCCAVugAwIBAgIUBr9L9NF99NuHUtPpqjILwDDP53owCgYIKoZIzj0EAwIw
+JzElMCMGA1UEAwwcVmVjdGlzcGlyZSB0ZXN0IGNvbGxlY3RvciBDQTAgFw0yNjEy
+MDQxNjA5NDFaGA8yMTI2MTExMDE2MDk0MVowJzElMCMGA1UEAwwcVmVjdGlzcGly
+ZSB0ZXN0IGNvbGxlY3RvciBDQTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABFjy
+zHrEyPFATsSFZEFmrZ9L5SxHgB8gDzZt4PiZhJcSQu5XywlfJs+HV+wURVpLEdeE
+I9Aucg4x3P4gWTOY5ZajYzBhMB0GA1UdDgQWBBSuN4lOBGnavFxVyLuLxJTJ76Dr
+5TAfBgNVHSMEGDAWgBSuN4lOBGnavFxVyLuLxJTJ76Dr5TAPBgNVHRMBAf8EBTAD
+AQH/MA4GA1UdDwEB/wQEAwIBBjAKBggqhkjOPQQDAgNIADBFAiEA13PGDpCeGNGc
+MpVC/exIQhoo2KI8HbWAOrAU2jJnCrsCIDauUakqTULrp47pdqcBGc2XPW9AXSM5
+emOR9QkSkuGj
+-----END CERTIFICATE-----";
+
+fn now() -> Instant {
+    Instant::utc(2026, 12, 8, 10, 0, 0).unwrap_or(Instant::EPOCH)
+}
+
 fn snapshot() -> Snapshot {
     Snapshot {
         approvers: 2,
@@ -16,7 +34,7 @@ fn body(pairs: &[(&str, Option<&str>)]) -> Vec<(String, Option<String>)> {
 }
 
 fn refusal(pairs: &[(&str, Option<&str>)], writer: Role, snapshot: &Snapshot) -> SaveRefusal {
-    match plan(&body(pairs), writer, snapshot) {
+    match plan(&body(pairs), writer, snapshot, now()) {
         Err(refusal) => refusal,
         Ok(plan) => panic!("accepted: {plan:?}"),
     }
@@ -115,7 +133,8 @@ fn a_rule_is_the_governors_alone() {
         plan(
             &body(&[("triage_four_eyes_required", Some("false"))]),
             Role::Superuser,
-            &snapshot()
+            &snapshot(),
+            now()
         )
         .is_ok()
     );
@@ -144,7 +163,8 @@ fn a_credentials_destination_moves_in_an_administrators_hands_only_when_it_moves
         plan(
             &body(&[("ticket_project", Some(" SEC "))]),
             Role::Ciso,
-            &snapshot
+            &snapshot,
+            now()
         )
         .is_ok()
     );
@@ -188,7 +208,8 @@ fn four_eyes_is_switched_on_only_where_it_can_be_honoured() {
         plan(
             &body(&[("triage_four_eyes_required", Some("false"))]),
             Role::Superuser,
-            &lonely
+            &lonely,
+            now()
         )
         .is_ok()
     );
@@ -249,7 +270,8 @@ fn values_are_held_to_their_type() {
         plan(
             &body(&[("sla_high_days", Some(" +7 "))]),
             Role::Admin,
-            &snapshot()
+            &snapshot(),
+            now()
         )
         .is_ok()
     );
@@ -265,31 +287,40 @@ fn values_are_held_to_their_type() {
 }
 
 #[test]
-fn a_new_tracker_ca_fails_closed_and_an_unchanged_one_passes() {
+fn a_new_tracker_ca_is_read_as_pasted_and_an_unchanged_one_is_not_read_again() {
     let mut snapshot = snapshot();
     snapshot
         .stored
         .insert("ticket_ca_pem".into(), "-----BEGIN CERTIFICATE-----".into());
-    assert!(matches!(
+    // `TicketService.caToPin`: the CA's own sentence, a 400.
+    assert_eq!(
         refusal(&[("ticket_ca_pem", Some("other"))], Role::Admin, &snapshot),
-        SaveRefusal::Unavailable(_)
-    ));
-    assert!(
-        plan(
-            &body(&[("ticket_ca_pem", Some("-----BEGIN CERTIFICATE-----"))]),
-            Role::Admin,
-            &snapshot
+        SaveRefusal::Invalid(
+            "The tracker CA holds no certificate. Paste it in PEM form, -----BEGIN CERTIFICATE----- included."
+                .into()
         )
-        .is_ok()
     );
-    assert!(
-        plan(
-            &body(&[("ticket_ca_pem", Some(""))]),
-            Role::Admin,
-            &snapshot
-        )
-        .is_ok()
-    );
+    let pinned = plan(
+        &body(&[("ticket_ca_pem", Some(&format!("  {CA}\n")))]),
+        Role::Admin,
+        &snapshot,
+        now(),
+    )
+    .unwrap_or_else(|refusal| panic!("{refusal}"));
+    // Stored trimmed, as Java stores every value.
+    assert_eq!(pinned.changes, vec![(Setting::TicketCaPem, CA.to_owned())]);
+    // Unchanged — even unreadable — is not this save's to refuse; empty clears the pin.
+    for unchanged in ["-----BEGIN CERTIFICATE-----", ""] {
+        assert!(
+            plan(
+                &body(&[("ticket_ca_pem", Some(unchanged))]),
+                Role::Admin,
+                &snapshot,
+                now()
+            )
+            .is_ok()
+        );
+    }
 }
 
 #[test]
@@ -308,7 +339,8 @@ fn a_switched_off_integration_is_not_chosen() {
         plan(
             &body(&[("ticket_provider", Some("Jira"))]),
             Role::Admin,
-            &on
+            &on,
+            now()
         )
         .is_ok()
     );
@@ -321,7 +353,8 @@ fn a_switched_off_integration_is_not_chosen() {
         plan(
             &body(&[("ticket_provider", Some("jira"))]),
             Role::Admin,
-            &suspended
+            &suspended,
+            now()
         )
         .is_ok()
     );
@@ -368,6 +401,7 @@ fn the_plan_holds_the_channels_it_starts_and_checks_the_model_endpoint() {
         ]),
         Role::Admin,
         &ollama,
+        now(),
     )
     .unwrap_or_else(|refusal| panic!("{refusal}"));
     assert_eq!(plan.channels, vec![ChannelKind::Slack]);
@@ -392,6 +426,7 @@ fn the_acknowledgement_is_recorded_on_its_transition_and_a_withdrawal_is_never_r
         &body(&[("ai_review_allow_remote_url", Some("true"))]),
         Role::Admin,
         &snapshot(),
+        now(),
     )
     .unwrap_or_else(|refusal| panic!("{refusal}"));
     assert_eq!(turned_on.acknowledgement, Some(Acknowledgement::Recorded));
@@ -407,13 +442,19 @@ fn the_acknowledgement_is_recorded_on_its_transition_and_a_withdrawal_is_never_r
         &body(&[("ai_review_allow_remote_url", Some("false"))]),
         Role::Admin,
         &on,
+        now(),
     )
     .unwrap_or_else(|refusal| panic!("{refusal}"));
     assert_eq!(withdrawn.acknowledgement, Some(Acknowledgement::Cleared));
     assert_eq!(withdrawn.internal_destination, None);
 
-    let unrelated = plan(&body(&[("sla_high_days", Some("10"))]), Role::Admin, &on)
-        .unwrap_or_else(|refusal| panic!("{refusal}"));
+    let unrelated = plan(
+        &body(&[("sla_high_days", Some("10"))]),
+        Role::Admin,
+        &on,
+        now(),
+    )
+    .unwrap_or_else(|refusal| panic!("{refusal}"));
     assert_eq!(unrelated.acknowledgement, None);
 
     let at = Instant::utc(2026, 12, 7, 10, 0, 0).unwrap_or(Instant::EPOCH);
@@ -428,6 +469,7 @@ fn four_eyes_reads_in_the_audit_entry_as_java_writes_it() {
         &body(&[("triage_four_eyes_required", Some("true"))]),
         Role::Superuser,
         &snapshot(),
+        now(),
     )
     .unwrap_or_else(|refusal| panic!("{refusal}"));
     // A boolean is exactly "true" or "false": four-eyes' looser reading of "TRUE" is never reached.

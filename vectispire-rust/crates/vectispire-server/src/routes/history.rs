@@ -4,7 +4,8 @@
 //! **Every entry point takes the caller's visibility** and refuses a repository they were not given in the
 //! words an absent one gets — 404, "Target not found." — so the screen and the CSV cannot disagree about
 //! who may read them. **The CSV's bytes are Java's** (`triage_history::csv`, JVM-proven); it is an
-//! attachment, not a document a browser renders in the tab. The PDF is not served here.
+//! attachment, not a document a browser renders in the tab. **The PDF says what Java's says**
+//! (`report::history`, read back against the JVM's in `tests/java_parity_pdf.rs`), over the same 200 scans.
 
 use crate::auth::{AnyAccount, Caller};
 use crate::error::{ApiError, ApiResult};
@@ -125,6 +126,39 @@ pub async fn csv(
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/csv"));
     let disposition = format!(
         "attachment; filename=\"vectispire-history-{}.csv\"",
+        facts.id
+    );
+    headers.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_str(&disposition).map_err(|e| ApiError::internal(&e))?,
+    );
+    Ok(response)
+}
+
+/// `GET /api/v1/history/repositories/{id}/export.pdf`: the trail as a document for somebody who has to be
+/// convinced and does not have Vectispire — what was decided first, over the last 200 scans.
+pub async fn pdf(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount>,
+    Path(id): Path<String>,
+) -> ApiResult<Response> {
+    let facts = visible(&state, &caller, &id).await?;
+    let scans = scan_rows(&state, facts.id, MAX_SCANS).await?;
+    let document = vectispire_domain::report::history::document(
+        &RepositoryHistory::from(&facts),
+        &scans,
+        state.clock.now(),
+        &state.brand,
+    );
+    let body = crate::pdf::render_blocking(document).await?;
+    let mut response = (StatusCode::OK, body).into_response();
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/pdf"),
+    );
+    let disposition = format!(
+        "attachment; filename=\"vectispire-history-{}.pdf\"",
         facts.id
     );
     headers.insert(

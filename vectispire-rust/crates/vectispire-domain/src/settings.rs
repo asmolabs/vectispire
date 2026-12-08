@@ -144,9 +144,6 @@ pub enum SaveRefusal {
         "The integration \"{0}\" is disabled on this installation; a platform governor enables it with PUT /api/v1/integrations/{0}/enabled."
     )]
     IntegrationDisabled(String),
-    /// 503: a check this build cannot make yet, failed closed.
-    #[error("{0}")]
-    Unavailable(String),
 }
 
 wire_enum! {
@@ -304,6 +301,7 @@ pub fn plan(
     body: &[(String, Option<String>)],
     writer: Role,
     snapshot: &Snapshot,
+    now: crate::instant::Instant,
 ) -> Result<Plan, SaveRefusal> {
     if body.is_empty() {
         return Err(SaveRefusal::Invalid("No setting supplied.".to_owned()));
@@ -366,16 +364,20 @@ pub fn plan(
         setting
             .validate(&value)
             .map_err(|problem| SaveRefusal::Invalid(format!("{label} — {problem}")))?;
-        // A pinned CA is read as a forge connection's is; `PinnedCa` is not ported, so a new one is
-        // refused rather than stored unread. Only on a change, as in Java.
+        // A pinned CA is read as a forge connection's is (`TicketService.caToPin`): CA certificates only,
+        // current now, the whole paste read — refused here in its own words rather than at the next sweep,
+        // which would only log it. Only on a change: a stored CA that has since expired, sent back unchanged by
+        // a screen saving the section, is the calls' to refuse, not this save's.
         if setting == Setting::TicketCaPem
             && !value.is_empty()
             && value != java_trim(snapshot.value(setting))
         {
-            return Err(SaveRefusal::Unavailable(
-                "Pinning a tracker CA is not available in this version: the certificate cannot be checked before it is stored. Leave the field as it is, or empty."
-                    .to_owned(),
-            ));
+            crate::pinned_ca::PinnedCa::parse_pasted(
+                &value,
+                now,
+                crate::pinned_ca::Subject::TRACKER,
+            )
+            .map_err(|refused| SaveRefusal::Invalid(refused.0))?;
         }
         // A tracker whose integration is off is not chosen — only on a change of tracker.
         if setting == Setting::TicketProvider {

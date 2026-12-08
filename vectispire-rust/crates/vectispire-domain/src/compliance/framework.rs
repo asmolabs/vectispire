@@ -243,6 +243,25 @@ impl Framework {
         }
     }
 
+    /// `getDescription()` — what the executive report prints under the title.
+    #[must_use]
+    pub const fn description(self) -> &'static str {
+        match self {
+            Self::Nis2 => "EU 2022/2555 — Cybersecurity Risk-Management & Supply Chain Security",
+            Self::Iso27001 => "Information Security Management Systems — Annex A Controls",
+            Self::EuCra => {
+                "EU Cyber Resilience Act — Mandatory Cybersecurity Requirements for Digital Products"
+            }
+            Self::Dora => {
+                "EU 2022/2554 — Digital Operational Resilience Act for Financial Entities"
+            }
+            Self::PciDss => "Payment Card Industry Data Security Standard",
+            Self::Soc2 => {
+                "AICPA Trust Services Criteria — Security, Availability & Confidentiality"
+            }
+        }
+    }
+
     #[must_use]
     pub fn controls(self) -> &'static [ComplianceControl] {
         match self {

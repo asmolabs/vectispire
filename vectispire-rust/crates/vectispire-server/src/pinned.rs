@@ -29,6 +29,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 use vectispire_domain::outbound::{Destination, Policy};
+use vectispire_domain::pinned_ca::PinnedCa;
 
 /// What an answer may weigh when the caller names no ceiling of its own: 4 MiB — Java's
 /// `DEFAULT_MAX_BODY_BYTES`. Every answer read here is a small JSON document; a body read whole could
@@ -133,18 +134,20 @@ impl PinnedSender {
     /// exchange past its deadline, an answer past the ceiling. A non-2xx status is an answer, not an
     /// error, here.
     pub async fn send(&self, exchange: Exchange<'_>) -> Result<Response, SendError> {
-        self.send_trusting(exchange, None).await
+        self.send_trusting(exchange, &[]).await
     }
 
-    /// [`Self::send`], the server's certificate verified against `root` instead of the webpki roots — the
-    /// real-socket tests' certificate authority, as [`crate::siem::SyslogSender::trusting`] takes one.
+    /// [`Self::send`], the server's certificate verified against `roots` **instead of** the webpki roots,
+    /// never beside them — Java's `send(…, Optional<PinnedCa> trust)`: a destination's pinned CA (built by
+    /// [`trust_of`]), or the real-socket tests' authority. Empty: the webpki roots. The name is verified
+    /// either way: a pinned CA changes whom to trust, never whether the host is checked.
     ///
     /// # Errors
     /// As [`Self::send`].
     pub async fn send_trusting(
         &self,
         exchange: Exchange<'_>,
-        root: Option<&reqwest::Certificate>,
+        roots: &[reqwest::Certificate],
     ) -> Result<Response, SendError> {
         let label = exchange.label;
         let transport = |reason: String| SendError::Transport {
@@ -164,7 +167,7 @@ impl PinnedSender {
         let url = reqwest::Url::parse(&destination.url).map_err(|e| transport(e.to_string()))?;
         let pin =
             Pinned::of(&url, destination).map_err(|unchecked| transport(unchecked.sentence()))?;
-        let client = client(pin, exchange.timeout, root).map_err(|e| transport(describe(e)))?;
+        let client = client(pin, exchange.timeout, roots).map_err(|e| transport(describe(e)))?;
         let request = request(&client, url, &exchange).map_err(transport)?;
 
         let deadline = exchange.timeout.saturating_mul(DEADLINE_IN_TIMEOUTS);
@@ -334,6 +337,29 @@ pub struct Call<'a> {
     pub headers: &'a [(String, String)],
     /// A JSON body; ignored for a `GET`.
     pub body: Option<&'a str>,
+    /// The destination's pinned CA — the tracker's, a forge connection's —, trusted for this call **in place
+    /// of** the public CAs; `None` for the webpki roots.
+    pub trust: Option<&'a PinnedCa>,
+}
+
+/// A pinned CA's certificates as the TLS stack takes them — Java's `tlsTrusting`, built per call like the
+/// client: a cached one would outlive the CA an administrator has just replaced.
+///
+/// # Errors
+/// [`SendError::Transport`] when a certificate the domain read is refused by the TLS stack — Java's "the pinned
+/// CA could not be loaded".
+pub fn trust_of(ca: &PinnedCa, label: &str) -> Result<Vec<reqwest::Certificate>, SendError> {
+    ca.anchors()
+        .iter()
+        .map(|anchor| reqwest::Certificate::from_der(&anchor.der))
+        .collect::<reqwest::Result<Vec<_>>>()
+        .map_err(|unusable| SendError::Transport {
+            label: label.to_owned(),
+            reason: format!(
+                "the pinned CA could not be loaded ({}).",
+                unusable.without_url()
+            ),
+        })
 }
 
 /// The door every call to a tracker or a forge goes through: the guard asked at **every** call — a name may
@@ -383,6 +409,11 @@ impl OutboundHttp {
     /// [`SendError::Refused`] when the guard refuses the URL, [`SendError::Transport`] for no answer.
     pub async fn call(&self, call: Call<'_>) -> Result<Response, SendError> {
         let destination = checked(&self.guard, call.url, call.policy, call.label).await?;
+        // The destination's own CA first; the test authority only where none is pinned.
+        let roots = match call.trust {
+            Some(ca) => trust_of(ca, call.label)?,
+            None => self.root.iter().cloned().collect(),
+        };
         self.sender
             .send_trusting(
                 Exchange {
@@ -394,7 +425,7 @@ impl OutboundHttp {
                     label: call.label,
                     max_body_bytes: DEFAULT_MAX_BODY_BYTES,
                 },
-                self.root.as_ref(),
+                &roots,
             )
             .await
     }
@@ -528,13 +559,17 @@ impl reqwest::dns::Resolve for Pinned {
 fn client(
     pin: Pinned,
     timeout: Duration,
-    root: Option<&reqwest::Certificate>,
+    roots: &[reqwest::Certificate],
 ) -> reqwest::Result<reqwest::Client> {
-    let builder = match root {
-        Some(root) => reqwest::Client::builder()
-            .tls_built_in_root_certs(false)
-            .add_root_certificate(root.clone()),
-        None => reqwest::Client::builder(),
+    // A pinned CA replaces the public roots — never added beside them: a certificate some public CA issued
+    // for the server's name must not pass.
+    let builder = if roots.is_empty() {
+        reqwest::Client::builder()
+    } else {
+        roots.iter().cloned().fold(
+            reqwest::Client::builder().tls_built_in_root_certs(false),
+            reqwest::ClientBuilder::add_root_certificate,
+        )
     };
     builder
         .dns_resolver(Arc::new(pin))
@@ -698,7 +733,7 @@ impl OutboundDownload {
                 reqwest::Url::parse(&destination.url).map_err(|e| transport(e.to_string()))?;
             let pin = Pinned::of(&parsed, &destination)
                 .map_err(|unchecked| transport(unchecked.sentence()))?;
-            let client = client(pin, self.timeout, None).map_err(|e| transport(describe(e)))?;
+            let client = client(pin, self.timeout, &[]).map_err(|e| transport(describe(e)))?;
             let exchange = Exchange {
                 method: Method::Get,
                 destination: &destination,
@@ -775,4 +810,11 @@ async fn read_bytes(
         body.extend_from_slice(&chunk);
     }
     Ok((status, location, body))
+}
+
+impl From<vectispire_domain::pinned_ca::Refused> for crate::error::ApiError {
+    /// Java's `InvalidInputException`: worded for whoever pasted the CA, a 400.
+    fn from(refused: vectispire_domain::pinned_ca::Refused) -> Self {
+        Self::bad_request(refused.0)
+    }
 }

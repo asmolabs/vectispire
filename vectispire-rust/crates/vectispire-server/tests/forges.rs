@@ -50,14 +50,23 @@ struct App {
 
 impl App {
     async fn new(name: &str) -> Self {
+        Self::trusting(name, true).await
+    }
+
+    /// `test_authority`: the door trusts the test CA for every call — a forge's TLS reached as a public one would
+    /// be; `false`, the webpki roots alone, so that only a connection's pinned CA reaches the test servers.
+    async fn trusting(name: &str, test_authority: bool) -> Self {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL")
             .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
         let db = fixtures::migrated_database(&url, &format!("vectispire_rust_forges_{name}"))
             .await
             .expect("a fresh database");
         let outbound = Outbound::unrestricted();
-        let calls =
-            OutboundHttp::trusting(Arc::clone(&outbound.guard), common::CA).expect("the test CA");
+        let calls = if test_authority {
+            OutboundHttp::trusting(Arc::clone(&outbound.guard), common::CA).expect("the test CA")
+        } else {
+            OutboundHttp::new(Arc::clone(&outbound.guard))
+        };
         let state = AppState::configured(
             db.clone(),
             Clock::fixed(now()),
@@ -387,7 +396,13 @@ async fn each_refusal_is_on_the_guard_it_names_and_two_are_recorded() {
             )),
         )
         .await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(
+        (status, body["detail"].as_str()),
+        (
+            StatusCode::BAD_REQUEST,
+            Some("The forge's CA is not a readable PEM certificate.")
+        )
+    );
     assert!(
         forge.requests().is_empty(),
         "nothing is presented before the form holds"
@@ -972,4 +987,110 @@ async fn a_run_claimed_just_before_its_forge_was_switched_off_is_given_back() {
         .await;
     assert_eq!(run["state"], "pending", "{run}");
     assert_eq!(run["attempts"], 0);
+}
+
+#[tokio::test]
+async fn a_pinned_ca_is_the_only_authority_a_connection_is_presented_through() {
+    let mut app = App::trusting("pinned", false).await;
+    // After the test authority's first valid day: a pinned CA is checked current at every use. Signed in again,
+    // the first session having lapsed meanwhile.
+    app.state
+        .clock
+        .advance(vectispire_domain::instant::Duration::days(191));
+    app.admin = app.signed_in("later", Role::Admin).await;
+    let forge = FakeServer::start_tls(gitlab).await;
+    let create = |ca: Option<&str>| {
+        let mut form = json!({"name": "Corp GitLab", "kind": "gitlab", "baseUrl": forge.secure_origin(),
+                              "internalNetwork": true, "token": TOKEN});
+        if let Some(ca) = ca {
+            form["caPem"] = json!(ca);
+        }
+        app.call(Method::POST, "/api/v1/forge-connections", Some(form))
+    };
+    // The public roots do not vouch for the forge's private CA, nor does another CA pinned in their place:
+    // the handshake fails, so the token never left.
+    for ca in [None, Some(common::OTHER_CA)] {
+        let (status, body) = create(ca).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert!(forge.requests().is_empty());
+    }
+    // A CA that has lapsed is refused at the paste, in its words.
+    let (status, body) = create(Some(common::EXPIRED_CA)).await;
+    assert_eq!(
+        (status, body["detail"].as_str()),
+        (
+            StatusCode::BAD_REQUEST,
+            Some("The forge's CA \"CN=Expired CA\" expired on 2026-12-08T10:00:00Z.")
+        )
+    );
+
+    // The forge's own CA: probed through it, kept, described.
+    let (status, body) = create(Some(&format!("{}\n", common::CA))).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["caPinned"], true);
+    assert_eq!(body["caSubject"], "CN=Vectispire test collector CA");
+    assert_eq!(body["caNotAfter"], "2126-11-10T16:09:41Z");
+    assert_eq!(forge.requests().len(), 3);
+    let id = body["id"].as_str().expect("id").to_owned();
+    assert_eq!(
+        fixtures::texts(
+            &app.db,
+            &format!("select ca_pem from t_forge_connection where id = '{id}'")
+        )
+        .await
+        .expect("pem"),
+        vec![common::CA.to_owned()]
+    );
+    assert!(app.audited("FORGE_CONNECTION_CHANGED").await[0].contains(", CA pinned;"));
+    // Discovered through it too.
+    let run = app.discover(&id).await;
+    assert_eq!(run["state"], "completed", "{run}");
+
+    // Unpinned, it is presented through the public roots again — probed first, and refused.
+    let (status, _) = app
+        .call(
+            Method::PATCH,
+            &format!("/api/v1/forge-connections/{id}"),
+            Some(json!({"caPem": ""})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    // A stored CA that lapsed since its save stops every use until it is replaced: the discovery ends unusable,
+    // and a change that keeps it is refused in its words.
+    fixtures::execute(
+        &app.db,
+        &format!(
+            "update t_forge_connection set ca_pem = '{}' where id = '{id}'",
+            common::EXPIRED_CA
+        ),
+    )
+    .await
+    .expect("lapsed");
+    let asked = forge.requests().len();
+    let run = app.discover(&id).await;
+    assert_eq!(run["state"], "failed", "{run}");
+    assert_eq!(run["reason"], "connection_unusable", "{run}");
+    assert!(
+        run.to_string()
+            .contains("expired on 2026-12-08T10:00:00Z. Replace the CA on the connection."),
+        "{run}"
+    );
+    assert_eq!(forge.requests().len(), asked);
+    let (status, body) = app
+        .call(
+            Method::PATCH,
+            &format!("/api/v1/forge-connections/{id}"),
+            Some(json!({"name": "Renamed"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    // Still shown, to be replaced.
+    let (_, view) = app
+        .call(
+            Method::GET,
+            &format!("/api/v1/forge-connections/{id}"),
+            None,
+        )
+        .await;
+    assert_eq!(view["caSubject"], "CN=Expired CA");
 }

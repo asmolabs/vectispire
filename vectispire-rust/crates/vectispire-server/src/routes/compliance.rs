@@ -6,13 +6,14 @@
 //! estate. A target the summary is asked for but the caller does not see is not refused — it reads
 //! as a target with nothing, as Java answers it.
 
-use crate::auth::{AnyAccount, Caller, GovernanceReader, ReadScope, SecurityLead};
+use crate::auth::{AnyAccount, Caller, ExportScope, GovernanceReader, ReadScope, SecurityLead};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, Params};
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::compliance::scope::{self, ScopeChange, ScopeMembership, ScopeView};
@@ -27,6 +28,7 @@ use vectispire_domain::compliance::{
 };
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::query_param;
+use vectispire_domain::report;
 use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
 use vectispire_domain::visibility::{NotVisible, Visibility};
 use vectispire_storage::{compliance, issues};
@@ -61,16 +63,18 @@ impl From<CoverageUnmeasurable> for ApiError {
     }
 }
 
-/// What this deployment has switched on. No Vault, no audit mirror and no identity provider are
-/// ported: each reads as off, which caps the controls resting on it — never as on.
+/// What this deployment has switched on. No Vault and no audit mirror are ported: each reads as off,
+/// which caps the controls resting on it — never as on. The identity provider and the password door are
+/// the sign-in's own (`SignInMethodPolicy`, as Java's compliance reads it).
 fn platform(state: &AppState, four_eyes_required: bool, accounts: PasswordAccounts) -> Platform {
+    let methods = state.sign_on.methods();
     Platform {
         encryption_configured: !state.keys.is_empty(),
         external_kms: false,
         audit_mirror_configured: false,
         four_eyes_required,
-        single_sign_on_configured: false,
-        password_login_open: true,
+        single_sign_on_configured: methods.single_sign_on(),
+        password_login_open: methods.password_allowed(),
         password_accounts: accounts,
     }
 }
@@ -103,6 +107,52 @@ pub async fn summary(
     let scope = SummaryScope::parse(query.target_id.as_deref())?;
     let visible = caller.allowance(&state).await?.visibility;
     Ok(Json(estate(&state, &visible).await?.summary(scope)))
+}
+
+/// `GET /api/v1/compliance/export.pdf`: the executive report of the summary the caller may read — of the
+/// estate, or of the target `targetId` names — as a document for an auditor (a session, or an `export` key).
+/// **Audited `REPORT_EXPORTED` once the figures are read**, before it is drawn, naming the scope the summary
+/// read: an absent, blank, `ALL`, `null` or `undefined` target is the whole estate, never a target so named.
+pub async fn export_pdf(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount, ExportScope>,
+    Params(query): Params<SummaryQuery>,
+) -> ApiResult<Response> {
+    let scope = SummaryScope::parse(query.target_id.as_deref())?;
+    let visible = caller.allowance(&state).await?.visibility;
+    let summary = estate(&state, &visible).await?.summary(scope);
+    state
+        .audit(caller.record(
+            AuditOperation::ReportExported,
+            "compliance",
+            format!(
+                "Regulatory Compliance PDF report exported for {}",
+                summary::named_target(query.target_id.as_deref()).unwrap_or("the whole estate")
+            ),
+        ))
+        .await;
+    let document = report::compliance::document(
+        &report::compliance::Subject {
+            generated_at: state.clock.now(),
+            total_targets: summary.total_monitored_targets,
+            passing_targets: summary.passing_gate_targets,
+            overall_mttr_days: summary.mttr.overall_mttr_days,
+            overdue_count: summary.overdue_count,
+            brand: &state.brand,
+        },
+        &summary.evaluations,
+    );
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/pdf"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"vectispire-compliance-report.pdf\"",
+            ),
+        ],
+        crate::pdf::render_blocking(document).await?,
+    )
+        .into_response())
 }
 
 /// `GET /api/v1/compliance/frameworks/{framework}`: the estate's evaluation of one framework, named

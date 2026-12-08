@@ -12,18 +12,25 @@
 //! channel switched off is [`Undelivered::Held`] — pending, its attempts untouched — never failed, which
 //! would abandon an alert because of a switch a governor may turn back in a minute.
 //!
-//! **Mail is not delivered here**: no relay is configured in this control plane, so no mail row is queued
-//! (Java's behaviour without `VECTISPIRE_MAIL_HOST`) and [`HANDLED`] leaves one Java queued to Java's relay.
+//! **Mail when a relay is configured** (`VECTISPIRE_MAIL_HOST`, [`crate::mail`]): Java's `MailNotificationChannel`,
+//! the message as plain text to the recipients the setting names. Without a relay none is queued.
+//!
+//! **A token's change of state** (`token_alert`, Java's `TokenAlertDelivery`): one row per global channel, the
+//! channel named in the payload, delivered by the same channel class a scan's delta goes through — its URL read
+//! at the send, the private-address switch, the signing secret, the relay and the recipients.
 
+use crate::mail::{MailError, Relay};
 use crate::send::{JsonPost, JsonRequest, SendError};
 use vectispire_crypto::{Context, EncryptionKey, SecretState, open_with_any};
 use vectispire_domain::instant::Instant;
+use vectispire_domain::notifications::mail::{self as mail_text, MailContent};
+use vectispire_domain::notifications::token_alert::{self, Queued};
 use vectispire_domain::notifications::{
-    Addressed, ChannelKind, DELIVERED, NotificationSettings, Payload, discord_embed, jackson_json,
-    signature, slack_blocks, teams_card,
+    Addressed, ChannelKind, DELIVERED, MailRelay, NotificationSettings, Payload, discord_embed,
+    jackson_json, signature, slack_blocks, teams_card,
 };
 use vectispire_domain::outbound::Policy;
-use vectispire_domain::outbox::recordable_error;
+use vectispire_domain::outbox::{Outgoing, recordable_error};
 use vectispire_domain::target::ScanTarget;
 use vectispire_storage::backlog::Fold;
 use vectispire_storage::{Database, StorageError, notifications as store};
@@ -34,6 +41,8 @@ pub const HANDLED: &[&str] = &[
     DELIVERED[1].outbox_type(),
     DELIVERED[2].outbox_type(),
     DELIVERED[3].outbox_type(),
+    DELIVERED[4].outbox_type(),
+    token_alert::TYPE,
 ];
 
 /// Why a notification could not be queued.
@@ -53,11 +62,12 @@ pub enum RoutingError {
 /// The settings, switches, teams or target could not be read.
 pub async fn messages(
     db: &Database,
+    mail: MailRelay,
     scan_id: i64,
     target: ScanTarget,
     fold: &Fold,
 ) -> Result<Vec<Addressed>, RoutingError> {
-    let listeners = store::listeners(db, target).await?;
+    let listeners = store::listeners(db, target).await?.with_mail_relay(mail);
     Ok(listeners.route(&store::delta(scan_id, fold))?)
 }
 
@@ -70,6 +80,20 @@ pub struct Channels<'a> {
     pub keys: &'a [EncryptionKey],
     pub http: &'a dyn JsonPost,
     pub public_url: Option<&'a str>,
+    /// The deployment's mail relay; `None` when it has none.
+    pub mail: Option<&'a Relay>,
+}
+
+impl Channels<'_> {
+    /// Whether the deployment has a relay — the half of the mail channel that is not a setting.
+    #[must_use]
+    pub const fn mail_relay(&self) -> MailRelay {
+        if self.mail.is_some() {
+            MailRelay::Configured
+        } else {
+            MailRelay::Absent
+        }
+    }
 }
 
 /// Why a message was not delivered — the relay's three ways of settling it, as Java's `OutboxService` does.
@@ -158,13 +182,9 @@ pub async fn deliver(
 
     let settings = store::settings(channels.db)
         .await
-        .map_err(|error| Undelivered::storage(&error))?;
-    // A URL resolving to a private address is far more often a request forgery than an intranet endpoint.
-    let policy = if settings.allow_private_url {
-        Policy::InternalAllowed
-    } else {
-        Policy::PublicOnly
-    };
+        .map_err(|error| Undelivered::storage(&error))?
+        .with_mail_relay(channels.mail_relay());
+    let policy = policy_of(&settings);
 
     match kind {
         ChannelKind::Webhook => webhook(channels, &settings, policy, &payload, team_id, now).await,
@@ -193,12 +213,202 @@ pub async fn deliver(
             );
             Ok(())
         }
-        // Never reached: mail is not among the delivered types.
-        ChannelKind::Mail => Err(Undelivered::Failed {
-            kind: "IllegalStateException",
-            message: format!("No channel handles outbox type {message_type}"),
-        }),
+        ChannelKind::Mail => {
+            let content = mail_text::scan_delta(&payload, channels.public_url);
+            let sent = send_mail(channels, &settings, &content, now).await?;
+            tracing::info!(
+                recipients = sent,
+                scan_id = payload.scan_id,
+                message_id = payload.message_id.as_deref().unwrap_or_default(),
+                "mail sent"
+            );
+            Ok(())
+        }
     }
+}
+
+/// A URL resolving to a private address is far more often a request forgery than an intranet endpoint.
+const fn policy_of(settings: &NotificationSettings) -> Policy {
+    if settings.allow_private_url {
+        Policy::InternalAllowed
+    } else {
+        Policy::PublicOnly
+    }
+}
+
+impl From<MailError> for Undelivered {
+    /// Spring's `MailException` — the relay's refusal, an address that is not one.
+    fn from(error: MailError) -> Self {
+        Self::Failed {
+            kind: "MailSendException",
+            message: error.to_string(),
+        }
+    }
+}
+
+/// `MailNotificationChannel.sendText`'s body, past its switch: the relay, the recipients the setting names, the
+/// message. **Fails, never swallows**: the caller turns a failure into a retry. How many it was sent to.
+///
+/// # Errors
+/// No relay, no recipient, or the relay's refusal.
+pub async fn send_mail(
+    channels: &Channels<'_>,
+    settings: &NotificationSettings,
+    content: &MailContent,
+    now: Instant,
+) -> Result<usize, Undelivered> {
+    let relay = channels.mail.ok_or_else(|| Undelivered::Failed {
+        kind: "IllegalStateException",
+        message: "No mail relay is configured on this deployment.".to_owned(),
+    })?;
+    let to = settings.mail_recipients();
+    if to.is_empty() {
+        return Err(Undelivered::Failed {
+            kind: "IllegalStateException",
+            message: "No recipient is configured for e-mail notifications.".to_owned(),
+        });
+    }
+    relay.send(&to, content, now).await?;
+    Ok(to.len())
+}
+
+/// `TokenAlertDelivery.deliver`: the queued alert handed to the channel its row names. A channel no longer
+/// configured is [`Undelivered::Gone`] — abandoned with its reason, not retried for hours; one switched off
+/// is held, as a scan's delta is.
+///
+/// # Errors
+/// [`Undelivered`], each settled differently by the relay.
+pub async fn deliver_alert(
+    channels: &Channels<'_>,
+    payload: &str,
+    message_id: &str,
+    now: Instant,
+) -> Result<(), Undelivered> {
+    let queued: Queued = serde_json::from_str(payload).map_err(|_| Undelivered::Failed {
+        kind: "IllegalStateException",
+        message: format!("Token alert {message_id} has an unreadable payload"),
+    })?;
+    // A row written by a newer version during an upgrade: an error, retried then abandoned — never a skip.
+    let kind = ChannelKind::from_wire(&queued.channel).ok_or_else(|| Undelivered::Failed {
+        kind: "IllegalStateException",
+        message: format!(
+            "Token alert {message_id} names an unknown channel: {}",
+            queued.channel
+        ),
+    })?;
+    let settings = store::settings(channels.db)
+        .await
+        .map_err(|error| Undelivered::storage(&error))?
+        .with_mail_relay(channels.mail_relay());
+    if !settings.is_configured(kind) {
+        return Err(Undelivered::Gone(format!(
+            "the {} channel is no longer configured",
+            queued.channel
+        )));
+    }
+    let on = store::switched_on(channels.db, kind)
+        .await
+        .map_err(|error| Undelivered::storage(&error))?;
+    if !on {
+        return Err(Undelivered::Held(kind.held_reason()));
+    }
+    let alert = &queued.alert;
+    let policy = policy_of(&settings);
+    match kind {
+        ChannelKind::Webhook => {
+            let secret = signing_secret(channels.keys, &settings.signing_secret)?;
+            let body = jackson_json(&token_alert::webhook(alert, message_id));
+            let headers = signature::headers(&secret, now, &body);
+            post(
+                channels,
+                &settings.webhook_url,
+                &body,
+                policy,
+                kind.label(false),
+                &headers,
+            )
+            .await?;
+        }
+        ChannelKind::Teams | ChannelKind::Slack | ChannelKind::Discord => {
+            let body = match kind {
+                ChannelKind::Teams => token_alert::teams(alert, channels.public_url),
+                ChannelKind::Slack => token_alert::slack(alert, channels.public_url),
+                _ => token_alert::discord(alert, channels.public_url),
+            };
+            let url = settings.url_of(kind).unwrap_or_default();
+            post(
+                channels,
+                url,
+                &jackson_json(&body),
+                policy,
+                kind.label(false),
+                &[],
+            )
+            .await?;
+        }
+        ChannelKind::Mail => {
+            let content = mail_text::token_alert(alert, channels.public_url, message_id);
+            send_mail(channels, &settings, &content, now).await?;
+        }
+    }
+    tracing::info!(
+        channel = kind.wire_name(),
+        state = alert.notice.wire_name(),
+        message_id,
+        "a token's change of state delivered"
+    );
+    Ok(())
+}
+
+/// `TokenAlerts.changed`: what a token's change of state queues — its audit entry (`token_alert_audit`, and
+/// through its operation the SIEM event), then one `token_alert` per global channel configured and switched on;
+/// one row per destination, so a channel that is down is retried on its own.
+///
+/// # Errors
+/// The settings or the switches could not be read.
+pub async fn token_alert_messages(
+    state: &crate::state::AppState,
+    alert: &vectispire_domain::tickets::token::TokenAlert,
+) -> Result<Vec<Outgoing>, StorageError> {
+    let corrupt = |error: serde_json::Error| StorageError::Corrupt(error.to_string());
+    let mut messages = vec![
+        Outgoing::new(vectispire_domain::tickets::token::ALERT_AUDIT_TYPE, alert)
+            .map_err(corrupt)?,
+    ];
+    let settings = store::settings(&state.db)
+        .await?
+        .with_mail_relay(state.mail_relay());
+    let mut on = Vec::new();
+    for kind in ChannelKind::ALL {
+        if store::switched_on(&state.db, *kind).await? {
+            on.push(*kind);
+        }
+    }
+    for kind in token_alert::channels(&settings, |kind| on.contains(&kind)) {
+        let queued = Queued {
+            channel: kind.wire_name().to_owned(),
+            alert: alert.clone(),
+        };
+        messages.push(Outgoing::new(token_alert::TYPE, &queued).map_err(corrupt)?);
+    }
+    Ok(messages)
+}
+
+/// A JSON body signed as every webhook message is (`OutboundPost.postSignedJson`) — the weekly report's.
+///
+/// # Errors
+/// [`Undelivered`]: a secret no key opens, the guard's refusal, the destination's answer.
+pub async fn post_signed(
+    channels: &Channels<'_>,
+    settings: &NotificationSettings,
+    url: &str,
+    body: &str,
+    label: &str,
+    now: Instant,
+) -> Result<(), Undelivered> {
+    let secret = signing_secret(channels.keys, &settings.signing_secret)?;
+    let headers = signature::headers(&secret, now, body);
+    post(channels, url, body, policy_of(settings), label, &headers).await
 }
 
 /// The generic webhook, global or a team's: signed when a secret is configured.

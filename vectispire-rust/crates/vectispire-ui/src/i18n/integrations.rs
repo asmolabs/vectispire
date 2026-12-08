@@ -61,7 +61,10 @@ words! {
     ForgesExpires => "expires {{date}}", "expire le {{date}}";
     ForgesSuspended => "suspended — {{integration}} is disabled", "suspendue — {{integration}} est désactivée";
     ForgesInternal => "internal network", "réseau interne";
-    ForgesCaPinned => "CA pinned (not checked by this build: the connection is not used)", "AC épinglée (non vérifiée par cette version : la connexion n'est pas utilisée)";
+    ForgesCaPinned => "CA pinned: {{subject}}, valid until {{date}} — the public CAs are not trusted for this server", "AC épinglée : {{subject}}, valide jusqu'au {{date}} — les AC publiques ne valent pas pour ce serveur";
+    ForgesCaUnreadable => "a CA is pinned and no longer reads: replace it, nothing is sent meanwhile", "une AC est épinglée et ne se lit plus : remplacez-la, rien n'est envoyé d'ici là";
+    ForgesCaPem => "The server's CA (PEM), when its certificate comes from your own CA", "L'AC du serveur (PEM), quand son certificat vient de votre propre AC";
+    ForgesCaPemHint => "The CA certificate, a root and its intermediates if need be, from -----BEGIN CERTIFICATE----- to -----END CERTIFICATE-----. Trusted for this server alone, in place of the public CAs; its name is still verified. Empty: the public CAs.", "Le certificat de l'AC, une racine et ses intermédiaires au besoin, de -----BEGIN CERTIFICATE----- à -----END CERTIFICATE-----. Reconnue pour ce seul serveur, à la place des AC publiques ; son nom reste vérifié. Vide : les AC publiques.";
     ForgesPreviousKey => "sealed under a previous key: save the connection to re-seal it", "scellé sous une clé précédente : enregistrez la connexion pour le resceller";
     ForgesUnreadable => "no configured key opens the token: replace it", "aucune clé configurée n'ouvre le jeton : remplacez-le";
     ForgesNeverDiscovered => "never discovered", "jamais découverte";

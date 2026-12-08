@@ -31,6 +31,12 @@ pub fn java_trim(value: &str) -> &str {
     value.trim_matches(|c: char| c <= ' ')
 }
 
+/// `String.isBlank()`: empty, or nothing but [`is_java_whitespace`].
+#[must_use]
+pub fn is_java_blank(value: &str) -> bool {
+    value.chars().all(is_java_whitespace)
+}
+
 /// `None` when the value is absent or blank after `String.strip()`, the stripped text otherwise.
 #[must_use]
 pub fn non_blank(value: Option<&str>) -> Option<&str> {

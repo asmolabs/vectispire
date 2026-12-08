@@ -138,6 +138,24 @@ pub enum Credential {
 }
 
 impl Credential {
+    /// `wireName`: the constant's name in lower case, which the generic webhook carries.
+    #[must_use]
+    pub const fn wire_name(self) -> &'static str {
+        match self {
+            Self::TrackerToken => "tracker_token",
+            Self::ForgeConnection => "forge_connection",
+        }
+    }
+
+    /// The interface's page where the token is replaced, relative to the deployment's public address.
+    #[must_use]
+    pub const fn screen(self) -> &'static str {
+        match self {
+            Self::TrackerToken => "/settings",
+            Self::ForgeConnection => "/forge-connections",
+        }
+    }
+
     const fn consequence(self) -> &'static str {
         match self {
             Self::TrackerToken => "no ticket is opened or closed",
@@ -225,6 +243,51 @@ impl TokenAlert {
         }
     }
 
+    /// The SIEM event the audit entry stands for — its signature id is in the generic webhook's body.
+    #[must_use]
+    pub const fn signal(&self) -> crate::siem::SecurityEventType {
+        use crate::siem::SecurityEventType as Event;
+        match self.notice {
+            Notice::ExpiresSoon => Event::IntegrationTokenExpiring,
+            Notice::Expired | Notice::Refused => Event::IntegrationTokenStopped,
+            Notice::None => Event::IntegrationTokenRestored,
+        }
+    }
+
+    /// What happened, in a few words — a mail's subject, a card's title.
+    #[must_use]
+    pub fn headline(&self) -> String {
+        self.headline_of(&match self.credential {
+            Credential::TrackerToken => "tracker token".to_owned(),
+            Credential::ForgeConnection => {
+                format!("forge connection \"{}\"", one_line(&self.name))
+            }
+        })
+    }
+
+    /// The headline without the connection's name, for a place where an administrator's text cannot be made
+    /// inert — Slack's header, a `plain_text` object, has no escape of its own.
+    #[must_use]
+    pub fn anonymous_headline(&self) -> String {
+        self.headline_of(match self.credential {
+            Credential::TrackerToken => "tracker token",
+            Credential::ForgeConnection => "forge connection",
+        })
+    }
+
+    fn headline_of(&self, who: &str) -> String {
+        let what = match self.notice {
+            Notice::ExpiresSoon => "token expires soon",
+            Notice::Expired => "token expired",
+            Notice::Refused => "token refused",
+            Notice::None if self.previous == Notice::ExpiresSoon => {
+                "token no longer about to expire"
+            }
+            Notice::None => "token working again",
+        };
+        format!("Vectispire · {who} · {what}")
+    }
+
     fn subject(&self) -> String {
         match self.credential {
             Credential::TrackerToken => format!("The tracker token ({})", one_line(&self.where_)),
@@ -274,14 +337,15 @@ impl TokenAlert {
     }
 }
 
-/// `TokenAlert.oneLine`: an administrator's text on one line, every control character a space.
-fn one_line(value: &str) -> String {
-    value
+/// `TokenAlert.oneLine`: an administrator's text on one line, every control character a space — a mail
+/// subject is a header, and a line break in it would start another.
+pub(crate) fn one_line(value: &str) -> String {
+    let line: String = value
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
-        .collect::<String>()
-        .trim()
-        .to_owned()
+        .collect();
+    // `String.trim`, not `str::trim`: a name opening with a no-break space keeps it, as Java's does.
+    crate::text::java_trim(&line).to_owned()
 }
 
 #[cfg(test)]

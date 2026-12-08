@@ -11,8 +11,8 @@ use crate::i18n::{Lang, Text};
 use crate::pages::MyAccount;
 use crate::pages::{
     Accounts, Agents, ApiKeys, AuditLog, ChangePassword, Containers, Credentials, Dashboard,
-    GatePolicies, IssueDetail, Issues, Login, NotFound, Repositories, SarifSources, ScanDetail,
-    Scans, Teams,
+    GatePolicies, IssueDetail, Issues, Login, LoginLanding, NotFound, Repositories, SarifSources,
+    ScanDetail, Scans, Teams,
 };
 use crate::pages::{
     AttackPaths, AttackSurface, BlastRadius, ComponentInventory, Exceptions, HistoryDossier,
@@ -133,6 +133,10 @@ pub enum Route {
         NotificationCenter {},
         #[route("/queue")]
         ScanQueue {},
+        // Where single sign-on lands, and the page `returnUrl` names: signed out, the sign-in; signed in, on to
+        // that page.
+        #[route("/login")]
+        LoginLanding {},
     #[end_layout]
     #[route("/:..segments")]
     NotFound { segments: Vec<String> },

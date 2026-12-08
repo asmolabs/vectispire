@@ -13,18 +13,21 @@
 //! copy per owning team with a channel of its own: a partial failure must be representable, and a team's
 //! findings must not be announced only where everybody reads.
 //!
-//! **Mail is not sent by this control plane.** Java sends it only when a mail relay is configured
-//! (`VECTISPIRE_MAIL_HOST`), and queues nothing for mail otherwise; this one has no relay, so it is always in
-//! the second case — no `scan_delta_mail` row is queued here, and one Java queued is left to Java's relay.
+//! **Mail is a channel only where a relay is configured** (`VECTISPIRE_MAIL_HOST`, [`MailRelay`]): Java's
+//! "both halves, because either alone sends nothing" — a relay with no recipient, or recipients with no relay,
+//! would queue messages that can never leave. Without one, no `scan_delta_mail` row is queued.
 
 mod chat_text;
 mod discord;
+pub mod mail;
 mod payload;
+pub mod posture_digest;
 pub mod signature;
 mod slack;
 mod teams;
 #[cfg(test)]
 mod tests;
+pub mod token_alert;
 
 pub use chat_text::{discord_text, slack_text, teams_text};
 pub use discord::embed as discord_embed;
@@ -111,13 +114,24 @@ impl ChannelKind {
     }
 }
 
-/// The message types this control plane delivers — every channel but mail (see the module's documentation).
-pub const DELIVERED: [ChannelKind; 4] = [
+/// The message types this control plane delivers — every channel; mail when a relay is configured.
+pub const DELIVERED: [ChannelKind; 5] = [
     ChannelKind::Webhook,
     ChannelKind::Teams,
     ChannelKind::Slack,
     ChannelKind::Discord,
+    ChannelKind::Mail,
 ];
+
+/// Whether this deployment has a mail relay (`VECTISPIRE_MAIL_HOST`) — the half of the mail channel that is
+/// infrastructure; the recipients are a setting. Fixed at start, like Java's conditional bean.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum MailRelay {
+    /// No relay: no sender, no channel, nothing queued.
+    #[default]
+    Absent,
+    Configured,
+}
 
 /// A setting of the catalogue (Java's `Setting`): its key in `t_setting`, and the value an absent row reads as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -203,6 +217,8 @@ pub struct NotificationSettings {
     pub min_severity: Severity,
     pub always_on_kev: bool,
     pub allow_private_url: bool,
+    /// Not a setting: the deployment's — [`Absent`](MailRelay::Absent) as read, set by the server that knows.
+    pub mail_relay: MailRelay,
 }
 
 impl NotificationSettings {
@@ -223,11 +239,31 @@ impl NotificationSettings {
             min_severity: min_severity(&value(setting::MIN_SEVERITY)),
             always_on_kev: enabled(setting::NOTIFY_ON_KEV),
             allow_private_url: enabled(setting::ALLOW_PRIVATE_URL),
+            mail_relay: MailRelay::Absent,
         }
     }
 
-    /// Whether the channel has somewhere to send — Java's `isConfigured`. **Mail never has here**: Java's
-    /// mail channel needs a relay as well as recipients, and this control plane has no relay.
+    /// The settings with what this deployment knows of its mail relay.
+    #[must_use]
+    pub fn with_mail_relay(mut self, relay: MailRelay) -> Self {
+        self.mail_relay = relay;
+        self
+    }
+
+    /// `MailNotificationChannel.recipients`: the comma-separated addresses, each `String.trim`med, the empty
+    /// ones dropped.
+    #[must_use]
+    pub fn mail_recipients(&self) -> Vec<String> {
+        self.mail_recipients
+            .split(',')
+            .map(java_trim)
+            .filter(|address| !address.is_empty())
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Whether the channel has somewhere to send — Java's `isConfigured`. Mail needs both halves: a relay
+    /// and a recipient.
     #[must_use]
     pub fn is_configured(&self, kind: ChannelKind) -> bool {
         let set = |url: &str| non_blank(Some(url)).is_some();
@@ -236,7 +272,9 @@ impl NotificationSettings {
             ChannelKind::Teams => self.teams_enabled && set(&self.teams_url),
             ChannelKind::Slack => set(&self.slack_url),
             ChannelKind::Discord => set(&self.discord_url),
-            ChannelKind::Mail => false,
+            ChannelKind::Mail => {
+                self.mail_relay == MailRelay::Configured && !self.mail_recipients().is_empty()
+            }
         }
     }
 
@@ -302,6 +340,13 @@ pub struct ScanDelta {
 }
 
 impl Listeners {
+    /// The listeners with what this deployment knows of its mail relay — read in a transaction that cannot.
+    #[must_use]
+    pub fn with_mail_relay(mut self, relay: MailRelay) -> Self {
+        self.settings.mail_relay = relay;
+        self
+    }
+
     /// The global channels configured and switched on, in a fixed order.
     #[must_use]
     pub fn channels(&self) -> Vec<ChannelKind> {

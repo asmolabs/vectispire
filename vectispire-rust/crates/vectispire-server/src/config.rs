@@ -50,6 +50,12 @@ pub struct Config {
     /// SCIM provisioning: its token (`VECTISPIRE_SCIM_ENABLED`, `VECTISPIRE_SCIM_TOKEN[_FILE]`) and whether
     /// the directory may bind a privileged account (`VECTISPIRE_OIDC_LINK_PRIVILEGED_ACCOUNTS`).
     pub scim: crate::scim_auth::ScimSettings,
+    /// Single sign-on (`VECTISPIRE_OIDC_*`, `VECTISPIRE_PASSWORD_LOGIN`): the provider when an issuer is set,
+    /// the linking switches, the federated second factor. `Debug` never shows the client's secret.
+    pub sign_on: crate::single_sign_on::SignOnSettings,
+    /// Sign-in attempts per address and the window they refill over
+    /// (`VECTISPIRE_SECURITY_LOGIN_ATTEMPTS_PER_WINDOW`, `VECTISPIRE_SECURITY_LOGIN_ATTEMPT_WINDOW`).
+    pub sign_in_attempts: (u32, vectispire_domain::instant::Duration),
     /// Refused bearer tokens a client may present per window (`VECTISPIRE_BEARER_FAILURES_PER_WINDOW`,
     /// `VECTISPIRE_BEARER_FAILURE_WINDOW`).
     pub bearer_failures: (u32, vectispire_domain::instant::Duration),
@@ -57,6 +63,10 @@ pub struct Config {
     /// and the ids `VECTISPIRE_SIGNING_REVOKED_KEYS` and `VECTISPIRE_SIGNING_ADOPT_UNSEALED_KEYS` list.
     /// `Debug` names the key by its id.
     pub signing: crate::signing::SigningSettings,
+    /// The name the exported documents state (`VECTISPIRE_BRAND_NAME`, else `VECTISPIRE_BRANDING_NAME`, else
+    /// `VECTISPIRE_INSTANCE_NAME`): the first one set wins, even empty, as Spring's nested placeholders read
+    /// them; trimmed, and `Vectispire` when blank.
+    pub brand: vectispire_domain::report::Brand,
 }
 
 impl std::fmt::Debug for Config {
@@ -69,6 +79,8 @@ impl std::fmt::Debug for Config {
             .field("ui_dir", &self.ui_dir)
             .field("outbound", &self.outbound)
             .field("scim", &self.scim)
+            .field("sign_on", &self.sign_on)
+            .field("sign_in_attempts", &self.sign_in_attempts)
             .field("bearer_failures", &self.bearer_failures)
             .field("signing", &self.signing)
             .finish_non_exhaustive()
@@ -171,9 +183,11 @@ impl Config {
             },
             outbound,
             scim: scim_settings(env, read_file)?,
+            sign_on: sign_on_settings(env, &secret, read_file)?,
+            sign_in_attempts: sign_in_attempts(env)?,
             bearer_failures: bearer_failures(env)?,
             signing: crate::signing::SigningSettings::new(
-                secret("VECTISPIRE_SIGNING_KEY").as_deref(),
+                signing_key(&secret, read_file).as_deref(),
                 &env("VECTISPIRE_SIGNING_REVOKED_KEYS").unwrap_or_default(),
                 &env("VECTISPIRE_SIGNING_ADOPT_UNSEALED_KEYS").unwrap_or_default(),
             )
@@ -181,13 +195,23 @@ impl Config {
                 name: "VECTISPIRE_SIGNING_KEY",
                 reason: refused.to_string(),
             })?,
+            brand: vectispire_domain::report::Brand::new(
+                [
+                    "VECTISPIRE_BRAND_NAME",
+                    "VECTISPIRE_BRANDING_NAME",
+                    "VECTISPIRE_INSTANCE_NAME",
+                ]
+                .iter()
+                .find_map(|name| env(name))
+                .as_deref(),
+            ),
         })
     }
 }
 
 /// Spring's reading of a boolean setting (`StringToBooleanConverter`): `true`, `on`, `yes`, `1` and their
 /// opposites, case aside; unset or blank is `default`; anything else stops the start, naming the setting.
-fn boolean(
+pub(crate) fn boolean(
     env: &dyn Fn(&str) -> Option<String>,
     name: &'static str,
     default: bool,
@@ -256,6 +280,85 @@ fn scim_settings(
     })
 }
 
+/// `OidcProperties`, from the variables Spring's relaxed binding reads them from. **Present only with an
+/// issuer**: without `VECTISPIRE_OIDC_ISSUER` — or with a blank one, which Java's start failed on — there is
+/// no provider, and the other variables only say how a provider would be used. With one, the client id is
+/// required, and an issuer that is no http(s) URL stops the start, naming the variable. The client's secret
+/// is a credential: a variable, `VECTISPIRE_OIDC_CLIENT_SECRET_FILE`, `/run/secrets/VECTISPIRE_OIDC_CLIENT_SECRET`,
+/// The document signing key: `VECTISPIRE_SIGNING_KEY[_FILE]` or `/run/secrets/VECTISPIRE_SIGNING_KEY`,
+/// then the file the shipped compose mounts, named after Java's property
+/// (`/run/secrets/vectispire.signing.key`). Without that last place an installation started from the
+/// compose generates a new key and signs with it: every document the previous key signed stops
+/// verifying against the one published.
+fn signing_key(
+    secret: &dyn Fn(&str) -> Option<String>,
+    read_file: &dyn Fn(&str) -> Option<String>,
+) -> Option<String> {
+    secret("VECTISPIRE_SIGNING_KEY").or_else(|| {
+        read_file("/run/secrets/vectispire.signing.key").filter(|pem| !pem.trim().is_empty())
+    })
+}
+
+/// or the file the shipped compose mounts, named after the property (`/run/secrets/vectispire.oidc.client-secret`).
+fn sign_on_settings(
+    env: &dyn Fn(&str) -> Option<String>,
+    secret: &dyn Fn(&str) -> Option<String>,
+    read_file: &dyn Fn(&str) -> Option<String>,
+) -> Result<crate::single_sign_on::SignOnSettings, ConfigError> {
+    use crate::single_sign_on::{ClientSecret, ProviderSettings, SignOnSettings};
+    use vectispire_domain::oidc::{DEFAULT_MFA_AMR, LinkRules, SecondFactorPolicy};
+    let issuer = env("VECTISPIRE_OIDC_ISSUER").filter(|i| !i.trim().is_empty());
+    let provider = match issuer {
+        None => None,
+        Some(issuer) => {
+            let readable = reqwest::Url::parse(&issuer)
+                .is_ok_and(|url| matches!(url.scheme(), "http" | "https") && url.has_host());
+            if !readable {
+                return Err(ConfigError::Invalid {
+                    name: "VECTISPIRE_OIDC_ISSUER",
+                    reason: format!("{issuer:?} is not an http(s) URL"),
+                });
+            }
+            let client_id = env("VECTISPIRE_OIDC_CLIENT_ID")
+                .filter(|c| !c.trim().is_empty())
+                .ok_or(ConfigError::Invalid {
+                    name: "VECTISPIRE_OIDC_CLIENT_ID",
+                    reason: "VECTISPIRE_OIDC_ISSUER is set but VECTISPIRE_OIDC_CLIENT_ID is not; single sign-on needs both.".to_owned(),
+                })?;
+            let client_secret = secret("VECTISPIRE_OIDC_CLIENT_SECRET")
+                .or_else(|| {
+                    read_file("/run/secrets/vectispire.oidc.client-secret")
+                        .map(|v| v.trim_end_matches(['\r', '\n']).to_owned())
+                })
+                .and_then(|s| ClientSecret::new(&s));
+            Some(ProviderSettings {
+                issuer,
+                client_id,
+                client_secret,
+                name: env("VECTISPIRE_OIDC_NAME")
+                    .filter(|n| !n.trim().is_empty())
+                    .unwrap_or_else(|| "Single sign-on".to_owned()),
+                public_url: env("VECTISPIRE_PUBLIC_URL")
+                    .map(|u| u.trim().to_owned())
+                    .filter(|u| !u.is_empty()),
+            })
+        }
+    };
+    Ok(SignOnSettings {
+        provider,
+        password_requested: boolean(env, "VECTISPIRE_PASSWORD_LOGIN", true)?,
+        link: LinkRules {
+            by_claim: boolean(env, "VECTISPIRE_OIDC_LINK_BY_CLAIM", true)?,
+            privileged: boolean(env, "VECTISPIRE_OIDC_LINK_PRIVILEGED_ACCOUNTS", false)?,
+        },
+        second_factor: SecondFactorPolicy::new(
+            boolean(env, "VECTISPIRE_OIDC_REQUIRE_MFA", false)?,
+            &env("VECTISPIRE_OIDC_MFA_AMR").unwrap_or_else(|| DEFAULT_MFA_AMR.to_owned()),
+            &env("VECTISPIRE_OIDC_MFA_ACR").unwrap_or_default(),
+        ),
+    })
+}
+
 /// `SecurityLimits.bearerFailuresPerWindow` and `bearerFailureWindow`: sixty in five minutes unless set. A
 /// window is written as Spring Boot reads a `Duration` — ISO-8601 (`PT5M`) or a number with a unit (`300s`,
 /// `5m`; milliseconds without one).
@@ -263,7 +366,6 @@ fn bearer_failures(
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Result<(u32, vectispire_domain::instant::Duration), ConfigError> {
     use vectispire_domain::bearer_ceiling::{DEFAULT_CAPACITY, DEFAULT_WINDOW};
-    use vectispire_domain::instant::Duration;
     let capacity =
         match env("VECTISPIRE_BEARER_FAILURES_PER_WINDOW").filter(|v| !v.trim().is_empty()) {
             None => DEFAULT_CAPACITY,
@@ -275,32 +377,68 @@ fn bearer_failures(
                     reason: format!("{value:?} is not a number of failures"),
                 })?,
         };
-    let window = match env("VECTISPIRE_BEARER_FAILURE_WINDOW").filter(|v| !v.trim().is_empty()) {
-        None => DEFAULT_WINDOW,
-        Some(value) => {
-            let text = value.trim();
-            let millis = if text.starts_with(['P', 'p', '-', '+']) {
-                vectispire_domain::scan_artifacts::ScanDuration::from_iso8601(text)
-                    .map(|d| d.millis())
-            } else {
-                let digits = text.trim_end_matches(|c: char| c.is_ascii_alphabetic());
-                let amount = digits.parse::<i64>().ok();
-                match (&text[digits.len()..], amount) {
-                    ("" | "ms", Some(n)) => Some(n),
-                    ("s", Some(n)) => n.checked_mul(1_000),
-                    ("m", Some(n)) => n.checked_mul(60_000),
-                    ("h", Some(n)) => n.checked_mul(3_600_000),
-                    ("d", Some(n)) => n.checked_mul(86_400_000),
-                    _ => None,
-                }
-            };
-            Duration::milliseconds(millis.ok_or_else(|| ConfigError::Invalid {
-                name: "VECTISPIRE_BEARER_FAILURE_WINDOW",
-                reason: format!("{value:?} is not a duration"),
-            })?)
+    let window =
+        spring_duration(env, "VECTISPIRE_BEARER_FAILURE_WINDOW")?.unwrap_or(DEFAULT_WINDOW);
+    Ok((capacity, window))
+}
+
+/// A `Duration` setting as Spring Boot reads one — ISO-8601 (`PT5M`) or a number with a unit (`300s`, `5m`;
+/// milliseconds without one); unset or blank is `None`, anything else stops the start, naming the setting.
+fn spring_duration(
+    env: &dyn Fn(&str) -> Option<String>,
+    name: &'static str,
+) -> Result<Option<vectispire_domain::instant::Duration>, ConfigError> {
+    let Some(value) = env(name).filter(|v| !v.trim().is_empty()) else {
+        return Ok(None);
+    };
+    let text = value.trim();
+    let millis = if text.starts_with(['P', 'p', '-', '+']) {
+        vectispire_domain::scan_artifacts::ScanDuration::from_iso8601(text).map(|d| d.millis())
+    } else {
+        let digits = text.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+        let amount = digits.parse::<i64>().ok();
+        match (&text[digits.len()..], amount) {
+            ("" | "ms", Some(n)) => Some(n),
+            ("s", Some(n)) => n.checked_mul(1_000),
+            ("m", Some(n)) => n.checked_mul(60_000),
+            ("h", Some(n)) => n.checked_mul(3_600_000),
+            ("d", Some(n)) => n.checked_mul(86_400_000),
+            _ => None,
         }
     };
-    Ok((capacity, window))
+    millis
+        .map(vectispire_domain::instant::Duration::milliseconds)
+        .map(Some)
+        .ok_or_else(|| ConfigError::Invalid {
+            name,
+            reason: format!("{value:?} is not a duration"),
+        })
+}
+
+/// `SecurityLimits.loginAttemptsPerWindow` and `loginAttemptWindow`, which no line of `application.yaml`
+/// names: Spring's relaxed binding reads them from `VECTISPIRE_SECURITY_LOGIN_ATTEMPTS_PER_WINDOW` and
+/// `…_LOGIN_ATTEMPT_WINDOW`. Unset, zero or negative falls back to ten a minute
+/// ([`crate::sign_in_bucket::SignInBucket::new`]) — a ceiling of zero would lock everybody out.
+fn sign_in_attempts(
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<(u32, vectispire_domain::instant::Duration), ConfigError> {
+    use crate::sign_in_bucket::{DEFAULT_ATTEMPTS, DEFAULT_WINDOW};
+    const NAME: &str = "VECTISPIRE_SECURITY_LOGIN_ATTEMPTS_PER_WINDOW";
+    let attempts = match env(NAME).filter(|v| !v.trim().is_empty()) {
+        None => DEFAULT_ATTEMPTS,
+        Some(value) => value
+            .trim()
+            .parse::<i64>()
+            // Java's `int`: zero or below is the shipped ceiling, past `u32` the largest one.
+            .map(|n| u32::try_from(n.max(0)).unwrap_or(u32::MAX))
+            .map_err(|_| ConfigError::Invalid {
+                name: NAME,
+                reason: format!("{value:?} is not a number of attempts"),
+            })?,
+    };
+    let window =
+        spring_duration(env, "VECTISPIRE_SECURITY_LOGIN_ATTEMPT_WINDOW")?.unwrap_or(DEFAULT_WINDOW);
+    Ok((attempts, window))
 }
 
 /// Java's `OutboundGuardConfiguration`: the daemon (`VECTISPIRE_DOCKER_HOST`, else `DOCKER_HOST`, as
@@ -404,6 +542,27 @@ fn encode(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_signing_key_is_read_where_the_shipped_compose_mounts_it() {
+        let files = |path: &str| {
+            (path == "/run/secrets/vectispire.signing.key")
+                .then(|| "-----BEGIN PRIVATE KEY-----\n".to_owned())
+        };
+        let none = |_: &str| None;
+        assert_eq!(
+            super::signing_key(&none, &files).as_deref(),
+            Some("-----BEGIN PRIVATE KEY-----\n")
+        );
+        // The variable wins over the compose's file.
+        let variable =
+            |name: &str| (name == "VECTISPIRE_SIGNING_KEY").then(|| "from-env".to_owned());
+        assert_eq!(
+            super::signing_key(&variable, &files).as_deref(),
+            Some("from-env")
+        );
+        assert_eq!(super::signing_key(&none, &none), None);
+    }
+
     use super::*;
     use std::collections::HashMap;
 
@@ -707,5 +866,110 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    /// `OidcProperties` and `SecretFilesTest`: absent without an issuer, the client id required with one, the
+    /// secret from a variable or from the file the shipped compose mounts, never printed.
+    #[test]
+    fn single_sign_on_is_read_as_oidc_properties_reads_it() {
+        let sign_on =
+            |vars: &[(&str, &str)], files: &[(&str, &str)]| config(vars, files).map(|c| c.sign_on);
+        let off = sign_on(&[("VECTISPIRE_PASSWORD_LOGIN", "false")], &[]).expect("off");
+        assert!(off.provider.is_none());
+        assert!(off.methods().password_allowed(), "the only door stays open");
+        assert!(off.link.by_claim && !off.link.privileged);
+        assert!(
+            sign_on(&[("VECTISPIRE_OIDC_ISSUER", " ")], &[])
+                .expect("blank")
+                .provider
+                .is_none()
+        );
+
+        let issuer = (
+            "VECTISPIRE_OIDC_ISSUER",
+            "http://keycloak:8080/realms/vectispire",
+        );
+        assert!(matches!(
+            sign_on(&[issuer], &[]),
+            Err(ConfigError::Invalid {
+                name: "VECTISPIRE_OIDC_CLIENT_ID",
+                ..
+            })
+        ));
+        assert!(matches!(
+            sign_on(
+                &[
+                    ("VECTISPIRE_OIDC_ISSUER", "keycloak/realms/v"),
+                    ("VECTISPIRE_OIDC_CLIENT_ID", "v")
+                ],
+                &[]
+            ),
+            Err(ConfigError::Invalid {
+                name: "VECTISPIRE_OIDC_ISSUER",
+                ..
+            })
+        ));
+        let on = sign_on(
+            &[
+                issuer,
+                ("VECTISPIRE_OIDC_CLIENT_ID", "vectispire"),
+                ("VECTISPIRE_OIDC_NAME", "Keycloak"),
+                ("VECTISPIRE_PASSWORD_LOGIN", "false"),
+                ("VECTISPIRE_OIDC_LINK_PRIVILEGED_ACCOUNTS", "true"),
+                ("VECTISPIRE_OIDC_REQUIRE_MFA", "yes"),
+                ("VECTISPIRE_PUBLIC_URL", " https://vectispire.example "),
+            ],
+            &[(
+                "/run/secrets/vectispire.oidc.client-secret",
+                "from-the-file\n",
+            )],
+        )
+        .expect("on");
+        let provider = on.provider.clone().expect("a provider");
+        assert_eq!(provider.name, "Keycloak");
+        assert_eq!(
+            provider.public_url.as_deref(),
+            Some("https://vectispire.example")
+        );
+        assert_eq!(
+            provider.client_secret,
+            crate::single_sign_on::ClientSecret::new("from-the-file")
+        );
+        assert!(
+            !format!("{on:?}").contains("from-the-file"),
+            "the secret never prints"
+        );
+        assert!(!on.methods().password_allowed());
+        assert!(on.link.warrant_a_warning());
+        assert_eq!(
+            on.second_factor
+                .require(Some(&["pwd".to_owned()]), None)
+                .err(),
+            Some(vectispire_domain::oidc::SignOnRefused::MfaRequired)
+        );
+        // The variable wins over the file, and a blank secret is a public client.
+        let variable = sign_on(
+            &[
+                issuer,
+                ("VECTISPIRE_OIDC_CLIENT_ID", "v"),
+                ("VECTISPIRE_OIDC_CLIENT_SECRET", "from-env"),
+            ],
+            &[(
+                "/run/secrets/vectispire.oidc.client-secret",
+                "from-the-file",
+            )],
+        )
+        .expect("on");
+        assert_eq!(
+            variable.provider.and_then(|p| p.client_secret),
+            crate::single_sign_on::ClientSecret::new("from-env")
+        );
+        let public = sign_on(&[issuer, ("VECTISPIRE_OIDC_CLIENT_ID", "v")], &[]).expect("public");
+        let provider = public.provider.expect("a provider");
+        assert_eq!(
+            (provider.client_secret, provider.name.as_str()),
+            (None, "Single sign-on")
+        );
+        assert!(sign_on(&[("VECTISPIRE_OIDC_LINK_BY_CLAIM", "perhaps")], &[]).is_err());
     }
 }

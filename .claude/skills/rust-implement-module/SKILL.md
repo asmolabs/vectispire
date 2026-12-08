@@ -62,7 +62,11 @@ For every calculation whose output is stored, hashed, signed, or written in an e
 2. `java vectispire-rust/parity/Golden.java`;
 3. paste the values into the crate's `tests/java_parity.rs`, saying they came from the JVM.
 
-Never derive the expected value from the Rust formula, nor from your reading of the Java one.
+Never derive the expected value from the Rust formula, nor from your reading of the Java one. **Run the
+generator in an English locale** (`java -Duser.language=en -Duser.country=US …`) and say so: `String.format`,
+`%.1f` and friends write the JVM's default locale — a French machine prints `2,3` where the control plane's
+image, which sets no locale, writes `2.3`. And compare as JSON values, not bytes, whatever Java built with
+`Map.of`/`Map.copyOf`: their iteration order is salted per JVM run.
 
 ## 5. Storage
 

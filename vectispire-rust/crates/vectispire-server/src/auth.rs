@@ -591,6 +591,10 @@ pub const ANONYMOUS: &[(Method, &str)] = &[
     (Method::POST, "/api/v1/auth/mfa/verify"),
     // The single sign-on hand-off is traded for a session: its cookie is the whole credential.
     (Method::POST, "/api/v1/auth/session/exchange"),
+    // Single sign-on's start and callback: a browser on its way to a session, carrying none yet. The
+    // callback's credential is the provider's answer, bound to the browser by its own cookie.
+    (Method::GET, "/oauth2/authorization/oidc"),
+    (Method::GET, "/login/oauth2/code/oidc"),
     // The published signing keys: a consumer verifying a Vectispire document has no account to ask with.
     (Method::GET, "/api/v1/crypto/public-key.pub"),
     (Method::GET, "/api/v1/crypto/public-keys"),

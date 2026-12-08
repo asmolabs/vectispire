@@ -61,6 +61,11 @@ http = "1"
 http-body-util = "0.1"
 hyper = { version = "1", default-features = false, features = ["client", "http1"] }
 hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
+# The mail relay (`vectispire_server::mail`): SMTP with STARTTLS over rustls on ring — the provider reqwest and
+# tokio-rustls already use —, the message built and its headers encoded by the crate (an address that is not one is
+# refused, a subject is encoded, never written raw). MIT or Apache-2.0, maintained, pure Rust; no connection pool,
+# no native TLS, no system trust store: the webpki roots, or the relay's pinned CA.
+lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "tokio1-rustls", "ring", "webpki-roots", "builder"] }
 # The Kubernetes executor's `exec` (decision 0045): WebSocket frames of the `v5.channel.k8s.io` protocol,
 # over the TLS stream the agent opens itself with the cluster's CA — no TLS feature of its own. Its
 # tungstenite is already in the graph through dioxus.
@@ -70,7 +75,18 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 # and a zip read entry by entry, inflated through a counter. Pure Rust, no default features.
 miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 quick-xml = { version = "0.42", default-features = false }
+# The PDF documents (`vectispire_server::pdf`): pdf-writer writes the objects — typed, every string escaped
+# by the writer, `forbid(unsafe_code)` — and subsetter cuts the embedded font down to the glyphs a document
+# uses (Typst's, both pure Rust); skrifa reads the font's character map and advances (Google Fonts'
+# fontations, maintained — ttf-parser, the usual choice, is unmaintained: RUSTSEC-2026-0192). All MIT OR
+# Apache-2.0, without default features where they have any.
+pdf-writer = "0.15"
+skrifa = { version = "0.50", default-features = false, features = ["std"] }
+subsetter = { version = "0.2", default-features = false }
 rand_core = { version = "0.6", features = ["getrandom"] }
+# The ID token's RS256 signature (`vectispire_crypto::oidc`): verification only, on the ring rustls already
+# brings — no RSA crate of its own, and no private-key operation (RUSTSEC-2023-0071 is about those).
+ring = "0.17"
 scrypt = { version = "0.11", default-features = false }
 regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "unicode-case", "unicode-gencat"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
@@ -98,6 +114,10 @@ unicode-normalization = "0.1"
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
 webpki-roots = "1"
 x25519-dalek = { version = "3", features = ["static_secrets"] }
+# A pinned certificate authority (`vectispire_domain::pinned_ca`, Java's `PinnedCa`): the certificates' names,
+# dates, basic constraints and key usage read with RustCrypto's X.509 types, on the der, spki and const-oid
+# p256 already brings. Pure Rust; the PEM is read by hand, as BouncyCastle reads it.
+x509-cert = { version = "0.3", default-features = false }
 zeroize = { version = "1", features = ["derive"] }
 
 # Line tables only for our crates, nothing for the dependencies — CI's settings: a backtrace keeps its

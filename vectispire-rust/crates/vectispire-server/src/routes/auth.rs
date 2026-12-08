@@ -9,6 +9,7 @@ use super::mfa::Challenge;
 use crate::auth::{Caller, Client, OwnAccount};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Body;
+use crate::single_sign_on::HANDOFF_COOKIE;
 use crate::state::AppState;
 use crate::throttle::Keys;
 use axum::Json;
@@ -21,6 +22,7 @@ use vectispire_domain::api::{
 };
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::mfa::sentences as mfa_sentences;
+use vectispire_domain::oidc;
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::session::HANDOFF_LIFETIME;
 use vectispire_domain::siem::SecurityEventType;
@@ -47,6 +49,27 @@ pub async fn login(
     let password = body.password.unwrap_or_default();
     let db = &state.db;
     let now = state.clock.now();
+
+    // **The password door closed** (`VECTISPIRE_PASSWORD_LOGIN=false` behind a provider): refused before the
+    // throttle and before any account is looked up, and audited — single sign-on carries the realm's policy.
+    if !state.sign_on.methods().password_allowed() {
+        state
+            .audit(
+                Record::new(
+                    AuditOperation::LoginBlocked,
+                    username.clone(),
+                    oidc::PASSWORD_DISABLED_AUDITED,
+                )
+                .by(username.clone())
+                .from_client(Some(client.address.clone()), client.user_agent.clone()),
+            )
+            .await;
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            ProblemCode::Forbidden,
+            oidc::PASSWORD_DISABLED,
+        ));
+    }
 
     // **A name no account can hold opens no account**: the collation reads past characters no
     // account name contains (U+00AD, U+200B…), so such a name is answered as an unknown one.
@@ -187,9 +210,6 @@ pub(super) async fn open_session(
     })
 }
 
-/// The cookie the identity provider's redirect leaves (Java's `OidcConfiguration.HANDOFF_COOKIE`).
-const HANDOFF_COOKIE: &str = "zs_handoff";
-
 /// The hand-off cookie's value, when the request carries a non-blank one.
 fn handoff_token(headers: &HeaderMap) -> Option<String> {
     headers
@@ -205,8 +225,7 @@ fn handoff_token(headers: &HeaderMap) -> Option<String> {
 /// `POST /api/v1/auth/session/exchange`: trades the single sign-on's hand-off cookie for a session of its
 /// own, **once** — the hand-off row is consumed, and of two exchanges of one cookie only the one whose
 /// delete removed it is answered with a session. The cookie is cleared whatever the outcome: it is worth
-/// one attempt. This build opens no hand-off (single sign-on is not ported); one a provider's sign-on left
-/// is still honoured here, by the same rules.
+/// one attempt. The hand-off is opened by single sign-on's callback ([`crate::single_sign_on`]).
 pub async fn exchange(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let Some(token) = handoff_token(&headers) else {
         return ApiError::unauthorized("No sign-on to complete.").into_response();
@@ -259,12 +278,14 @@ async fn exchanged(state: &AppState, token: &str) -> ApiResult<LoginResponse> {
     })
 }
 
-/// Single sign-on is not ported: password sign-in only, which the screen reads.
-pub async fn methods() -> Json<SignInMethods> {
+/// What this deployment accepts as a way in: the password unless it was closed behind a provider, and
+/// the provider's button with its label.
+pub async fn methods(State(state): State<AppState>) -> Json<SignInMethods> {
+    let methods = state.sign_on.methods();
     Json(SignInMethods {
-        password: true,
-        configured: false,
-        label: None,
+        password: methods.password_allowed(),
+        configured: methods.single_sign_on(),
+        label: state.sign_on.label().map(str::to_owned),
         gitlab_url: None,
         brand_name: None,
     })

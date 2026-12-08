@@ -27,6 +27,13 @@ MpVC/exIQhoo2KI8HbWAOrAU2jJnCrsCIDauUakqTULrp47pdqcBGc2XPW9AXSM5
 emOR9QkSkuGj
 -----END CERTIFICATE-----";
 
+/// Another authority, which issued nothing these servers present — a pinned CA that must not vouch for them.
+/// Made by `parity/PinnedCas.java` (`ROOT`), valid 2026-01-01 to 2036-01-01.
+pub const OTHER_CA: &str = "-----BEGIN CERTIFICATE-----\nMIIBqDCCAU6gAwIBAgIBKjAKBggqhkjOPQQDAjBLMQswCQYDVQQGEwJCRTETMBEG\nA1UECgwKQWNtZSwgSW5jLjEQMA4GA1UECwwHU2VjK09wczEVMBMGA1UEAwwMQWNt\nZSBSb290IENBMB4XDTI2MDEwMTAwMDAwMFoXDTM2MDEwMTAwMDAwMFowSzELMAkG\nA1UEBhMCQkUxEzARBgNVBAoMCkFjbWUsIEluYy4xEDAOBgNVBAsMB1NlYytPcHMx\nFTATBgNVBAMMDEFjbWUgUm9vdCBDQTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IA\nBEs1sxWeT2U+INBX4gzVejZjkgjZvlBRWw0Ce2RGNVweeWQXhwNSakYIM8FCB3uF\nBPZOQ1wX1SQSBcNpP6yl+J+jIzAhMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/\nBAQDAgEGMAoGCCqGSM49BAMCA0gAMEUCIQCOcnmzkkygfGhp/QGM2zwgGIlfZi5T\n0GRwR+alBLmLuQIgcIoFhAqx/AF0UzvIjADa8FFoa8+iVF166E50pxC9JAA=\n-----END CERTIFICATE-----";
+
+/// A CA that lapsed at 2026-12-08T10:00:00Z, made by `parity/PinnedCas.java` (`EXPIRED`).
+pub const EXPIRED_CA: &str = "-----BEGIN CERTIFICATE-----\nMIIBOzCB4qADAgECAgEqMAoGCCqGSM49BAMCMBUxEzARBgNVBAMMCkV4cGlyZWQg\nQ0EwHhcNMTYwMTAxMDAwMDAwWhcNMjYxMjA4MTAwMDAwWjAVMRMwEQYDVQQDDApF\neHBpcmVkIENBMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAECc65p17/zAa81lvg\ncVIeVeTWlnDRMYcdGAf/7citK1cUQWK/khsmTqgKhuA+sXeXxVxrbB7lnctaAGjF\n4h3AoKMjMCEwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZI\nzj0EAwIDSAAwRQIhAKPIKONBsI7gJtggGpxsBzNiulGLNDB9mZwoENkMg+IEAiAo\nZRN8kfJoTVrdnx5hin5HwlTQ+vFqsjnm/ElulRVQDA==\n-----END CERTIFICATE-----";
+
 const LEAF: &str = "-----BEGIN CERTIFICATE-----
 MIIB0jCCAXigAwIBAgIUB7AAyHF/65uR1oT/65zYu5Ab3rQwCgYIKoZIzj0EAwIw
 JzElMCMGA1UEAwwcVmVjdGlzcGlyZSB0ZXN0IGNvbGxlY3RvciBDQTAgFw0yNjEy
@@ -56,7 +63,8 @@ fn der(pem: &str) -> Vec<u8> {
         .expect("base64")
 }
 
-fn acceptor() -> TlsAcceptor {
+/// A TLS acceptor presenting the leaf [`CA`] issued for `localhost` and 127.0.0.1.
+pub fn acceptor() -> TlsAcceptor {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let config = ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()

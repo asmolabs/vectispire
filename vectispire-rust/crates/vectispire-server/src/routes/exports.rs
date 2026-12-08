@@ -1,7 +1,8 @@
 //! The exported documents — **CI/CD contracts** (`@AcceptsApiKey(EXPORT)`): a target's backlog as SARIF,
-//! CSV, CSAF and OpenVEX (`/api/v1/targets/{kind}/{id}/…`), a scan's and the estate's as CSAF, OpenVEX and
-//! CycloneDX, and a project's consolidated CycloneDX SBOM. Java's paths, problems, content types,
-//! attachment names and bytes; no ETag and no audit entry, as in Java.
+//! CSV, CSAF and OpenVEX and its posture as a PDF (`/api/v1/targets/{kind}/{id}/…`), a scan's and the
+//! estate's as CSAF, OpenVEX and CycloneDX, and a project's consolidated CycloneDX SBOM. Java's paths,
+//! problems, content types, attachment names and bytes — the PDF's words and layout, not its bytes
+//! (`report::posture`); no ETag and no audit entry, as in Java.
 //!
 //! **An export is the widest read in the API** — a whole backlog in one file, reached by guessing a
 //! number. A target or a scan the caller may not see is refused exactly as an absent one (404); an
@@ -26,6 +27,7 @@ use vectispire_domain::exports::openvex::{OpenVexDocument, OpenVexOptions};
 use vectispire_domain::exports::sarif::{SarifLog, SarifOptions};
 use vectispire_domain::exports::{FindingRecord, csv};
 use vectispire_domain::query_param::{self, Unconvertible};
+use vectispire_domain::report::posture;
 use vectispire_domain::scan_view::ScanRecord;
 use vectispire_domain::target::{ScanTarget, TargetKind};
 use vectispire_storage::{exports as store, scans, targets};
@@ -242,6 +244,57 @@ pub async fn target_csv(
         csv::build(&issues).into_bytes(),
         "text/csv;charset=utf-8",
         &target_file(target, "csv"),
+    )
+}
+
+/// `GET /api/v1/targets/{kind}/{id}/posture.pdf`: the posture as a document a person reads — the verdict
+/// beside the observation, the backlog's figures, every issue a row (`state`: one state, or `all`). The
+/// verdict is the one the security screen computes, narrowed to this target: a second computation here
+/// would let the document and the screen disagree.
+pub async fn target_posture_pdf(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount, ExportScope>,
+    Path((kind, id)): Path<(String, String)>,
+    Params(query): Params<StateQuery>,
+) -> ApiResult<Response> {
+    let (target, name) = visible_target(&state, &caller, &kind, &id).await?;
+    let now = state.clock.now();
+    let sla = vectispire_storage::issues::remediation_sla(&state.db).await?;
+    let overview = vectispire_storage::compliance::overview(
+        &state.db,
+        &vectispire_domain::visibility::Visibility::only([target]),
+    )
+    .await?;
+    let posture = vectispire_domain::compliance::summary::overview(&overview)?
+        .into_iter()
+        .find(|posture| posture.target == target)
+        .ok_or_else(|| {
+            ApiError::not_found(format!(
+                "No {} with id {}.",
+                target.kind().wire_name(),
+                target.id()
+            ))
+        })?;
+    let filter = present(query.state.as_deref()).filter(|s| *s != "all");
+    let issues = exportable(&state, target, filter).await?;
+    let document = posture::document(
+        &posture::Subject {
+            target_name: &name,
+            target_kind: target.kind(),
+            passing: posture.passed,
+            observation: posture.observation,
+            policy: posture.policy.describe_source(),
+            last_scan_at: posture.last_scan.map(|scan| scan.created_at),
+            generated_at: now,
+            brand: &state.brand,
+        },
+        &issues,
+        &sla,
+    );
+    attachment(
+        crate::pdf::render_blocking(document).await?,
+        "application/pdf",
+        &target_file(target, "pdf"),
     )
 }
 

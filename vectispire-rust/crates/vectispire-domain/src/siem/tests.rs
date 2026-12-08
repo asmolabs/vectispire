@@ -692,8 +692,25 @@ fn request(protocol: &str, endpoint: &str) -> SiemConfigRequest {
 }
 
 fn checked(request: &SiemConfigRequest) -> Result<CheckedConfig, InvalidConfig> {
-    request.check(request.protocol()?)
+    request.check(
+        request.protocol()?,
+        Instant::utc(2026, 12, 8, 10, 0, 0).unwrap_or(Instant::EPOCH),
+    )
 }
+
+/// The server tests' authority: a P-256 CA valid until 2126.
+const CA: &str = "-----BEGIN CERTIFICATE-----
+MIIBtTCCAVugAwIBAgIUBr9L9NF99NuHUtPpqjILwDDP53owCgYIKoZIzj0EAwIw
+JzElMCMGA1UEAwwcVmVjdGlzcGlyZSB0ZXN0IGNvbGxlY3RvciBDQTAgFw0yNjEy
+MDQxNjA5NDFaGA8yMTI2MTExMDE2MDk0MVowJzElMCMGA1UEAwwcVmVjdGlzcGly
+ZSB0ZXN0IGNvbGxlY3RvciBDQTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABFjy
+zHrEyPFATsSFZEFmrZ9L5SxHgB8gDzZt4PiZhJcSQu5XywlfJs+HV+wURVpLEdeE
+I9Aucg4x3P4gWTOY5ZajYzBhMB0GA1UdDgQWBBSuN4lOBGnavFxVyLuLxJTJ76Dr
+5TAfBgNVHSMEGDAWgBSuN4lOBGnavFxVyLuLxJTJ76Dr5TAPBgNVHRMBAf8EBTAD
+AQH/MA4GA1UdDwEB/wQEAwIBBjAKBggqhkjOPQQDAgNIADBFAiEA13PGDpCeGNGc
+MpVC/exIQhoo2KI8HbWAOrAU2jJnCrsCIDauUakqTULrp47pdqcBGc2XPW9AXSM5
+emOR9QkSkuGj
+-----END CERTIFICATE-----";
 
 #[test]
 fn the_endpoint_is_read_for_its_protocol_at_the_save() {
@@ -810,7 +827,7 @@ fn the_header_is_webhook_only_printable_and_bounded() {
 }
 
 #[test]
-fn a_collector_ca_is_for_tls_only_and_not_pinned_here_yet() {
+fn a_collector_ca_is_for_tls_only_and_read_as_pasted() {
     let with = |protocol: &str, endpoint: &str, ca: Option<&str>| SiemConfigRequest {
         tls_ca_pem: ca.map(str::to_owned),
         ..request(protocol, endpoint)
@@ -820,8 +837,24 @@ fn a_collector_ca_is_for_tls_only_and_not_pinned_here_yet() {
         checked(&with("SYSLOG_TCP", "c.example:514", Some(pem))),
         Err(InvalidConfig::CaForOtherProtocol)
     );
-    let unsupported = checked(&with("SYSLOG_TLS", "c.example:6514", Some(pem))).unwrap_err();
-    assert!(unsupported.is_unsupported());
+    // `CollectorCa.parsePasted`'s sentence, a 400.
+    assert_eq!(
+        checked(&with("SYSLOG_TLS", "c.example:6514", Some(pem)))
+            .unwrap_err()
+            .to_string(),
+        "The collector CA is not a readable PEM certificate."
+    );
+    // Stored as read: trimmed.
+    assert_eq!(
+        checked(&with(
+            "SYSLOG_TLS",
+            "c.example:6514",
+            Some(&format!("\n{CA}  "))
+        ))
+        .unwrap()
+        .ca,
+        CaChange::Pin(CA.to_owned())
+    );
     // Absent keeps, blank removes; leaving TLS always removes.
     assert_eq!(
         checked(&with("SYSLOG_TLS", "c.example:6514", None))
@@ -908,7 +941,7 @@ fn what_is_queued_and_which_transport_is_in_use() {
 #[test]
 fn the_collector_being_left_and_the_same_destination() {
     let row = stored(" https://siem.example.com/e ", Some("v2:x"));
-    let collector = Collector::of(&row).unwrap().unwrap();
+    let collector = Collector::of(&row, ts()).unwrap().unwrap();
     assert_eq!(collector.written, "https://siem.example.com/e");
     assert_eq!(collector.sealed_header.as_deref(), Some("v2:x"));
     assert!(collector.same_destination_as(&stored("https://siem.example.com/e", None)));
@@ -917,12 +950,12 @@ fn the_collector_being_left_and_the_same_destination() {
         enabled: false,
         ..row.clone()
     };
-    assert_eq!(Collector::of(&off), Ok(None));
+    assert_eq!(Collector::of(&off, ts()), Ok(None));
     let broken = StoredConfig {
         protocol: "SYSLOG_UDP".to_owned(),
         ..row
     };
-    assert!(Collector::of(&broken).is_err());
+    assert!(Collector::of(&broken, ts()).is_err());
 }
 
 #[test]

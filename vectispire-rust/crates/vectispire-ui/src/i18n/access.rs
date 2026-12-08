@@ -1,4 +1,4 @@
-//! The access screens' words — the sign-in's second step, one's own account and its second factor, the
+//! The access screens' words — the sign-in's second step and single sign-on, one's own account and its second factor, the
 //! account requests of four-eyes, a team's own channel — in English and in French, from the Angular
 //! interface's `auth.mfa_*`, `account.*`, `users.request*` and `teams.webhook_*` where it had them.
 //! **Each word is written with both languages or not at all**: the macro takes the pair.
@@ -33,6 +33,26 @@ words! {
     MfaBackBtn => "Back to Login", "Retour à la connexion";
     MfaInvalid => "Invalid MFA verification code.", "Code de vérification MFA invalide.";
     MfaChallengeOver => "This sign-in has expired, or its code was tried too often: sign in again.", "Cette connexion a expiré, ou son code a été essayé trop souvent : reconnectez-vous.";
+
+    // Single sign-on (`auth.sso_*`, `auth.error_sso_*`, `auth.or_divider`); the refusals by the code the server
+    // sends — never by a sentence a link carried.
+    SsoButton => "Single sign-on", "Authentification unique (SSO)";
+    SsoOnly => "Sign in through your identity provider. This deployment does not accept passwords.", "Connectez-vous via votre fournisseur d'identité SSO. Cette instance n'accepte pas les mots de passe locaux.";
+    SsoOr => "or", "ou";
+    SsoCompleting => "Completing the sign-on…", "Finalisation de la connexion…";
+    SsoFailed => "Single sign-on did not complete. The provider refused the exchange.", "L'authentification unique n'a pas abouti. Le fournisseur a refusé l'échange.";
+    SsoIncomplete => "This sign-on could not be completed. Try again.", "Cette connexion n'a pas pu être finalisée. Réessayer.";
+    SsoRefused => "Single sign-on was refused.", "L'authentification unique a été refusée.";
+    SsoRefusedNoSubject => "The identity provider returned no usable identity.", "Le fournisseur d'identité n'a renvoyé aucune identité exploitable.";
+    SsoRefusedNoAccount => "No Vectispire account matches this identity. An administrator has to create it first.", "Aucun compte Vectispire ne correspond à cette identité. Un administrateur doit d'abord le créer.";
+    SsoRefusedAlreadyLinked => "This account is already linked to a different identity, and a link is never moved: a new identity needs a new account.", "Ce compte est déjà lié à une autre identité, et un lien n'est jamais déplacé : une nouvelle identité demande un nouveau compte.";
+    SsoRefusedPrivileged => "This account holds a privileged role, so it is not linked by name. Sign in with its password. To sign on through your provider, ask an administrator to grant the role to an account your provider is linked to.", "Ce compte a un rôle privilégié : il n'est pas lié par son nom. Connectez-vous avec son mot de passe. Pour vous connecter par votre fournisseur, demandez à un administrateur d'accorder ce rôle à un compte auquel votre fournisseur est lié.";
+    SsoRefusedLocalMfa => "This account is protected by its own second factor, so it is not linked by name. Sign in with its password and code. To sign on through your provider, turn the second factor off on your account page first.", "Ce compte est protégé par son propre second facteur : il n'est pas lié par son nom. Connectez-vous avec son mot de passe et son code. Pour vous connecter par votre fournisseur, désactivez d'abord le second facteur sur la page de votre compte.";
+    SsoRefusedNoUsername => "The identity provider returned no username to match an account on.", "Le fournisseur d'identité n'a renvoyé aucun nom d'utilisateur pour retrouver un compte.";
+    SsoRefusedUnverifiedEmail => "The identity provider returned no username, and an email address it has not verified.", "Le fournisseur d'identité n'a renvoyé aucun nom d'utilisateur, et une adresse e-mail qu'il n'a pas vérifiée.";
+    SsoRefusedDeactivated => "This account is deactivated.", "Ce compte est désactivé.";
+    SsoRefusedNoIdentity => "The identity provider returned no OpenID identity.", "Le fournisseur d'identité n'a renvoyé aucune identité OpenID.";
+    SsoRefusedMfaRequired => "Your identity provider did not confirm a second factor for this sign-in, and this instance requires one. Sign in again with your second factor, or ask your administrator.", "Votre fournisseur d'identité n'a pas confirmé de second facteur pour cette connexion, et cette instance en exige un. Reconnectez-vous avec votre second facteur, ou adressez-vous à votre administrateur.";
 
     // One's own account (`account.*`).
     MenuAccount => "My account", "Mon compte";

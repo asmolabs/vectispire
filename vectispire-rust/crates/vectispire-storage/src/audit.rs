@@ -405,3 +405,49 @@ pub async fn operation_types(db: &Database) -> Result<Vec<String>> {
         .await?)
     })
 }
+
+/// How many entries of `operation` were written since `since` — `AuditLogQueryService.countSince`: the weekly
+/// report's ledger, "has one gone out since Monday".
+pub async fn count_since(db: &Database, operation: AuditOperation, since: Instant) -> Result<i64> {
+    on!(db, |pool, engine| {
+        let sql = format!(
+            "select {} from t_audit_log where operation_type = ? and `timestamp` >= ?",
+            engine.as_bigint("count(*)")
+        );
+        Ok(sqlx::query_scalar(&engine.sql(&sql))
+            .bind(operation.wire_name())
+            .bind(since.offset_date_time())
+            .fetch_one(pool)
+            .await?)
+    })
+}
+
+/// Which of `resources` an entry of `operation` names — `AuditLogQueryService.resourcesNamed`: the checklist
+/// reminders' ledger, one entry per recipient and week. Empty for an empty list, never "every row".
+pub async fn resources_named(
+    db: &Database,
+    operation: AuditOperation,
+    resources: &[String],
+) -> Result<std::collections::BTreeSet<String>> {
+    if resources.is_empty() {
+        return Ok(std::collections::BTreeSet::new());
+    }
+    on!(db, |pool, engine| {
+        let mut found = std::collections::BTreeSet::new();
+        // A week's recipients are a few hundred at most; chunked all the same, under every engine's bound.
+        for chunk in resources.chunks(500) {
+            let placeholders = vec!["?"; chunk.len()].join(", ");
+            let sql = format!(
+                "select distinct resource_id from t_audit_log where operation_type = ? and resource_id in ({placeholders})"
+            );
+            let sql = engine.sql(&sql);
+            let mut query =
+                sqlx::query_scalar::<_, Option<String>>(&sql).bind(operation.wire_name());
+            for resource in chunk {
+                query = query.bind(resource);
+            }
+            found.extend(query.fetch_all(pool).await?.into_iter().flatten());
+        }
+        Ok(found)
+    })
+}

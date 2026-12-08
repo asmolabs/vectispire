@@ -10,6 +10,8 @@
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
+mod common;
+
 use axum::Router;
 use axum::body::Body;
 use axum::extract::connect_info::MockConnectInfo;
@@ -514,36 +516,298 @@ async fn the_header_is_refused_for_syslog_and_nothing_is_stored() {
     assert_eq!(store::config(&app.db).await.expect("read"), None);
 }
 
+/// A syslog collector over TLS on 127.0.0.1, presenting the leaf `common::CA` issued: what it received on its
+/// next connection, read to the end — empty when the handshake was refused.
+async fn tls_collector() -> (u16, tokio::task::JoinHandle<Vec<u8>>) {
+    let (port, mut connections) = tls_collector_of_every_connection().await;
+    (
+        port,
+        tokio::spawn(async move { connections.recv().await.unwrap_or_default() }),
+    )
+}
+
+/// The same collector for every connection it is offered, each one's bytes sent on as it ends.
+async fn tls_collector_of_every_connection() -> (u16, tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>)
+{
+    let listener = TcpListener::bind((LOOPBACK, 0)).await.expect("bind");
+    let port = listener.local_addr().expect("address").port();
+    let (sent, received) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let mut bytes = Vec::new();
+            if let Ok(mut secured) = common::acceptor().accept(stream).await {
+                let _ = secured.read_to_end(&mut bytes).await;
+            }
+            if sent.send(bytes).is_err() {
+                return;
+            }
+        }
+    });
+    (port, received)
+}
+
+/// Java's `SiemCollectorCaRoutesTest`, after the test CA's first valid day.
+async fn pki_app(name: &str) -> App {
+    let app = App::new(name).await;
+    app.state
+        .clock
+        .advance(vectispire_domain::instant::Duration::days(73));
+    app.allow_private(true).await;
+    app
+}
+
 #[tokio::test]
-async fn a_collector_ca_is_refused_until_this_control_plane_can_read_one() {
-    let app = App::new("ca").await;
+async fn the_connection_test_reaches_a_collector_its_pinned_ca_vouches_for_and_only_then() {
+    let app = pki_app("ca_test").await;
     let admin = app.token("admin", Role::Admin).await;
-    let pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----";
-    let (status, problem) = app
-        .save(
-            &admin,
-            json!({"enabled": true, "protocol": "SYSLOG_TLS", "endpoint": "c.example:6514",
-                             "tlsCaPem": pem}),
-        )
-        .await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{problem}");
-    assert_eq!(problem["code"], "unavailable");
-    assert_eq!(store::config(&app.db).await.expect("read"), None);
-    let (status, _) = app
-        .save(
-            &admin,
-            json!({"enabled": true, "protocol": "SYSLOG_TCP", "endpoint": "c.example:514",
-                             "tlsCaPem": pem}),
-        )
-        .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "a CA for another protocol");
-    let (status, _) = app
+    let test = |ca: &'static str| {
+        let app = &app;
+        let admin = admin.clone();
+        async move {
+            let (port, received) = tls_collector().await;
+            let (status, result) = app
+                .test(
+                    &admin,
+                    json!({"protocol": "SYSLOG_TLS", "endpoint": format!("127.0.0.1:{port}"), "tlsCaPem": ca}),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{result}");
+            let received = tokio::time::timeout(Duration::from_secs(10), received)
+                .await
+                .expect("the collector saw a connection")
+                .expect("collector");
+            (result, String::from_utf8_lossy(&received).into_owned())
+        }
+    };
+    // The webpki roots do not hold the private CA: refused, whatever else holds.
+    let (result, received) = test("").await;
+    assert_eq!(
+        (result["success"].as_bool(), received.as_str()),
+        (Some(false), "")
+    );
+    assert_eq!(result["message"], NOT_DELIVERED);
+    // Another CA pinned: refused too — pinning replaces the store, it does not add to it.
+    let (result, received) = test(common::OTHER_CA).await;
+    assert_eq!(
+        (result["success"].as_bool(), received.as_str()),
+        (Some(false), "")
+    );
+    // The collector's own CA.
+    let (result, received) = test(common::CA).await;
+    assert_eq!(result["success"], true, "{result}");
+    assert!(
+        received.contains(" VECTI-SEC-999 - CEF:0|Vectispire|"),
+        "{received}"
+    );
+    // A paste that is not a CA is answered in its words, nothing sent.
+    let (status, result) = app
         .test(
             &admin,
-            json!({"protocol": "SYSLOG_TLS", "endpoint": "c.example:6514", "tlsCaPem": pem}),
+            json!({"protocol": "SYSLOG_TLS", "endpoint": "127.0.0.1:1", "tlsCaPem": "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----"}),
         )
         .await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        (result["success"].as_bool(), result["message"].as_str()),
+        (
+            Some(false),
+            Some("The collector CA is not a readable PEM certificate.")
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_queued_event_is_delivered_over_tls_to_the_collector_the_stored_ca_vouches_for() {
+    let app = pki_app("ca_delivery").await;
+    let admin = app.token("admin", Role::Admin).await;
+    let (port, mut received) = tls_collector_of_every_connection().await;
+    let (status, body) = app
+        .save(
+            &admin,
+            json!({"enabled": true, "protocol": "SYSLOG_TLS", "endpoint": format!("127.0.0.1:{port}"),
+                   "minSeverity": "LOW", "tlsCaPem": common::CA}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let event = CefEvent::builder(
+        SecurityEventType::SecuritySettingChanged,
+        app.state.clock.now(),
+    )
+    .message(Some("probe"))
+    .build();
+    siem::publish(&app.db, &event, app.state.clock.now()).await;
+    // The save's own signal and the probe: both leave through the pinned CA.
+    let outcomes = app.relay(&SyslogSender::new()).await;
+    assert_eq!(outcomes.len(), 2, "{outcomes:?}");
+    assert!(
+        outcomes.iter().all(|(_, outcome)| outcome.is_ok()),
+        "{outcomes:?}"
+    );
+    let mut frames = String::new();
+    for _ in 0..2 {
+        let bytes = tokio::time::timeout(Duration::from_secs(10), received.recv())
+            .await
+            .expect("delivered")
+            .expect("collector");
+        frames.push_str(&String::from_utf8_lossy(&bytes));
+    }
+    assert!(frames.contains("probe"), "{frames}");
+    assert_eq!(
+        frames.matches(" VECTI-SEC-019 - CEF:0|Vectispire|").count(),
+        2,
+        "{frames}"
+    );
+}
+
+#[tokio::test]
+async fn a_stored_ca_that_has_expired_since_its_save_is_not_trusted_and_the_event_is_abandoned() {
+    let app = pki_app("ca_lapsed").await;
+    let admin = app.token("admin", Role::Admin).await;
+    app.configure(&admin, "SYSLOG_TLS", "127.0.0.1:6514", "LOW")
+        .await;
+    // Written past the save, as a CA current when saved and lapsed since would be.
+    fixtures::execute(
+        &app.db,
+        &format!(
+            "update t_siem_config set tls_ca_pem = '{}'",
+            common::EXPIRED_CA
+        ),
+    )
+    .await
+    .expect("lapsed");
+    let event = CefEvent::builder(
+        SecurityEventType::SecuritySettingChanged,
+        app.state.clock.now(),
+    )
+    .message(Some("probe"))
+    .build();
+    siem::publish(&app.db, &event, app.state.clock.now()).await;
+    let outcomes = app.relay(&SyslogSender::new()).await;
+    assert!(!outcomes.is_empty());
+    for (_, outcome) in outcomes {
+        assert_eq!(
+            outcome,
+            Err(Undelivered::Gone(
+                "the pinned SIEM collector CA is unusable: The collector CA \"CN=Expired CA\" expired on 2026-12-08T10:00:00Z."
+                    .to_owned()
+            ))
+        );
+    }
+    // Still shown, to be replaced.
+    let (_, view) = app
+        .call(Method::GET, "/api/v1/siem/config", Some(&admin), None)
+        .await;
+    assert_eq!(view["tlsCaSubject"], "CN=Expired CA");
+}
+
+#[tokio::test]
+async fn the_save_reads_the_ca_and_refuses_in_words_what_is_not_a_current_ca() {
+    let app = pki_app("ca_save").await;
+    let admin = app.token("admin", Role::Admin).await;
+    let refused = |protocol: &'static str, endpoint: &'static str, ca: String| {
+        let app = &app;
+        let admin = admin.clone();
+        async move {
+            let (status, problem) = app
+                .save(
+                    &admin,
+                    json!({"enabled": true, "protocol": protocol, "endpoint": endpoint, "tlsCaPem": ca}),
+                )
+                .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{problem}");
+            problem["detail"].as_str().unwrap().to_owned()
+        }
+    };
+    assert!(
+        refused(
+            "SYSLOG_TLS",
+            "c.example.com:6514",
+            common::EXPIRED_CA.to_owned()
+        )
+        .await
+        .contains("expired on")
+    );
+    assert!(
+        refused(
+            "SYSLOG_TLS",
+            "c.example.com:6514",
+            "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg\n-----END PRIVATE KEY-----".to_owned()
+        )
+        .await
+        .contains("PEM")
+    );
+    assert!(
+        refused("SYSLOG_TCP", "c.example.com:514", common::CA.to_owned())
+            .await
+            .contains("syslog over TLS only")
+    );
+    // A second certificate whose marker lost its dashes: the reader stops there and would pin the first alone.
+    let damaged = format!(
+        "{}\n{}",
+        common::CA,
+        common::OTHER_CA.replacen("-----BEGIN CERTIFICATE-----", "-----BEGIN CERTIFICATE", 1)
+    );
+    assert!(
+        refused("SYSLOG_TLS", "c.example.com:6514", damaged)
+            .await
+            .contains("-----BEGIN line that cannot be read")
+    );
+    assert_eq!(store::config(&app.db).await.expect("read"), None);
+}
+
+#[tokio::test]
+async fn a_pinned_ca_is_shown_kept_by_a_save_that_omits_it_removed_by_a_blank_one_and_by_leaving_tls()
+ {
+    let app = pki_app("ca_lifecycle").await;
+    let admin = app.token("admin", Role::Admin).await;
+    let save = |body: Value| {
+        let app = &app;
+        let admin = admin.clone();
+        async move {
+            let (status, view) = app.save(&admin, body).await;
+            assert_eq!(status, StatusCode::OK, "{view}");
+            view
+        }
+    };
+    let view = save(
+        json!({"enabled": true, "protocol": "SYSLOG_TLS", "endpoint": "c.example.com:6514",
+                           "tlsCaPem": format!("{}\n\n", common::CA)}),
+    )
+    .await;
+    assert_eq!(view["tlsCaSubject"], "CN=Vectispire test collector CA");
+    assert_eq!(view["tlsCaNotAfter"], "2126-11-10T16:09:41Z");
+    assert_eq!(view["tlsCaPem"], common::CA);
+    assert!(
+        app.last_siem_audit()
+            .await
+            .contains(", collector CA pinned")
+    );
+
+    // A client written before the field existed does not unpin it.
+    let view = save(
+        json!({"enabled": true, "protocol": "SYSLOG_TLS", "endpoint": "c.example.com:6514",
+                           "minSeverity": "LOW"}),
+    )
+    .await;
+    assert_eq!(view["tlsCaSubject"], "CN=Vectispire test collector CA");
+
+    let view = save(
+        json!({"enabled": true, "protocol": "SYSLOG_TLS", "endpoint": "c.example.com:6514",
+                           "tlsCaPem": ""}),
+    )
+    .await;
+    assert_eq!(view["tlsCaPem"], Value::Null);
+
+    save(
+        json!({"enabled": true, "protocol": "SYSLOG_TLS", "endpoint": "c.example.com:6514",
+                "tlsCaPem": common::CA}),
+    )
+    .await;
+    let view =
+        save(json!({"enabled": true, "protocol": "SYSLOG_TCP", "endpoint": "c.example.com:514"}))
+            .await;
+    assert_eq!(view["tlsCaPem"], Value::Null);
+    assert_eq!(view["tlsCaSubject"], Value::Null);
 }
 
 #[tokio::test]

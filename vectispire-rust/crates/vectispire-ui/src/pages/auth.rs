@@ -1,4 +1,4 @@
-//! Sign-in and the password change.
+//! Sign-in — the password, its second step, and single sign-on — and the password change.
 
 use super::failure_text;
 use crate::api::Api;
@@ -7,6 +7,9 @@ use crate::i18n::access::AccessWords;
 use crate::i18n::{Lang, Text};
 use crate::session::{Session, use_session};
 use dioxus::prelude::*;
+use vectispire_domain::api::SignInMethods;
+use vectispire_domain::oidc::Refusal;
+use vectispire_domain::return_path::{ReturnPath, form_encoded};
 
 /// The second step of a sign-in: the challenge's token, held in memory only while the code is typed.
 #[derive(Clone, PartialEq)]
@@ -20,8 +23,30 @@ impl std::fmt::Debug for Pending {
     }
 }
 
+/// The page's address, as the browser has it: its path and its query. Empty outside a browser.
+fn location() -> (String, String) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        web_sys::window()
+            .map(|w| w.location())
+            .map(|l| {
+                (
+                    l.pathname().unwrap_or_default(),
+                    l.search().unwrap_or_default(),
+                )
+            })
+            .unwrap_or_default()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        (String::new(), String::new())
+    }
+}
+
 /// The sign-in: the password, then — for an account with a second factor — the code, on the challenge
 /// the password step answered. **No session exists until the code is verified**: the server opens none.
+/// Beside it, or instead of it, the identity provider's button; and back from the provider, the hand-off
+/// traded for the session.
 #[component]
 pub fn Login() -> Element {
     let mut session = use_session();
@@ -31,8 +56,42 @@ pub fn Login() -> Element {
     let mut password = use_signal(String::new);
     let mut code = use_signal(String::new);
     let mut pending = use_signal(|| None::<Pending>);
-    let mut error = use_signal(|| None::<String>);
-    let mut busy = use_signal(|| false);
+    // Where the person was going, and what the provider's redirect back says — read once.
+    let arrival = use_hook(|| {
+        let (path, query) = location();
+        Arrival::read(&path, &query)
+    });
+    let outcome = arrival.outcome;
+    let mut error = use_signal(move || arrival_words(outcome).map(|w| w.get(l).to_owned()));
+    let mut busy = use_signal(move || outcome == Some(SignOnOutcome::Complete));
+    let methods = use_resource({
+        let api = api.clone();
+        move || {
+            let api = api.clone();
+            async move { api.sign_in_methods().await.ok() }
+        }
+    });
+    use_hook({
+        let api = api.clone();
+        move || {
+            // The hand-off is in an `HttpOnly` cookie: the server trades it, once. The session it answers
+            // opens the page the person was going to (`LoginLanding`).
+            if outcome == Some(SignOnOutcome::Complete) {
+                spawn(async move {
+                    match api.complete_sign_on().await {
+                        Ok(answer) => {
+                            if let (Some(token), Some(user)) = (answer.token, answer.user) {
+                                error.set(None);
+                                session.set(Some(Session { token, user }));
+                            }
+                        }
+                        Err(_) => error.set(Some(AccessWords::SsoIncomplete.get(l).to_owned())),
+                    }
+                    busy.set(false);
+                });
+            }
+        }
+    });
 
     let submit = {
         let api = api.clone();
@@ -112,10 +171,18 @@ pub fn Login() -> Element {
         };
     }
 
+    let offered = methods.read().clone().flatten();
+    let start = provider_start(arrival.return_path.as_ref());
     rsx! {
         section { class: "sign-in",
             h1 { "Vectispire" }
             p { {Text::AuthLoginSubtitle.get(l)} }
+            if !password_offered(offered.as_ref()) {
+                p { class: "notice", {AccessWords::SsoOnly.get(l)} }
+                if let Some(message) = error() {
+                    p { class: "error", role: "alert", "{message}" }
+                }
+            } else {
             form { onsubmit: submit,
                 label { r#for: "username", {Text::AuthUsernameLabel.get(l)} }
                 input { id: "username", autocomplete: "username", required: true, value: "{username}",
@@ -128,8 +195,181 @@ pub fn Login() -> Element {
                 }
                 button { r#type: "submit", disabled: busy(), {Text::AuthSigninBtn.get(l)} }
             }
+            }
+            ProviderChoice { lang: l, methods: offered, start }
         }
     }
+}
+
+/// The provider's button — a real navigation to `/oauth2/authorization/oidc`, the browser handed to another
+/// origin to come back with a code —, with "or" above it while the password is offered too. Nothing without a
+/// provider. A pure component, rendered in the tests.
+#[component]
+pub fn ProviderChoice(lang: Lang, methods: Option<SignInMethods>, start: String) -> Element {
+    let l = lang;
+    let Some(methods) = methods.filter(|m| m.configured) else {
+        return rsx! {};
+    };
+    let label = methods
+        .label
+        .clone()
+        .filter(|label| !label.trim().is_empty())
+        .unwrap_or_else(|| AccessWords::SsoButton.get(l).to_owned());
+    rsx! {
+        div { class: "sign-on",
+            if methods.password {
+                p { class: "divider", {AccessWords::SsoOr.get(l)} }
+            }
+            a { class: "button secondary", href: "{start}", "{label}" }
+        }
+    }
+}
+
+/// Whether the password form is shown: unless the deployment says it accepts none. Methods not known yet — the
+/// request pending or failed — show it: the password is the way in while a provider is unreachable.
+#[must_use]
+pub fn password_offered(methods: Option<&SignInMethods>) -> bool {
+    methods.is_none_or(|m| m.password)
+}
+
+/// What the provider's redirect back to `/login` says (`?sso=…`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignOnOutcome {
+    /// Signed on: the hand-off waits in its cookie.
+    Complete,
+    /// Refused, with the code the server sent — `None` for one this screen does not know.
+    Refused(Option<Refusal>),
+    Failed,
+}
+
+/// The address the sign-in screen was opened at, read: the provider's outcome, and the page to go to after.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Arrival {
+    pub outcome: Option<SignOnOutcome>,
+    /// The page the person was going to — the one asked for when the screen stands in for it, or the
+    /// `returnUrl` the sign-in screen carries — held to [`ReturnPath`], as the server holds it.
+    pub return_path: Option<ReturnPath>,
+}
+
+impl Arrival {
+    /// From the page's path and its query (`?a=b&c=d`, the `?` optional).
+    #[must_use]
+    pub fn read(path: &str, query: &str) -> Self {
+        let pairs = query_pairs(query);
+        let get = |name: &str| {
+            pairs
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.as_str())
+        };
+        let outcome = match get("sso") {
+            Some("complete") => Some(SignOnOutcome::Complete),
+            Some("refused") => Some(SignOnOutcome::Refused(
+                get("reason").and_then(Refusal::from_wire),
+            )),
+            Some("failed") => Some(SignOnOutcome::Failed),
+            _ => None,
+        };
+        let return_path = if path == "/login" {
+            get("returnUrl").and_then(ReturnPath::parse)
+        } else {
+            // Signed out on a deep link: the screen stands in for the page, which is the one to come back to.
+            ReturnPath::parse(&format!("{path}{query}"))
+        };
+        Self {
+            outcome,
+            return_path,
+        }
+    }
+}
+
+/// The provider's start, carrying the page to come back to — only one [`ReturnPath`] accepts: the server
+/// holds it to the rule again, but the screen never hands on an address it would itself refuse to follow.
+#[must_use]
+pub fn provider_start(return_path: Option<&ReturnPath>) -> String {
+    match return_path {
+        Some(path) => format!(
+            "/oauth2/authorization/oidc?returnUrl={}",
+            form_encoded(path.as_str())
+        ),
+        None => "/oauth2/authorization/oidc".to_owned(),
+    }
+}
+
+/// What the screen says on arriving back from the provider, before anything else happens.
+#[must_use]
+pub const fn arrival_words(outcome: Option<SignOnOutcome>) -> Option<AccessWords> {
+    match outcome {
+        Some(SignOnOutcome::Complete) => Some(AccessWords::SsoCompleting),
+        Some(SignOnOutcome::Refused(reason)) => Some(refusal_words(reason)),
+        Some(SignOnOutcome::Failed) => Some(AccessWords::SsoFailed),
+        None => None,
+    }
+}
+
+/// The screen's own words for a refusal's code — never a sentence the address carried.
+#[must_use]
+pub const fn refusal_words(reason: Option<Refusal>) -> AccessWords {
+    match reason {
+        Some(Refusal::NoSubject) => AccessWords::SsoRefusedNoSubject,
+        Some(Refusal::NoAccount) => AccessWords::SsoRefusedNoAccount,
+        Some(Refusal::AlreadyLinked) => AccessWords::SsoRefusedAlreadyLinked,
+        Some(Refusal::Privileged) => AccessWords::SsoRefusedPrivileged,
+        Some(Refusal::NoUsername) => AccessWords::SsoRefusedNoUsername,
+        Some(Refusal::UnverifiedEmail) => AccessWords::SsoRefusedUnverifiedEmail,
+        Some(Refusal::Deactivated) => AccessWords::SsoRefusedDeactivated,
+        Some(Refusal::NoIdentity) => AccessWords::SsoRefusedNoIdentity,
+        Some(Refusal::MfaRequired) => AccessWords::SsoRefusedMfaRequired,
+        Some(Refusal::LocalMfa) => AccessWords::SsoRefusedLocalMfa,
+        None => AccessWords::SsoRefused,
+    }
+}
+
+/// A query's pairs, each percent-decoded once (`+` a space), as a form-encoded query reads.
+fn query_pairs(query: &str) -> Vec<(String, String)> {
+    query
+        .trim_start_matches('?')
+        .split('&')
+        .filter(|pair| !pair.is_empty())
+        .filter_map(|pair| {
+            let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+            Some((decoded(key)?, decoded(value)?))
+        })
+        .collect()
+}
+
+fn decoded(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => out.push(b' '),
+            b'%' => {
+                let hex = text.get(i + 1..i + 3)?;
+                out.push(u8::from_str_radix(hex, 16).ok()?);
+                i += 2;
+            }
+            other => out.push(other),
+        }
+        i += 1;
+    }
+    String::from_utf8(out).ok()
+}
+
+/// `/login` once signed in — after a password, or after single sign-on's exchange: on to the page the person
+/// was going to, the dashboard when none.
+#[component]
+pub fn LoginLanding() -> Element {
+    let navigator = use_navigator();
+    use_effect(move || {
+        let (path, query) = location();
+        let target = Arrival::read(&path, &query)
+            .return_path
+            .map_or_else(|| "/".to_owned(), |p| p.as_str().to_owned());
+        navigator.replace(target);
+    });
+    rsx! {}
 }
 
 /// How the second step's refusal reads to the person typing: their code was wrong — try the next one —

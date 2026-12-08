@@ -749,31 +749,66 @@ async fn a_suspended_tracker_is_sent_nothing() {
 }
 
 #[tokio::test]
-async fn a_pinned_tracker_ca_this_build_cannot_honour_sends_nothing() {
+async fn a_pinned_tracker_ca_is_the_only_authority_its_calls_trust() {
     let app = App::new("pinned").await;
-    let tracker = FakeServer::start(gitlab_answers).await;
-    app.gitlab(&tracker.origin()).await;
-    settings::put(
-        &app.db,
-        "ticket_ca_pem",
-        "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----",
-    )
-    .await
-    .expect("ca");
+    // After the test authority's first valid day: a pinned CA is checked current at every use.
+    app.state.clock.advance(Duration::days(191));
+    let tracker = FakeServer::start_tls(gitlab_answers).await;
+    app.gitlab(&tracker.secure_origin()).await;
     let repository = app.repository("https://git.example.com/a.git").await;
     let issue = app.issue(repository, &"a".repeat(64), "high").await;
+    let state = &app;
+    let released = move || async move {
+        state.count(&format!(
+            "select count(*) from t_issue where id = {issue} and ticket_claimed_by is null and ticket_ref is null"
+        ))
+        .await
+    };
+
+    // The public roots do not hold the tracker's private CA, nor does another CA pinned in its place: the
+    // handshake fails, nothing reaches the tracker, and the claim is given back for the next pass.
+    for pinned in [None, Some(common::OTHER_CA)] {
+        if let Some(pem) = pinned {
+            settings::put(&app.db, "ticket_ca_pem", pem)
+                .await
+                .expect("ca");
+        }
+        assert_eq!(
+            vectispire_server::tracker::sweep(&app.state).await.opened,
+            0
+        );
+        assert!(tracker.requests().is_empty());
+        assert_eq!(released().await, 1);
+    }
+
+    // A CA that has lapsed is not trusted even for its own server: nothing sent.
+    settings::put(&app.db, "ticket_ca_pem", common::EXPIRED_CA)
+        .await
+        .expect("ca");
     assert_eq!(
         vectispire_server::tracker::sweep(&app.state).await.opened,
         0
     );
     assert!(tracker.requests().is_empty());
-    // The claim was given back: the next pass may try again.
+    assert_eq!(released().await, 1);
+
+    // The tracker's own CA: the ticket is opened over TLS, the name verified.
+    settings::put(&app.db, "ticket_ca_pem", common::CA)
+        .await
+        .expect("ca");
     assert_eq!(
-        app.count(&format!(
-            "select count(*) from t_issue where id = {issue} and ticket_claimed_by is null"
+        vectispire_server::tracker::sweep(&app.state).await.opened,
+        1
+    );
+    let requests = tracker.requests();
+    assert_eq!(requests.len(), 1, "{requests:?}");
+    assert_eq!(requests[0].header("private-token"), Some(TOKEN));
+    assert_eq!(
+        app.text(&format!(
+            "select ticket_ref from t_issue where id = {issue}"
         ))
         .await,
-        1
+        "#12"
     );
 }
 

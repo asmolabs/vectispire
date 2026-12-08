@@ -290,7 +290,7 @@ mod tests {
             ..SiemConfigRequest::default()
         };
         request
-            .check(request.protocol().expect("protocol"))
+            .check(request.protocol().expect("protocol"), Instant::EPOCH)
             .expect("checked")
     }
 

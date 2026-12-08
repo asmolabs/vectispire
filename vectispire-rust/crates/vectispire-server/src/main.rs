@@ -38,6 +38,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         restricted = outbound.git_hosts.restricts(),
         "outbound guard ready"
     );
+    let sign_on = config.sign_on;
+    single_sign_on_warnings(&sign_on);
     let state = AppState::configured(
         db.clone(),
         clock.clone(),
@@ -53,7 +55,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ),
     )?
     .with_signing(config.signing)?
-    .with_threat_feeds(vectispire_server::threat_feeds::FeedSources::from_env()?)?;
+    .with_sign_on(sign_on)?
+    .with_sign_in_bucket(vectispire_server::sign_in_bucket::SignInBucket::new(
+        config.sign_in_attempts.0,
+        config.sign_in_attempts.1,
+    ))?
+    .with_brand(config.brand)?
+    .with_threat_feeds(vectispire_server::threat_feeds::FeedSources::from_env()?)?
+    .with_mail(vectispire_server::mail::Relay::from_env(clock.now())?)?;
+    if let Some(relay) = &state.mail {
+        tracing::info!(relay = ?relay, "mail relay configured");
+    }
     // Java's `SigningKeyService` constructor: a revoked generated key stops the start; the record of
     // published keys is re-sealed under the current ENCRYPTION_KEY and the vouched-for keys adopted.
     state
@@ -64,6 +76,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         bootstrap(&state, username, password).await?;
     }
 
+    // The provider's description read now, so a misconfigured issuer is said at start — without stopping it:
+    // the password is the way in while the realm is unreachable, and the first sign-on reads it again.
+    if state.sign_on.configured() {
+        let warming = state.clone();
+        tokio::spawn(async move {
+            match warming.sign_on.warm_up(&warming).await {
+                Ok(()) => tracing::info!("single sign-on provider discovered"),
+                Err(failure) => {
+                    tracing::warn!(%failure, "single sign-on provider not discovered yet");
+                }
+            }
+        });
+    }
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     for job in vectispire_server::maintenance::spawn(&state) {
         tracing::debug!(job = job.name, "background task started");
@@ -92,6 +117,33 @@ async fn bootstrap(
         tracing::info!(%username, "SUPERUSER account created — password change required at first login");
     }
     Ok(())
+}
+
+/// What Java says at every start about single sign-on's switches: the two linking switches together, and the
+/// password door asked closed with no provider behind it — refused, at error level.
+fn single_sign_on_warnings(settings: &vectispire_server::single_sign_on::SignOnSettings) {
+    if settings.link.warrant_a_warning() {
+        tracing::warn!(
+            "vectispire.oidc.link-privileged-accounts and vectispire.oidc.link-by-claim are both on: a privileged account without a second factor is linked to the first identity that signs on under its username. Keep it only for a realm where nobody chooses or edits their own username."
+        );
+    }
+    if settings
+        .methods()
+        .refused_to_close_the_only_door(settings.password_requested)
+    {
+        tracing::error!(
+            "VECTISPIRE_PASSWORD_LOGIN is false and no identity provider is configured, so password sign-in stays enabled: honouring it would leave no way to sign in at all. Set VECTISPIRE_OIDC_ISSUER, or leave password sign-in on."
+        );
+    }
+    if settings
+        .provider
+        .as_ref()
+        .is_some_and(|p| p.public_url.is_none())
+    {
+        tracing::warn!(
+            "VECTISPIRE_PUBLIC_URL is not set: single sign-on's redirect URI follows the Host each browser used, over plain HTTP, and its cookies are not marked Secure. Set it to the address people reach Vectispire at."
+        );
+    }
 }
 
 async fn shutdown() {

@@ -164,7 +164,11 @@ async fn deliver(state: &AppState, message: &Message, at: Instant) -> Result<(),
             keys: &state.keys,
             http: state.http.as_ref(),
             public_url: state.scanning.public_url.as_deref(),
+            mail: state.mail.as_deref(),
         };
+        if message.message_type == vectispire_domain::notifications::token_alert::TYPE {
+            return notify::deliver_alert(&channels, &message.payload, &message.id, at).await;
+        }
         return notify::deliver(
             &channels,
             &message.message_type,

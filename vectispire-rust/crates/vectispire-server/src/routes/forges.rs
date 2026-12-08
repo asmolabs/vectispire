@@ -6,8 +6,9 @@
 //!
 //! **Two refusals are recorded and signalled** — `FORGE_CONNECTION_REFUSED`, `VECTI-SEC-036` — the ones that
 //! are how an attack through this form looks: an address the outbound guard blocks and a token broader than
-//! read-only. **A pinned CA is refused (503)**: `PinnedCa` is not ported, and presenting the token through the
-//! runtime's trust store instead of the CA an administrator pinned would be the opposite of the request.
+//! read-only. **A pinned CA** (`caPem`) is read as Java's `PinnedCa` reads a pasted one — CA certificates only,
+//! current now, the whole paste read — and the token is presented through it alone, the public CAs not trusted
+//! for the server.
 
 use super::accounts::ListQuery;
 use super::credentials::sealed;
@@ -38,8 +39,10 @@ use vectispire_domain::forges::{
     ForgeConnectionView, ForgeKind, ForgeToken, FormRefusal, StoredConnection, connection_name,
     name_taken, owner_of, policy_of, refuse_for_cloud,
 };
+use vectispire_domain::instant::Instant;
 use vectispire_domain::integrations::IntegrationDisabled;
 use vectispire_domain::paging::ListWindow;
+use vectispire_domain::pinned_ca::{PinnedCa, Refused, Subject};
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::siem::SecurityEventType;
 use vectispire_domain::target::redact_url;
@@ -47,7 +50,12 @@ use vectispire_storage::forges::{self as store, ImportTarget, SnapshotColumn};
 use vectispire_storage::{integrations, target_admin};
 
 const NOT_FOUND: &str = "Forge connection not found.";
-const CA_NOT_PORTED: &str = "A pinned CA cannot be checked by this build yet: the connection is not saved rather than presented through the runtime's trust store instead. Leave the CA empty, or keep this server on a Java control plane until it is.";
+/// `caOf`: a pasted CA read and checked, `None` for a blank one — which clears the pin.
+fn ca_of(pem: Option<&str>, now: Instant) -> Result<Option<PinnedCa>, Refused> {
+    pem.filter(|pem| !pem.trim().is_empty())
+        .map(|pem| PinnedCa::parse_pasted(pem, now, Subject::FORGE))
+        .transpose()
+}
 
 impl From<FormRefusal> for ApiError {
     fn from(refusal: FormRefusal) -> Self {
@@ -233,18 +241,8 @@ pub async fn create(
     let address = ForgeAddress::of(kind, body.base_url.as_deref())?;
     let owner = owner_of(kind, body.owner.as_deref())?;
     let internal = body.internal_network == Some(true);
-    let ca = body
-        .ca_pem
-        .as_deref()
-        .is_some_and(|pem| !pem.trim().is_empty());
-    refuse_for_cloud(address.edition, internal, ca)?;
-    if ca {
-        return Err(ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            ProblemCode::Unavailable,
-            CA_NOT_PORTED,
-        ));
-    }
+    let ca = ca_of(body.ca_pem.as_deref(), state.clock.now())?;
+    refuse_for_cloud(address.edition, internal, ca.is_some())?;
     let token = ForgeToken::parse(body.token.as_deref())?;
     if store::name_taken(&state.db, &name, None).await? {
         return Err(name_taken(&name).into());
@@ -253,7 +251,7 @@ pub async fn create(
         address: address.clone(),
         owner: owner.clone(),
         policy: policy_of(internal),
-        ca_pinned: false,
+        trust: ca.clone(),
     };
     let probed = probe_or_refuse(
         &state,
@@ -274,7 +272,7 @@ pub async fn create(
         base_url: address.base_url,
         owner,
         internal_network: internal,
-        ca_pem: None,
+        ca_pem: ca.map(|ca| ca.pem().to_owned()),
         sealed_token: sealed(
             &state,
             token.expose(),
@@ -318,7 +316,8 @@ pub async fn replace_token(
 ) -> ApiResult<Json<ForgeConnectionView>> {
     let mut connection = require(&state, &id).await?;
     let token = ForgeToken::parse(body.token.as_deref())?;
-    let target = stored_target(&connection, connection.internal_network)?;
+    let trust = connection.trust(state.clock.now())?;
+    let target = stored_target(&connection, connection.internal_network, trust)?;
     let probed = probe_or_refuse(
         &state,
         &caller,
@@ -354,12 +353,16 @@ pub async fn replace_token(
     Ok(Json(view(&state, &connection).await?))
 }
 
-fn stored_target(connection: &StoredConnection, internal: bool) -> ApiResult<Target> {
+fn stored_target(
+    connection: &StoredConnection,
+    internal: bool,
+    trust: Option<PinnedCa>,
+) -> ApiResult<Target> {
     Ok(Target {
         address: connection.address()?,
         owner: connection.owner.clone(),
         policy: policy_of(internal),
-        ca_pinned: connection.ca_pem.is_some(),
+        trust,
     })
 }
 
@@ -377,36 +380,29 @@ pub async fn update(
         None => connection.name.clone(),
     };
     let internal = body.internal_network.unwrap_or(connection.internal_network);
+    let now = state.clock.now();
+    // The stored one checked current too: a lapsed CA is replaced before anything else changes, as in Java.
     let ca = match body.ca_pem.as_deref() {
-        None => connection.ca_pem.clone(),
-        Some(pem) if pem.trim().is_empty() => None,
-        Some(pem) => Some(pem.to_owned()),
+        None => connection.trust(now)?,
+        Some(pem) => ca_of(Some(pem), now)?,
     };
+    let pem = ca.as_ref().map(|ca| ca.pem().to_owned());
     refuse_for_cloud(connection.edition, internal, ca.is_some())?;
-    if ca.is_some() && ca != connection.ca_pem {
-        return Err(ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            ProblemCode::Unavailable,
-            CA_NOT_PORTED,
-        ));
-    }
     if name.to_lowercase() != connection.name.to_lowercase()
         && store::name_taken(&state.db, &name, Some(connection.id)).await?
     {
         return Err(name_taken(&name).into());
     }
-    let trust_changed = internal != connection.internal_network || ca != connection.ca_pem;
+    let trust_changed = internal != connection.internal_network || pem != connection.ca_pem;
     let context = Context::forge_connection(&connection.id.to_string());
     let opened = open_with_any(&state.keys, &connection.sealed_token, &context);
-    let now = state.clock.now();
     if trust_changed {
         if opened.state == SecretState::Unreadable {
             return Err(ApiError::bad_request(
                 "The token can no longer be decrypted by any configured key: replace it first, then change how it is presented.",
             ));
         }
-        let mut target = stored_target(&connection, internal)?;
-        target.ca_pinned = ca.is_some();
+        let target = stored_target(&connection, internal, ca.clone())?;
         let probed = probe_or_refuse(
             &state,
             &caller,
@@ -424,7 +420,7 @@ pub async fn update(
     }
     let previous = std::mem::replace(&mut connection.name, name);
     connection.internal_network = internal;
-    connection.ca_pem = ca;
+    connection.ca_pem = pem;
     connection.updated_at = now;
     connection.updated_by = caller.actor();
     match store::update_connection(&state.db, &connection).await? {
@@ -441,12 +437,16 @@ pub async fn update(
         },
         if trust_changed {
             format!(
-                "presented {}, runtime trust store; ",
+                "presented {}{}; ",
                 if internal {
                     "on the internal network"
                 } else {
                     "on the public network"
-                }
+                },
+                ca.as_ref().map_or_else(
+                    || ", runtime trust store".to_owned(),
+                    |pinned| format!(", CA \"{}\" pinned", pinned.subject())
+                )
             )
         } else {
             String::new()

@@ -48,5 +48,9 @@ required-features = ["db-tests"]
 name = "checklists"
 required-features = ["db-tests"]
 
+[[test]]
+name = "sign_on"
+required-features = ["db-tests"]
+
 [lints]
 workspace = true

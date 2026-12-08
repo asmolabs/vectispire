@@ -15,7 +15,8 @@ use vectispire_crypto::{Context, EncryptionKey, seal};
 use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::{FindingType, Severity};
 use vectispire_domain::notifications::{
-    ChannelKind, Payload, discord_embed, jackson_json, setting, signature, slack_blocks, teams_card,
+    ChannelKind, MailRelay, Payload, discord_embed, jackson_json, setting, signature, slack_blocks,
+    teams_card,
 };
 use vectispire_domain::observation::{Observation, ObservedFinding};
 use vectispire_domain::outbound::Policy;
@@ -182,7 +183,7 @@ async fn routed(
     target: ScanTarget,
     fold: &Fold,
 ) -> Vec<(&'static str, Option<i64>)> {
-    notify::messages(db, scan_id, target, fold)
+    notify::messages(db, MailRelay::Absent, scan_id, target, fold)
         .await
         .expect("routed")
         .iter()
@@ -256,7 +257,8 @@ async fn each_listening_channel_gets_a_row_of_its_own_and_one_switched_off_gets_
     .await;
     set(&db, setting::MAIL_RECIPIENTS.key, "soc@example.com").await;
 
-    // One row per destination, so a partial failure is representable; never one for mail, which has no relay here.
+    // One row per destination, so a partial failure is representable; none for mail on a deployment with no
+    // relay — the recipients alone are half the channel.
     assert_eq!(
         routed(&db, scan_id, target, &fold).await,
         [
@@ -264,6 +266,23 @@ async fn each_listening_channel_gets_a_row_of_its_own_and_one_switched_off_gets_
             ("scan_delta_teams", None),
             ("scan_delta_slack", None),
             ("scan_delta_discord", None)
+        ]
+    );
+    // With a relay, mail is a destination like the others.
+    let relayed: Vec<&str> = notify::messages(&db, MailRelay::Configured, scan_id, target, &fold)
+        .await
+        .expect("routed")
+        .iter()
+        .map(|addressed| addressed.message.message_type())
+        .collect();
+    assert_eq!(
+        relayed,
+        [
+            "scan_delta",
+            "scan_delta_teams",
+            "scan_delta_slack",
+            "scan_delta_discord",
+            "scan_delta_mail"
         ]
     );
 
@@ -336,12 +355,14 @@ async fn the_threshold_and_the_exploited_rule_decide_whether_anything_is_said() 
     };
 
     // The default threshold is high: only the exploited low passes, and quality never does.
-    let messages = notify::messages(&db, scan_id, target, &fold).await.unwrap();
+    let messages = notify::messages(&db, MailRelay::Absent, scan_id, target, &fold)
+        .await
+        .unwrap();
     assert_eq!(named(&messages), ["CVE-2026-1002"]);
 
     set(&db, setting::NOTIFY_ON_KEV.key, "false").await;
     assert!(
-        notify::messages(&db, scan_id, target, &fold)
+        notify::messages(&db, MailRelay::Absent, scan_id, target, &fold)
             .await
             .unwrap()
             .is_empty()
@@ -349,21 +370,29 @@ async fn the_threshold_and_the_exploited_rule_decide_whether_anything_is_said() 
 
     set(&db, setting::MIN_SEVERITY.key, "medium").await;
     assert_eq!(
-        named(&notify::messages(&db, scan_id, target, &fold).await.unwrap()),
+        named(
+            &notify::messages(&db, MailRelay::Absent, scan_id, target, &fold)
+                .await
+                .unwrap()
+        ),
         ["CVE-2026-1001"]
     );
 
     // A misspelled threshold is the default, never `unknown`, which would let everything through.
     set(&db, setting::MIN_SEVERITY.key, "prettybad").await;
     assert!(
-        notify::messages(&db, scan_id, target, &fold)
+        notify::messages(&db, MailRelay::Absent, scan_id, target, &fold)
             .await
             .unwrap()
             .is_empty()
     );
     set(&db, setting::MIN_SEVERITY.key, "low").await;
     assert_eq!(
-        named(&notify::messages(&db, scan_id, target, &fold).await.unwrap()),
+        named(
+            &notify::messages(&db, MailRelay::Absent, scan_id, target, &fold)
+                .await
+                .unwrap()
+        ),
         ["CVE-2026-1001", "CVE-2026-1002"]
     );
 }
@@ -451,7 +480,10 @@ async fn the_queued_rows_carry_their_team_and_their_message_id_after_the_payload
     .await;
     let (scan_id, fold) = folded(&db, target, critical()).await;
 
-    for addressed in notify::messages(&db, scan_id, target, &fold).await.unwrap() {
+    for addressed in notify::messages(&db, MailRelay::Absent, scan_id, target, &fold)
+        .await
+        .unwrap()
+    {
         fixtures::enqueue(&db, &addressed.message, addressed.team_id, now())
             .await
             .unwrap();
@@ -516,6 +548,7 @@ fn channels<'a>(db: &'a Database, keys: &'a [EncryptionKey], http: &'a Recorder)
         keys,
         http,
         public_url: Some("https://vectispire.example.com/"),
+        mail: None,
     }
 }
 
@@ -929,13 +962,13 @@ async fn a_send_that_fails_is_a_counted_failure_named_as_java_names_it() {
 }
 
 #[tokio::test]
-async fn an_unknown_type_or_an_unreadable_payload_fails_and_mail_is_left_to_java() {
+async fn an_unknown_type_or_an_unreadable_payload_fails_and_mail_without_a_relay_fails() {
     let db = migrated("unknown").await;
     let keys = [key(3)];
     let http = Recorder::default();
     let channels = channels(&db, &keys, &http);
 
-    for message_type in ["scan_delta_mail", "agent_result_audit", "scan_delta_sms"] {
+    for message_type in ["agent_result_audit", "scan_delta_sms"] {
         assert_eq!(
             notify::deliver(&channels, message_type, "{}", None, now()).await,
             Err(Undelivered::Failed {
@@ -956,26 +989,28 @@ async fn an_unknown_type_or_an_unreadable_payload_fails_and_mail_is_left_to_java
     ));
     assert!(http.posted().is_empty());
 
+    // Every channel's type, mail included, and the token's alert: nothing is left for another relay.
     assert_eq!(
         HANDLED,
         [
             "scan_delta",
             "scan_delta_teams",
             "scan_delta_slack",
-            "scan_delta_discord"
+            "scan_delta_discord",
+            "scan_delta_mail",
+            "token_alert"
         ]
     );
-    // A mail row Java queued is not taken here: only Java can deliver it.
-    let mail = vectispire_domain::outbox::Outgoing::new(
-        "scan_delta_mail",
-        &serde_json::json!({"text": "t"}),
-    )
-    .unwrap();
-    fixtures::enqueue(&db, &mail, None, now()).await.unwrap();
-    assert!(
-        outbox::due(&db, HANDLED, now(), 10)
-            .await
-            .unwrap()
-            .is_empty()
+    // A mail row on a deployment that has no relay — queued by one that had — fails with Java's sentence,
+    // retried then abandoned: nothing about this process sends it.
+    switch(&db, ChannelKind::Mail, true).await;
+    let payload =
+        serde_json::json!({"text": "t", "target": "api", "min_severity": "high"}).to_string();
+    assert_eq!(
+        notify::deliver(&channels, "scan_delta_mail", &payload, None, now()).await,
+        Err(Undelivered::Failed {
+            kind: "IllegalStateException",
+            message: "No mail relay is configured on this deployment.".to_owned(),
+        })
     );
 }
