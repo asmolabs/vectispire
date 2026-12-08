@@ -339,6 +339,7 @@ pub const fn refusal_words(reason: Option<Refusal>) -> AccessWords {
         Some(Refusal::NoIdentity) => AccessWords::SsoRefusedNoIdentity,
         Some(Refusal::MfaRequired) => AccessWords::SsoRefusedMfaRequired,
         Some(Refusal::LocalMfa) => AccessWords::SsoRefusedLocalMfa,
+        Some(Refusal::NoVerifiedEmail) => AccessWords::SsoRefusedNoVerifiedEmail,
         None => AccessWords::SsoRefused,
     }
 }

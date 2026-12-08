@@ -22,7 +22,7 @@ use vectispire_domain::tickets::links::IssueTicketView;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{
     CandidateTable, DuplicateGroups, EndpointTable, ForgeConnectionTable, IntegrationTable,
-    PreviewSummary, TicketLinkTable,
+    PreviewSummary, TicketLinkTable, TicketReference,
 };
 
 fn at() -> Instant {
@@ -203,6 +203,18 @@ fn Host(props: HostProps) -> Element {
         "links" => rsx! {
             TicketLinkTable { lang, rows: vec![IssueTicketView { id: 1, issue_id: 2, provider: "JIRA".into(), ticket_key: "SEC-1".into(), ticket_url: "https://jira/browse/SEC-1".into(), status: "OPEN".into(), created_at: at(), updated_at: at() }] }
         },
+        "script links" => rsx! {
+            TicketLinkTable { lang, rows: vec![IssueTicketView { id: 1, issue_id: 2, provider: "JIRA".into(), ticket_key: "SEC-1".into(), ticket_url: " JavaScript:alert(document.cookie)".into(), status: "OPEN".into(), created_at: at(), updated_at: at() }] }
+        },
+        "markup" => rsx! {
+            TicketLinkTable { lang, rows: vec![IssueTicketView { id: 1, issue_id: 2, provider: "<b>JIRA</b>".into(), ticket_key: "<script>alert(1)</script>".into(), ticket_url: "https://jira/\"><script>alert(2)</script>".into(), status: "OPEN".into(), created_at: at(), updated_at: at() }] }
+        },
+        "reference" => rsx! {
+            TicketReference { lang, reference: Some("SEC-2".into()), url: Some("https://jira/browse/SEC-2".into()) }
+        },
+        "script reference" => rsx! {
+            TicketReference { lang, reference: Some("SEC-2".into()), url: Some("javascript:alert(document.cookie)".into()) }
+        },
         "endpoints" => rsx! {
             EndpointTable { lang, rows: vec![EndpointView { id: 1, scan_id: 1, repository_id: Some(1), method: "GET".into(), path: "/admin".into(), auth_required: false, auth_type: None, visibility: "PUBLIC".into(), file_path: Some("app.py".into()), line_number: Some(3), framework: None, operation_id: None, summary: None, tags: None, shadow_status: ShadowStatus::ShadowApi, created_at: at() }] }
         },
@@ -294,4 +306,69 @@ fn an_issues_links_an_endpoint_and_a_duplicate_render_in_both_languages() {
     assert!(duplicates.contains("github.com/acme/api — branch main, under svc"));
     let french = render(Lang::Fr, "duplicates", false);
     assert!(french.contains("branche main, sous svc"));
+}
+
+#[test]
+fn a_ticket_url_becomes_a_link_only_when_it_is_a_web_address() {
+    let links = render(Lang::En, "links", false);
+    assert!(
+        links.contains("href=\"https://jira/browse/SEC-1\""),
+        "{links}"
+    );
+    let reference = render(Lang::En, "reference", false);
+    assert!(
+        reference.contains("href=\"https://jira/browse/SEC-2\""),
+        "{reference}"
+    );
+    // A row stored before the server checked, or carried from Java, is shown and never followed.
+    for screen in ["script links", "script reference"] {
+        let page = render(Lang::En, screen, false);
+        assert!(page.contains("SEC-"), "{page}");
+        assert!(!page.contains("href"), "{screen}: {page}");
+        assert!(
+            !page.to_ascii_lowercase().contains("javascript"),
+            "{screen}: {page}"
+        );
+    }
+}
+
+/// ASVS V3.2.2: what the API hands over is text — a text node, an attribute value escaped — and no component
+/// of the interface writes markup it was given.
+#[test]
+fn api_text_is_rendered_as_text_and_no_component_injects_markup() {
+    let page = render(Lang::En, "markup", false);
+    assert!(!page.contains("<script"), "{page}");
+    assert!(!page.contains("<b>"), "{page}");
+    assert!(
+        page.contains("&#60;script&#62;alert(1)&#60;/script&#62;"),
+        "{page}"
+    );
+    assert!(
+        page.contains("href=\"https://jira/&#34;&#62;"),
+        "the attribute is escaped too: {page}"
+    );
+    fn sources(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).expect("the interface's source") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                sources(&path, found);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                found.push(path);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    sources(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut files,
+    );
+    assert!(files.len() > 20, "{} files read", files.len());
+    for file in files {
+        let source = std::fs::read_to_string(&file).expect("a source file");
+        assert!(
+            !source.contains("dangerous_inner_html"),
+            "{} writes markup",
+            file.display()
+        );
+    }
 }

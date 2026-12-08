@@ -60,6 +60,10 @@ pub struct IssueView {
     pub ticket_ref: Option<String>,
     pub ticket_attached_by: Option<String>,
     pub ticket_url: Option<String>,
+    /// Rust's, from 2.0.0: what the scanned source says to silence it (`nosemgrep`, `gitleaks:allow`,
+    /// `checkov:skip: <reason>`) at its latest sighting. The scanners report such a finding instead of
+    /// dropping it, so the comment is shown to the person who triages — it decides nothing itself.
+    pub suppressed_in_source: Option<String>,
 }
 
 impl IssueView {

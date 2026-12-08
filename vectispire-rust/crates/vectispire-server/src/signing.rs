@@ -26,7 +26,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use vectispire_crypto::cosign::{PrivateKeyError, PublicKey, SigningKey};
 use vectispire_crypto::signing_record::{Instance, Known, Record, reconcile};
-use vectispire_crypto::{Context, EncryptionKey, FORMAT_PREFIX, SecretState, open_with_any, seal};
+use vectispire_crypto::{Context, FORMAT_PREFIX, Keyring, SecretState, open_with_any, seal};
 use vectispire_domain::instant::Instant;
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::signing::{
@@ -139,11 +139,11 @@ pub struct SigningKeys {
     warned_record: Mutex<Option<String>>,
 }
 
-/// What the service needs of the instance: its database and its `ENCRYPTION_KEY`s, current first.
+/// What the service needs of the instance: its database and its keys — `ENCRYPTION_KEY` the only one that seals.
 #[derive(Debug, Clone, Copy)]
 pub struct Store<'a> {
     pub db: &'a Database,
-    pub keys: &'a [EncryptionKey],
+    pub keys: &'a Keyring,
     pub now: Instant,
 }
 
@@ -161,7 +161,7 @@ impl Store<'_> {
     fn encrypt(&self, plain: &str, context: &Context) -> Result<String, SigningError> {
         let key = self
             .keys
-            .first()
+            .current()
             .ok_or(SigningError::MissingEncryptionKey)?;
         seal(key, plain, context).map_err(|e| SigningError::Random(e.to_string()))
     }
@@ -284,7 +284,7 @@ impl SigningKeys {
         if adopted.is_empty() {
             return Ok(());
         }
-        if store.keys.is_empty() {
+        if store.keys.current().is_none() {
             tracing::warn!(
                 "The document signing keys named in vectispire.signing.adopt-unsealed-keys are not adopted: without ENCRYPTION_KEY the record cannot be sealed."
             );
@@ -494,7 +494,7 @@ impl SigningKeys {
             if after == record.keys {
                 return Ok(());
             }
-            if store.keys.is_empty() {
+            if store.keys.current().is_none() {
                 // A record nobody can authenticate is a record anybody can write: none is kept.
                 tracing::warn!(
                     "The document signing key {} is not recorded among the published keys: without ENCRYPTION_KEY the record cannot be sealed. Set ENCRYPTION_KEY before rotating the signing key, or what this one signed stops verifying.",

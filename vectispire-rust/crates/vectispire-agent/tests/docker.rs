@@ -283,6 +283,109 @@ async fn every_scanner_runs_in_the_closed_shape_and_its_findings_are_read() {
     assert_eq!(read.secrets, artifacts.secrets);
 }
 
+/// A tree whose author waived each finding in its source: `gitleaks:allow` beside a key, `# nosemgrep` on an
+/// `eval`, `#checkov:skip=` in a bucket. Its key is assembled here, so that this file holds none.
+fn waived_repository(into: &Path) {
+    let key = format!("{}{}", "AKIA", "Z7QW3RTYUIOPLKJH");
+    std::fs::create_dir_all(into.join("app")).expect("app");
+    std::fs::create_dir_all(into.join("infra")).expect("infra");
+    std::fs::write(
+        into.join("app/config.py"),
+        format!("AWS_ACCESS_KEY_ID = \"{key}\"  # gitleaks:allow\n\n\ndef run(expression):\n    return eval(expression)  # nosemgrep\n"),
+    )
+    .expect("config.py");
+    std::fs::write(
+        into.join("infra/main.tf"),
+        "resource \"aws_s3_bucket\" \"data\" {\n  #checkov:skip=CKV_AWS_18:Access logging is collected elsewhere\n  bucket = \"shop-data\"\n}\n",
+    )
+    .expect("main.tf");
+}
+
+/// **The pinned scanners report what the source waives**, each finding marked, with the identity it has
+/// without the comment — the gate integrity the `--ignore-gitleaks-allow`, `--disable-nosem` and
+/// `skipped_checks` reading exist for.
+#[tokio::test]
+async fn an_in_line_suppression_is_reported_marked_by_every_scanner() {
+    let daemon = GitDaemon::start(waived_repository);
+    let executor = ContainerExecutor::new("docker", docker(), settings(ScannerImages::pinned()));
+    let artifacts = executor
+        .run(
+            &assignment(&daemon.url, &[Step::Secrets, Step::Iac, Step::Sast]),
+            &supplies(),
+        )
+        .await
+        .expect("the scan ran");
+    assert_eq!(artifacts.failures, Vec::new(), "no step failed");
+
+    let secrets = artifacts.secrets.as_ref().expect("searched");
+    assert_eq!(
+        secrets
+            .iter()
+            .map(|f| (
+                f.rule.as_deref(),
+                f.file.as_deref(),
+                f.line,
+                f.suppressed_in_source.as_deref()
+            ))
+            .collect::<Vec<_>>(),
+        vec![(
+            Some("aws-access-token"),
+            Some("app/config.py"),
+            1,
+            Some("gitleaks:allow")
+        )]
+    );
+    let sast = artifacts.sast.as_ref().expect("analysed");
+    assert_eq!(
+        sast.iter()
+            .map(|f| (
+                f.rule_id.as_deref(),
+                f.file.as_deref(),
+                f.line,
+                f.suppressed_in_source.as_deref()
+            ))
+            .collect::<Vec<_>>(),
+        vec![(
+            Some("vectispire.python.eval-on-input"),
+            Some("app/config.py"),
+            5,
+            Some("nosemgrep")
+        )]
+    );
+    let iac = artifacts.iac.as_ref().expect("checked");
+    let waived: Vec<_> = iac
+        .iter()
+        .filter(|f| f.suppressed_in_source.is_some())
+        .map(|f| {
+            (
+                f.check_id.as_deref(),
+                f.file.as_deref(),
+                f.suppressed_in_source.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        waived,
+        vec![(
+            Some("CKV_AWS_18"),
+            Some("infra/main.tf"),
+            Some("checkov:skip: Access logging is collected elsewhere")
+        )]
+    );
+    // What the agent sends carries the marks, and reads back as the control plane reads it.
+    let read =
+        vectispire_domain::scan_artifacts::ScanArtifacts::read(artifacts.to_body().as_bytes())
+            .expect("readable");
+    assert_eq!(
+        (read.secrets, read.sast, read.iac),
+        (
+            artifacts.secrets.clone(),
+            artifacts.sast.clone(),
+            artifacts.iac.clone()
+        )
+    );
+}
+
 #[tokio::test]
 async fn a_scanner_that_cannot_run_leaves_its_field_absent_and_the_others_stand() {
     let daemon = GitDaemon::start(fixture_repository);

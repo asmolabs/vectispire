@@ -18,7 +18,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use uuid::Uuid;
-use vectispire_crypto::{Context, EncryptionKey, open_with_any, seal};
+use vectispire_crypto::{Context, EncryptionKey, Keyring, open_with_any, seal};
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::credentials::{
     CredentialInputError, CredentialKind, EncryptionState, GitTokenRequest, GitTokenSummary, InUse,
@@ -47,7 +47,7 @@ impl From<InUse> for ApiError {
 /// `MissingEncryptionKeyException`: 412, the deployment misconfigured rather than broken — an operator
 /// reading it sets an environment variable instead of opening a ticket.
 fn current_key(state: &AppState) -> ApiResult<&EncryptionKey> {
-    state.keys.first().ok_or_else(|| {
+    state.keys.current().ok_or_else(|| {
         ApiError::new(
             StatusCode::PRECONDITION_FAILED,
             ProblemCode::EncryptionKeyMissing,
@@ -78,7 +78,7 @@ fn credential_id(raw: &str, kind: CredentialKind) -> ApiResult<Uuid> {
 }
 
 /// Which configured key opens a stored secret — the page's rows only, as Java decrypts them.
-fn state_of(keys: &[EncryptionKey], sealed: &str, context: &Context) -> EncryptionState {
+fn state_of(keys: &Keyring, sealed: &str, context: &Context) -> EncryptionState {
     open_with_any(keys, sealed, context).state.into()
 }
 

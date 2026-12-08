@@ -228,10 +228,11 @@ async fn build(state: &AppState, visible: &Visibility, generated_by: &str) -> Ap
     )
     .await?;
 
-    // 09 — the gate's register: that the barrier ran, and refused.
+    // 09 — the gate's register: that the barrier ran, and refused. Narrowed in the query, before the cap: the
+    // estate's newest verdicts filtered afterwards could leave a restricted reader with none of its own, and
+    // call the section truncated for rows it never sees.
     let retention = retention_days(state).await?;
-    let read =
-        gate_register::verdicts(&state.db, &Visibility::Everything, None, VERDICT_READ_CAP).await?;
+    let read = gate_register::verdicts(&state.db, visible, None, VERDICT_READ_CAP).await?;
     bundle.add(
         "09_gate_verdict_register.json",
         "Every answer the release gate returned: monthly continuity, totals, and each refusal in full (ISO 27001 clause 9.1)",

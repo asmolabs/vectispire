@@ -11,6 +11,8 @@ the application starts, because it is needed to reach that screen.
 | `VECTISPIRE_DB_URL` | `jdbc:mysql://localhost:3306/vectispire` — a **JDBC** URL; MySQL is the default engine, the one `docker-compose.yml` ships. PostgreSQL: `jdbc:postgresql://localhost:5432/vectispire` |
 | `VECTISPIRE_DB_USER` | `vectispire` |
 | `VECTISPIRE_DB_PASSWORD` | empty |
+| `VECTISPIRE_DB_SSL_MODE` | *none* — Vectispire 2.0 (Rust) only. `disabled`, `preferred`, `required`, `verify-ca` or `verify-identity`, beside the URL's own TLS option (the two must agree). With neither, a database that is not on loopback or reached by a one-label (container) name **requires TLS**. Vectispire 2 applies only the URL's TLS options (`sslMode`, `useSSL`, `requireSSL`, `verifyServerCertificate`, `allowPublicKeyRetrieval`; `sslmode`, `ssl`, `sslrootcert`) and refuses any other at start |
+| `VECTISPIRE_DB_SSL_ROOT_CERT` | *none* — Vectispire 2.0 (Rust) only. A PEM file: the CA the database's certificate is checked against, in place of the public roots. It replaces Connector/J's `trustCertificateKeyStoreUrl`, which Vectispire 2 does not read |
 
 The engine is read from the URL. There is no separate dialect setting.
 
@@ -20,7 +22,7 @@ The engine is read from the URL. There is no separate dialect setting.
 |---|---|---|
 | `VECTISPIRE_PORT` | `3180` | The HTTP port. The API, the interface and the agent protocol share it. |
 | `VECTISPIRE_TRUSTED_PROXIES` | *none* | Addresses or CIDR ranges, comma-separated, whose `X-Forwarded-For` is believed. Empty means nothing is in front: the header is ignored and the peer's address is what the rate limiters and the audit log record. Behind a load balancer or an ingress, name it — otherwise every request arrives from it and the whole estate shares one rate-limit bucket. The address believed is the rightmost one in `X-Forwarded-For` that the list does not name — every line of the header read, in order, for a proxy that appends its hop as a line of its own — and it is only what that proxy saw: a proxy reached through a translated source (SNAT, a Kubernetes node's on `externalTrafficPolicy: Cluster`) passes that address on — see [Kubernetes](../getting-started/installation.md#kubernetes). Name proxies alone: a caller inside a named range is believed about any address. A port written after an address (`203.0.113.7:51234`, `[2001:db8::7]:51234`) is dropped, so one client is one address whatever its source port; a value that is no address at all (`unknown`, an obfuscated name) stands for the proxy that wrote it, not for a client of its own. |
-| `VECTISPIRE_PUBLIC_URL` | *none* | The base URL people reach this instance at. Named in a SARIF export's information URI and in a VEX document's identifier, so a document handed to somebody else says where it came from, and used for the links of e-mail notifications and project exports. |
+| `VECTISPIRE_PUBLIC_URL` | *none* | The base URL people reach this instance at. Named in a SARIF export's information URI and in a VEX document's identifier, so a document handed to somebody else says where it came from, and used for the links of e-mail notifications and project exports. Vectispire 2.0 (Rust) requires it when `VECTISPIRE_OIDC_ISSUER` is set — `https://`, plain `http://` only on `localhost` —: single sign-on's redirect URI is built on it and its cookies are `Secure`. |
 
 ## Encryption
 
@@ -67,6 +69,7 @@ Once any account exists, both are ignored.
 | `VECTISPIRE_PASSWORD_LOGIN` | `true` | `false` delegates authentication entirely. **Ignored, loudly, with no issuer set** — it would leave no way in. |
 | `VECTISPIRE_OIDC_LINK_PRIVILEGED_ACCOUNTS` | `false` | Lets a privileged account (any role but USER) be linked on its first sign-on by its username; never one with a local second factor. Only for a realm where nobody chooses their own username. Vectispire warns at start when it is on together with `VECTISPIRE_OIDC_LINK_BY_CLAIM`. |
 | `VECTISPIRE_OIDC_LINK_BY_CLAIM` | `true` | Whether an account is linked on its first sign-on by its username at all. Off, nothing is linked on a claim: accounts are bound by [SCIM](../administration/sso.md#provisioning-from-the-directory-scim), and an identity SCIM did not bind is refused. Turn it off for a realm whose users can choose or edit their username. |
+| `VECTISPIRE_OIDC_REALM_CONTROLS_USERNAMES` | `false` | Vectispire 2.0 (Rust) only. A first sign-on links an account by an email address the provider verified (the account whose username is that address); on, by `preferred_username` first, as 1.x did. Turn it on only for a realm where users can neither register themselves nor edit their username: elsewhere anybody can call themselves `admin`. |
 | `VECTISPIRE_OIDC_REQUIRE_MFA` | `false` | Refuses a single sign-on whose token states no second factor. A federated sign-in skips the local TOTP: the provider owns the second factor. |
 | `VECTISPIRE_OIDC_MFA_AMR` | `mfa,otp,hwk,fido` | The RFC 8176 `amr` values that count as a second factor. |
 | `VECTISPIRE_OIDC_MFA_ACR` | *none* | `acr` levels that count as one, when the provider signals MFA that way. |

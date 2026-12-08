@@ -182,7 +182,9 @@ async fn fold_sighting(
     let mut reopened_issues = Vec::new();
     let mut reopenings = Vec::new();
     let mut ids: HashMap<&str, i64> = HashMap::with_capacity(grouped.distinct.len());
-    for (fingerprint, finding) in &grouped.distinct {
+    for ((fingerprint, finding), waived) in
+        grouped.distinct.iter().zip(&grouped.suppressed_in_source)
+    {
         let description = describe(finding, observation.descriptions);
         let filed = if let Some(Read {
             mut filed,
@@ -192,6 +194,7 @@ async fn fold_sighting(
             let reopened = filed
                 .issue
                 .seen_again(finding, description, observation.scan_id, now);
+            filed.issue.waived_in_source(*waived);
             update_seen(&mut tx, &filed, revision, observation.import_source).await?;
             if let Some(reopened) = reopened {
                 reopenings.push(reopened.entry(&filed, observation.scan_id, now));
@@ -199,7 +202,7 @@ async fn fold_sighting(
             }
             filed
         } else {
-            let issue = Issue::opened(
+            let mut issue = Issue::opened(
                 observation.target,
                 fingerprint,
                 finding,
@@ -207,6 +210,7 @@ async fn fold_sighting(
                 observation.scan_id,
                 now,
             );
+            issue.waived_in_source(*waived);
             let filed = Filed {
                 id: insert(&mut tx, &issue, observation.import_source).await?,
                 issue,
@@ -361,7 +365,7 @@ fn columns(engine: Engine) -> String {
         "id, revision, repo_id, container_id, fingerprint, type, identifier, purl, package_name, package_version,
          file_path, line, {} as is_direct_dependency, severity, owasp_category, source, epss_score, cvss_score,
          cvss_vector, fix_state, fix_versions, link, {} as is_kev, tool, tool_name, tool_version, description,
-         state, first_seen_at, last_seen_at, resolved_at, resolution_seconds, first_seen_scan_id,
+         suppressed_in_source, state, first_seen_at, last_seen_at, resolved_at, resolution_seconds, first_seen_scan_id,
          last_seen_scan_id, times_seen, triage_status, triage_justification, triaged_by, triaged_at",
         engine.flag("is_direct_dependency"),
         engine.flag("is_kev"),
@@ -417,6 +421,7 @@ struct IssueRow {
     tool_name: Option<String>,
     tool_version: Option<String>,
     description: Option<String>,
+    suppressed_in_source: Option<String>,
     state: String,
     first_seen_at: OffsetDateTime,
     last_seen_at: OffsetDateTime,
@@ -480,6 +485,7 @@ impl TryFrom<IssueRow> for Read {
                     tool_name: row.tool_name,
                     tool_version: row.tool_version,
                     description: row.description,
+                    suppressed_in_source: row.suppressed_in_source,
                     state,
                     first_seen_at: row.first_seen_at.into(),
                     last_seen_at: row.last_seen_at.into(),
@@ -538,8 +544,8 @@ const INSERT: &str = "insert into t_issue (repo_id, container_id, fingerprint, t
         package_version, file_path, line, is_direct_dependency, severity, owasp_category, source, epss_score,
         cvss_score, cvss_vector, fix_state, fix_versions, link, is_kev, tool, tool_name, tool_version, description,
         state, first_seen_at, last_seen_at, first_seen_scan_id, last_seen_scan_id, times_seen, triage_status,
-        import_source, reachability, revision)
-    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UNKNOWN', 0)";
+        import_source, suppressed_in_source, reachability, revision)
+    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UNKNOWN', 0)";
 
 /// The binds of [`INSERT`], the same on both engines.
 macro_rules! bind_new {
@@ -583,6 +589,7 @@ macro_rules! bind_new {
             .bind(issue.times_seen)
             .bind(issue.triage.status.wire_name())
             .bind($import_source)
+            .bind(&issue.suppressed_in_source)
     }};
 }
 
@@ -634,7 +641,8 @@ async fn update_seen(
         sqlx::query(&engine.sql(
         "update t_issue set package_version = ?, line = ?, is_direct_dependency = ?, severity = ?, owasp_category = ?,
                 source = ?, epss_score = ?, cvss_score = ?, cvss_vector = ?, fix_state = ?, fix_versions = ?, link = ?,
-                is_kev = ?, tool_name = ?, tool_version = ?, description = ?, state = ?, last_seen_at = ?,
+                is_kev = ?, tool_name = ?, tool_version = ?, description = ?, suppressed_in_source = ?, state = ?,
+                last_seen_at = ?,
                 last_seen_scan_id = ?, times_seen = ?, resolved_at = ?, resolution_seconds = ?, triage_status = ?,
                 triage_justification = ?, triaged_by = ?, triaged_at = ?,
                 import_source = coalesce(?, import_source), revision = revision + 1
@@ -656,6 +664,7 @@ async fn update_seen(
     .bind(&issue.tool_name)
     .bind(&issue.tool_version)
     .bind(&issue.description)
+    .bind(&issue.suppressed_in_source)
     .bind(issue.state.wire_name())
     .bind(issue.last_seen_at.offset_date_time())
     .bind(issue.last_seen_scan_id)

@@ -6,10 +6,11 @@
 //! The environment is the wrong place for a secret — any client of the Docker socket proxy reads
 //! it through `inspect` — so the shipped compose hands them over as files.
 
+use crate::database_url::{Credentials, DatabaseUrl, TlsSettings};
 use crate::outbound::OutboundSettings;
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use vectispire_crypto::EncryptionKey;
+use vectispire_crypto::{EncryptionKey, Keyring};
 use vectispire_domain::git_hosts::GitHostAllowlist;
 use vectispire_domain::outbound::{self, Unreadable};
 use vectispire_domain::text::is_java_whitespace;
@@ -37,9 +38,9 @@ pub struct Config {
     pub listen: SocketAddr,
     pub database_url: String,
     pub database_connections: u32,
-    /// Current first, then the previous ones a rotation still reads. Empty: no secret can be
-    /// stored or read, and the routes that need one answer `encryption-key-missing`.
-    pub keys: Vec<EncryptionKey>,
+    /// `ENCRYPTION_KEY`, the only key that seals, and the previous ones a rotation still reads. Without the
+    /// current one no secret can be stored, and the routes that need one answer `encryption-key-missing`.
+    pub keys: Keyring,
     pub bootstrap: Option<(String, String)>,
     /// The built interface (`dx build`), served with the API on one origin.
     pub ui_dir: Option<PathBuf>,
@@ -83,7 +84,7 @@ impl std::fmt::Debug for Config {
         f.debug_struct("Config")
             .field("listen", &self.listen)
             .field("database_connections", &self.database_connections)
-            .field("keys", &self.keys.len())
+            .field("keys", &self.keys)
             .field("bootstrap", &self.bootstrap.as_ref().map(|(user, _)| user))
             .field("ui_dir", &self.ui_dir)
             .field("outbound", &self.outbound)
@@ -125,13 +126,27 @@ impl Config {
 
         let configured_database = env("VECTISPIRE_DB_URL")
             .unwrap_or_else(|| "jdbc:mysql://localhost:3306/vectispire".to_owned());
-        let database_url = database_url(
-            &configured_database,
-            env("VECTISPIRE_DB_USER").as_deref().unwrap_or("vectispire"),
-            secret("VECTISPIRE_DB_PASSWORD")
-                .as_deref()
-                .unwrap_or_default(),
-        )?;
+        let user = env("VECTISPIRE_DB_USER").unwrap_or_else(|| "vectispire".to_owned());
+        let password = secret("VECTISPIRE_DB_PASSWORD").unwrap_or_default();
+        let ssl_mode = env("VECTISPIRE_DB_SSL_MODE");
+        let root_certificate = env("VECTISPIRE_DB_SSL_ROOT_CERT");
+        // A JDBC URL carries no credentials: they are the two variables, as Java's datasource read them. sqlx's
+        // own form keeps its own.
+        let database_url = DatabaseUrl {
+            setting: "VECTISPIRE_DB_URL",
+            url: &configured_database,
+            credentials: configured_database
+                .starts_with("jdbc:")
+                .then_some(Credentials {
+                    user: Some(&user),
+                    password: Some(&password),
+                }),
+            tls: TlsSettings {
+                mode: ssl_mode.as_deref(),
+                root_certificate: root_certificate.as_deref(),
+            },
+        }
+        .to_sqlx()?;
         let outbound = outbound_settings(env, &configured_database)?;
 
         let keys = encryption_keys(&secret)?;
@@ -382,8 +397,10 @@ fn sign_on_settings(
     secret: &dyn Fn(&str) -> Option<String>,
     read_file: &dyn Fn(&str) -> Option<String>,
 ) -> Result<crate::single_sign_on::SignOnSettings, ConfigError> {
-    use crate::single_sign_on::{ClientSecret, ProviderSettings, SignOnSettings};
-    use vectispire_domain::oidc::{DEFAULT_MFA_AMR, LinkRules, SecondFactorPolicy};
+    use crate::single_sign_on::{
+        ClientSecret, ProviderSettings, PublicOrigin, SignOnSettings, UnusableOrigin,
+    };
+    use vectispire_domain::oidc::{DEFAULT_MFA_AMR, LinkClaim, LinkRules, SecondFactorPolicy};
     let issuer = env("VECTISPIRE_OIDC_ISSUER").filter(|i| !i.trim().is_empty());
     let provider = match issuer {
         None => None,
@@ -415,9 +432,16 @@ fn sign_on_settings(
                 name: env("VECTISPIRE_OIDC_NAME")
                     .filter(|n| !n.trim().is_empty())
                     .unwrap_or_else(|| "Single sign-on".to_owned()),
+                // Required with a provider: the redirect URI is built on it and its scheme decides `Secure`;
+                // Java followed the request's `Host` over plain HTTP.
                 public_url: env("VECTISPIRE_PUBLIC_URL")
-                    .map(|u| u.trim().to_owned())
-                    .filter(|u| !u.is_empty()),
+                    .filter(|u| !u.trim().is_empty())
+                    .ok_or(UnusableOrigin::Missing)
+                    .and_then(|u| PublicOrigin::parse(&u))
+                    .map_err(|unusable| ConfigError::Invalid {
+                        name: "VECTISPIRE_PUBLIC_URL",
+                        reason: unusable.to_string(),
+                    })?,
                 // A realm behind a private CA, trusted for the provider alone and in place of the public
                 // roots; a bundle that is not one, or has lapsed, stops the start in `PinnedCa`'s words.
                 ca: secret("VECTISPIRE_OIDC_CA")
@@ -442,6 +466,12 @@ fn sign_on_settings(
         password_requested: boolean(env, "VECTISPIRE_PASSWORD_LOGIN", true)?,
         link: LinkRules {
             by_claim: boolean(env, "VECTISPIRE_OIDC_LINK_BY_CLAIM", true)?,
+            // Off unless the operator states it: a username is whatever the realm lets a person choose.
+            claim: if boolean(env, "VECTISPIRE_OIDC_REALM_CONTROLS_USERNAMES", false)? {
+                LinkClaim::Username
+            } else {
+                LinkClaim::VerifiedEmail
+            },
             privileged: boolean(env, "VECTISPIRE_OIDC_LINK_PRIVILEGED_ACCOUNTS", false)?,
         },
         second_factor: SecondFactorPolicy::new(
@@ -602,33 +632,33 @@ pub fn read_secret(
         .map(|v| v.trim_end_matches(['\r', '\n']).to_owned())
 }
 
-/// `ENCRYPTION_KEY`, then `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`, as a start reads them — also what
-/// `vectispire migrate` opens the converted database's sealed values with.
-pub fn encryption_keys(
-    secret: &dyn Fn(&str) -> Option<String>,
-) -> Result<Vec<EncryptionKey>, ConfigError> {
-    let mut keys = Vec::new();
-    if let Some(current) = secret("ENCRYPTION_KEY").filter(|k| !k.trim().is_empty()) {
-        // **A value that is surely a mistake stops the start**, naming the setting: a
-        // placeholder from a template, a password-length passphrase.
-        if let Some(reason) = EncryptionKey::refusal_as_current_key(&current) {
-            return Err(ConfigError::Invalid {
-                name: "ENCRYPTION_KEY",
-                reason,
-            });
-        }
-        keys.push(derive("ENCRYPTION_KEY", &current)?);
-    }
-    if let Some(previous) = secret("VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS") {
-        for key in previous.split(',').map(str::trim).filter(|k| !k.is_empty()) {
-            let key = derive("VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS", key)?;
-            // A key listed as current and again as previous is tried once.
-            if !keys.contains(&key) {
-                keys.push(key);
+/// `ENCRYPTION_KEY` and `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`, as a start reads them — also what
+/// `vectispire migrate` opens the converted database's sealed values with. **Only `ENCRYPTION_KEY` seals**:
+/// previous keys set without it open what they sealed and seal nothing — a previous key promoted to the
+/// sealing one would put new values under the very key the rotation is retiring.
+pub fn encryption_keys(secret: &dyn Fn(&str) -> Option<String>) -> Result<Keyring, ConfigError> {
+    let current = match secret("ENCRYPTION_KEY").filter(|k| !k.trim().is_empty()) {
+        Some(current) => {
+            // **A value that is surely a mistake stops the start**, naming the setting: a
+            // placeholder from a template, a password-length passphrase.
+            if let Some(reason) = EncryptionKey::refusal_as_current_key(&current) {
+                return Err(ConfigError::Invalid {
+                    name: "ENCRYPTION_KEY",
+                    reason,
+                });
             }
+            Some(derive("ENCRYPTION_KEY", &current)?)
         }
-    }
-    Ok(keys)
+        None => None,
+    };
+    let previous = secret("VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+        .map(|key| derive("VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS", key))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Keyring::new(current, previous))
 }
 
 fn derive(name: &'static str, secret: &str) -> Result<EncryptionKey, ConfigError> {
@@ -636,48 +666,6 @@ fn derive(name: &'static str, secret: &str) -> Result<EncryptionKey, ConfigError
         name,
         reason: e.to_string(),
     })
-}
-
-/// Java's `jdbc:mysql://host:port/db?…` or `jdbc:postgresql://host:port/db?…`, with its user and
-/// password, as sqlx's `mysql://` or `postgres://` URL. A URL already in that form is taken as
-/// given. The JDBC query string is dropped: its options are the JDBC driver's.
-pub fn database_url(url: &str, user: &str, password: &str) -> Result<String, ConfigError> {
-    if ["mysql://", "postgres://", "postgresql://"]
-        .iter()
-        .any(|scheme| url.starts_with(scheme))
-    {
-        return Ok(url.to_owned());
-    }
-    let (scheme, rest) = if let Some(rest) = url.strip_prefix("jdbc:mysql://") {
-        ("mysql", rest)
-    } else if let Some(rest) = url.strip_prefix("jdbc:postgresql://") {
-        ("postgres", rest)
-    } else {
-        return Err(ConfigError::Invalid {
-            name: "VECTISPIRE_DB_URL",
-            reason: "jdbc:mysql://host:port/database or jdbc:postgresql://host:port/database"
-                .to_owned(),
-        });
-    };
-    let rest = rest.split_once('?').map_or(rest, |(address, _)| address);
-    Ok(format!(
-        "{scheme}://{}:{}@{rest}",
-        encode(user),
-        encode(password)
-    ))
-}
-
-fn encode(value: &str) -> String {
-    value
-        .bytes()
-        .map(|b| {
-            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
-                (b as char).to_string()
-            } else {
-                format!("%{b:02X}")
-            }
-        })
-        .collect()
 }
 
 #[cfg(test)]
@@ -865,10 +853,86 @@ mod tests {
         .expect("valid");
         assert_eq!(
             c.database_url,
-            "mysql://v:p%40ss%3Aw%2Frd@db:3306/vectispire"
+            "mysql://v:p%40ss%3Aw%2Frd@db:3306/vectispire?ssl-mode=DISABLED"
         );
         assert_eq!(c.listen.port(), 3180);
         assert!(c.keys.is_empty());
+    }
+
+    /// The database's TLS beside its URL: `VECTISPIRE_DB_SSL_MODE` and `VECTISPIRE_DB_SSL_ROOT_CERT` reach the
+    /// URL sqlx connects with ([`crate::database_url`] holds the translation itself).
+    #[test]
+    fn the_database_tls_settings_reach_the_connection() {
+        let c = config(
+            &[
+                ("VECTISPIRE_DB_URL", "jdbc:postgresql://pg.example.org/v"),
+                ("VECTISPIRE_DB_SSL_MODE", "verify-identity"),
+                ("VECTISPIRE_DB_SSL_ROOT_CERT", "/run/secrets/db-ca.pem"),
+            ],
+            &[],
+        )
+        .expect("valid");
+        assert_eq!(
+            c.database_url,
+            "postgres://vectispire:@pg.example.org/v?sslmode=verify-full&sslrootcert=%2Frun%2Fsecrets%2Fdb-ca.pem"
+        );
+        assert!(
+            config(
+                &[("VECTISPIRE_DB_URL", "jdbc:mysql://db.example.org/v")],
+                &[]
+            )
+            .expect("valid")
+            .database_url
+            .ends_with("?ssl-mode=REQUIRED"),
+            "a database on another host requires TLS unless told otherwise"
+        );
+        assert!(matches!(
+            config(
+                &[("VECTISPIRE_DB_URL", "jdbc:mysql://db/v?connectTimeout=5")],
+                &[]
+            ),
+            Err(ConfigError::Invalid {
+                name: "VECTISPIRE_DB_URL",
+                ..
+            })
+        ));
+    }
+
+    /// Only `ENCRYPTION_KEY` seals: previous keys set alone open what they sealed and seal nothing.
+    #[test]
+    fn a_previous_key_is_never_the_sealing_one() {
+        let current = "Q".repeat(43) + "=";
+        let previous = "P".repeat(43) + "=";
+        let only_previous = config(
+            &[(
+                "VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS",
+                &format!(" {previous} ,"),
+            )],
+            &[],
+        )
+        .expect("valid")
+        .keys;
+        assert!(only_previous.current().is_none(), "{only_previous:?}");
+        assert_eq!(only_previous.readers().count(), 1);
+
+        let both = config(
+            &[
+                ("ENCRYPTION_KEY", &current),
+                (
+                    "VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS",
+                    &format!("{previous},{current}"),
+                ),
+            ],
+            &[],
+        )
+        .expect("valid")
+        .keys;
+        let derived = |k: &str| EncryptionKey::derive(k).expect("key");
+        assert_eq!(both.current(), Some(&derived(&current)));
+        assert_eq!(
+            both.readers().cloned().collect::<Vec<_>>(),
+            [derived(&current), derived(&previous)]
+        );
     }
 
     #[test]
@@ -1029,8 +1093,9 @@ mod tests {
             "VECTISPIRE_OIDC_ISSUER",
             "http://keycloak:8080/realms/vectispire",
         );
+        let public = ("VECTISPIRE_PUBLIC_URL", "https://vectispire.example");
         assert!(matches!(
-            sign_on(&[issuer], &[]),
+            sign_on(&[issuer, public], &[]),
             Err(ConfigError::Invalid {
                 name: "VECTISPIRE_OIDC_CLIENT_ID",
                 ..
@@ -1040,7 +1105,8 @@ mod tests {
             sign_on(
                 &[
                     ("VECTISPIRE_OIDC_ISSUER", "keycloak/realms/v"),
-                    ("VECTISPIRE_OIDC_CLIENT_ID", "v")
+                    ("VECTISPIRE_OIDC_CLIENT_ID", "v"),
+                    public
                 ],
                 &[]
             ),
@@ -1067,10 +1133,8 @@ mod tests {
         .expect("on");
         let provider = on.provider.clone().expect("a provider");
         assert_eq!(provider.name, "Keycloak");
-        assert_eq!(
-            provider.public_url.as_deref(),
-            Some("https://vectispire.example")
-        );
+        assert_eq!(provider.public_url.as_str(), "https://vectispire.example");
+        assert!(provider.public_url.secure());
         assert_eq!(
             provider.client_secret,
             crate::single_sign_on::ClientSecret::new("from-the-file")
@@ -1091,6 +1155,7 @@ mod tests {
         let variable = sign_on(
             &[
                 issuer,
+                public,
                 ("VECTISPIRE_OIDC_CLIENT_ID", "v"),
                 ("VECTISPIRE_OIDC_CLIENT_SECRET", "from-env"),
             ],
@@ -1104,13 +1169,56 @@ mod tests {
             variable.provider.and_then(|p| p.client_secret),
             crate::single_sign_on::ClientSecret::new("from-env")
         );
-        let public = sign_on(&[issuer, ("VECTISPIRE_OIDC_CLIENT_ID", "v")], &[]).expect("public");
-        let provider = public.provider.expect("a provider");
+        let public_client =
+            sign_on(&[issuer, public, ("VECTISPIRE_OIDC_CLIENT_ID", "v")], &[]).expect("public");
+        let provider = public_client.provider.expect("a provider");
         assert_eq!(
             (provider.client_secret, provider.name.as_str()),
             (None, "Single sign-on")
         );
         assert!(sign_on(&[("VECTISPIRE_OIDC_LINK_BY_CLAIM", "perhaps")], &[]).is_err());
+    }
+
+    /// With a provider, `VECTISPIRE_PUBLIC_URL` is required — https, or plain HTTP on this machine — and a
+    /// username links an account only where the operator states that the realm controls usernames.
+    #[test]
+    fn single_sign_on_needs_its_public_origin_and_trusts_usernames_only_when_told() {
+        use vectispire_domain::oidc::LinkClaim;
+        let sign_on = |vars: &[(&str, &str)]| config(vars, &[]).map(|c| c.sign_on);
+        let provider = [
+            ("VECTISPIRE_OIDC_ISSUER", "https://idp.example/realms/v"),
+            ("VECTISPIRE_OIDC_CLIENT_ID", "vectispire"),
+        ];
+        for (public, reason) in [
+            (None, "single sign-on needs it"),
+            (Some("http://vectispire.example"), "plain HTTP"),
+            (Some("vectispire.example"), "not an http(s) URL"),
+        ] {
+            let mut vars = provider.to_vec();
+            vars.extend(public.map(|p| ("VECTISPIRE_PUBLIC_URL", p)));
+            match sign_on(&vars) {
+                Err(ConfigError::Invalid {
+                    name: "VECTISPIRE_PUBLIC_URL",
+                    reason: said,
+                }) => assert!(said.contains(reason), "{said}"),
+                other => panic!("{public:?}: {other:?}"),
+            }
+        }
+        let mut local = provider.to_vec();
+        local.push(("VECTISPIRE_PUBLIC_URL", "http://localhost:3180"));
+        let local = sign_on(&local).expect("a developer's machine");
+        assert_eq!(local.link.claim, LinkClaim::VerifiedEmail, "the default");
+        assert!(local.provider.is_some_and(|p| !p.public_url.secure()));
+        // Without a provider nothing is required.
+        assert!(sign_on(&[]).is_ok());
+        assert_eq!(
+            sign_on(&[("VECTISPIRE_OIDC_REALM_CONTROLS_USERNAMES", "true")])
+                .expect("read")
+                .link
+                .claim,
+            LinkClaim::Username
+        );
+        assert!(sign_on(&[("VECTISPIRE_OIDC_REALM_CONTROLS_USERNAMES", "perhaps")]).is_err());
     }
 
     /// `WorkerProperties` and its `ConfigurationPropertiesValidationTest`: on by default, two at once, no label,

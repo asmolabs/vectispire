@@ -6,7 +6,7 @@
 #![allow(clippy::expect_used)]
 
 use vectispire_domain::instant::{Duration, Instant};
-use vectispire_domain::oidc::{Claimed, LinkRules, SignOnRefused, Subject};
+use vectispire_domain::oidc::{Claimed, LinkClaim, LinkRules, SignOnRefused, Subject};
 use vectispire_domain::role::Role;
 use vectispire_storage::sessions::Origin;
 use vectispire_storage::sign_on::{self, NewHandoff, SignOn};
@@ -55,7 +55,11 @@ async fn attempt(
         SignOn {
             subject: sub,
             claimed: who,
-            rules: LinkRules::default(),
+            // Linked by the username these cases claim: the realm's usernames trusted.
+            rules: LinkRules {
+                claim: LinkClaim::Username,
+                ..LinkRules::default()
+            },
             groups,
             handoff: &handoff(&hash),
             origin: Origin {

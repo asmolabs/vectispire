@@ -75,6 +75,10 @@ name = "triage"
 required-features = ["db-tests"]
 
 [[test]]
+name = "source_suppressions"
+required-features = ["db-tests"]
+
+[[test]]
 name = "housekeeping"
 required-features = ["db-tests"]
 

@@ -443,7 +443,11 @@ pub async fn remove(
 ) -> ApiResult<StatusCode> {
     let id = path_id(&raw, "account")?;
     let acting = (caller.account.id, caller.account.role);
-    let deleted = accounts::delete(&state.db, id, |account, others| {
+    let removal = accounts::Removal {
+        by: Some(caller.account.id),
+        at: state.clock.now(),
+    };
+    let deleted = accounts::delete(&state.db, id, removal, |account, others| {
         account_admin::refuse_governor_administration(acting.1, Some(account.role), None)?;
         account_admin::refuse_deletion(acting.0 == account.id, account.administers(), others)
     })

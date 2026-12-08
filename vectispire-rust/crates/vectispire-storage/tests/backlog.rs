@@ -91,6 +91,7 @@ fn vulnerability(identifier: &str) -> ObservedFinding {
         tool: None,
         tool_name: None,
         tool_version: None,
+        suppressed_in_source: None,
     }
 }
 
@@ -212,6 +213,59 @@ async fn until_blocked(db: &Database) {
 }
 
 // ---- creation and refresh ------------------------------------------------------------------------
+
+/// **A suppression written in the source keeps the issue open, and is shown on it.** The scanners used to
+/// drop such a finding, and a scan that no longer saw it resolved the issue on a commit. Reported with its
+/// mark, the finding has the fingerprint it has without the comment: the issue is the same, its triage
+/// with it, and the mark follows what the tree says at each sighting.
+#[tokio::test]
+async fn a_finding_suppressed_in_source_keeps_its_issue_open_and_marked() {
+    let (db, repo, _) = estate("suppressed").await;
+    let seen = |mark: Option<&str>| {
+        let mut finding = secret("aws-access-token", "app/config.py");
+        finding.suppressed_in_source = mark.map(str::to_owned);
+        looked_for(vec![finding], &[FindingType::Secret])
+    };
+    let first = reconcile(&db, repo, seen(None), at(1)).await;
+    let id = first.reconciliation.issue_ids[0];
+    assert_eq!(only(&db, repo).await.issue.suppressed_in_source, None);
+
+    let waived = reconcile(&db, repo, seen(Some("gitleaks:allow")), at(2)).await;
+    assert_eq!(
+        (
+            waived.reconciliation.created,
+            waived.reconciliation.resolved
+        ),
+        (0, 0)
+    );
+    assert_eq!(waived.reconciliation.issue_ids, [id], "the same issue");
+    let issue = only(&db, repo).await.issue;
+    assert_eq!(issue.state, IssueState::Open);
+    assert_eq!(
+        issue.suppressed_in_source.as_deref(),
+        Some("gitleaks:allow")
+    );
+
+    // A mark longer than the column is clipped, never a failed write.
+    let long = "nosemgrep: ".to_owned() + &"x".repeat(600);
+    reconcile(&db, repo, seen(Some(&long)), at(3)).await;
+    assert_eq!(
+        only(&db, repo)
+            .await
+            .issue
+            .suppressed_in_source
+            .map(|m| m.chars().count()),
+        Some(500)
+    );
+
+    // The comment removed, the mark goes with it.
+    reconcile(&db, repo, seen(None), at(4)).await;
+    let issue = only(&db, repo).await.issue;
+    assert_eq!(
+        (issue.state, issue.suppressed_in_source),
+        (IssueState::Open, None)
+    );
+}
 
 #[tokio::test]
 async fn a_first_scan_opens_an_issue_per_finding() {

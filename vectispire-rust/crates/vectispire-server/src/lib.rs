@@ -18,6 +18,7 @@ pub mod compliance_history;
 pub mod config;
 pub mod controls;
 pub mod credentialed_backlog;
+pub mod database_url;
 pub mod dispatch;
 pub mod encryption_census;
 pub mod error;

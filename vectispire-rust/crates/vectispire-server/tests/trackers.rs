@@ -487,6 +487,21 @@ async fn a_link_is_refused_on_the_guard_it_names_and_recorded_otherwise() {
     assert_eq!(body["code"], "integration-disabled");
     assert_eq!(body["integration"], "tracker.jira");
     app.switch("tracker.jira", true).await;
+    // A URL the screen would render as a script the reader runs by clicking.
+    let (status, body) = app
+        .call(
+            Method::POST,
+            &format!("/api/v1/issues/{issue}/tickets"),
+            Some(&user),
+            Some(json!({"provider": "jira", "ticketKey": "SEC-1", "ticketUrl": "javascript:alert(document.cookie)"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(
+        body["detail"],
+        "The ticket URL must be an http or https address."
+    );
+    assert!(app.audited("TICKET_LINKED").await.is_empty());
 
     let (status, body) = app
         .call(
@@ -569,6 +584,19 @@ async fn a_person_attaches_a_reference_the_tracker_issues() {
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(body["integration"], "tracker.gitlab");
     app.switch("tracker.gitlab", true).await;
+    let (status, body) = app
+        .call(
+            Method::PUT,
+            &format!("/api/v1/issues/{issue}/ticket"),
+            Some(&user),
+            Some(json!({"reference": "#5", "url": "javascript:alert(document.cookie)"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(
+        body["detail"],
+        "The ticket URL must be an http or https address."
+    );
 
     let (status, body) = app
         .call(

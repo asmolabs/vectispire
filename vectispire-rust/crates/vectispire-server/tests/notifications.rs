@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Mutex;
-use vectispire_crypto::{Context, EncryptionKey, seal};
+use vectispire_crypto::{Context, EncryptionKey, Keyring, seal};
 use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::{FindingType, Severity};
 use vectispire_domain::notifications::{
@@ -118,6 +118,7 @@ fn finding(identifier: &str, kind: FindingType, severity: Severity, kev: bool) -
         tool: None,
         tool_name: None,
         tool_version: None,
+        suppressed_in_source: None,
     }
 }
 
@@ -542,7 +543,7 @@ async fn queued(db: &Database, team: Option<i64>, kind: ChannelKind) -> String {
         .expect("queued")
 }
 
-fn channels<'a>(db: &'a Database, keys: &'a [EncryptionKey], http: &'a Recorder) -> Channels<'a> {
+fn channels<'a>(db: &'a Database, keys: &'a Keyring, http: &'a Recorder) -> Channels<'a> {
     Channels {
         db,
         keys,
@@ -555,7 +556,7 @@ fn channels<'a>(db: &'a Database, keys: &'a [EncryptionKey], http: &'a Recorder)
 #[tokio::test]
 async fn the_global_webhook_is_signed_with_the_stored_secret_over_the_bytes_it_sends() {
     let db = migrated("signed").await;
-    let keys = [key(3)];
+    let keys = Keyring::from(vec![key(3)]);
     let http = Recorder::default();
     set(
         &db,
@@ -564,7 +565,7 @@ async fn the_global_webhook_is_signed_with_the_stored_secret_over_the_bytes_it_s
     )
     .await;
     let sealed = seal(
-        &keys[0],
+        keys.current().expect("a current key"),
         "a-shared-secret",
         &Context::notification_webhook_secret(),
     )
@@ -607,7 +608,7 @@ async fn the_global_webhook_is_signed_with_the_stored_secret_over_the_bytes_it_s
 #[tokio::test]
 async fn unsigned_is_a_valid_configuration_and_a_private_address_needs_the_operators_word() {
     let db = migrated("unsigned").await;
-    let keys = [key(3)];
+    let keys = Keyring::from(vec![key(3)]);
     let http = Recorder::default();
     set(
         &db,
@@ -684,7 +685,7 @@ async fn a_secret_no_key_opens_refuses_to_send_rather_than_sending_unsigned() {
     let stored = queued(&db, None, ChannelKind::Webhook).await;
 
     let refused = notify::deliver(
-        &channels(&db, &[key(3)], &http),
+        &channels(&db, &Keyring::from(vec![key(3)]), &http),
         "scan_delta",
         &stored,
         None,
@@ -708,7 +709,7 @@ async fn a_secret_no_key_opens_refuses_to_send_rather_than_sending_unsigned() {
 #[tokio::test]
 async fn a_channel_switched_off_holds_its_message_and_sends_nothing() {
     let db = migrated("held").await;
-    let keys = [key(3)];
+    let keys = Keyring::from(vec![key(3)]);
     let http = Recorder::default();
     set(
         &db,
@@ -771,7 +772,7 @@ async fn a_channel_switched_off_holds_its_message_and_sends_nothing() {
 #[tokio::test]
 async fn a_teams_copy_goes_to_its_channel_read_now_and_a_destination_gone_is_permanent() {
     let db = migrated("team_delivery").await;
-    let keys = [key(3)];
+    let keys = Keyring::from(vec![key(3)]);
     let http = Recorder::default();
     set(
         &db,
@@ -834,7 +835,7 @@ async fn a_teams_copy_goes_to_its_channel_read_now_and_a_destination_gone_is_per
 #[tokio::test]
 async fn slack_teams_and_discord_are_sent_their_own_bodies_to_their_own_urls() {
     let db = migrated("chats").await;
-    let keys = [key(3)];
+    let keys = Keyring::from(vec![key(3)]);
     let http = Recorder::default();
     set(
         &db,
@@ -856,7 +857,7 @@ async fn slack_teams_and_discord_are_sent_their_own_bodies_to_their_own_urls() {
     .await;
     // Signed only on the webhook: a chat accepts whatever arrives, and the secret is the webhook's.
     let sealed = seal(
-        &keys[0],
+        keys.current().expect("a current key"),
         "a-shared-secret",
         &Context::notification_webhook_secret(),
     )
@@ -906,7 +907,7 @@ async fn slack_teams_and_discord_are_sent_their_own_bodies_to_their_own_urls() {
 #[tokio::test]
 async fn a_send_that_fails_is_a_counted_failure_named_as_java_names_it() {
     let db = migrated("failures").await;
-    let keys = [key(3)];
+    let keys = Keyring::from(vec![key(3)]);
     let http = Recorder::default();
     set(
         &db,
@@ -964,7 +965,7 @@ async fn a_send_that_fails_is_a_counted_failure_named_as_java_names_it() {
 #[tokio::test]
 async fn an_unknown_type_or_an_unreadable_payload_fails_and_mail_without_a_relay_fails() {
     let db = migrated("unknown").await;
-    let keys = [key(3)];
+    let keys = Keyring::from(vec![key(3)]);
     let http = Recorder::default();
     let channels = channels(&db, &keys, &http);
 

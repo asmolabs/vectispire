@@ -290,7 +290,7 @@ const ISSUE_COLUMNS: &str = "i.id, i.repo_id, i.container_id, i.fingerprint, i.t
     i.description, i.state, i.first_seen_at, i.last_seen_at, i.resolved_at, i.resolution_seconds,
     i.first_seen_scan_id, i.last_seen_scan_id, i.times_seen, i.triage_status, i.triage_justification,
     i.triage_comment, i.triaged_by, i.triaged_at, i.triage_expires_at, i.triage_requested_status, i.line,
-    i.ticket_ref, i.ticket_attached_by, i.ticket_url";
+    i.ticket_ref, i.ticket_attached_by, i.ticket_url, i.suppressed_in_source";
 
 fn select_issue(flag_of: &dyn Fn(&str) -> String) -> String {
     format!(
@@ -348,6 +348,7 @@ struct IssueRow {
     ticket_ref: Option<String>,
     ticket_attached_by: Option<String>,
     ticket_url: Option<String>,
+    suppressed_in_source: Option<String>,
 }
 
 impl From<IssueRow> for IssueView {
@@ -398,6 +399,7 @@ impl From<IssueRow> for IssueView {
             ticket_ref: r.ticket_ref,
             ticket_attached_by: r.ticket_attached_by,
             ticket_url: r.ticket_url,
+            suppressed_in_source: r.suppressed_in_source,
         }
     }
 }

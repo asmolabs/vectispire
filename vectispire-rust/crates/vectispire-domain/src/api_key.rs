@@ -49,15 +49,17 @@ impl Scopes {
 
 /// The narrowing a key carries: everything when it names no target, the one target it names
 /// otherwise — and **nothing** for a kind nobody wrote: a key nobody understands sees nothing, never
-/// everything. Half a restriction (a kind without an id) is no restriction, as Java reads it.
+/// everything. **Half a restriction (a kind without an id, an id without a kind) sees nothing too**: Java
+/// read it as no restriction, so a row damaged or written by hand widened a narrow key to the estate.
 #[must_use]
 pub fn restriction(target_kind: Option<&str>, target_id: Option<i64>) -> Visibility {
     match (target_kind, target_id) {
+        (None, None) => Visibility::Everything,
         (Some(kind), Some(id)) => TargetKind::from_wire(kind)
             .map_or_else(Visibility::nothing, |kind| {
                 Visibility::only([ScanTarget::of(kind, id)])
             }),
-        _ => Visibility::Everything,
+        (Some(_), None) | (None, Some(_)) => Visibility::nothing(),
     }
 }
 
@@ -108,10 +110,9 @@ mod tests {
     #[test]
     fn a_restriction_names_one_target_or_nothing() {
         assert_eq!(restriction(None, None), Visibility::Everything);
-        assert_eq!(
-            restriction(Some("repository"), None),
-            Visibility::Everything
-        );
+        // Half a restriction is a narrow key whose target was lost: it sees nothing, never the estate.
+        assert_eq!(restriction(Some("repository"), None), Visibility::nothing());
+        assert_eq!(restriction(None, Some(4)), Visibility::nothing());
         assert_eq!(
             restriction(Some("repository"), Some(4)),
             Visibility::only([ScanTarget::Repository(RepositoryId(4))])

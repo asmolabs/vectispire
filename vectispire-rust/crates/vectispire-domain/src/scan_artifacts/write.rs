@@ -9,7 +9,7 @@
 use super::jackson::{write_string, write_value};
 use super::{
     ApiContract, ApiEndpoint, DependencyFinding, Failure, IacFinding, PluginStep, Project,
-    SarifFinding, SastFinding, ScanArtifacts, SecretFinding,
+    SUPPRESSED_IN_SOURCE, SarifFinding, SastFinding, ScanArtifacts, SecretFinding,
 };
 use crate::issue::Severity;
 
@@ -40,6 +40,15 @@ impl<'a> Object<'a> {
         match value {
             Some(text) => write_string(out, text),
             None => out.push_str("null"),
+        }
+        self
+    }
+
+    /// A member written only when present. For Rust's own members, which the Java agent never wrote: a
+    /// finding without one is the same bytes as before they existed.
+    fn text_if_present(&mut self, name: &str, value: Option<&str>) -> &mut Self {
+        if let Some(text) = value {
+            write_string(self.name(name), text);
         }
         self
     }
@@ -202,6 +211,7 @@ impl SecretFinding {
             .text("file", self.file.as_deref())
             .int("line", self.line)
             .text("fingerprint", self.fingerprint.as_deref())
+            .text_if_present(SUPPRESSED_IN_SOURCE, self.suppressed_in_source.as_deref())
             .close();
     }
 }
@@ -215,6 +225,7 @@ impl IacFinding {
             .int("line", self.line)
             .text("guideline", self.guideline.as_deref())
             .text("resource", self.resource.as_deref())
+            .text_if_present(SUPPRESSED_IN_SOURCE, self.suppressed_in_source.as_deref())
             .close();
     }
 }
@@ -230,6 +241,7 @@ impl SastFinding {
             .int("line", self.line)
             .text("message", self.message.as_deref())
             .text("owaspCategory", self.owasp_category.as_deref())
+            .text_if_present(SUPPRESSED_IN_SOURCE, self.suppressed_in_source.as_deref())
             .close();
     }
 }

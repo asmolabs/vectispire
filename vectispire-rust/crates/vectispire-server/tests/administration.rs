@@ -843,7 +843,11 @@ async fn the_governor_and_the_last_administrator() {
         matches!(refused, Locked::Refused(AccountRefusal::LastAdministrator)),
         "{refused:?}"
     );
-    let refused = accounts::delete(&app.db, root, |account, others| {
+    let removal = accounts::Removal {
+        by: Some(alice),
+        at: now(),
+    };
+    let refused = accounts::delete(&app.db, root, removal, |account, others| {
         account_admin::refuse_deletion(false, account.administers(), others)
     })
     .await
@@ -981,6 +985,73 @@ async fn four_eyes_files_what_makes_an_approver() {
         )
         .await;
     assert_eq!(frank.status, StatusCode::CREATED);
+}
+
+/// Deleting the only other administrator does not leave the deleter "alone" under four-eyes: the deletion took
+/// the account and every gesture recorded about it, so it is recorded on its own and counts like a lowering
+/// within the independence window.
+#[tokio::test]
+async fn deleting_the_other_administrator_does_not_make_the_deleter_alone() {
+    let app = App::with_four_eyes("foureyes_deleted").await;
+    app.account("root", Role::Superuser).await;
+    let token = app.token("root").await;
+    let alice = app
+        .post(
+            "/api/v1/users",
+            &token,
+            json!({"username": "alice", "password": PASSWORD, "role": "ADMIN"}),
+        )
+        .await;
+    assert_eq!(alice.status, StatusCode::CREATED, "{}", alice.text);
+    let alice = alice.body["id"].as_i64().expect("id");
+    let deleted = app.delete(&format!("/api/v1/users/{alice}"), &token).await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT, "{}", deleted.text);
+    assert_eq!(
+        app.count("select count(*) from t_user where username = 'alice'")
+            .await,
+        0
+    );
+    // Nobody else holds an administrative role now, and no gesture names alice any more: the deletion is
+    // what keeps the next approver waiting for a second administrator.
+    let erin = app
+        .post(
+            "/api/v1/users",
+            &token,
+            json!({"username": "erin", "password": PASSWORD, "role": "ADMIN"}),
+        )
+        .await;
+    assert_eq!(erin.status, StatusCode::ACCEPTED, "{}", erin.text);
+    assert_eq!(
+        app.count("select count(*) from t_user where username = 'erin'")
+            .await,
+        0
+    );
+    // A deletion older than the window counts no more: the governor is alone again, and says so.
+    fixtures::execute(
+        &app.db,
+        "update t_administrator_removal set occurred_at = occurred_at - interval '31' day",
+    )
+    .await
+    .expect("aged");
+    let frank = app
+        .post(
+            "/api/v1/users",
+            &token,
+            json!({"username": "frank", "password": PASSWORD, "role": "ADMIN"}),
+        )
+        .await;
+    assert_eq!(frank.status, StatusCode::CREATED, "{}", frank.text);
+    assert!(
+        app.audited("USER_UPDATED")
+            .await
+            .iter()
+            .any(|(_, d)| d.as_str()
+                == format!(
+                    "Account created: frank (ADMIN){}",
+                    account_admin::APPLIED_ALONE
+                )),
+        "the creation says it was applied alone"
+    );
 }
 
 /// The two lifts of another account's obligation: the password-change requirement of an account that

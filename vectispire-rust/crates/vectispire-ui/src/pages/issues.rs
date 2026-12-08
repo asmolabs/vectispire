@@ -687,6 +687,10 @@ pub fn IssueSheet(lang: Lang, detail: IssueDetailView) -> Element {
             if let Some(score) = issue.cvss_score { li { {Text::IssuesCvss.get(l)} " · {score}" } }
             if let Some(score) = issue.epss_score { li { {Text::IssuesEpss.get(l)} " · {score}" } }
             if issue.is_kev { li { class: "danger", {Text::IssuesCisaKevBadge.get(l)} } }
+            // What the author wrote to silence it: shown, never obeyed — the decision is the triage's.
+            if let Some(waiver) = &issue.suppressed_in_source {
+                li { class: "warning", {Text::IssuesSuppressedInSource.get(l)} " · {waiver}" }
+            }
             li { {Text::IssuesFirstSeen.get(l)} " · {minute(issue.first_seen_at)}" }
             li { {Text::IssuesLastSeen.get(l)} " · {minute(issue.last_seen_at)}" }
         }

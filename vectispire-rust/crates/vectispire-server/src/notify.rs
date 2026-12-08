@@ -21,7 +21,7 @@
 
 use crate::mail::{MailError, Relay};
 use crate::send::{JsonPost, JsonRequest, SendError};
-use vectispire_crypto::{Context, EncryptionKey, SecretState, open_with_any};
+use vectispire_crypto::{Context, Keyring, SecretState, open_with_any};
 use vectispire_domain::instant::Instant;
 use vectispire_domain::notifications::mail::{self as mail_text, MailContent};
 use vectispire_domain::notifications::token_alert::{self, Queued};
@@ -77,7 +77,7 @@ pub async fn messages(
 pub struct Channels<'a> {
     pub db: &'a Database,
     /// The installation's keys, current first: the signing secret is sealed under one of them.
-    pub keys: &'a [EncryptionKey],
+    pub keys: &'a Keyring,
     pub http: &'a dyn JsonPost,
     pub public_url: Option<&'a str>,
     /// The deployment's mail relay; `None` when it has none.
@@ -479,7 +479,7 @@ async fn destination(
 /// refuses the delivery** rather than sending unsigned: a receiver that checks would reject the message, and
 /// one that does not would accept a message Vectispire can no longer prove it sent — a security control
 /// switching itself off after a key rotation, silently.
-fn signing_secret(keys: &[EncryptionKey], stored: &str) -> Result<String, Undelivered> {
+fn signing_secret(keys: &Keyring, stored: &str) -> Result<String, Undelivered> {
     if stored.is_empty() {
         return Ok(String::new());
     }

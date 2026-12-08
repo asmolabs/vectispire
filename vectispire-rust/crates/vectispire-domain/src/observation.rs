@@ -40,6 +40,9 @@ pub struct ObservedFinding {
     pub tool: Option<String>,
     pub tool_name: Option<String>,
     pub tool_version: Option<String>,
+    /// The suppression its author wrote over it in the scanned source, reported rather than obeyed:
+    /// a person decides, not the commit. **Not in the fingerprint**, which is the finding's without it.
+    pub suppressed_in_source: Option<String>,
 }
 
 /// A scan's findings and **what it examined**: a type or a tool it examined and did not see again

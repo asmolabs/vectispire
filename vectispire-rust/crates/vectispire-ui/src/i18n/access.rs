@@ -52,6 +52,7 @@ words! {
     SsoRefusedUnverifiedEmail => "The identity provider returned no username, and an email address it has not verified.", "Le fournisseur d'identité n'a renvoyé aucun nom d'utilisateur, et une adresse e-mail qu'il n'a pas vérifiée.";
     SsoRefusedDeactivated => "This account is deactivated.", "Ce compte est désactivé.";
     SsoRefusedNoIdentity => "The identity provider returned no OpenID identity.", "Le fournisseur d'identité n'a renvoyé aucune identité OpenID.";
+    SsoRefusedNoVerifiedEmail => "Your identity provider returned no verified email address, and this instance links an account by a verified email only. Ask your administrator to verify your address at the provider, or to link your account.", "Votre fournisseur d'identité n'a renvoyé aucune adresse e-mail vérifiée, et cette instance ne lie un compte que par une adresse vérifiée. Demandez à votre administrateur de faire vérifier votre adresse chez le fournisseur, ou de lier votre compte.";
     SsoRefusedMfaRequired => "Your identity provider did not confirm a second factor for this sign-in, and this instance requires one. Sign in again with your second factor, or ask your administrator.", "Votre fournisseur d'identité n'a pas confirmé de second facteur pour cette connexion, et cette instance en exige un. Reconnectez-vous avec votre second facteur, ou adressez-vous à votre administrateur.";
 
     // One's own account (`account.*`).

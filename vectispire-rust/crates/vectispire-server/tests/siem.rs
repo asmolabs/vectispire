@@ -1535,6 +1535,7 @@ async fn a_new_high_secret_is_announced_once_with_its_rule_and_never_its_descrip
         tool: None,
         tool_name: None,
         tool_version: None,
+        suppressed_in_source: None,
     };
     let observation = Observation {
         scan_id,

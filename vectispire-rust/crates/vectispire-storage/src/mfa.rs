@@ -10,6 +10,7 @@
 
 use crate::{Database, Result, flag, on};
 use vectispire_domain::instant::Instant;
+use vectispire_domain::mfa::CHALLENGES_PER_ACCOUNT;
 use vectispire_domain::text::truncate_utf16;
 
 /// An account's second factor as stored: sealed values, opened by the caller with its keys.
@@ -173,8 +174,10 @@ pub struct ChallengeOrigin<'a> {
     pub ip_address: Option<&'a str>,
 }
 
-/// `rememberChallenge`: sweeps what nobody came back for, then stores the challenge unless `cap` live ones
-/// already wait — `false`, and nothing stored. **In the database, so any instance answers the code.**
+/// `rememberChallenge`: sweeps what nobody came back for, **drops the account's oldest past
+/// [`CHALLENGES_PER_ACCOUNT`]**, then stores the challenge unless `cap` live ones already wait — `false`, and
+/// nothing stored. **In the database, so any instance answers the code.** Java bounded only the total, which
+/// one account signing in in a loop could fill for everybody.
 pub async fn remember_challenge(
     db: &Database,
     token_hash: &str,
@@ -189,6 +192,20 @@ pub async fn remember_challenge(
             .bind(now.offset_date_time())
             .execute(pool)
             .await?;
+        // Every challenge lives as long: the latest to expire is the newest. Two sign-ins of one account at
+        // the same instant may each keep one more than the bound — never a growth a loop can drive.
+        let held: Vec<String> = sqlx::query_scalar(&engine.sql(
+            "select token_hash from t_mfa_challenge where user_id = ? order by expires_at desc, token_hash",
+        ))
+        .bind(account)
+        .fetch_all(pool)
+        .await?;
+        for oldest in held.iter().skip(CHALLENGES_PER_ACCOUNT.saturating_sub(1)) {
+            sqlx::query(&engine.sql("delete from t_mfa_challenge where token_hash = ?"))
+                .bind(oldest)
+                .execute(pool)
+                .await?;
+        }
         sqlx::query_scalar(&engine.sql(&format!(
             "select {} from t_mfa_challenge where expires_at > ?",
             engine.as_bigint("count(*)")

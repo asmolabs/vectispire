@@ -56,7 +56,7 @@ impl From<UnknownFramework> for ApiError {
 fn platform(state: &AppState, four_eyes_required: bool, accounts: PasswordAccounts) -> Platform {
     let methods = state.sign_on.methods();
     Platform {
-        encryption_configured: !state.keys.is_empty(),
+        encryption_configured: state.keys.current().is_some(),
         external_kms: false,
         audit_mirror_configured: state.audit.has_mirror(),
         four_eyes_required,

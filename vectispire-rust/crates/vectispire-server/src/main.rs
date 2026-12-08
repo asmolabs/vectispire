@@ -28,6 +28,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!(?config, "starting");
     if config.keys.is_empty() {
         tracing::warn!("ENCRYPTION_KEY is not set: no secret can be stored or read");
+    } else if config.keys.current().is_none() {
+        tracing::warn!(
+            "ENCRYPTION_KEY is not set: the previous keys open what they sealed, but no secret can be stored until it is"
+        );
     }
 
     let db = Database::connect(&config.database_url, config.database_connections).await?;
@@ -223,15 +227,6 @@ fn single_sign_on_warnings(settings: &vectispire_server::single_sign_on::SignOnS
     {
         tracing::error!(
             "VECTISPIRE_PASSWORD_LOGIN is false and no identity provider is configured, so password sign-in stays enabled: honouring it would leave no way to sign in at all. Set VECTISPIRE_OIDC_ISSUER, or leave password sign-in on."
-        );
-    }
-    if settings
-        .provider
-        .as_ref()
-        .is_some_and(|p| p.public_url.is_none())
-    {
-        tracing::warn!(
-            "VECTISPIRE_PUBLIC_URL is not set: single sign-on's redirect URI follows the Host each browser used, over plain HTTP, and its cookies are not marked Secure. Set it to the address people reach Vectispire at."
         );
     }
 }

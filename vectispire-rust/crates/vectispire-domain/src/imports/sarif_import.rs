@@ -169,6 +169,8 @@ fn observed(
         tool: Some(key.as_str().to_owned()),
         tool_name: Some(tool_name.to_owned()),
         tool_version: tool_version.map(str::to_owned),
+        // A suppressed result is not imported (`sarif::read_finding`): the declared source's report is its own.
+        suppressed_in_source: None,
     }
 }
 

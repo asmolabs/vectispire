@@ -5,9 +5,10 @@
 //! Java can encode is measured with the very widths PDFBox gives it ([`super::helvetica`], printed by the
 //! JVM), so a line wraps where Java's wraps and a page breaks where Java's breaks; and it is drawn with
 //! Liberation Sans 2.1.5, metric-compatible with Helvetica, embedded and subset — SIL Open Font License
-//! 1.1, which allows embedding (its `fsType` is 0; the licence sits beside the files). What Java writes
-//! as `?` and Liberation Sans can draw — Greek, Cyrillic, the Latin letters beyond WinAnsi — is drawn
-//! here, measured by its own advance; what neither can draw is a `?` per UTF-16 unit, as in Java.
+//! 1.1, which allows embedding (its `fsType` is 0; the licence, the release and the hashes sit beside the
+//! files, in `assets/fonts/NOTICE.md`). What Java writes as `?` and Liberation Sans can draw — Greek,
+//! Cyrillic, the Latin letters beyond WinAnsi — is drawn here, measured by its own advance; what neither
+//! can draw is a `?` per UTF-16 unit, as in Java.
 
 use super::RenderError;
 use super::helvetica::WIDTHS;
@@ -132,6 +133,35 @@ pub(super) fn drawable(text: &str, face: Face) -> Result<(String, f32), RenderEr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The faces are third-party bytes in the binary: their provenance is `assets/fonts/NOTICE.md`, and what
+    /// is embedded must be what it describes — a face swapped without the notice moving fails here.
+    #[test]
+    fn the_embedded_faces_are_the_ones_their_notice_describes() {
+        let notice = include_str!("../../assets/fonts/NOTICE.md");
+        for (file, bytes) in [
+            ("LiberationSans-Regular.ttf", REGULAR),
+            ("LiberationSans-Bold.ttf", BOLD),
+            (
+                "LICENSE-LiberationSans",
+                include_bytes!("../../assets/fonts/LICENSE-LiberationSans").as_slice(),
+            ),
+        ] {
+            let row = format!(
+                "| `{file}` | `{}` |",
+                vectispire_domain::digest::sha256_hex(bytes)
+            );
+            assert!(notice.contains(&row), "{file}: NOTICE.md lacks {row}");
+        }
+        assert_eq!(
+            vectispire_domain::digest::sha256_hex(REGULAR),
+            "76d04c18ea243f426b7de1f3ad208e927008f961dc5945e5aad352d0dfde8ee8"
+        );
+        assert_eq!(
+            vectispire_domain::digest::sha256_hex(BOLD),
+            "788abee4c806d660e8aee46689dd8540cd4bb98da03dcc9d171ce3efd99a9173"
+        );
+    }
 
     #[test]
     fn what_java_encodes_is_measured_with_javas_widths() {

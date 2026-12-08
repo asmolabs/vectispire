@@ -18,6 +18,15 @@
 //! nothing. Per process, as Java's sessions were: several instances need the callback routed to the one that
 //! started it.
 //!
+//! **The start is anonymous, so its memory is shared fairly**: the sign-in bucket is in front of it and of the
+//! callback (ten a minute per address), each client address keeps at most [`PENDING_PER_ADDRESS`] requests —
+//! a new one drops its own oldest — and past [`MAX_PENDING`] in all the oldest anywhere is dropped. Java's
+//! sessions had no bound; the first Rust bound refused every new start once full, which anyone could fill.
+//!
+//! **Where browsers reach this instance is configured, never read from the request**: `VECTISPIRE_PUBLIC_URL`
+//! is required with a provider, `https` unless it names this machine ([`PublicOrigin`]). It is the redirect
+//! URI, and its scheme decides `Secure` on both cookies; Java followed the `Host` header over plain HTTP.
+//!
 //! **Every request to the provider goes through the outbound door** ([`crate::pinned::OutboundHttp`]): the
 //! guard asked at every call — private and loopback addresses accepted, as a realm usually sits on the
 //! internal network, never the metadata ranges nor Vectispire's own endpoints —, the connection pinned to the
@@ -78,8 +87,13 @@ const USER_INFO_SCOPES: [&str; 4] = ["profile", "email", "address", "phone"];
 const PENDING_LIFETIME: Duration = Duration::minutes(10);
 
 /// The authorization requests held at once. The start is anonymous: without a bound, a loop on it would be
-/// a way to fill the process's memory. Reached, a new start is refused until the oldest expire.
-const MAX_PENDING: usize = 10_000;
+/// a way to fill the process's memory. Reached, the oldest is dropped — **never a new start refused**, or one
+/// client filling the map would close single sign-on to everybody.
+pub const MAX_PENDING: usize = 10_000;
+
+/// The requests one client address (its /64 in IPv6) keeps waiting: a ninth drops its own oldest. A person
+/// opening sign-on in a few tabs is far below it; a loop from one address only ever replaces its own.
+pub const PENDING_PER_ADDRESS: usize = 8;
 
 /// How long the provider's keys are trusted before they are fetched again (Nimbus's default cache).
 const KEYS_LIFETIME: Duration = Duration::minutes(5);
@@ -116,13 +130,86 @@ pub struct ProviderSettings {
     pub client_secret: Option<ClientSecret>,
     /// The button's label (`VECTISPIRE_OIDC_NAME`, "Single sign-on").
     pub name: String,
-    /// The origin the provider sends the browser back to (`VECTISPIRE_PUBLIC_URL`); `None`, the request's
-    /// `Host` over plain HTTP, as Java's client built it without a forwarded-headers strategy.
-    pub public_url: Option<String>,
+    /// Where browsers reach this instance (`VECTISPIRE_PUBLIC_URL`), required with a provider: the redirect URI
+    /// is built on it, and its scheme decides `Secure` on the cookies.
+    pub public_url: PublicOrigin,
     /// `VECTISPIRE_OIDC_CA[_FILE]`: a realm behind a private CA, trusted for the provider's calls alone — the
     /// discovery, the keys, the token and the user info — **in place of** the public CAs, and checked current
     /// at every call. `None`: the webpki roots.
     pub ca: Option<PinnedCa>,
+}
+
+/// `VECTISPIRE_PUBLIC_URL` as single sign-on reads it: an `https` origin, or `http` on this machine only — a
+/// developer's realm on `localhost`, where browsers treat the origin as secure anyway.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublicOrigin {
+    url: String,
+    secure: bool,
+}
+
+/// Why `VECTISPIRE_PUBLIC_URL` cannot be single sign-on's origin.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum UnusableOrigin {
+    #[error(
+        "single sign-on needs it: the address people reach Vectispire at, https://… — the provider sends the browser back there"
+    )]
+    Missing,
+    #[error("{0:?} is not an http(s) URL with a host")]
+    NotAUrl(String),
+    #[error(
+        "{0:?} is plain HTTP on another host than this machine: single sign-on's cookies would travel unprotected; give the https:// address"
+    )]
+    PlainHttp(String),
+    #[error(
+        "{0:?} carries a query or a fragment: give the origin, with a path if Vectispire is served under one"
+    )]
+    Extra(String),
+}
+
+impl PublicOrigin {
+    /// # Errors
+    /// Not an http(s) URL, plain HTTP on another host than loopback, or with a query or a fragment.
+    pub fn parse(raw: &str) -> Result<Self, UnusableOrigin> {
+        let trimmed = raw.trim();
+        let url = reqwest::Url::parse(trimmed)
+            .ok()
+            .filter(|url| matches!(url.scheme(), "http" | "https") && url.has_host())
+            .ok_or_else(|| UnusableOrigin::NotAUrl(trimmed.to_owned()))?;
+        if url.query().is_some() || url.fragment().is_some() {
+            return Err(UnusableOrigin::Extra(trimmed.to_owned()));
+        }
+        let secure = url.scheme() == "https";
+        let host = url
+            .host_str()
+            .unwrap_or_default()
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .to_ascii_lowercase();
+        let loopback = host == "localhost"
+            || host.ends_with(".localhost")
+            || host
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|address| address.is_loopback());
+        if !secure && !loopback {
+            return Err(UnusableOrigin::PlainHttp(trimmed.to_owned()));
+        }
+        Ok(Self {
+            url: trimmed.trim_end_matches('/').to_owned(),
+            secure,
+        })
+    }
+
+    /// The origin, without a trailing slash.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.url
+    }
+
+    /// Whether browsers reach it over HTTPS — `Secure` on the cookies.
+    #[must_use]
+    pub const fn secure(&self) -> bool {
+        self.secure
+    }
 }
 
 /// Everything single sign-on reads from the configuration.
@@ -178,6 +265,8 @@ struct Pending {
     code_verifier: String,
     redirect_uri: String,
     return_path: Option<ReturnPath>,
+    /// The client address's bucket (`client_bucket`): what [`PENDING_PER_ADDRESS`] counts.
+    address: String,
     started_at: Instant,
 }
 
@@ -202,10 +291,6 @@ pub enum Failure {
     ProviderError,
     #[error("the callback carries no authorization code")]
     NoCode,
-    #[error("too many sign-ons are waiting for their provider; try again in a few minutes")]
-    Saturated,
-    #[error("the request names no host to be sent back to")]
-    NoHost,
     #[error("the provider could not be reached: {0}")]
     Unreachable(String),
     #[error("{0}")]
@@ -291,7 +376,7 @@ impl SingleSignOn {
     pub async fn start(
         &self,
         state: &AppState,
-        headers: &HeaderMap,
+        client: &Client,
         return_url: Option<&str>,
     ) -> Option<Response> {
         let provider = self.provider.as_ref()?;
@@ -300,7 +385,7 @@ impl SingleSignOn {
         // the earlier request is not this browser's any more.
         let return_path = return_url.and_then(ReturnPath::parse);
         Some(
-            match provider.begin(state, headers, return_path.clone()).await {
+            match provider.begin(state, client, return_path.clone()).await {
                 Ok((location, binding, secure)) => {
                     redirect(&location, &[binding_cookie(&binding, secure)])
                 }
@@ -375,18 +460,36 @@ impl SingleSignOn {
     }
 }
 
-/// The expired requests dropped, and room for one more — or [`Failure::Saturated`] while `capacity` are
-/// waiting: the start is anonymous, and a loop on it must not grow this map without end.
+/// Room for one more request from `address`: the expired ones dropped, then the address's own oldest past
+/// `per_address`, then the oldest anywhere past `capacity`. Never a refusal — the start is anonymous, and a map
+/// that refuses once full is closed by whoever fills it.
 fn make_room(
     pending: &mut HashMap<String, Pending>,
+    address: &str,
     now: Instant,
+    per_address: usize,
     capacity: usize,
-) -> Result<(), Failure> {
+) {
     pending.retain(|_, request| now - request.started_at < PENDING_LIFETIME);
-    if pending.len() >= capacity {
-        return Err(Failure::Saturated);
+    let oldest = |pending: &HashMap<String, Pending>, only: Option<&str>| {
+        pending
+            .iter()
+            .filter(|(_, request)| only.is_none_or(|a| request.address == a))
+            .min_by_key(|(_, request)| request.started_at)
+            .map(|(key, _)| key.clone())
+    };
+    while pending.values().filter(|r| r.address == address).count() >= per_address.max(1) {
+        match oldest(pending, Some(address)) {
+            Some(key) => pending.remove(&key),
+            None => break,
+        };
     }
-    Ok(())
+    while pending.len() >= capacity.max(1) {
+        match oldest(pending, None) {
+            Some(key) => pending.remove(&key),
+            None => break,
+        };
+    }
 }
 
 /// A `302` to a page of this origin, never stored by a cache: it carries cookies.
@@ -475,13 +578,9 @@ impl Provider {
             .map_err(|lapsed| Failure::Unreachable(lapsed.0))
     }
 
-    /// Whether the browser reaches this instance over HTTPS, as far as this process can know: the public
-    /// URL's scheme. Without one, the scheme is the TLS proxy's and unknown here: no `Secure`.
-    fn secure(&self) -> bool {
-        self.settings
-            .public_url
-            .as_deref()
-            .is_some_and(|url| url.to_ascii_lowercase().starts_with("https://"))
+    /// Whether the browser reaches this instance over HTTPS: the configured public URL's scheme.
+    const fn secure(&self) -> bool {
+        self.settings.public_url.secure()
     }
 
     /// The provider's description, read once.
@@ -522,29 +621,19 @@ impl Provider {
         Ok(keys)
     }
 
-    fn redirect_uri(&self, headers: &HeaderMap) -> Result<String, Failure> {
-        if let Some(public) = &self.settings.public_url {
-            return Ok(format!("{}{CALLBACK_PATH}", public.trim_end_matches('/')));
-        }
-        // The `Host` the browser used, held to an authority's shape: the redirect URI is compared with the
-        // realm's list by the provider, and a value that is no authority has no business in it.
-        let host = headers
-            .get(header::HOST)
-            .and_then(|h| h.to_str().ok())
-            .filter(|h| !h.is_empty() && !h.contains(['/', '@', '?', '#', '\\', ' ']))
-            .ok_or(Failure::NoHost)?;
-        reqwest::Url::parse(&format!("http://{host}/")).map_err(|_| Failure::NoHost)?;
-        Ok(format!("http://{host}{CALLBACK_PATH}"))
+    /// The configured origin and the callback's path — never the request's `Host`.
+    fn redirect_uri(&self) -> String {
+        format!("{}{CALLBACK_PATH}", self.settings.public_url.as_str())
     }
 
     async fn begin(
         &self,
         state: &AppState,
-        headers: &HeaderMap,
+        client: &Client,
         return_path: Option<ReturnPath>,
     ) -> Result<(String, String, bool), Failure> {
         let metadata = self.metadata(state).await?;
-        let redirect_uri = self.redirect_uri(headers)?;
+        let redirect_uri = self.redirect_uri();
         let secrets = AuthorizationSecrets::generate().map_err(|_| Failure::Random)?;
         let binding = vectispire_crypto::random_bytes(32)
             .map(|bytes| URL_SAFE_NO_PAD.encode(bytes))
@@ -571,7 +660,14 @@ impl Provider {
             .pending
             .lock()
             .map_err(|_| Failure::Storage("the pending sign-ons' lock is poisoned".to_owned()))?;
-        make_room(&mut pending, now, MAX_PENDING)?;
+        let address = vectispire_domain::tickets::client_bucket(&client.address);
+        make_room(
+            &mut pending,
+            &address,
+            now,
+            PENDING_PER_ADDRESS,
+            MAX_PENDING,
+        );
         // Held under the binding's hash: this map holds no value a browser could present.
         pending.insert(
             vectispire_crypto::session_hash_of(&binding),
@@ -581,6 +677,7 @@ impl Provider {
                 code_verifier: secrets.code_verifier,
                 redirect_uri,
                 return_path,
+                address,
                 started_at: now,
             },
         );
@@ -909,34 +1006,98 @@ async fn sign_in(
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_requests_waiting_are_bounded_and_expire() {
-        let start = Instant::utc(2026, 6, 1, 12, 0, 0).unwrap_or(Instant::EPOCH);
-        let request = |started_at| Pending {
+    fn request(address: &str, started_at: Instant) -> Pending {
+        Pending {
             state: String::new(),
             nonce: String::new(),
             code_verifier: String::new(),
             redirect_uri: String::new(),
             return_path: None,
+            address: address.to_owned(),
             started_at,
-        };
-        let mut pending = HashMap::new();
-        for n in 0..3 {
-            assert_eq!(make_room(&mut pending, start, 3), Ok(()));
-            pending.insert(n.to_string(), request(start));
         }
-        assert_eq!(make_room(&mut pending, start, 3), Err(Failure::Saturated));
+    }
+
+    fn start() -> Instant {
+        Instant::utc(2026, 6, 1, 12, 0, 0).unwrap_or(Instant::EPOCH)
+    }
+
+    /// A loop from one address replaces only its own requests: another address's request is still there for
+    /// its callback. The first bound refused every start once full — one client closed sign-on to all.
+    #[test]
+    fn one_address_cannot_deny_another() {
+        let mut pending = HashMap::new();
+        make_room(&mut pending, "10.0.0.2", start(), 3, 100);
+        pending.insert("victim".to_owned(), request("10.0.0.2", start()));
+        for n in 0..50_i64 {
+            let at = start() + Duration::seconds(n + 1);
+            make_room(&mut pending, "10.0.0.66", at, 3, 100);
+            pending.insert(format!("loop-{n}"), request("10.0.0.66", at));
+        }
+        assert!(pending.contains_key("victim"));
+        let mut kept: Vec<&str> = pending.keys().map(String::as_str).collect();
+        kept.sort_unstable();
         assert_eq!(
-            make_room(
-                &mut pending,
-                start + PENDING_LIFETIME - Duration::seconds(1),
-                3
-            ),
-            Err(Failure::Saturated)
+            kept,
+            ["loop-47", "loop-48", "loop-49", "victim"],
+            "the loop's newest three"
         );
-        // Ten minutes on, the abandoned ones are gone and the start admitted again.
-        assert_eq!(make_room(&mut pending, start + PENDING_LIFETIME, 3), Ok(()));
+    }
+
+    /// Full, the oldest anywhere is dropped — a new start is never refused; ten minutes on, abandoned ones go.
+    #[test]
+    fn the_requests_waiting_are_bounded_and_expire() {
+        let mut pending = HashMap::new();
+        for n in 0..3_i64 {
+            let at = start() + Duration::seconds(n);
+            make_room(&mut pending, &format!("10.0.0.{n}"), at, 8, 3);
+            pending.insert(n.to_string(), request(&format!("10.0.0.{n}"), at));
+        }
+        make_room(
+            &mut pending,
+            "10.0.0.9",
+            start() + Duration::seconds(5),
+            8,
+            3,
+        );
+        let mut kept: Vec<&str> = pending.keys().map(String::as_str).collect();
+        kept.sort_unstable();
+        assert_eq!(kept, ["1", "2"], "the oldest made room");
+        make_room(
+            &mut pending,
+            "10.0.0.9",
+            start() + PENDING_LIFETIME + Duration::seconds(2),
+            8,
+            3,
+        );
         assert!(pending.is_empty());
+    }
+
+    /// `VECTISPIRE_PUBLIC_URL`: https anywhere, plain HTTP on this machine only; the scheme decides `Secure`.
+    #[test]
+    fn the_public_origin_is_https_or_this_machine() {
+        let origin = PublicOrigin::parse(" https://vectispire.example/ ").expect("https");
+        assert_eq!(
+            (origin.as_str(), origin.secure()),
+            ("https://vectispire.example", true)
+        );
+        let local = PublicOrigin::parse("http://localhost:3180").expect("loopback");
+        assert!(!local.secure());
+        assert!(PublicOrigin::parse("http://127.0.0.1:3180/").is_ok());
+        assert!(PublicOrigin::parse("http://[::1]:3180").is_ok());
+        assert_eq!(
+            PublicOrigin::parse("http://vectispire.internal:3180"),
+            Err(UnusableOrigin::PlainHttp(
+                "http://vectispire.internal:3180".to_owned()
+            ))
+        );
+        assert!(PublicOrigin::parse("vectispire.example").is_err());
+        assert!(PublicOrigin::parse("https://vectispire.example/?x=1").is_err());
+        assert!(PublicOrigin::parse("ftp://vectispire.example").is_err());
+        assert!(
+            PublicOrigin::parse("https://v.example/sub")
+                .is_ok_and(|o| o.as_str() == "https://v.example/sub")
+        );
     }
 
     #[test]

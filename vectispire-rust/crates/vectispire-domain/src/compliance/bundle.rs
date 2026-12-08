@@ -266,7 +266,8 @@ pub struct GateEvidence {
 }
 
 /// `ProcessEvidenceService.gate`: over the newest verdicts read (`read`, newest first, at most the cap),
-/// those `permits` keeps.
+/// those `permits` keeps. `read` is already narrowed to what the reader sees — the cap counts the reader's
+/// verdicts, so `truncated` is about them, not the estate's; `permits` stays as a second line.
 #[must_use]
 pub fn gate_evidence(
     read: &[crate::gate_register::VerdictRow],

@@ -79,7 +79,7 @@ pub use forges::{
 };
 pub use gate_policies::{GatePolicies, PolicyTable};
 pub use integrations::{IntegrationTable, Integrations};
-pub use issue_tickets::{IssueTickets, TicketLinkTable};
+pub use issue_tickets::{IssueTickets, TicketLinkTable, TicketReference};
 pub use issues::{
     IssueAction, IssueDetail, IssueSheet, IssueTable, Issues, TriageDraft, TriageForm,
 };

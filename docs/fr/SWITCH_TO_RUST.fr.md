@@ -50,11 +50,16 @@ export VECTISPIRE_MIGRATE_TO_USER=vectispire2  VECTISPIRE_MIGRATE_TO_PASSWORD_FI
 vectispire migrate --from jdbc:mysql://db:3306/vectispire --to jdbc:postgresql://pg:5432/vectispire2
 ```
 
-- `--from` et `--to` acceptent la forme Java `jdbc:mysql://…` / `jdbc:postgresql://…`, l'utilisateur et le
-  mot de passe dans `VECTISPIRE_MIGRATE_FROM_USER` / `_PASSWORD` (ou `_PASSWORD_FILE`) et
-  `VECTISPIRE_MIGRATE_TO_…` ; ou une URL `mysql://utilisateur:motdepasse@hôte/base` / `postgres://…`.
-  Préférez les variables : un mot de passe sur une ligne de commande est visible dans toute liste de
-  processus. Le journal n'affiche jamais de mot de passe.
+- `--from` et `--to` acceptent la forme Java `jdbc:mysql://…` / `jdbc:postgresql://…` ou une URL
+  `mysql://hôte/base` / `postgres://hôte/base` — **sans utilisateur ni mot de passe**, lus uniquement dans
+  `VECTISPIRE_MIGRATE_FROM_USER` / `_PASSWORD` (ou `_PASSWORD_FILE`) et `VECTISPIRE_MIGRATE_TO_…`. Une URL qui
+  en porte est refusée : une ligne de commande est visible dans toute liste de processus. Le journal
+  n'affiche jamais de mot de passe.
+- TLS est une option de chaque URL — `sslMode=VERIFY_IDENTITY` ou `useSSL`/`requireSSL` sur MySQL,
+  `sslmode=verify-full` et `sslrootcert=/chemin/ca.pem` sur PostgreSQL, ou `ssl-mode` / `ssl-ca` de sqlx. Sans
+  option, une base qui n'est ni sur cette machine ni jointe par un nom à un seul label (conteneur) **exige
+  TLS** ; ajoutez `sslMode=DISABLED` (MySQL) ou `sslmode=disable` (PostgreSQL) pour s'en passer délibérément.
+  Toute autre option de l'URL est refusée, nommée : rien n'y est ignoré en silence.
 - L'utilisateur de la source n'a besoin que de lire ; un compte en lecture seule est une bonne idée.
 
 Le journal va sur la sortie standard, une ligne par étape, chaque table avec son nombre de lignes (voir
@@ -90,6 +95,29 @@ connecte avec le même mot de passe ; les clés d'API continuent de fonctionner 
 moment de la bascule restent valides jusqu'à leur expiration.
 
 Démarré par erreur sur la base Java, Vectispire 2 la refuse et nomme la commande ci-dessus.
+
+**Réglages que Vectispire 2 lit autrement.** Chacun arrête le démarrage par une phrase qui nomme le réglage,
+si bien qu'aucun n'est découvert plus tard en production :
+
+- **Les options de l'URL de base.** Seules les options TLS sont appliquées — `sslMode`, `useSSL`,
+  `requireSSL`, `verifyServerCertificate`, `allowPublicKeyRetrieval` de Connector/J ; `sslmode`, `ssl`,
+  `sslrootcert` de pgjdbc — et toute autre est refusée. Un magasin de clés Java (`trustCertificateKeyStoreUrl`,
+  le `truststore.p12` du chart Helm) n'est pas lu : donnez l'AC du serveur en fichier PEM dans
+  `VECTISPIRE_DB_SSL_ROOT_CERT`. TLS peut aussi se dire à côté de l'URL avec `VECTISPIRE_DB_SSL_MODE`
+  (`disabled`, `preferred`, `required`, `verify-ca`, `verify-identity`) ; les deux doivent concorder. **Quand
+  rien n'est dit, une base qui n'est ni locale ni un nom à un seul label (conteneur) exige TLS** : réglez
+  `VECTISPIRE_DB_SSL_MODE=disabled` si la vôtre ne l'offre pas.
+- **L'authentification unique exige `VECTISPIRE_PUBLIC_URL`** (`https://…` ; `http://` en clair seulement sur
+  `localhost`). L'URI de retour est construite dessus — `<URL publique>/login/oauth2/code/oidc`, que le
+  royaume doit lister — et ses cookies sont `Secure`. Java suivait l'en-tête `Host` de la requête, en HTTP clair.
+- **Une première connexion lie un compte par une adresse e-mail vérifiée seulement** — le compte dont le
+  nom d'utilisateur est cette adresse. Lier par `preferred_username`, la règle de Java, demande
+  `VECTISPIRE_OIDC_REALM_CONTROLS_USERNAMES=true` : ne le réglez que si seuls les administrateurs du royaume
+  fixent les noms (ni inscription libre, ni utilisateur qui modifie le sien). Les comptes déjà liés à leur
+  sujet ne sont pas concernés.
+- **Seule `ENCRYPTION_KEY` scelle.** Sans elle, avec `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`, les clés
+  précédentes ouvrent ce qu'elles ont scellé, mais aucun secret ne peut être enregistré tant
+  qu'`ENCRYPTION_KEY` n'est pas réglée.
 
 ## 5. Remplacer l'agent Java par l'agent Rust
 

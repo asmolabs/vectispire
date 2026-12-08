@@ -52,5 +52,9 @@ required-features = ["db-tests"]
 name = "sign_on"
 required-features = ["db-tests"]
 
+[[test]]
+name = "mfa_challenges"
+required-features = ["db-tests"]
+
 [lints]
 workspace = true

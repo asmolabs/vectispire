@@ -323,7 +323,8 @@ async fn reseal(
     which: Which,
 ) -> ApiResult<String> {
     let opened = open_with_any(&state.keys, stored, context);
-    if opened.state != SecretState::PreviousKey {
+    // Without `ENCRYPTION_KEY` there is nothing to re-seal under: the value stays as it is, and still opens.
+    if opened.state != SecretState::PreviousKey || state.keys.current().is_none() {
         return Ok(stored.to_owned());
     }
     let resealed = sealed(state, &opened.plain, context)?;

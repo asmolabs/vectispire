@@ -91,6 +91,24 @@ pub enum LinkRefusal {
     Blank(&'static str),
     #[error("{0} is longer than {1} characters.")]
     TooLong(&'static str, usize),
+    /// Java stored any text; the issue's screen renders it as a link, and `javascript:` in an `href` is a
+    /// script the reader runs by clicking.
+    #[error("The ticket URL must be an http or https address.")]
+    NotWeb,
+}
+
+/// An `http:` or `https:` address with something after the slashes, and no blank or control character: the
+/// only kind a screen may turn into a link. Any case, as a browser reads the scheme.
+fn web_address(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+        .is_some_and(|rest| {
+            !rest.is_empty()
+                && !rest.starts_with('/')
+                && !rest.chars().any(|c| c.is_whitespace() || c.is_control())
+        })
 }
 
 /// `BoundedText.required`: `String.trim`, not empty, within the column — counted in characters, as the
@@ -127,19 +145,20 @@ impl LinkRequest {
     /// [`LinkRefusal`] for a field missing, blank or longer than its column.
     pub fn checked(&self) -> Result<NewLink, LinkRefusal> {
         let provider = self.provider()?;
-        Ok(NewLink {
-            provider,
-            key: required(
-                self.ticket_key.as_deref().unwrap_or_default(),
-                MAX_KEY_LENGTH,
-                "The ticket key",
-            )?,
-            url: required(
-                self.ticket_url.as_deref().unwrap_or_default(),
-                MAX_URL_LENGTH,
-                "The ticket URL",
-            )?,
-        })
+        let key = required(
+            self.ticket_key.as_deref().unwrap_or_default(),
+            MAX_KEY_LENGTH,
+            "The ticket key",
+        )?;
+        let url = required(
+            self.ticket_url.as_deref().unwrap_or_default(),
+            MAX_URL_LENGTH,
+            "The ticket URL",
+        )?;
+        if !web_address(&url) {
+            return Err(LinkRefusal::NotWeb);
+        }
+        Ok(NewLink { provider, key, url })
     }
 }
 
@@ -196,6 +215,9 @@ pub enum AttachmentRefusal {
     ReferenceTooLong,
     #[error("That URL is longer than {MAX_REFERENCE_URL_LENGTH} characters.")]
     UrlTooLong,
+    /// As [`LinkRefusal::NotWeb`]: the backlog renders the URL as the reference's link.
+    #[error("The ticket URL must be an http or https address.")]
+    UrlNotWeb,
     /// The configured tracker issues no such reference.
     #[error("{0}")]
     NotTheTrackers(String),
@@ -221,7 +243,7 @@ impl AttachTicketRequest {
     /// the reference.
     ///
     /// # Errors
-    /// [`AttachmentRefusal::UrlTooLong`].
+    /// [`AttachmentRefusal::UrlTooLong`], [`AttachmentRefusal::UrlNotWeb`].
     pub fn url(&self) -> Result<Option<String>, AttachmentRefusal> {
         let url = self
             .url
@@ -233,6 +255,9 @@ impl AttachTicketRequest {
             .is_some_and(|url| url.encode_utf16().count() > MAX_REFERENCE_URL_LENGTH)
         {
             return Err(AttachmentRefusal::UrlTooLong);
+        }
+        if url.as_deref().is_some_and(|url| !web_address(url)) {
+            return Err(AttachmentRefusal::UrlNotWeb);
         }
         Ok(url)
     }
@@ -279,6 +304,47 @@ mod tests {
             Err(LinkRefusal::Blank("The ticket key"))
         );
         assert_eq!(LinkRequest::default().checked(), Err(LinkRefusal::Missing));
+    }
+
+    #[test]
+    fn a_ticket_url_is_a_web_address_and_nothing_a_click_would_run() {
+        let link = |url: &str| {
+            LinkRequest {
+                provider: Some("jira".to_owned()),
+                ticket_key: Some("SEC-1".to_owned()),
+                ticket_url: Some(url.to_owned()),
+            }
+            .checked()
+            .map(|link| link.url)
+        };
+        let attach = |url: &str| {
+            AttachTicketRequest {
+                reference: Some("SEC-1".to_owned()),
+                url: Some(url.to_owned()),
+            }
+            .url()
+        };
+        assert_eq!(link(" HTTPS://jira/1 "), Ok("HTTPS://jira/1".to_owned()));
+        assert_eq!(
+            attach("http://jira/1"),
+            Ok(Some("http://jira/1".to_owned()))
+        );
+        for refused in [
+            "javascript:alert(1)",
+            "JavaScript://%0aalert(1)",
+            "data:text/html,x",
+            "//evil.example",
+            "https:///nohost",
+            "https://a b",
+            "jira/browse/SEC-1",
+        ] {
+            assert_eq!(link(refused), Err(LinkRefusal::NotWeb), "{refused}");
+            assert_eq!(
+                attach(refused),
+                Err(AttachmentRefusal::UrlNotWeb),
+                "{refused}"
+            );
+        }
     }
 
     #[test]

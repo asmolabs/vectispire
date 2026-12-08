@@ -187,6 +187,10 @@ pub struct SecretFinding {
     /// A primitive `int` in Java: a missing line is `0`.
     pub line: i32,
     pub fingerprint: Option<String>,
+    /// The in-source suppression its author wrote over it (`gitleaks:allow`, `# nosemgrep`,
+    /// `#checkov:skip=…`), or `None`. **Never in the fingerprint**: the finding is the one it would be
+    /// without the comment, reported rather than dropped, so that a person decides and not the commit.
+    pub suppressed_in_source: Option<String>,
 }
 
 /// `IacScanner.IacFinding`.
@@ -198,6 +202,8 @@ pub struct IacFinding {
     pub line: i32,
     pub guideline: Option<String>,
     pub resource: Option<String>,
+    /// See [`SecretFinding::suppressed_in_source`].
+    pub suppressed_in_source: Option<String>,
 }
 
 /// `SastScanner.SastFinding`.
@@ -214,6 +220,8 @@ pub struct SastFinding {
     pub line: i32,
     pub message: Option<String>,
     pub owasp_category: Option<String>,
+    /// See [`SecretFinding::suppressed_in_source`].
+    pub suppressed_in_source: Option<String>,
 }
 
 /// `SarifFinding`: one result of a plugin's report.
@@ -529,6 +537,10 @@ fn required_severity(object: &Map<String, Value>) -> Read<Severity> {
         .ok_or_else(|| Unreadable::new("no severity, on which the JVM failed while writing"))
 }
 
+/// Rust's own member, from 2.0.0: absent from an agent that does not send it, which reads as "no
+/// suppression" — the finding was reported, which is what matters.
+pub(crate) const SUPPRESSED_IN_SOURCE: &str = "suppressedInSource";
+
 fn text(object: &Map<String, Value>, name: &'static str) -> Read<Option<String>> {
     jackson::string(field(object, name)).map_err(|e| e.at(name))
 }
@@ -569,6 +581,7 @@ impl SecretFinding {
             file: text(object, "file")?,
             line: int(object, "line")?,
             fingerprint: text(object, "fingerprint")?,
+            suppressed_in_source: text(object, SUPPRESSED_IN_SOURCE)?,
         })
     }
 }
@@ -582,6 +595,7 @@ impl IacFinding {
             line: int(object, "line")?,
             guideline: text(object, "guideline")?,
             resource: text(object, "resource")?,
+            suppressed_in_source: text(object, SUPPRESSED_IN_SOURCE)?,
         })
     }
 }
@@ -597,6 +611,7 @@ impl SastFinding {
             line: int(object, "line")?,
             message: text(object, "message")?,
             owasp_category: text(object, "owaspCategory")?,
+            suppressed_in_source: text(object, SUPPRESSED_IN_SOURCE)?,
         })
     }
 }

@@ -647,6 +647,8 @@ pub enum Text {
     IssuesEpss,
     /// `issues.cisa_kev_badge`
     IssuesCisaKevBadge,
+    /// new, no Angular key: a finding the scanned source waived, reported rather than obeyed
+    IssuesSuppressedInSource,
     /// `issues.first_seen`
     IssuesFirstSeen,
     /// `issues.last_seen`
@@ -2390,6 +2392,12 @@ impl Text {
             (Self::IssuesEpss, Lang::Fr) => "Score EPSS",
             (Self::IssuesCisaKevBadge, Lang::En) => "Actively exploited (CISA KEV)",
             (Self::IssuesCisaKevBadge, Lang::Fr) => "Exploité activement (CISA KEV)",
+            (Self::IssuesSuppressedInSource, Lang::En) => {
+                "Suppressed in source — still open until someone triages it"
+            }
+            (Self::IssuesSuppressedInSource, Lang::Fr) => {
+                "Supprimé dans le code source — reste ouvert jusqu'à ce que quelqu'un le trie"
+            }
             (Self::IssuesFirstSeen, Lang::En) => "First Seen",
             (Self::IssuesFirstSeen, Lang::Fr) => "Première détection",
             (Self::IssuesLastSeen, Lang::En) => "Last Seen",

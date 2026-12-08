@@ -77,6 +77,8 @@ pub struct FindingRow {
     pub tool_name: Option<String>,
     /// `varchar(100)`.
     pub tool_version: Option<String>,
+    /// `varchar(500)`: Rust's column (its V3).
+    pub suppressed_in_source: Option<String>,
 }
 
 /// A scan's findings, twice: `rows[i]` is `observation.findings[i]` clipped, and the backlog's
@@ -224,6 +226,7 @@ pub fn observe_with(
                     file_path: secret.file.clone(),
                     line: Some(secret.line),
                     description: secret.description.clone(),
+                    suppressed_in_source: secret.suppressed_in_source.clone(),
                     ..base(FindingType::Secret, "gitleaks", secret.rule.as_ref())
                 });
             }
@@ -239,6 +242,7 @@ pub fn observe_with(
                 line: Some(check.line),
                 description: check.check_name.clone(),
                 link: check.guideline.clone(),
+                suppressed_in_source: check.suppressed_in_source.clone(),
                 ..base(FindingType::Iac, "checkov", check.check_id.as_ref())
             });
         }
@@ -262,6 +266,7 @@ pub fn observe_with(
                 description: result.message.clone(),
                 // Declared by the rule, never guessed: `None` keeps it out of a category nobody claimed.
                 owasp_category: result.owasp_category.clone(),
+                suppressed_in_source: result.suppressed_in_source.clone(),
                 ..base(kind, "semgrep", result.rule_id.as_ref())
             });
         }
@@ -415,6 +420,7 @@ struct Whole {
     tool: Option<String>,
     tool_name: Option<String>,
     tool_version: Option<String>,
+    suppressed_in_source: Option<String>,
 }
 
 impl Default for Whole {
@@ -440,6 +446,7 @@ impl Default for Whole {
             tool: None,
             tool_name: None,
             tool_version: None,
+            suppressed_in_source: None,
         }
     }
 }
@@ -471,6 +478,7 @@ impl Whole {
             tool: self.tool,
             tool_name: self.tool_name,
             tool_version: self.tool_version,
+            suppressed_in_source: self.suppressed_in_source,
         }
     }
 
@@ -505,6 +513,7 @@ impl Whole {
             tool: clip(&self.tool, 200),
             tool_name: clip(&self.tool_name, 100),
             tool_version: clip(&self.tool_version, 100),
+            suppressed_in_source: clip(&self.suppressed_in_source, 500),
         }
     }
 }

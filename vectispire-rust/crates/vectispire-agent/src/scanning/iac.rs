@@ -47,10 +47,19 @@ pub async fn scan(
     findings(&payload, sub_path)
 }
 
-/// The failed controls, or `None` when the payload is not a report checkov wrote — Java's
-/// `IacScanner.findings`. Three shapes are checkov's: one report (`check_type`, `results`, `summary`),
-/// a list of them when several frameworks are detected, and a bare summary with no `results` when there
-/// is nothing to check — the last is a clean answer. Anything else is absent.
+/// The failed controls, and the ones the source told checkov to skip, or `None` when the payload is not
+/// a report checkov wrote — Java's `IacScanner.findings`, which read the failed ones only. Three shapes
+/// are checkov's: one report (`check_type`, `results`, `summary`), a list of them when several frameworks
+/// are detected, and a bare summary with no `results` when there is nothing to check — the last is a
+/// clean answer. Anything else is absent.
+///
+/// **A skipped check is a finding, marked.** checkov has no switch that ignores `#checkov:skip=…` (nor
+/// the annotation and metadata forms each framework reads), and a skipped check leaves the failed list:
+/// a commit adding the comment resolved the issue and passed the gate, with no triage. The tree's
+/// `.checkov.yaml` already leaves the clone for that reason ([`super::config_files`]); the comments
+/// cannot, so their checks are read back from `skipped_checks`, with the author's reason as the mark.
+/// checkov does not evaluate a skipped check: the finding says the control was waived in the source,
+/// and a person confirms the waiver — once, since its fingerprint is the one a failure would have.
 #[must_use]
 pub fn findings(payload: &JsonNode, sub_path: &str) -> Option<Vec<IacFinding>> {
     let reports: Vec<&JsonNode> = match payload {
@@ -63,35 +72,67 @@ pub fn findings(payload: &JsonNode, sub_path: &str) -> Option<Vec<IacFinding>> {
     };
     let mut found = Vec::new();
     for report in reports {
-        let failed = report.path("results").path("failed_checks");
-        let (JsonNode::Object(_), JsonNode::Array(checks)) = (report, failed) else {
+        let results = report.path("results");
+        let (JsonNode::Object(_), JsonNode::Array(failed)) =
+            (report, results.path("failed_checks"))
+        else {
             return None;
         };
-        for check in checks {
-            if !matches!(check, JsonNode::Object(_)) {
-                return None;
-            }
-            found.push(IacFinding {
-                check_id: Some(
-                    check
-                        .path("check_id")
-                        .text_or_none()
-                        .unwrap_or_else(|| "unknown".to_owned()),
-                ),
-                check_name: Some(check.path("check_name").text_or_empty()),
-                // Relative to its target, sometimes with a leading slash: both forms reduced, or one file
-                // would carry two identities depending on the version.
-                file: Some(paths::relative_to_source(
-                    Some(&check.path("file_path").text_or_empty()),
-                    Some(sub_path),
-                )),
-                line: element(check.path("file_line_range"), 0).as_int(0),
-                guideline: textual(check.path("guideline")),
-                resource: textual(check.path("resource")),
-            });
+        // Absent from a framework that skipped nothing in some versions; present, it is read as
+        // strictly as the failed list — a report of another shape is not half-read.
+        let skipped = match results.path("skipped_checks") {
+            JsonNode::Missing | JsonNode::Null => &[][..],
+            JsonNode::Array(skipped) => &skipped[..],
+            _ => return None,
+        };
+        for check in failed {
+            found.push(finding(check, sub_path, None)?);
+        }
+        for check in skipped {
+            found.push(finding(check, sub_path, Some(suppression(check)))?);
         }
     }
     Some(found)
+}
+
+/// One check of the report, or `None` when it is not an object.
+fn finding(check: &JsonNode, sub_path: &str, suppressed: Option<String>) -> Option<IacFinding> {
+    if !matches!(check, JsonNode::Object(_)) {
+        return None;
+    }
+    Some(IacFinding {
+        check_id: Some(
+            check
+                .path("check_id")
+                .text_or_none()
+                .unwrap_or_else(|| "unknown".to_owned()),
+        ),
+        check_name: Some(check.path("check_name").text_or_empty()),
+        // Relative to its target, sometimes with a leading slash: both forms reduced, or one file
+        // would carry two identities depending on the version.
+        file: Some(paths::relative_to_source(
+            Some(&check.path("file_path").text_or_empty()),
+            Some(sub_path),
+        )),
+        line: element(check.path("file_line_range"), 0).as_int(0),
+        guideline: textual(check.path("guideline")),
+        resource: textual(check.path("resource")),
+        suppressed_in_source: suppressed,
+    })
+}
+
+/// What checkov writes as the reason of a skip that gave none.
+const NO_REASON: &str = "No comment provided";
+
+/// `checkov:skip`, with the reason the author gave when there is one.
+fn suppression(check: &JsonNode) -> String {
+    let reason = textual(check.path("check_result").path("suppress_comment"));
+    match reason.as_deref().map(str::trim) {
+        Some(reason) if !reason.is_empty() && reason != NO_REASON => {
+            format!("checkov:skip: {reason}")
+        }
+        _ => "checkov:skip".to_owned(),
+    }
 }
 
 /// What checkov prints when no framework found anything to check.

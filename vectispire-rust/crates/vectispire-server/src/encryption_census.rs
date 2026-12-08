@@ -8,7 +8,7 @@
 //! key is removed.
 
 use crate::state::AppState;
-use vectispire_crypto::{Context, EncryptionKey, FORMAT_PREFIX, SecretState, open_with_any};
+use vectispire_crypto::{Context, FORMAT_PREFIX, Keyring, SecretState, open_with_any};
 use vectispire_domain::encryption_census::{Seal, Store, StoreCensus};
 use vectispire_domain::settings::Setting;
 use vectispire_domain::text::java_trim;
@@ -21,7 +21,7 @@ use vectispire_storage::{Result, settings};
 const VAULT_PREFIX: &str = "vault:";
 
 /// `EncryptionService.sealOf`: what a stored value is sealed under, without handing out what it holds.
-fn seal_of(keys: &[EncryptionKey], stored: Option<&str>, context: &Context) -> Seal {
+fn seal_of(keys: &Keyring, stored: Option<&str>, context: &Context) -> Seal {
     let value = java_trim(stored.unwrap_or_default());
     if value.is_empty() {
         return Seal::Empty;

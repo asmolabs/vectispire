@@ -35,8 +35,10 @@ pub struct SignOn<'a> {
     pub origin: Origin<'a>,
 }
 
-/// The hand-off session to open: keyed by the hand-off hash of the token the browser is handed — a hash
-/// the bearer route never computes, so the row opens nothing until it is exchanged.
+/// The hand-off to open: keyed by `handoff_hash_of` the token the browser is handed — `handoff:` and Base64,
+/// a key no session hash can be (those are 64 hexadecimal characters), and one the session lookup refuses
+/// besides ([`crate::sessions::find`]): the row opens nothing until it is exchanged. (The hexadecimal hash of
+/// `handoff:` and the token it once was is exactly what a bearer token `handoff:<token>` hashed to.)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewHandoff {
     pub token_hash: String,
@@ -152,7 +154,7 @@ pub async fn sign_on(
             if !request.rules.by_claim {
                 return Ok(Err(SignOnRefused::NotLinked));
             }
-            let name = match request.claimed.name_to_match() {
+            let name = match request.claimed.name_to_match(request.rules.claim) {
                 Ok(name) => name,
                 Err(refused) => return Ok(Err(refused)),
             };

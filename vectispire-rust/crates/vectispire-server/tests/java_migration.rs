@@ -29,7 +29,14 @@ async fn a_java_installation_becomes_a_rust_one() {
     let summary = outcome.unwrap_or_else(|e| panic!("{e}\n{}", log.join("\n")));
     assert_eq!(summary.java_version, migrate::BASELINE_JAVA_VERSION);
     assert!(summary.rows > 30, "{summary:?}");
-    assert_eq!(summary.rust_migrations, vec![2]);
+    // Every Rust migration after the baseline, as embedded — not a list to keep up by hand.
+    let after_baseline: Vec<u32> = migrate::migrations(target.engine())
+        .expect("migrations")
+        .iter()
+        .map(|m| m.version)
+        .filter(|version| *version > migrate::BASELINE)
+        .collect();
+    assert_eq!(summary.rust_migrations, after_baseline);
     assert!(
         log.iter().any(|l| l.starts_with("verified:")) && log.iter().any(|l| l.starts_with("done")),
         "{log:#?}"
@@ -85,7 +92,17 @@ async fn an_older_java_version_is_converted_through_javas_own_migrations() {
     )
     .await
     .expect("history");
-    assert_eq!(reached, ["JAVA_IMPORT", "BASELINE_REACHED", "SQL"]);
+    // The import, the baseline reached by Java's own files, then every Rust migration after it — read from
+    // the embedded ones, so that a new migration is not a new number here.
+    let after_baseline = migrate::migrations(target.engine())
+        .expect("migrations")
+        .iter()
+        .filter(|m| m.version > migrate::BASELINE)
+        .count();
+    assert!(after_baseline >= 1);
+    let mut expected = vec!["JAVA_IMPORT", "BASELINE_REACHED"];
+    expected.extend(std::iter::repeat_n("SQL", after_baseline));
+    assert_eq!(reached, expected);
     assert_eq!(
         App::on(&target).login("admin").await.status,
         axum::http::StatusCode::OK,

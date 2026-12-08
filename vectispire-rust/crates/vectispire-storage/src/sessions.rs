@@ -42,12 +42,20 @@ pub async fn insert(db: &Database, session: &Session, origin: Origin<'_>) -> Res
     })
 }
 
+/// The prefix of a single sign-on hand-off's key (`vectispire_crypto::handoff_hash_of`): hand-offs share this
+/// table with sessions, under keys no session hash can take.
+const HANDOFF: &str = "handoff:%";
+
+/// The session stored under `token_hash` — **never a hand-off**, whatever hash is asked for: a hand-off is
+/// traded once through the exchange, and is no bearer token.
 pub async fn find(db: &Database, token_hash: &str) -> Result<Option<Session>> {
     on!(db, |pool, engine| {
         Ok(sqlx::query_as::<_, Session>(&engine.sql(
-            "select token_hash, user_id, created_at, last_seen_at, expires_at from t_session where token_hash = ?",
+            "select token_hash, user_id, created_at, last_seen_at, expires_at from t_session
+              where token_hash = ? and token_hash not like ?",
         ))
         .bind(token_hash)
+        .bind(HANDOFF)
         .fetch_optional(pool)
         .await?)
     })
@@ -111,13 +119,15 @@ pub struct Handoff {
     pub ip_address: Option<String>,
 }
 
-/// The hand-off stored under `hash` — `handoff_hash_of`, a hash the bearer route never computes.
+/// The hand-off stored under `hash` — `handoff_hash_of`'s key, `handoff:` and Base64, which no session hash
+/// (64 hexadecimal characters) can be; and a session's row is never read as one.
 pub async fn handoff(db: &Database, hash: &str) -> Result<Option<Handoff>> {
     on!(db, |pool, engine| {
         Ok(sqlx::query_as::<_, Handoff>(&engine.sql(
-            "select user_id, created_at, user_agent, ip_address from t_session where token_hash = ?",
+            "select user_id, created_at, user_agent, ip_address from t_session where token_hash = ? and token_hash like ?",
         ))
         .bind(hash)
+        .bind(HANDOFF)
         .fetch_optional(pool)
         .await?)
     })
@@ -127,10 +137,13 @@ pub async fn handoff(db: &Database, hash: &str) -> Result<Option<Handoff>> {
 /// whose delete removed it gets a session.
 pub async fn consume(db: &Database, hash: &str) -> Result<bool> {
     on!(db, |pool, engine| {
-        let done = sqlx::query(&engine.sql("delete from t_session where token_hash = ?"))
-            .bind(hash)
-            .execute(pool)
-            .await?;
+        let done = sqlx::query(
+            &engine.sql("delete from t_session where token_hash = ? and token_hash like ?"),
+        )
+        .bind(hash)
+        .bind(HANDOFF)
+        .execute(pool)
+        .await?;
         Ok(done.rows_affected() == 1)
     })
 }

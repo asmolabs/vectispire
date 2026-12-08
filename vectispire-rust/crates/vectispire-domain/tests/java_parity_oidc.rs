@@ -6,7 +6,7 @@
 
 #![allow(clippy::expect_used, clippy::type_complexity)]
 
-use vectispire_domain::oidc::{Claimed, SecondFactorPolicy};
+use vectispire_domain::oidc::{Claimed, LinkClaim, SecondFactorPolicy};
 use vectispire_domain::return_path::ReturnPath;
 
 /// (preferred_username, email, email_verified, the name looked up or `!refusal`)
@@ -309,7 +309,7 @@ fn the_name_looked_up_is_the_jvms() {
             email: email.map(str::to_owned),
             email_verified: *verified,
         };
-        let got = match claimed.name_to_match() {
+        let got = match claimed.name_to_match(LinkClaim::Username) {
             Ok(name) => name.as_str().to_owned(),
             Err(refused) => format!("!{}", refused.code().wire_name()),
         };
@@ -328,7 +328,7 @@ fn the_collations_answer_is_checked_as_the_jvm_checks_it() {
             username: sought.map(str::to_owned),
             ..Claimed::default()
         };
-        let name = claimed.name_to_match().expect("a name");
+        let name = claimed.name_to_match(LinkClaim::Username).expect("a name");
         assert_eq!(name.as_str(), sought.expect("sought"), "already lowered");
         assert_eq!(
             name.is_name_of(found.expect("found")),

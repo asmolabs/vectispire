@@ -14,7 +14,7 @@ use http_body_util::BodyExt as _;
 use serde_json::{Value, json};
 use std::net::SocketAddr;
 use tower::ServiceExt as _;
-use vectispire_crypto::{Context, EncryptionKey, open, seal};
+use vectispire_crypto::{Context, EncryptionKey, Keyring, open, seal};
 use vectispire_domain::instant::Instant;
 use vectispire_domain::role::Role;
 use vectispire_domain::target::{RepositoryId, ScanTarget};
@@ -62,7 +62,7 @@ impl App {
         Self::with_keys(name, vec![key(1)]).await
     }
 
-    async fn with_keys(name: &str, keys: Vec<EncryptionKey>) -> Self {
+    async fn with_keys(name: &str, keys: impl Into<Keyring>) -> Self {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL")
             .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
         let db = fixtures::migrated_database(&url, &format!("vectispire_rust_credentials_{name}"))
@@ -517,6 +517,54 @@ async fn without_an_encryption_key_no_secret_is_stored() {
             .await
             .expect("count"),
         0
+    );
+}
+
+/// `ENCRYPTION_KEY` unset, a previous key set: what that key sealed opens — and reads as sealed under a
+/// previous key, not the current one — but nothing new is sealed under it. A key list whose first entry
+/// sealed made the retiring key the sealing one.
+#[tokio::test]
+async fn previous_keys_alone_open_but_never_seal() {
+    let app = App::with_keys("previous_only", Keyring::new(None, [key(2)])).await;
+    let id = "22222222-2222-4222-8222-222222222222";
+    let sealed = seal(&key(2), PEM, &Context::ssh_private_key(id)).expect("seal");
+    fixtures::execute(
+        &app.db,
+        &format!(
+            "insert into t_ssh_key (id, name, private_key, public_key, created_at)
+             values ('{id}', 'rotating', '{sealed}', null, '2026-09-01 09:00:00')"
+        ),
+    )
+    .await
+    .expect("key");
+    let listed = app.admin(Method::GET, "/api/v1/ssh-keys", None).await;
+    assert_eq!(
+        listed.body[0]["encryptionState"], "previous_key",
+        "{}",
+        listed.body
+    );
+
+    let refused = app
+        .admin(
+            Method::POST,
+            "/api/v1/ssh-keys",
+            Some(json!({"name": "k", "privateKey": PEM})),
+        )
+        .await;
+    assert_eq!(
+        (refused.status, refused.body["code"].as_str()),
+        (
+            StatusCode::PRECONDITION_FAILED,
+            Some("encryption-key-missing")
+        ),
+        "{}",
+        refused.body
+    );
+    assert_eq!(
+        fixtures::scalar(&app.db, "select count(*) from t_ssh_key")
+            .await
+            .expect("count"),
+        1
     );
 }
 

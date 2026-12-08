@@ -164,6 +164,13 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   for the coverage rule answers 503; the agent claims no scan it cannot run.
 - **Headers**: Java's CSP with `'wasm-unsafe-eval'` added and `base-uri 'none'`; no HSTS (an internal
   plain-HTTP origin must stay reachable; the TLS proxy sets it).
+- **The target must not configure its own audit — its files and its in-line comments.** The scanned tree is
+  the author's: a `.semgrepignore`, a `.gitleaksignore` or a `.checkov.yaml` leaves the clone
+  (`scanning::config_files`), and a `# nosemgrep`, a `gitleaks:allow` or a `#checkov:skip=` is reported,
+  marked `suppressed_in_source`, never obeyed (`--disable-nosem`, `--ignore-gitleaks-allow`, checkov's
+  `skipped_checks`). Obeyed, either one turns a commit into "ran, found nothing": the issue resolves and the
+  gate passes with no triage and no name. A new scanner, or a new version of one, is checked for both — and
+  the mark never moves the fingerprint, or the waived issue is recreated without its triage.
 
 ## Things that looked wrong and were Flyway's or a server's
 

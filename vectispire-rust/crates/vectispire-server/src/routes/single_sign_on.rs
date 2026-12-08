@@ -25,7 +25,7 @@ fn absent() -> Response {
 /// The browser handed to the provider; `returnUrl`, the page to come back to, remembered here.
 pub async fn start(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    client: Client,
     RawQuery(query): RawQuery,
 ) -> Response {
     let pairs = query_pairs(query.as_deref());
@@ -35,7 +35,7 @@ pub async fn start(
         .map(|(_, value)| value.as_str());
     let sign_on = std::sync::Arc::clone(&state.sign_on);
     sign_on
-        .start(&state, &headers, return_url)
+        .start(&state, &client, return_url)
         .await
         .unwrap_or_else(absent)
 }

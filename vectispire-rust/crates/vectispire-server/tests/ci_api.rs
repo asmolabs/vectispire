@@ -371,6 +371,8 @@ const ISSUE_VIEW: &[&str] = &[
     "ticketRef",
     "ticketAttachedBy",
     "ticketUrl",
+    // Rust's own, from 2.0.0: the waiver the scanned source wrote, shown rather than obeyed.
+    "suppressedInSource",
 ];
 
 fn problem(reply: &Reply) -> (StatusCode, &str, &str) {

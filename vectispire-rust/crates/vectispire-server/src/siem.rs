@@ -21,7 +21,7 @@ use crate::send::{JsonPost, JsonRequest, SendError};
 use crate::state::AppState;
 use axum::http::StatusCode;
 use std::sync::{Arc, OnceLock};
-use vectispire_crypto::{Context, EncryptionKey, FORMAT_PREFIX, SecretState, open_with_any};
+use vectispire_crypto::{Context, FORMAT_PREFIX, Keyring, SecretState, open_with_any};
 use vectispire_domain::instant::Instant;
 use vectispire_domain::notifications::jackson_json;
 use vectispire_domain::outbound::Policy;
@@ -137,7 +137,7 @@ impl Transports<'_> {
 pub struct Exporter<'a> {
     pub db: &'a Database,
     /// The installation's keys, current first.
-    pub keys: &'a [EncryptionKey],
+    pub keys: &'a Keyring,
     pub transports: Transports<'a>,
     /// The moment a pinned collector CA is checked current at.
     pub now: Instant,
@@ -328,7 +328,7 @@ pub struct UnreadableHeader;
 /// # Errors
 /// A ciphertext none of `keys` opens.
 pub fn read_header(
-    keys: &[EncryptionKey],
+    keys: &Keyring,
     stored: Option<&str>,
 ) -> Result<Option<String>, UnreadableHeader> {
     let Some(value) = stored
@@ -434,7 +434,7 @@ pub async fn save(
     let sealed = match checked.header.as_deref() {
         None => None,
         Some(header) => {
-            let key = exporter.keys.first().ok_or_else(|| {
+            let key = exporter.keys.current().ok_or_else(|| {
                 ApiError::new(
                     StatusCode::SERVICE_UNAVAILABLE,
                     ProblemCode::EncryptionKeyMissing,

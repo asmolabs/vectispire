@@ -48,11 +48,20 @@ pub fn session_hash_of(presented: &str) -> String {
     sha256_hex(presented)
 }
 
-/// The stored form of a one-time handoff code — prefixed, so a handoff code presented as a
-/// session token matches no row.
+/// The prefix every stored hand-off key starts with.
+pub const HANDOFF_KEY_PREFIX: &str = "handoff:";
+
+/// The stored form of a one-time hand-off code: `handoff:` and the URL-safe Base64 of its SHA-256 — 51
+/// characters, **never the 64 hexadecimal ones [`session_hash_of`] answers**. Hand-offs share `t_session`
+/// with sessions, so the two keys must not meet whatever is presented: the hash of `handoff:` and the code,
+/// in hexadecimal as it once was, is exactly what a bearer token `handoff:<code>` hashed to, and the hand-off
+/// opened as a session. A key with a colon in it is now out of any session lookup's reach, and the session
+/// lookup refuses such a key besides.
 #[must_use]
 pub fn handoff_hash_of(presented: &str) -> String {
-    sha256_hex(format!("handoff:{presented}"))
+    let digest =
+        vectispire_domain::digest::sha256(&[HANDOFF_KEY_PREFIX.as_bytes(), presented.as_bytes()]);
+    format!("{HANDOFF_KEY_PREFIX}{}", URL_SAFE_NO_PAD.encode(digest))
 }
 
 /// An integration key just issued: the full key, shown once and never stored, and its prefix, stored
@@ -92,6 +101,21 @@ mod tests {
         assert_eq!(issued.token.len(), 43);
         assert_eq!(issued.hash, session_hash_of(&issued.token));
         assert_ne!(issued.hash, handoff_hash_of(&issued.token));
+        // Whatever a bearer presents, its hash is never a hand-off's key: not even `handoff:<code>`.
+        let handoff = handoff_hash_of(&issued.token);
+        assert_ne!(
+            session_hash_of(&format!("handoff:{}", issued.token)),
+            handoff
+        );
+        assert!(
+            handoff.starts_with(HANDOFF_KEY_PREFIX) && handoff.len() <= 64,
+            "{handoff}"
+        );
+        assert!(
+            session_hash_of(&handoff)
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit())
+        );
         assert_eq!(format!("{issued:?}"), "IssuedToken(<redacted>)");
     }
 }

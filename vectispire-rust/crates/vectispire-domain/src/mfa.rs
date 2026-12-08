@@ -17,6 +17,12 @@ pub const MAX_CHALLENGE_ATTEMPTS: i64 = 3;
 /// leaves one, and an abandoned sign-in leaks it until it expires: past this, refuse rather than grow.
 pub const MAX_LIVE_CHALLENGES: i64 = 10_000;
 
+/// How many challenges one account keeps waiting: a new one drops its oldest past this. **One account must
+/// not fill [`MAX_LIVE_CHALLENGES`]**: whoever knows one password — their own — could otherwise sign in in a
+/// loop until every other account with a second factor is refused its challenge. Three covers a person
+/// signing in from a laptop, a phone and a second tab at once.
+pub const CHALLENGES_PER_ACCOUNT: usize = 3;
+
 /// How long the code may take to arrive after the password.
 pub const CHALLENGE_LIFETIME: Duration = Duration::seconds(300);
 

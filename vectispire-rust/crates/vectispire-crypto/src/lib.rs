@@ -9,6 +9,7 @@ pub mod attestation;
 mod cipher;
 pub mod cosign;
 mod key;
+mod keyring;
 pub mod oidc;
 mod password;
 pub mod sealing;
@@ -18,12 +19,13 @@ pub mod totp;
 
 pub use cipher::{Context, Decrypted, FORMAT_PREFIX, SecretState, open, open_with_any, seal};
 pub use key::{EncryptionKey, KeyError, MIN_PASSPHRASE_LENGTH};
+pub use keyring::Keyring;
 pub use password::{
     PasswordError, hash_password, hash_password_with, needs_rehash, verify_password,
 };
 pub use token::{
-    API_KEY_PREFIX_LENGTH, IssuedApiKey, IssuedToken, handoff_hash_of, issue_api_key,
-    issue_session_token, random_bytes, session_hash_of,
+    API_KEY_PREFIX_LENGTH, HANDOFF_KEY_PREFIX, IssuedApiKey, IssuedToken, handoff_hash_of,
+    issue_api_key, issue_session_token, random_bytes, session_hash_of,
 };
 
 /// Compares two secrets without stopping at the first differing byte, whose position an

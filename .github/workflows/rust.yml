@@ -32,6 +32,40 @@ env:
   CARGO_PROFILE_TEST_DEBUG: line-tables-only
 
 jobs:
+  # **The secrets scan, on the Rust branches too**: ci.yml's `secrets` runs on `develop` and on pull requests,
+  # so a push to a Rust branch reached the remote unscanned until a pull request was opened. The same image,
+  # digest-pinned as in ci.yml, the same `.gitleaks.toml` and `.gitleaksignore`, and the same refusal of a run
+  # that read nothing. `HEAD` is the whole history of the pushed commit, so the pushed range is inside it
+  # whatever the push did — a force push included, whose `before` may no longer exist to start a range from.
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container:
+      image: zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+      options: --entrypoint=""
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The whole history: the scan reads commits, not the working tree.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: scan the pushed history, and refuse a scan that read nothing
+        run: |
+          # The checkout belongs to another user in this container: without this, git refuses it and
+          # gitleaks reports "0 commits scanned" and "no leaks found" (ci.yml, 2026-10-03).
+          git config --global --add safe.directory "$PWD"
+          status=0
+          gitleaks detect --source=. --config .gitleaks.toml --log-opts=HEAD --verbose > gitleaks.log 2>&1 || status=$?
+          cat gitleaks.log
+          sed "s/$(printf '\033')\[[0-9;]*m//g" gitleaks.log > gitleaks.txt
+          if grep -q ' ERR ' gitleaks.txt; then
+            echo "::error::gitleaks logged an error: the scan cannot be trusted"; exit 1
+          fi
+          if ! grep -Eq ' [1-9][0-9]* commits scanned' gitleaks.txt; then
+            echo "::error::gitleaks scanned no commit"; exit 1
+          fi
+          exit "$status"
+
   checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -40,6 +74,9 @@ jobs:
         working-directory: vectispire-rust
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No job pushes: the token is not left in .git/config for a build script or a test to read.
+          persist-credentials: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -112,6 +149,9 @@ jobs:
         working-directory: vectispire-rust
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No job pushes: the token is not left in .git/config for a build script or a test to read.
+          persist-credentials: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |

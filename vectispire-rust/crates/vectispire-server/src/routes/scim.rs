@@ -451,7 +451,11 @@ pub async fn delete_user(
     Path(raw): Path<String>,
 ) -> Scimmed<StatusCode> {
     let id = query_param::path_id(&raw)?;
-    let deleted = accounts::delete(&state.db, id, |account, _| {
+    let removal = accounts::Removal {
+        by: None,
+        at: state.clock.now(),
+    };
+    let deleted = accounts::delete(&state.db, id, removal, |account, _| {
         scim::require_provisionable(&account.username, account.role)
     })
     .await?;

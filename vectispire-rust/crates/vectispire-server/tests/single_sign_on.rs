@@ -28,12 +28,13 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use tower::ServiceExt as _;
 use vectispire_domain::instant::{Duration, Instant};
-use vectispire_domain::oidc::{LinkRules, SecondFactorPolicy};
+use vectispire_domain::oidc::{LinkClaim, LinkRules, SecondFactorPolicy};
 use vectispire_domain::role::Role;
 use vectispire_server::clock::Clock;
 use vectispire_server::outbound::Outbound;
+use vectispire_server::sign_in_bucket::SignInBucket;
 use vectispire_server::single_sign_on::{
-    ClientSecret, ProviderSettings, SignOnSettings, client_secret_basic,
+    ClientSecret, ProviderSettings, PublicOrigin, SignOnSettings, client_secret_basic,
 };
 use vectispire_server::{AppState, router};
 use vectispire_storage::{Database, fixtures, users};
@@ -293,6 +294,8 @@ struct App {
     clock: Clock,
 }
 
+/// A provider whose realm controls usernames, as most cases here read `preferred_username`: the default —
+/// a verified email only — has cases of its own.
 fn settings(provider: &Provider) -> SignOnSettings {
     SignOnSettings {
         provider: Some(ProviderSettings {
@@ -300,9 +303,13 @@ fn settings(provider: &Provider) -> SignOnSettings {
             client_id: CLIENT_ID.to_owned(),
             client_secret: ClientSecret::new(CLIENT_SECRET),
             name: "Keycloak".to_owned(),
-            public_url: Some(PUBLIC_URL.to_owned()),
+            public_url: PublicOrigin::parse(PUBLIC_URL).expect("https"),
             ca: None,
         }),
+        link: LinkRules {
+            claim: LinkClaim::Username,
+            ..LinkRules::default()
+        },
         ..SignOnSettings::default()
     }
 }
@@ -340,7 +347,18 @@ struct Started {
 }
 
 impl App {
+    /// A sign-in bucket no case here reaches but the bucket's own: the clock is fixed, so it never refills,
+    /// and a case signs on many times from one address.
     async fn new(name: &str, sign_on: SignOnSettings) -> Self {
+        Self::bucketed(
+            name,
+            sign_on,
+            SignInBucket::new(10_000, Duration::minutes(1)),
+        )
+        .await
+    }
+
+    async fn bucketed(name: &str, sign_on: SignOnSettings, bucket: SignInBucket) -> Self {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL")
             .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
         let db = fixtures::migrated_database(&url, &format!("vectispire_rust_sso_{name}"))
@@ -356,6 +374,8 @@ impl App {
         )
         .expect("state")
         .with_sign_on(sign_on)
+        .expect("not shared yet")
+        .with_sign_in_bucket(bucket)
         .expect("not shared yet");
         let router = router(state, None);
         Self { router, db, clock }
@@ -939,6 +959,7 @@ async fn the_operators_switches_decide_the_binding() {
         SignOnSettings {
             link: LinkRules {
                 by_claim: true,
+                claim: LinkClaim::Username,
                 privileged: true,
             },
             ..settings(&provider)
@@ -957,6 +978,7 @@ async fn the_operators_switches_decide_the_binding() {
         SignOnSettings {
             link: LinkRules {
                 by_claim: false,
+                claim: LinkClaim::Username,
                 privileged: false,
             },
             ..settings(&provider)
@@ -1331,22 +1353,23 @@ async fn the_user_info_fills_what_the_token_leaves_out() {
     );
 }
 
-/// A public client: no secret, its id in the body, PKCE its only proof. And with no public URL, the redirect
-/// URI follows the `Host` the browser used, as Spring built it — over plain HTTP, the cookies without `Secure`.
+/// A public client: no secret, its id in the body, PKCE its only proof. On a developer's machine — a plain
+/// HTTP public URL on loopback, the only plain one accepted — the cookies go without `Secure`; and the
+/// redirect URI is the configured origin's, never the `Host` the request named (Java followed it).
 #[tokio::test]
-async fn a_public_client_without_a_public_url() {
+async fn a_public_client_on_a_developers_machine() {
     let provider = Provider::start().await;
     let mut public = settings(&provider);
     if let Some(p) = public.provider.as_mut() {
         p.client_secret = None;
-        p.public_url = None;
+        p.public_url = PublicOrigin::parse("http://localhost:3180").expect("loopback");
     }
     let app = App::new("public_client", public).await;
     app.account("alice", Role::User).await;
     let started = app.start(None).await;
     assert_eq!(
-        started.query["redirect_uri"],
-        "http://vectispire.internal:3180/login/oauth2/code/oidc"
+        started.query["redirect_uri"], "http://localhost:3180/login/oauth2/code/oidc",
+        "the request's Host was vectispire.internal:3180"
     );
     assert!(!started.cookie.contains("Secure"), "{}", started.cookie);
     let landing = app.sign_on(&provider, None).await;
@@ -1424,7 +1447,7 @@ fn the_client_secret_basic_header_is_the_jvms() {
 /// continuously.
 #[tokio::test]
 async fn the_sign_in_doors_are_bucketed_per_address() {
-    let app = App::new("bucket", SignOnSettings::default()).await;
+    let app = App::bucketed("bucket", SignOnSettings::default(), SignInBucket::default()).await;
     // A name per attempt: the account throttle behind (five per account from a client) is not this case's.
     let tried = std::sync::atomic::AtomicUsize::new(0);
     let attempt = |peer: SocketAddr, path: &'static str| {
@@ -1512,6 +1535,79 @@ async fn the_sign_in_doors_are_bucketed_per_address() {
     );
 }
 
+/// Single sign-on's two browser routes are doors too: the start is anonymous and holds a request in memory
+/// until its callback, so a loop on it from one address is stopped at the eleventh request of the minute —
+/// the callback with it — while another address starts as usual.
+#[tokio::test]
+async fn the_single_sign_on_routes_are_bucketed_per_address() {
+    let provider = Provider::start().await;
+    let app = App::bucketed("sso_bucket", settings(&provider), SignInBucket::default()).await;
+    let start = |peer: SocketAddr, path: &'static str| {
+        let request = Request::builder()
+            .method(Method::GET)
+            .uri(path)
+            .body(Body::empty())
+            .expect("request");
+        app.send_from(peer, request)
+    };
+    let looping = SocketAddr::from(([10, 0, 0, 66], 4242));
+    for n in 0..10 {
+        assert_eq!(
+            start(looping, "/oauth2/authorization/oidc").await.0,
+            StatusCode::FOUND,
+            "start {n}"
+        );
+    }
+    let (status, _, problem) = start(looping, "/oauth2/authorization/oidc").await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{problem}");
+    assert_eq!(problem["code"], "rate-limited");
+    assert_eq!(
+        start(looping, "/login/oauth2/code/oidc?code=x&state=y")
+            .await
+            .0,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    assert_eq!(
+        start(
+            SocketAddr::from(([10, 0, 0, 8], 4242)),
+            "/oauth2/authorization/oidc"
+        )
+        .await
+        .0,
+        StatusCode::FOUND,
+        "another address is untouched"
+    );
+}
+
+/// By default a first sign-on links an account by an email address the provider verified, and by nothing
+/// else: a `preferred_username` is whatever the realm lets a person choose — `admin` included, in a realm
+/// with self-registration. Java linked by it first.
+#[tokio::test]
+async fn by_default_only_a_verified_email_links_an_account() {
+    let provider = Provider::start().await;
+    let mut defaults = settings(&provider);
+    defaults.link = LinkRules::default();
+    let app = App::new("verified_email", defaults).await;
+    app.account("alice", Role::User).await;
+    // The realm's claims say `preferred_username: alice` and nothing of an address.
+    refused_with(&app, &provider, "no_verified_email").await;
+    provider.script().claims = json!({"email": "alice", "email_verified": false});
+    refused_with(&app, &provider, "no_verified_email").await;
+    assert_eq!(app.bound_subject("alice").await, ["-"]);
+    assert_eq!(
+        app.audited("LOGIN_FAILURE").await[0],
+        "subject-alice | - | 10.0.0.7 | Single sign-on refused: The identity provider returned no email address it has verified, and an account is linked by a verified email only unless the realm controls usernames (vectispire.oidc.realm-controls-usernames)."
+    );
+    // A verified address names the account, whatever username comes beside it.
+    provider.script().claims =
+        json!({"preferred_username": "someone-else", "email": "Alice", "email_verified": true});
+    assert_eq!(
+        app.sign_on(&provider, None).await.location,
+        "/login?sso=complete"
+    );
+    assert_eq!(app.bound_subject("alice").await, ["subject-alice"]);
+}
+
 /// A realm behind a private CA (`VECTISPIRE_OIDC_CA`): reached through that CA alone, for the discovery, the
 /// keys, the token and the user info — never through the public roots, nor through another CA pinned in its
 /// place, which leave the sign-on failed before a byte of HTTP reached the provider.
@@ -1573,6 +1669,7 @@ fn the_provider_s_ca_is_read_at_the_start_and_refused_in_its_words() {
                 "https://keycloak.internal/realms/v",
             ),
             ("VECTISPIRE_OIDC_CLIENT_ID", "vectispire"),
+            ("VECTISPIRE_PUBLIC_URL", "https://vectispire.example"),
         ];
         vars.extend_from_slice(extra);
         vectispire_server::config::Config::from_lookup(

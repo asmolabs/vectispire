@@ -159,6 +159,7 @@ async fn write(
                 .bind(&row.tool_version)
                 .bind(*issue)
                 .bind(now.offset_date_time())
+                .bind(&row.suppressed_in_source)
                 .execute(&mut *transaction)
                 .await?;
         }
@@ -244,5 +245,5 @@ async fn write(
 const INSERT_FINDING: &str = "insert into t_finding (scan_id, type, source, identifier, severity, package_name, package_version, purl,
                         file_path, line, is_direct_dependency, owasp_category, epss_score, cvss_score, cvss_vector,
                         fix_state, fix_versions, link, is_kev, description, tool, tool_name, tool_version, issue_id,
-                        created_at)
-     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                        created_at, suppressed_in_source)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";

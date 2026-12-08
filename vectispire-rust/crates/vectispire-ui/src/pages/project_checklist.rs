@@ -493,7 +493,7 @@ pub fn RevisionHeader(lang: Lang, view: ChecklistView, latest: bool, writes: boo
         p { class: "muted", {if signed { Words::PDocumentSignedHint } else { Words::PDocumentUnsignedHint }.get(l)} }
         if signed {
             p { class: "muted", {Words::PVerifyIntro.get(l)} " "
-                a { href: "/api/v1/signing/public-key", download: "vectispire-signing-key.pub", {Words::PVerifyKeyLink.get(l)} } }
+                a { href: "/api/v1/crypto/public-key.pub", download: "vectispire-signing-key.pub", {Words::PVerifyKeyLink.get(l)} } }
             pre { class: "commands",
                 "cosign verify-blob --key vectispire-signing-key.pub --signature checklist.json.sig --insecure-ignore-tlog=true checklist.json\n"
                 "cosign verify-blob --key vectispire-signing-key.pub --signature checklist.xlsx.sig --insecure-ignore-tlog=true checklist.xlsx"

@@ -63,7 +63,7 @@ use crate::headers::security_headers;
 use crate::state::AppState;
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
-use axum::routing::{get, post};
+use axum::routing::{MethodRouter, get, post};
 use std::path::Path;
 use tower_http::services::{ServeDir, ServeFile};
 use vectispire_domain::problem::ProblemCode;
@@ -76,37 +76,113 @@ pub(crate) use compliance::estate as compliance_estate;
 /// is read, whatever its declared length.
 pub const DEFAULT_BODY_LIMIT: usize = 1024 * 1024;
 
+/// The routes as they are declared, each path recorded as it is added: the anonymous-route test reads this
+/// list from the router itself, so a handler added without its `Caller<R>` cannot be missed by a list written
+/// beside it. The only way into the router is [`Routes::route`] and [`Routes::merge`].
+#[derive(Debug)]
+pub struct Routes {
+    router: Router<AppState>,
+    paths: Vec<&'static str>,
+}
+
+impl Routes {
+    fn new() -> Self {
+        Self {
+            router: Router::new(),
+            paths: Vec::new(),
+        }
+    }
+
+    fn route(mut self, path: &'static str, method: MethodRouter<AppState>) -> Self {
+        self.router = self.router.route(path, method);
+        self.paths.push(path);
+        self
+    }
+
+    fn merge(mut self, other: Self) -> Self {
+        self.router = self.router.merge(other.router);
+        self.paths.extend(other.paths);
+        self
+    }
+}
+
+/// Every path the router serves, as `router` declares it — methods are the router's to say (a 405 is a method
+/// it does not serve on that path).
+#[must_use]
+pub fn route_paths(state: &AppState) -> Vec<&'static str> {
+    api(state).paths
+}
+
 pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
     let ceiling = state.clone();
     let resolver = state.clone();
+    let api = api(&state).router.with_state(state);
+    let app = match ui_dir {
+        // The interface's routes are the client's: an unknown path under `/` is the page, which
+        // routes it; an unknown path under `/api` is a 404 problem (`api`'s last route).
+        Some(dir) => api
+            .fallback_service(ServeDir::new(dir).fallback(ServeFile::new(dir.join("index.html")))),
+        None => api.fallback(no_such_route),
+    };
+    app.layer(DefaultBodyLimit::max(DEFAULT_BODY_LIMIT))
+        // Every route, the interface's files included, as Java's chain filter sees every request.
+        .layer(axum::middleware::from_fn_with_state(
+            ceiling,
+            crate::bearer_ceiling::bearer_ceiling,
+        ))
+        // Outside every limiter and every handler: the client is resolved once, from the trusted proxies, before
+        // anything counts or records it (Java's `ClientAddressFilter`, at the head of the chain).
+        .layer(axum::middleware::from_fn_with_state(
+            resolver,
+            crate::client_address::resolve,
+        ))
+        .layer(axum::middleware::from_fn(security_headers))
+}
+
+/// Every route, unbound to a state.
+#[allow(clippy::too_many_lines)]
+fn api(state: &AppState) -> Routes {
     // Java's `LoginRateLimitFilter`, on the doors that verify a secret: per address, before anything runs.
     let doors = state.clone();
     let bucket = move || {
         axum::middleware::from_fn_with_state(doors.clone(), crate::sign_in_bucket::sign_in_bucket)
     };
-    let api = Router::new()
-        .route("/api/v1/auth/login", post(auth::login).layer(bucket()))
+    Routes::new()
+        .route(
+            "/api/v1/auth/login",
+            post(auth::login).route_layer(bucket()),
+        )
         .route("/api/v1/auth/methods", get(auth::methods))
         .route("/api/v1/auth/me", get(auth::me))
         .route("/api/v1/auth/session", axum::routing::delete(auth::logout))
         .route(
             "/api/v1/auth/change-password",
-            post(auth::change_password).layer(bucket()),
+            post(auth::change_password).route_layer(bucket()),
         )
         .route("/api/v1/auth/mfa/setup", post(mfa::setup))
         .route("/api/v1/auth/mfa/enable", post(mfa::enable))
         .route(
             "/api/v1/auth/mfa/disable",
-            post(mfa::disable).layer(bucket()),
+            post(mfa::disable).route_layer(bucket()),
         )
-        .route("/api/v1/auth/mfa/verify", post(mfa::verify).layer(bucket()))
+        .route(
+            "/api/v1/auth/mfa/verify",
+            post(mfa::verify).route_layer(bucket()),
+        )
         .route(
             "/api/v1/auth/session/exchange",
-            post(auth::exchange).layer(bucket()),
+            post(auth::exchange).route_layer(bucket()),
         )
-        // Single sign-on's browser routes, on Spring Security's paths: every realm lists the callback.
-        .route("/oauth2/authorization/oidc", get(single_sign_on::start))
-        .route("/login/oauth2/code/oidc", get(single_sign_on::callback))
+        // Single sign-on's browser routes, on Spring Security's paths: every realm lists the callback. Bucketed
+        // as the other doors: the start is anonymous and holds a request in memory, the callback trades a code.
+        .route(
+            "/oauth2/authorization/oidc",
+            get(single_sign_on::start).route_layer(bucket()),
+        )
+        .route(
+            "/login/oauth2/code/oidc",
+            get(single_sign_on::callback).route_layer(bucket()),
+        )
         .route("/api/v1/audit-log", get(audit::page))
         .route(
             "/api/v1/audit-log/operation-types",
@@ -889,28 +965,6 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
         .route("/actuator/encryption", get(health::encryption))
         // An unmapped API path, in Vectispire's words: deny by default.
         .route("/api/{*rest}", axum::routing::any(no_such_route))
-        .with_state(state);
-
-    let app = match ui_dir {
-        // The interface's routes are the client's: an unknown path under `/` is the page, which
-        // routes it; an unknown path under `/api` is a 404 problem, above.
-        Some(dir) => api
-            .fallback_service(ServeDir::new(dir).fallback(ServeFile::new(dir.join("index.html")))),
-        None => api.fallback(no_such_route),
-    };
-    app.layer(DefaultBodyLimit::max(DEFAULT_BODY_LIMIT))
-        // Every route, the interface's files included, as Java's chain filter sees every request.
-        .layer(axum::middleware::from_fn_with_state(
-            ceiling,
-            crate::bearer_ceiling::bearer_ceiling,
-        ))
-        // Outside every limiter and every handler: the client is resolved once, from the trusted proxies, before
-        // anything counts or records it (Java's `ClientAddressFilter`, at the head of the chain).
-        .layer(axum::middleware::from_fn_with_state(
-            resolver,
-            crate::client_address::resolve,
-        ))
-        .layer(axum::middleware::from_fn(security_headers))
 }
 
 async fn no_such_route() -> ApiError {

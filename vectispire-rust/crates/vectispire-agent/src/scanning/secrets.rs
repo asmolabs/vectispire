@@ -7,16 +7,31 @@
 //! **Never an empty list to mean "did not run"**: for the type that carries leaked credentials, a false
 //! resolution is the most expensive answer this product can give (decision 0007). Nothing but `[]` is
 //! believed as "no secret".
+//!
+//! **A `gitleaks:allow` comment does not hide a secret.** gitleaks drops a finding whose lines carry it,
+//! so a commit adding the comment beside a key resolved the issue and passed the gate, with no triage and
+//! no name on it — and the key still worked. `--ignore-gitleaks-allow` keeps every finding; the ones the
+//! comment would have dropped are marked [`ALLOW_SIGNATURE`] from the clone's own lines, so the person who
+//! triages sees that the author waived it. The mark never holds text from the line: the line holds the
+//! secret.
 
 use super::container::{ContainerRun, Containers, Mount, StepFailure};
 use super::images::GITLEAKS_ENTRYPOINT;
 use super::paths;
 use super::workspace::Workspace;
-use std::io::Read;
+use std::io::{BufRead, Read};
+use std::path::{Component, Path};
 use vectispire_domain::json_tree::JsonNode;
 use vectispire_domain::scan_artifacts::SecretFinding;
 
 const REPORT_FILENAME: &str = "vectispire-gitleaks-report.json";
+
+/// What gitleaks looks for on a finding's lines to drop it — and the mark such a finding carries.
+pub const ALLOW_SIGNATURE: &str = "gitleaks:allow";
+
+/// How much of one file is read looking for [`ALLOW_SIGNATURE`]: past it the finding is still reported,
+/// only unmarked.
+const MAX_MARKED_BYTES: u64 = 64 * 1024 * 1024;
 const LABEL: &str = "gitleaks (secret detection)";
 
 /// The secrets found; `Ok(None)` when the report could not be read back; a failure for anything the
@@ -45,6 +60,9 @@ pub async fn scan(
             format!("--report-path={}/{REPORT_FILENAME}", paths::MOUNT),
             // It exits 1 when it finds secrets — the expected result; any other code is a failure.
             "--exit-code=0".to_owned(),
+            // A `gitleaks:allow` in the target's source is its author's word, not a triage: the finding
+            // is reported, and marked below.
+            "--ignore-gitleaks-allow".to_owned(),
         ],
         // Writable: the container deposits its report there.
         vec![Mount::writable(workspace.root(), paths::MOUNT)],
@@ -65,7 +83,16 @@ pub async fn scan(
         // **Absent, not empty**: the container ran and may have found secrets; reading them failed.
         None => return Ok(None),
     };
-    read(&content).map(Some).ok_or_else(|| {
+    let clone = workspace.source();
+    // Reading the clone's lines is file I/O, off the runtime's threads.
+    let marked = tokio::task::spawn_blocking(move || {
+        read_marked(&content, |file, from, to| {
+            allowed_in_source(&clone, file, from, to).then(|| ALLOW_SIGNATURE.to_owned())
+        })
+    })
+    .await
+    .map_err(|failed| StepFailure::of(LABEL, format!("Its report could not be read: {failed}")))?;
+    marked.map(Some).ok_or_else(|| {
         StepFailure::of(
             LABEL,
             "gitleaks exited 0, and its report is not the JSON array of findings it writes — empty, truncated or of another shape; it is not read as a tree without secrets.",
@@ -149,6 +176,15 @@ fn same_file(_: &std::fs::Metadata, opened: &std::fs::Metadata) -> bool {
 /// The fields of an object stay leniently read: a version that drops one is a finding with less detail.
 #[must_use]
 pub fn read(content: &str) -> Option<Vec<SecretFinding>> {
+    read_marked(content, |_, _, _| None)
+}
+
+/// [`read`], each finding marked by `mark(file, start line, end line)` — the file as gitleaks names it,
+/// in the container.
+pub fn read_marked(
+    content: &str,
+    mark: impl Fn(&str, i32, i32) -> Option<String>,
+) -> Option<Vec<SecretFinding>> {
     let JsonNode::Array(findings) = JsonNode::read_entire(content).ok()? else {
         return None;
     };
@@ -156,6 +192,11 @@ pub fn read(content: &str) -> Option<Vec<SecretFinding>> {
         .iter()
         .map(|finding| {
             matches!(finding, JsonNode::Object(_)).then(|| SecretFinding {
+                suppressed_in_source: mark(
+                    &finding.path("File").text_or_empty(),
+                    finding.path("StartLine").as_int(0),
+                    finding.path("EndLine").as_int(0),
+                ),
                 rule: Some(finding.path("RuleID").text_or_empty()),
                 description: Some(finding.path("Description").text_or_empty()),
                 // The container's path, made relative to the clone — the tree's root, not the sub-path.
@@ -171,6 +212,95 @@ pub fn read(content: &str) -> Option<Vec<SecretFinding>> {
             })
         })
         .collect()
+}
+
+/// Whether lines `from..=to` of the file gitleaks names carry [`ALLOW_SIGNATURE`] — gitleaks' own test,
+/// a substring of the finding's lines.
+///
+/// **The clone is the author's**: the path must stay inside it, every directory on the way a directory
+/// and not a link, the file a regular file opened as examined — the [`super::source_files`] rule — and
+/// no more than [`MAX_MARKED_BYTES`] of it read. Whatever cannot be read leaves the finding unmarked,
+/// never unreported: the flag reported it, the mark only explains it.
+#[must_use]
+pub fn allowed_in_source(clone: &Path, container_file: &str, from: i32, to: i32) -> bool {
+    let (Ok(from), Ok(to)) = (usize::try_from(from), usize::try_from(to)) else {
+        return false;
+    };
+    if from == 0 || to < from {
+        return false;
+    }
+    let relative = paths::relative_to_source(Some(container_file), None);
+    let relative = Path::new(&relative);
+    if relative.as_os_str().is_empty()
+        || !relative
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)))
+    {
+        return false;
+    }
+    let mut directory = clone.to_path_buf();
+    if let Some(parent) = relative.parent() {
+        for part in parent.components() {
+            directory.push(part);
+            if !std::fs::symlink_metadata(&directory).is_ok_and(|m| m.file_type().is_dir()) {
+                return false;
+            }
+        }
+    }
+    let file = clone.join(relative);
+    let Ok(examined) = std::fs::symlink_metadata(&file) else {
+        return false;
+    };
+    let Ok(opened) = std::fs::File::open(&file) else {
+        return false;
+    };
+    if !examined.file_type().is_file()
+        || !opened
+            .metadata()
+            .is_ok_and(|metadata| same_file(&examined, &metadata))
+    {
+        return false;
+    }
+    lines_contain(
+        std::io::BufReader::new(opened.take(MAX_MARKED_BYTES)),
+        from,
+        to,
+        ALLOW_SIGNATURE.as_bytes(),
+    )
+}
+
+/// Whether `needle` appears on one of lines `from..=to` (1-based) of `reader`, read as a stream: a line
+/// of any length is never held whole. The needle holds no line break, so it never spans two lines.
+fn lines_contain(mut reader: impl BufRead, from: usize, to: usize, needle: &[u8]) -> bool {
+    let mut line = 1_usize;
+    let mut window: Vec<u8> = Vec::with_capacity(needle.len() + 1);
+    loop {
+        let chunk = match reader.fill_buf() {
+            Ok([]) | Err(_) => return false,
+            Ok(chunk) => chunk,
+        };
+        let length = chunk.len();
+        for &byte in chunk {
+            if byte == b'\n' {
+                line += 1;
+                window.clear();
+                if line > to {
+                    return false;
+                }
+                continue;
+            }
+            if line >= from {
+                window.push(byte);
+                if window.len() > needle.len() {
+                    window.remove(0);
+                }
+                if window == needle {
+                    return true;
+                }
+            }
+        }
+        reader.consume(length);
+    }
 }
 
 #[cfg(test)]

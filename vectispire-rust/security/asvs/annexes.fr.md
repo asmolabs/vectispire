@@ -138,6 +138,13 @@ attend une autre personne, et un changement de compte qui fait un approbateur �
 élévation, la réinitialisation du mot de passe d'un approbateur — attend un second administrateur
 indépendant.
 
+**Qui lève un constat** : une personne, par le triage (`Writer`, sous quatre yeux quand c'est exigé) — jamais
+l'arbre analysé. Les fichiers de configuration des scanners quittent le clone avant qu'aucun ne s'exécute
+(`.semgrepignore`, `.gitleaksignore`, `.checkov.yaml`), et leurs suppressions en ligne (`# nosemgrep`,
+`gitleaks:allow`, `#checkov:skip=`) sont rapportées au lieu d'être obéies, chaque constat marqué
+`suppressedInSource` avec l'empreinte qu'il a sans le commentaire : un commit ne peut ni résoudre un problème ni
+passer le gate en le levant.
+
 ### Inventaire cryptographique
 
 *V11.1.2*
@@ -159,7 +166,8 @@ indépendant.
 | Documents signés (export de projet, paquets de checklist, aides VEX/CSAF, lot de preuves, DSSE) | ECDSA P-256 avec SHA-256 (`p256`, RFC 6979) | signatures DER en base64 comme cosign les écrit ; PAE de DSSE ; identifiant = SHA-256 du SPKI | la clé de signature des documents : `VECTISPIRE_SIGNING_KEY`, ou générée et scellée (AES-256-GCM, liée à sa ligne) sous `ENCRYPTION_KEY` ; chaque moitié publique publiée, une clé révoquée ne vérifiant rien | `crates/vectispire-crypto/src/cosign.rs`, `crates/vectispire-server/src/signing.rs` |
 
 **Cycle de vie de `ENCRYPTION_KEY`** : fournie par fichier ou variable ; une clé de gabarit ou une phrase
-de moins de 20 caractères arrête le démarrage ; la rotation lit avec les clés précédentes et dit laquelle a
+de moins de 20 caractères arrête le démarrage ; elle seule scelle — des clés précédentes données sans elle
+ouvrent ce qu'elles ont scellé et ne scellent rien (`Keyring`) ; la rotation lit avec les clés précédentes et dit laquelle a
 ouvert une valeur ; un second facteur ouvert sous une clé précédente est rescellé sous la courante à sa
 prochaine vérification, la clé de signature au démarrage suivant, toute autre valeur quand elle est
 enregistrée à nouveau (`docs/*/KEY_ROTATION*`). Le recensement de Java est servi — `GET /actuator/encryption`,
@@ -182,7 +190,7 @@ est effacé à la libération et s'affiche comme l'identifiant de la clé.
 | De | Vers | Protocole | Authentification | Remarque |
 |---|---|---|---|---|
 | Navigateur | plan de contrôle | HTTPS via le proxy TLS | jeton porteur | même origine pour l'interface et l'API |
-| Plan de contrôle | base MySQL ou PostgreSQL | protocole du moteur, TLS si l'URL le demande | utilisateur et mot de passe de l'opérateur | seul `vectispire-storage` s'y connecte |
+| Plan de contrôle | base MySQL ou PostgreSQL | protocole du moteur ; TLS selon les options de l'URL ou `VECTISPIRE_DB_SSL_MODE` (vérification contre `VECTISPIRE_DB_SSL_ROOT_CERT` ou les racines publiques), **exigé** quand rien n'est dit et que l'hôte n'est ni local ni un nom à un seul label ; toute autre option d'URL refusée au démarrage | utilisateur et mot de passe de l'opérateur | seul `vectispire-storage` s'y connecte |
 | Agent | plan de contrôle | HTTPS (rustls) contre les racines publiques ou la seule AC que nomme `VECTISPIRE_TLS_CA_BUNDLE` ; HTTP accepté avec avertissement | clé d'agent en jeton porteur ; rapports signés (Ed25519) | long polling ; aucune redirection suivie ; identifiants délégués scellés pour l'agent |
 | Plan de contrôle | webhooks de notification, Slack, Teams, Discord, gestionnaires de tickets, forges, webhook SIEM, points d'accès des modèles, flux de menaces, fournisseur d'identité | HTTP(S) selon la configuration (HTTPS seul pour les forges) | celle de chaque destination (un jeton, un en-tête, des corps signés HMAC, le secret du client OIDC) | par la garde sortante et l'émetteur épinglé : chaque adresse vérifiée à chaque appel, la connexion épinglée, aucune redirection, 4 Mio et une échéance ; le fournisseur d'identité derrière la seule AC que nomme `VECTISPIRE_OIDC_CA`, si elle est donnée |
 | Plan de contrôle | le collecteur SIEM en syslog | UDP, TCP ou TLS | — | derrière la même garde ; TLS contre les racines publiques ou une AC épinglée |

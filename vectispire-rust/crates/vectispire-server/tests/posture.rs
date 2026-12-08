@@ -822,6 +822,26 @@ async fn the_evidence_bundle_is_verifiable_and_narrowed() {
     tampered.push(b' ');
     assert!(!key.verify(&tampered, &signature));
 
+    // The gate's register, newest first: one verdict of `api`, then the cap's worth of `other`'s after it. A
+    // read capped over the estate and narrowed afterwards would hand the key none of its own and call the
+    // section truncated.
+    let row = |id: usize, repository: i64, day: u8| {
+        format!(
+            "('00000000-0000-0000-0000-{id:012}', {repository}, false, 5, 1, 0, 0, 0, 0, 'high', 'GLOBAL', 3, false, '2026-06-{day:02} 10:00:00', null)"
+        )
+    };
+    let verdicts = "insert into t_gate_verdict (id, repo_id, passed, evaluated, violations, critical_count, high_count,
+                                     medium_count, low_count, fail_on_severity, policy_source, policy_version,
+                                     relaxations_ignored, decided_at, decided_by) values";
+    app.execute(&format!("{verdicts} {}", row(0, api, 1))).await;
+    let cap =
+        usize::try_from(vectispire_domain::compliance::bundle::VERDICT_READ_CAP).expect("cap");
+    for chunk in (1..=cap).collect::<Vec<_>>().chunks(500) {
+        let values: Vec<String> = chunk.iter().map(|id| row(*id, other, 10)).collect();
+        app.execute(&format!("{verdicts} {}", values.join(", ")))
+            .await;
+    }
+
     // A key restricted to one repository: its own archive, the estate's sections withheld and said so.
     let narrow = app
         .key_on("narrow", lead_id, "export", Some(("repository", api)))
@@ -847,6 +867,17 @@ async fn the_evidence_bundle_is_verifiable_and_narrowed() {
             "14_compliance_progression.json",
         ]
     );
+    let register: Value = serde_json::from_slice(
+        &read_entry(&zip, "09_gate_verdict_register.json").expect("the key's own register"),
+    )
+    .expect("json");
+    assert_eq!(
+        (register["total"].as_u64(), register["refused"].as_u64()),
+        (Some(1), Some(1)),
+        "the key's verdict, under the estate's newer ones: {}",
+        register["coverage"]
+    );
+    assert_eq!(register["coverage"]["truncated"], false);
     let narrowed: Value = serde_json::from_slice(
         &read_entry(&zip, "15_owasp_top10_coverage.json").expect("the key's own grid"),
     )

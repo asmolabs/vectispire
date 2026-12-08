@@ -417,7 +417,8 @@ fn an_issue_reads_with_its_sightings_and_its_history() {
 
     let mut detail = issue_json(serde_json::json!({
         "link": "javascript:alert(document.cookie)", "isDirectDependency": false, "triageStatus": "under_review",
-        "triageJustification": "component_not_present", "triagedBy": "admin"
+        "triageJustification": "component_not_present", "triagedBy": "admin",
+        "suppressedInSource": "checkov:skip: <b>logged elsewhere</b>"
     }));
     detail["sightings"] = serde_json::json!([
         {"scanId": 2, "status": "completed", "branch": "main", "version": "2.4.1",
@@ -446,10 +447,13 @@ fn an_issue_reads_with_its_sightings_and_its_history() {
         "Not affected → Under review — expired automatically",
         "Not shipped.",
         "No ticket attached.",
+        // The author's waiver, shown as text: it comes from the scanned tree.
+        "Suppressed in source — still open until someone triages it · checkov:skip: &#60;b&#62;logged elsewhere&#60;/b&#62;",
     ] {
         assert!(en.contains(expected), "{expected} missing from {en}");
     }
     assert!(!en.contains("javascript:"), "{en}");
+    assert!(!en.contains("<b>"), "{en}");
     let fr = render(Lang::Fr);
     assert!(
         fr.contains("expiré automatiquement") || fr.contains("expir"),

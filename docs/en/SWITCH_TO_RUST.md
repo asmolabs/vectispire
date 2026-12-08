@@ -48,10 +48,16 @@ export VECTISPIRE_MIGRATE_TO_USER=vectispire2  VECTISPIRE_MIGRATE_TO_PASSWORD_FI
 vectispire migrate --from jdbc:mysql://db:3306/vectispire --to jdbc:postgresql://pg:5432/vectispire2
 ```
 
-- `--from` and `--to` take Java's `jdbc:mysql://…` / `jdbc:postgresql://…` form, with the user and password
-  in `VECTISPIRE_MIGRATE_FROM_USER` / `_PASSWORD` (or `_PASSWORD_FILE`) and `VECTISPIRE_MIGRATE_TO_…`; or a
-  `mysql://user:password@host/db` / `postgres://…` URL. Prefer the variables: a password on a command line
-  is visible in every process list. The log never shows a password.
+- `--from` and `--to` take Java's `jdbc:mysql://…` / `jdbc:postgresql://…` form or a `mysql://host/db` /
+  `postgres://host/db` URL — **without a user or a password**, which are read from
+  `VECTISPIRE_MIGRATE_FROM_USER` / `_PASSWORD` (or `_PASSWORD_FILE`) and `VECTISPIRE_MIGRATE_TO_…` only. A URL
+  carrying credentials is refused: a command line is visible in every process list. The log never shows a
+  password.
+- TLS is each URL's own option — `sslMode=VERIFY_IDENTITY` or `useSSL`/`requireSSL` on MySQL, `sslmode=verify-full`
+  and `sslrootcert=/path/ca.pem` on PostgreSQL, or sqlx's `ssl-mode` / `ssl-ca`. With none, a database that is
+  neither on this machine nor reached by a one-label (container) name **requires TLS**; add `sslMode=DISABLED`
+  (MySQL) or `sslmode=disable` (PostgreSQL) to connect without it on purpose. Any other option in the URL is
+  refused, by name: nothing in it is ignored silently.
 - The source user only needs to read; a read-only account is a good idea.
 
 The log goes to standard output, a line per step, each table with its row count:
@@ -97,6 +103,27 @@ same mirror file: the chain's entries and hashes were copied unchanged. Everyone
 password; API keys keep working; sessions open at the switch remain valid until they expire.
 
 Started on the Java database by mistake, Vectispire 2 refuses it and names the command above.
+
+**Settings Vectispire 2 reads differently.** Each stops the start with a sentence naming the setting, so
+none is found later in production:
+
+- **The database URL's options.** Only the TLS ones are applied — Connector/J's `sslMode`, `useSSL`,
+  `requireSSL`, `verifyServerCertificate`, `allowPublicKeyRetrieval`; pgjdbc's `sslmode`, `ssl`,
+  `sslrootcert` — and any other is refused. A Java keystore (`trustCertificateKeyStoreUrl`, the Helm chart's
+  `truststore.p12`) is not read: give the server's CA as a PEM file in `VECTISPIRE_DB_SSL_ROOT_CERT`. TLS can
+  also be set beside the URL with `VECTISPIRE_DB_SSL_MODE` (`disabled`, `preferred`, `required`, `verify-ca`,
+  `verify-identity`); the two must agree. **With nothing said, a database that is not on loopback or a
+  one-label (container) name requires TLS**: set `VECTISPIRE_DB_SSL_MODE=disabled` if yours does not offer it.
+- **Single sign-on needs `VECTISPIRE_PUBLIC_URL`** (`https://…`; plain `http://` only on `localhost`). The
+  redirect URI is built on it — `<public URL>/login/oauth2/code/oidc`, which the realm must list — and its
+  cookies are `Secure`. Java followed the request's `Host` over plain HTTP.
+- **A first sign-on links an account by a verified email address only** — the account whose username is
+  that address. Linking by `preferred_username`, Java's rule, needs
+  `VECTISPIRE_OIDC_REALM_CONTROLS_USERNAMES=true`: set it only when the realm's administrators alone set
+  usernames (no self-registration, no user editing their own). Accounts already bound to their subject are
+  not affected.
+- **Only `ENCRYPTION_KEY` seals.** With it unset and `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS` set, the previous
+  keys open what they sealed, but no secret can be saved until `ENCRYPTION_KEY` is set.
 
 ## 5. Replace the Java agent with the Rust agent
 

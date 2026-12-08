@@ -245,6 +245,15 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
     )
     .await
     .expect("issue");
+    // The route answers with the issue as Rust reads it, which names a column of Rust's own (V3,
+    // `suppressed_in_source`): lent to the Java database for the call, and taken back before anything
+    // converts it — the Java schema stays Java's, the write and its audit entry are the route's.
+    fixtures::execute(
+        &db,
+        "alter table t_issue add column suppressed_in_source varchar(500)",
+    )
+    .await
+    .expect("lent");
     let triaged = app
         .as_admin(
             Method::POST,
@@ -254,6 +263,9 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
                         "comment": "Behind the gateway — « été »."})),
         )
         .await;
+    fixtures::execute(&db, "alter table t_issue drop column suppressed_in_source")
+        .await
+        .expect("taken back");
     assert_eq!(triaged.status, StatusCode::OK, "{}", triaged.body);
 
     // A checklist template with its source document (bytes), and a message waiting in the outbox.
@@ -310,15 +322,42 @@ pub async fn empty_target(url: &str, name: &str) -> (Database, String) {
     (db, fixtures::sibling(url, name))
 }
 
-/// `vectispire migrate --from <from> --to <to>`, its log kept.
+/// `vectispire migrate --from <from> --to <to>`, its log kept — each URL's user and password handed over as
+/// the command reads them, in `VECTISPIRE_MIGRATE_<FROM|TO>_USER` and `…_PASSWORD`: it refuses them on the
+/// command line.
 pub async fn convert(from: &str, to: &str) -> (Result<Summary, MigrationError>, Vec<String>) {
-    let none = |_: &str| None;
-    let from = Endpoint::parse(from, Side::From, &none).expect("source URL");
-    let to = Endpoint::parse(to, Side::To, &none).expect("target URL");
+    let (from, from_user, from_password) = credentials_apart(from);
+    let (to, to_user, to_password) = credentials_apart(to);
+    let environment = |name: &str| match name {
+        "VECTISPIRE_MIGRATE_FROM_USER" => from_user.clone(),
+        "VECTISPIRE_MIGRATE_FROM_PASSWORD" => from_password.clone(),
+        "VECTISPIRE_MIGRATE_TO_USER" => to_user.clone(),
+        "VECTISPIRE_MIGRATE_TO_PASSWORD" => to_password.clone(),
+        _ => None,
+    };
+    let from = Endpoint::parse(&from, Side::From, &environment).expect("source URL");
+    let to = Endpoint::parse(&to, Side::To, &environment).expect("target URL");
     let mut lines = Vec::new();
     let mut log = |line: &str| lines.push(line.to_owned());
-    let outcome = migration::run(&from, &to, vec![key()], &mut log).await;
+    let outcome = migration::run(&from, &to, vec![key()].into(), &mut log).await;
     (outcome, lines)
+}
+
+/// A test server's URL without its user and password, and the two, decoded.
+fn credentials_apart(url: &str) -> (String, Option<String>, Option<String>) {
+    let mut parsed = reqwest::Url::parse(url).expect("a database URL");
+    let decoded = |value: &str| {
+        reqwest::Url::parse(&format!("http://x/?v={value}"))
+            .ok()
+            .and_then(|u| u.query_pairs().next().map(|(_, v)| v.into_owned()))
+    };
+    let user = Some(parsed.username())
+        .filter(|u| !u.is_empty())
+        .and_then(decoded);
+    let password = parsed.password().and_then(decoded);
+    parsed.set_username("").expect("no user");
+    parsed.set_password(None).expect("no password");
+    (parsed.to_string(), user, password)
 }
 
 /// Every promise of the switch, on the converted database: a person signs in with the same password, a

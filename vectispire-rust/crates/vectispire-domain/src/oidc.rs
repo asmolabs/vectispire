@@ -7,6 +7,10 @@
 //! account to a subject is held to rules, because **a claim is whatever the realm lets people write** —
 //! in a realm with self-registration anybody can call themselves `admin`:
 //!
+//! - **a verified email only, unless the operator states that the realm controls usernames**
+//!   (`VECTISPIRE_OIDC_REALM_CONTROLS_USERNAMES`): a `preferred_username` is whatever the realm lets a person
+//!   choose, while an address the provider verified is one they own. Java linked by `preferred_username`
+//!   first, on by default;
 //! - no unverified email used as the name;
 //! - the name must be the account's, accent for accent — MySQL's collation finds `admin` for `ádmin`;
 //! - no privileged account bound on a claim unless the operator allows it
@@ -44,6 +48,8 @@ wire_enum! {
         NoIdentity => "no_identity",
         MfaRequired => "mfa_required",
         LocalMfa => "local_mfa",
+        /// Linking by a verified email only, and the provider stated none.
+        NoVerifiedEmail => "no_verified_email",
     }
 }
 
@@ -88,6 +94,10 @@ pub enum SignOnRefused {
         "The identity provider stated no second factor for this sign-on, and this deployment requires one."
     )]
     MfaRequired,
+    #[error(
+        "The identity provider returned no email address it has verified, and an account is linked by a verified email only unless the realm controls usernames (vectispire.oidc.realm-controls-usernames)."
+    )]
+    NoVerifiedEmail,
 }
 
 impl SignOnRefused {
@@ -104,6 +114,7 @@ impl SignOnRefused {
             Self::NoUsername => Refusal::NoUsername,
             Self::UnverifiedEmail => Refusal::UnverifiedEmail,
             Self::MfaRequired => Refusal::MfaRequired,
+            Self::NoVerifiedEmail => Refusal::NoVerifiedEmail,
         }
     }
 
@@ -160,27 +171,41 @@ pub struct Claimed {
 pub struct ClaimedName(String);
 
 impl Claimed {
-    /// Java's `nameToMatch`: the username, else a verified email, `String.trim` and
-    /// `toLowerCase(Locale.ROOT)`.
+    /// The name an account is looked up by, `String.trim` and `toLowerCase(Locale.ROOT)`: under
+    /// [`LinkClaim::Username`] Java's `nameToMatch` — the username, else a verified email; under
+    /// [`LinkClaim::VerifiedEmail`] the verified email alone, whatever username came with it.
     ///
     /// # Errors
-    /// [`SignOnRefused::NoUsername`] with neither, [`SignOnRefused::UnverifiedEmail`] with only an
-    /// unverified address.
-    pub fn name_to_match(&self) -> Result<ClaimedName, SignOnRefused> {
+    /// [`LinkClaim::Username`]: [`SignOnRefused::NoUsername`] with neither, [`SignOnRefused::UnverifiedEmail`]
+    /// with only an unverified address. [`LinkClaim::VerifiedEmail`]: [`SignOnRefused::NoVerifiedEmail`]
+    /// without a verified address.
+    pub fn name_to_match(&self, claim: LinkClaim) -> Result<ClaimedName, SignOnRefused> {
         let username = java_trim(self.username.as_deref().unwrap_or_default());
-        if !username.is_empty() {
+        if claim == LinkClaim::Username && !username.is_empty() {
             return Ok(ClaimedName(username.to_lowercase()));
         }
         let email = java_trim(self.email.as_deref().unwrap_or_default());
         if !email.is_empty() && self.email_verified {
             return Ok(ClaimedName(email.to_lowercase()));
         }
-        Err(if email.is_empty() {
-            SignOnRefused::NoUsername
-        } else {
-            SignOnRefused::UnverifiedEmail
+        Err(match claim {
+            LinkClaim::VerifiedEmail => SignOnRefused::NoVerifiedEmail,
+            LinkClaim::Username if email.is_empty() => SignOnRefused::NoUsername,
+            LinkClaim::Username => SignOnRefused::UnverifiedEmail,
         })
     }
+}
+
+/// Which claim a first sign-on looks an account up by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkClaim {
+    /// An email address the provider verified, matched against the account's username — the default. A realm
+    /// with self-registration, or one letting people edit their profile, lets anybody choose `admin` as their
+    /// `preferred_username`; it does not let them verify an address they do not own.
+    VerifiedEmail,
+    /// `preferred_username`, else a verified email — Java's rule — for a realm whose usernames only its
+    /// administrators set: `VECTISPIRE_OIDC_REALM_CONTROLS_USERNAMES`.
+    Username,
 }
 
 impl ClaimedName {
@@ -197,11 +222,14 @@ impl ClaimedName {
     }
 }
 
-/// The operator's two linking switches.
+/// The operator's linking switches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LinkRules {
     /// `vectispire.oidc.link-by-claim`: whether any account is bound on its first sign-on by a claim.
     pub by_claim: bool,
+    /// Which claim: a verified email unless `vectispire.oidc.realm-controls-usernames` says the realm's
+    /// usernames can be trusted.
+    pub claim: LinkClaim,
     /// `vectispire.oidc.link-privileged-accounts`: whether a privileged account may be.
     pub privileged: bool,
 }
@@ -210,6 +238,7 @@ impl Default for LinkRules {
     fn default() -> Self {
         Self {
             by_claim: true,
+            claim: LinkClaim::VerifiedEmail,
             privileged: false,
         }
     }
@@ -482,6 +511,7 @@ mod tests {
         // A local second factor is never traded for a claim, whatever the setting.
         let trusting = LinkRules {
             by_claim: true,
+            claim: LinkClaim::Username,
             privileged: true,
         };
         assert_eq!(
@@ -529,6 +559,45 @@ mod tests {
         );
         assert_eq!(SignOnRefused::Lowered.code(), Refusal::Privileged);
         assert_eq!(SignOnRefused::NotLinked.code().wire_name(), "no_account");
+    }
+
+    /// By default a first sign-on is linked by a verified email only: a `preferred_username` names an account
+    /// only where the operator states that the realm controls usernames.
+    #[test]
+    fn a_username_links_only_where_the_realm_controls_it() {
+        let claims = |username: Option<&str>, email: Option<&str>, verified: bool| Claimed {
+            username: username.map(str::to_owned),
+            email: email.map(str::to_owned),
+            email_verified: verified,
+        };
+        let name =
+            |claimed: &Claimed, claim| claimed.name_to_match(claim).map(|n| n.as_str().to_owned());
+        let admin = claims(Some("admin"), None, false);
+        assert_eq!(
+            name(&admin, LinkClaim::VerifiedEmail),
+            Err(SignOnRefused::NoVerifiedEmail),
+            "a chosen username names nothing by default"
+        );
+        assert_eq!(name(&admin, LinkClaim::Username).as_deref(), Ok("admin"));
+        let both = claims(Some("admin"), Some(" Alice@Example.org "), true);
+        assert_eq!(
+            name(&both, LinkClaim::VerifiedEmail).as_deref(),
+            Ok("alice@example.org"),
+            "the verified address, not the username beside it"
+        );
+        assert_eq!(name(&both, LinkClaim::Username).as_deref(), Ok("admin"));
+        assert_eq!(
+            name(
+                &claims(None, Some("alice@example.org"), false),
+                LinkClaim::VerifiedEmail
+            ),
+            Err(SignOnRefused::NoVerifiedEmail)
+        );
+        assert_eq!(LinkRules::default().claim, LinkClaim::VerifiedEmail);
+        assert_eq!(
+            SignOnRefused::NoVerifiedEmail.code().wire_name(),
+            "no_verified_email"
+        );
     }
 
     #[test]

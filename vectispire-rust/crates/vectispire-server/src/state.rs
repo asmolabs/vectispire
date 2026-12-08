@@ -10,7 +10,7 @@ use axum::http::StatusCode;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Semaphore;
-use vectispire_crypto::EncryptionKey;
+use vectispire_crypto::Keyring;
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::session::SessionPolicy;
 use vectispire_storage::Database;
@@ -25,7 +25,8 @@ pub struct Inner {
     pub db: Database,
     pub audit: AuditWriter,
     pub clock: Clock,
-    pub keys: Vec<EncryptionKey>,
+    /// `ENCRYPTION_KEY`, the only key that seals, and the previous ones a rotation still reads.
+    pub keys: Keyring,
     pub sessions: SessionPolicy,
     pub queue: vectispire_domain::queue::Policy,
     pub scanning: Scanning,
@@ -121,7 +122,7 @@ impl AppState {
     pub fn new(
         db: Database,
         clock: Clock,
-        keys: Vec<EncryptionKey>,
+        keys: impl Into<Keyring>,
     ) -> Result<Self, vectispire_crypto::PasswordError> {
         Self::with_scanning(db, clock, keys, Scanning::default())
     }
@@ -131,7 +132,7 @@ impl AppState {
     pub fn with_scanning(
         db: Database,
         clock: Clock,
-        keys: Vec<EncryptionKey>,
+        keys: impl Into<Keyring>,
         scanning: Scanning,
     ) -> Result<Self, vectispire_crypto::PasswordError> {
         Self::configured(db, clock, keys, scanning, Outbound::unrestricted())
@@ -140,7 +141,7 @@ impl AppState {
     pub fn configured(
         db: Database,
         clock: Clock,
-        keys: Vec<EncryptionKey>,
+        keys: impl Into<Keyring>,
         scanning: Scanning,
         outbound: Outbound,
     ) -> Result<Self, vectispire_crypto::PasswordError> {
@@ -153,7 +154,7 @@ impl AppState {
     pub fn assembled(
         db: Database,
         clock: Clock,
-        keys: Vec<EncryptionKey>,
+        keys: impl Into<Keyring>,
         scanning: Scanning,
         outbound: Outbound,
         http: Arc<dyn JsonPost>,
@@ -163,7 +164,7 @@ impl AppState {
             db,
             audit: AuditWriter::new(),
             clock,
-            keys,
+            keys: keys.into(),
             sessions: SessionPolicy::default(),
             queue: vectispire_domain::queue::Policy::default(),
             scanning,

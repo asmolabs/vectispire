@@ -131,6 +131,12 @@ restriction. A list is narrowed in the query, **before** paging; a target out of
 another person, and an account change that makes an approver — a creation, a raise, a reset of an approver's
 password — waits for a second, independent administrator.
 
+**Who waives a finding**: a person through triage (`Writer`, under four-eyes when required) — never the scanned
+tree. The scanners' configuration files leave the clone before any scanner runs (`.semgrepignore`,
+`.gitleaksignore`, `.checkov.yaml`), and their in-line suppressions (`# nosemgrep`, `gitleaks:allow`,
+`#checkov:skip=`) are reported rather than obeyed, each finding marked `suppressedInSource` with the fingerprint
+it has without the comment: a commit cannot resolve an issue or pass the gate by waiving it.
+
 ### Cryptographic inventory
 
 *V11.1.2*
@@ -152,7 +158,8 @@ password — waits for a second, independent administrator.
 | Signed documents (project export, checklist packages, VEX/CSAF helpers, the evidence bundle, DSSE) | ECDSA P-256 with SHA-256 (`p256`, RFC 6979) | DER signatures base64 as cosign writes them; DSSE's PAE; key id = SHA-256 of the SPKI | the document signing key: `VECTISPIRE_SIGNING_KEY`, or generated and sealed (AES-256-GCM, bound to its row) under `ENCRYPTION_KEY`; every public half published, a revoked one verifying nothing | `crates/vectispire-crypto/src/cosign.rs`, `crates/vectispire-server/src/signing.rs` |
 
 **`ENCRYPTION_KEY`'s life cycle**: supplied by file or variable; a template key or a passphrase under 20
-characters stops the start; rotation reads with the previous keys and says which one opened a value; a
+characters stops the start; only it seals — previous keys set without it open what they sealed and seal
+nothing (`Keyring`); rotation reads with the previous keys and says which one opened a value; a
 second factor opened under a previous key is re-sealed under the current one at its next check, the signing
 key at the next start, every other value when it is saved again (`docs/*/KEY_ROTATION*`). Java's census is
 served — `GET /actuator/encryption`, an administrator's session — counting each store's values per key and
@@ -173,7 +180,7 @@ verifying nothing. The secret scalar is zeroized on drop and prints as the key's
 | From | To | Protocol | Authentication | Note |
 |---|---|---|---|---|
 | Browser | control plane | HTTPS through the TLS proxy | bearer token | one origin for the interface and the API |
-| Control plane | MySQL or PostgreSQL | the engine's protocol, TLS when the URL asks for it | the operator's user and password | only `vectispire-storage` connects |
+| Control plane | MySQL or PostgreSQL | the engine's protocol; TLS as the URL's options or `VECTISPIRE_DB_SSL_MODE` say (verification against `VECTISPIRE_DB_SSL_ROOT_CERT` or the public roots), **required** when nothing says and the host is neither loopback nor a one-label name; any other URL option refused at start | the operator's user and password | only `vectispire-storage` connects |
 | Agent | control plane | HTTPS (rustls) against the public roots or the CA `VECTISPIRE_TLS_CA_BUNDLE` names alone; HTTP accepted with a warning | agent key as a bearer; reports signed (Ed25519) | long polling; no redirect followed; delegated credentials sealed for the agent |
 | Control plane | notification webhooks, Slack, Teams, Discord, trackers, forges, the SIEM webhook, model endpoints, threat feeds, the identity provider | HTTP(S) as configured (forges HTTPS only) | each destination's own (a token, a header, HMAC-signed bodies, the OIDC client's secret) | through the outbound guard and the pinned sender: every address checked at every call, the connection pinned, no redirect, 4 MiB and a deadline; the identity provider behind the CA `VECTISPIRE_OIDC_CA` names, alone, when set |
 | Control plane | the SIEM collector over syslog | UDP, TCP or TLS | — | behind the same guard; TLS against the public roots or a pinned CA |

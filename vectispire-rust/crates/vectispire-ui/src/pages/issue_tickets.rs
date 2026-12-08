@@ -4,7 +4,7 @@
 //! ([`vectispire_domain::role::Role::can_cause_effects`]); the server refuses anyone else anyway.
 
 use super::failure_text;
-use super::words::day;
+use super::words::{day, safe_href};
 use crate::api::Api;
 use crate::app::use_lang;
 use crate::i18n::Lang;
@@ -32,8 +32,14 @@ pub fn TicketLinkTable(lang: Lang, rows: Vec<IssueTicketView>) -> Element {
                     for row in rows.iter() {
                         tr { key: "{row.id}",
                             td { "{row.provider}" }
-                            // A link the reader opens: text, never markup from the API.
-                            td { a { href: "{row.ticket_url}", rel: "noopener noreferrer", target: "_blank", "{row.ticket_key}" } }
+                            // A link the reader opens only when it is a web address: an `href` is not escaped by
+                            // being an attribute, and a row written before the server checked may say `javascript:`.
+                            td {
+                                match safe_href(Some(&row.ticket_url)) {
+                                    Some(href) => rsx! { a { href: "{href}", rel: "noopener noreferrer", target: "_blank", "{row.ticket_key}" } },
+                                    None => rsx! { code { "{row.ticket_key}" } },
+                                }
+                            }
                             td { "{row.status}" }
                             td { {day(row.created_at)} }
                         }
@@ -41,6 +47,18 @@ pub fn TicketLinkTable(lang: Lang, rows: Vec<IssueTicketView>) -> Element {
                 }
             }
         }
+    }
+}
+
+/// The reference the issue carries: a link when its URL is a web address, the bare reference otherwise.
+#[component]
+pub fn TicketReference(lang: Lang, reference: Option<String>, url: Option<String>) -> Element {
+    match (reference, safe_href(url.as_deref())) {
+        (Some(reference), Some(href)) => {
+            rsx! { a { href: "{href}", rel: "noopener noreferrer", target: "_blank", "{reference}" } }
+        }
+        (Some(reference), None) => rsx! { code { "{reference}" } },
+        _ => rsx! { small { {Words::TicketsNone.get(lang)} } },
     }
 }
 
@@ -138,11 +156,7 @@ pub fn IssueTickets(
             }
             p {
                 strong { {Words::TicketsReference.get(l)} ": " }
-                match (&reference, &url) {
-                    (Some(reference), Some(url)) => rsx! { a { href: "{url}", rel: "noopener noreferrer", target: "_blank", "{reference}" } },
-                    (Some(reference), None) => rsx! { code { "{reference}" } },
-                    _ => rsx! { small { {Words::TicketsNone.get(l)} } },
-                }
+                TicketReference { lang: l, reference: reference.clone(), url: url.clone() }
             }
             if may_act {
                 form { class: "inline", onsubmit: attach,

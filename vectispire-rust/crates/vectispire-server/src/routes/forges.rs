@@ -414,7 +414,8 @@ pub async fn update(
         .await?;
         connection.apply(&probed, now);
     }
-    let resealed = opened.state == SecretState::PreviousKey;
+    // Re-sealed only under a current key: an edit made while only previous keys are set keeps the token as it is.
+    let resealed = opened.state == SecretState::PreviousKey && state.keys.current().is_some();
     if resealed {
         connection.sealed_token = sealed(&state, &opened.plain, &context)?;
     }

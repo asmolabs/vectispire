@@ -87,6 +87,10 @@ pub struct Grouped<'a> {
     /// Each identity once, in the order it first appears, with its first finding — the one an issue
     /// is created or refreshed from, as in Java.
     pub distinct: Vec<(Fingerprint, &'a ObservedFinding)>,
+    /// Beside each of `distinct`: the first in-source suppression among **all** its occurrences. Two
+    /// occurrences share an identity (a rule in a file, at two lines); one waived and one not is still a
+    /// waiver the person who triages must see, whichever came first.
+    pub suppressed_in_source: Vec<Option<&'a str>>,
 }
 
 impl<'a> Grouped<'a> {
@@ -105,15 +109,23 @@ impl<'a> Grouped<'a> {
             .collect::<Result<Vec<_>, _>>()?;
         let mut first: HashMap<&Fingerprint, usize> = HashMap::new();
         let mut distinct = Vec::new();
+        let mut suppressed_in_source: Vec<Option<&'a str>> = Vec::new();
         for (fingerprint, finding) in per_finding.iter().zip(findings) {
-            if !first.contains_key(fingerprint) {
-                first.insert(fingerprint, distinct.len());
+            let index = *first.entry(fingerprint).or_insert_with(|| {
                 distinct.push((fingerprint.clone(), finding));
+                suppressed_in_source.push(None);
+                distinct.len() - 1
+            });
+            if let Some(slot) = suppressed_in_source.get_mut(index)
+                && slot.is_none()
+            {
+                *slot = finding.suppressed_in_source.as_deref();
             }
         }
         Ok(Self {
             per_finding,
             distinct,
+            suppressed_in_source,
         })
     }
 }
@@ -243,6 +255,9 @@ pub struct Issue {
     pub tool_name: Option<String>,
     pub tool_version: Option<String>,
     pub description: Option<String>,
+    /// What its author wrote in the source to silence it, at its latest sighting — shown beside the
+    /// triage, which it never replaces. Set by [`Issue::waived_in_source`], once per sighting.
+    pub suppressed_in_source: Option<String>,
     pub state: IssueState,
     pub first_seen_at: Instant,
     pub last_seen_at: Instant,
@@ -322,6 +337,7 @@ impl Issue {
             tool_name: clipped.tool_name,
             tool_version: clipped.tool_version,
             description,
+            suppressed_in_source: None,
             state: IssueState::Open,
             first_seen_at: now,
             last_seen_at: now,
@@ -402,6 +418,13 @@ impl Issue {
         self.state = IssueState::Open;
         self.resolved_at = None;
         self.resolution_seconds = None;
+    }
+
+    /// The waiver the sighting's occurrences carry ([`Grouped::suppressed_in_source`]), clipped to its
+    /// column. **It follows the sighting, absent included**: a comment removed from the source stops
+    /// marking the issue, one added marks it — the mark says what the tree says now.
+    pub fn waived_in_source(&mut self, mark: Option<&str>) {
+        self.suppressed_in_source = clip(mark, 500);
     }
 
     /// Closes it and records how long it took — the state, the instant and the duration together,
@@ -565,6 +588,7 @@ mod tests {
             tool: None,
             tool_name: None,
             tool_version: None,
+            suppressed_in_source: None,
         }
     }
 
@@ -642,6 +666,39 @@ mod tests {
         assert_eq!(grouped.distinct.len(), 2);
         assert_eq!(grouped.distinct[0].1.identifier.as_deref(), Some("CVE-2"));
         assert_eq!(grouped.distinct[1].1.identifier.as_deref(), Some("CVE-1"));
+    }
+
+    #[test]
+    fn a_waiver_on_any_occurrence_marks_the_identity_and_never_moves_it() {
+        let waived = |mark: &str| {
+            let mut f = finding(FindingType::Sast, "rule");
+            f.suppressed_in_source = Some(mark.to_owned());
+            f
+        };
+        let obs = observation(vec![
+            finding(FindingType::Sast, "rule"),
+            waived("nosemgrep"),
+            waived("NOSEMGREP"),
+            finding(FindingType::Sast, "other"),
+        ]);
+        let grouped = Grouped::of(&obs).unwrap_or_else(|e| panic!("{e}"));
+        // The waiver is not in the fingerprint: the three occurrences are one identity.
+        assert_eq!(grouped.per_finding[0], grouped.per_finding[1]);
+        assert_eq!(grouped.distinct.len(), 2);
+        assert_eq!(grouped.suppressed_in_source, [Some("nosemgrep"), None]);
+        assert_eq!(
+            grouped.distinct[0].1.suppressed_in_source, None,
+            "the first occurrence is not the waived one"
+        );
+
+        let fingerprint = fingerprint_of(REPO, &obs.findings[0]).unwrap_or_else(|e| panic!("{e}"));
+        let mut issue = Issue::opened(REPO, &fingerprint, &obs.findings[1], None, None, now());
+        assert_eq!(
+            issue.suppressed_in_source, None,
+            "set per sighting, by the fold"
+        );
+        issue.waived_in_source(Some(&"x".repeat(600)));
+        assert_eq!(issue.suppressed_in_source.map(|m| m.len()), Some(500));
     }
 
     #[test]

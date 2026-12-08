@@ -111,8 +111,7 @@ async fn the_history_is_the_one_flyway_writes() {
 
 /// The tables no schema comparison looks at: the migrators' own, and what Rust's migrations after the
 /// baseline add.
-const NOT_JAVAS: &str =
-    "('flyway_schema_history', 'vectispire_schema_history', 't_schema_milestone')";
+const NOT_JAVAS: &str = "('flyway_schema_history', 'vectispire_schema_history', 't_schema_milestone', 't_administrator_removal')";
 
 /// Every column, index and constraint, one text line each, read from inside the database:
 /// PostgreSQL's catalogue describes the database it is connected to only.

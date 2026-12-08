@@ -15,9 +15,9 @@ use crate::auth::{Administrator, AnyAccount, Caller, GovernanceReader, ReadScope
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Params;
 use crate::state::AppState;
+use axum::Json;
 use axum::extract::{Path, State};
 use axum::routing::get;
-use axum::{Json, Router};
 use serde::Deserialize;
 use std::collections::BTreeSet;
 use vectispire_domain::compliance::SummaryScope;
@@ -45,8 +45,8 @@ use vectispire_domain::visibility::Visibility;
 use vectispire_storage::{gate, issues, posture as store, scans, settings, solutions};
 
 /// Every posture route, merged into the router by `routes::router`.
-pub fn routes() -> Router<AppState> {
-    Router::new()
+pub fn routes() -> super::Routes {
+    super::Routes::new()
         .route("/api/v1/dashboard", get(dashboard))
         .route("/api/v1/dashboard/trends", get(trends))
         .route(

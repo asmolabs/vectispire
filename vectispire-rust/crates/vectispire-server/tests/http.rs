@@ -149,244 +149,64 @@ impl App {
     }
 }
 
-/// Every route this router serves. A route added to the router and not here is not checked —
-/// so the list is compared to the router's answers for anonymous callers below.
-const ROUTES: &[(Method, &str)] = &[
-    (Method::POST, "/api/v1/auth/login"),
-    (Method::GET, "/api/v1/auth/methods"),
-    (Method::GET, "/api/v1/auth/me"),
-    (Method::DELETE, "/api/v1/auth/session"),
-    (Method::POST, "/api/v1/auth/change-password"),
-    // Single sign-on's browser routes: anonymous, and absent here — no provider is configured.
-    (Method::GET, "/oauth2/authorization/oidc"),
-    (Method::GET, "/login/oauth2/code/oidc"),
-    (Method::GET, "/api/v1/audit-log"),
-    (Method::GET, "/api/v1/audit-log/operation-types"),
-    (Method::GET, "/api/v1/audit-log/verify"),
-    (Method::GET, "/api/v1/compliance/summary"),
-    (Method::GET, "/api/v1/compliance/export.pdf"),
-    (Method::GET, "/api/v1/compliance/frameworks/dora"),
-    (Method::GET, "/api/v1/compliance/scope"),
-    (Method::PUT, "/api/v1/compliance/scope/repositories/1"),
-    (Method::PUT, "/api/v1/compliance/scope/containers/1"),
-    (Method::GET, "/api/v1/compliance/soa"),
-    (Method::GET, "/api/v1/compliance/soa/ISO_27001"),
-    (Method::GET, "/api/v1/compliance/history"),
-    (Method::GET, "/api/v1/compliance/evidence-bundle.zip"),
-    (Method::GET, "/api/v1/dashboard"),
-    (Method::GET, "/api/v1/dashboard/trends"),
-    (Method::GET, "/api/v1/dashboard/posture-analytics"),
-    (Method::GET, "/api/v1/security/overview"),
-    (Method::GET, "/api/v1/quality/overview"),
-    (Method::GET, "/api/v1/scorecards/global"),
-    (Method::GET, "/api/v1/scorecards/simulation"),
-    (Method::GET, "/api/v1/scorecards/repositories/1"),
-    (Method::GET, "/api/v1/scorecards/containers/1"),
-    (Method::GET, "/api/v1/remediation/debt"),
-    (Method::GET, "/api/v1/remediation/high-impact-fixes"),
-    (Method::GET, "/api/v1/remediation/coverage"),
-    (Method::GET, "/api/v1/remediation/distribution"),
-    (Method::GET, "/api/v1/projects/1/compliance"),
-    (Method::GET, "/api/v1/solutions/1/compliance"),
-    (Method::GET, "/api/v1/compliance/soa/reviews/overdue"),
-    (Method::PUT, "/api/v1/compliance/soa/ISO_27001/ISO-A.8.8"),
-    (Method::GET, "/api/v1/repositories"),
-    (Method::POST, "/api/v1/repositories"),
-    (Method::GET, "/api/v1/repositories/credentials"),
-    (Method::PATCH, "/api/v1/repositories/1"),
-    (Method::DELETE, "/api/v1/repositories/1"),
-    (Method::POST, "/api/v1/containers"),
-    (Method::PATCH, "/api/v1/containers/1"),
-    (Method::DELETE, "/api/v1/containers/1"),
-    (Method::GET, "/api/v1/ssh-keys"),
-    (Method::POST, "/api/v1/ssh-keys"),
-    (
-        Method::DELETE,
-        "/api/v1/ssh-keys/1b4e28ba-2fa1-11d2-883f-0016d3cca427",
-    ),
-    (Method::GET, "/api/v1/git-tokens"),
-    (Method::POST, "/api/v1/git-tokens"),
-    (
-        Method::DELETE,
-        "/api/v1/git-tokens/1b4e28ba-2fa1-11d2-883f-0016d3cca427",
-    ),
-    (Method::GET, "/api/v1/projects"),
-    (Method::PUT, "/api/v1/projects/1/repositories/1"),
-    (Method::DELETE, "/api/v1/projects/1/repositories/1"),
-    (Method::PUT, "/api/v1/projects/1/containers/1"),
-    (Method::DELETE, "/api/v1/projects/1/containers/1"),
-    (Method::GET, "/api/v1/projects/1"),
-    (Method::PATCH, "/api/v1/projects/1"),
-    (Method::DELETE, "/api/v1/projects/1"),
-    (Method::GET, "/api/v1/projects/1/components"),
-    (Method::GET, "/api/v1/solutions"),
-    (Method::POST, "/api/v1/solutions"),
-    (Method::PATCH, "/api/v1/solutions/1"),
-    (Method::DELETE, "/api/v1/solutions/1"),
-    (Method::POST, "/api/v1/solutions/1/projects"),
-    (Method::GET, "/actuator/health"),
-    (Method::POST, "/api/v1/gate"),
-    (Method::GET, "/api/v1/gate/policies"),
-    (Method::PUT, "/api/v1/gate/policies/global"),
-    (Method::PUT, "/api/v1/gate/policies/repository/1"),
-    (Method::DELETE, "/api/v1/gate/policies/repository/1"),
-    (Method::GET, "/api/v1/admin/agents"),
-    (Method::POST, "/api/v1/admin/agents"),
-    (
-        Method::PATCH,
-        "/api/v1/admin/agents/6f1c1a52-6a0e-4a35-9a43-0d3c2b1a0001",
-    ),
-    (
-        Method::DELETE,
-        "/api/v1/admin/agents/6f1c1a52-6a0e-4a35-9a43-0d3c2b1a0001",
-    ),
-    (
-        Method::PUT,
-        "/api/v1/admin/agents/6f1c1a52-6a0e-4a35-9a43-0d3c2b1a0001/signing-key",
-    ),
-    (
-        Method::DELETE,
-        "/api/v1/admin/agents/6f1c1a52-6a0e-4a35-9a43-0d3c2b1a0001/sealing-key",
-    ),
-    (Method::POST, "/api/v1/repositories/1/scan"),
-    (Method::GET, "/api/v1/containers"),
-    (Method::POST, "/api/v1/containers/1/scan"),
-    (Method::GET, "/api/v1/scans"),
-    (Method::GET, "/api/v1/scans/1"),
-    (Method::GET, "/api/v1/scans/1/sbom"),
-    (Method::GET, "/api/v1/issues"),
-    (Method::GET, "/api/v1/issues/1"),
-    (Method::GET, "/api/v1/gate/verdicts"),
-    (Method::GET, "/api/v1/targets/repository/1/issues.sarif"),
-    (Method::GET, "/api/v1/targets/repository/1/issues.csv"),
-    (Method::GET, "/api/v1/targets/repository/1/posture.pdf"),
-    (Method::GET, "/api/v1/history/repositories/1/export.pdf"),
-    (
-        Method::GET,
-        "/api/v1/repositories/1/owasp-review/export.pdf",
-    ),
-    (Method::GET, "/api/v1/targets/repository/1/issues.csaf.json"),
-    (Method::GET, "/api/v1/targets/repository/1/vex"),
-    (Method::GET, "/api/v1/csaf/scans/1/csaf.json"),
-    (Method::GET, "/api/v1/csaf/aggregate.json"),
-    (Method::GET, "/api/v1/vex/scans/1/openvex.json"),
-    (Method::GET, "/api/v1/vex/aggregate.json"),
-    (Method::GET, "/api/v1/cyclonedx/scans/1/cyclonedx-vex.json"),
-    (
-        Method::GET,
-        "/api/v1/cyclonedx/projects/1/cyclonedx-vex.json",
-    ),
-    (Method::GET, "/api/v1/cyclonedx/aggregate.json"),
-    (Method::GET, "/api/v1/repositories/1/sarif-imports"),
-    (Method::POST, "/api/v1/repositories/1/sarif-imports"),
-    (Method::GET, "/api/v1/repositories/1/build-sbom-imports"),
-    (Method::POST, "/api/v1/repositories/1/build-sbom-imports"),
-    (Method::GET, "/api/v1/repositories/1/coverage-imports"),
-    (Method::POST, "/api/v1/repositories/1/coverage-imports"),
-    (Method::GET, "/api/v1/repositories/1/test-report-imports"),
-    (Method::POST, "/api/v1/repositories/1/test-report-imports"),
-    (Method::POST, "/api/v1/issues/1/triage"),
-    (Method::POST, "/api/v1/issues/triage"),
-    (Method::GET, "/api/v1/issues/1/tickets"),
-    (Method::POST, "/api/v1/issues/1/tickets"),
-    (Method::PUT, "/api/v1/issues/1/ticket"),
-    (Method::GET, "/api/v1/integrations"),
-    (Method::PUT, "/api/v1/integrations/forge.gitlab/enabled"),
-    (Method::GET, "/api/v1/repositories/duplicates"),
-    (Method::GET, "/api/v1/repositories/1/apis"),
-    (Method::DELETE, "/api/v1/repositories/1/apis"),
-    (Method::GET, "/api/v1/repositories/1/apis/export/openapi"),
-    (Method::GET, "/api/v1/forge-connections"),
-    (Method::POST, "/api/v1/forge-connections"),
-    (Method::GET, "/api/v1/forge-connections/1"),
-    (Method::PATCH, "/api/v1/forge-connections/1"),
-    (Method::DELETE, "/api/v1/forge-connections/1"),
-    (Method::PUT, "/api/v1/forge-connections/1/token"),
-    (Method::GET, "/api/v1/forge-connections/1/discoveries"),
-    (Method::POST, "/api/v1/forge-connections/1/discoveries"),
-    (Method::GET, "/api/v1/forge-connections/1/discoveries/1"),
-    (
-        Method::GET,
-        "/api/v1/forge-connections/1/discoveries/1/repositories",
-    ),
-    (
-        Method::GET,
-        "/api/v1/forge-connections/1/discoveries/1/selection",
-    ),
-    (
-        Method::POST,
-        "/api/v1/forge-connections/1/discoveries/1/selection",
-    ),
-    (Method::POST, "/api/v1/forge-connections/1/imports/preview"),
-    (Method::POST, "/api/v1/forge-connections/1/imports"),
-    (Method::GET, "/api/v1/users"),
-    (Method::POST, "/api/v1/users"),
-    (Method::PATCH, "/api/v1/users/1"),
-    (Method::DELETE, "/api/v1/users/1"),
-    (
-        Method::DELETE,
-        "/api/v1/users/1/password-change-requirement",
-    ),
-    (Method::DELETE, "/api/v1/users/1/second-factor"),
-    (Method::GET, "/api/v1/users/1/targets"),
-    (Method::PUT, "/api/v1/users/1/targets"),
-    (Method::GET, "/api/v1/teams"),
-    (Method::POST, "/api/v1/teams"),
-    (Method::PATCH, "/api/v1/teams/1"),
-    (Method::DELETE, "/api/v1/teams/1"),
-    (Method::GET, "/api/v1/teams/1/members"),
-    (Method::PUT, "/api/v1/teams/1/members"),
-    (Method::GET, "/api/v1/teams/1/targets"),
-    (Method::PUT, "/api/v1/teams/1/targets"),
-    (Method::GET, "/api/v1/api-keys"),
-    (Method::POST, "/api/v1/api-keys"),
-    (Method::GET, "/api/v1/api-keys/targets"),
-    (
-        Method::DELETE,
-        "/api/v1/api-keys/1b4e28ba-2fa1-11d2-883f-0016d3cca427",
-    ),
-    (Method::GET, "/api/v1/sarif-sources"),
-    (Method::POST, "/api/v1/sarif-sources"),
-    (Method::PUT, "/api/v1/sarif-sources/1/enabled"),
-    (Method::DELETE, "/api/v1/sarif-sources/1"),
-    (Method::POST, "/api/v1/tickets/webhook/jira"),
-    (
-        Method::GET,
-        "/api/v1/scorecards/badges/aTokenNobodyIssued.svg",
-    ),
-    (Method::GET, "/api/v1/scorecards/repositories/1/badge"),
-    (Method::POST, "/api/v1/scorecards/repositories/1/badge"),
-    (Method::DELETE, "/api/v1/scorecards/repositories/1/badge"),
-    (Method::GET, "/scim/v2/Users"),
-    (Method::POST, "/scim/v2/Users"),
-    (Method::GET, "/scim/v2/Users/1"),
-    (Method::PUT, "/scim/v2/Users/1"),
-    (Method::PATCH, "/scim/v2/Users/1"),
-    (Method::DELETE, "/scim/v2/Users/1"),
-    (Method::GET, "/scim/v2/Groups"),
-    (Method::POST, "/scim/v2/Groups"),
-    (Method::GET, "/scim/v2/Groups/1"),
-    (Method::PUT, "/scim/v2/Groups/1"),
-    (Method::PATCH, "/scim/v2/Groups/1"),
-    (Method::DELETE, "/scim/v2/Groups/1"),
-    (Method::GET, "/api/v1/crypto/public-key.pub"),
-    (Method::GET, "/api/v1/crypto/public-keys"),
-    (Method::GET, "/api/v1/crypto/public-keys/abc.pub"),
-    (Method::POST, "/api/v1/crypto/verify"),
-    (Method::GET, "/api/v1/crypto/cosign-cli-helper"),
-    (Method::GET, "/api/v1/attestations/scans/1"),
-    (Method::GET, "/api/v1/projects/1/export"),
-    (Method::GET, "/api/v1/schemas/project-export/1"),
-    (Method::GET, "/api/v1/projects/1/checklists/1/document"),
-    (Method::GET, "/api/v1/projects/1/reports"),
-    (Method::POST, "/api/v1/projects/1/reports"),
-    (Method::GET, "/api/v1/projects/1/reports/1"),
-    (Method::GET, "/api/v1/projects/1/reports/1/document"),
-    (Method::GET, "/api/v1/report-documents/abc"),
+/// The methods a route may serve; the router answers 405 to the others on its path.
+const METHODS: [Method; 5] = [
+    Method::GET,
+    Method::POST,
+    Method::PUT,
+    Method::PATCH,
+    Method::DELETE,
 ];
 
-/// Whether `path` is a path of the route `pattern` (`{name}` matches one segment).
-fn routes_to(pattern: &str, path: &str) -> bool {
+/// A path of the route `pattern`: `1` for each `{name}` segment and for a `{*rest}`.
+fn concrete(pattern: &str) -> String {
+    pattern
+        .split('/')
+        .map(|segment| {
+            if segment.starts_with('{') {
+                "1"
+            } else {
+                segment
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// Every `"/api/…"` literal of the interface's source, query cut off: what a screen links to or calls.
+fn interface_api_paths() -> Vec<(String, String)> {
+    fn walk(dir: &std::path::Path, found: &mut Vec<(String, String)>) {
+        for entry in std::fs::read_dir(dir).expect("the interface's source") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                walk(&path, found);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                let source = std::fs::read_to_string(&path).expect("a source file");
+                for literal in source.split("\"/api/").skip(1) {
+                    let rest = literal.split('"').next().unwrap_or("");
+                    let path_only = rest.split('?').next().unwrap_or("");
+                    // A value formatted in after a segment's text (`versions{}`) is its query string.
+                    let path_only = path_only
+                        .split('/')
+                        .map(|segment| match segment.find('{') {
+                            Some(at) if at > 0 => &segment[..at],
+                            _ => segment,
+                        })
+                        .collect::<Vec<_>>()
+                        .join("/");
+                    found.push((path.display().to_string(), format!("/api/{path_only}")));
+                }
+            }
+        }
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../vectispire-ui/src");
+    let mut found = Vec::new();
+    walk(&root, &mut found);
+    found
+}
+
+/// Whether the interface's `path` (`{…}` where a value is formatted in) is a path of the route `pattern`.
+fn served_by(pattern: &str, path: &str) -> bool {
     let (pattern, path): (Vec<&str>, Vec<&str>) =
         (pattern.split('/').collect(), path.split('/').collect());
     pattern.len() == path.len()
@@ -396,36 +216,93 @@ fn routes_to(pattern: &str, path: &str) -> bool {
             .all(|(p, s)| p == s || (p.starts_with('{') && p.ends_with('}')))
 }
 
+/// The interface reaches the API only on routes the router serves: the checklist's "verify" link once pointed
+/// at a signing-key path that never existed, and nothing failed.
+#[tokio::test]
+async fn every_api_path_the_interface_names_is_served() {
+    let app = App::new("interface_paths").await;
+    let routes = vectispire_server::routes::route_paths(&app.state);
+    let paths = interface_api_paths();
+    assert!(paths.len() > 100, "{} paths read", paths.len());
+    let unserved: Vec<String> = paths
+        .iter()
+        .filter(|(_, path)| {
+            !routes
+                .iter()
+                .filter(|p| **p != "/api/{*rest}")
+                .any(|pattern| served_by(pattern, path))
+        })
+        .map(|(file, path)| format!("{path} ({file})"))
+        .collect();
+    assert!(unserved.is_empty(), "{unserved:#?}");
+    // The signing key the checklist links to, fetched as the link fetches it: with no session.
+    let (status, _, problem) = app
+        .call(Method::GET, "/api/v1/crypto/public-key.pub", None, None)
+        .await;
+    assert_ne!(problem["code"], "no-such-route", "{status}");
+    assert!(
+        paths
+            .iter()
+            .any(|(_, p)| p == "/api/v1/crypto/public-key.pub")
+    );
+}
+
 #[tokio::test]
 async fn every_route_refuses_the_anonymous_unless_listed() {
     let app = App::new("anonymous").await;
-    for (method, path) in ROUTES {
-        let body = (*method == Method::POST || *method == Method::PUT).then(|| json!({}));
-        let (status, headers, problem) = app.call(method.clone(), path, None, body).await;
-        let listed = ANONYMOUS
-            .iter()
-            .any(|(m, p)| m == method && routes_to(p, path));
-        let unauthenticated = problem["detail"]
-            .as_str()
-            .is_some_and(|d| d.starts_with("Authentication required"));
-        if listed {
-            // A sign-in with no credentials is a 401 of its own ("Invalid credentials."), never the
-            // refusal of a route that wanted a session.
+    // The router's own list, recorded as `routes::router` declares each route — never a list written here, which
+    // a new handler without its `Caller<R>` would simply not be on. The methods are the router's answer.
+    let paths = vectispire_server::routes::route_paths(&app.state);
+    let mut served = Vec::new();
+    for pattern in paths.iter().filter(|p| **p != "/api/{*rest}") {
+        let path = concrete(pattern);
+        let before = served.len();
+        for method in METHODS {
+            // The sign-in doors' throttle counts every request to their path, a wrong method included: an hour
+            // between probes refills it, so that what answers is the route's requirement, not the bucket.
+            app.clock.advance(Duration::hours(1));
+            let body =
+                matches!(method, Method::POST | Method::PUT | Method::PATCH).then(|| json!({}));
+            let (status, headers, problem) = app.call(method.clone(), &path, None, body).await;
+            if status == StatusCode::METHOD_NOT_ALLOWED {
+                continue;
+            }
+            let listed = ANONYMOUS.iter().any(|(m, p)| *m == method && p == pattern);
+            // Refused for want of a credential — a session, an API key, an agent's key or the directory's token,
+            // each in its own sentence, all one code.
+            let unauthenticated =
+                status == StatusCode::UNAUTHORIZED && problem["code"] == "authentication-required";
+            if listed {
+                // A sign-in with no credentials is a 401 of its own ("Invalid credentials."), never the
+                // refusal of a route that wanted a session.
+                let asked_for_a_session = problem["detail"]
+                    .as_str()
+                    .is_some_and(|d| d.starts_with("Authentication required"));
+                assert!(
+                    !asked_for_a_session,
+                    "{method} {pattern} is listed as anonymous but asked for a session"
+                );
+            } else {
+                assert!(unauthenticated, "{method} {pattern}: {status} {problem}");
+                assert_eq!(headers[header::CONTENT_TYPE], "application/problem+json");
+            }
             assert!(
-                !unauthenticated,
-                "{method} {path} is listed as anonymous but asked for a session"
+                headers.contains_key(header::CONTENT_SECURITY_POLICY),
+                "{method} {pattern}: no CSP"
             );
-        } else {
-            assert!(unauthenticated, "{method} {path}: {problem}");
-            assert_eq!(status, StatusCode::UNAUTHORIZED);
-            assert_eq!(problem["code"], "authentication-required");
-            assert_eq!(headers[header::CONTENT_TYPE], "application/problem+json");
+            served.push((method, *pattern));
         }
+        assert!(served.len() > before, "{pattern} serves no method");
+    }
+    // Every exception names a route the router serves with that method: a stale entry is a hole waiting for a
+    // route to fall into it.
+    for (method, pattern) in ANONYMOUS {
         assert!(
-            headers.contains_key(header::CONTENT_SECURITY_POLICY),
-            "{method} {path}: no CSP"
+            served.iter().any(|(m, p)| m == method && p == pattern),
+            "{method} {pattern} is listed as anonymous and not served"
         );
     }
+    assert!(served.len() > 300, "{} routes probed", served.len());
     // Deny by default: an unmapped API path is a 404 problem, not a page.
     let (status, _, problem) = app
         .call(Method::GET, "/api/v1/nothing-here", None, None)
@@ -441,6 +318,51 @@ async fn every_route_refuses_the_anonymous_unless_listed() {
             .2["status"],
         "UP"
     );
+}
+
+/// ASVS V15.3.3: a body binds onto the fields its request type names and nothing else. A user changing a
+/// password and slipping in a role, another account's id and the flags an administrator sets changes the
+/// password, and nothing those members name.
+#[tokio::test]
+async fn an_extra_privileged_member_in_a_body_changes_nothing() {
+    let app = App::new("mass_assignment").await;
+    let root = app.account("root", Role::Admin, false).await;
+    app.account("mallory", Role::User, false).await;
+    let token = app.token("mallory").await;
+    let (status, _, changed) = app
+        .call(
+            Method::POST,
+            "/api/v1/auth/change-password",
+            Some(&token),
+            Some(json!({
+                "current_password": PASSWORD,
+                "new_password": "another long passphrase",
+                "role": "SUPERUSER",
+                "id": root,
+                "username": "root",
+                "is_active": true,
+                "mustChangePassword": true,
+                "mfaEnabled": false,
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    let (_, _, me) = app
+        .call(Method::GET, "/api/v1/auth/me", Some(&token), None)
+        .await;
+    assert_eq!(
+        (
+            me["username"].as_str(),
+            me["role"].as_str(),
+            me["mustChangePassword"].as_bool()
+        ),
+        (Some("mallory"), Some("USER"), Some(false)),
+        "{me}"
+    );
+    // The other account's password is untouched, and so is its role.
+    let (status, body) = app.login("root", PASSWORD).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["user"]["role"], "ADMIN");
 }
 
 #[tokio::test]

@@ -45,9 +45,11 @@ RULES = {
         "Dioxus échappe tout texte interpolé dans le HTML ; l'API ne répond que du JSON, avec son type de média, hormis ses documents. Dans les quatre PDF (`vectispire_server::pdf`), aucun texte n'est de la syntaxe PDF : une chaîne devient les indices sur deux octets de ses glyphes, écrits par pdf-writer, qui échappe toute chaîne qu'il écrit ; les documents ne portent aucune métadonnée.",
         f"{UI}/tests/render.rs, {SRV}/tests/java_parity_pdf.rs (the_face_draws_beyond_winansi)"),
     "V1.2.2": rule("done",
-        "URLs built from data: the interface puts only integers in query strings (`api.rs`); the database URL percent-encodes its user and password (`config.rs::encode`).",
-        "URL construites à partir de données : l'interface ne place que des entiers dans les paramètres (`api.rs`) ; l'URL de base de données encode en pourcentage l'utilisateur et le mot de passe (`config.rs::encode`).",
-        f"{SRV}/src/config.rs (tests::jdbc_urls_and_secret_files)"),
+        "URLs built from data: the interface puts only integers in query strings (`api.rs`); the database URL percent-encodes its user, its password "
+        "and its root certificate's path (`database_url.rs::encode`).",
+        "URL construites à partir de données : l'interface ne place que des entiers dans les paramètres (`api.rs`) ; l'URL de base de données encode "
+        "en pourcentage l'utilisateur, le mot de passe et le chemin du certificat racine (`database_url.rs::encode`).",
+        f"{SRV}/src/config.rs (tests::jdbc_urls_and_secret_files), {SRV}/src/database_url.rs (tests::the_jdbc_tls_options_are_translated)"),
     "V1.2.3": rule("done",
         "JSON is produced by `serde_json` from typed structs; no JSON or JavaScript is assembled by string concatenation.",
         "Le JSON est produit par `serde_json` à partir de structures typées ; aucun JSON ni JavaScript n'est assemblé par concaténation.",
@@ -131,9 +133,16 @@ RULES = {
         "`overflow-checks = true` dans le profil de release ; les conversions entre entiers passent par `try_from`, jamais `as`, quand la valeur vient de l'extérieur.",
         "Cargo.toml ([profile.release])"),
     "V1.4.3": rule("done", "Ownership frees memory; no raw pointer exists (no `unsafe`).", "La possession libère la mémoire ; aucun pointeur brut n'existe (pas d'`unsafe`)."),
-    "V1.5.1": rule("na",
-        "No XML is parsed today. To reassess with CycloneDX XML and the checklist workbooks (XLSX is XML).",
-        "Aucun XML n'est analysé aujourd'hui. À réévaluer avec CycloneDX XML et les classeurs de checklists (le XLSX est du XML)."),
+    "V1.5.1": rule("done",
+        "Every XML Vectispire reads — the coverage and test reports, the checklist workbooks (an XLSX is XML), a report plugin's output, the `pom.xml` the agent reads — goes through `imports::safe_xml`, on `quick-xml`, which has no DTD support: "
+        "no entity is defined and no DTD loaded or fetched; a DOCTYPE with an internal subset (external entities, a billion laughs) is refused outright, an undeclared entity is refused in text, "
+        "and nesting, attributes and the element count are bounded.",
+        "Tout XML que lit Vectispire — les rapports de couverture et de tests, les classeurs de checklists (un XLSX est du XML), la sortie d'un greffon de rapport, "
+        "le `pom.xml` que lit l'agent — passe par `imports::safe_xml`, sur `quick-xml`, "
+        "qui ne gère aucune DTD : aucune entité n'est définie, aucune DTD chargée ni récupérée ; un DOCTYPE à sous-ensemble interne (entités externes, « billion laughs ») est refusé d'emblée, "
+        "une entité non déclarée est refusée dans le texte, et l'imbrication, les attributs et le nombre d'éléments sont bornés.",
+        f"{DOM}/src/imports/safe_xml.rs (tests::a_named_dtd_is_tolerated_and_an_internal_subset_refused, "
+        "tests::an_undeclared_entity_is_refused_in_text_and_reads_as_nothing_in_an_attribute_under_a_named_dtd, tests::the_bounds)"),
     "V1.5.2": rule("done",
         "Deserialization is `serde` into concrete structs; no polymorphic type is chosen by the input, and unknown enum values are refused.",
         "La désérialisation se fait par `serde` vers des structures concrètes ; aucun type polymorphe n'est choisi par l'entrée, et les valeurs d'énumération inconnues sont refusées.",
@@ -159,9 +168,14 @@ RULES = {
         f"{HTTP} (sign_in_then_the_password_change_gate)"),
     "V2.2.3": rule("done", "`ListWindow` refuses an offset that is not a multiple of the limit, and an offset without a limit.", "`ListWindow` refuse un décalage qui n'est pas un multiple de la limite, et un décalage sans limite.", f"{DOM}/src/paging.rs (refuses_what_is_not_a_page)"),
     "V2.3.1": rule("done",
-        "An account that owes a password change reaches `me`, sign-out and the change only (`OwnAccount`); every other route answers 403 `password-change-required`.",
-        "Un compte qui doit changer son mot de passe n'atteint que `me`, la déconnexion et le changement (`OwnAccount`) ; toute autre route répond 403 `password-change-required`.",
-        f"{HTTP} (sign_in_then_the_password_change_gate)"),
+        "An account that owes a password change reaches `me`, sign-out and the change only (`OwnAccount`); every other route answers 403 `password-change-required`. "
+        "A finding leaves the backlog only through its steps — triage by a person, or a scan that no longer sees it: a waiver written in the scanned source "
+        "(`# nosemgrep`, `gitleaks:allow`, `#checkov:skip=`) is reported with its mark instead of obeyed, so a commit cannot skip triage and resolve the issue.",
+        "Un compte qui doit changer son mot de passe n'atteint que `me`, la déconnexion et le changement (`OwnAccount`) ; toute autre route répond 403 `password-change-required`. "
+        "Un constat ne quitte le backlog que par ses étapes — le triage par une personne, ou une analyse qui ne le voit plus : une levée écrite dans la source analysée "
+        "(`# nosemgrep`, `gitleaks:allow`, `#checkov:skip=`) est rapportée avec sa marque au lieu d'être obéie, si bien qu'un commit ne peut sauter le triage et résoudre le problème.",
+        f"{HTTP} (sign_in_then_the_password_change_gate), {AGT}/tests/suppressions.rs, {AGT}/tests/docker.rs (an_in_line_suppression_is_reported_marked_by_every_scanner), "
+        f"{SRV}/tests/source_suppressions.rs (a_finding_waived_in_source_keeps_its_issue_open_and_the_waiver_is_shown)"),
     "V2.3.2": rule("done", "The documented sign-in limits are what `throttle.rs` enforces.", "Les limites de connexion documentées sont celles qu'applique `throttle.rs`.", f"{HTTP} (failures_are_uniform_throttled_and_audited)"),
     "V2.3.3": rule("done",
         "Multi-step writes are one transaction: a password change with its session closures and key revocations, the first account with its setting, a gate policy version with the one it supersedes, an audit entry with its lock, a migration with its history row.",
@@ -197,13 +211,18 @@ RULES = {
         "Chaque réponse porte son `Content-Type`, `X-Content-Type-Options: nosniff` et la politique de sécurité du contenu ; les erreurs de l'API sont en `application/problem+json`.",
         f"{HTTP} (every_route_refuses_the_anonymous_unless_listed)"),
     "V3.2.2": rule("done",
-        "Text from the API is rendered as text nodes by Dioxus; `dangerous_inner_html` is not used anywhere in the interface.",
-        "Le texte venu de l'API est rendu en nœuds texte par Dioxus ; `dangerous_inner_html` n'est utilisé nulle part dans l'interface.",
-        f"{UI}/tests/render.rs"),
+        "Text from the API is rendered as text nodes by Dioxus, and attribute values escaped; `dangerous_inner_html` is used nowhere in the interface, which a test reads the sources for. "
+        "A link from the API is followed only when it is `http:` or `https:` (`pages::words::safe_href`), and the server refuses any other ticket URL.",
+        "Le texte venu de l'API est rendu en nœuds texte par Dioxus, et les valeurs d'attribut échappées ; `dangerous_inner_html` n'est utilisé nulle part dans l'interface, "
+        "ce qu'un test vérifie dans les sources. Un lien venu de l'API n'est suivi que s'il est en `http:` ou `https:` (`pages::words::safe_href`), et le serveur refuse toute autre URL de ticket.",
+        f"{UI}/tests/render_integrations.rs (api_text_is_rendered_as_text_and_no_component_injects_markup, a_ticket_url_becomes_a_link_only_when_it_is_a_web_address), "
+        f"{UI}/src/pages/words.rs (tests::only_web_links_are_followed), {DOM}/src/tickets/links.rs (tests::a_ticket_url_is_a_web_address_and_nothing_a_click_would_run)"),
     "V3.3.1": rule("deviation",
-        "The session is a bearer token in the interface's memory; the only cookies are single sign-on's — `zs_sso`, binding an authorization request to its browser, and `zs_handoff`, the one-minute hand-off. Both are `Secure` when `VECTISPIRE_PUBLIC_URL` is `https://`, and neither carries a `__Host-`/`__Secure-` prefix: a browser refuses such a cookie over plain HTTP, and an internal plain-HTTP origin must stay reachable (the same reason there is no HSTS). The names are Java's, which an upgraded installation's browsers may still hold.",
-        "La session est un jeton porteur en mémoire de l'interface ; les seuls cookies sont ceux de l'authentification unique — `zs_sso`, qui lie une demande d'autorisation à son navigateur, et `zs_handoff`, le passage de relais d'une minute. Tous deux sont `Secure` quand `VECTISPIRE_PUBLIC_URL` est en `https://`, et aucun ne porte de préfixe `__Host-`/`__Secure-` : un navigateur refuse un tel cookie en HTTP clair, et une origine interne en HTTP clair doit rester joignable (la raison même de l'absence de HSTS). Les noms sont ceux de Java, qu'un navigateur d'une installation mise à niveau peut encore détenir.",
-        f"{SRV}/tests/single_sign_on.rs (a_prepared_account_signs_on_and_trades_its_handoff_once, a_public_client_without_a_public_url)"),
+        "The session is a bearer token in the interface's memory; the only cookies are single sign-on's — `zs_sso`, binding an authorization request to its browser, and `zs_handoff`, the one-minute hand-off. Both are `Secure`: with a provider, `VECTISPIRE_PUBLIC_URL` is required and `https://` — plain HTTP only on this machine (`PublicOrigin`) —, and neither carries a `__Host-`/`__Secure-` prefix: a browser refuses such a cookie over plain HTTP, and an internal plain-HTTP origin must stay reachable (the same reason there is no HSTS). The names are Java's, which an upgraded installation's browsers may still hold.",
+        "La session est un jeton porteur en mémoire de l'interface ; les seuls cookies sont ceux de l'authentification unique — `zs_sso`, qui lie une demande d'autorisation à son navigateur, et `zs_handoff`, le passage de relais d'une minute. Tous deux sont `Secure` : avec un fournisseur, `VECTISPIRE_PUBLIC_URL` est exigée et en `https://` — HTTP en clair sur cette machine seulement (`PublicOrigin`) —, et aucun ne porte de préfixe `__Host-`/`__Secure-` : un navigateur refuse un tel cookie en HTTP clair, et une origine interne en HTTP clair doit rester joignable (la raison même de l'absence de HSTS). Les noms sont ceux de Java, qu'un navigateur d'une installation mise à niveau peut encore détenir.",
+        f"{SRV}/tests/single_sign_on.rs (a_prepared_account_signs_on_and_trades_its_handoff_once, a_public_client_on_a_developers_machine), "
+        f"{SRV}/src/single_sign_on.rs (tests::the_public_origin_is_https_or_this_machine), "
+        f"{SRV}/src/config.rs (tests::single_sign_on_needs_its_public_origin_and_trusts_usernames_only_when_told)"),
     "V3.3.2": rule("done",
         "Both single sign-on cookies are `SameSite=Lax`: the browser comes back from the provider's origin by a top-level navigation, which `Strict` would strip; a cross-site POST — the hand-off's exchange — never carries them. `zs_sso` is sent to the callback's path alone.",
         "Les deux cookies de l'authentification unique sont `SameSite=Lax` : le navigateur revient de l'origine du fournisseur par une navigation de premier niveau, que `Strict` dépouillerait ; un POST intersite — l'échange du relais — ne les porte jamais. `zs_sso` n'est envoyé qu'au chemin du rappel.",
@@ -356,15 +375,24 @@ RULES = {
         "that signed in to the account within `VECTISPIRE_SIGN_IN_KNOWN_CLIENT_RETENTION` (`t_sign_in_client`) goes on to the password, any other is refused "
         "`account-throttled` before any derivation unless it sends the second factor with the password — answered at a one-second deadline whatever was wrong. "
         "In front of them, Java's per-address bucket (`LoginRateLimitFilter`): ten attempts a minute per address (its /64 in IPv6) on every door that verifies a "
-        "secret, the hand-off's exchange included, before any lookup — per process, as Java's.",
+        "secret, the hand-off's exchange and single sign-on's start and callback included, before any lookup — per process, as Java's. The start holds an "
+        "authorization request in memory: each address keeps at most eight, a new one dropping its own oldest, and past ten thousand the oldest anywhere goes — "
+        "never a start refused, which one client could otherwise cause for everybody. The second factor's live challenges are three per account (a new one drops "
+        "the account's oldest) under the shared ceiling: one password, a person's own, cannot fill it for every other account.",
         "Les plafonds Java — 5 échecs par compte depuis un client, 50 depuis partout, 20 par client tous comptes confondus, 15 minutes, chacun réglable "
         "(`VECTISPIRE_SIGN_IN_FAILURES_*`) — répondus 429 avec `Retry-After`, **comptés dans `t_login_attempt` par toutes les instances** : chaque tentative écrit "
         "son échec et le valide avant de compter, si bien que des tentatives envoyées ensemble n'en admettent jamais plus que le plafond. Le plafond du compte depuis "
         "partout est un budget : au-delà, un client qui s'est connecté au compte depuis moins de `VECTISPIRE_SIGN_IN_KNOWN_CLIENT_RETENTION` (`t_sign_in_client`) "
         "va jusqu'au mot de passe, tout autre est refusé `account-throttled` avant toute dérivation sauf s'il envoie le second facteur avec le mot de passe — "
         "répondu à une échéance d'une seconde quoi qu'il fût faux. Devant eux, le seau par adresse de Java (`LoginRateLimitFilter`) : dix tentatives par minute et "
-        "par adresse (son /64 en IPv6) sur chaque porte qui vérifie un secret, l'échange du relais compris, avant toute recherche — par processus, comme en Java.",
-        f"{HTTP} (failures_are_uniform_throttled_and_audited), {SRV}/tests/single_sign_on.rs (the_sign_in_doors_are_bucketed_per_address), "
+        "par adresse (son /64 en IPv6) sur chaque porte qui vérifie un secret, l'échange du relais et le départ et le retour de l'authentification unique compris, "
+        "avant toute recherche — par processus, comme en Java. Le départ garde une demande d'autorisation en mémoire : chaque adresse en garde au plus huit, "
+        "une nouvelle évinçant sa plus ancienne, et au-delà de dix mille la plus ancienne de toutes part — jamais un départ refusé, ce qu'un seul client "
+        "pourrait sinon provoquer pour tous. Les défis du second facteur en attente sont trois par compte (un nouveau évince le plus ancien du compte) sous le "
+        "plafond commun : un mot de passe, le sien propre, ne peut le remplir pour tous les autres comptes.",
+        f"{HTTP} (failures_are_uniform_throttled_and_audited), {SRV}/tests/single_sign_on.rs (the_sign_in_doors_are_bucketed_per_address, "
+        f"the_single_sign_on_routes_are_bucketed_per_address), {SRV}/src/single_sign_on.rs (tests::one_address_cannot_deny_another), "
+        f"{STO}/tests/mfa_challenges.rs (one_account_cannot_fill_the_ceiling), "
         f"{SRV}/tests/deployment_controls.rs (two_instances_count_the_same_failures, attempts_sent_together_never_exceed_the_ceiling, "
         "past_the_budget_only_a_known_client_reaches_the_password, past_the_budget_the_second_factor_opens_the_way), "
         f"{DOM}/tests/java_parity_client_address.rs (every_counter_key_is_the_jvms)"),
@@ -416,9 +444,18 @@ RULES = {
         f"{CRY}/tests/java_parity.rs (the_window_and_the_reading_of_a_code_are_the_jvms), {SRV}/tests/access.rs (three_codes_a_challenge_five_an_account)"),
     "V6.6": rule("na", "No out-of-band authentication (SMS, push).", "Aucune authentification hors bande (SMS, push)."),
     "V6.8.1": rule("done",
-        "One identity provider. An account is identified by the provider's `sub`, bound once and never moved (`keycloak_id`, unique); the first binding by a claimed name is refused for a privileged account, one with a local second factor, one the directory lowered, a name the collation merely resembles — and altogether with `VECTISPIRE_OIDC_LINK_BY_CLAIM=false`.",
-        "Un seul fournisseur d'identité. Un compte est identifié par le `sub` du fournisseur, lié une fois et jamais déplacé (`keycloak_id`, unique) ; la première liaison par un nom revendiqué est refusée pour un compte privilégié, un compte à second facteur local, un compte que l'annuaire a rétrogradé, un nom que la collation ne fait que rapprocher — et entièrement avec `VECTISPIRE_OIDC_LINK_BY_CLAIM=false`.",
-        f"{SRV}/tests/single_sign_on.rs (the_binding_rules_hold_at_the_callback, the_operators_switches_decide_the_binding), {STO}/tests/sign_on.rs (concurrent_first_sign_ons_are_decided_under_the_lock)"),
+        "One identity provider. An account is identified by the provider's `sub`, bound once and never moved (`keycloak_id`, unique). The first binding "
+        "is made on an email address the provider verified — a `preferred_username` is whatever the realm lets a person choose, and counts only where "
+        "`VECTISPIRE_OIDC_REALM_CONTROLS_USERNAMES` states that the realm's administrators alone set usernames — and is refused for a privileged account, "
+        "one with a local second factor, one the directory lowered, a name the collation merely resembles; altogether with `VECTISPIRE_OIDC_LINK_BY_CLAIM=false`.",
+        "Un seul fournisseur d'identité. Un compte est identifié par le `sub` du fournisseur, lié une fois et jamais déplacé (`keycloak_id`, unique). La "
+        "première liaison se fait sur une adresse e-mail que le fournisseur a vérifiée — un `preferred_username` est ce que le royaume laisse chacun choisir, et "
+        "ne compte que si `VECTISPIRE_OIDC_REALM_CONTROLS_USERNAMES` déclare que seuls les administrateurs du royaume fixent les noms — et elle est refusée "
+        "pour un compte privilégié, un compte à second facteur local, un compte que l'annuaire a rétrogradé, un nom que la collation ne fait que rapprocher ; "
+        "entièrement avec `VECTISPIRE_OIDC_LINK_BY_CLAIM=false`.",
+        f"{SRV}/tests/single_sign_on.rs (the_binding_rules_hold_at_the_callback, the_operators_switches_decide_the_binding, "
+        f"by_default_only_a_verified_email_links_an_account), {DOM}/src/oidc.rs (tests::a_username_links_only_where_the_realm_controls_it), "
+        f"{STO}/tests/sign_on.rs (concurrent_first_sign_ons_are_decided_under_the_lock)"),
     "V6.8.2": rule("done",
         "Every ID token's signature is verified against the provider's published keys — RS256 only, `none`, `HS256`, a critical header or a key the token carries refused; an unsigned or forged token completes nothing.",
         "La signature de chaque jeton d'identité est vérifiée contre les clés publiées du fournisseur — RS256 seulement, `none`, `HS256`, un en-tête critique ou une clé portée par le jeton refusés ; un jeton non signé ou forgé n'aboutit à rien.",
@@ -495,8 +532,12 @@ RULES = {
         "Les règles par champ sont celles du catalogue des réglages : la valeur d'un identifiant ne sort pour personne, celle d'un secret pour un administrateur seulement ; qui peut modifier un champ est `Setting::writable_by` et le `plan` de l'enregistrement — les règles du gouverneur, les destinations de l'administrateur — refusé champ par champ, et une valeur masquée jamais comparée à une supposition.",
         f"{DOM}/src/settings/tests.rs (a_credential_leaves_for_nobody_and_a_secret_only_for_an_administrator, a_credentials_destination_moves_in_an_administrators_hands_only_when_it_moves), {SRV}/tests/configuration.rs (every_account_reads_the_catalogue_and_a_secret_only_reaches_an_administrator, the_governors_rules_and_the_administrators_destinations_are_theirs_alone)"),
     "V8.2.1": rule("done",
-        "Each handler names its requirement as a type, `Caller<R>`; the extractor refuses before the handler runs and audits `ACCESS_DENIED`. A route without it is anonymous and listed in `ANONYMOUS`, which a test holds against the router.",
-        "Chaque gestionnaire nomme son exigence par un type, `Caller<R>` ; l'extracteur refuse avant l'exécution du gestionnaire et audite `ACCESS_DENIED`. Une route sans lui est anonyme et listée dans `ANONYMOUS`, ce qu'un test confronte au routeur.",
+        "Each handler names its requirement as a type, `Caller<R>`; the extractor refuses before the handler runs and audits `ACCESS_DENIED`. A route without it is anonymous and listed in `ANONYMOUS`. "
+        "The test reads the router's own list — every path `routes::router` declares, recorded as it is built (`routes::route_paths`) — and every method the router serves on each, "
+        "so a new handler without its extractor fails it; an `ANONYMOUS` entry the router does not serve fails it too.",
+        "Chaque gestionnaire nomme son exigence par un type, `Caller<R>` ; l'extracteur refuse avant l'exécution du gestionnaire et audite `ACCESS_DENIED`. Une route sans lui est anonyme et listée dans `ANONYMOUS`. "
+        "Le test lit la liste du routeur lui-même — chaque chemin que déclare `routes::router`, enregistré à sa construction (`routes::route_paths`) — et chaque méthode que le routeur y sert, "
+        "si bien qu'un nouveau gestionnaire sans son extracteur le fait échouer ; une entrée d'`ANONYMOUS` que le routeur ne sert pas aussi.",
         f"{HTTP} (every_route_refuses_the_anonymous_unless_listed, a_role_marker_is_not_authorization)"),
     "V8.2.2": rule("done",
         "A role is not authorization over data: the caller's `Visibility` (own grants, teams', projects') narrows the query before paging, and a target outside it is answered 404, never 403; a project's report is asked only by a reader of the whole project (404 otherwise), and never by the governor, who acts under no rule (403).",
@@ -562,9 +603,11 @@ RULES = {
         "Un nonce de 96 octets par connexion, son empreinte envoyée, le `nonce` du jeton d'identité exigé égal.",
         f"{DOM}/src/oidc/id_token.rs (tests::every_claim_is_held_as_spring_holds_it), {SRV}/tests/single_sign_on.rs (the_id_token_is_held_to_its_signature_and_claims)"),
     "V10.5.2": rule("done",
-        "The account is found by the token's `sub`, bound once and never moved; a name claim is read only to bind a first time, under the rules of V6.8.1.",
-        "Le compte est trouvé par le `sub` du jeton, lié une fois et jamais déplacé ; une revendication de nom n'est lue que pour une première liaison, selon les règles de V6.8.1.",
-        f"{SRV}/tests/single_sign_on.rs (a_prepared_account_signs_on_and_trades_its_handoff_once)"),
+        "The account is found by the token's `sub`, bound once and never moved; a claim is read only to bind a first time, under the rules of V6.8.1 — "
+        "a verified email by default, `preferred_username` only where the operator states the realm controls usernames.",
+        "Le compte est trouvé par le `sub` du jeton, lié une fois et jamais déplacé ; une revendication n'est lue que pour une première liaison, selon les "
+        "règles de V6.8.1 — une adresse vérifiée par défaut, `preferred_username` seulement si l'opérateur déclare que le royaume maîtrise les noms.",
+        f"{SRV}/tests/single_sign_on.rs (a_prepared_account_signs_on_and_trades_its_handoff_once, by_default_only_a_verified_email_links_an_account)"),
     "V10.5.3": rule("done",
         "The discovery document must name exactly the configured issuer, and every ID token's `iss` must equal it.",
         "Le document de découverte doit nommer exactement l'émetteur configuré, et l'`iss` de chaque jeton d'identité lui être égal.",
@@ -585,19 +628,25 @@ RULES = {
 
     # ------------------------------------------------------------------ V11 Cryptography
     "V11.1.1": rule("done",
-        "Rotation is supported (`ENCRYPTION_KEY` with `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`, current tried first, the opening key reported) and documented "
+        "Rotation is supported (`ENCRYPTION_KEY` with `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`, current tried first, the opening key reported; **only "
+        "`ENCRYPTION_KEY` seals** — previous keys set without it open what they sealed, seal nothing (`encryption-key-missing`) and are never counted "
+        "`current`, `Keyring`) and documented "
         "(`docs/*/KEY_ROTATION*`, written for Java and read the same here); a value opened under a previous key is re-sealed under the current one where Java re-seals it"
         " — a second factor at its next check, the document signing key at the next start — and otherwise when it is saved again, as in Java, which has no batch "
         "re-encryption either. Java's census is served (`GET /actuator/encryption`, an administrator's session): each of the twelve stores' values counted per key, "
         "`rotationFinished` when none still needs a previous key, and the stores still depending on one named in the log at every start. Vault Transit is not "
         "ported: a `vault:` value is counted unreadable, never opened.",
-        "La rotation est prise en charge (`ENCRYPTION_KEY` avec `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`, la clé courante d'abord, la clé qui a ouvert signalée) et "
+        "La rotation est prise en charge (`ENCRYPTION_KEY` avec `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`, la clé courante d'abord, la clé qui a ouvert signalée ; "
+        "**seule `ENCRYPTION_KEY` scelle** — des clés précédentes données sans elle ouvrent ce qu'elles ont scellé, ne scellent rien (`encryption-key-missing`) "
+        "et ne sont jamais comptées `current`, `Keyring`) et "
         "documentée (`docs/*/KEY_ROTATION*`, écrit pour Java et valable ici) ; une valeur ouverte sous une clé précédente est rescellée sous la courante là où Java la "
         "rescelle — un second facteur à sa prochaine vérification, la clé de signature des documents au prochain démarrage — et sinon quand elle est enregistrée à "
         "nouveau, comme en Java, qui n'a pas non plus de rechiffrement par lots. Le recensement de Java est servi (`GET /actuator/encryption`, session "
         "d'administrateur) : les valeurs de chacun des douze magasins comptées par clé, `rotationFinished` quand aucune n'a plus besoin d'une clé précédente, et les "
         "magasins qui en dépendent encore nommés au journal à chaque démarrage. Vault Transit n'est pas porté : une valeur `vault:` est comptée illisible, jamais ouverte.",
-        f"{CRY}/src/cipher.rs (tests::rotation_reports_which_key_opened), {SRV}/tests/deployment_controls.rs (the_census_lists_every_store_and_a_rotation_in_progress)"),
+        f"{CRY}/src/cipher.rs (tests::rotation_reports_which_key_opened), {CRY}/src/keyring.rs (tests::a_previous_key_never_seals_nor_reads_as_current), "
+        f"{SRV}/src/config.rs (tests::a_previous_key_is_never_the_sealing_one), {SRV}/tests/credentials.rs (previous_keys_alone_open_but_never_seal), "
+        f"{SRV}/tests/deployment_controls.rs (the_census_lists_every_store_and_a_rotation_in_progress)"),
     "V11.1.2": rule("done", "The annex \"Cryptographic inventory\".", "L'annexe « Inventaire cryptographique »."),
     "V11.2.1": rule("done", "RustCrypto implementations (`aes-gcm`, `argon2`, `scrypt`, `sha2`, `hmac`, `p256`), no hand-written primitive.", "Implémentations RustCrypto (`aes-gcm`, `argon2`, `scrypt`, `sha2`, `hmac`, `p256`), aucune primitive écrite à la main."),
     "V11.2.2": rule("done", "Ciphertexts carry a version (`v2:`), password hashes their algorithm and parameters (PHC); `needs_rehash` upgrades a hash at the next sign-in.", "Les chiffrés portent une version (`v2:`), les empreintes de mot de passe leur algorithme et leurs paramètres (PHC) ; `needs_rehash` met une empreinte à niveau à la connexion suivante.", f"{CRY}/src/password.rs (round_trip_and_the_java_shape)"),
@@ -624,27 +673,36 @@ RULES = {
     "V12.1.3": rule("na", "No mutual TLS.", "Pas de TLS mutuel."),
     "V12.2": rule("deviation", "See V12.1: the public certificate is the proxy's.", "Voir V12.1 : le certificat public est celui du proxy."),
     "V12.3.1": rule("partial",
-        "The agent speaks HTTPS through rustls, with certificate validation and no redirect; plain HTTP is allowed and logged as a warning. The database connection uses "
-        "TLS when the URL asks for it, not by default. The mail relay is spoken to over STARTTLS, required by default — a relay not offering it fails the send rather "
+        "The agent speaks HTTPS through rustls, with certificate validation and no redirect; plain HTTP is allowed and logged as a warning. The database connection's TLS "
+        "options — the JDBC driver's and sqlx's — are translated, any other URL option stops the start, `VECTISPIRE_DB_SSL_MODE` and "
+        "`VECTISPIRE_DB_SSL_ROOT_CERT` say it beside the URL, and with nothing said TLS is **required** for a host that is not loopback or a one-label "
+        "(container) name; a loopback or container database keeps TLS when offered. The mail relay is spoken to over STARTTLS, required by default — a relay not offering it fails the send rather "
         "than receiving the message in clear — and a password is never sent without it (the start stops). A forge connection is HTTPS only; the other outbound "
         "destinations (notification webhooks, trackers, the SIEM webhook, the model endpoints) use the scheme the administrator gave, `http` included, and a syslog "
         "collector is reached over UDP or TCP in clear unless TLS is chosen. The identity provider and the control plane as the agent sees it may "
         "sit behind a private CA (`VECTISPIRE_OIDC_CA`, `VECTISPIRE_TLS_CA_BUNDLE`), trusted for them alone (V12.3.4).",
-        "L'agent parle HTTPS via rustls, avec validation des certificats et sans redirection ; HTTP en clair est accepté avec un avertissement. La connexion à la base "
-        "utilise TLS quand l'URL le demande, pas par défaut. Le relais de courriel est joint en STARTTLS, exigé par défaut — un relais qui ne l'offre pas fait échouer "
+        "L'agent parle HTTPS via rustls, avec validation des certificats et sans redirection ; HTTP en clair est accepté avec un avertissement. Les options "
+        "TLS de la connexion à la base — celles du pilote JDBC et de sqlx — sont traduites, toute autre option d'URL arrête le démarrage, "
+        "`VECTISPIRE_DB_SSL_MODE` et `VECTISPIRE_DB_SSL_ROOT_CERT` le disent à côté de l'URL, et quand rien n'est dit TLS est **exigé** pour un hôte qui "
+        "n'est ni local ni un nom à un seul label (conteneur) ; une base locale ou en conteneur garde TLS quand il est offert. Le relais de courriel est joint en STARTTLS, exigé par défaut — un relais qui ne l'offre pas fait échouer "
         "l'envoi plutôt que de recevoir le message en clair —, et aucun mot de passe n'est envoyé sans lui (le démarrage s'arrête). Une connexion à une forge est en "
         "HTTPS seulement ; les autres destinations sortantes (webhooks de notification, gestionnaires de tickets, webhook SIEM, points d'accès des modèles) utilisent le "
         "schéma que l'administrateur a donné, `http` compris, et un collecteur syslog est joint en UDP ou TCP en clair sauf si TLS est choisi. "
         "Le fournisseur d'identité et le plan de contrôle vu de l'agent peuvent être derrière une AC privée (`VECTISPIRE_OIDC_CA`, "
         "`VECTISPIRE_TLS_CA_BUNDLE`), reconnue pour eux seuls (V12.3.4).",
         f"{AGT}/src/protocol.rs, {AGT}/tests/tls_link.rs (the_control_plane_is_reached_through_its_pinned_ca_alone), "
-        f"{SRV}/tests/single_sign_on.rs (a_realm_behind_a_private_ca_is_reached_through_its_pinned_ca_alone), {SRV}/tests/mail_send.rs (the_public_roots_do_not_vouch_for_a_private_relay_and_no_password_is_sent)"),
+        f"{SRV}/tests/single_sign_on.rs (a_realm_behind_a_private_ca_is_reached_through_its_pinned_ca_alone), {SRV}/tests/mail_send.rs (the_public_roots_do_not_vouch_for_a_private_relay_and_no_password_is_sent), "
+        f"{SRV}/src/database_url.rs (tests::the_jdbc_tls_options_are_translated, tests::a_remote_database_requires_tls_unless_told_otherwise)"),
     "V12.3.2": rule("done", "rustls validates every server certificate; nothing turns validation off.", "rustls valide chaque certificat serveur ; rien ne désactive la validation.", f"{AGT}/src/protocol.rs"),
     "V12.3.3": rule("partial",
         "See V12.3.1: the agent's link and the identity provider are HTTPS validated by rustls (a private CA through `VECTISPIRE_TLS_CA_BUNDLE`, "
-        "`VECTISPIRE_OIDC_CA`); the outbound destinations an administrator configured may still be `http`.",
+        "`VECTISPIRE_OIDC_CA`); the database is reached over TLS by default when it is not local, verified against its authority with "
+        "`VECTISPIRE_DB_SSL_MODE=verify-identity` — only encrypted, without that, and in clear for a loopback or container database that offers no TLS; the "
+        "outbound destinations an administrator configured may still be `http`.",
         "Voir V12.3.1 : le lien de l'agent et le fournisseur d'identité sont en HTTPS validé par rustls (une AC privée par `VECTISPIRE_TLS_CA_BUNDLE`, "
-        "`VECTISPIRE_OIDC_CA`) ; les destinations sortantes qu'un administrateur a configurées peuvent encore être en `http`.",
+        "`VECTISPIRE_OIDC_CA`) ; la base est jointe en TLS par défaut quand elle n'est pas locale, vérifiée contre son autorité avec "
+        "`VECTISPIRE_DB_SSL_MODE=verify-identity` — seulement chiffrée sans cela, et en clair pour une base locale ou en conteneur qui n'offre pas TLS ; "
+        "les destinations sortantes qu'un administrateur a configurées peuvent encore être en `http`.",
         f"{AGT}/tests/tls_link.rs (the_control_plane_is_reached_through_its_pinned_ca_alone), "
         f"{SRV}/tests/single_sign_on.rs (a_realm_behind_a_private_ca_is_reached_through_its_pinned_ca_alone)"),
     "V12.3.4": rule("done",
@@ -739,7 +797,8 @@ RULES = {
     "V15.2.3": rule("done", "The test fixtures and their SQL are compiled only with the `db-tests` feature, never into a binary.", "Les données de test et leur SQL ne sont compilés qu'avec la feature `db-tests`, jamais dans un binaire.", f"{STO}/Cargo.toml"),
     "V15.3.1": rule("done", "Responses are typed views; a password hash, a session hash or a key never reaches a response type.", "Les réponses sont des vues typées ; une empreinte de mot de passe, de session ou une clé n'atteint jamais un type de réponse.", f"{DOM}/src/api.rs"),
     "V15.3.2": rule("done", "Neither the agent's HTTP client nor the control plane's outbound sender follows a redirect; the sender hands a 3xx back to its caller as a failure.", "Ni le client HTTP de l'agent ni l'émetteur sortant du plan de contrôle ne suivent de redirection ; l'émetteur rend un 3xx à l'appelant comme un échec.", f"{AGT}/src/protocol.rs, {SRV}/tests/outbound_send.rs (a_redirect_is_not_followed)"),
-    "V15.3.3": rule("done", "Request bodies deserialize into structs naming each accepted field; nothing binds a request onto an entity.", "Les corps de requête se désérialisent en structures nommant chaque champ accepté ; rien ne lie une requête à une entité."),
+    "V15.3.3": rule("done", "Request bodies deserialize into structs naming each accepted field; nothing binds a request onto an entity.", "Les corps de requête se désérialisent en structures nommant chaque champ accepté ; rien ne lie une requête à une entité.",
+        f"{HTTP} (an_extra_privileged_member_in_a_body_changes_nothing)"),
     "V15.3.4": rule("done",
         "The client's address is resolved once, at the head of the chain (`client_address::resolve`, Java's `ClientAddressFilter`), and read by every throttle and "
         "every audit entry: the peer, or — from a peer `VECTISPIRE_TRUSTED_PROXIES` names — the leftmost `X-Forwarded-For` hop a trusted proxy wrote that is not "

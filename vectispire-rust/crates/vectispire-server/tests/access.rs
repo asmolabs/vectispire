@@ -813,7 +813,7 @@ async fn a_step_advances_only_forward() {
     assert_eq!(mfa::count_attempt(&app.db, "h").await.expect("count"), None);
     // A hand-off is consumed once.
     let handoff = Session {
-        token_hash: "handoff-row".to_owned(),
+        token_hash: "handoff:row".to_owned(),
         user_id: fred,
         created_at: now(),
         last_seen_at: now(),
@@ -830,12 +830,12 @@ async fn a_step_advances_only_forward() {
     .await
     .expect("row");
     assert!(
-        sessions::consume(&app.db, "handoff-row")
+        sessions::consume(&app.db, "handoff:row")
             .await
             .expect("first")
     );
     assert!(
-        !sessions::consume(&app.db, "handoff-row")
+        !sessions::consume(&app.db, "handoff:row")
             .await
             .expect("second")
     );
@@ -879,6 +879,13 @@ async fn the_hand_off_is_exchanged_once() {
         app.get("/api/v1/auth/me", "fresh").await.status,
         StatusCode::UNAUTHORIZED,
         "a hand-off is no bearer token"
+    );
+    // Nor under the prefix its stored key once hashed: `handoff:<code>` presented as a bearer token hashed to
+    // the very row the exchange reads.
+    assert_eq!(
+        app.get("/api/v1/auth/me", "handoff:fresh").await.status,
+        StatusCode::UNAUTHORIZED,
+        "a hand-off is no bearer token under its prefix either"
     );
     let exchanged = app
         .send(

@@ -190,27 +190,11 @@ impl fmt::Debug for Decrypted {
     }
 }
 
-/// Tries the keys in order, current first, so a rotated value never declares itself old.
-/// There is **no fallback without associated data**: it would be one more way of accepting a
-/// relocated ciphertext.
+/// Opens `sealed` with the keyring — [`crate::Keyring::open`]: the current key, then each previous one,
+/// `Current` only for the current key.
 #[must_use]
-pub fn open_with_any(keys: &[EncryptionKey], sealed: &str, context: &Context) -> Decrypted {
-    keys.iter()
-        .enumerate()
-        .find_map(|(index, key)| {
-            open(key, sealed, context).map(|plain| Decrypted {
-                plain,
-                state: if index == 0 {
-                    SecretState::Current
-                } else {
-                    SecretState::PreviousKey
-                },
-            })
-        })
-        .unwrap_or(Decrypted {
-            plain: String::new(),
-            state: SecretState::Unreadable,
-        })
+pub fn open_with_any(keys: &crate::Keyring, sealed: &str, context: &Context) -> Decrypted {
+    keys.open(sealed, context)
 }
 
 #[cfg(test)]
@@ -238,19 +222,19 @@ mod tests {
         let context = Context::ticket_token();
         let sealed = seal(&key(1), "t", &context).expect("seal");
         assert_eq!(
-            open_with_any(&[key(2), key(1)], &sealed, &context).state,
+            open_with_any(&vec![key(2), key(1)].into(), &sealed, &context).state,
             SecretState::PreviousKey
         );
         assert_eq!(
-            open_with_any(&[key(1)], &sealed, &context).state,
+            open_with_any(&vec![key(1)].into(), &sealed, &context).state,
             SecretState::Current
         );
         assert_eq!(
-            open_with_any(&[key(3)], &sealed, &context).state,
+            open_with_any(&vec![key(3)].into(), &sealed, &context).state,
             SecretState::Unreadable
         );
         assert_eq!(
-            open_with_any(&[key(1)], "plain", &context).state,
+            open_with_any(&vec![key(1)].into(), "plain", &context).state,
             SecretState::Unreadable
         );
     }

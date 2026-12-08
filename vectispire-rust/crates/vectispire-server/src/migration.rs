@@ -24,11 +24,12 @@
 //! 8. the import marked finished, and the target opened as a start opens it.
 
 use crate::clock::Clock;
-use crate::config::{ConfigError, database_url};
+use crate::config::ConfigError;
+use crate::database_url::{Credentials, DatabaseUrl, TlsSettings};
 use crate::outbound::Outbound;
 use crate::state::AppState;
 use std::time::Instant as Elapsed;
-use vectispire_crypto::EncryptionKey;
+use vectispire_crypto::Keyring;
 use vectispire_domain::audit::{Verification, verify_chain};
 use vectispire_domain::encryption_census::StoreCensus;
 use vectispire_storage::audit::{self, StoredEntry};
@@ -84,24 +85,36 @@ impl std::fmt::Display for Endpoint {
 }
 
 impl Endpoint {
-    /// `mysql://user:password@host:port/db` or `postgres://…` as given, or Java's `jdbc:mysql://host/db`
-    /// with its user and password from `VECTISPIRE_MIGRATE_<FROM|TO>_USER` and `…_PASSWORD` (or
-    /// `…_PASSWORD_FILE`): a password on the command line is in the process list for anyone to read.
+    /// `mysql://host:port/db`, `postgres://…` or Java's `jdbc:mysql://host/db`, with its user and password from
+    /// `VECTISPIRE_MIGRATE_<FROM|TO>_USER` and `…_PASSWORD` (or `…_PASSWORD_FILE`) — **never from the command
+    /// line**, where any process list shows them: a URL carrying a user or a password is refused. Its TLS
+    /// options are translated as a start translates `VECTISPIRE_DB_URL`'s ([`crate::database_url`]), and a
+    /// database on another host requires TLS unless the URL says otherwise.
     pub fn parse(
         url: &str,
         side: Side,
         secret: &dyn Fn(&str) -> Option<String>,
     ) -> Result<Self, MigrationError> {
-        let (user, password) = side.credentials();
-        let url = if url.starts_with("jdbc:") {
-            database_url(
-                url,
-                secret(user).as_deref().unwrap_or_default(),
-                secret(password).as_deref().unwrap_or_default(),
-            )?
-        } else {
-            database_url(url, "", "")?
-        };
+        let (user_name, password_name) = side.credentials();
+        if carries_credentials(url) {
+            return Err(MigrationError::Usage(format!(
+                "{} carries a user or a password, and a command line is visible to every process list: give them \
+                 in {user_name} and {password_name} (or {password_name}_FILE)\n{USAGE}",
+                side.option()
+            )));
+        }
+        let user = secret(user_name);
+        let password = secret(password_name);
+        let url = DatabaseUrl {
+            setting: side.option(),
+            url,
+            credentials: Some(Credentials {
+                user: user.as_deref(),
+                password: password.as_deref(),
+            }),
+            tls: TlsSettings::default(),
+        }
+        .to_sqlx()?;
         let shown = without_credentials(&url);
         Ok(Self { url, shown })
     }
@@ -120,6 +133,14 @@ pub enum Side {
 }
 
 impl Side {
+    /// The option the URL was given under.
+    const fn option(self) -> &'static str {
+        match self {
+            Self::From => "--from",
+            Self::To => "--to",
+        }
+    }
+
     const fn credentials(self) -> (&'static str, &'static str) {
         match self {
             Self::From => (
@@ -132,6 +153,13 @@ impl Side {
             ),
         }
     }
+}
+
+/// Whether the URL names a user or a password before its host.
+fn carries_credentials(url: &str) -> bool {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = rest.split(['/', '?']).next().unwrap_or_default();
+    authority.contains('@')
 }
 
 /// `scheme://user:password@host/db?options` → `scheme://host/db`.
@@ -153,9 +181,12 @@ pub struct Arguments {
 
 pub const USAGE: &str = "usage: vectispire migrate --from <Java database URL> --to <new, empty database URL>\n\
      \n\
-     A URL is mysql://user:password@host:port/database or postgres://…, or Java's\n\
-     jdbc:mysql://host:port/database with VECTISPIRE_MIGRATE_FROM_USER / _PASSWORD (and _TO_ for the\n\
-     target) in the environment — a password on the command line is visible to every process list.\n\
+     A URL is mysql://host:port/database, postgres://host:port/database, or Java's\n\
+     jdbc:mysql://host:port/database — without a user or a password, which a command line shows to every\n\
+     process list: they are read from VECTISPIRE_MIGRATE_FROM_USER and VECTISPIRE_MIGRATE_FROM_PASSWORD (or\n\
+     VECTISPIRE_MIGRATE_FROM_PASSWORD_FILE), and VECTISPIRE_MIGRATE_TO_* for the target. TLS is the URL's own\n\
+     option (sslMode=VERIFY_IDENTITY, sslmode=verify-full, ssl-ca=/path/ca.pem…), required by default for a\n\
+     database that is not on this machine or a one-label container name.\n\
      ENCRYPTION_KEY (and VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS) as the Java control plane had them: the\n\
      sealed values are counted under them on both sides.";
 
@@ -220,7 +251,7 @@ fn failed(error: impl std::fmt::Display) -> MigrationError {
 pub async fn run(
     from: &Endpoint,
     to: &Endpoint,
-    keys: Vec<EncryptionKey>,
+    keys: Keyring,
     log: Log<'_>,
 ) -> Result<Summary, MigrationError> {
     let started = Elapsed::now();
@@ -285,7 +316,7 @@ async fn convert(
     source: &Database,
     target: &Database,
     installed: &java_schema::Installed,
-    keys: Vec<EncryptionKey>,
+    keys: Keyring,
     log: Log<'_>,
 ) -> Result<Summary, MigrationError> {
     let newest = migrate::BASELINE_JAVA_VERSION;
@@ -457,7 +488,7 @@ async fn convert(
     let sealed: u64 = ours.iter().map(|s| s.current + s.previous_key).sum();
     log(&format!(
         "sealed values: {sealed} open under the configured keys, {unreadable} do not{}",
-        if keys.is_empty() {
+        if keys.current().is_none() {
             " — ENCRYPTION_KEY is not set: set the Java control plane's"
         } else {
             ""
@@ -491,11 +522,11 @@ async fn verification(db: &Database) -> Result<Verification, StorageError> {
 }
 
 /// The sealed stores counted against `keys`, as `GET /actuator/encryption` counts them.
-async fn census(db: &Database, keys: &[EncryptionKey]) -> Result<Vec<StoreCensus>, MigrationError> {
+async fn census(db: &Database, keys: &Keyring) -> Result<Vec<StoreCensus>, MigrationError> {
     let state = AppState::configured(
         db.clone(),
         Clock::System,
-        keys.to_vec(),
+        keys.clone(),
         Default::default(),
         Outbound::unrestricted(),
     )
@@ -533,15 +564,6 @@ mod tests {
 
     #[test]
     fn a_password_never_reaches_the_log() {
-        let none = |_: &str| None;
-        let endpoint = Endpoint::parse(
-            "mysql://root:s3cret@db:3306/vectispire?ssl-mode=required",
-            Side::From,
-            &none,
-        )
-        .expect("read");
-        assert_eq!(endpoint.to_string(), "mysql://db:3306/vectispire");
-        assert_eq!(format!("{endpoint:?}"), "mysql://db:3306/vectispire");
         let secrets = |name: &str| match name {
             "VECTISPIRE_MIGRATE_TO_USER" => Some("v".to_owned()),
             "VECTISPIRE_MIGRATE_TO_PASSWORD" => Some("p@ss".to_owned()),
@@ -549,9 +571,50 @@ mod tests {
         };
         let jdbc =
             Endpoint::parse("jdbc:postgresql://pg:5432/v2", Side::To, &secrets).expect("read");
-        assert_eq!(jdbc.url(), "postgres://v:p%40ss@pg:5432/v2");
+        assert_eq!(jdbc.url(), "postgres://v:p%40ss@pg:5432/v2?sslmode=prefer");
         assert_eq!(jdbc.to_string(), "postgres://pg:5432/v2");
+        let native = Endpoint::parse(
+            "mysql://db.example.org:3306/vectispire?ssl-mode=verify_identity",
+            Side::To,
+            &secrets,
+        )
+        .expect("read");
+        assert_eq!(
+            native.url(),
+            "mysql://v:p%40ss@db.example.org:3306/vectispire?ssl-mode=VERIFY_IDENTITY"
+        );
+        assert_eq!(
+            format!("{native:?}"),
+            "mysql://db.example.org:3306/vectispire"
+        );
+        let none = |_: &str| None;
         assert!(Endpoint::parse("sqlite:/tmp/x", Side::To, &none).is_err());
+    }
+
+    /// The credentials come from the environment only: a URL on the command line carrying a password — or a
+    /// user — is refused before anything connects, and the refusal does not repeat it.
+    #[test]
+    fn a_password_on_the_command_line_is_refused() {
+        let none = |_: &str| None;
+        for url in [
+            "mysql://root:s3cret@db:3306/vectispire",
+            "postgres://postgres:s3cret@pg/v",
+            "mysql://root@db/v",
+            "jdbc:mysql://root:s3cret@db/v",
+        ] {
+            match Endpoint::parse(url, Side::From, &none) {
+                Err(MigrationError::Usage(sentence)) => {
+                    assert!(
+                        sentence.contains("VECTISPIRE_MIGRATE_FROM_PASSWORD"),
+                        "{sentence}"
+                    );
+                    assert!(!sentence.contains("s3cret"), "{sentence}");
+                }
+                other => panic!("{url}: {other:?}"),
+            }
+        }
+        // An `@` in the path or the options is not a user.
+        assert!(Endpoint::parse("mysql://db/v?ssl-ca=/a@b.pem", Side::From, &none).is_ok());
     }
 
     #[test]

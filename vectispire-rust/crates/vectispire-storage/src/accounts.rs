@@ -196,8 +196,9 @@ pub async fn other_administrators(db: &Database, excluding: i64) -> Result<i64> 
     })
 }
 
-/// Whether an account other than this one left an administrative role since `since`: lowering the
-/// others to a role that approves nothing applies at once, and would otherwise leave the lowerer alone.
+/// Whether an account other than this one left an administrative role since `since` — lowered, or
+/// deleted: lowering the others to a role that approves nothing applies at once, and deleting them takes
+/// their gestures with them, so either would otherwise leave the acting administrator alone.
 pub async fn administrator_lowered_since(
     db: &Database,
     excluding: i64,
@@ -206,17 +207,21 @@ pub async fn administrator_lowered_since(
     on!(db, |pool, engine| {
         let text = format!(
             "select {} from t_account_administration
-              where gesture = ? and held_role in ({}) and occurred_at >= ? and account_id <> ?",
+              where gesture = ? and held_role in ({}) and occurred_at >= ? and account_id <> ?
+             union all
+             select {} from t_administrator_removal where occurred_at >= ?",
             engine.as_bigint("1"),
-            administrative_roles()
+            administrative_roles(),
+            engine.as_bigint("1"),
         );
-        let found: Option<i64> = sqlx::query_scalar(&engine.sql(&text))
+        let found: Vec<i64> = sqlx::query_scalar(&engine.sql(&text))
             .bind(AccountGesture::RoleChanged.wire_name())
             .bind(since.offset_date_time())
             .bind(excluding)
-            .fetch_optional(pool)
+            .bind(since.offset_date_time())
+            .fetch_all(pool)
             .await?;
-        Ok(found.is_some())
+        Ok(!found.is_empty())
     })
 }
 
@@ -533,12 +538,24 @@ pub(crate) async fn write_change(
     })
 }
 
+/// Who deletes an account, and when: an administrative account's deletion is recorded with them.
+#[derive(Debug, Clone, Copy)]
+pub struct Removal {
+    /// The deleting account; `None` for the directory (SCIM).
+    pub by: Option<i64>,
+    pub at: Instant,
+}
+
 /// Deletes an account under the administrators' lock, `check` deciding with the account and the other
 /// active administrators — with its sessions, second-factor challenges, grants, memberships, keys, the
-/// account requests about it or by it and the gestures naming it, in the same transaction.
+/// account requests about it or by it and the gestures naming it, in the same transaction. An
+/// administrative account's deletion is recorded in `t_administrator_removal`, which outlives it: without
+/// that row, deleting the only other administrator (and with it every gesture about it) left the deleter
+/// "alone" under four-eyes ([`administrator_lowered_since`]).
 pub async fn delete<E>(
     db: &Database,
     id: i64,
+    removal: Removal,
     check: impl FnOnce(&AdministeredAccount, i64) -> Result<(), E>,
 ) -> Result<Locked<AdministeredAccount, E>> {
     on!(db, |pool, engine| {
@@ -588,6 +605,16 @@ pub async fn delete<E>(
             .bind(id)
             .execute(&mut *transaction)
             .await?;
+        if account.role.is_administrative() {
+            sqlx::query(&engine.sql(
+                "insert into t_administrator_removal (removed_by, held_role, occurred_at) values (?, ?, ?)",
+            ))
+            .bind(removal.by)
+            .bind(account.role.wire_name())
+            .bind(removal.at.offset_date_time())
+            .execute(&mut *transaction)
+            .await?;
+        }
         transaction.commit().await?;
         Ok(Locked::Done(account))
     })
