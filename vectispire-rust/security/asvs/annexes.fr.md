@@ -58,6 +58,25 @@ exports, lots de preuves) aussi vite qu'elle le veut, comme sur le plan de contr
 
 **Opérations coûteuses** : la dérivation Argon2 (19 Mio de mémoire par vérification) — bornée ci-dessus ; les migrations au démarrage — sous un verrou, une instance à la fois.
 
+### Mots de passe
+
+Ce qu'un mot de passe défini dans Vectispire doit être — à la création et à la réinitialisation par un
+administrateur, au changement par son titulaire, et pour le compte d'amorçage (`VECTISPIRE_BOOTSTRAP_PASSWORD`).
+Les règles s'appliquent **dans cet ordre**, et la première qui échoue fait la réponse (400, son propre `code` ;
+le mot de passe n'est jamais répété) :
+
+| # | Règle | Code |
+|---|---|---|
+| 1 | présent | `password-required` |
+| 2 | au moins 12 caractères, comptés en unités UTF-16 comme Java les compte ; aucun maximum en deçà de la limite de corps, aucune règle de composition | `password-too-short` |
+| 3 | pas l'un des **46 296 mots de passe courants** de 12 caractères ou plus du million le plus courant de SecLists (le jeu de Mark Burnett, domaine public, redistribué sous MIT — provenance, licence et SHA-256 dans `crates/vectispire-domain/assets/common-passwords/NOTICE.md`), embarqué dans le binaire et lu hors ligne, une fois. Comparé après normalisation NFKC et passage en minuscules : la casse et les formes pleine chasse ne le contournent pas | `password-too-common` |
+| 4 | pas **construit sur un mot du contexte** : replié de même et réduit à ses lettres et chiffres, le mot de passe privé de toutes les occurrences des mots du contexte ne contient plus aucune lettre. Les mots : le nom d'utilisateur du compte, le nom de l'installation (`VECTISPIRE_BRAND_NAME`), le nom du produit `vectispire` — chacun entier et découpé en ses parties, une partie comptant à partir de trois caractères. Nommés dans cet ordre. Un mot parmi d'autres lettres est accepté ; les substitutions de caractères ressemblants ne sont pas défaites | `password-built-on-username`, `password-built-on-brand`, `password-built-on-product` |
+| 5 | pour un changement par son titulaire, différent du mot de passe actuel | `password-unchanged` |
+
+Un mot de passe d'amorçage refusé arrête le démarrage tant qu'aucun compte n'existe, en nommant la variable
+et la règle. Java ne vérifie que les règles 1 et 2 : un compte repris par la migration garde son mot de
+passe, et ces règles s'appliquent à son prochain changement.
+
 ### Sessions
 
 *V7.1.1, V7.1.2, V7.1.3*

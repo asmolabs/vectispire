@@ -33,6 +33,7 @@ use vectispire_domain::grants::{
 };
 use vectispire_domain::instant::Duration;
 use vectispire_domain::paging::ListWindow;
+use vectispire_domain::password_policy::PasswordContext;
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::role::Role;
 use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
@@ -46,7 +47,10 @@ use vectispire_storage::{grants as grant_store, settings, triage as four_eyes_st
 
 impl From<AccountInputError> for ApiError {
     fn from(error: AccountInputError) -> Self {
-        Self::bad_request(error.to_string())
+        match error {
+            AccountInputError::Password(refused) => refused.into(),
+            other => Self::bad_request(other.to_string()),
+        }
     }
 }
 
@@ -233,7 +237,7 @@ pub async fn create(
     caller: Caller<Administrator>,
     Body(body): Body<CreateAccountRequest>,
 ) -> ApiResult<Outcome> {
-    let account = NewAccount::try_from(body)?;
+    let account = NewAccount::parse(body, &state.brand)?;
     account_admin::refuse_governor_administration(caller.account.role, None, Some(account.role))?;
     if accounts::username_taken(&state.db, &account.username).await? {
         return Err(ApiError::bad_request(format!(
@@ -315,7 +319,7 @@ pub async fn update(
 ) -> ApiResult<Outcome> {
     let id = path_id(&raw, "account")?;
     let held = accounts::find(&state.db, id).await?.ok_or_else(not_found)?;
-    let change = AccountChange::try_from(body)?;
+    let change = AccountChange::parse(body, &PasswordContext::new(&state.brand, &held.username))?;
 
     // Before anything is applied, so a refused address leaves nothing half done.
     if EmailOutcome::of(&change.email, held.email.as_deref()).changes() {

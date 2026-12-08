@@ -23,6 +23,7 @@ use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::login_throttle::{self, Ceilings, ClientId, WINDOW};
 use vectispire_domain::mfa::sentences as mfa_sentences;
 use vectispire_domain::oidc;
+use vectispire_domain::password_policy::PasswordContext;
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::session::HANDOFF_LIFETIME;
 use vectispire_domain::siem::SecurityEventType;
@@ -536,7 +537,11 @@ pub async fn change_password(
         .throttle
         .password_proved(&state.db, reservation, account.id, &who)
         .await?;
-    let next = NewPassword::replacing(next, &current)?;
+    let next = NewPassword::replacing(
+        next,
+        &current,
+        &PasswordContext::new(&state.brand, &account.username),
+    )?;
 
     let hash = state.hash_password(next.into_inner()).await?;
     let revoked = users::change_own_password(

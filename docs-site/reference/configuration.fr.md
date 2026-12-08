@@ -56,7 +56,7 @@ que les secrets soient enregistrés de nouveau sous une clé dérivée.
 | Variable | Notes |
 |---|---|
 | `VECTISPIRE_BOOTSTRAP_USERNAME` | Utilisé seulement quand la table des utilisateurs est vide. |
-| `VECTISPIRE_BOOTSTRAP_PASSWORD` | Au moins 12 caractères. |
+| `VECTISPIRE_BOOTSTRAP_PASSWORD` | Au moins 12 caractères. Vectispire 2.0 (Rust) refuse aussi un mot de passe courant et un mot de passe qui est le nom d'utilisateur, le nom de l'installation ou `vectispire` avec seulement des chiffres ou des symboles ajoutés — le démarrage s'arrête en nommant la règle. |
 
 Dès qu'un compte existe, les deux sont ignorés.
 

@@ -110,6 +110,17 @@ The first start creates a SUPERUSER from `VECTISPIRE_BOOTSTRAP_USERNAME` and
 variables are ignored. Open `http://localhost:4280`, sign in with that account and change its
 password.
 
+**Password rules in Vectispire 2.0 (the Rust implementation, [`vectispire-rust/`](../../vectispire-rust/)).**
+Beyond the 12 characters, a password set anywhere — the bootstrap account, an account an administrator
+creates or resets, one's own change — is refused when it is one of the 46,296 most common passwords of 12
+characters or more (an offline list embedded in the binary, compared regardless of case and Unicode width),
+or when it is the username, the installation's name (`VECTISPIRE_BRAND_NAME`) or `vectispire` with only
+digits or symbols added (`Vectispire2026!`, `admin-2026`). Each refusal has its own problem `code`
+(`password-too-common`, `password-built-on-username`…); a refused bootstrap password stops the first start,
+naming the variable and the rule. The full policy and its order: the ASVS register's annex
+"Passwords" ([`vectispire-rust/security/asvs/annexes.en.md`](../../vectispire-rust/security/asvs/annexes.en.md)).
+The Java control plane checks the length only.
+
 ### 5.1 Docker Compose Deployment (All-in-One)
 
 You can launch the complete Vectispire stack (MySQL + Control Plane + Optional Remote Agent) in a single command:

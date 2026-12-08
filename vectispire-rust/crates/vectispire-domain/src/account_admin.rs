@@ -8,6 +8,8 @@
 
 use crate::account::{InvalidPassword, InvalidUsername, NewPassword, Username};
 use crate::instant::Instant;
+use crate::password_policy::PasswordContext;
+use crate::report::Brand;
 use crate::role::Role;
 use crate::text::{java_trim, truncate_utf16};
 use serde::{Deserialize, Serialize};
@@ -210,13 +212,15 @@ pub struct NewAccount {
     pub display_name: Option<String>,
 }
 
-impl TryFrom<CreateAccountRequest> for NewAccount {
-    type Error = AccountInputError;
-
-    /// In Java's order: the name, the password, the address, the role, the display name.
-    fn try_from(request: CreateAccountRequest) -> Result<Self, Self::Error> {
+impl NewAccount {
+    /// In Java's order: the name, the password, the address, the role, the display name. The password is
+    /// judged against the name just read and the installation's `brand` ([`NewPassword::parse`]).
+    pub fn parse(request: CreateAccountRequest, brand: &Brand) -> Result<Self, AccountInputError> {
         let username = Username::try_from(java_trim(request.username.as_deref().unwrap_or("")))?;
-        let password = NewPassword::try_from(request.password.unwrap_or_default())?;
+        let password = NewPassword::parse(
+            request.password.unwrap_or_default(),
+            &PasswordContext::new(brand, username.as_str()),
+        )?;
         let email = Email::parse(request.email.as_deref().unwrap_or(""))?;
         let role = match request.role.as_deref().map(java_trim) {
             None | Some("") => Role::User,
@@ -267,13 +271,18 @@ pub struct AccountChange {
     pub email: EmailRequest,
 }
 
-impl TryFrom<UpdateAccountRequest> for AccountChange {
-    type Error = AccountInputError;
-
-    /// In Java's order: the role, the password, the address.
-    fn try_from(request: UpdateAccountRequest) -> Result<Self, Self::Error> {
+impl AccountChange {
+    /// In Java's order: the role, the password, the address. A reset is judged against the account it
+    /// resets (`context`): the route reads the account first, so an unknown one is a 404 before any rule.
+    pub fn parse(
+        request: UpdateAccountRequest,
+        context: &PasswordContext<'_>,
+    ) -> Result<Self, AccountInputError> {
         let role = request.role.as_deref().map(role).transpose()?;
-        let password = request.password.map(NewPassword::try_from).transpose()?;
+        let password = request
+            .password
+            .map(|typed| NewPassword::parse(typed, context))
+            .transpose()?;
         let email = match request.email.as_deref().map(Email::parse).transpose()? {
             None => EmailRequest::Untouched,
             Some(None) => EmailRequest::Cleared,
@@ -796,8 +805,9 @@ mod tests {
     #[test]
     fn a_creation_is_read_in_javas_order_with_user_by_default() {
         let read = |json: serde_json::Value| {
-            NewAccount::try_from(
+            NewAccount::parse(
                 serde_json::from_value::<CreateAccountRequest>(json).expect("shape"),
+                &Brand::default(),
             )
         };
         let account = read(serde_json::json!({"username": " bob ", "password": "a long passphrase", "displayName": "  "}))
@@ -820,6 +830,12 @@ mod tests {
                 .map(|_| ()),
             Err(AccountInputError::Password(InvalidPassword::TooShort))
         );
+        // The password is judged against the name read before it.
+        assert_eq!(
+            read(serde_json::json!({"username": "robert", "password": "Robert-2026!!", "role": "root"}))
+                .map(|_| ()),
+            Err(AccountInputError::Password(InvalidPassword::BuiltOnUsername))
+        );
         assert_eq!(
             read(serde_json::json!({"username": "bob", "password": "a long passphrase", "role": " ciso "}))
                 .map(|a| a.role),
@@ -836,8 +852,9 @@ mod tests {
     #[test]
     fn a_change_reads_an_empty_role_as_unknown_and_a_blank_address_as_cleared() {
         let read = |json: serde_json::Value| {
-            AccountChange::try_from(
+            AccountChange::parse(
                 serde_json::from_value::<UpdateAccountRequest>(json).expect("shape"),
+                &PasswordContext::new(&Brand::default(), "bob"),
             )
         };
         assert_eq!(
@@ -845,6 +862,10 @@ mod tests {
                 .map(|_| ())
                 .map_err(|e| e.to_string()),
             Err("Unknown role: .".to_owned())
+        );
+        assert_eq!(
+            read(serde_json::json!({"password": "Qwerty123456"})).map(|_| ()),
+            Err(AccountInputError::Password(InvalidPassword::Common))
         );
         let change = read(serde_json::json!({"email": " "})).expect("valid");
         assert_eq!(change.email, EmailRequest::Cleared);

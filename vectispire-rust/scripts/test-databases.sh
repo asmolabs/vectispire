@@ -3,15 +3,26 @@
 # migrates its `flyway_oracle` with the real Flyway the Java control plane ships, then runs the tests.
 #
 #   scripts/test-databases.sh mysql|mysql84|postgres17|postgres19 [extra cargo test arguments]
+#   scripts/test-databases.sh cross [extra cargo test arguments]
+#
+# `cross` prepares MySQL 9.4 and PostgreSQL 17 both and runs `tests/java_migration_cross.rs` — a Java
+# database converted from one engine to the other and back — with the second server's URL in
+# VECTISPIRE_TEST_SECOND_DB_URL (the `cross-engine-tests` feature).
 #
 # The same in CI (.github/workflows/rust.yml) and on a machine, so a red run reproduces locally. The
 # containers are this script's own (`vectispire-rust-test-*`): it never touches another database.
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
 migrations="$(cd "$here/../vectispire-java/vectispire-core/src/main/resources/db/migration" && pwd)"
-engine="${1:?usage: test-databases.sh mysql|mysql84|postgres17|postgres19}"
+mode="${1:?usage: test-databases.sh mysql|mysql84|postgres17|postgres19|cross}"
 shift
 
+# Starts the server `$1` names (or reuses the one this script started before), migrates its
+# `flyway_oracle` with the real Flyway, and leaves its test URL in `$url`.
+prepare() {
+engine="$1"
+# One server's settings never reach the next one `cross` prepares.
+server_args=""; tune=""
 # Pinned by digest, as every image the pipelines run.
 flyway="flyway/flyway:12.4.0@sha256:5be18367a9b3979a9f37234c371b80da457a448fb9577bd94d4bf24d923fafac"
 password="rust-test"
@@ -88,6 +99,18 @@ docker run --rm --network "container:$name" -v "$migrations:/m:ro" "$flyway" \
   "-locations=filesystem:/m/common,filesystem:/m/$vendor" $placeholders migrate >/dev/null
 IFS="$old_ifs"
 
+}
+
+if [ "$mode" = cross ]; then
+  prepare mysql; first="$url"
+  prepare postgres17; second="$url"
+  cd "$here"
+  CARGO_INCREMENTAL=0 VECTISPIRE_TEST_DB_URL="$first" VECTISPIRE_TEST_SECOND_DB_URL="$second" \
+    cargo test --locked -p vectispire-server --features vectispire-server/cross-engine-tests \
+    --test java_migration_cross "$@"
+  exit
+fi
+prepare "$mode"
 cd "$here"
 # No incremental cache here, as in CI: these builds are rebuilt per engine and per feature set, and
 # their incremental directories were what filled the disk (17 GB) for no speed anyone waited on.

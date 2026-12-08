@@ -12,16 +12,16 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 08/12/2026, `8c5ec048d` sur `rust-2` + 69 fichier(s) non commités.
+État au 08/12/2026, `23562a179` sur `rust-2` + 41 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
 | Routes Java servies par Rust | 322 / 322 | ████████████████████ 100 % |
 | Contrats externes (agent, CI/CD, entrants) | 70 / 70 | ████████████████████ 100 % |
-| Exigences ASVS niveau 2 implémentées | 166 / 200 applicables | █████████████████░░░ 83 % |
-| Exigences ASVS partielles / à faire | 20 / 7 | |
-| Tests (déclarés) | 1824 | |
-| Lignes de Rust (`src/`) | 211494 | |
+| Exigences ASVS niveau 2 implémentées | 169 / 200 applicables | █████████████████░░░ 84 % |
+| Exigences ASVS partielles / à faire | 20 / 4 | |
+| Tests (déclarés) | 1860 | |
+| Lignes de Rust (`src/`) | 214949 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -31,6 +31,8 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | 02/12/2026 | Durcir l'acceptation des URL de dépôt côté Java, Rust suivant ? `https://0169.254.169.254/x` et `git@169.254.169.254.:a/b` passent (lus comme des noms, rattrapés par le DNS au clone), `https://github.com:99999/a` passe avec le port 99999. | équipe Java | Reproduit à l'identique en Rust : c'est un contrat. |
 | 02/12/2026 | Le garde sortant Java laisse passer `http://docker_proxy:2375/` (hôte lu `docker_proxy:2375`, port 80) ; une URL de base sans `jdbc:` est recopiée dans le refus (un mot de passe y serait affiché) ; le refus d'un `KUBERNETES_SERVICE_PORT` illisible nomme `KUBERNETES_SERVICE_HOST`. Corriger côté Java ? | équipe Java | Reproduit à l'identique en Rust. |
 | 05/12/2026 | Le curseur du registre des verdicts (`GET /gate/verdicts`) porte des millisecondes alors que la colonne garde des microsecondes : à la page suivante, des verdicts de la même milliseconde que la ligne frontière sont sautés. Corriger dans les deux plans de contrôle ensemble (un client peut envoyer le curseur à l'un ou l'autre) ? | équipe Java | Reproduit à l'identique en Rust. |
+| 08/12/2026 | ✅ **Décidé** : **Rust devient Vectispire 2.0.0, avec ses propres contrats** — l'installation Java n'a aucune intégration externe hormis un agent Java, remplacé par l'agent Rust ; le protocole agent et l'API CI/CD peuvent évoluer (chaque changement délibéré et consigné) ; les données Java sont migrées, converties mais jamais perdues. Et : améliorer Rust au-delà de Java partout où c'est utile. | utilisateur | `ARCHITECTURE.md` « Contracts », `.claude/agents/rust-rewriter.md`. |
+| 08/12/2026 | ✅ **Décidé** : délais de remédiation des dépendances 7/30/90/180 jours ; refus des mots de passe courants par une liste embarquée, sans interrogation externe (HIBP écarté). | utilisateur | `docs/*/DEPENDENCY_UPDATES*`, ASVS V15.1.1, V6.2.4. |
 | 06/12/2026 | ✅ **Décidé** : Rust a son propre schéma, migration unique depuis Java 1.0 final, bascule hors ligne sans cohabitation (retour = restauration de la sauvegarde). | utilisateur | `ARCHITECTURE.md`, « The switch ». Java est à 1.0.0-rc.3 (V106), le portage lit encore V102. |
 | 01/12/2026 | Amender la décision 0043 §3 : PostgreSQL est testé et supporté par Rust (17.6, 19.0), hors 1.0 côté Java. | produit | Écart noté dans `ARCHITECTURE.md`. |
 | 07/12/2026 | ✅ **Décidé** : MySQL 8.4 LTS rejoint la campagne Rust (`mysql84`, `mysql:8.4.13`, l'image du `docker-compose.yml`), en local et dans `rust.yml`. | utilisateur | Première campagne en cours sur `cdd9957bb`. |
@@ -41,13 +43,17 @@ _Fait et commité (`8e786fd6a`), campagne verte sur MySQL 8.4, PostgreSQL 17.6 e
 
 _Fait et commité (`620163b1a`), campagne verte sur les quatre serveurs (51 suites chacun ; PostgreSQL 17 relancé après une connexion d'administration saturée pendant la préparation d'une base, préparation rendue patiente) : **l'exécution des plugins de rapport** (Docker du plan de contrôle comme Java, cosign avant le téléchargement, conteneur fermé, provenance DSSE aux octets de Java), **les AC privées** du fournisseur SSO et du lien de l'agent, **la veille des jetons de forge**, **la règle de couverture du gate** (le 503 d'un contrat CI/CD levé : les types de paquets de l'inventaire comparés aux règles installées, comme Java), **les tâches de maintenance** (rétention des scans, purges des verdicts et des SBOM de build, sessions, `SLA_BREACHED`, identités des dépôts, rangées orphelines) et **le registre ASVS relu** (161 exigences implémentées)._
 
-_Fait et commité (08/12/2026), campagne en cours : **le worker intégré** (le plan de contrôle exécute lui-même les scans, sur le chemin d'un agent), l'avertissement de la file en attente d'identifiant, `ForgeReviewService` ; **les proxys de confiance** (règle de Spring prouvée par la JVM et le vrai jar), `VECTISPIRE_API_KEY_REQUESTS_PER_MINUTE`, **le throttle en base et les clients connus**, **le miroir d'audit** (une suppression des dernières entrées est maintenant vue), **le recensement du chiffrement**, le SBOM CycloneDX des binaires Rust en CI, le délai de remédiation écrit (fr/en, à confirmer). ASVS : 166 exigences implémentées sur 200._
+_Fait et commité (`23562a179`), campagne verte sur les quatre serveurs (52 suites chacun) : **le worker intégré** (le plan de contrôle exécute lui-même les scans, sur le chemin d'un agent), l'avertissement de la file en attente d'identifiant, `ForgeReviewService` ; **les proxys de confiance** (règle de Spring prouvée par la JVM et le vrai jar), `VECTISPIRE_API_KEY_REQUESTS_PER_MINUTE`, **le throttle en base et les clients connus**, **le miroir d'audit** (une suppression des dernières entrées est maintenant vue), **le recensement du chiffrement**, le SBOM CycloneDX des binaires Rust en CI, le délai de remédiation écrit (fr/en : 7, 30, 90 et 180 jours, confirmé le 08/12). ASVS : 166 exigences implémentées sur 200._
+
+_**Le refus des mots de passe courants est fait** (à commiter) : 46 296 mots de passe courants d'au moins 12 caractères (SecLists, MIT ; données du domaine public), vérifiés hors ligne après normalisation Unicode, plus les mots du contexte (identifiant, marque, « vectispire ») ; un code et une phrase française par refus ; le mot de passe d'amorçage, qui n'était soumis à aucune règle, arrête maintenant le démarrage s'il est faible. ASVS V6.1.2, V6.2.4, V6.2.11 faits._
+
+_Fait et commité (08/12/2026), campagne en cours : **la migration d'une base Java vers une base Rust** — `vectispire migrate --from <java> --to <rust>` : refuse une version Flyway inconnue, une migration échouée ou une cible non vide ; copie table par table dans l'ordre des clés (cycles traités), MySQL ↔ PostgreSQL ; vérifie les comptes, l'empreinte de chaque table relue, la chaîne d'audit, l'ouverture des valeurs scellées et le démarrage ; ne marque la cible terminée qu'à la fin. **Rust a son propre historique de schéma** (`vectispire_schema_history`, base V1 = le schéma de Java prouvé identique, puis les migrations Rust) ; un serveur Rust refuse d'ouvrir une base Java et nomme la commande. Guide de bascule en anglais et en français (`docs/*/SWITCH_TO_RUST*`)._
 
 1. **Ce qui reste pour la bascule** : `ForgeReviewService` (un module : lecteurs de merge requests GitLab et GitHub, sa table) ; le chart Helm et le site de documentation, qui décrivent encore le magasin de confiance de la JVM.
 2. **Les manques de second rang** : Vault Transit (rendre `seal`/`open` asynchrones), le plafond des webhooks partagé entre instances (`t_rate_window`), le catalogue de règles amont, la veille des jetons de forge et `ForgeReviewService`, le balayage des orphelins, les purges (fenêtre de preuves, revues IA).
 3. **Les vérifications jamais faites** : le build navigateur (wasm32, `dx`), l'exécuteur Kubernetes sur un vrai cluster, les clones SSH et HTTPS contre une vraie forge, l'agent Rust contre un plan de contrôle Java démarré, une première exécution de la CI (`rust.yml`) — donc un push.
-4. **Le schéma Rust et la migration depuis Java 1.0 final** (décidé le 06/12/2026) : un schéma propre à Rust, une migration unique hors ligne, sans cohabitation ; testée sur une base migrée par le vrai Java 1.0, qui doit donc être publié.
-5. **Les manques ASVS propres à Rust** (registre relu le 08/12) : mots de passe courants et divulgués (V6.2.4, V6.2.12 — au-delà de Java, à décider), SBOM des binaires (`cargo cyclonedx`), délai de remédiation écrit (V15.1.1), antivirus des preuves (V5.4.3), rechiffrement après rotation (V11.1.1).
+4. **Le schéma Rust** : les améliorations une par une en migrations Rust (identifiants `char(36)`, `NULL` pour faux, orthographes d'Hibernate) ; un job `cross` (MySQL ↔ PostgreSQL) dans `rust.yml` ; pour une version Java plus récente que V102, régénérer la base V1.
+5. **Les manques ASVS propres à Rust** (registre relu le 08/12) : mots de passe divulgués (V6.2.12, écarté : pas d'appel externe ; les courants sont en cours), SBOM des binaires (`cargo cyclonedx`), délai de remédiation écrit (V15.1.1), antivirus des preuves (V5.4.3), rechiffrement après rotation (V11.1.1).
 
 ## Points d'attention
 
@@ -56,7 +62,7 @@ _Fait et commité (08/12/2026), campagne en cours : **le worker intégré** (le 
 - **Les bases de test sont clonées d'un modèle migré une fois** (`fixtures::migrated_database`) : les migrations restent vérifiées depuis une base vide par `tests/database.rs`. **Le disque plein bloque Docker** (deux fois, les 07 et 08/12) : les instantanés locaux de Time Machine retiennent l'espace libéré ; procédure autorisée — élaguer les instantanés et redémarrer OrbStack.
 - **gitleaks** passé sur l'historique de `rust-2` le 08/12 avec l'image que `ci.yml` épingle : 28 détections, toutes des fixtures de test relues une à une et épinglées dans `.gitleaksignore` (`416cc0e17`) ; aucune fuite ensuite.
 - **`POST /auth/change-password` lit `current_password`/`new_password`** (les noms Java, gardés par le premier module) alors que sa réponse est en camelCase, et un champ absent est répondu « mot de passe actuel incorrect » : à harmoniser au prochain passage sur l'authentification.
-- **Le portage lit encore le schéma Java V102** alors que Java est à V106 : sans conséquence tant que le schéma Rust et la migration (étape 5) remplacent cette lecture.
+- **La base V1 de Rust est le schéma Java V102** (celui de cet arbre) alors que Java est à V106 : une installation Java plus récente est refusée par le migrateur tant que la base V1 n'est pas régénérée.
 - **Le magasin de confiance TLS sortant est webpki** (pas le `cacerts` de la JVM) : une AC interne s'épingle par destination (`PinnedCa`, `VECTISPIRE_MAIL_CA`) ; le fournisseur SSO et le lien de l'agent n'ont pas encore d'AC épinglée.
 - **Le plafond de requêtes par clé d'API est fixe (600/min)** : `VECTISPIRE_API_KEY_REQUESTS_PER_MINUTE` n'est pas lu. Les plafonds par adresse comptent l'adresse du pair : derrière un proxy, tous les clients en partagent un (proxys de confiance non portés).
 - **`cargo deny` n'est pas installé sur cette machine** : la vérification des licences et des avis tourne seulement en CI, qui n'a jamais tourné.
@@ -166,7 +172,8 @@ intégrations — et qui doit répondre exactement comme Java.
 <!-- generated:modules -->
 | Module Java | État | Détail |
 |---|---|---|
-| schema (Flyway) | ✅ done, both engines | history and schema identical to Flyway 12.4.0's on MySQL and on PostgreSQL (`tests/database.rs`), a Flyway-migrated database opens unchanged, and Flyway validates what this migrator wrote |
+| schema | ✅ done, both engines | the baseline equal to the schema the real Flyway 12.4.0 builds from Java's files, seeded rows included, on MySQL 9.4 and 8.4 and PostgreSQL 17 and 19; Java's files replayed with a Flyway history identical to Flyway's (how the tests build Java databases); a Java database refused in place, naming the conversion |
+| the switch, Java → Rust (`vectispire migrate`) | ✅ done, all four servers and MySQL ↔ PostgreSQL | — see "The switch" |
 | access — sign-in, sessions, password change, the second factor, roles, visibility, integration API keys, SCIM provisioning, the account requests of four-eyes | 🟡 failed`, the hand-off in the one-time `zs_handoff` cookie. `VECTISPIRE_PASSWORD_LOGIN=false` closes the password door behind a provider (403, `LOGIN_BLOCKED`), refused loudly without one; `GET /auth/methods` and the compliance platform read the same `SignInMethods` (`tests/single_sign_on.rs` against a fake provider, `storage/tests/sign_on.rs` for the transaction and the races). **The single sign-on hand-off** (`POST /api/v1/auth/session/exchange`): the `zs_handoff` cookie traded once for a session of its own, sixty seconds, the account active, the cookie cleared. **The per-address sign-in bucket** (`sign_in_bucket`, Java's `LoginRateLimitFilter`): ten attempts a minute per address (its /64 in IPv6), refilled continuously, ten thousand addresses at most, on the password, the second factor's code and removal, the password change and the hand-off's exchange — 429 with Java's sentence, `Retry-After` and `X-Rate-Limit-Retry-After-Seconds` (`VECTISPIRE_SECURITY_LOGIN_ATTEMPTS_PER_WINDOW`, `…_LOGIN_ATTEMPT_WINDOW`). **Four-eyes on accounts** (`/api/v1/account-requests`, list, approve, reject): a creation with an approving role, a raise to one, a reset of an approver's password filed (202) — refused when one already waits, or when the requester created the account or reset its password within the window (`password-known-to-administrator`), its activation and address applied at once in the same transaction; approved by another administrator (`own-account-request`), not on their own account, while its requester still administers, not by an approver either administered within the window (`approver-not-independent`, both ways), not over a role that moved since, the change judged again with the approver acting, both recorded in `t_account_administration`, the request's hash dropped; rejected or withdrawn by any administrator; `ACCOUNT_REQUEST_FILED`/`APPROVED`/`REJECTED` with Java's sentences. **A team's own channel** (`PUT /api/v1/teams/{id}/webhook`): set under the `notification.webhook` switch held for share (409 `integration-disabled` before anything is resolved), the URL held to the global webhook's outbound policy (422 `unsafe-url`), never answered nor audited; cleared whatever the switch. **Integration API keys** (decision 0024): `Authorization: Bearer` or `X-API-Key`, one resolution shared with the agent protocol (prefix, Argon2id, expiry, `last_used_at`); the key acts for its active owner, its restriction intersected with the owner's visibility; Java's order of refusals — 401 when the key is nobody (unknown, expired, no owner, owner deactivated), 403 `password-change-required`, 403 `credential-not-accepted` (an agent's key, a route that names no scope, a missing scope), 429 past `VECTISPIRE_API_KEY_REQUESTS_PER_MINUTE` requests a minute (600 unless set), 403 `forbidden` and `ACCESS_DENIED` audited under `user (API key name)`. **Administration** (`routes::accounts`, `teams`, `api_keys`, `sarif_sources`): accounts (list, create, change, deactivate, delete, lift the password requirement, reset the second factor, grants — a deactivation, a reset and a role change close the sessions in the same transaction, a reset revokes the keys), teams (members, grants, read with the account's own by the visibility), integration keys (issued with their secret shown once, restricted, revoked; an agent's key is not this screen's), SARIF sources (the platform governor's) — Java's rules, refusals and audit sentences. **SCIM 2.0** (`scim_auth::ScimClient`, `routes::scim`, `storage::scim`; external contracts): `/scim/v2/Users` and `/Groups` — list (the two filters, any other `400 invalidFilter`; RFC 7644 paging, read and never refused), read, create (201, `Location`), replace, patch, delete (idempotent) — with Java's bodies, statuses, SCIM error documents (`status` a string, `scimType` `uniqueness`/`invalidFilter`) and sentences, Spring's 415 and 406 before the route, and Java's audit (`USER_CREATED`/`USER_UPDATED`/`USER_DELETED`, `TEAM_UPDATED` under the team's name, the actor `SCIM provisioning`); the token (`VECTISPIRE_SCIM_ENABLED`, `VECTISPIRE_SCIM_TOKEN[_FILE]`, 32 characters at least or no start) compared in constant time and recognised by the SCIM routes' extractor alone — a session, a key or an agent on `/scim` is 403 audited `ACCESS_DENIED`; an administrative account is not the directory's (403), the directory grants only the scoped roles, an absent role keeps the role, `externalId` bound once and never to a privileged, second-factor or just-lowered account (`VECTISPIRE_OIDC_LINK_PRIVILEGED_ACCOUNTS`), a role change and a deactivation close the sessions in the write's transaction, decided under the row's lock; memberships marked `scim`, a group's write one transaction, a refused step rolling back the steps before it. The string rules proven by the JVM (`parity/Scim.java`, Jackson 3.1.5 measured for the bodies). **The ceiling on refused bearer tokens** (`bearer_ceiling`, Java's `BearerRateLimitFilter`): 60 in 5 minutes per address (`VECTISPIRE_BEARER_FAILURES_PER_WINDOW`, `_WINDOW`), only failures, only credentialed requests — the extractors say whether the credential was somebody, a route none ran on resolves it after — then 429 for every credentialed request from the address, the emptying audited `ACCESS_DENIED` and signalled `BEARER_TOKEN_THROTTLED`. Both engines (`tests/scim.rs`). **The password throttle in the database** (`throttle`, `storage::login_attempts`, `domain::login_throttle`; Java's `AuthService.reserve`, `LoginThrottle`, `SignInLimits`): every failure a row of `t_login_attempt` under Java's keys (JVM-proven, the typed name folded as the collation folds it), written and committed before it is counted — attempts sent together admit at most the ceiling — so every instance counts the same failures; the ceilings `VECTISPIRE_SIGN_IN_FAILURES_*`; the account's ceiling from everywhere a budget: a client that signed in within `VECTISPIRE_SIGN_IN_KNOWN_CLIENT_RETENTION` (`t_sign_in_client`, remembered at every session opened) goes on to the password, any other is refused `account-throttled` before any derivation unless it sends `mfa_code` with the password — verified on the second factor's budget, answered at a one-second deadline whatever was wrong; the change of password and the enrolment on `reservePassword`; the second factor's budget in the same table (`tests/deployment_controls.rs`). **The client behind a proxy** (`client_address`, `domain::client_address`; Java's `TrustedProxies`, `ClientAddressFilter`): `VECTISPIRE_TRUSTED_PROXIES` read as Spring's `IpAddressMatcher` reads it (a malformed entry stops the start), the client resolved once at the head of the chain from every `X-Forwarded-For` line, read by every throttle and every audit entry (JVM- and Spring-jar-proven, `tests/java_parity_client_address.rs`). Missing: a pinned CA for a realm on a private authority. The sign-in bucket, the bearer ceiling, a key's budget and the pending sign-ons are per process, as Java's are |  |
 | audit | ✅ done | append under the chain lock, list, operation types, verify; the mirror (`VECTISPIRE_AUDIT_MIRROR`, Java's `FileAuditMirror`): every entry appended as one JSON line, opened at each append, its directory created, a failure logged and never the entry's; the verification compares the mirror's entry hashes with the table's as a multiset — `intact` false and the SIEM told when the mirror holds an entry the table lost (`tests/deployment_controls.rs`) |
 | crypto | 🟡 decrypt/{key}`) through the outbound door — and, the larger part, every `seal`/`open` call site made asynchronous, since a sealed value then costs a network round trip where it costs none today |  |
@@ -217,7 +224,7 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 | V3 Web Frontend Security | 13 | 0 | 0 | 3 | 3 | ████████░░ 81 % |
 | V4 API and Web Service | 6 | 1 | 0 | 0 | 3 | █████████░ 86 % |
 | V5 File Handling | 6 | 2 | 1 | 0 | 0 | ███████░░░ 67 % |
-| V6 Authentication | 21 | 6 | 4 | 0 | 4 | ███████░░░ 68 % |
+| V6 Authentication | 24 | 6 | 1 | 0 | 4 | ████████░░ 77 % |
 | V7 Session Management | 16 | 1 | 1 | 0 | 0 | █████████░ 89 % |
 | V8 Authorization | 6 | 0 | 0 | 0 | 1 | ██████████ 100 % |
 | V9 Self-contained Tokens | 6 | 0 | 0 | 0 | 1 | ██████████ 100 % |
@@ -229,7 +236,7 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 | V15 Secure Coding and Architecture | 10 | 2 | 0 | 0 | 1 | ████████░░ 83 % |
 | V16 Security Logging and Error Handling | 16 | 0 | 0 | 0 | 0 | ██████████ 100 % |
 | V17 WebRTC | 0 | 0 | 0 | 0 | 7 | — |
-| Total | 166 | 20 | 7 | 7 | 53 | ████████░░ 83 % |
+| Total | 169 | 20 | 4 | 7 | 53 | ████████░░ 84 % |
 <!-- /generated:asvs -->
 
 ## Tests et taille _(généré)_
@@ -239,10 +246,10 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 |---|---|---|
 | `agent` | 102 | 14495 |
 | `crypto` | 50 | 2854 |
-| `domain` | 947 | 97000 |
-| `server` | 549 | 38517 |
-| `storage` | 87 | 31644 |
-| `ui` | 89 | 26984 |
+| `domain` | 953 | 97370 |
+| `server` | 564 | 39226 |
+| `storage` | 102 | 33987 |
+| `ui` | 89 | 27017 |
 
 _Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
 <!-- /generated:tests -->
@@ -277,6 +284,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-08 | `8e786fd6a+` | 322 (+0) | 70 (+0) | 161 / 24 / 8 | 1757 (+45) | 205836 (+5329) |
 | 2026-12-08 | `416cc0e17+` | 322 (+0) | 70 (+0) | 161 / 24 / 8 | 1757 (+0) | 205852 (+16) |
 | 2026-12-08 | `8c5ec048d+` | 322 (+0) | 70 (+0) | 166 / 20 / 7 | 1824 (+67) | 211494 (+5642) |
+| 2026-12-08 | `23562a179+` | 322 (+0) | 70 (+0) | 169 / 20 / 4 | 1860 (+36) | 214949 (+3455) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -284,6 +292,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-08 | `23562a179` | feat(rust): the built-in worker, change reviews, trusted proxies, the database throttle, the audit mirror |
 | 2026-12-08 | `8c5ec048d` | test(rust): a test database's setup waits for a busy server instead of failing the case |
 | 2026-12-08 | `620163b1a` | feat(rust): report plugins run, the gate's coverage rule, Java's maintenance tasks, private CAs |
 | 2026-12-08 | `8e786fd6a` | feat(rust): the four PDFs, single sign-on, SMTP mail and pinned CAs — every Java route served |
@@ -313,5 +322,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-02 | `3e04fcc89` | feat(rust): the claim for image scans, the repository URL rules, and a dashboard |
 | 2026-12-02 | `8087a8381` | feat(rust): the agent protocol, server side — authentication, hello, executors, heartbeat, failure |
 | 2026-12-02 | `f4ad34bc8` | refactor(rust): Rust first, identical to Java only on external contracts |
-| 2026-12-02 | `23b303d57` | feat(rust): the gate — verdicts recorded, policies versioned, on both engines |
 <!-- /generated:commits -->

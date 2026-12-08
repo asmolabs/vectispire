@@ -1,0 +1,439 @@
+//! A Java installation, filled the way people filled it, and the checks a converted one must pass — shared by
+//! `tests/java_migration.rs` (one server) and `tests/java_migration_cross.rs` (MySQL ↔ PostgreSQL).
+//!
+//! **The Java database is a Java one**: Java's Flyway files and Flyway's history
+//! (`fixtures::java_database`, proven row for row against the real Flyway by `tests/database.rs`). Its rows
+//! are written through this control plane's own routes — sign-in, API keys, SSH keys, triage — since its
+//! storage reads Java's schema at the version Rust's baseline reproduces: the audit chain is then the chain
+//! those actions really write, and the sealed values are sealed as they are in production.
+
+#![allow(dead_code, clippy::expect_used, clippy::too_many_lines)]
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::connect_info::MockConnectInfo;
+use axum::http::{Method, Request, StatusCode, header};
+use base64::Engine as _;
+use http_body_util::BodyExt as _;
+use serde_json::{Value, json};
+use std::net::SocketAddr;
+use tower::ServiceExt as _;
+use vectispire_crypto::{Context, EncryptionKey, open, seal};
+use vectispire_domain::instant::{Duration, Instant};
+use vectispire_domain::role::Role;
+use vectispire_server::clock::Clock;
+use vectispire_server::migration::{self, Endpoint, MigrationError, Side, Summary};
+use vectispire_server::outbound::Outbound;
+use vectispire_server::{AppState, router};
+use vectispire_storage::fixtures::{self, BacklogIssue};
+use vectispire_storage::{Database, java_schema, mfa, migrate, owasp, users};
+
+pub const PASSWORD: &str = "a long enough passphrase";
+pub const TOTP_SECRET: &str = "JBSWY3DPEHPK3PXP";
+const PEM: &str = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----";
+
+pub fn now() -> Instant {
+    Instant::utc(2026, 9, 1, 10, 0, 0).expect("instant")
+}
+
+pub fn key() -> EncryptionKey {
+    EncryptionKey::derive(&base64::engine::general_purpose::STANDARD.encode([7_u8; 32]))
+        .expect("key")
+}
+
+pub fn server_url() -> String {
+    std::env::var("VECTISPIRE_TEST_DB_URL")
+        .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one")
+}
+
+/// An HTTP client on one database's control plane.
+pub struct App {
+    pub router: Router,
+    pub db: Database,
+}
+
+pub struct Reply {
+    pub status: StatusCode,
+    pub body: Value,
+}
+
+impl App {
+    pub fn on(db: &Database) -> Self {
+        let state = AppState::configured(
+            db.clone(),
+            Clock::fixed(now()),
+            vec![key()],
+            Default::default(),
+            Outbound::unrestricted(),
+        )
+        .expect("state");
+        Self {
+            router: router(state, None)
+                .layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242)))),
+            db: db.clone(),
+        }
+    }
+
+    pub async fn call(
+        &self,
+        method: Method,
+        path: &str,
+        auth: Option<(&str, &str)>,
+        body: Option<Value>,
+    ) -> Reply {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::USER_AGENT, "switch-test");
+        if let Some((name, value)) = auth {
+            request = request.header(name, value);
+        }
+        let request = match body {
+            Some(body) => request
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string())),
+            None => request.body(Body::empty()),
+        }
+        .expect("request");
+        let response = self
+            .router
+            .clone()
+            .oneshot(request)
+            .await
+            .expect("response");
+        let status = response.status();
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        Reply {
+            status,
+            body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        }
+    }
+
+    pub async fn login(&self, name: &str) -> Reply {
+        self.call(
+            Method::POST,
+            "/api/v1/auth/login",
+            None,
+            Some(json!({"username": name, "password": PASSWORD})),
+        )
+        .await
+    }
+
+    pub async fn token(&self, name: &str) -> String {
+        let reply = self.login(name).await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        reply.body["token"].as_str().expect("token").to_owned()
+    }
+
+    pub async fn as_admin(
+        &self,
+        method: Method,
+        path: &str,
+        token: &str,
+        body: Option<Value>,
+    ) -> Reply {
+        let bearer = format!("Bearer {token}");
+        self.call(method, path, Some(("authorization", &bearer)), body)
+            .await
+    }
+}
+
+/// What the Java installation holds, to be found again after the conversion.
+pub struct Installation {
+    pub db: Database,
+    pub url: String,
+    pub api_key: String,
+    pub ssh_key: String,
+    pub mfa_account: i64,
+    pub issue: i64,
+    pub highest_account: i64,
+    pub version: u32,
+    pub reopenings_since: Option<Instant>,
+}
+
+/// A Java database on the server `url` names, filled across the main modules.
+pub async fn java_installation(url: &str, name: &str) -> Installation {
+    let db = fixtures::java_database(url, name)
+        .await
+        .expect("a Java database");
+    let app = App::on(&db);
+    let hash = vectispire_crypto::hash_password_with(PASSWORD, 64, 1, 1).expect("hash");
+    users::insert(
+        &db,
+        "admin",
+        Some("admin@example.org"),
+        Role::Admin,
+        &hash,
+        false,
+        now(),
+    )
+    .await
+    .expect("admin");
+    // An account with its second factor: the secret and the codes sealed under the key, bound to its id.
+    let mfa_account = users::insert(&db, "carol", None, Role::User, &hash, false, now())
+        .await
+        .expect("carol");
+    let sealed_secret =
+        seal(&key(), TOTP_SECRET, &Context::totp_secret(mfa_account)).expect("sealed");
+    let sealed_codes = seal(
+        &key(),
+        "[\"a\",\"b\"]",
+        &Context::mfa_backup_codes(mfa_account),
+    )
+    .expect("sealed");
+    assert!(
+        mfa::enable(&db, mfa_account, &sealed_secret, &sealed_codes, 1, now())
+            .await
+            .expect("enrolled")
+    );
+
+    let token = app.token("admin").await;
+    let issued = app
+        .as_admin(
+            Method::POST,
+            "/api/v1/api-keys",
+            &token,
+            Some(json!({"name": "pipeline", "scopes": ["read"], "expiresInDays": 365})),
+        )
+        .await;
+    assert_eq!(issued.status, StatusCode::CREATED, "{}", issued.body);
+    let api_key = issued.body["secret"].as_str().expect("secret").to_owned();
+    let created = app
+        .as_admin(
+            Method::POST,
+            "/api/v1/ssh-keys",
+            &token,
+            Some(json!({"name": "deploy", "privateKey": PEM, "publicKey": "ssh-ed25519 AAAA deploy"})),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    let ssh_key = created.body["id"].as_str().expect("id").to_owned();
+
+    // A target, a scan, an issue, and its triage — an event, the audit entry, the issue's columns.
+    let repository = fixtures::repository(&db, "https://git.example.org/shop.git", "shop")
+        .await
+        .expect("repository");
+    fixtures::scan(&db, repository, "completed", now())
+        .await
+        .expect("scan");
+    let issue = fixtures::backlog_issue(
+        &db,
+        &BacklogIssue {
+            repository: Some(repository),
+            container: None,
+            fingerprint: "f1d0c0ffee",
+            kind: "vulnerability",
+            severity: Some("high"),
+            identifier: "CVE-2026-1",
+            package_name: Some("openssl"),
+            file_path: None,
+            owasp_category: None,
+            kev: true,
+            direct: None,
+            epss: Some(0.42),
+            triage_status: "under_review",
+            state: "open",
+            first_seen_at: now() - Duration::days(3),
+            last_seen_at: now(),
+            resolved_at: None,
+        },
+    )
+    .await
+    .expect("issue");
+    let triaged = app
+        .as_admin(
+            Method::POST,
+            &format!("/api/v1/issues/{issue}/triage"),
+            &token,
+            Some(json!({"status": "not_affected", "justification": "vulnerable_code_not_in_execute_path",
+                        "comment": "Behind the gateway — « été »."})),
+        )
+        .await;
+    assert_eq!(triaged.status, StatusCode::OK, "{}", triaged.body);
+
+    // A checklist template with its source document (bytes), and a message waiting in the outbox.
+    fixtures::execute(
+        &db,
+        "insert into t_checklist_template (slug, name, created_at, created_by) values ('iso', 'ISO 27001', '2026-08-01 10:00:00', 'admin')",
+    )
+    .await
+    .expect("template");
+    let template = fixtures::scalar(&db, "select max(id) from t_checklist_template")
+        .await
+        .expect("id");
+    let bytes = match db.engine() {
+        vectispire_storage::Engine::MySql => "x'504b030400ff'",
+        vectispire_storage::Engine::Postgres => "'\\x504b030400ff'::bytea",
+    };
+    fixtures::execute(
+        &db,
+        &format!(
+            "insert into t_checklist_template_version (template_id, ordinal, status, revision, source_sha256, source_size,
+                    source_bytes, draft_authors, imported_at, imported_by)
+             values ({template}, 1, 'DRAFT', 1, 'abc', 6, {bytes}, '[]', '2026-08-01 10:00:00', 'admin')"
+        ),
+    )
+    .await
+    .expect("version");
+    fixtures::execute(
+        &db,
+        "insert into t_outbox_message (id, message_type, payload, status, attempts, created_at)
+         values ('0b5f9a0c-6a43-4f42-9a10-5d0a9f6f0001', 'notification.webhook', '{\"a\":1}', 'PENDING', 0, '2026-08-01 10:00:00')",
+    )
+    .await
+    .expect("outbox");
+
+    let installed = java_schema::installed(&db).await.expect("a Java database");
+    Installation {
+        url: fixtures::sibling(url, name),
+        db,
+        api_key,
+        ssh_key,
+        mfa_account,
+        issue,
+        highest_account: mfa_account,
+        version: installed.version,
+        reopenings_since: installed.reopenings_recorded_since,
+    }
+}
+
+/// An empty database on the server `url` names, and its URL.
+pub async fn empty_target(url: &str, name: &str) -> (Database, String) {
+    let db = fixtures::fresh_database(url, name)
+        .await
+        .expect("an empty database");
+    (db, fixtures::sibling(url, name))
+}
+
+/// `vectispire migrate --from <from> --to <to>`, its log kept.
+pub async fn convert(from: &str, to: &str) -> (Result<Summary, MigrationError>, Vec<String>) {
+    let none = |_: &str| None;
+    let from = Endpoint::parse(from, Side::From, &none).expect("source URL");
+    let to = Endpoint::parse(to, Side::To, &none).expect("target URL");
+    let mut lines = Vec::new();
+    let mut log = |line: &str| lines.push(line.to_owned());
+    let outcome = migration::run(&from, &to, vec![key()], &mut log).await;
+    (outcome, lines)
+}
+
+/// Every promise of the switch, on the converted database: a person signs in with the same password, a
+/// pipeline's key authenticates, an issue keeps its triage, the audit chain verifies, a sealed credential
+/// opens, the next account takes a new number, a start applies nothing.
+pub async fn assert_converted(source: &Installation, target: &Database) {
+    let app = App::on(target);
+    let token = app.token("admin").await;
+
+    let pipeline = app
+        .call(
+            Method::GET,
+            "/api/v1/containers",
+            Some(("x-api-key", &source.api_key)),
+            None,
+        )
+        .await;
+    assert_eq!(
+        pipeline.status,
+        StatusCode::OK,
+        "the pipeline's key: {}",
+        pipeline.body
+    );
+
+    let issue = app
+        .as_admin(
+            Method::GET,
+            &format!("/api/v1/issues/{}", source.issue),
+            &token,
+            None,
+        )
+        .await;
+    assert_eq!(issue.status, StatusCode::OK, "{}", issue.body);
+    assert_eq!(issue.body["triageStatus"], "not_affected", "{}", issue.body);
+    assert_eq!(
+        issue.body["triageJustification"],
+        "vulnerable_code_not_in_execute_path"
+    );
+    assert_eq!(issue.body["fingerprint"], "f1d0c0ffee", "{}", issue.body);
+    assert_eq!(
+        fixtures::scalar(
+            target,
+            &format!(
+                "select count(*) from t_issue_triage_event where issue_id = {} and to_status = 'not_affected'",
+                source.issue
+            )
+        )
+        .await
+        .expect("events"),
+        1
+    );
+
+    let chain = app
+        .as_admin(Method::GET, "/api/v1/audit-log/verify", &token, None)
+        .await;
+    assert_eq!(chain.status, StatusCode::OK, "{}", chain.body);
+    assert_eq!(chain.body["intact"], true, "{}", chain.body);
+    assert!(
+        chain.body["verified"].as_u64().unwrap_or(0) >= 4,
+        "the sign-in, the key, the SSH key and the triage are chained: {}",
+        chain.body
+    );
+
+    let keys = app
+        .as_admin(Method::GET, "/api/v1/ssh-keys", &token, None)
+        .await;
+    assert_eq!(keys.body[0]["id"], source.ssh_key.as_str(), "{}", keys.body);
+    assert_eq!(keys.body[0]["encryptionState"], "current", "{}", keys.body);
+    let factor = mfa::factor(target, source.mfa_account)
+        .await
+        .expect("read")
+        .expect("enrolled");
+    let opened = open(
+        &key(),
+        factor.secret.as_deref().expect("sealed"),
+        &Context::totp_secret(source.mfa_account),
+    )
+    .expect("the second factor's secret opens");
+    assert_eq!(opened, TOTP_SECRET);
+
+    assert_eq!(
+        fixtures::scalar(
+            target,
+            "select count(*) from t_checklist_template_version where length(source_bytes) = 6"
+        )
+        .await
+        .expect("bytes"),
+        1
+    );
+    assert_eq!(
+        fixtures::scalar(target, "select count(*) from t_outbox_message")
+            .await
+            .expect("outbox"),
+        1
+    );
+
+    // The next account takes a number after the copied ones.
+    let hash = vectispire_crypto::hash_password_with(PASSWORD, 64, 1, 1).expect("hash");
+    let next = users::insert(target, "dave", None, Role::User, &hash, false, now())
+        .await
+        .expect("a new account");
+    assert!(next > source.highest_account, "{next}");
+
+    assert_eq!(
+        owasp::reopenings_recorded_since(target)
+            .await
+            .expect("read"),
+        source.reopenings_since,
+        "since when reopenings are recorded, carried from Flyway's history"
+    );
+    assert!(
+        migrate::migrate(target)
+            .await
+            .expect("a start opens it")
+            .applied
+            .is_empty()
+    );
+}

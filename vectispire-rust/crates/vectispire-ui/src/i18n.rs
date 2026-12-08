@@ -1820,8 +1820,12 @@ impl Text {
             (Self::AuthNextPwLabel, Lang::Fr) => "Nouveau mot de passe",
             (Self::AuthConfirmPwLabel, Lang::En) => "Confirmation",
             (Self::AuthConfirmPwLabel, Lang::Fr) => "Confirmation",
-            (Self::AuthMinLengthMsg, Lang::En) => "At least 12 characters.",
-            (Self::AuthMinLengthMsg, Lang::Fr) => "Au moins 12 caractères.",
+            (Self::AuthMinLengthMsg, Lang::En) => {
+                "At least 12 characters; not one of the most common passwords, nor your username or the product's name with only digits or symbols added."
+            }
+            (Self::AuthMinLengthMsg, Lang::Fr) => {
+                "Au moins 12 caractères ; pas l'un des mots de passe les plus courants, ni votre nom d'utilisateur ou le nom du produit avec seulement des chiffres ou des symboles ajoutés."
+            }
             (Self::AuthChangePwBtn, Lang::En) => "Change the password",
             (Self::AuthChangePwBtn, Lang::Fr) => "Modifier le mot de passe",
             (Self::AuthNotfoundTitle, Lang::En) => "Page not found",
@@ -3045,10 +3049,10 @@ impl Text {
             (Self::UsersInitialPassword, Lang::En) => "Initial password",
             (Self::UsersInitialPassword, Lang::Fr) => "Mot de passe initial",
             (Self::UsersInitialPasswordHint, Lang::En) => {
-                "At least 12 characters. Shown because you have to pass it on: it stands in for a one-time pass, and the account will have to change it at first sign-in."
+                "At least 12 characters; not one of the most common passwords, nor the username or the product's name with only digits or symbols added. Shown because you have to pass it on: it stands in for a one-time pass, and the account will have to change it at first sign-in."
             }
             (Self::UsersInitialPasswordHint, Lang::Fr) => {
-                "Au moins 12 caractères. Affiché parce que vous devez le transmettre : il tient lieu de code à usage unique, et le compte devra le changer à sa première connexion."
+                "Au moins 12 caractères ; pas l'un des mots de passe les plus courants, ni le nom d'utilisateur ou le nom du produit avec seulement des chiffres ou des symboles ajoutés. Affiché parce que vous devez le transmettre : il tient lieu de code à usage unique, et le compte devra le changer à sa première connexion."
             }
             (Self::UsersLift, Lang::En) => "Lift",
             (Self::UsersLift, Lang::Fr) => "Lever",
@@ -3790,6 +3794,21 @@ fn french_problem(code: &str) -> Option<&'static str> {
             "Cette route n'accepte pas une clé d'API ni un identifiant d'agent."
         }
         "password-change-required" => "Changez d'abord votre mot de passe.",
+        "password-required" => "Un mot de passe est requis.",
+        "password-too-short" => "Le mot de passe doit compter au moins 12 caractères.",
+        "password-unchanged" => "Le nouveau mot de passe est identique à l'ancien.",
+        "password-too-common" => {
+            "Ce mot de passe fait partie des mots de passe les plus courants, les premiers qu'un attaquant essaie : choisissez-en un autre."
+        }
+        "password-built-on-username" => {
+            "Ce mot de passe est le nom d'utilisateur du compte avec seulement des chiffres ou des symboles ajoutés : choisissez-en un autre."
+        }
+        "password-built-on-brand" => {
+            "Ce mot de passe est le nom de cette installation avec seulement des chiffres ou des symboles ajoutés : choisissez-en un autre."
+        }
+        "password-built-on-product" => {
+            "Ce mot de passe est le nom du produit, Vectispire, avec seulement des chiffres ou des symboles ajoutés : choisissez-en un autre."
+        }
         "import-refused" => "Import refusé — le serveur précise : {{detail}}",
         "not-found" => "Introuvable — ou hors de ce que vous pouvez voir.",
         "no-such-route" => "Rien n'est servi à cette adresse.",
@@ -3888,6 +3907,20 @@ mod tests {
             problem(Lang::Fr, Some("a-code-of-tomorrow"), "detail", &[]),
             "detail"
         );
+        // A refused password is named in French by its code, never by echoing the English detail.
+        for code in [
+            "password-required",
+            "password-too-short",
+            "password-unchanged",
+            "password-too-common",
+            "password-built-on-username",
+            "password-built-on-brand",
+            "password-built-on-product",
+        ] {
+            let french = problem(Lang::Fr, Some(code), "English detail", &[]);
+            assert!(french.contains("mot de passe"), "{code}: {french}");
+            assert!(!french.contains("English detail"), "{code}");
+        }
         // Four-eyes refuses an approver who filed the request in its own words, never as a bare conflict.
         let own = problem(
             Lang::Fr,

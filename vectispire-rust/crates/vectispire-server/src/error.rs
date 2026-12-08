@@ -157,11 +157,29 @@ macro_rules! bad_request_from {
 bad_request_from!(
     vectispire_domain::gate::PolicyRequestError,
     vectispire_domain::gate::VerdictQueryError,
-    vectispire_domain::account::InvalidPassword,
     vectispire_domain::account::InvalidUsername,
     vectispire_domain::backlog_query::BacklogQueryError,
     vectispire_domain::query_param::Unconvertible,
 );
+
+/// A refused password: 400 with the rule's sentence under the rule's own `code` — Java answered every one
+/// `invalid-request` — and a 500 when the common list could not be read, rather than a password let
+/// through unchecked.
+impl From<vectispire_domain::account::InvalidPassword> for ApiError {
+    fn from(refused: vectispire_domain::account::InvalidPassword) -> Self {
+        if refused == vectispire_domain::account::InvalidPassword::ListUnavailable {
+            return Self::internal(&refused);
+        }
+        let error = Self::bad_request(refused.to_string());
+        match refused.code() {
+            Some(code) => Self {
+                code: code.to_owned(),
+                ..error
+            },
+            None => error,
+        }
+    }
+}
 
 /// A gesture needing an integration the governor switched off: 409 `integration-disabled`, the key in the
 /// member `integration`, so that a screen names it in its own language.

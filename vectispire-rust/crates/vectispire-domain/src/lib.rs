@@ -73,6 +73,7 @@ pub mod outbound;
 pub mod outbox;
 pub mod owasp;
 pub mod paging;
+pub mod password_policy;
 pub mod pinned_ca;
 pub mod plugins;
 pub mod posture;

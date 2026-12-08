@@ -305,7 +305,13 @@ RULES = {
 
     # ------------------------------------------------------------------ V6 Authentication
     "V6.1.1": rule("done", "Documented in this register's annex, \"Limits and anti-automation\".", "Documenté dans l'annexe de ce registre, « Limites et anti-automatisation »."),
-    "V6.1.2": rule("todo", "No list of context-specific words.", "Aucune liste de mots propres au contexte."),
+    "V6.1.2": rule("done",
+        "The context-specific words are documented in the annex \"Passwords\": the product's name (`vectispire`), the installation's name (`VECTISPIRE_BRAND_NAME`) "
+        "and the account's username, each with its parts of three characters or more (`domain::password_policy`) — beyond Java, which has none.",
+        "Les mots propres au contexte sont documentés dans l'annexe « Mots de passe » : le nom du produit (`vectispire`), le nom de l'installation "
+        "(`VECTISPIRE_BRAND_NAME`) et le nom d'utilisateur du compte, chacun avec ses parties de trois caractères ou plus (`domain::password_policy`) — "
+        "au-delà de Java, qui n'en a aucun.",
+        f"{DOM}/src/password_policy.rs (tests::the_embedded_list_is_the_one_its_notice_describes, tests::common_passwords_are_found_whatever_their_case_and_width, tests::a_password_built_on_a_context_word_is_found), {DOM}/src/account.rs (tests::passwords_are_refused_in_the_documented_order), {SRV}/tests/password_policy.rs (an_administrators_creation_refuses_common_and_context_passwords, an_administrators_reset_judges_the_account_it_resets, ones_own_change_refuses_common_and_context_passwords, the_bootstrap_account_is_held_to_the_same_rules)"),
     "V6.1.3": rule("done",
         "The pathways are documented together in the annex \"Authentication pathways\": password sign-in with its second factor, single sign-on (OIDC) and its one-time "
         "hand-off, integration API keys on the routes that name a scope, the agent key on the agent protocol, the SCIM token on `/scim` alone, and the three credentials "
@@ -320,16 +326,28 @@ RULES = {
     "V6.2.1": rule("done", "At least 12 characters, counted as Java counts them (UTF-16 units).", "Au moins 12 caractères, comptés comme en Java (unités UTF-16).", f"{HTTP} (sign_in_then_the_password_change_gate)"),
     "V6.2.2": rule("done", "`POST /api/v1/auth/change-password`, and its screen.", "`POST /api/v1/auth/change-password`, et son écran.", f"{HTTP} (sign_in_then_the_password_change_gate)"),
     "V6.2.3": rule("done", "The current password is required and verified (401 when wrong, throttled, audited).", "Le mot de passe actuel est exigé et vérifié (401 s'il est faux, limité, audité).", f"{HTTP} (sign_in_then_the_password_change_gate)"),
-    "V6.2.4": rule("todo",
-        "No check against a list of common passwords — the Java control plane has none either. A new password is only refused when shorter than 12 or equal to the current one.",
-        "Aucun contrôle contre une liste de mots de passe courants — le plan de contrôle Java n'en a pas non plus. Un nouveau mot de passe n'est refusé que s'il fait moins de 12 caractères ou égale l'actuel."),
+    "V6.2.4": rule("done",
+        "Every password set — an administrator's creation and reset, one's own change, the bootstrap account — is refused when it is one of the 46,296 "
+        "passwords of at least 12 characters among SecLists' million most common (Burnett's data set, public domain, redistributed under MIT), embedded "
+        "deflated and read once, offline; compared after NFKC and lower-casing. 400 `password-too-common`, after the length rule. Beyond Java, which accepts them.",
+        "Tout mot de passe défini — création et réinitialisation par un administrateur, changement par le titulaire, compte d'amorçage — est refusé "
+        "s'il figure parmi les 46 296 mots de passe d'au moins 12 caractères du million le plus courant de SecLists (le jeu de Burnett, domaine public, "
+        "redistribué sous MIT), embarqué compressé et lu une fois, hors ligne ; comparé après NFKC et passage en minuscules. 400 `password-too-common`, "
+        "après la règle de longueur. Au-delà de Java, qui les accepte.",
+        f"{DOM}/src/password_policy.rs (tests::the_embedded_list_is_the_one_its_notice_describes, tests::common_passwords_are_found_whatever_their_case_and_width, tests::a_password_built_on_a_context_word_is_found), {DOM}/src/account.rs (tests::passwords_are_refused_in_the_documented_order), {SRV}/tests/password_policy.rs (an_administrators_creation_refuses_common_and_context_passwords, an_administrators_reset_judges_the_account_it_resets, ones_own_change_refuses_common_and_context_passwords, the_bootstrap_account_is_held_to_the_same_rules)"),
     "V6.2.5": rule("done", "No composition rule: any character is accepted.", "Aucune règle de composition : tout caractère est accepté."),
     "V6.2.6": rule("done", "Every password field is `type=password`.", "Chaque champ de mot de passe est `type=password`.", f"{UI}/tests/render.rs"),
     "V6.2.7": rule("done", "Nothing blocks pasting; the fields carry `autocomplete` hints for password managers.", "Rien n'empêche de coller ; les champs portent des indications `autocomplete` pour les gestionnaires de mots de passe.", f"{UI}/tests/render.rs"),
     "V6.2.8": rule("done", "The password is hashed and verified exactly as received: no trimming, no case change, no truncation (Argon2 has no length limit).", "Le mot de passe est haché et vérifié tel que reçu : ni rognage, ni changement de casse, ni troncature (Argon2 n'a pas de limite de longueur)."),
     "V6.2.9": rule("done", "No maximum length below the 1 MiB body limit.", "Aucune longueur maximale en deçà de la limite de corps de 1 Mio."),
     "V6.2.10": rule("done", "No periodic rotation is required.", "Aucune rotation périodique n'est exigée."),
-    "V6.2.11": rule("todo", "See V6.1.2.", "Voir V6.1.2."),
+    "V6.2.11": rule("done",
+        "A password made of the product's name, the installation's name or the username with only digits or symbols added is refused at every place one "
+        "is set (400 `password-built-on-username`, `-brand`, `-product`); a word among other letters is accepted. See V6.1.2 and the annex \"Passwords\".",
+        "Un mot de passe fait du nom du produit, du nom de l'installation ou du nom d'utilisateur avec seulement des chiffres ou des symboles ajoutés "
+        "est refusé partout où un mot de passe est défini (400 `password-built-on-username`, `-brand`, `-product`) ; un mot parmi d'autres lettres est "
+        "accepté. Voir V6.1.2 et l'annexe « Mots de passe ».",
+        f"{DOM}/src/password_policy.rs (tests::the_embedded_list_is_the_one_its_notice_describes, tests::common_passwords_are_found_whatever_their_case_and_width, tests::a_password_built_on_a_context_word_is_found), {DOM}/src/account.rs (tests::passwords_are_refused_in_the_documented_order), {SRV}/tests/password_policy.rs (an_administrators_creation_refuses_common_and_context_passwords, an_administrators_reset_judges_the_account_it_resets, ones_own_change_refuses_common_and_context_passwords, the_bootstrap_account_is_held_to_the_same_rules)"),
     "V6.2.12": rule("todo", "No breached-password check (none in Java either).", "Aucun contrôle contre les mots de passe divulgués (aucun en Java non plus)."),
     "V6.3.1": rule("done",
         "Java's ceilings — 5 failures an account from one client, 50 from everywhere, 20 a client across accounts, 15 minutes, each a setting "
@@ -746,7 +764,7 @@ RULES = {
     "V16.2.2": rule("done", "UTC everywhere: the database sessions are set to UTC, the audit hash uses ISO-8601 with `Z`.", "UTC partout : les sessions de base sont réglées en UTC, l'empreinte d'audit utilise l'ISO-8601 avec `Z`.", f"{DOM}/tests/java_parity.rs"),
     "V16.2.3": rule("done", "Logs go to standard output and the audit table only, as the annex states.", "Les journaux vont sur la sortie standard et dans la table d'audit uniquement, comme l'annexe l'énonce."),
     "V16.2.4": rule("done", "JSON lines (`tracing-subscriber`), readable by any collector.", "Lignes JSON (`tracing-subscriber`), lisibles par tout collecteur."),
-    "V16.2.5": rule("done", "Keys, tokens, decrypted values, a clone credential as typed (`credentials::Secret`) and the configuration's secrets have a redacting `Debug` and no `Display`; the start-up log shows the key count, not the keys.", "Clés, jetons, valeurs déchiffrées, un identifiant de clonage tel que saisi (`credentials::Secret`) et secrets de configuration ont un `Debug` masqué et pas de `Display` ; le journal de démarrage montre le nombre de clés, pas les clés.", f"{CRY}/src/key.rs (tests::a_generated_key_is_used_as_is), {DOM}/src/credentials.rs (tests::a_secret_is_never_printed)"),
+    "V16.2.5": rule("done", "Keys, tokens, decrypted values, a clone credential as typed (`credentials::Secret`) and the configuration's secrets have a redacting `Debug` and no `Display`; the start-up log shows the key count, not the keys; `vectispire migrate` names its two databases without their credentials (`migration::Endpoint`), and takes a `jdbc:` URL's password from the environment or a file rather than the command line.", "Clés, jetons, valeurs déchiffrées, un identifiant de clonage tel que saisi (`credentials::Secret`) et secrets de configuration ont un `Debug` masqué et pas de `Display` ; le journal de démarrage montre le nombre de clés, pas les clés ; `vectispire migrate` nomme ses deux bases sans leurs identifiants (`migration::Endpoint`) et lit le mot de passe d'une URL `jdbc:` dans l'environnement ou un fichier plutôt que sur la ligne de commande.", f"{CRY}/src/key.rs (tests::a_generated_key_is_used_as_is), {DOM}/src/credentials.rs (tests::a_secret_is_never_printed), {SRV}/src/migration.rs (tests::a_password_never_reaches_the_log)"),
     "V16.3.1": rule("done", "`LOGIN_SUCCESS`, `LOGIN_FAILURE`, `LOGIN_BLOCKED`, `PASSWORD_CHANGED` are audited with address and user agent.", "`LOGIN_SUCCESS`, `LOGIN_FAILURE`, `LOGIN_BLOCKED`, `PASSWORD_CHANGED` sont audités avec adresse et agent utilisateur.", f"{HTTP} (failures_are_uniform_throttled_and_audited)"),
     "V16.3.2": rule("done", "A role refusal is audited `ACCESS_DENIED` with the path and the account; so is a session, a key or an agent presented on `/scim`, and the address that empties its budget of refused bearer credentials.", "Un refus de rôle est audité `ACCESS_DENIED` avec le chemin et le compte ; de même une session, une clé ou un agent présentés sur `/scim`, et l'adresse qui épuise son budget d'identifiants porteurs refusés.", f"{HTTP} (a_role_marker_is_not_authorization), {SRV}/tests/scim.rs (scim_takes_the_token_and_nothing_else, refused_bearer_tokens_are_counted_and_capped)"),
     "V16.3.3": rule("done",

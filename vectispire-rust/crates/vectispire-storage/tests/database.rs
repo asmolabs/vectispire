@@ -6,8 +6,9 @@
 //! having checked anything.
 //!
 //! The migration tests compare against `flyway_oracle`, a database on the same server migrated by
-//! the real Flyway 12.4.0 (the version Spring Boot ships to the Java control plane) with the
-//! engine's placeholders — `MigrationDialect`'s:
+//! the real Flyway 12.4.0 (the version Spring Boot ships to the Java control plane) from Java's files —
+//! what a Java database is, and what Rust's baseline must equal — with the engine's placeholders,
+//! `MigrationDialect`'s:
 //!
 //! ```text
 //! docker run --rm --network container:<server> -v <java>/db/migration:/m:ro flyway/flyway:12.4.0 \
@@ -32,7 +33,7 @@ use vectispire_domain::target::{RepositoryId, ScanTarget};
 use vectispire_domain::visibility::Visibility;
 use vectispire_storage::fixtures::{self, sibling};
 use vectispire_storage::{
-    Database, Engine, audit, migrate, sessions, settings, targets, users, visibility,
+    Database, Engine, audit, java_schema, migrate, sessions, settings, targets, users, visibility,
 };
 
 fn name(value: &str) -> vectispire_domain::account::Username {
@@ -75,8 +76,11 @@ fn text(engine: Engine, expression: &str) -> String {
 
 #[tokio::test]
 async fn the_history_is_the_one_flyway_writes() {
+    // Java's migrations as `vectispire migrate` reads them, and as the tests build a Java database.
     let db = fresh("history").await;
-    let report = migrate::migrate(&db).await.expect("migrations apply");
+    let report = java_schema::flyway_migrate(&db)
+        .await
+        .expect("migrations apply");
     assert_eq!(report.applied.len(), 100);
 
     let history = |db: Database| async move {
@@ -97,10 +101,18 @@ async fn the_history_is_the_one_flyway_writes() {
 
     // A second start applies nothing.
     assert_eq!(
-        migrate::migrate(&db).await.expect("idempotent").applied,
+        java_schema::flyway_migrate(&db)
+            .await
+            .expect("idempotent")
+            .applied,
         Vec::<u32>::new()
     );
 }
+
+/// The tables no schema comparison looks at: the migrators' own, and what Rust's migrations after the
+/// baseline add.
+const NOT_JAVAS: &str =
+    "('flyway_schema_history', 'vectispire_schema_history', 't_schema_milestone')";
 
 /// Every column, index and constraint, one text line each, read from inside the database:
 /// PostgreSQL's catalogue describes the database it is connected to only.
@@ -108,33 +120,46 @@ async fn describe(db: &Database) -> Vec<Vec<String>> {
     let queries: Vec<String> = match db.engine() {
         Engine::MySql => vec![
             format!(
-                "select {} from information_schema.columns where table_schema = database() and table_name <> 'flyway_schema_history'
+                "select {} from information_schema.columns where table_schema = database() and table_name not in {NOT_JAVAS}
                  order by table_name, ordinal_position",
-                text(Engine::MySql, "concat_ws(' ', table_name, column_name, ordinal_position, column_type, is_nullable, coalesce(column_default, '<null>'), extra)")
+                text(Engine::MySql, "concat_ws(' ', table_name, column_name, ordinal_position, column_type, is_nullable, coalesce(column_default, '<null>'), extra, coalesce(generation_expression, ''), coalesce(collation_name, ''))")
             ),
             format!(
-                "select {} from information_schema.statistics where table_schema = database() and table_name <> 'flyway_schema_history'
+                "select {} from information_schema.statistics where table_schema = database() and table_name not in {NOT_JAVAS}
                  order by table_name, index_name, seq_in_index",
                 text(Engine::MySql, "concat_ws(' ', table_name, index_name, seq_in_index, coalesce(column_name, '<expr>'), non_unique)")
             ),
             format!(
-                "select {} from information_schema.key_column_usage where table_schema = database() and table_name <> 'flyway_schema_history'
+                "select {} from information_schema.key_column_usage where table_schema = database() and table_name not in {NOT_JAVAS}
                  order by table_name, constraint_name, ordinal_position",
                 text(Engine::MySql, "concat_ws(' ', table_name, constraint_name, column_name, coalesce(referenced_table_name, ''), coalesce(referenced_column_name, ''))")
             ),
+            format!(
+                "select {} from information_schema.table_constraints t
+                   left join information_schema.check_constraints c
+                     on c.constraint_schema = t.constraint_schema and c.constraint_name = t.constraint_name
+                  where t.table_schema = database() and t.table_name not in {NOT_JAVAS}
+                  order by 1",
+                text(Engine::MySql, "concat_ws(' ', t.table_name, t.constraint_name, t.constraint_type, coalesce(c.check_clause, ''))")
+            ),
         ],
         Engine::Postgres => vec![
-            "select concat_ws(' ', table_name, column_name, ordinal_position, data_type, character_maximum_length, numeric_precision,
-                    is_nullable, coalesce(column_default, '<null>'), is_identity, identity_generation)
-               from information_schema.columns where table_schema = current_schema() and table_name <> 'flyway_schema_history'
-              order by table_name, ordinal_position"
-                .to_owned(),
-            "select concat_ws(' ', tablename, indexname, indexdef) from pg_indexes
-              where schemaname = current_schema() and tablename <> 'flyway_schema_history' order by tablename, indexname"
-                .to_owned(),
-            "select concat_ws(' ', conrelid::regclass::text, conname, pg_get_constraintdef(oid)) from pg_constraint
-              where connamespace = current_schema()::regnamespace and conrelid::regclass::text <> 'flyway_schema_history'
-              order by 1"
+            // The rank, not `ordinal_position`: PostgreSQL keeps a dropped column's number, so a schema
+            // Java's migrations built has gaps the same schema written at once has not.
+            format!("select concat_ws(' ', table_name, column_name,
+                    row_number() over (partition by table_name order by ordinal_position), data_type, character_maximum_length,
+                    numeric_precision, is_nullable, coalesce(column_default, '<null>'), is_identity, identity_generation,
+                    is_generated, coalesce(generation_expression, ''))
+               from information_schema.columns where table_schema = current_schema() and table_name not in {NOT_JAVAS}
+              order by table_name, ordinal_position"),
+            format!("select concat_ws(' ', tablename, indexname, indexdef) from pg_indexes
+              where schemaname = current_schema() and tablename not in {NOT_JAVAS} order by tablename, indexname"),
+            format!("select concat_ws(' ', conrelid::regclass::text, conname, pg_get_constraintdef(oid)) from pg_constraint
+              where connamespace = current_schema()::regnamespace and conrelid::regclass::text not in {NOT_JAVAS}
+              order by 1"),
+            // Identities' and `bigserial`s' sequences: a column whose sequence is missing cannot insert.
+            "select concat_ws(' ', sequencename, data_type, start_value, increment_by, max_value) from pg_sequences
+              where schemaname = current_schema() order by sequencename"
                 .to_owned(),
         ],
     };
@@ -145,37 +170,344 @@ async fn describe(db: &Database) -> Vec<Vec<String>> {
     out
 }
 
-#[tokio::test]
-async fn the_schema_is_the_one_flyway_builds() {
-    let db = migrated("schema").await;
-    let (ours, theirs) = (describe(&db).await, describe(&oracle().await).await);
+fn assert_same_schema(ours: &[Vec<String>], theirs: &[Vec<String>]) {
     assert!(
         ours[0].len() > 500,
         "the schema is not empty: {} columns",
         ours[0].len()
     );
-    assert_eq!(ours[0], theirs[0], "columns");
-    assert_eq!(ours[1], theirs[1], "indexes");
-    assert_eq!(ours[2], theirs[2], "constraints");
+    for (aspect, (ours, theirs)) in [
+        "columns",
+        "indexes",
+        "keys or constraints",
+        "constraints or sequences",
+    ]
+    .iter()
+    .zip(ours.iter().zip(theirs))
+    {
+        let only_ours: Vec<_> = ours.iter().filter(|l| !theirs.contains(l)).collect();
+        let only_theirs: Vec<_> = theirs.iter().filter(|l| !ours.contains(l)).collect();
+        assert_eq!(
+            ours, theirs,
+            "{aspect}: only here {only_ours:#?}, only in Flyway's {only_theirs:#?}"
+        );
+    }
 }
 
 #[tokio::test]
-async fn a_database_flyway_migrated_opens_unchanged() {
-    let report = migrate::migrate(&oracle().await).await.expect("validates");
+async fn javas_migrations_build_the_schema_flyway_builds() {
+    let db = fixtures::java_database(&server_url(), "vectispire_rust_java_schema")
+        .await
+        .expect("a Java database");
+    assert_same_schema(&describe(&db).await, &describe(&oracle().await).await);
+}
+
+/// **Rust's baseline is Java's schema**, on every server: its tables, columns, defaults, indexes and
+/// constraints are those the real Flyway builds from Java's files, and its seeded rows the same.
+///
+/// `VECTISPIRE_WRITE_BASELINE=1` first regenerates `schema/<engine>/V1__baseline.sql` from a database
+/// Java's migrations built on this server — after a Java migration is added, with
+/// `BASELINE_JAVA_VERSION` raised. Generate MySQL's on 9.4 and PostgreSQL's on 19 (which names its
+/// not-null constraints), then run this test on every server.
+#[tokio::test]
+async fn the_baseline_is_the_schema_java_builds() {
+    if std::env::var("VECTISPIRE_WRITE_BASELINE").as_deref() == Ok("1") {
+        let java = fixtures::java_database(&server_url(), "vectispire_rust_baseline_source")
+            .await
+            .expect("a Java database");
+        let script = vectispire_storage::schema_dump::baseline(&java)
+            .await
+            .expect("dumped");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("schema")
+            .join(java.engine().vendor())
+            .join("V1__baseline.sql");
+        std::fs::write(&path, script).expect("written");
+        panic!(
+            "{} regenerated: rebuild and run again without VECTISPIRE_WRITE_BASELINE",
+            path.display()
+        );
+    }
+    let db = fresh("baseline").await;
+    migrate::migrate_until(&db, migrate::BASELINE)
+        .await
+        .expect("the baseline applies");
+    let oracle = oracle().await;
+    assert_same_schema(&describe(&db).await, &describe(&oracle).await);
+    assert_eq!(
+        vectispire_storage::schema_dump::seeds(&db)
+            .await
+            .expect("seeds"),
+        vectispire_storage::schema_dump::seeds(&oracle)
+            .await
+            .expect("seeds"),
+        "the rows the migrations seed"
+    );
+}
+
+#[tokio::test]
+async fn rusts_history_is_its_own_and_a_second_start_applies_nothing() {
+    let db = fresh("rust_history").await;
+    let report = migrate::migrate(&db).await.expect("migrations apply");
+    let all = migrate::migrations(db.engine()).expect("embedded");
+    assert_eq!(
+        report.applied,
+        all.iter().map(|m| m.version).collect::<Vec<_>>()
+    );
+    assert_eq!(report.applied[0], migrate::BASELINE);
+    let rows = fixtures::texts(
+        &db,
+        &format!(
+            "select {} from vectispire_schema_history order by installed_rank",
+            text(
+                db.engine(),
+                "concat_ws(' ', installed_rank, version, kind, script, checksum)"
+            )
+        ),
+    )
+    .await
+    .expect("history");
+    assert_eq!(rows.len(), all.len());
+    assert!(
+        rows[0].starts_with(&format!("1 1 SQL V1__baseline.sql {}", all[0].checksum)),
+        "{rows:?}"
+    );
+    assert_eq!(
+        fixtures::scalar(&db, "select count(*) from flyway_schema_history")
+            .await
+            .ok(),
+        None,
+        "no Flyway history in a Rust database"
+    );
+    assert_eq!(
+        migrate::migrate(&db).await.expect("idempotent").applied,
+        Vec::<u32>::new()
+    );
+}
+
+#[tokio::test]
+async fn a_database_flyway_migrated_is_read_and_never_opened_in_place() {
+    let oracle = oracle().await;
+    // The Flyway reading of a database the real Flyway migrated: valid, at the newest version.
+    let report = java_schema::flyway_migrate(&oracle)
+        .await
+        .expect("validates");
     assert!(report.applied.is_empty() && report.future.is_empty());
+    let installed = java_schema::installed(&oracle).await.expect("read");
+    assert_eq!(installed.version, migrate::BASELINE_JAVA_VERSION);
+    assert!(installed.reopenings_recorded_since.is_some());
+    // And the Rust start refuses it, naming the command that converts it — before writing anything.
+    let refusal = migrate::migrate(&oracle).await.expect_err("refused");
+    assert!(
+        refusal.to_string().contains("vectispire migrate --from"),
+        "{refusal}"
+    );
+    assert_eq!(
+        fixtures::scalar(
+            &oracle,
+            &format!(
+                "select count(*) from information_schema.tables where table_name = 'vectispire_schema_history' and table_schema = {}",
+                match oracle.engine() {
+                    Engine::MySql => "database()",
+                    Engine::Postgres => "current_schema()",
+                }
+            )
+        )
+        .await
+        .expect("count"),
+        0
+    );
 }
 
 #[tokio::test]
 async fn a_changed_migration_is_refused() {
-    let db = migrated("changed").await;
+    let java = fixtures::java_database(&server_url(), "vectispire_rust_changed_java")
+        .await
+        .expect("a Java database");
     fixtures::execute(
-        &db,
+        &java,
         "update flyway_schema_history set checksum = checksum + 1 where version = '7'",
     )
     .await
     .expect("tamper");
-    let refusal = migrate::migrate(&db).await.expect_err("refused");
+    let refusal = java_schema::flyway_migrate(&java)
+        .await
+        .expect_err("refused");
     assert!(refusal.to_string().contains("V7__"), "{refusal}");
+
+    let db = migrated("changed").await;
+    fixtures::execute(
+        &db,
+        "update vectispire_schema_history set checksum = 'x' where version = 2",
+    )
+    .await
+    .expect("tamper");
+    let refusal = migrate::migrate(&db).await.expect_err("refused");
+    assert!(refusal.to_string().contains("V2__"), "{refusal}");
+}
+
+/// The copy's own check: what was written reads back to the digest taken as it was written, and a row
+/// changed afterwards does not — nor does a row added to the source (the Java control plane still running).
+#[tokio::test]
+async fn a_copied_table_reads_back_to_its_digest_and_a_changed_row_does_not() {
+    use vectispire_storage::java_import::{self, Pair};
+    let url = server_url();
+    let source = fixtures::java_database(&url, "vectispire_rust_digest_java")
+        .await
+        .expect("a Java database");
+    fixtures::execute(
+        &source,
+        "insert into t_team (name, description, created_at) values ('Platform', 'été ☃', '2026-08-01 10:00:00.123456'), ('Web', null, '2026-08-02 10:00:00')",
+    )
+    .await
+    .expect("teams");
+    let target = fresh("digest_rust").await;
+    migrate::migrate_until(&target, migrate::BASELINE)
+        .await
+        .expect("baseline");
+    let theirs = java_import::catalogue(&source).await.expect("catalogue");
+    let ours = java_import::catalogue(&target).await.expect("catalogue");
+    java_import::compare(&theirs, &ours).expect("the same schema");
+    let pick = |c: &java_import::Catalogue| {
+        c.tables
+            .iter()
+            .find(|t| t.name == "t_team")
+            .cloned()
+            .expect("t_team")
+    };
+    let (from, to) = (pick(&theirs), pick(&ours));
+    let copied = java_import::copy_table(
+        &source,
+        &target,
+        Pair {
+            source: &from,
+            target: &to,
+        },
+        &mut |_| {},
+    )
+    .await
+    .expect("copied");
+    assert_eq!(copied.rows, 2);
+    assert_eq!(
+        java_import::digest(&target, &to).await.expect("read back"),
+        copied
+    );
+    fixtures::execute(
+        &target,
+        "update t_team set description = 'ete' where name = 'Platform'",
+    )
+    .await
+    .expect("changed");
+    assert_ne!(
+        java_import::digest(&target, &to).await.expect("read back"),
+        copied
+    );
+    fixtures::execute(
+        &source,
+        "insert into t_team (name, created_at) values ('Late', '2026-08-03 10:00:00')",
+    )
+    .await
+    .expect("a late row");
+    assert_eq!(java_import::count(&source, &from).await.expect("count"), 3);
+}
+
+/// Tables that reference each other, and one referencing itself: copied with those keys dropped, which
+/// are added back after — and a row that breaks one is refused then, not carried.
+#[tokio::test]
+async fn tables_in_a_cycle_are_copied_with_their_keys_deferred_then_checked() {
+    use vectispire_storage::java_import::{self, Pair};
+    let ddl = [
+        "create table cyc_a (id bigint not null primary key, b_id bigint)",
+        "create table cyc_b (id bigint not null primary key, a_id bigint not null)",
+        "create table cyc_c (id bigint not null primary key, parent_id bigint)",
+        "alter table cyc_a add constraint fk_cyc_a_b foreign key (b_id) references cyc_b (id)",
+        "alter table cyc_b add constraint fk_cyc_b_a foreign key (a_id) references cyc_a (id) on delete cascade",
+        "alter table cyc_c add constraint fk_cyc_c_parent foreign key (parent_id) references cyc_c (id)",
+    ];
+    let source = fresh("cycle_source").await;
+    let target = fresh("cycle_target").await;
+    for db in [&source, &target] {
+        for statement in ddl {
+            fixtures::execute(db, statement).await.expect("ddl");
+        }
+    }
+    for statement in [
+        "insert into cyc_a (id, b_id) values (1, null)",
+        "insert into cyc_b (id, a_id) values (10, 1)",
+        "update cyc_a set b_id = 10 where id = 1",
+        "insert into cyc_c (id, parent_id) values (5, null)",
+        "insert into cyc_c (id, parent_id) values (2, 5)",
+    ] {
+        fixtures::execute(&source, statement).await.expect("rows");
+    }
+    let theirs = java_import::catalogue(&source).await.expect("catalogue");
+    let ours = java_import::catalogue(&target).await.expect("catalogue");
+    let plan = java_import::plan(&ours);
+    let mut deferred: Vec<&str> = plan.deferred.iter().map(|k| k.name.as_str()).collect();
+    deferred.sort_unstable();
+    assert_eq!(deferred, ["fk_cyc_a_b", "fk_cyc_b_a", "fk_cyc_c_parent"]);
+
+    let copy_all = async |target: &Database| {
+        let definitions = java_import::drop_foreign_keys(target, &plan.deferred)
+            .await
+            .expect("dropped");
+        java_import::clear(target, &plan).await.expect("cleared");
+        for table in &plan.order {
+            let from = theirs
+                .tables
+                .iter()
+                .find(|t| t.name == table.name)
+                .expect("same tables");
+            java_import::copy_table(
+                &source,
+                target,
+                Pair {
+                    source: from,
+                    target: table,
+                },
+                &mut |_| {},
+            )
+            .await
+            .expect("copied");
+        }
+        definitions
+    };
+    let definitions = copy_all(&target).await;
+    java_import::restore_foreign_keys(&target, &definitions)
+        .await
+        .expect("every copied row holds");
+    assert_eq!(
+        java_import::catalogue(&target)
+            .await
+            .expect("catalogue")
+            .foreign_keys
+            .len(),
+        3,
+        "the keys are back"
+    );
+    // `on delete cascade` came back with its key.
+    fixtures::execute(&target, "update cyc_a set b_id = null")
+        .await
+        .expect("unlink");
+    fixtures::execute(&target, "delete from cyc_a")
+        .await
+        .expect("delete");
+    assert_eq!(
+        fixtures::scalar(&target, "select count(*) from cyc_b")
+            .await
+            .expect("count"),
+        0
+    );
+
+    // A row that breaks a deferred key is refused when the key comes back.
+    let definitions = copy_all(&target).await;
+    fixtures::execute(&target, "insert into cyc_c (id, parent_id) values (9, 404)")
+        .await
+        .expect("a dangling row");
+    let refusal = java_import::restore_foreign_keys(&target, &definitions)
+        .await
+        .expect_err("refused");
+    assert!(refusal.to_string().contains("fk_cyc_c_parent"), "{refusal}");
 }
 
 #[tokio::test]

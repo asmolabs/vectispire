@@ -475,20 +475,19 @@ async fn flows_of(db: &Database, visible: &Visibility, weeks: &[Instant]) -> Res
     Ok(flows)
 }
 
-/// When V68 — the reopenings' record — was applied, from Flyway's history; `None` when it is missing or
-/// failed, and then no week's reopenings are known. The caller adds its margin: the column holds no zone.
-pub async fn reopenings_migration_applied(db: &Database) -> Result<Option<Instant>> {
-    let at: Vec<time::OffsetDateTime> = on!(db, |pool, engine| {
-        let column = match engine {
-            Engine::MySql => "installed_on",
-            // `timestamp` without a zone: read as UTC, which is what the margin is for.
-            Engine::Postgres => "(installed_on at time zone 'UTC')",
-        };
-        let text = format!(
-            "select {column} from flyway_schema_history where version = '68' and success = true"
-        );
-        sqlx::query_scalar(&text).fetch_all(pool).await?
-    });
+/// Since when reopenings are recorded: Rust's `t_schema_milestone` (its V2) — the day Java's V68 was
+/// applied, carried by `vectispire migrate`, or the day a fresh installation was created. `None` when the
+/// row is missing, and then no week's reopenings are known. The caller adds its margin: the day Java's
+/// Flyway recorded held no zone.
+pub async fn reopenings_recorded_since(db: &Database) -> Result<Option<Instant>> {
+    let at: Vec<time::OffsetDateTime> =
+        on!(db, |pool, engine| {
+            sqlx::query_scalar(&engine.sql(
+                "select reached_at from t_schema_milestone where name = 'reopenings_recorded'",
+            ))
+            .fetch_all(pool)
+            .await?
+        });
     Ok(at.into_iter().map(Instant::from).min())
 }
 

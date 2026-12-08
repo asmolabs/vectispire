@@ -73,7 +73,9 @@ fn the_sign_in_renders_in_both_languages_with_a_password_field() {
 fn the_password_change_asks_for_the_current_one() {
     let fr = render(Lang::Fr, true, "change");
     assert!(
-        fr.contains("Mot de passe actuel") && fr.contains("Au moins 12 caractères."),
+        fr.contains("Mot de passe actuel")
+            && fr.contains("Au moins 12 caractères")
+            && fr.contains("mots de passe les plus courants"),
         "{fr}"
     );
     assert_eq!(fr.matches(r#"type="password""#).count(), 3);

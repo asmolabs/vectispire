@@ -4587,7 +4587,7 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
 name = "vectispire-agent"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -4615,7 +4615,7 @@ dependencies = [
 
 [[package]]
 name = "vectispire-crypto"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -4642,7 +4642,7 @@ dependencies = [
 
 [[package]]
 name = "vectispire-domain"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "base64 0.22.1",
  "crc32fast",
@@ -4663,7 +4663,7 @@ dependencies = [
 
 [[package]]
 name = "vectispire-server"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -4698,7 +4698,7 @@ dependencies = [
 
 [[package]]
 name = "vectispire-storage"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "crc32fast",
  "serde_json",
@@ -4713,7 +4713,7 @@ dependencies = [
 
 [[package]]
 name = "vectispire-ui"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "base64 0.22.1",
  "dioxus",

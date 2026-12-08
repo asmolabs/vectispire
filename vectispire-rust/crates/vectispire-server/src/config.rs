@@ -111,17 +111,7 @@ impl Config {
         env: &dyn Fn(&str) -> Option<String>,
         read_file: &dyn Fn(&str) -> Option<String>,
     ) -> Result<Self, ConfigError> {
-        let secret = |name: &str| -> Option<String> {
-            env(name)
-                .filter(|v| !v.is_empty())
-                .or_else(|| {
-                    env(&format!("{name}_FILE"))
-                        .filter(|p| !p.is_empty())
-                        .and_then(|p| read_file(&p))
-                })
-                .or_else(|| read_file(&format!("/run/secrets/{name}")))
-                .map(|v| v.trim_end_matches(['\r', '\n']).to_owned())
-        };
+        let secret = |name: &str| read_secret(name, env, read_file);
 
         let port: u16 = env("VECTISPIRE_PORT")
             .map(|p| {
@@ -144,27 +134,7 @@ impl Config {
         )?;
         let outbound = outbound_settings(env, &configured_database)?;
 
-        let mut keys = Vec::new();
-        if let Some(current) = secret("ENCRYPTION_KEY").filter(|k| !k.trim().is_empty()) {
-            // **A value that is surely a mistake stops the start**, naming the setting: a
-            // placeholder from a template, a password-length passphrase.
-            if let Some(reason) = EncryptionKey::refusal_as_current_key(&current) {
-                return Err(ConfigError::Invalid {
-                    name: "ENCRYPTION_KEY",
-                    reason,
-                });
-            }
-            keys.push(derive("ENCRYPTION_KEY", &current)?);
-        }
-        if let Some(previous) = secret("VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS") {
-            for key in previous.split(',').map(str::trim).filter(|k| !k.is_empty()) {
-                let key = derive("VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS", key)?;
-                // A key listed as current and again as previous is tried once.
-                if !keys.contains(&key) {
-                    keys.push(key);
-                }
-            }
-        }
+        let keys = encryption_keys(&secret)?;
 
         let bootstrap = match (
             env("VECTISPIRE_BOOTSTRAP_USERNAME").map(|u| u.trim().to_owned()),
@@ -614,6 +584,53 @@ fn jdbc_form(url: &str) -> String {
     }
 }
 
+/// A secret: the variable, else the file `<NAME>_FILE` names, else `/run/secrets/<NAME>` — its trailing
+/// line break dropped.
+pub fn read_secret(
+    name: &str,
+    env: &dyn Fn(&str) -> Option<String>,
+    read_file: &dyn Fn(&str) -> Option<String>,
+) -> Option<String> {
+    env(name)
+        .filter(|v| !v.is_empty())
+        .or_else(|| {
+            env(&format!("{name}_FILE"))
+                .filter(|p| !p.is_empty())
+                .and_then(|p| read_file(&p))
+        })
+        .or_else(|| read_file(&format!("/run/secrets/{name}")))
+        .map(|v| v.trim_end_matches(['\r', '\n']).to_owned())
+}
+
+/// `ENCRYPTION_KEY`, then `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`, as a start reads them — also what
+/// `vectispire migrate` opens the converted database's sealed values with.
+pub fn encryption_keys(
+    secret: &dyn Fn(&str) -> Option<String>,
+) -> Result<Vec<EncryptionKey>, ConfigError> {
+    let mut keys = Vec::new();
+    if let Some(current) = secret("ENCRYPTION_KEY").filter(|k| !k.trim().is_empty()) {
+        // **A value that is surely a mistake stops the start**, naming the setting: a
+        // placeholder from a template, a password-length passphrase.
+        if let Some(reason) = EncryptionKey::refusal_as_current_key(&current) {
+            return Err(ConfigError::Invalid {
+                name: "ENCRYPTION_KEY",
+                reason,
+            });
+        }
+        keys.push(derive("ENCRYPTION_KEY", &current)?);
+    }
+    if let Some(previous) = secret("VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS") {
+        for key in previous.split(',').map(str::trim).filter(|k| !k.is_empty()) {
+            let key = derive("VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS", key)?;
+            // A key listed as current and again as previous is tried once.
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+    }
+    Ok(keys)
+}
+
 fn derive(name: &'static str, secret: &str) -> Result<EncryptionKey, ConfigError> {
     EncryptionKey::derive(secret).map_err(|e| ConfigError::Invalid {
         name,
@@ -624,7 +641,7 @@ fn derive(name: &'static str, secret: &str) -> Result<EncryptionKey, ConfigError
 /// Java's `jdbc:mysql://host:port/db?…` or `jdbc:postgresql://host:port/db?…`, with its user and
 /// password, as sqlx's `mysql://` or `postgres://` URL. A URL already in that form is taken as
 /// given. The JDBC query string is dropped: its options are the JDBC driver's.
-fn database_url(url: &str, user: &str, password: &str) -> Result<String, ConfigError> {
+pub fn database_url(url: &str, user: &str, password: &str) -> Result<String, ConfigError> {
     if ["mysql://", "postgres://", "postgresql://"]
         .iter()
         .any(|scheme| url.starts_with(scheme))

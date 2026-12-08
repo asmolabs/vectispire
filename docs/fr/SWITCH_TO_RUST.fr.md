@@ -1,0 +1,115 @@
+# Passer du plan de contrôle Java à Vectispire 2 (Rust)
+
+Vectispire 2 est le plan de contrôle en Rust. Il n'ouvre pas la base du plan de contrôle Java telle quelle :
+il la **convertit**, une fois, en une nouvelle base qui lui est propre, avec `vectispire migrate`. La bascule
+se fait à l'arrêt et dans un seul sens. Revenir en arrière, c'est restaurer la sauvegarde prise à l'étape 2 —
+rien d'autre.
+
+La conversion ne fait que **lire** la base Java. Elle n'y écrit rien : tant que vous ne la restaurez ni ne la
+supprimez, la base Java reste exactement telle que Java l'a laissée.
+
+## 1. Avant de commencer
+
+- **La version Java.** Une version de Vectispire 2 convertit une base Java à toute version jusqu'à la plus
+  récente que son arbre connaît (version Flyway **V102** pour celle-ci — Java 1.0 finale). Une base Java plus
+  ancienne est convertie au travers des propres migrations de Java, jouées sur les lignes copiées exactement
+  comme le plan de contrôle Java les aurait jouées. Une version *plus récente* est refusée : convertissez-la
+  avec une version de Vectispire 2 qui la connaît. Le plus simple est d'amener d'abord l'installation Java à
+  sa dernière version.
+- **Les clés.** Ayez l'`ENCRYPTION_KEY` du plan de contrôle Java (et `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`
+  si une rotation était en cours). La conversion copie chaque valeur scellée telle quelle ; Vectispire 2 les
+  ouvre avec la même clé, et la conversion compte, des deux côtés, combien s'ouvrent avec elle.
+- **Une base vide pour Vectispire 2**, MySQL (8.4 LTS ou 9.x) ou PostgreSQL (17 ou plus), avec un utilisateur
+  autorisé à créer des tables. Elle peut être sur l'autre moteur que la base Java : MySQL → PostgreSQL et
+  l'inverse sont tous deux convertis.
+
+```sql
+-- MySQL
+create database vectispire2 character set utf8mb4 collate utf8mb4_0900_ai_ci;
+create user 'vectispire2'@'%' identified by '…';
+grant all on vectispire2.* to 'vectispire2'@'%';
+-- PostgreSQL
+create user vectispire2 password '…';
+create database vectispire2 owner vectispire2;
+```
+
+## 2. Arrêter Java, puis sauvegarder
+
+1. **Arrêtez le ou les agents Java, puis le plan de contrôle Java.** Rien ne doit écrire dans la base Java
+   pendant qu'elle est copiée : à la fin, la conversion compare le nombre de lignes de chaque table à celui de
+   la source et échoue si une ligne est apparue entre-temps.
+2. **Sauvegardez** la base, le miroir d'audit et — séparément — la clé, comme le décrit
+   [`BACKUP_AND_RESTORE.fr.md`](BACKUP_AND_RESTORE.fr.md). Cette sauvegarde est votre chemin de retour.
+
+## 3. Convertir
+
+```bash
+export ENCRYPTION_KEY=…                       # celle du plan de contrôle Java
+export VECTISPIRE_MIGRATE_FROM_USER=vectispire VECTISPIRE_MIGRATE_FROM_PASSWORD_FILE=/run/secrets/java_db
+export VECTISPIRE_MIGRATE_TO_USER=vectispire2  VECTISPIRE_MIGRATE_TO_PASSWORD_FILE=/run/secrets/rust_db
+vectispire migrate --from jdbc:mysql://db:3306/vectispire --to jdbc:postgresql://pg:5432/vectispire2
+```
+
+- `--from` et `--to` acceptent la forme Java `jdbc:mysql://…` / `jdbc:postgresql://…`, l'utilisateur et le
+  mot de passe dans `VECTISPIRE_MIGRATE_FROM_USER` / `_PASSWORD` (ou `_PASSWORD_FILE`) et
+  `VECTISPIRE_MIGRATE_TO_…` ; ou une URL `mysql://utilisateur:motdepasse@hôte/base` / `postgres://…`.
+  Préférez les variables : un mot de passe sur une ligne de commande est visible dans toute liste de
+  processus. Le journal n'affiche jamais de mot de passe.
+- L'utilisateur de la source n'a besoin que de lire ; un compte en lecture seule est une bonne idée.
+
+Le journal va sur la sortie standard, une ligne par étape, chaque table avec son nombre de lignes (voir
+l'exemple de la version anglaise, [`SWITCH_TO_RUST.md`](../en/SWITCH_TO_RUST.md)).
+
+**Ce qu'elle vérifie avant de déclarer la cible convertie :**
+
+- chaque table contient le nombre de lignes de la source, et chaque table, relue, donne l'empreinte des
+  lignes telles qu'elles ont été écrites — rien de perdu, rien d'altéré en chemin ;
+- la chaîne d'audit se vérifie sur la cible avec le même verdict que sur la source ;
+- les valeurs scellées (clés SSH, jetons Git, seconds facteurs, secrets des trackers et des webhooks, clé de
+  signature) s'ouvrent avec les clés configurées comme sur la source ;
+- l'historique du schéma est celui qu'un démarrage de Vectispire 2 accepte.
+
+**Code de sortie** : `0` convertie ; `2` refusée, rien n'a été écrit (une source qui n'est pas une base Java,
+une version Java plus récente, une migration Flyway en échec, une cible non vide, une erreur d'usage) ; `1`
+échec après le début de l'écriture. Dans ce dernier cas la cible est **marquée inachevée** : Vectispire 2
+refuse d'y démarrer. Supprimez-la, recréez-la vide, corrigez la cause que nomme le journal et relancez la
+commande.
+
+**Entre moteurs**, deux différences propres aux moteurs peuvent arrêter une conversion : PostgreSQL compare
+les noms exactement et MySQL selon sa collation, si bien que deux comptes `Alice` et `alice` sur PostgreSQL
+ne peuvent coexister sur MySQL (la conversion échoue sur cette clé unique en nommant la table) ; et quelques
+colonnes du schéma MySQL de Java ne gardent que des secondes entières, si bien que les fractions de seconde
+de PostgreSQL y sont abandonnées.
+
+## 4. Démarrer Vectispire 2
+
+Faites pointer Vectispire 2 vers la base convertie (`VECTISPIRE_DB_URL`, `VECTISPIRE_DB_USER`,
+`VECTISPIRE_DB_PASSWORD`) avec la **même** `ENCRYPTION_KEY`. Laissez `VECTISPIRE_AUDIT_MIRROR` pointer vers le
+même fichier miroir : les entrées de la chaîne et leurs empreintes ont été copiées inchangées. Chacun se
+connecte avec le même mot de passe ; les clés d'API continuent de fonctionner ; les sessions ouvertes au
+moment de la bascule restent valides jusqu'à leur expiration.
+
+Démarré par erreur sur la base Java, Vectispire 2 la refuse et nomme la commande ci-dessus.
+
+## 5. Remplacer l'agent Java par l'agent Rust
+
+Vectispire 2 ne sert pas l'agent Java. Démarrez l'agent Rust (`vectispire-agent`) avec les réglages de
+l'agent Java : il lit les mêmes variables (`VECTISPIRE_URL` ou `VECTISPIRE_AGENT_URL`,
+`VECTISPIRE_AGENT_TOKEN`, `VECTISPIRE_AGENT_SIGNING_KEY`, `VECTISPIRE_AGENT_WAIT`…). L'enregistrement de
+l'agent, sa clé d'API et sa clé de signature épinglée ont été repris par la conversion : le même jeton et la
+même clé sont acceptés.
+
+## 6. Revenir en arrière
+
+Arrêtez Vectispire 2 et son agent, restaurez la sauvegarde de l'étape 2 (la base Java, son miroir), puis
+redémarrez le plan de contrôle Java et son agent. Ce qui a été fait dans Vectispire 2 depuis la bascule n'est
+pas repris.
+
+## Pour les développeurs : prendre en charge une version Java plus récente
+
+La conversion connaît exactement les versions dont l'arbre porte les fichiers Flyway
+(`vectispire-java/…/db/migration`, embarqués à la compilation) et la ligne de base générée à partir de la plus
+récente. Pour prendre en charge une migration Java ajoutée plus tard : gardez son fichier dans l'arbre,
+régénérez la ligne de base (`VECTISPIRE_WRITE_BASELINE=1` sur `the_baseline_is_the_schema_java_builds` —
+MySQL sur 9.4, PostgreSQL sur 19), relevez `BASELINE_JAVA_VERSION` et passez les suites de migration sur
+chaque moteur. Voir `vectispire-rust/ARCHITECTURE.md`, « The switch ».

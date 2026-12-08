@@ -9,8 +9,9 @@
 //! once, with `?` and backticks, and [`Engine::sql`] spells it for the engine; rows are read
 //! through `#[derive(FromRow)]` structs, generic over both. Where the engines really differ — an
 //! upsert, a lock, the id of an inserted row, how a script is split — the difference is written
-//! out, once per engine, next to the reason. The schema is Flyway's ([`migrate`]) on both: a
-//! database migrated by the Java control plane opens here unchanged, and the reverse.
+//! out, once per engine, next to the reason. The schema is Rust's own ([`migrate`]), which begins with
+//! the schema Java's migrations build; a Java database is converted into it ([`java_import`]), never
+//! opened in place.
 
 pub mod account_requests;
 pub mod accounts;
@@ -46,6 +47,8 @@ pub mod integrations;
 pub mod inventory;
 pub mod issue_tickets;
 pub mod issues;
+pub mod java_import;
+pub mod java_schema;
 pub mod licenses;
 pub mod login_attempts;
 pub mod mfa;
@@ -71,8 +74,11 @@ pub mod sarif_sources;
 pub mod sbom_diff;
 pub mod scans;
 pub mod scheduler;
+#[cfg(feature = "db-tests")]
+pub mod schema_dump;
 pub mod scim;
 pub mod scorecard;
+pub(crate) mod script;
 pub mod sealed_values;
 pub mod sessions;
 pub mod settings;

@@ -58,6 +58,24 @@ evidence bundles) as fast as they like, as on the Java control plane.
 **Expensive operations**: Argon2 derivation (19 MiB of memory a verification) — bounded above;
 migrations at start-up — under a lock, one instance at a time.
 
+### Passwords
+
+What a password set in Vectispire must be — at an administrator's creation and reset, at one's own change,
+and for the bootstrap account (`VECTISPIRE_BOOTSTRAP_PASSWORD`). The rules are applied **in this order**,
+and the first that fails is the answer (400, its own `code`; the password is never repeated):
+
+| # | Rule | Code |
+|---|---|---|
+| 1 | present | `password-required` |
+| 2 | at least 12 characters, counted in UTF-16 units as Java counts them; no maximum below the body limit, no composition rule | `password-too-short` |
+| 3 | not one of the **46,296 common passwords** of 12 characters or more among SecLists' million most common (Mark Burnett's data set, public domain, redistributed under MIT — provenance, licence and SHA-256 in `crates/vectispire-domain/assets/common-passwords/NOTICE.md`), embedded in the binary and read offline, once. Compared after NFKC normalisation and lower-casing, so case and full-width forms do not evade it | `password-too-common` |
+| 4 | not **built on a context word**: folded the same way and kept to its letters and digits, the password minus every occurrence of the context words holds no letter. The words: the account's username, the installation's name (`VECTISPIRE_BRAND_NAME`), the product's name `vectispire` — each whole and split into its parts, a part counting from three characters. Named in that order. A word among other letters is accepted; look-alike substitutions are not undone | `password-built-on-username`, `password-built-on-brand`, `password-built-on-product` |
+| 5 | for one's own change, not the current password | `password-unchanged` |
+
+A refused bootstrap password stops the start while no account exists, naming the variable and the rule.
+Java checks rules 1 and 2 only: an account carried over by the migration keeps its password, and is held
+to these rules at its next change.
+
 ### Sessions
 
 *V7.1.1, V7.1.2, V7.1.3*

@@ -14,9 +14,24 @@ db-tests = ["vectispire-storage/db-tests"]
 # A real scan end to end (tests/agent_docker_e2e.rs): the database, and a Docker daemon running the pinned
 # scanner images — fails without either, never skips.
 agent-docker-tests = ["db-tests"]
+# `tests/java_migration_cross.rs`: a conversion from one engine to the other, on two servers
+# (`scripts/test-databases.sh cross`).
+cross-engine-tests = ["db-tests"]
 
 [[test]]
 name = "http"
+required-features = ["db-tests"]
+
+[[test]]
+name = "java_migration"
+required-features = ["db-tests"]
+
+[[test]]
+name = "java_migration_cross"
+required-features = ["cross-engine-tests"]
+
+[[test]]
+name = "password_policy"
 required-features = ["db-tests"]
 
 [[test]]

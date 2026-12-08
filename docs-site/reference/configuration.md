@@ -55,7 +55,7 @@ holds can still be read, with an error in the log, until the secrets are saved a
 | Variable | Notes |
 |---|---|
 | `VECTISPIRE_BOOTSTRAP_USERNAME` | Used only when the user table is empty. |
-| `VECTISPIRE_BOOTSTRAP_PASSWORD` | At least 12 characters. |
+| `VECTISPIRE_BOOTSTRAP_PASSWORD` | At least 12 characters. Vectispire 2.0 (Rust) also refuses a common password and one that is the username, the installation's name or `vectispire` with only digits or symbols added — the start stops, naming the rule. |
 
 Once any account exists, both are ignored.
 

@@ -110,6 +110,18 @@ Le premier démarrage crée un SUPERUSER depuis `VECTISPIRE_BOOTSTRAP_USERNAME` 
 les deux variables sont ignorées. Ouvrez `http://localhost:4280`, connectez-vous avec ce compte et
 changez son mot de passe.
 
+**Règles de mot de passe de Vectispire 2.0 (l'implémentation Rust, [`vectispire-rust/`](../../vectispire-rust/)).**
+Au-delà des 12 caractères, un mot de passe défini où que ce soit — le compte d'amorçage, un compte qu'un
+administrateur crée ou réinitialise, un changement par son titulaire — est refusé s'il fait partie des
+46 296 mots de passe les plus courants de 12 caractères ou plus (une liste hors ligne embarquée dans le binaire,
+comparée sans égard à la casse ni à la chasse Unicode), ou s'il est le nom d'utilisateur, le nom de l'installation
+(`VECTISPIRE_BRAND_NAME`) ou `vectispire` avec seulement des chiffres ou des symboles ajoutés (`Vectispire2026!`,
+`admin-2026`). Chaque refus a son propre `code` de problème (`password-too-common`, `password-built-on-username`…) ;
+un mot de passe d'amorçage refusé arrête le premier démarrage, en nommant la variable et la règle. La politique
+complète et son ordre : l'annexe « Mots de passe » du registre ASVS
+([`vectispire-rust/security/asvs/annexes.fr.md`](../../vectispire-rust/security/asvs/annexes.fr.md)).
+Le plan de contrôle Java ne vérifie que la longueur.
+
 ### 5.1 Déploiement avec Docker Compose (tout-en-un)
 
 La pile complète (MySQL + plan de contrôle + agent distant optionnel) se lance en une commande :

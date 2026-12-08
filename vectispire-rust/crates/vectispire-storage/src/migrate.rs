@@ -1,87 +1,66 @@
-//! Flyway's migrations, applied the way Flyway applies them, on MySQL and on PostgreSQL.
+//! Rust's own migrations, recorded in Rust's own history — no longer Flyway's.
 //!
-//! **One schema, two control planes.** The Java control plane migrates with Flyway; this one must
-//! open what Flyway migrated and leave behind what Flyway would accept, or the switch from one to
-//! the other — and the upgrade drill — becomes a migration of its own. So the history table is
-//! Flyway's (`flyway_schema_history`, its columns, its CRC32 checksum, its description), the
-//! locations are Spring's (`common`, then the engine's), the placeholders are
-//! `MigrationDialect`'s, and the rules are Flyway's defaults as Spring Boot configures them:
-//! validate on migrate, no out-of-order, no baseline on a non-empty schema, a future version
-//! ignored with a warning.
+//! **Version 1 is the baseline**: exactly the schema Java's migrations build at the newest version this
+//! tree carries ([`BASELINE_JAVA_VERSION`]), one file per engine under `schema/{mysql,postgresql}/`,
+//! generated from a database those migrations built and proven equal to the one the real Flyway builds
+//! (`tests/database.rs`, against `flyway_oracle`, on every server). Each Rust migration after it is
+//! `schema/{common,mysql,postgresql}/V<n>__<description>.sql`, with `MigrationDialect`'s placeholders.
 //!
-//! **Where the engines differ, Flyway's behaviour on each is kept.** MySQL commits DDL as it goes,
-//! so a failed migration is recorded as failed and the next start refuses; PostgreSQL's DDL is
-//! transactional, so a failed migration rolls back whole and leaves no row.
+//! **Two ways a Rust database begins.** A fresh installation runs the baseline, then every Rust migration.
+//! A Java installation is converted by `vectispire migrate` into a new database: the target gets the
+//! baseline (or, from an older Java version, that version rebuilt and the rest of Java's files played
+//! after the copy — the same schema, which the history then records as the baseline reached), the rows,
+//! then the Rust migrations. The conversion opens its history with an **import row** marked unfinished and
+//! completes it last ([`finish_import`]); a start refuses a database whose import did not finish, so a
+//! half-converted target is never taken for a converted one.
 //!
-//! Checked against the real Flyway 12.4.0 on both engines (`tests/database.rs`): the history rows
-//! written here equal Flyway's for the same files, and the schemas are identical.
+//! **A Java database is not opened in place**: its tables are Java's and its history Flyway's. The start
+//! refuses it and names the command that converts it.
+//!
+//! The rules are Flyway's defaults where they made sense: validate on start (a changed file, a failed or
+//! an unknown version stops it), no out-of-order version, a version newer than this build warned and
+//! ignored — a newer instance of a rolling upgrade migrated the database first. The checksum is SHA-256
+//! over the file's lines, line endings normalised: Rust's own, with nothing to stay compatible with.
 
+pub use crate::script::count_tables;
+use crate::script::{self, elapsed, installed_by, table_exists};
 use crate::{Database, Engine, Result, StorageError, on};
 use std::collections::{BTreeMap, HashMap};
 use std::time::Instant;
 
-include!(concat!(env!("OUT_DIR"), "/migrations.rs"));
+/// Rust's history table.
+pub const HISTORY: &str = "vectispire_schema_history";
+/// The baseline's version.
+pub const BASELINE: u32 = 1;
+/// The Java version the baseline reproduces. A Java migration added after it fails the unit test
+/// `the_baseline_is_the_newest_java_version` until the baseline is regenerated (see `tests/database.rs`,
+/// `the_baseline_is_the_schema_java_builds`) and this number raised.
+pub const BASELINE_JAVA_VERSION: u32 = 102;
 
-const HISTORY: &str = "flyway_schema_history";
-/// Held for the whole run, so two instances starting together do not both migrate. Flyway takes a
-/// lock of its own: a Java and a Rust control plane must not *start* at the same moment on an
-/// unmigrated database — the deployment starts one, then the other.
-const LOCK: &str = "vectispire-rust-migrations";
-/// The same lock as a PostgreSQL advisory key: the first eight bytes of the name's SHA-256.
-fn advisory_key() -> i64 {
-    let digest = vectispire_domain::digest::sha256(&[LOCK.as_bytes()]);
-    i64::from_be_bytes(digest[..8].try_into().unwrap_or_default())
-}
-const LOCK_WAIT_SECONDS: i64 = 600;
+const LOCK: &str = "vectispire-schema";
 
-/// `MigrationDialect`'s placeholders, in Java's order.
-fn placeholders(engine: Engine) -> HashMap<&'static str, &'static str> {
-    let values: [(&str, &str); 8] = match engine {
-        Engine::MySql => [
-            ("ts", "datetime(6)"),
-            ("id", "bigint auto_increment primary key"),
-            ("bool", "bit(1)"),
-            ("true", "b'1'"),
-            ("false", "b'0'"),
-            ("text", "longtext"),
-            ("double", "double"),
-            ("bytes", "longblob"),
-        ],
-        Engine::Postgres => [
-            ("ts", "timestamp with time zone"),
-            ("id", "bigint generated always as identity primary key"),
-            ("bool", "boolean"),
-            ("true", "true"),
-            ("false", "false"),
-            ("text", "text"),
-            ("double", "double precision"),
-            ("bytes", "bytea"),
-        ],
-    };
-    values.into_iter().collect()
-}
-
-/// One versioned migration file.
+/// One versioned migration file of Rust's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Migration {
     pub version: u32,
     pub description: String,
     pub script: &'static str,
-    pub checksum: i32,
+    /// SHA-256 over the lines, hexadecimal.
+    pub checksum: String,
     sql: &'static str,
 }
 
-/// The migrations an engine runs — `common`, then its own directory — in version order. A version
-/// present in both places is refused, as `MigrationLayoutTest` refuses it on the Java side.
+/// Rust's migrations for an engine — `common`, then its own directory — in version order, the baseline
+/// first. A version defined twice, or a missing baseline, is refused.
 pub fn migrations(engine: Engine) -> Result<Vec<Migration>> {
     let mut by_version: BTreeMap<u32, Migration> = BTreeMap::new();
-    for &(location, script, sql) in EMBEDDED
+    for &(location, script, sql) in script::RUST_EMBEDDED
         .iter()
         .filter(|(location, ..)| *location == "common" || *location == engine.vendor())
     {
-        let (version, description) = parse_name(script).ok_or_else(|| {
+        let (version, description) = script::parse_name(script).ok_or_else(|| {
             StorageError::Migration(format!(
-                "{location}/{script} is not named V<version>__<description>.sql"
+                "schema/{location}/{script} is not named V<version>__<description>.sql"
             ))
         })?;
         let migration = Migration {
@@ -93,133 +72,135 @@ pub fn migrations(engine: Engine) -> Result<Vec<Migration>> {
         };
         if let Some(twin) = by_version.insert(version, migration) {
             return Err(StorageError::Migration(format!(
-                "version {version} is defined twice: {} and {script}",
+                "Rust schema version {version} is defined twice: {} and {script}",
                 twin.script
             )));
         }
     }
+    if by_version.keys().next() != Some(&BASELINE) {
+        return Err(StorageError::Migration(format!(
+            "schema/{}/V{BASELINE}__baseline.sql is missing",
+            engine.vendor()
+        )));
+    }
     Ok(by_version.into_values().collect())
+}
+
+/// SHA-256 over the lines, a leading BOM dropped and every line break read as `\n`: a checkout that
+/// rewrites line endings does not change a migration.
+#[must_use]
+pub fn checksum(sql: &str) -> String {
+    let text = sql.strip_prefix('\u{FEFF}').unwrap_or(sql);
+    let normalised: String = text.lines().collect::<Vec<_>>().join("\n");
+    vectispire_domain::digest::sha256_hex(normalised)
 }
 
 /// What a run did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Report {
     pub applied: Vec<u32>,
-    /// Versions in the database this build does not know — a newer control plane migrated it.
+    /// Versions in the database this build does not know — a newer instance migrated it.
     pub future: Vec<u32>,
 }
 
-/// Validates the history against the files and applies what is pending, under a lock held on a
-/// connection of its own for the whole run.
+/// At start: validates the history against the files and applies what is pending — the baseline and
+/// everything after it on an empty database — under a lock held for the whole run.
 pub async fn migrate(db: &Database) -> Result<Report> {
-    let migrations = migrations(db.engine())?;
-    on!(db, |pool, engine| {
-        let mut lock = pool.acquire().await?;
-        let locked: bool = match engine {
-            Engine::MySql => {
-                let answer: Option<i64> = sqlx::query_scalar("select get_lock(?, ?)")
-                    .bind(LOCK)
-                    .bind(LOCK_WAIT_SECONDS)
-                    .fetch_one(&mut *lock)
-                    .await?;
-                answer == Some(1)
-            }
-            Engine::Postgres => {
-                sqlx::raw_sql(&format!("set lock_timeout = '{LOCK_WAIT_SECONDS}s'"))
-                    .execute(&mut *lock)
-                    .await?;
-                sqlx::query(&engine.sql("select pg_advisory_lock(?)"))
-                    .bind(advisory_key())
-                    .execute(&mut *lock)
-                    .await?;
-                true
-            }
-        };
-        if !locked {
-            return Err(StorageError::Migration(format!(
-                "the migration lock was not obtained within {LOCK_WAIT_SECONDS}s"
-            )));
+    migrate_until(db, u32::MAX).await
+}
+
+/// [`migrate`], stopping after `last`: the baseline alone is `migrate_until(db, BASELINE)`.
+pub async fn migrate_until(db: &Database, last: u32) -> Result<Report> {
+    let migrations: Vec<Migration> = migrations(db.engine())?
+        .into_iter()
+        .filter(|m| m.version <= last)
+        .collect();
+    script::locked(db, LOCK, async || {
+        if !table_exists(db, HISTORY).await? {
+            refuse_foreign_schema(db).await?;
+            create_history(db).await?;
         }
-        let outcome = migrate_locked(db, &migrations).await;
-        // Released on every path; a lost connection releases it anyway.
-        let release = match engine {
-            Engine::MySql => "select release_lock(?)",
-            Engine::Postgres => "select pg_advisory_unlock(?)",
-        };
-        let released = match engine {
-            Engine::MySql => {
-                sqlx::query(&engine.sql(release))
-                    .bind(LOCK)
-                    .execute(&mut *lock)
-                    .await
-            }
-            Engine::Postgres => {
-                sqlx::query(&engine.sql(release))
-                    .bind(advisory_key())
-                    .execute(&mut *lock)
-                    .await
-            }
-        };
-        if let Err(error) = released {
-            tracing::warn!(%error, "the migration lock could not be released; closing its connection releases it");
-        }
-        outcome
+        apply_pending(db, &migrations, Import::MustBeFinished).await
     })
+    .await
+}
+
+/// A schema this build did not create is never adopted: Java's is converted, anything else is refused.
+async fn refuse_foreign_schema(db: &Database) -> Result<()> {
+    if table_exists(db, crate::java_schema::HISTORY).await? {
+        return Err(StorageError::Migration(format!(
+            "this database is the Java control plane's (Flyway's {}): Vectispire 2 does not open it in place. \
+             Convert it into a new, empty database with `vectispire migrate --from <this database> --to <the new one>` \
+             — see docs/en/SWITCH_TO_RUST.md",
+            crate::java_schema::HISTORY
+        )));
+    }
+    let tables = script::count_tables(db).await?;
+    if tables > 0 {
+        return Err(StorageError::Migration(format!(
+            "the schema holds {tables} tables but no {HISTORY}: it was not created by Vectispire's migrations"
+        )));
+    }
+    Ok(())
+}
+
+/// Whether an unfinished import row stops the run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Import {
+    /// A start: the conversion did not finish, the database is not one.
+    MustBeFinished,
+    /// The conversion itself, between [`begin_import`] and [`finish_import`].
+    InProgress,
 }
 
 #[derive(Debug, sqlx::FromRow)]
 struct Applied {
     installed_rank: i32,
-    version: Option<String>,
+    version: Option<i32>,
+    kind: String,
     script: String,
-    checksum: Option<i32>,
+    checksum: Option<String>,
     success: i64,
 }
 
-async fn migrate_locked(db: &Database, migrations: &[Migration]) -> Result<Report> {
-    let engine = db.engine();
-    if !table_exists(db, HISTORY).await? {
-        // Flyway refuses a schema holding tables but no history unless told to baseline, which
-        // Vectispire never is: those tables were made by something else.
-        let other = count_tables(db).await?;
-        if other > 0 {
-            return Err(StorageError::Migration(format!(
-                "the schema holds {other} tables but no {HISTORY}: it was not created by Vectispire's migrations"
-            )));
-        }
-        create_history(db).await?;
-    }
+const KIND_SQL: &str = "SQL";
+/// The baseline reached by playing Java's files after a copy, rather than by running it.
+const KIND_REACHED: &str = "BASELINE_REACHED";
+const KIND_IMPORT: &str = "JAVA_IMPORT";
 
+async fn apply_pending(db: &Database, migrations: &[Migration], import: Import) -> Result<Report> {
     let applied = read_history(db).await?;
-    let future = validate(&applied, migrations)?;
+    let future = validate(&applied, migrations, import)?;
     let highest_applied = applied
         .iter()
-        .filter_map(|a| a.version.as_deref()?.parse::<u32>().ok())
+        .filter_map(|a| a.version.and_then(|v| u32::try_from(v).ok()))
         .max();
     let installed_by = installed_by(db).await?;
-    let mut rank = applied.iter().map(|a| a.installed_rank).max().unwrap_or(0);
-
-    let values = placeholders(engine);
+    let next_rank = applied.iter().map(|a| a.installed_rank).max().unwrap_or(0) + 1;
     let mut report = Report {
         applied: Vec::new(),
         future,
     };
-    for migration in migrations
+    let pending = migrations
         .iter()
-        .filter(|m| highest_applied.is_none_or(|h| m.version > h))
-    {
-        let sql = substitute(migration.sql, &values)
-            .map_err(|e| StorageError::Migration(format!("{}: {e}", migration.script)))?;
-        let statements = split_statements(&sql, engine);
+        .filter(|m| highest_applied.is_none_or(|h| m.version > h));
+    for (rank, migration) in (next_rank..).zip(pending) {
+        let statements = script::statements(migration.sql, db.engine(), migration.script)?;
         let started = Instant::now();
-        rank += 1;
-        let outcome = run_script(db, &statements, migration, rank, &installed_by, started).await;
-        if let Err(error) = outcome {
-            if engine == Engine::MySql {
-                // MySQL's DDL committed as it went: the version is half applied. Recorded as
-                // failed, as Flyway records it, so the next start refuses instead of re-running
-                // statements that already took effect.
-                record(db, rank, migration, &installed_by, elapsed(started), false).await?;
+        let row = Row {
+            rank,
+            version: Some(migration.version),
+            description: &migration.description,
+            kind: KIND_SQL,
+            script: migration.script,
+            checksum: Some(&migration.checksum),
+            installed_by: &installed_by,
+        };
+        if let Err(error) = run_script(db, &statements, &row, started).await {
+            if db.engine() == Engine::MySql {
+                // MySQL's DDL committed as it went: the version is half applied, and recorded as failed
+                // so that the next start refuses instead of re-running what already took effect.
+                record(db, &row, elapsed(started), false).await?;
             }
             return Err(StorageError::Migration(format!(
                 "{} failed: {error}",
@@ -237,34 +218,37 @@ async fn migrate_locked(db: &Database, migrations: &[Migration]) -> Result<Repor
     Ok(report)
 }
 
-fn elapsed(started: Instant) -> i32 {
-    i32::try_from(started.elapsed().as_millis()).unwrap_or(i32::MAX)
-}
-
-/// Flyway's `validate` with Spring Boot's defaults.
-fn validate(applied: &[Applied], migrations: &[Migration]) -> Result<Vec<u32>> {
+fn validate(applied: &[Applied], migrations: &[Migration], import: Import) -> Result<Vec<u32>> {
     let known: HashMap<u32, &Migration> = migrations.iter().map(|m| (m.version, m)).collect();
     let highest_known = migrations.iter().map(|m| m.version).max().unwrap_or(0);
     let mut future = Vec::new();
     let mut applied_versions = Vec::new();
 
     for row in applied {
-        let Some(version) = row.version.as_deref() else {
+        if row.kind == KIND_IMPORT {
+            if !crate::flag(row.success) && import == Import::MustBeFinished {
+                return Err(StorageError::Migration(format!(
+                    "the conversion from the Java database into this one did not finish ({}): \
+                     drop this database, create it empty and run `vectispire migrate` again",
+                    row.script
+                )));
+            }
             continue;
+        }
+        let Some(version) = row.version.and_then(|v| u32::try_from(v).ok()) else {
+            return Err(StorageError::Migration(format!(
+                "{HISTORY} holds a row without a version this build can read: {}",
+                row.script
+            )));
         };
-        let version: u32 = version.parse().map_err(|_| {
-            StorageError::Migration(format!(
-                "{HISTORY} holds a version this build cannot read: {version:?}"
-            ))
-        })?;
         if !crate::flag(row.success) {
             return Err(StorageError::Migration(format!(
-                "{} failed on an earlier start and left the schema half-migrated; repair it before starting again",
+                "{} failed on an earlier start and left the schema half-migrated; restore the backup taken before the upgrade",
                 row.script
             )));
         }
         match known.get(&version) {
-            Some(migration) if row.checksum != Some(migration.checksum) => {
+            Some(migration) if row.checksum.as_deref() != Some(migration.checksum.as_str()) => {
                 return Err(StorageError::Migration(format!(
                     "{} was changed after it was applied (checksum {:?} in the database, {} in the file)",
                     migration.script, row.checksum, migration.checksum
@@ -294,85 +278,29 @@ fn validate(applied: &[Applied], migrations: &[Migration]) -> Result<Vec<u32>> {
         }
     }
     if !future.is_empty() {
-        tracing::warn!(
-            ?future,
-            "the database was migrated by a newer control plane"
-        );
+        tracing::warn!(?future, "the database was migrated by a newer Vectispire");
     }
     Ok(future)
 }
 
-/// The schema a connection works in: the database on MySQL, the search path's first schema on
-/// PostgreSQL — where Flyway puts its table when it is given none.
-fn current_schema(engine: Engine) -> &'static str {
-    match engine {
-        Engine::MySql => "database()",
-        Engine::Postgres => "current_schema()",
-    }
-}
+/// Rust's history table, written once for both engines with the migrations' placeholders.
+const CREATE_HISTORY: &str = "create table vectispire_schema_history (
+    installed_rank int not null primary key,
+    version int,
+    description varchar(200) not null,
+    kind varchar(20) not null,
+    script varchar(1000) not null,
+    checksum varchar(64),
+    installed_by varchar(100) not null,
+    installed_on ${ts} default ${now} not null,
+    execution_time int not null,
+    success ${bool} not null
+)";
 
-async fn table_exists(db: &Database, table: &str) -> Result<bool> {
-    on!(db, |pool, engine| {
-        let sql = format!(
-            "select count(*) from information_schema.tables where table_schema = {} and table_name = ?",
-            current_schema(engine)
-        );
-        let count: i64 = sqlx::query_scalar(&engine.sql(&sql))
-            .bind(table)
-            .fetch_one(pool)
-            .await?;
-        Ok(count > 0)
-    })
-}
-
-async fn count_tables(db: &Database) -> Result<i64> {
-    on!(db, |pool, engine| {
-        let sql = format!(
-            "select count(*) from information_schema.tables where table_schema = {}",
-            current_schema(engine)
-        );
-        Ok(sqlx::query_scalar(&sql).fetch_one(pool).await?)
-    })
-}
-
-/// Flyway's own DDL for each engine, so the table is the one Flyway would have created.
 async fn create_history(db: &Database) -> Result<()> {
-    let statements: &[&str] = match db.engine() {
-        Engine::MySql => &[
-            "create table `flyway_schema_history` (
-                `installed_rank` int not null,
-                `version` varchar(50),
-                `description` varchar(200) not null,
-                `type` varchar(20) not null,
-                `script` varchar(1000) not null,
-                `checksum` int,
-                `installed_by` varchar(100) not null,
-                `installed_on` timestamp not null default current_timestamp,
-                `execution_time` int not null,
-                `success` bool not null,
-                constraint `flyway_schema_history_pk` primary key (`installed_rank`)
-            ) engine=InnoDB",
-            "create index `flyway_schema_history_s_idx` on `flyway_schema_history` (`success`)",
-        ],
-        Engine::Postgres => &[
-            "create table \"flyway_schema_history\" (
-                \"installed_rank\" integer not null,
-                \"version\" varchar(50),
-                \"description\" varchar(200) not null,
-                \"type\" varchar(20) not null,
-                \"script\" varchar(1000) not null,
-                \"checksum\" integer,
-                \"installed_by\" varchar(100) not null,
-                \"installed_on\" timestamp not null default now(),
-                \"execution_time\" integer not null,
-                \"success\" boolean not null
-            )",
-            "alter table \"flyway_schema_history\" add constraint \"flyway_schema_history_pk\" primary key (\"installed_rank\")",
-            "create index \"flyway_schema_history_s_idx\" on \"flyway_schema_history\" (\"success\")",
-        ],
-    };
+    let statements = script::statements(CREATE_HISTORY, db.engine(), HISTORY)?;
     on!(db, |pool, _engine| {
-        for statement in statements {
+        for statement in &statements {
             sqlx::raw_sql(statement).execute(pool).await?;
         }
         Ok(())
@@ -382,44 +310,42 @@ async fn create_history(db: &Database) -> Result<()> {
 async fn read_history(db: &Database) -> Result<Vec<Applied>> {
     on!(db, |pool, engine| {
         let sql = format!(
-            "select installed_rank, version, script, checksum, {} as success from flyway_schema_history order by installed_rank",
+            "select installed_rank, version, kind, script, checksum, {} as success from vectispire_schema_history order by installed_rank",
             engine.flag("success")
         );
         Ok(sqlx::query_as::<_, Applied>(&sql).fetch_all(pool).await?)
     })
 }
 
-/// Who Flyway would name: the connection's user, without MySQL's `@host`.
-async fn installed_by(db: &Database) -> Result<String> {
-    on!(db, |pool, engine| {
-        let sql = match engine {
-            Engine::MySql => "select substring_index(user(), '@', 1)",
-            Engine::Postgres => "select cast(current_user as varchar)",
-        };
-        Ok(sqlx::query_scalar::<_, String>(sql).fetch_one(pool).await?)
-    })
+/// A history row.
+struct Row<'a> {
+    rank: i32,
+    version: Option<u32>,
+    description: &'a str,
+    kind: &'a str,
+    script: &'a str,
+    checksum: Option<&'a str>,
+    installed_by: &'a str,
 }
 
-const RECORD: &str = "insert into flyway_schema_history
-    (installed_rank, version, description, type, script, checksum, installed_by, execution_time, success)
-    values (?, ?, ?, 'SQL', ?, ?, ?, ?, ?)";
+const RECORD: &str = "insert into vectispire_schema_history
+    (installed_rank, version, description, kind, script, checksum, installed_by, execution_time, success)
+    values (?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
-async fn record(
-    db: &Database,
-    rank: i32,
-    migration: &Migration,
-    installed_by: &str,
-    elapsed: i32,
-    success: bool,
-) -> Result<()> {
+fn version_column(version: Option<u32>) -> Option<i32> {
+    version.and_then(|v| i32::try_from(v).ok())
+}
+
+async fn record(db: &Database, row: &Row<'_>, elapsed: i32, success: bool) -> Result<()> {
     on!(db, |pool, engine| {
         sqlx::query(&engine.sql(RECORD))
-            .bind(rank)
-            .bind(migration.version.to_string())
-            .bind(&migration.description)
-            .bind(migration.script)
-            .bind(migration.checksum)
-            .bind(installed_by)
+            .bind(row.rank)
+            .bind(version_column(row.version))
+            .bind(row.description)
+            .bind(row.kind)
+            .bind(row.script)
+            .bind(row.checksum)
+            .bind(row.installed_by)
             .bind(elapsed)
             .bind(success)
             .execute(pool)
@@ -428,14 +354,12 @@ async fn record(
     })
 }
 
-/// Runs one file's statements and records it, in one transaction — which MySQL's DDL commits
-/// through anyway, and which on PostgreSQL makes the migration and its history row one fact.
+/// One file's statements and its history row, in one transaction — which MySQL's DDL commits through
+/// anyway, and which on PostgreSQL makes the migration and its row one fact.
 async fn run_script(
     db: &Database,
     statements: &[String],
-    migration: &Migration,
-    rank: i32,
-    installed_by: &str,
+    row: &Row<'_>,
     started: Instant,
 ) -> std::result::Result<(), sqlx::Error> {
     on!(db, |pool, engine| {
@@ -445,12 +369,13 @@ async fn run_script(
             sqlx::raw_sql(statement).execute(&mut *transaction).await?;
         }
         sqlx::query(&engine.sql(RECORD))
-            .bind(rank)
-            .bind(migration.version.to_string())
-            .bind(&migration.description)
-            .bind(migration.script)
-            .bind(migration.checksum)
-            .bind(installed_by)
+            .bind(row.rank)
+            .bind(version_column(row.version))
+            .bind(row.description)
+            .bind(row.kind)
+            .bind(row.script)
+            .bind(row.checksum)
+            .bind(row.installed_by)
             .bind(elapsed(started))
             .bind(true)
             .execute(&mut *transaction)
@@ -459,217 +384,116 @@ async fn run_script(
     })
 }
 
-/// `V40__agent_signed_sealing_key.sql` → `(40, "agent signed sealing key")`.
-fn parse_name(script: &str) -> Option<(u32, String)> {
-    let stem = script.strip_prefix('V')?.strip_suffix(".sql")?;
-    let (version, description) = stem.split_once("__")?;
-    Some((version.parse().ok()?, description.replace('_', " ")))
+// ---------------------------------------------------------------------- the conversion's steps
+
+/// Opens the conversion on an empty target: creates Rust's history and records the import, **unfinished**,
+/// before anything else is written — from here until [`finish_import`], a start refuses this database.
+pub async fn begin_import(db: &Database, source: &str) -> Result<()> {
+    refuse_foreign_schema(db).await?;
+    create_history(db).await?;
+    let installed_by = installed_by(db).await?;
+    record(
+        db,
+        &Row {
+            rank: 1,
+            version: None,
+            description: "converted from a Java database",
+            kind: KIND_IMPORT,
+            script: source,
+            checksum: None,
+            installed_by: &installed_by,
+        },
+        0,
+        false,
+    )
+    .await
 }
 
-/// Flyway's `ChecksumCalculator`: CRC32 over each line's UTF-8 bytes, line breaks excluded
-/// (`\n`, `\r` and `\r\n` alike, as `BufferedReader.readLine` splits), a leading BOM dropped,
-/// stored as a signed 32-bit integer. The lines are fed **without a separator** — Flyway's own
-/// quirk, kept: "fixing" it would refuse every installation.
-#[must_use]
-pub fn checksum(sql: &str) -> i32 {
-    let mut crc = crc32fast::Hasher::new();
-    let mut rest = sql.strip_prefix('\u{FEFF}').unwrap_or(sql);
-    while !rest.is_empty() {
-        let end = rest.find(['\r', '\n']).unwrap_or(rest.len());
-        crc.update(&rest.as_bytes()[..end]);
-        rest = &rest[end..];
-        rest = rest
-            .strip_prefix("\r\n")
-            .or_else(|| rest.strip_prefix('\r'))
-            .or_else(|| rest.strip_prefix('\n'))
-            .unwrap_or(rest);
-    }
-    // The bits as Java's `(int) crc32.getValue()` keeps them.
-    i32::from_ne_bytes(crc.finalize().to_ne_bytes())
+/// Runs the baseline on the target of a conversion.
+pub async fn apply_baseline(db: &Database) -> Result<()> {
+    let baseline: Vec<Migration> = migrations(db.engine())?
+        .into_iter()
+        .filter(|m| m.version == BASELINE)
+        .collect();
+    apply_pending(db, &baseline, Import::InProgress).await?;
+    Ok(())
 }
 
-/// Replaces `${name}` everywhere, comments included, as Flyway does. An unknown name is an error:
-/// a placeholder left in the text would be a syntax error at best and a column of the wrong type
-/// at worst.
-fn substitute(sql: &str, values: &HashMap<&str, &str>) -> std::result::Result<String, String> {
-    let mut out = String::with_capacity(sql.len());
-    let mut rest = sql;
-    while let Some(start) = rest.find("${") {
-        out.push_str(&rest[..start]);
-        let after = &rest[start + 2..];
-        let end = after.find('}').ok_or("an unterminated placeholder")?;
-        let name = &after[..end];
-        out.push_str(
-            values
-                .get(name)
-                .ok_or_else(|| format!("no value for the placeholder ${{{name}}}"))?,
-        );
-        rest = &after[end + 1..];
-    }
-    out.push_str(rest);
-    Ok(out)
-}
-
-/// Splits a script into statements on the current delimiter, outside quotes and comments, as each
-/// engine's parser reads them. MySQL: `#` comments, backslash escapes in strings, and `DELIMITER x`
-/// lines (V65's stored procedure). PostgreSQL: dollar-quoted bodies (`$$ … $$`, `$tag$ … $tag$`),
-/// no backslash escape in a standard string, no `#` comment. Comments are dropped; a statement
-/// made only of them is no statement.
-fn split_statements(sql: &str, engine: Engine) -> Vec<String> {
-    let mysql = engine == Engine::MySql;
-    let chars: Vec<char> = sql.chars().collect();
-    let mut statements = Vec::new();
-    let mut current = String::new();
-    let mut delimiter = String::from(";");
-    let mut i = 0;
-    let starts_with = |at: usize, pattern: &str| {
-        pattern
-            .chars()
-            .enumerate()
-            .all(|(k, p)| chars.get(at + k) == Some(&p))
-    };
-
-    while i < chars.len() {
-        let c = chars[i];
-
-        if mysql
-            && current.trim().is_empty()
-            && at_line_start(&chars, i)
-            && let Some((new_delimiter, next)) = delimiter_directive(&chars, i)
-        {
-            delimiter = new_delimiter;
-            current.clear();
-            i = next;
-            continue;
-        }
-
-        // `-- ` (MySQL wants the space after it; PostgreSQL does not), `#` on MySQL, `/* … */`.
-        let dash_comment = c == '-'
-            && chars.get(i + 1) == Some(&'-')
-            && (!mysql || chars.get(i + 2).is_none_or(|n| n.is_whitespace()));
-        if dash_comment || (mysql && c == '#') {
-            while i < chars.len() && chars[i] != '\n' {
-                i += 1;
-            }
-            continue;
-        }
-        if c == '/' && chars.get(i + 1) == Some(&'*') {
-            i += 2;
-            while i < chars.len() && !(chars[i] == '*' && chars.get(i + 1) == Some(&'/')) {
-                i += 1;
-            }
-            i = (i + 2).min(chars.len());
-            current.push(' ');
-            continue;
-        }
-
-        if !mysql
-            && c == '$'
-            && let Some(tag_end) = dollar_tag(&chars, i)
-        {
-            let tag: String = chars[i..=tag_end].iter().collect();
-            let body_start = tag_end + 1;
-            let close = (body_start..chars.len())
-                .find(|&k| starts_with(k, &tag))
-                .unwrap_or(chars.len());
-            let end = (close + tag.chars().count()).min(chars.len());
-            current.extend(&chars[i..end]);
-            i = end;
-            continue;
-        }
-
-        if matches!(c, '\'' | '"' | '`') {
-            current.push(c);
-            i += 1;
-            while i < chars.len() {
-                let q = chars[i];
-                current.push(q);
-                i += 1;
-                if mysql && q == '\\' && c != '`' {
-                    if let Some(&escaped) = chars.get(i) {
-                        current.push(escaped);
-                        i += 1;
-                    }
-                } else if q == c {
-                    if chars.get(i) == Some(&c) {
-                        current.push(c);
-                        i += 1;
-                    } else {
-                        break;
-                    }
-                }
-            }
-            continue;
-        }
-
-        if starts_with(i, &delimiter) {
-            push_statement(&mut statements, &mut current);
-            i += delimiter.chars().count();
-            continue;
-        }
-
-        current.push(c);
-        i += 1;
-    }
-    push_statement(&mut statements, &mut current);
-    statements
-}
-
-/// The end of a dollar-quote opening tag starting at `start` (`$$` or `$name$`), or `None` for a
-/// `$1` parameter or a lone dollar.
-fn dollar_tag(chars: &[char], start: usize) -> Option<usize> {
-    let mut i = start + 1;
-    if chars.get(i).is_some_and(char::is_ascii_digit) {
-        return None;
-    }
-    while let Some(&c) = chars.get(i) {
-        if c == '$' {
-            return Some(i);
-        }
-        if !(c.is_alphanumeric() || c == '_') {
-            return None;
-        }
-        i += 1;
-    }
-    None
-}
-
-fn push_statement(statements: &mut Vec<String>, current: &mut String) {
-    let statement = current.trim();
-    if !statement.is_empty() {
-        statements.push(statement.to_owned());
-    }
-    current.clear();
-}
-
-fn at_line_start(chars: &[char], i: usize) -> bool {
-    chars[..i]
+/// Records the baseline as reached without running it: the target was built by Java's own files up to
+/// [`BASELINE_JAVA_VERSION`] — the schema the baseline reproduces, as `tests/database.rs` proves.
+pub async fn record_baseline_reached(db: &Database, how: &str) -> Result<()> {
+    let migrations = migrations(db.engine())?;
+    let baseline = migrations
         .iter()
-        .rev()
-        .take_while(|c| **c != '\n')
-        .all(|c| c.is_whitespace())
+        .find(|m| m.version == BASELINE)
+        .ok_or_else(|| StorageError::Migration("the baseline is missing".to_owned()))?;
+    let applied = read_history(db).await?;
+    let rank = applied.iter().map(|a| a.installed_rank).max().unwrap_or(0) + 1;
+    let installed_by = installed_by(db).await?;
+    let description = format!("{} ({how})", baseline.description);
+    record(
+        db,
+        &Row {
+            rank,
+            version: Some(BASELINE),
+            description: &description,
+            kind: KIND_REACHED,
+            script: baseline.script,
+            checksum: Some(&baseline.checksum),
+            installed_by: &installed_by,
+        },
+        0,
+        true,
+    )
+    .await
 }
 
-/// `DELIMITER <token>` up to the end of the line: the new delimiter and where the next line starts.
-fn delimiter_directive(chars: &[char], start: usize) -> Option<(String, usize)> {
-    let mut i = start;
-    while i < chars.len() && chars[i] != '\n' && chars[i].is_whitespace() {
-        i += 1;
-    }
-    let keyword: String = chars.get(i..i + 9)?.iter().collect();
-    if !keyword.eq_ignore_ascii_case("delimiter") || !chars.get(i + 9)?.is_whitespace() {
-        return None;
-    }
-    let end = chars[i..]
+/// Applies the Rust migrations after the baseline, during the conversion.
+pub async fn apply_after_baseline(db: &Database) -> Result<Vec<u32>> {
+    let migrations = migrations(db.engine())?;
+    Ok(apply_pending(db, &migrations, Import::InProgress)
+        .await?
+        .applied)
+}
+
+/// What a start would check, before the import is marked finished: the history valid, nothing pending.
+pub async fn check_current(db: &Database) -> Result<()> {
+    let migrations = migrations(db.engine())?;
+    let applied = read_history(db).await?;
+    validate(&applied, &migrations, Import::InProgress)?;
+    let highest_applied = applied
         .iter()
-        .position(|c| *c == '\n')
-        .map_or(chars.len(), |p| i + p);
-    let token: String = chars[i + 9..end]
-        .iter()
-        .collect::<String>()
-        .trim()
-        .to_owned();
-    (!token.is_empty()).then_some((token, (end + 1).min(chars.len())))
+        .filter_map(|a| a.version.and_then(|v| u32::try_from(v).ok()))
+        .max();
+    let highest_known = migrations.iter().map(|m| m.version).max();
+    if highest_applied != highest_known {
+        return Err(StorageError::Migration(format!(
+            "the target is at Rust schema version {highest_applied:?}, not {highest_known:?}"
+        )));
+    }
+    Ok(())
+}
+
+/// The conversion's last write: the import is complete, and the database a Rust one.
+pub async fn finish_import(db: &Database) -> Result<()> {
+    on!(db, |pool, engine| {
+        let finished = sqlx::query(&engine.sql(
+            "update vectispire_schema_history set success = ? where kind = ? and success = ?",
+        ))
+        .bind(true)
+        .bind(KIND_IMPORT)
+        .bind(false)
+        .execute(pool)
+        .await?
+        .rows_affected();
+        if finished == 1 {
+            Ok(())
+        } else {
+            Err(StorageError::Migration(format!(
+                "{finished} unfinished import rows in {HISTORY}, where exactly one was expected"
+            )))
+        }
+    })
 }
 
 #[cfg(test)]
@@ -677,136 +501,83 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_engine_reads_common_then_its_own() {
+    fn the_baseline_comes_first_on_each_engine() {
         for engine in [Engine::MySql, Engine::Postgres] {
             let all = migrations(engine).expect("well-formed");
-            assert_eq!(all.len(), 100, "{engine:?}");
-            assert!(all.windows(2).all(|w| w[0].version < w[1].version));
+            assert_eq!(all[0].version, BASELINE);
             assert_eq!(all[0].description, "baseline");
+            assert!(all.windows(2).all(|w| w[0].version < w[1].version));
         }
     }
 
-    /// The values the real Flyway 12.4.0 stored for these files on each engine (see
-    /// `tests/database.rs`, which compares every row).
+    /// A Java migration added to the tree and not to the baseline would leave a converted database and
+    /// a fresh one with different schemas, and the conversion of a database at that version impossible.
     #[test]
-    fn checksums_are_flyways() {
-        let of = |engine, v: u32| {
-            migrations(engine)
-                .expect("well-formed")
-                .into_iter()
-                .find(|m| m.version == v)
-                .map(|m| m.checksum)
-        };
-        assert_eq!(of(Engine::MySql, 1), Some(-384_352_462));
-        assert_eq!(of(Engine::MySql, 65), Some(-537_199_768));
-        assert_eq!(of(Engine::Postgres, 1), Some(-1_420_267_481));
-        assert_eq!(of(Engine::Postgres, 65), Some(-1_371_939_498));
-        assert_eq!(
-            of(Engine::MySql, 102),
-            of(Engine::Postgres, 102),
-            "a common migration is one file"
-        );
+    fn the_baseline_is_the_newest_java_version() {
+        for engine in [Engine::MySql, Engine::Postgres] {
+            assert_eq!(
+                crate::java_schema::newest(engine).expect("embedded"),
+                BASELINE_JAVA_VERSION,
+                "a Java migration was added: regenerate schema/{}/V1__baseline.sql (VECTISPIRE_WRITE_BASELINE=1, \
+                 tests/database.rs) and raise BASELINE_JAVA_VERSION",
+                engine.vendor()
+            );
+        }
     }
 
     #[test]
     fn line_endings_do_not_change_the_checksum() {
         assert_eq!(checksum("a\nb\n"), checksum("a\r\nb"));
-        assert_eq!(checksum("\u{FEFF}a\rb"), checksum("a\nb"));
-        assert_eq!(
-            checksum("a\nb"),
-            checksum("ab"),
-            "Flyway's quirk, reproduced"
-        );
-        assert_ne!(checksum("a\nb"), checksum("a\nc"));
+        assert_eq!(checksum("\u{FEFF}a\nb"), checksum("a\nb"));
+        assert_ne!(checksum("a\nb"), checksum("ab"), "lines stay lines");
     }
 
-    #[test]
-    fn mysql_delimiters_quotes_and_comments() {
-        let sql = "-- a comment; not a statement\ncreate table t (a varchar(3) default ';');\n\
-                   drop procedure if exists p;\nDELIMITER //\ncreate procedure p()\nbegin\n  select 1;\n  select 'it''s';\nend //\nDELIMITER ;\n\
-                   call p(); /* trailing; comment */ # another; one\n";
-        let statements = split_statements(sql, Engine::MySql);
-        assert_eq!(statements.len(), 4, "{statements:#?}");
-        assert_eq!(statements[0], "create table t (a varchar(3) default ';')");
-        assert!(
-            statements[2].starts_with("create procedure p()") && statements[2].ends_with("end")
-        );
-        assert_eq!(statements[3], "call p()");
-    }
-
-    #[test]
-    fn postgres_dollar_quotes_and_backslashes() {
-        let sql =
-            "do $body$ begin perform 1; end $body$;\nselect 'a\\';\nselect $$x;y$$;\nselect $1;";
-        let statements = split_statements(sql, Engine::Postgres);
-        assert_eq!(
-            statements,
-            vec![
-                "do $body$ begin perform 1; end $body$",
-                "select 'a\\'",
-                "select $$x;y$$",
-                "select $1"
-            ]
-        );
-    }
-
-    #[test]
-    fn placeholders_are_the_engines_and_unknown_ones_refused() {
-        assert_eq!(
-            substitute("a ${ts} default ${false}", &placeholders(Engine::MySql)).as_deref(),
-            Ok("a datetime(6) default b'0'")
-        );
-        assert_eq!(
-            substitute("a ${ts} default ${false}", &placeholders(Engine::Postgres)).as_deref(),
-            Ok("a timestamp with time zone default false")
-        );
-        assert!(substitute("${nope}", &placeholders(Engine::MySql)).is_err());
-    }
-
-    #[test]
-    fn validation_follows_flyways_defaults() {
-        let all = migrations(Engine::MySql).expect("well-formed");
-        let row = |rank: i32, m: &Migration| Applied {
+    fn row(rank: i32, m: &Migration) -> Applied {
+        Applied {
             installed_rank: rank,
-            version: Some(m.version.to_string()),
+            version: i32::try_from(m.version).ok(),
+            kind: KIND_SQL.to_owned(),
             script: m.script.to_owned(),
-            checksum: Some(m.checksum),
+            checksum: Some(m.checksum.clone()),
             success: 1,
-        };
-        let history = || -> Vec<Applied> {
-            all.iter()
-                .take(3)
-                .zip(1..)
-                .map(|(m, rank)| row(rank, m))
-                .collect()
-        };
+        }
+    }
+
+    fn import(success: i64) -> Applied {
+        Applied {
+            installed_rank: 1,
+            version: None,
+            kind: KIND_IMPORT.to_owned(),
+            script: "mysql V102".to_owned(),
+            checksum: None,
+            success,
+        }
+    }
+
+    #[test]
+    fn an_unfinished_import_stops_a_start_and_only_a_start() {
+        let all = migrations(Engine::MySql).expect("well-formed");
+        let history = vec![import(0), row(2, &all[0])];
+        let refusal =
+            validate(&history, &all, Import::MustBeFinished).expect_err("a start refuses it");
+        assert!(refusal.to_string().contains("did not finish"), "{refusal}");
+        assert!(validate(&history, &all, Import::InProgress).is_ok());
+        assert!(validate(&[import(1), row(2, &all[0])], &all, Import::MustBeFinished).is_ok());
+    }
+
+    #[test]
+    fn a_changed_or_failed_version_is_refused() {
+        let all = migrations(Engine::Postgres).expect("well-formed");
+        let mut changed = row(1, &all[0]);
+        changed.checksum = Some("0".repeat(64));
+        assert!(validate(&[changed], &all, Import::MustBeFinished).is_err());
+        let mut failed = row(1, &all[0]);
+        failed.success = 0;
+        assert!(validate(&[failed], &all, Import::MustBeFinished).is_err());
+        let mut future = row(2, &all[0]);
+        future.version = Some(9999);
         assert_eq!(
-            validate(&history(), &all).expect("valid"),
-            Vec::<u32>::new()
-        );
-
-        let mut changed = history();
-        changed[1].checksum = Some(0);
-        assert!(validate(&changed, &all).is_err());
-
-        let mut failed = history();
-        failed[2].success = 0;
-        assert!(validate(&failed, &all).is_err());
-
-        let mut gap = history();
-        gap.remove(1);
-        assert!(validate(&gap, &all).is_err(), "out of order is refused");
-
-        let mut future = history();
-        future.push(Applied {
-            installed_rank: 9,
-            version: Some("9999".into()),
-            script: "V9999__x.sql".into(),
-            checksum: Some(1),
-            success: 1,
-        });
-        assert_eq!(
-            validate(&future, &all).expect("future is ignored"),
+            validate(&[row(1, &all[0]), future], &all, Import::MustBeFinished).expect("ignored"),
             vec![9999]
         );
     }

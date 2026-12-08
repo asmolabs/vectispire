@@ -23,8 +23,18 @@ pub async fn fresh_database(url: &str, name: &str) -> Result<Database> {
     Database::connect(&sibling(url, name), 4).await
 }
 
-/// A database next to the one `url` names, holding the schema every migration builds — a copy of a
-/// template migrated once, not a replay of the migrations.
+/// Which schema a template holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Schema {
+    /// Rust's: the baseline and every Rust migration, with Rust's history.
+    Rust,
+    /// Java's at the newest version this tree carries, with Flyway's history — a database the Java control
+    /// plane migrated, as `vectispire migrate` reads one.
+    Java,
+}
+
+/// A database next to the one `url` names, holding Rust's schema — a copy of a template migrated once,
+/// not a replay of the migrations.
 ///
 /// **Why a copy.** Each suite's case used to create its database and replay some hundred migrations;
 /// on MySQL that is DDL by the hundred, and the campaign outgrew two hours. The template is named by
@@ -34,9 +44,27 @@ pub async fn fresh_database(url: &str, name: &str) -> Result<Database> {
 /// database natively (`create database … template`); MySQL has no such statement, so the copy replays
 /// each table's own `show create table` — keys and foreign keys included — and its rows.
 pub async fn migrated_database(url: &str, name: &str) -> Result<Database> {
+    copy_of(url, name, Schema::Rust).await
+}
+
+/// A database the Java control plane would have migrated to the newest version this tree carries, Flyway's
+/// history included — what `vectispire migrate` converts. A copy of a template, as [`migrated_database`].
+pub async fn java_database(url: &str, name: &str) -> Result<Database> {
+    copy_of(url, name, Schema::Java).await
+}
+
+/// A Java database at an older version, `version` and every one before it applied as Flyway applies them.
+/// Replayed from empty: no template.
+pub async fn java_database_at(url: &str, name: &str, version: u32) -> Result<Database> {
+    let db = fresh_database(url, name).await?;
+    crate::java_schema::flyway_migrate_until(&db, version).await?;
+    Ok(db)
+}
+
+async fn copy_of(url: &str, name: &str, schema: Schema) -> Result<Database> {
     let admin = patient_connect(url, 1).await?;
     let engine = admin.engine();
-    let template = template(url, engine).await?;
+    let template = template(url, engine, schema).await?;
     let drop = match engine {
         Engine::MySql => format!("drop database if exists `{name}`"),
         Engine::Postgres => format!("drop database if exists \"{name}\" with (force)"),
@@ -67,27 +95,41 @@ pub async fn migrated_database(url: &str, name: &str) -> Result<Database> {
     patient_connect(&sibling(url, name), 4).await
 }
 
+/// FNV-1a: stable across builds, unlike `DefaultHasher`.
+fn fnv(print: u64, bytes: &[u8]) -> u64 {
+    bytes.iter().fold(print, |print, byte| {
+        (print ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
 /// The template's name for this build's migrations, migrated once per process.
-async fn template(url: &str, engine: Engine) -> Result<String> {
-    static TEMPLATES: tokio::sync::Mutex<Vec<(String, String)>> =
+async fn template(url: &str, engine: Engine, schema: Schema) -> Result<String> {
+    static TEMPLATES: tokio::sync::Mutex<Vec<(String, Schema, String)>> =
         tokio::sync::Mutex::const_new(Vec::new());
     let mut known = TEMPLATES.lock().await;
-    if let Some((_, name)) = known.iter().find(|(known_url, _)| known_url == url) {
+    if let Some((_, _, name)) = known
+        .iter()
+        .find(|(known_url, known_schema, _)| known_url == url && *known_schema == schema)
+    {
         return Ok(name.clone());
     }
-    // FNV-1a over the versions and checksums: stable across builds, unlike `DefaultHasher`.
     let mut print: u64 = 0xcbf2_9ce4_8422_2325;
-    for migration in crate::migrate::migrations(engine)? {
-        for byte in migration
-            .version
-            .to_be_bytes()
-            .into_iter()
-            .chain(migration.checksum.to_be_bytes())
-        {
-            print = (print ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+    let name = match schema {
+        Schema::Rust => {
+            for migration in crate::migrate::migrations(engine)? {
+                print = fnv(print, &migration.version.to_be_bytes());
+                print = fnv(print, migration.checksum.as_bytes());
+            }
+            format!("vectispire_rust_template_{print:016x}")
         }
-    }
-    let name = format!("vectispire_rust_template_{print:016x}");
+        Schema::Java => {
+            for migration in crate::java_schema::migrations(engine)? {
+                print = fnv(print, &migration.version.to_be_bytes());
+                print = fnv(print, &migration.checksum.to_be_bytes());
+            }
+            format!("vectispire_java_template_{print:016x}")
+        }
+    };
     let admin = patient_connect(url, 1).await?;
     let exists =
         match engine {
@@ -117,13 +159,20 @@ async fn template(url: &str, engine: Engine) -> Result<String> {
     }
     // The migration holds its lock on one connection and works on another.
     let migrated = patient_connect(&sibling(url, &name), 4).await?;
-    crate::migrate::migrate(&migrated).await?;
+    match schema {
+        Schema::Rust => {
+            crate::migrate::migrate(&migrated).await?;
+        }
+        Schema::Java => {
+            crate::java_schema::flyway_migrate(&migrated).await?;
+        }
+    }
     // No session may stay on a PostgreSQL template while it is copied.
     match migrated.pool() {
         Pool::MySql(pool) => pool.close().await,
         Pool::Postgres(pool) => pool.close().await,
     }
-    known.push((url.to_owned(), name.clone()));
+    known.push((url.to_owned(), schema, name.clone()));
     Ok(name)
 }
 
@@ -154,10 +203,11 @@ async fn copy_mysql(target_url: &str, template: &str, target: &str) -> Result<()
         sqlx::raw_sql(&create).execute(&mut *connection).await?;
     }
     for table in &tables {
-        // A generated column is computed, never inserted.
+        // A generated column is computed, never inserted. (Not `extra like '%GENERATED%'`: MySQL marks a
+        // column with a `default current_timestamp` `DEFAULT_GENERATED`, and its value would be lost.)
         let columns: Vec<String> = sqlx::query_scalar(
             "select concat('`', cast(column_name as char), '`') from information_schema.columns \
-             where table_schema = ? and table_name = ? and extra not like '%GENERATED%' \
+             where table_schema = ? and table_name = ? and coalesce(generation_expression, '') = '' \
              order by ordinal_position",
         )
         .bind(template)

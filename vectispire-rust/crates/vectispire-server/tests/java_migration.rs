@@ -1,0 +1,217 @@
+//! `vectispire migrate` on one server (`VECTISPIRE_TEST_DB_URL`, MySQL or PostgreSQL): a Java installation
+//! converted into a Rust one and every promise of the switch checked on it, the Java version older than the
+//! baseline converted through Java's own migrations, and each refusal — on the guard it names, the source
+//! otherwise convertible. Fails without the URL: a suite that skips itself reports green having checked
+//! nothing. MySQL ↔ PostgreSQL: `tests/java_migration_cross.rs`.
+
+#![allow(clippy::expect_used, clippy::too_many_lines)]
+
+mod switch;
+
+use switch::{App, assert_converted, convert, empty_target, java_installation, server_url};
+use vectispire_server::migration::MigrationError;
+use vectispire_storage::{fixtures, migrate};
+
+fn name(case: &str, side: &str) -> String {
+    format!("vectispire_rust_switch_{case}_{side}")
+}
+
+async fn tables(db: &vectispire_storage::Database) -> i64 {
+    migrate::count_tables(db).await.expect("count")
+}
+
+#[tokio::test]
+async fn a_java_installation_becomes_a_rust_one() {
+    let url = server_url();
+    let source = java_installation(&url, &name("whole", "java")).await;
+    let (target, target_url) = empty_target(&url, &name("whole", "rust")).await;
+    let (outcome, log) = convert(&source.url, &target_url).await;
+    let summary = outcome.unwrap_or_else(|e| panic!("{e}\n{}", log.join("\n")));
+    assert_eq!(summary.java_version, migrate::BASELINE_JAVA_VERSION);
+    assert!(summary.rows > 30, "{summary:?}");
+    assert_eq!(summary.rust_migrations, vec![2]);
+    assert!(
+        log.iter().any(|l| l.starts_with("verified:")) && log.iter().any(|l| l.starts_with("done")),
+        "{log:#?}"
+    );
+    assert!(
+        !log.iter().any(|l| l.contains("rust-test")),
+        "no password on the log: {log:#?}"
+    );
+    assert_converted(&source, &target).await;
+    // The source is left as it was: a Java database, still Flyway's.
+    assert_eq!(
+        vectispire_storage::java_schema::installed(&source.db)
+            .await
+            .expect("still Java")
+            .version,
+        migrate::BASELINE_JAVA_VERSION
+    );
+}
+
+/// A Java database two versions behind the baseline: its schema rebuilt from Java's files, the rows copied,
+/// then V101 and V102 played on them as the Java control plane would have — and the database a Rust one.
+#[tokio::test]
+async fn an_older_java_version_is_converted_through_javas_own_migrations() {
+    let url = server_url();
+    let source = fixtures::java_database_at(&url, &name("older", "java"), 100)
+        .await
+        .expect("a Java database at V100");
+    let hash = vectispire_crypto::hash_password_with(switch::PASSWORD, 64, 1, 1).expect("hash");
+    // V100's `t_user`, without V102's `scim_managed`: written by hand, as storage writes V102's.
+    fixtures::execute_bound(
+        &source,
+        "insert into t_user (username, password, role, is_active, must_change_password, created_at, updated_at)
+         values ('admin', ?, 'ADMIN', true, false, '2026-08-01 10:00:00', '2026-08-01 10:00:00')",
+        &[&hash],
+    )
+    .await
+    .expect("an account at V100");
+    let (target, target_url) = empty_target(&url, &name("older", "rust")).await;
+    let (outcome, log) = convert(
+        &fixtures::sibling(&url, &name("older", "java")),
+        &target_url,
+    )
+    .await;
+    let summary = outcome.unwrap_or_else(|e| panic!("{e}\n{}", log.join("\n")));
+    assert_eq!(summary.java_version, 100);
+    assert!(
+        log.iter().any(|l| l.contains("[101, 102] played")),
+        "{log:#?}"
+    );
+    let reached = fixtures::texts(
+        &target,
+        "select kind from vectispire_schema_history order by installed_rank",
+    )
+    .await
+    .expect("history");
+    assert_eq!(reached, ["JAVA_IMPORT", "BASELINE_REACHED", "SQL"]);
+    assert_eq!(
+        App::on(&target).login("admin").await.status,
+        axum::http::StatusCode::OK,
+        "the account signs in on the converted database"
+    );
+    assert!(
+        migrate::migrate(&target)
+            .await
+            .expect("a start")
+            .applied
+            .is_empty()
+    );
+}
+
+fn refused(outcome: Result<vectispire_server::migration::Summary, MigrationError>) -> String {
+    match outcome {
+        Err(error @ MigrationError::Refused(_)) => {
+            assert_eq!(error.exit_code(), 2);
+            error.to_string()
+        }
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_newer_java_version_is_refused_and_nothing_written() {
+    let url = server_url();
+    let source = fixtures::java_database(&url, &name("newer", "java"))
+        .await
+        .expect("a Java database");
+    fixtures::execute(
+        &source,
+        "insert into flyway_schema_history (installed_rank, version, description, type, script, checksum, installed_by, execution_time, success)
+         values (1000, '103', 'from the future', 'SQL', 'V103__from_the_future.sql', 1, 'java', 1, true)",
+    )
+    .await
+    .expect("a newer version");
+    let (target, target_url) = empty_target(&url, &name("newer", "rust")).await;
+    let (outcome, _) = convert(
+        &fixtures::sibling(&url, &name("newer", "java")),
+        &target_url,
+    )
+    .await;
+    let refusal = refused(outcome);
+    assert!(refusal.contains("Java V103, newer than V102"), "{refusal}");
+    assert_eq!(tables(&target).await, 0, "nothing was written");
+}
+
+#[tokio::test]
+async fn a_failed_flyway_migration_is_refused() {
+    let url = server_url();
+    let source = fixtures::java_database(&url, &name("failed", "java"))
+        .await
+        .expect("a Java database");
+    fixtures::execute(
+        &source,
+        "update flyway_schema_history set success = false where version = '102'",
+    )
+    .await
+    .expect("a failed version");
+    let (target, target_url) = empty_target(&url, &name("failed", "rust")).await;
+    let (outcome, _) = convert(
+        &fixtures::sibling(&url, &name("failed", "java")),
+        &target_url,
+    )
+    .await;
+    let refusal = refused(outcome);
+    assert!(
+        refusal.contains("V102__scim_managed_account.sql failed"),
+        "{refusal}"
+    );
+    assert_eq!(tables(&target).await, 0, "nothing was written");
+}
+
+#[tokio::test]
+async fn a_target_that_is_not_empty_is_refused() {
+    let url = server_url();
+    fixtures::java_database(&url, &name("occupied", "java"))
+        .await
+        .expect("a Java database");
+    let source = fixtures::sibling(&url, &name("occupied", "java"));
+    let occupied = fixtures::migrated_database(&url, &name("occupied", "rust"))
+        .await
+        .expect("a Rust database");
+    let before = tables(&occupied).await;
+    let (outcome, _) = convert(&source, &fixtures::sibling(&url, &name("occupied", "rust"))).await;
+    let refusal = refused(outcome);
+    assert!(
+        refusal.contains(&format!("the target holds {before} tables")),
+        "{refusal}"
+    );
+    assert_eq!(tables(&occupied).await, before);
+    // Nor the Java database onto itself.
+    let (outcome, _) = convert(&source, &source).await;
+    assert!(refused(outcome).contains("the target holds"));
+}
+
+/// A conversion that stops after it began writing leaves a target every start refuses — never one that
+/// looks converted. Here the source holds a column its version does not: found once the target exists.
+#[tokio::test]
+async fn a_conversion_that_stops_leaves_a_target_every_start_refuses() {
+    let url = server_url();
+    let source = fixtures::java_database(&url, &name("stopped", "java"))
+        .await
+        .expect("a Java database");
+    fixtures::execute(&source, "alter table t_team add column added_by_hand int")
+        .await
+        .expect("altered");
+    let (target, target_url) = empty_target(&url, &name("stopped", "rust")).await;
+    let (outcome, _) = convert(
+        &fixtures::sibling(&url, &name("stopped", "java")),
+        &target_url,
+    )
+    .await;
+    match outcome {
+        Err(error @ MigrationError::Failed(_)) => {
+            assert_eq!(error.exit_code(), 1);
+            assert!(
+                error.to_string().contains("t_team's columns differ"),
+                "{error}"
+            );
+        }
+        other => panic!("not a failure: {other:?}"),
+    }
+    let refusal = migrate::migrate(&target)
+        .await
+        .expect_err("a start refuses it");
+    assert!(refusal.to_string().contains("did not finish"), "{refusal}");
+}

@@ -1,16 +1,20 @@
-//! `vectispire` — the control plane.
+//! `vectispire` — the control plane; `vectispire migrate --from … --to …` converts a Java database
+//! into a Rust one (`vectispire_server::migration`).
 
 use std::net::SocketAddr;
 use std::sync::Arc;
-use vectispire_domain::account::Username;
 use vectispire_server::clock::Clock;
 use vectispire_server::config::Config;
 use vectispire_server::outbound::{Outbound, SystemResolver};
 use vectispire_server::{AppState, router};
-use vectispire_storage::{Database, migrate, users};
+use vectispire_storage::{Database, migrate};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::args().nth(1).as_deref() == Some("migrate") {
+        let code = migrate_command(std::env::args().skip(2)).await;
+        std::process::exit(i32::from(code));
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
@@ -89,7 +93,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .start(vectispire_server::signing::Store::from(&state))
         .await?;
     if let Some((username, password)) = &config.bootstrap {
-        bootstrap(&state, username, password).await?;
+        vectispire_server::bootstrap::first_account(&state, username, password.clone())
+            .await
+            .inspect_err(
+                |error| tracing::error!(%error, "the bootstrap account stops the start"),
+            )?;
     }
 
     // The provider's description read now, so a misconfigured issuer is said at start — without stopping it:
@@ -117,6 +125,48 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     .with_graceful_shutdown(shutdown())
     .await?;
     Ok(())
+}
+
+/// `vectispire migrate`: its log on standard output, a line per step, timestamped; the libraries' own
+/// warnings on standard error. Exits 0 when the target is converted, 2 when nothing was written (a
+/// refusal), 1 when the target was written and is left marked unfinished.
+async fn migrate_command(arguments: impl Iterator<Item = String>) -> u8 {
+    use std::io::Write as _;
+    use vectispire_server::config::{encryption_keys, read_secret};
+    use vectispire_server::migration::{self, Arguments, Endpoint, Side};
+
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()),
+        )
+        .with_writer(std::io::stderr)
+        .init();
+    let mut log = |line: &str| {
+        let at = vectispire_domain::instant::Instant::now().truncated_to_seconds();
+        let _ = writeln!(
+            std::io::stdout().lock(),
+            "{} migrate: {line}",
+            at.java_string()
+        );
+    };
+    let env = |name: &str| std::env::var(name).ok();
+    let files = |path: &str| std::fs::read_to_string(path).ok();
+    let secret = |name: &str| read_secret(name, &env, &files);
+    let outcome = async {
+        let arguments = Arguments::parse(arguments)?;
+        let from = Endpoint::parse(&arguments.from, Side::From, &secret)?;
+        let to = Endpoint::parse(&arguments.to, Side::To, &secret)?;
+        let keys = encryption_keys(&secret)?;
+        migration::run(&from, &to, keys, &mut log).await
+    }
+    .await;
+    match outcome {
+        Ok(_) => 0,
+        Err(error) => {
+            log(&error.to_string());
+            error.exit_code()
+        }
+    }
 }
 
 /// The report plugins' executor on this control plane's container endpoint — none when the built-in worker's
@@ -157,22 +207,6 @@ fn built_in_worker(
         "built-in worker on"
     );
     Ok(worker)
-}
-
-/// The first account, from `VECTISPIRE_BOOTSTRAP_USERNAME`/`_PASSWORD`, when there is none: a
-/// SUPERUSER that must change its password at first sign-in.
-async fn bootstrap(
-    state: &AppState,
-    username: &str,
-    password: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let username =
-        Username::try_from(username).map_err(|e| format!("VECTISPIRE_BOOTSTRAP_USERNAME: {e}"))?;
-    let hash = vectispire_crypto::hash_password(password)?;
-    if users::create_first(&state.db, &username, &hash, state.clock.now()).await? {
-        tracing::info!(%username, "SUPERUSER account created — password change required at first login");
-    }
-    Ok(())
 }
 
 /// What Java says at every start about single sign-on's switches: the two linking switches together, and the

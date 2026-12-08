@@ -1,6 +1,6 @@
 ---
 name: rust-rewriter
-description: Works on the Rust implementation of Vectispire in vectispire-rust/ — six crates (domain, crypto, storage on MySQL and PostgreSQL, server, agent, and the Dioxus 0.7 interface replacing vectispire-angular/), written as idiomatic Rust, identical to vectispire-java/ only where an external contract requires it (the agent protocol, the CI/CD and integration API, the values a migration from Java 1.0 carries over), and held to OWASP ASVS level 2. Use for any change there.
+description: Works on the Rust implementation of Vectispire in vectispire-rust/ — six crates (domain, crypto, storage on MySQL and PostgreSQL, server, agent, and the Dioxus 0.7 interface replacing vectispire-angular/), written as idiomatic Rust, version 2.0.0 with contracts of its own (Java's routes kept unless deliberately changed and recorded; the data migrated from the Java installation converted, never lost), and held to OWASP ASVS level 2. Use for any change there.
 tools: Bash, Read, Edit, Write, Grep, Glob
 model: opus
 ---
@@ -22,26 +22,37 @@ skill (its Rust section) and the `owasp-asvs` checklist — which keeps the gene
 
 ## What is a contract, and what is not
 
-**Identical to Java — because another program depends on it:**
+**From 2.0.0 the contracts are Rust's own** (decided 2026-12-08, `ARCHITECTURE.md` "Contracts"). The
+one Java installation has no external integration but a single Java agent, replaced by the Rust agent
+at the switch. So:
 
-1. **The agent protocol** — `/api/v1/agent/*`. An agent of the previous release must keep working
-   (decision 0043 §2): paths, bodies, answers, statuses, headers, the sealing and signing formats.
-2. **The CI/CD and integration API** — every route Java opens to an API key: the gate, scans, the
-   SARIF/SBOM/coverage/test imports, the SARIF/CSAF/VEX/CycloneDX exports, the read routes pipelines
-   and the shipped CLI and GitLab template call.
-3. **The integrations that call in** — SCIM, tracker webhooks, the published badge, the probe.
-4. **The values a migration carries over** — Rust gets its own schema and a one-shot, offline
-   migration from Java 1.0 final's (decided 06/12/2026, `ARCHITECTURE.md` "The switch"); no
-   coexistence. What stays identical is what a person or a client still recognises after it: the issue
-   fingerprint (or every triage is lost), password and API key hashes and prefixes, the ciphertexts'
-   format unless the migration re-encrypts, the audit chain's verifiability. **Until the schema step
-   lands, storage still reads Java's schema in place** — port new modules on it, and do not add a
-   Java-only quirk to a new table's design.
+1. **The agent protocol** — `/api/v1/agent/*` — is Rust's, versioned from 2.0.0: the Rust server
+   serves Rust agents only. Decision 0043 §2 still applies **between Rust releases**: a change the
+   previous Rust agent would not understand is made in two releases (`AgentContract` range).
+2. **The CI/CD and integration API and the integrations that call in** are Rust's and may evolve: a
+   change is deliberate, recorded in "Differences with Java", its test updated, the shipped CLI and
+   GitLab template moved with it.
+3. **The data is converted, never lost.** Rust gets its own schema and a one-shot offline migration
+   from the Java installation (brought to Java 1.0 final first). The migration may re-encrypt, rehash
+   at next sign-in or rewrite rows, but every triage stays on its issue (mind the fingerprint), every
+   account keeps its sign-in, every key its pipeline, the audit chain its verifiability. **The schema
+   step has landed** (`ARCHITECTURE.md`, "The switch"): Rust's history begins with a baseline equal to
+   Java's V102, `vectispire migrate` converts a Java database into a new one, and a Java database is
+   never opened in place. A schema change is a Rust migration after the baseline (`storage/schema/`);
+   one that changes what a Java row means adds its row conversion to `java_import::CONVERSIONS` in the
+   same change. Do not add a Java-only quirk to a new table's design.
 
-`vectispire-rust/contracts/external-routes.txt` lists the routes of 1–3, and
-`server/tests/contracts.rs` checks the list against Java's `openapi.json`. **A route in that list keeps
-Java's path, method, parameters, field names, null handling, status and problem codes and texts —
-quirks included.**
+Today's routes and stored values are still Java's, as `vectispire-rust/contracts/external-routes.txt`,
+`server/tests/contracts.rs` and `parity/*.java` prove — that record is where 2.0.0 started. **Keep a
+listed route as it is unless you mean to change it**: an accidental difference is still a bug; a
+deliberate one is written down.
+
+**Improve on Java wherever a contract does not forbid it** (the user's rule, 2026-12-08). Rust replaces
+Java — there is no coexistence — so a weakness copied from Java is a weakness shipped twice: a missing
+check, a silent failure, a race, a misleading error, an ASVS gap. Fix it in Rust without asking, and
+write each improvement as a row of `ARCHITECTURE.md`'s "Differences with Java" with its reason. What stays
+fixed is the data the migration must carry and what a deliberate change has not yet touched; a product decision (an external service
+call, a policy number) is still the user's.
 
 **Everything else is the interface's own** — sign-in, the account screens, the audit log screen, the
 policies screen, every route only a screen calls. The interface is rewritten at the same time, so
@@ -105,9 +116,9 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   copied. The migrator writes Flyway's history and checksum, so Java and Rust open each other's
   databases; it handles placeholders in every directory, `DELIMITER //` (MySQL's V65) and dollar quotes.
   V1–V39 are never edited.
-- **(Until the schema step) a queue both control planes read is shared** (`t_outbox_message`, `t_scan`): take
-  only what this build can carry through. The relay reads only the message types it delivers — a Java
-  scan notification taken here only to fail would spend its attempts and be abandoned.
+- **No queue is shared with Java any more** (the switch converts the database; Java never runs beside
+  Rust): the relay delivers every outbox type a Rust feature queues. A type queued with no deliverer
+  is a defect — `owasp_report` sat undelivered under a misspelt type until a port noticed.
 - **A mutation restored with its old timestamp is not rebuilt**: cargo compares modification times, so
   copying the original back with `cp -p` (or a tool that keeps mtimes) leaves the *mutant* in the test
   binary, and every later run tests it. Restore with a plain write, or `touch` the file.
@@ -145,6 +156,10 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
 - **Errors are RFC 9457 problems with a `code`**; a 500 carries a `correlationId`, the cause stays in
   the log.
 - **Argon2 runs on a blocking thread under a semaphore**, and an unknown username verifies a dummy hash.
+- **Every password an account is given goes through `NewPassword::parse` with its `PasswordContext`** — a screen,
+  a reset, the bootstrap account. The Rust start once hashed `VECTISPIRE_BOOTSTRAP_PASSWORD` with no rule at all,
+  because it called `vectispire_crypto::hash_password` on the raw variable. Hash a `NewPassword`, never a `String`
+  someone typed (a key or a random UUID is not a password).
 - **What is not implemented fails closed**: an MFA account is refused at sign-in; a gate policy asking
   for the coverage rule answers 503; the agent claims no scan it cannot run.
 - **Headers**: Java's CSP with `'wasm-unsafe-eval'` added and `base-uri 'none'`; no HSTS (an internal
@@ -165,6 +180,13 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   against a reading of the Java.
 - PostgreSQL refuses `for update` on an aggregate, an untyped `? is null` parameter, unsigned integers,
   and `cast(… as integer)` is not MySQL's: lock the table, branch in Rust, bind `i64`, `as_bigint`.
+- PostgreSQL has no `boolean::int8` cast (`::int::int8`, as `Engine::flag` writes it), and MySQL 8 reserves
+  `generated` as a word: an alias named so is a syntax error on MySQL only.
+- MySQL's `information_schema.columns.extra` says `DEFAULT_GENERATED` for a `default current_timestamp`
+  column: `extra like '%GENERATED%'` takes it for a generated column and drops its value from a copy. A
+  generated column is `generation_expression <> ''`.
+- A `timestamp` column of Java's MySQL schema keeps whole seconds: a PostgreSQL instant copied into it
+  loses its fraction (`java_import::fit` narrows it before writing and digesting, so the check holds).
 
 ## Interface (Dioxus 0.7)
 
