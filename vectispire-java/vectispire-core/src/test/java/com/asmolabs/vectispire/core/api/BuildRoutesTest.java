@@ -50,11 +50,18 @@ class BuildRoutesTest extends ApiTestBase {
     }
 
     /**
-     * What the checkout holds. On a runner the build reads {@code GITHUB_SHA}, which is that checkout's
-     * {@code HEAD} too — the merge commit on a pull request, which is what {@code actions/checkout}
-     * checks out.
+     * What the build was made from: {@code GITHUB_SHA} on a runner, the checkout's {@code HEAD}
+     * elsewhere — the order the build reads them in.
+     *
+     * <p><b>Not {@code git} on a runner.</b> The {@code jvm} job runs in {@code eclipse-temurin:25-jdk},
+     * which has no {@code git}: {@code actions/checkout} then downloads the tree without {@code .git},
+     * and asking git failed the first run of this test while the route served the right commit.
      */
     private static String checkedOutCommit() throws IOException, InterruptedException {
+        String runner = System.getenv("GITHUB_SHA");
+        if (runner != null && !runner.isBlank()) {
+            return runner.trim().toLowerCase(java.util.Locale.ROOT);
+        }
         Process git = new ProcessBuilder("git", "rev-parse", "HEAD").redirectErrorStream(true).start();
         String out = new String(git.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
         assertThat(git.waitFor()).as("git rev-parse HEAD: %s", out).isZero();
