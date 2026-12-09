@@ -63,6 +63,7 @@ pub mod posture;
 pub mod project_export;
 pub mod projects;
 pub mod queue;
+pub mod rate_windows;
 pub mod reactions;
 pub mod report_plugins;
 pub mod report_runs;

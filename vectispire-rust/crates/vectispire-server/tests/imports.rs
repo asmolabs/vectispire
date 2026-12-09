@@ -26,12 +26,9 @@ use vectispire_storage::{Database, imports, users};
 const PASSWORD: &str = "a long enough passphrase";
 const MIB: usize = 1024 * 1024;
 
-const LEDGER_BOM: &[u8] = include_bytes!(
-    "../../../../vectispire-java/vectispire-core/src/test/resources/build-sbom/cyclonedx-maven-ledger.json"
-);
-const LEDGER_SYFT: &str = include_str!(
-    "../../../../vectispire-java/vectispire-core/src/test/resources/build-sbom/syft-ledger.json"
-);
+const LEDGER_BOM: &[u8] =
+    include_bytes!("../../../test-fixtures/build-sbom/cyclonedx-maven-ledger.json");
+const LEDGER_SYFT: &str = include_str!("../../../test-fixtures/build-sbom/syft-ledger.json");
 
 const JACOCO: &str = concat!(
     r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,

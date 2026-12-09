@@ -118,6 +118,31 @@ si bien qu'aucun n'est découvert plus tard en production :
 - **Seule `ENCRYPTION_KEY` scelle.** Sans elle, avec `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`, les clés
   précédentes ouvrent ce qu'elles ont scellé, mais aucun secret ne peut être enregistré tant
   qu'`ENCRYPTION_KEY` n'est pas réglée.
+- **Pas de magasin de confiance de la JVM.** `-Djavax.net.ssl.trustStore` (dans `JAVA_TOOL_OPTIONS` ou
+  `JDK_JAVA_OPTIONS`), une AC importée dans le `cacerts` de la JVM et les valeurs `trustStore` du chart Helm
+  ne sont pas lus. Voir ci-dessous.
+
+### Autorités de certification
+
+Le plan de contrôle Java faisait confiance au `cacerts` de sa JVM, ou au magasin que
+`-Djavax.net.ssl.trustStore` nommait à sa place, pour toutes les connexions à la fois. Vectispire 2 vérifie
+chaque pair TLS contre les racines publiques qu'il embarque (webpki) — jamais le magasin de l'image ni celui
+de l'hôte — et une destination derrière une AC privée reçoit cette AC en PEM, de confiance **à la place** des
+racines publiques pour cette seule destination. Son nom reste vérifié ; un fichier qui contient un
+certificat feuille, une AC expirée ou qui ne se lit pas arrête le démarrage en nommant la variable.
+
+| Destination | Java | Vectispire 2 |
+|---|---|---|
+| La base | `trustCertificateKeyStoreUrl` de Connector/J (un fichier PKCS12), `sslrootcert` de pgjdbc | `VECTISPIRE_DB_SSL_ROOT_CERT`, un fichier PEM (ou `sslrootcert` / `ssl-ca` dans l'URL) ; une option de magasin de clés dans l'URL arrête le démarrage |
+| Le relais de messagerie | le magasin de la JVM | `VECTISPIRE_MAIL_CA` — le PEM lui-même —, `VECTISPIRE_MAIL_CA_FILE` ou `/run/secrets/VECTISPIRE_MAIL_CA` |
+| Le fournisseur OIDC | le magasin de la JVM | `VECTISPIRE_OIDC_CA`, des trois mêmes façons |
+| Un tracker, une forge, un collecteur SIEM | l'AC collée dans l'interface, ou le magasin de la JVM | l'AC collée dans l'interface — reprise par la conversion, rien à faire |
+| Le lien de l'agent au plan de contrôle | le magasin de la JVM de l'agent (`agents.trustStore` du chart) | `VECTISPIRE_TLS_CA_BUNDLE` sur l'agent, un fichier PEM (étape 5) |
+
+**Avant la bascule, relevez ce que l'installation Java ne joignait que grâce à sa JVM** : une AC importée
+dans `cacerts` ou un `-Djavax.net.ssl.trustStore` couvrait le relais de messagerie, le fournisseur OIDC et
+tout tracker, forge ou collecteur sans AC collée pour lui. Chacun demande son AC réglée comme ci-dessus, sans
+quoi son premier appel depuis Vectispire 2 échoue sur le certificat.
 
 ## 5. Remplacer l'agent Java par l'agent Rust
 
@@ -126,6 +151,13 @@ l'agent Java : il lit les mêmes variables (`VECTISPIRE_URL` ou `VECTISPIRE_AGEN
 `VECTISPIRE_AGENT_TOKEN`, `VECTISPIRE_AGENT_SIGNING_KEY`, `VECTISPIRE_AGENT_WAIT`…). L'enregistrement de
 l'agent, sa clé d'API et sa clé de signature épinglée ont été repris par la conversion : le même jeton et la
 même clé sont acceptés.
+
+**Un plan de contrôle derrière une AC privée** : l'agent Java prenait un magasin PKCS12 par
+`-Djavax.net.ssl.trustStore` ; l'agent Rust lit `VECTISPIRE_TLS_CA_BUNDLE`, le chemin d'un fichier PEM
+d'AC, de confiance pour son seul lien au plan de contrôle, à la place des racines publiques. Un certificat
+feuille, une AC expirée ou un `VECTISPIRE_AGENT_URL` en HTTP clair à côté arrête le démarrage. Les clonages
+qu'il lance sont ceux de `git`, qui lit `SSL_CERT_FILE` et `SSL_CERT_DIR` pour une forge derrière une AC
+privée.
 
 ## 6. Revenir en arrière
 
@@ -136,8 +168,9 @@ pas repris.
 ## Pour les développeurs : prendre en charge une version Java plus récente
 
 La conversion connaît exactement les versions dont l'arbre porte les fichiers Flyway
-(`vectispire-java/…/db/migration`, embarqués à la compilation) et la ligne de base générée à partir de la plus
-récente. Pour prendre en charge une migration Java ajoutée plus tard : gardez son fichier dans l'arbre,
-régénérez la ligne de base (`VECTISPIRE_WRITE_BASELINE=1` sur `the_baseline_is_the_schema_java_builds` —
+(une copie figée dans `vectispire-rust/crates/vectispire-storage/java-flyway/`, embarquée à la compilation,
+jamais lue dans `vectispire-java/`) et la ligne de base générée à partir de la plus récente. Pour prendre en
+charge une migration Java ajoutée plus tard : copiez son fichier octet pour octet dans ce répertoire, ajoutez
+sa somme de contrôle Flyway à `java-flyway/CHECKSUMS`, régénérez la ligne de base (`VECTISPIRE_WRITE_BASELINE=1` sur `the_baseline_is_the_schema_java_builds` —
 MySQL sur 9.4, PostgreSQL sur 19), relevez `BASELINE_JAVA_VERSION` et passez les suites de migration sur
 chaque moteur. Voir `vectispire-rust/ARCHITECTURE.md`, « The switch ».

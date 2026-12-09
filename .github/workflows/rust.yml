@@ -12,10 +12,9 @@ on:
   pull_request:
     paths:
       - 'vectispire-rust/**'
-      - 'vectispire-java/vectispire-core/src/main/resources/db/migration/**'
-      - 'vectispire-angular/openapi.json'
       - 'docs/architecture/security/**'
       - '.github/workflows/rust.yml'
+      - 'scripts/pull-pinned-image.sh'
 
 permissions:
   contents: read
@@ -90,6 +89,13 @@ jobs:
           restore-keys: rust-checks-${{ runner.os }}-
       - name: the pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
+      # **The Rust tree stands alone**: Java's control plane is frozen at 1.0 final and will be deleted, so
+      # everything below runs with `vectispire-java/` gone. What Rust needs of it — the Flyway migrations
+      # `vectispire migrate` reads a Java database against, the bundled rules, the export schema, the
+      # fixtures — is copied under vectispire-rust/; an `include_str!` or a build script reaching back into
+      # the Java tree fails to compile here.
+      - name: without the Java tree
+        run: rm -rf ../vectispire-java
       - name: formatting
         run: cargo fmt --all -- --check
       - name: clippy, every warning an error
@@ -97,6 +103,8 @@ jobs:
       # The suites that need no database: the domain (with the JVM's values), crypto, the migrator's
       # parsing and checksums, the router's unit tests, the external-contract list against openapi.json,
       # the agent (its isolation from every database crate included) and the interface's renders.
+      - name: every target builds
+        run: cargo build --workspace --all-targets --locked
       - name: tests without a database
         run: cargo test --workspace --locked
       - name: the dependency graph — advisories, licences, bans (sqlx outside storage), sources
@@ -135,6 +143,46 @@ jobs:
           name: rust-sbom
           path: vectispire-rust/sbom/*.cdx.json
           retention-days: 30
+
+  # **Vectispire is audited with the same grype as audits its targets** (`vectispire_agent::scanning::images::GRYPE`,
+  # held to this line by `the_pipeline_audits_vectispire_with_the_targets_grype`): the SBOMs `checks` wrote for the
+  # control plane, the agent and the interface, scanned for vulnerabilities that have a fix. As ci.yml's
+  # `vulnerabilities`: one grype run per SBOM prints the whole table, and a fixable high or critical then fails the
+  # job, every SBOM scanned before the verdict so that one table does not hide the next. cargo deny's advisories
+  # (in `checks`) read RustSec; grype reads GitHub's and the NVD's as well, which is why both run.
+  vulnerabilities:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    needs: [checks]
+    steps:
+      # The one file this job runs from the tree: the pull with retries.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/pull-pinned-image.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rust-sbom
+          path: sbom
+      - name: report, then fail on a fixable high
+        run: |
+          grype=anchore/grype@sha256:1e71065c0a4cff3e6bd3b8add525ffac4343eb4971694eb90a31cf6d4d3e85db
+          ./scripts/pull-pinned-image.sh "$grype"
+          ls sbom/*.cdx.json > /dev/null || { echo "::error::no SBOM to scan"; exit 1; }
+          failed=0
+          for path in sbom/*.cdx.json; do
+            sbom="$(basename "$path" .cdx.json)"
+            echo "::group::$sbom"
+            docker run --rm -v "$PWD/sbom:/work" "$grype" "sbom:/work/$sbom.cdx.json" --only-fixed -o table \
+              -o "json=/work/$sbom.grype.json" || failed=1
+            echo "::endgroup::"
+            # One line per fixable high or critical: the advisory and the package it is against.
+            jq -r '.matches[] | select(.vulnerability.severity == "High" or .vulnerability.severity == "Critical")
+                   | "\(.vulnerability.id) \(.artifact.name)"' "sbom/$sbom.grype.json" | sort -u > "$sbom.highs" || failed=1
+            while read -r finding; do echo "::error::$sbom: $finding (fixable, high or critical)"; failed=1; done < "$sbom.highs"
+          done
+          exit $failed
 
   # **The interface as a browser runs it**: the wasm32 build of crates/vectispire-ui, through dx, into the static
   # files the control plane serves as VECTISPIRE_UI_DIR. `checks` renders the screens with dioxus-ssr on the host,
@@ -271,6 +319,9 @@ jobs:
           restore-keys: rust-databases-${{ runner.os }}-
       - name: the pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
+      # As in `checks`: the oracle is migrated from the frozen copy (crates/vectispire-storage/java-flyway).
+      - name: without the Java tree
+        run: rm -rf ../vectispire-java
       # Starts the server, migrates its `flyway_oracle` with the real Flyway 12.4.0, runs the storage and
       # HTTP suites — the same script a developer runs. They fail without a server; they never skip.
       - name: the storage and HTTP suites on ${{ matrix.engine }}

@@ -3,6 +3,7 @@
 
 use super::failure_text;
 use crate::api::Api;
+use crate::focus::Trap;
 use crate::i18n::{Lang, Text};
 use crate::session::use_session;
 use dioxus::prelude::*;
@@ -55,21 +56,42 @@ pub fn Confirm(
     }
 }
 
-/// A question over the page, which waits for its answer: the page behind is dimmed and out of reach of the
-/// pointer, the focus moves into the question when it opens — a keyboard or a screen reader is not left on the
-/// button that asked it, out of sight below —, and Escape is the cancel.
+/// A question over the page, which waits for its answer (the WAI-ARIA dialog pattern): the page behind is dimmed
+/// and out of reach of the pointer; the focus moves into the question when it opens — a keyboard or a screen
+/// reader is not left on the button that asked it, out of sight below —, Tab and Shift+Tab go round inside it
+/// and never onto the page behind, Escape is the cancel, and the focus goes back to what opened it when it
+/// closes (`crate::focus`).
+///
+/// The keys are read on the backdrop, which can hold the focus (`tabindex="-1"`): a click beside the question
+/// focuses the backdrop rather than `<body>`, whose keys no handler here would see.
 #[component]
 pub fn Dialog(label: Option<String>, on_cancel: EventHandler<()>, children: Element) -> Element {
+    // Read as the dialog first renders, before it takes the focus: the focus is still on the opener.
+    let trap = use_hook(Trap::opened);
+    use_drop({
+        let trap = trap.clone();
+        move || trap.closed()
+    });
+    let on_mount = trap.clone();
     rsx! {
-        div { class: "dialog-backdrop",
+        div { class: "dialog-backdrop", tabindex: "-1",
+            onkeydown: move |event| match event.key() {
+                Key::Escape => on_cancel.call(()),
+                Key::Tab => {
+                    // The trap moves the focus itself at either end; the browser must not move it again.
+                    let moved = trap.tab(event.modifiers().shift());
+                    if moved {
+                        event.prevent_default();
+                    }
+                }
+                _ => {}
+            },
             aside { class: "confirm", role: "alertdialog", aria_modal: "true", aria_label: label, tabindex: "-1",
-                onmounted: move |mounted| async move {
-                    // Best effort: a renderer without focus (the tests' SSR) leaves it where it was.
-                    let _ = mounted.set_focus(true).await;
-                },
-                onkeydown: move |event| {
-                    if event.key() == Key::Escape {
-                        on_cancel.call(());
+                onmounted: move |mounted: Event<MountedData>| {
+                    on_mount.mounted(&mounted);
+                    async move {
+                        // Best effort: a renderer without focus (the tests' SSR) leaves it where it was.
+                        let _ = mounted.set_focus(true).await;
                     }
                 },
                 {children}

@@ -1,4 +1,4 @@
-//! Java's `TestReportTest`, carried — on Java's own sample reports, read in place — and the zip's
+//! Java's `TestReportTest`, carried — on Java's own sample reports, copied into `test-fixtures/reports/` — and the zip's
 //! guards on archives built here to break them.
 
 use super::*;
@@ -8,10 +8,7 @@ const CAP: usize = 32 * 1024 * 1024;
 
 macro_rules! sample {
     ($name:literal) => {
-        include_bytes!(concat!(
-            "../../../../../../vectispire-java/vectispire-common/src/test/resources/reports/",
-            $name
-        ))
+        include_bytes!(concat!("../../../../../test-fixtures/reports/", $name))
     };
 }
 

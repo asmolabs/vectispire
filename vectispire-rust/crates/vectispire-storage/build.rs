@@ -3,10 +3,16 @@
 //! - **Rust's own** (`schema/`): the baseline — the schema Java's migrations build at the newest version
 //!   this tree knows, generated from it and proven equal to it — then each Rust migration after it. This
 //!   is what a Rust installation runs.
-//! - **Java's Flyway files, read where Java keeps them**: `vectispire migrate` reads a Java database at any
-//!   version they cover, and rebuilds that version on the target before copying into it. Copying them
-//!   here would make two authorities for what a Java database at version N holds; the one that drifted
-//!   would be found on a customer's database.
+//! - **Java's Flyway files, frozen** (`java-flyway/`): `vectispire migrate` reads a Java database at any
+//!   version they cover, and rebuilds that version on the target before copying into it.
+//!
+//! **The frozen copy is the authority** for what a Java database at version N holds. It was read in place
+//! from `vectispire-java/` while Java still moved, so that two copies could not drift apart; Java is now
+//! frozen at 1.0 final for the switch — the database `vectispire migrate` converts is brought to it first —
+//! so nothing upstream can move any more, and `vectispire-java/` is to be deleted. The copy is byte for
+//! byte Java's (`java-flyway/README.md`); `java_schema`'s tests pin every file's Flyway checksum, so an
+//! edit — which would refuse every Java installation's history — fails the build's tests, and
+//! `tests/database.rs` compares the history the migrator writes with the real Flyway's on every server.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -16,11 +22,7 @@ const LOCATIONS: [&str; 3] = ["common", "mysql", "postgresql"];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
-    let java =
-        manifest.join("../../../vectispire-java/vectispire-core/src/main/resources/db/migration");
-    let java = java
-        .canonicalize()
-        .map_err(|e| format!("the Flyway migrations are not at {}: {e}", java.display()))?;
+    let java = manifest.join("java-flyway");
     let rust = manifest.join("schema");
 
     let mut generated = String::new();

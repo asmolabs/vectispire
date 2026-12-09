@@ -4,7 +4,9 @@
 # The Secrets named below are created beforehand (README.md, "Secrets"); none is written here.
 
 database:
-  # The server's CA in a PKCS12 truststore, from the Secret `vectispire-mysql-trust`.
+  # The server's CA in a PKCS12 truststore, from the Secret `vectispire-mysql-trust` — the Java control
+  # plane's (Connector/J). Vectispire 2 (Rust) reads no keystore: it takes the CA as a PEM file in
+  # `VECTISPIRE_DB_SSL_ROOT_CERT` and refuses `trustCertificateKeyStoreUrl` (docs/en/SWITCH_TO_RUST.md).
   url: jdbc:mysql://mysql.example.org:3306/vectispire?sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreUrl=file:/etc/vectispire/mysql/truststore.p12&trustCertificateKeyStoreType=PKCS12
   user: vectispire
   password:

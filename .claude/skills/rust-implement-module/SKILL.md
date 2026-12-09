@@ -17,7 +17,7 @@ The `rust-rewriter` agent carries the rules; this is the sequence.
   what is refused, what is stored, what is audited), not for *how* the classes are cut.
 - The module's lines in `vectispire-java/README.md`'s "What is checked, and where": each is a guarantee
   to carry, with the test that will prove it here.
-- Its tables: `grep -h "create table t_<name>\|alter table t_<name>" vectispire-java/…/db/migration/*/*.sql`.
+- Its tables: `grep -h "create table t_<name>\|alter table t_<name>" vectispire-rust/crates/vectispire-storage/java-flyway/*/*.sql`.
 
 ## 2. Sort its routes
 

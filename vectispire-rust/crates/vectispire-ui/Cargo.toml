@@ -34,7 +34,9 @@ dioxus-ssr = "0.7.10"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # `Document`, `Element` and `Storage`: the theme, applied as `data-theme` on `<html>` and remembered (`theme.rs`).
-web-sys = { version = "0.3", features = ["Window", "Location", "Document", "Element", "Storage"] }
+# `HtmlElement`, `Node`, `NodeList`, `DomRectList` and `MutationObserver*`: a dialog keeps Tab inside it and gives the
+# focus back, to the main content when its opener left the page (`focus.rs`).
+web-sys = { version = "0.3", features = ["Window", "Location", "Document", "Element", "HtmlElement", "Node", "NodeList", "DomRectList", "MutationObserver", "MutationObserverInit", "Storage"] }
 
 [lints]
 workspace = true

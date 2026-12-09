@@ -180,10 +180,59 @@ impl fmt::Debug for NewPassword {
     }
 }
 
+/// The password an account proves itself with before it changes it. `Debug` never shows it.
+///
+/// **Checked against no rule**: a password set before a rule existed must still prove its owner. Only an empty
+/// one is refused, and before the throttle: a form sent unfilled is not a guess, and must not be answered
+/// "the current password is incorrect" nor spend a try of the account's budget. Java read an absent member as
+/// `""` and answered exactly that.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CurrentPassword(String);
+
+/// An empty current password.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("The current password is required.")]
+pub struct MissingCurrentPassword;
+
+impl CurrentPassword {
+    /// # Errors
+    /// [`MissingCurrentPassword`] when nothing was typed.
+    pub fn parse(typed: String) -> Result<Self, MissingCurrentPassword> {
+        if typed.is_empty() {
+            Err(MissingCurrentPassword)
+        } else {
+            Ok(Self(typed))
+        }
+    }
+
+    #[must_use]
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for CurrentPassword {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("CurrentPassword(<redacted>)")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::report::Brand;
+
+    #[test]
+    fn a_current_password_is_anything_typed_and_never_shown() {
+        assert_eq!(
+            CurrentPassword::parse(String::new()),
+            Err(MissingCurrentPassword)
+        );
+        // No rule: a short, old password still proves its owner; spaces are typed characters.
+        let typed = CurrentPassword::parse(" ab".to_owned()).expect("typed");
+        assert_eq!(typed.expose(), " ab");
+        assert_eq!(format!("{typed:?}"), "CurrentPassword(<redacted>)");
+    }
 
     #[test]
     fn usernames_follow_the_grammar() {

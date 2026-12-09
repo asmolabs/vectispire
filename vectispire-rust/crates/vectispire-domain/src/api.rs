@@ -49,12 +49,21 @@ pub struct LoginResponse {
     pub mfa_token: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+/// `POST /auth/change-password`: a screen's route, so the interface's spelling — `camelCase`, as its answer
+/// ([`PasswordChanged`]). **Both members are required**: Java read an absent one as `""` and answered a body
+/// sent without the current password "Current password is incorrect", a 401 and a try of the throttle's
+/// budget; here it is the 400 of a body that is not this route's shape. `Debug` never shows either password.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ChangePasswordRequest {
-    #[serde(default)]
-    pub current_password: Option<String>,
-    #[serde(default)]
-    pub new_password: Option<String>,
+    pub current_password: String,
+    pub new_password: String,
+}
+
+impl std::fmt::Debug for ChangePasswordRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ChangePasswordRequest(<redacted>)")
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

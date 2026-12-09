@@ -1,5 +1,5 @@
-//! Java's schema: its Flyway migrations, read where the Java control plane keeps them, and Flyway's rules
-//! for them on MySQL and on PostgreSQL.
+//! Java's schema: its Flyway migrations, frozen in `java-flyway/` (byte for byte Java 1.0's, see its
+//! README), and Flyway's rules for them on MySQL and on PostgreSQL.
 //!
 //! **Why a Rust build still carries them.** A Rust installation never runs them — it starts from
 //! [`crate::migrate`]'s baseline. But `vectispire migrate` reads a Java database at any version these files
@@ -510,6 +510,32 @@ mod tests {
             of(Engine::Postgres, 102),
             "a common migration is one file"
         );
+    }
+
+    /// **The frozen copy is Java 1.0's, file for file.** Every Java installation's history records these
+    /// checksums: a file edited, added or removed under `java-flyway/` refuses those installations, and
+    /// would be found on a customer's database. `CHECKSUMS` was written when the copy was taken.
+    #[test]
+    fn the_frozen_copy_is_unchanged() {
+        let pinned: std::collections::BTreeSet<&str> =
+            include_str!("../java-flyway/CHECKSUMS").lines().collect();
+        let embedded: std::collections::BTreeSet<String> = script::JAVA_EMBEDDED
+            .iter()
+            .map(|(location, name, sql)| format!("{location}/{name} {}", checksum(sql)))
+            .collect();
+        let added: Vec<&String> = embedded
+            .iter()
+            .filter(|line| !pinned.contains(line.as_str()))
+            .collect();
+        let missing: Vec<&&str> = pinned
+            .iter()
+            .filter(|line| !embedded.contains(**line))
+            .collect();
+        assert!(
+            added.is_empty() && missing.is_empty(),
+            "java-flyway/ differs from Java 1.0's — now {added:?}, pinned {missing:?}"
+        );
+        assert_eq!(pinned.len(), 147);
     }
 
     #[test]

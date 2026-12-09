@@ -193,8 +193,8 @@ RULES = {
         "minute per address before any secret is read; four Argon2 derivations at a time; a body ceiling on every route and a page ceiling on every list. "
         "Every per-address ceiling counts the client the trusted proxies resolve (V15.3.4). "
         "Not in place, as in Java: a signed-in session's own requests are not counted, so a person may ask for documents "
-        "(PDFs, exports, evidence bundles) as fast as they like. Per process still, as Java's are: the doors' bucket, the bearer ceiling and the key's budget; "
-        "the webhook's ceiling, which Java also counts across instances in `t_rate_window`.",
+        "(PDFs, exports, evidence bundles) as fast as they like. Per process still, as Java's are: the doors' bucket, the bearer ceiling and the key's budget. "
+        "The webhook's ceiling is counted by every instance together in `t_rate_window` too, as Java counts it, so the configured figure is the deployment's.",
         "En place : les portes de connexion limitées par adresse (`LoginRateLimitFilter` de Java, dix par minute, avant toute recherche) et les plafonds du "
         "throttle des mots de passe, comptés dans `t_login_attempt` par toutes les instances (V6.3.1) ; les identifiants porteurs refusés plafonnés "
         "(`BearerRateLimitFilter` de Java : 60 refus en 5 minutes par adresse, puis 429 pour toute requête munie d'un identifiant depuis celle-ci, l'épuisement "
@@ -203,8 +203,8 @@ RULES = {
         "un plafond de corps sur chaque route et de page sur chaque liste. Chaque plafond par adresse compte le client que résolvent les proxys de confiance (V15.3.4). "
         "Pas en place, comme en Java : les requêtes d'une session connectée ne sont pas comptées, une personne peut donc demander des documents "
         "(PDF, exports, lots de preuves) aussi vite qu'elle veut. Encore par processus, comme ceux de Java : le seau des portes, le plafond des porteurs et le "
-        "budget de clé ; le plafond du webhook, que Java compte aussi entre instances dans `t_rate_window`.",
-        f"{SRV}/tests/deployment_controls.rs (an_api_key_is_held_to_the_configured_budget, two_instances_count_the_same_failures), {SRV}/tests/inbound.rs"),
+        "budget de clé. Le plafond du webhook est aussi compté par toutes les instances ensemble dans `t_rate_window`, comme Java le compte : le chiffre réglé est celui du déploiement.",
+        f"{SRV}/tests/deployment_controls.rs (an_api_key_is_held_to_the_configured_budget, two_instances_count_the_same_failures), {SRV}/tests/inbound.rs (the_ceiling_is_the_deployments_not_each_instances), {DB} (two_instances_hitting_one_window_share_its_count)"),
     # ------------------------------------------------------------------ V3 Web Frontend Security
     "V3.2.1": rule("done",
         "Every response carries its `Content-Type`, `X-Content-Type-Options: nosniff` and the content security policy; API errors are `application/problem+json`.",

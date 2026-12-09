@@ -1,8 +1,8 @@
 //! The rules Vectispire places into a scan's workspace — Java's `BundledRules` and `RulePlacement`.
 //!
 //! **Copied into the workspace**, not mounted from where they live: a bind mount is resolved by the
-//! daemon, and the workspace is the one path both sides see. **The bundled tree is compiled in**, read in
-//! place from the Java tree's resources (decision 0006: Vectispire ships only rules it wrote), so there
+//! daemon, and the workspace is the one path both sides see. **The bundled tree is compiled in**, from the
+//! workspace's `rules/` (decision 0006: Vectispire ships only rules it wrote), so there
 //! is no directory to unpack at start, to lock, or to sweep after a crash.
 //!
 //! **Failing is the point.** A rule set a task names that cannot be obtained, or an operator directory
@@ -20,15 +20,11 @@ use vectispire_domain::rules::StoredFile;
 pub const BUNDLED: [(&str, &str); 2] = [
     (
         "gitleaks/gitleaks.toml",
-        include_str!(
-            "../../../../../vectispire-java/vectispire-common/src/main/resources/rules/gitleaks/gitleaks.toml"
-        ),
+        include_str!("../../../../rules/gitleaks/gitleaks.toml"),
     ),
     (
         "semgrep/python/dangerous-eval.yaml",
-        include_str!(
-            "../../../../../vectispire-java/vectispire-common/src/main/resources/rules/semgrep/python/dangerous-eval.yaml"
-        ),
+        include_str!("../../../../rules/semgrep/python/dangerous-eval.yaml"),
     ),
 ];
 

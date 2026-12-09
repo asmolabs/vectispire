@@ -81,6 +81,7 @@ pub mod problem;
 pub mod project_export;
 pub mod query_param;
 pub mod queue;
+pub mod rate_window;
 pub mod reactions;
 pub mod report;
 pub mod report_output;

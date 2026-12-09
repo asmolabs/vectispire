@@ -48,9 +48,9 @@ counters it proves (this account, this name, this client) and only those.
 **The client** is the address the trusted proxies resolve (`VECTISPIRE_TRUSTED_PROXIES`, Java's rule):
 the peer, or behind a proxy of the deployment's the hop it names — so behind a balancer each client keeps
 its own ceilings. **Shared by every instance**: the password throttle and the second factor's budget
-(`t_login_attempt`) and the known clients (`t_sign_in_client`). **Per process, as in Java**: the doors'
-bucket, the bearer ceiling and a key's budget. **A difference with Java, accepted for this version**: the
-webhook's ceiling is per process only, where Java also counts it across instances in `t_rate_window`.
+(`t_login_attempt`), the known clients (`t_sign_in_client`) and the webhook's ceiling (`t_rate_window`,
+behind a per-process bucket that drops a flood before any statement). **Per process, as in Java**: the
+doors' bucket, the bearer ceiling and a key's budget.
 
 **Not counted**: a signed-in session's own requests. A person may ask for documents (PDFs, exports,
 evidence bundles) as fast as they like, as on the Java control plane.

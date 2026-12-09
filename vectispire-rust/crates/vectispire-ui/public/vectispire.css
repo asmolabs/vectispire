@@ -8,8 +8,9 @@
  * what the element cannot: a variant (`button.danger`, `p.warning`), a role on the page (`.panel`, `.pager`,
  * `.filters`) or a value (`.tag.severity-high`). The vocabulary is listed in ARCHITECTURE.md (interface row).
  *
- * Every colour is a token below, each pair of text and background checked at WCAG AA (4.5:1 for text, 3:1
- * for a border or a focus ring) in both themes. A severity never rests on colour alone: its word is the
+ * Every colour is a token below, each pair of text and background measured at WCAG AA (4.5:1 for text, 3:1
+ * for a border or a focus ring) in both themes by `tests/contrast.rs`: a rule that puts two tokens together
+ * adds their pair there, or the colour ships unmeasured. A severity never rests on colour alone: its word is the
  * badge's text, and a shape before it orders the five at a glance.
  */
 
@@ -56,7 +57,7 @@
   --surface-2: #eef0f3;
   --surface-hover: #e6e9ee;
   --border: #d5d9e0;
-  --border-strong: #8a94a3;
+  --border-strong: #7a8493;
   --text: #1a1f26;
   --text-muted: #525c69;
   --accent: #1d4fc4;
@@ -72,7 +73,7 @@
   --danger-ink: #8f1e18;
   --warning-soft: #fff3d6;
   --warning-ink: #6e4a00;
-  --warning-line: #c48a00;
+  --warning-line: #b07c00;
   --success-soft: #e3f4e8;
   --success-ink: #19612f;
   --success-line: #2e8b4a;
@@ -1453,6 +1454,11 @@ form.triage > h2:first-child {
   padding: 15vh var(--space-4) var(--space-4);
   overflow-y: auto;
   background: rgb(10 14 20 / 0.5);
+}
+
+/* The backdrop holds the focus a click beside the question gives it (`pages::Dialog`), and shows no ring for it. */
+.dialog-backdrop:focus {
+  outline: none;
 }
 
 .confirm {

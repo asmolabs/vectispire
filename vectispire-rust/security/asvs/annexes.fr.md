@@ -48,10 +48,10 @@ réussie remet à zéro les compteurs qu'elle prouve (ce compte, ce nom, ce clie
 **Le client** est l'adresse que résolvent les proxys de confiance (`VECTISPIRE_TRUSTED_PROXIES`, la règle
 de Java) : le pair, ou derrière un proxy du déploiement le saut qu'il nomme — si bien que derrière un
 répartiteur chaque client garde ses propres plafonds. **Partagés par toutes les instances** : le throttle
-des mots de passe et le budget du second facteur (`t_login_attempt`) et les clients connus
-(`t_sign_in_client`). **Par processus, comme en Java** : le seau des portes, le plafond des porteurs et le
-budget d'une clé. **Écart avec Java, assumé pour cette version** : le plafond du webhook n'est tenu que par
-processus, là où Java le compte aussi entre instances dans `t_rate_window`.
+des mots de passe et le budget du second facteur (`t_login_attempt`), les clients connus
+(`t_sign_in_client`) et le plafond du webhook (`t_rate_window`, derrière un seau par processus qui écarte un
+flot avant toute requête). **Par processus, comme en Java** : le seau des portes, le plafond des porteurs et
+le budget d'une clé.
 
 **Non comptées** : les requêtes d'une session ouverte. Une personne peut demander des documents (PDF,
 exports, lots de preuves) aussi vite qu'elle le veut, comme sur le plan de contrôle Java.

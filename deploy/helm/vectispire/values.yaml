@@ -8,6 +8,15 @@
 # **The control plane runs no container.** The built-in worker is off and cannot be switched on here: a
 # pod has no Docker daemon, and the report plugins that would need one answer 409 until an executor can
 # reach a remote daemon (decision 0038, option A). Every scan runs on an agent.
+#
+# **The images are the Java control plane's and the Java agent's (1.0).** The trust settings below —
+# `database.trustStore` and `agents.trustStore`, PKCS12 files handed to Connector/J and to the JVM — are
+# theirs. Vectispire 2, the Rust control plane and agent, has no JVM and reads no keystore: it trusts the
+# public roots it carries (webpki), and in their place, for one destination at a time, a PEM file of CA
+# certificates — the database's `VECTISPIRE_DB_SSL_ROOT_CERT`, the mail relay's `VECTISPIRE_MAIL_CA[_FILE]`,
+# the OIDC provider's `VECTISPIRE_OIDC_CA[_FILE]`, the agent's link to the control plane
+# `VECTISPIRE_TLS_CA_BUNDLE`; a tracker's, a forge's and a SIEM collector's CA are set in the interface.
+# docs/en/SWITCH_TO_RUST.md, "Certificate authorities", lists them.
 
 image:
   repository: ghcr.io/asmolabs/vectispire
@@ -38,7 +47,9 @@ database:
   password:
     secretName: ""
     key: password
-  # The MySQL server's CA as a PKCS12 truststore, mounted at mountPath for the URL above to name.
+  # The MySQL server's CA as a PKCS12 truststore, mounted at mountPath for the URL above to name — read by
+  # the Java control plane (Connector/J). Vectispire 2 refuses `trustCertificateKeyStoreUrl`: it takes the
+  # CA as a PEM file named by `VECTISPIRE_DB_SSL_ROOT_CERT`.
   trustStore:
     secretName: ""
     key: truststore.p12
@@ -243,8 +254,11 @@ agents:
   signingKey:
     secretName: ""
     key: signing-key
-  # A PKCS12 truststore, when the Ingress certificate is from a private CA. It replaces the JVM's own:
-  # include every authority the agent must trust, the forges' included.
+  # A PKCS12 truststore, when the Ingress certificate is from a private CA — for the Java agent, through
+  # `-Djavax.net.ssl.trustStore`. It replaces the JVM's own: include every authority the agent must trust,
+  # the forges' included. The Rust agent reads no PKCS12: it takes `VECTISPIRE_TLS_CA_BUNDLE`, a PEM file
+  # of CA certificates trusted for its link to the control plane alone, in place of the public roots;
+  # its `git` reads `SSL_CERT_FILE` / `SSL_CERT_DIR` for the forges.
   trustStore:
     secretName: ""
     key: truststore.p12

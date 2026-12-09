@@ -158,6 +158,7 @@ bad_request_from!(
     vectispire_domain::gate::PolicyRequestError,
     vectispire_domain::gate::VerdictQueryError,
     vectispire_domain::account::InvalidUsername,
+    vectispire_domain::account::MissingCurrentPassword,
     vectispire_domain::backlog_query::BacklogQueryError,
     vectispire_domain::query_param::Unconvertible,
 );

@@ -124,6 +124,30 @@ none is found later in production:
   not affected.
 - **Only `ENCRYPTION_KEY` seals.** With it unset and `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS` set, the previous
   keys open what they sealed, but no secret can be saved until `ENCRYPTION_KEY` is set.
+- **No JVM trust store.** `-Djavax.net.ssl.trustStore` (in `JAVA_TOOL_OPTIONS` or `JDK_JAVA_OPTIONS`), a CA
+  imported into the JVM's `cacerts`, and the Helm chart's `trustStore` values are not read. See below.
+
+### Certificate authorities
+
+The Java control plane trusted its JVM's `cacerts`, or whatever keystore `-Djavax.net.ssl.trustStore`
+named in its place, for every connection at once. Vectispire 2 verifies every TLS peer against the public
+roots it carries (webpki) — never the image's or the host's store — and a destination behind a private CA
+is given that CA as PEM, trusted **in place of** the public roots for that destination alone. Its name is
+still verified; a bundle holding a leaf certificate, a CA that has lapsed or a file that cannot be read
+stops the start, naming the variable.
+
+| Destination | Java | Vectispire 2 |
+|---|---|---|
+| The database | Connector/J's `trustCertificateKeyStoreUrl` (a PKCS12 file), pgjdbc's `sslrootcert` | `VECTISPIRE_DB_SSL_ROOT_CERT`, a PEM file (or the URL's `sslrootcert` / `ssl-ca`); a keystore option in the URL stops the start |
+| The mail relay | the JVM's trust store | `VECTISPIRE_MAIL_CA` — the PEM itself —, `VECTISPIRE_MAIL_CA_FILE` or `/run/secrets/VECTISPIRE_MAIL_CA` |
+| The OIDC provider | the JVM's trust store | `VECTISPIRE_OIDC_CA`, the same three ways |
+| A tracker, a forge, a SIEM collector | the CA pasted in the interface, or the JVM's trust store | the CA pasted in the interface — carried by the conversion, nothing to do |
+| The agent's link to the control plane | the agent JVM's trust store (Helm's `agents.trustStore`) | `VECTISPIRE_TLS_CA_BUNDLE` on the agent, a PEM file (step 5) |
+
+**Before the switch, list what the Java installation trusted through its JVM alone**: a CA imported into
+`cacerts` or a `-Djavax.net.ssl.trustStore` reached the mail relay, the OIDC provider and any tracker,
+forge or collector with no CA pasted for it. Each of those needs its CA set as above, or its first call
+from Vectispire 2 fails on the certificate.
 
 ## 5. Replace the Java agent with the Rust agent
 
@@ -133,6 +157,12 @@ agent's settings: it reads the same variables (`VECTISPIRE_URL` or `VECTISPIRE_A
 registration, its API key and its pinned signing key were carried by the conversion, so the same token and
 the same key are accepted.
 
+**A control plane behind a private CA**: the Java agent took a PKCS12 trust store through
+`-Djavax.net.ssl.trustStore`; the Rust agent reads `VECTISPIRE_TLS_CA_BUNDLE`, the path of a PEM file of CA
+certificates, trusted for its link to the control plane alone in place of the public roots. A leaf
+certificate, a lapsed CA or a plain-HTTP `VECTISPIRE_AGENT_URL` beside it stops the start. The clones it runs
+are `git`'s, which reads `SSL_CERT_FILE` and `SSL_CERT_DIR` for a forge behind a private CA.
+
 ## 6. Going back
 
 Stop Vectispire 2 and its agent, restore the backup of step 2 (the Java database, its mirror), start the
@@ -141,8 +171,10 @@ Java control plane and its agent again. Anything done in Vectispire 2 since the 
 ## For developers: supporting a newer Java version
 
 The conversion knows exactly the versions whose Flyway files the tree carries
-(`vectispire-java/…/db/migration`, embedded at build time) and the baseline generated from the newest of
-them. To support a Java migration added later: keep its file in the tree, regenerate the baseline
+(a frozen copy in `vectispire-rust/crates/vectispire-storage/java-flyway/`, embedded at build time, never
+read from `vectispire-java/`) and the baseline generated from the newest of them. To support a Java
+migration added later: copy its file byte for byte into that directory, add its Flyway checksum to
+`java-flyway/CHECKSUMS`, regenerate the baseline
 (`VECTISPIRE_WRITE_BASELINE=1` on `the_baseline_is_the_schema_java_builds` — MySQL on 9.4, PostgreSQL on
 19), raise `BASELINE_JAVA_VERSION`, and run the migration suites on every engine. See
 `vectispire-rust/ARCHITECTURE.md`, "The switch".

@@ -10,6 +10,10 @@ node_modules/
 dist/
 .angular/
 coverage/
+# Angular's coverage reports, not a Rust module named `coverage`: without this the domain's
+# `imports/coverage/tests.rs` and `owasp/coverage/tests.rs` were never committed, and a fresh checkout
+# could not compile its tests.
+!vectispire-rust/crates/**/coverage/
 *.tsbuildinfo
 
 # `vectispire-angular/openapi.json` was here, as a build artefact of the NestJS era: it was

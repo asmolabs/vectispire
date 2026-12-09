@@ -11,7 +11,7 @@
 //! `MigrationDialect`'s:
 //!
 //! ```text
-//! docker run --rm --network container:<server> -v <java>/db/migration:/m:ro flyway/flyway:12.4.0 \
+//! docker run --rm --network container:<server> -v <vectispire-rust>/crates/vectispire-storage/java-flyway:/m:ro flyway/flyway:12.4.0 \
 //!   -url=jdbc:<mysql|postgresql>://127.0.0.1:<port>/flyway_oracle -user=… -password=… \
 //!   -locations=filesystem:/m/common,filesystem:/m/<mysql|postgresql> -placeholders.ts=… … migrate
 //! ```
@@ -1304,6 +1304,132 @@ async fn a_scan_is_taken_once_for_the_built_in_worker_and_its_attempt_counted() 
         vectispire_storage::queue::count_held(&db, "host/aaaaaaaa", now)
             .await
             .expect("held"),
+        1
+    );
+}
+
+// ---------------------------------------------------------------- the shared rate windows
+
+#[tokio::test]
+async fn a_rate_window_counts_each_hit_once_and_keeps_its_closing() {
+    use vectispire_domain::rate_window::{Ceiling, Limit};
+    use vectispire_storage::rate_windows;
+
+    let db = migrated("rate_window").await;
+    let now = Instant::utc(2026, 6, 1, 12, 0, 30).expect("instant");
+    let window = Ceiling::WEBHOOK.window(Limit::TicketWebhook, "203.0.113.7", now);
+    for expected in 1..=3 {
+        assert_eq!(
+            rate_windows::hit(&db, &window).await.expect("hit"),
+            expected
+        );
+    }
+    // Another subject, and the same subject's next window, start from one.
+    let other = Ceiling::WEBHOOK.window(Limit::TicketWebhook, "203.0.113.8", now);
+    assert_eq!(rate_windows::hit(&db, &other).await.expect("hit"), 1);
+    let next = Ceiling::WEBHOOK.window(
+        Limit::TicketWebhook,
+        "203.0.113.7",
+        now + Duration::minutes(1),
+    );
+    assert_eq!(rate_windows::hit(&db, &next).await.expect("hit"), 1);
+
+    assert_eq!(
+        fixtures::scalar(&db, "select count(*) from t_rate_window")
+            .await
+            .expect("count"),
+        3
+    );
+    assert_eq!(
+        fixtures::scalar(
+            &db,
+            &format!(
+                "select count(*) from t_rate_window where window_key = '{}' and hits = 3",
+                window.key()
+            )
+        )
+        .await
+        .expect("hits"),
+        1
+    );
+    // The window closes on the minute: what the purge reads.
+    assert_eq!(
+        window.closes(),
+        Instant::utc(2026, 6, 1, 12, 1, 0).expect("instant")
+    );
+    assert_eq!(
+        fixtures::scalar(
+            &db,
+            &format!(
+                "select count(*) from t_rate_window where window_key = '{}' and expires_at = {}",
+                window.key(),
+                match db.engine() {
+                    Engine::MySql => "'2026-06-01 12:01:00'",
+                    Engine::Postgres => "timestamptz '2026-06-01 12:01:00+00'",
+                }
+            )
+        )
+        .await
+        .expect("closing"),
+        1
+    );
+}
+
+#[tokio::test]
+async fn two_instances_hitting_one_window_share_its_count() {
+    use std::num::NonZeroU32;
+    use vectispire_domain::rate_window::{Ceiling, Limit};
+    use vectispire_storage::rate_windows;
+
+    // Two pools, as two instances would hold, on the same database; every hit of both races for the
+    // window's first row.
+    let first = migrated("rate_window_shared").await;
+    let second = Database::connect(
+        &sibling(&server_url(), "vectispire_rust_rate_window_shared"),
+        8,
+    )
+    .await
+    .expect("a second pool");
+    let ceiling =
+        Ceiling::new(NonZeroU32::new(25).expect("25"), Duration::minutes(1)).expect("ceiling");
+    let now = Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant");
+    let window = ceiling.window(Limit::TicketWebhook, "198.51.100.1", now);
+
+    const PER_INSTANCE: u32 = 30;
+    let mut tasks = tokio::task::JoinSet::new();
+    for i in 0..2 * PER_INSTANCE {
+        let db = if i % 2 == 0 {
+            first.clone()
+        } else {
+            second.clone()
+        };
+        let window = window.clone();
+        tasks.spawn(async move { rate_windows::hit(&db, &window).await });
+    }
+    let mut positions = Vec::new();
+    while let Some(outcome) = tasks.join_next().await {
+        positions.push(outcome.expect("task").expect("counted"));
+    }
+    positions.sort_unstable();
+    // Every hit counted once, and each saw its own place: no two the same, none lost.
+    assert_eq!(positions, (1..=2 * PER_INSTANCE).collect::<Vec<_>>());
+    let admitted = positions
+        .iter()
+        .filter(|position| ceiling.admits(&window, **position, now).is_ok())
+        .count();
+    // The ceiling is the deployment's: 25 admitted across both, where each alone would have taken 25.
+    assert_eq!(admitted, 25);
+    assert_eq!(
+        fixtures::scalar(
+            &second,
+            &format!(
+                "select count(*) from t_rate_window where window_key = '{}' and hits = {}",
+                window.key(),
+                2 * PER_INSTANCE
+            )
+        )
+        .await
+        .expect("hits"),
         1
     );
 }

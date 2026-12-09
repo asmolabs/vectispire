@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 const LIST: &str = include_str!("../../../contracts/external-routes.txt");
-const OPENAPI: &str = include_str!("../../../../vectispire-angular/openapi.json");
+const OPENAPI: &str = include_str!("../../../contracts/java-openapi.json");
 
 #[test]
 fn every_external_route_exists_in_the_java_contract() {

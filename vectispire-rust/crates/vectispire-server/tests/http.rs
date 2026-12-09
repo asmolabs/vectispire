@@ -335,8 +335,8 @@ async fn an_extra_privileged_member_in_a_body_changes_nothing() {
             "/api/v1/auth/change-password",
             Some(&token),
             Some(json!({
-                "current_password": PASSWORD,
-                "new_password": "another long passphrase",
+                "currentPassword": PASSWORD,
+                "newPassword": "another long passphrase",
                 "role": "SUPERUSER",
                 "id": root,
                 "username": "root",
@@ -363,6 +363,78 @@ async fn an_extra_privileged_member_in_a_body_changes_nothing() {
     let (status, body) = app.login("root", PASSWORD).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["user"]["role"], "ADMIN");
+}
+
+/// `POST /auth/change-password` reads `camelCase`, as its answer does, and both members are required. Java read
+/// an absent member as `""` and answered "Current password is incorrect": a body sent without the current
+/// password, or with Java's `snake_case` names, or not JSON, or with an empty current password, is a 400 here —
+/// not a 401, not an audited failed sign-in, not a try of the account's throttle budget (more of them than the
+/// per-client ceiling, and the right password still goes through).
+#[tokio::test]
+async fn a_password_change_without_its_members_is_a_malformed_body_not_a_wrong_password() {
+    let app = App::new("change_shape").await;
+    app.account("bob", Role::User, false).await;
+    let token = app.token("bob").await;
+    let path = "/api/v1/auth/change-password";
+    let attempts = "select count(*) from t_login_attempt";
+    let before = fixtures::scalar(&app.db, attempts).await.expect("attempts");
+    let malformed = [
+        json!({"newPassword": "another long passphrase"}),
+        json!({"currentPassword": PASSWORD}),
+        json!({"current_password": PASSWORD, "new_password": "another long passphrase"}),
+        json!({}),
+        json!(null),
+        json!({"currentPassword": 7, "newPassword": "another long passphrase"}),
+    ];
+    for body in malformed {
+        let (status, _, problem) = app
+            .call(Method::POST, path, Some(&token), Some(body.clone()))
+            .await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::BAD_REQUEST, Some("invalid-request")),
+            "{body}: {problem}"
+        );
+        assert!(
+            problem["detail"]
+                .as_str()
+                .is_some_and(|d| d.starts_with("The request body could not be read")),
+            "{body}: {problem}"
+        );
+    }
+    let (status, _, problem) = app
+        .call(
+            Method::POST,
+            path,
+            Some(&token),
+            Some(json!({"currentPassword": "", "newPassword": "another long passphrase"})),
+        )
+        .await;
+    assert_eq!(
+        (status, problem["code"].as_str(), problem["detail"].as_str()),
+        (
+            StatusCode::BAD_REQUEST,
+            Some("invalid-request"),
+            Some("The current password is required.")
+        ),
+        "{problem}"
+    );
+    assert!(app.audited("LOGIN_FAILURE").await.is_empty());
+    assert_eq!(
+        fixtures::scalar(&app.db, attempts).await.expect("attempts"),
+        before,
+        "a malformed change spent the throttle's budget"
+    );
+    let (status, _, changed) = app
+        .call(
+            Method::POST,
+            path,
+            Some(&token),
+            Some(json!({"currentPassword": PASSWORD, "newPassword": "another long passphrase"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert_eq!(changed["revokedApiKeys"], 0);
 }
 
 #[tokio::test]
@@ -393,7 +465,7 @@ async fn sign_in_then_the_password_change_gate() {
     );
 
     let change =
-        |current: &str, next: &str| json!({"current_password": current, "new_password": next});
+        |current: &str, next: &str| json!({"currentPassword": current, "newPassword": next});
     let path = "/api/v1/auth/change-password";
     let (status, _, _) = app
         .call(

@@ -1,9 +1,10 @@
-//! The scanner images, **pinned by digest** — Java's `ScannerImages`, digest for digest.
+//! The scanner images, **pinned by digest** — Java's `ScannerImages` as it shipped; from here on these
+//! constants are the only source.
 //!
 //! These images *are* Vectispire's supply chain: a tool that audits everybody else's cannot pull
 //! `:latest`. The digests are the multi-architecture indexes', so they still select the host's
-//! architecture; syft's and grype's are also what CI pins, so the same scanner version audits Vectispire
-//! as audits its targets. Each stays overridable for an internal mirror — blank keeps the pin.
+//! architecture; grype's is also what `.github/workflows/rust.yml` pins, so the same scanner version audits
+//! Vectispire as audits its targets. Each stays overridable for an internal mirror — blank keeps the pin.
 
 /// The five scanners' images.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,11 +27,10 @@ pub const CHECKOV: &str =
 pub const SEMGREP: &str =
     "semgrep/semgrep@sha256:bdf7013b2c3634a487671158da77c554f531742326b543a9464d2adf6c433ac8";
 
-/// cosign v3.1.3, the version the release workflow signs Vectispire with — Java's
-/// `ImageSignatureVerifier.COSIGN`.
+/// cosign v3.1.3, the version the release workflow signs Vectispire with.
 pub const COSIGN: &str = "ghcr.io/sigstore/cosign/cosign@sha256:9e5c2f2edc34351160407ca3416c61855bdf9403c3c5936e0f0be7fc261611b8";
 
-/// The holder of a plugin's output directory, busybox 1.37 — Java's `PluginScanner.OUTPUT_HOLDER`.
+/// The holder of a plugin's output directory, busybox 1.37.
 pub const OUTPUT_HOLDER: &str =
     "busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e";
 
@@ -92,28 +92,16 @@ mod tests {
         assert_eq!(images.semgrep, SEMGREP);
     }
 
-    /// The digests are Java's (`ScannerImages.PINNED`), read from its source rather than restated.
+    /// **Vectispire is audited with the same grype as audits its targets**: the `vulnerabilities` job of
+    /// `.github/workflows/rust.yml` scans the SBOMs of the Rust binaries with the image [`GRYPE`] pins. A
+    /// pin moved here and not there (or there and not here) fails. syft has no counterpart: the
+    /// workspace's SBOMs are cargo-cyclonedx's, read from `Cargo.lock`, not from an image.
     #[test]
-    fn the_pins_are_java_s() {
-        let java = include_str!(
-            "../../../../../vectispire-java/vectispire-common/src/main/java/com/asmolabs/vectispire/common/scanning/scanners/ScannerImages.java"
+    fn the_pipeline_audits_vectispire_with_the_targets_grype() {
+        let workflow = include_str!("../../../../../.github/workflows/rust.yml");
+        assert!(
+            workflow.contains(&format!("grype={GRYPE}")),
+            "rust.yml does not scan with {GRYPE}"
         );
-        for pin in [SYFT, GRYPE, GITLEAKS, CHECKOV, SEMGREP] {
-            assert!(
-                java.contains(&format!("\"{pin}\"")),
-                "{pin} is not Java's pin"
-            );
-        }
-        let verifier = include_str!(
-            "../../../../../vectispire-java/vectispire-common/src/main/java/com/asmolabs/vectispire/common/scanning/scanners/ImageSignatureVerifier.java"
-        );
-        assert!(verifier.contains(COSIGN));
-        let plugins = include_str!(
-            "../../../../../vectispire-java/vectispire-common/src/main/java/com/asmolabs/vectispire/common/scanning/scanners/PluginScanner.java"
-        );
-        assert!(plugins.contains(OUTPUT_HOLDER));
-        // CI audits Vectispire with the same syft and grype as audit its targets.
-        let ci = include_str!("../../../../../.github/workflows/ci.yml");
-        assert!(ci.contains(&format!("syft={SYFT}")) && ci.contains(&format!("grype={GRYPE}")));
     }
 }

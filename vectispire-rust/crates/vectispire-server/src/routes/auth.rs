@@ -15,7 +15,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use vectispire_domain::account::{NewPassword, Username};
+use vectispire_domain::account::{CurrentPassword, NewPassword, Username};
 use vectispire_domain::api::{
     ChangePasswordRequest, LoginRequest, LoginResponse, PasswordChanged, SignInMethods, UserSummary,
 };
@@ -481,8 +481,9 @@ pub async fn change_password(
     caller: Caller<OwnAccount>,
     Body(body): Body<ChangePasswordRequest>,
 ) -> ApiResult<impl IntoResponse> {
-    let current = body.current_password.unwrap_or_default();
-    let next = body.new_password.unwrap_or_default();
+    // Before the throttle: an empty current password is a form sent unfilled, not a guess.
+    let current = CurrentPassword::parse(body.current_password)?;
+    let next = body.new_password;
     let account = &caller.account;
     let now = state.clock.now();
     let who = ClientId::new(&caller.client.address);
@@ -511,7 +512,7 @@ pub async fn change_password(
     }
     // Proving who one is: a stolen session alone does not change the password.
     let proved = match state
-        .verify_password(current.clone(), account.password_hash.clone())
+        .verify_password(current.expose().to_owned(), account.password_hash.clone())
         .await
     {
         Ok(proved) => proved,
@@ -539,7 +540,7 @@ pub async fn change_password(
         .await?;
     let next = NewPassword::replacing(
         next,
-        &current,
+        current.expose(),
         &PasswordContext::new(&state.brand, &account.username),
     )?;
 

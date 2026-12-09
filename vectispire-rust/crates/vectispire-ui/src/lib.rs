@@ -6,6 +6,7 @@
 
 pub mod api;
 pub mod app;
+pub mod focus;
 pub mod i18n;
 pub mod menu;
 pub mod pages;

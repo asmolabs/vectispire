@@ -284,8 +284,8 @@ impl Api {
         next: String,
     ) -> ApiResult<PasswordChanged> {
         let body = ChangePasswordRequest {
-            current_password: Some(current),
-            new_password: Some(next),
+            current_password: current,
+            new_password: next,
         };
         self.post("/api/v1/auth/change-password", &body, Some(token))
             .await

@@ -4,7 +4,7 @@
 //!
 //! **Its shape is the contract**: snake_case members in Java's order, `null`s written, written pretty as
 //! Jackson writes it ([`crate::exports::java::to_jackson_pretty_vec`]) — the schema
-//! (`GET /api/v1/schemas/project-export/1`) is Java's own file, read in place. **What is never in it**:
+//! (`GET /api/v1/schemas/project-export/1`) is Java's own file, copied byte for byte into `assets/`. **What is never in it**:
 //! source (an issue's title only for the types whose text is an advisory's or a catalogue's), a credential
 //! (the masked URL), an e-mail address (people by display name, and nobody where the name is an address).
 
@@ -17,9 +17,7 @@ pub const VERSION: &str = "1.1";
 pub const MAJOR: i64 = 1;
 
 /// The schema of the one major this installation produces — Java's resource, byte for byte.
-pub const SCHEMA_V1: &[u8] = include_bytes!(
-    "../../../../vectispire-java/vectispire-common/src/main/resources/schemas/project-export/v1.schema.json"
-);
+pub const SCHEMA_V1: &[u8] = include_bytes!("../assets/schemas/project-export/v1.schema.json");
 
 /// The schema of `major`, or `None` — the same words for a major retired and one never written.
 #[must_use]

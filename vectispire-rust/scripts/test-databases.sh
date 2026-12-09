@@ -13,7 +13,7 @@
 # containers are this script's own (`vectispire-rust-test-*`): it never touches another database.
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
-migrations="$(cd "$here/../vectispire-java/vectispire-core/src/main/resources/db/migration" && pwd)"
+migrations="$here/crates/vectispire-storage/java-flyway"
 mode="${1:?usage: test-databases.sh mysql|mysql84|postgres17|postgres19|cross}"
 shift
 

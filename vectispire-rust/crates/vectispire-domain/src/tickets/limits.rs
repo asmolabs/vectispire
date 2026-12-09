@@ -5,6 +5,7 @@
 use crate::client_address::address_literal;
 use crate::instant::{Duration, Instant};
 use crate::net::parse_literal;
+use crate::rate_window::Ceiling;
 use crate::text::is_java_blank;
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -43,8 +44,9 @@ pub fn client_bucket(address: &str) -> String {
 }
 
 /// Deliveries per address — bucket4j's greedy refill: `capacity` at most, refilled continuously at
-/// `capacity` per window. **Per process**: Java also counts them in `t_rate_window` across instances,
-/// which this build does not yet.
+/// `capacity` per window. **Per process**: it drops a flood this instance already knows to refuse
+/// before any statement; what it admits is then counted across instances against the same ceiling
+/// ([`crate::rate_window`]), which is what makes the figure the deployment's rather than each instance's.
 #[derive(Debug)]
 pub struct DeliveryBudget {
     capacity: f64,
@@ -59,10 +61,9 @@ struct Bucket {
 }
 
 impl Default for DeliveryBudget {
-    /// `SecurityLimits`' shipped values: 300 a minute — a bulk edit in a tracker is a few hundred
-    /// deliveries in a minute from one of its addresses, and a refused one is lost unless retried.
+    /// The webhook's shared ceiling ([`Ceiling::WEBHOOK`]), so that the two never disagree.
     fn default() -> Self {
-        Self::new(300, Duration::minutes(1))
+        Self::new(Ceiling::WEBHOOK.hits(), Ceiling::WEBHOOK.length())
     }
 }
 

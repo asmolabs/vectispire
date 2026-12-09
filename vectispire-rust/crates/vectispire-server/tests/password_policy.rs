@@ -273,7 +273,7 @@ async fn ones_own_change_refuses_common_and_context_passwords() {
                 Method::POST,
                 "/api/v1/auth/change-password",
                 Some(&token),
-                json!({"current_password": PASSWORD, "new_password": typed}),
+                json!({"currentPassword": PASSWORD, "newPassword": typed}),
             )
             .await;
         refused(&reply, code, typed);
@@ -288,7 +288,7 @@ async fn ones_own_change_refuses_common_and_context_passwords() {
             Method::POST,
             "/api/v1/auth/change-password",
             Some(&token),
-            json!({"current_password": PASSWORD, "new_password": STRONG}),
+            json!({"currentPassword": PASSWORD, "newPassword": STRONG}),
         )
         .await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);

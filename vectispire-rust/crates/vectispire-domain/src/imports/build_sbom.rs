@@ -445,7 +445,7 @@ mod tests {
     #[test]
     fn the_ledger_fixture_reads_as_javas_test_reads_it() {
         let sbom = BuildSbom::read(
-            include_bytes!("../../../../../vectispire-java/vectispire-core/src/test/resources/build-sbom/cyclonedx-maven-ledger.json"),
+            include_bytes!("../../../../test-fixtures/build-sbom/cyclonedx-maven-ledger.json"),
             CAP,
         )
         .expect("read");

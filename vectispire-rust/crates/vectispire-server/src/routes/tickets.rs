@@ -11,6 +11,7 @@
 use crate::auth::Client;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::RawBody;
+use crate::inbound;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{FromRequest as _, Path, Request, State};
@@ -59,8 +60,14 @@ pub async fn webhook(
     request: Request,
 ) -> ApiResult<Json<WebhookSyncResult>> {
     let now = state.clock.now();
-    // Before any secret is decrypted, any HMAC computed or any refusal audited.
-    if let Err(seconds) = state.inbound.spend(&client_bucket(&client.address), now) {
+    // Before any secret is decrypted, any HMAC computed or any refusal audited. This instance's budget
+    // first, so that a flood it already refuses costs no statement; then the deployment's.
+    let bucket = client_bucket(&client.address);
+    let spent = match state.inbound.spend(&bucket, now) {
+        Ok(()) => inbound::count_shared(&state.db, &bucket, now).await,
+        refused => refused,
+    };
+    if let Err(seconds) = spent {
         return Err(ApiError {
             retry_after_seconds: Some(seconds),
             ..ApiError::new(

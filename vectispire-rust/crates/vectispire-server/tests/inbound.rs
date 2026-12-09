@@ -76,6 +76,16 @@ impl App {
         let db = fixtures::migrated_database(&url, &format!("vectispire_rust_inbound_{name}"))
             .await
             .expect("a fresh database");
+        Self::on(db)
+    }
+
+    /// Another control plane on the same database — the instance a balancer would send to next, with
+    /// its own memory.
+    fn instance(&self) -> Self {
+        Self::on(self.db.clone())
+    }
+
+    fn on(db: Database) -> Self {
         let state = AppState::configured(
             db.clone(),
             Clock::fixed(now()),
@@ -933,6 +943,43 @@ async fn past_the_per_address_ceiling_a_delivery_is_answered_429_before_any_work
     );
     // Before any work: the flood's refusal is not audited — only the secret's first and twentieth were.
     assert_eq!((audited, app.audited("LOGIN_BLOCKED").await.len()), (2, 2));
+}
+
+#[tokio::test]
+async fn the_ceiling_is_the_deployments_not_each_instances() {
+    // Two instances behind a balancer: each one's memory has seen fewer than 300 deliveries, and
+    // neither would refuse on its own.
+    let first = App::new("webhook_shared").await;
+    let second = first.instance();
+    for _ in 0..200 {
+        assert_eq!(
+            first.deliver("github", &[], "{}").await.status,
+            StatusCode::FORBIDDEN
+        );
+    }
+    for _ in 0..100 {
+        assert_eq!(
+            second.deliver("github", &[], "{}").await.status,
+            StatusCode::FORBIDDEN
+        );
+    }
+    let audited = first.audited("LOGIN_BLOCKED").await.len();
+    // The 301st of the minute, wherever it lands, is refused by the shared count — until the window
+    // closes, a minute after 10:00:00, which the in-memory budget (one second here) would not say.
+    for app in [&second, &first] {
+        let refused = app.deliver("github", &[], "{}").await;
+        assert_eq!(refused.status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(refused.headers[header::RETRY_AFTER], "60");
+        assert_eq!(refused.body["retryAfterSeconds"], 60);
+        assert_eq!(refused.body["code"], "rate-limited");
+    }
+    assert_eq!(first.audited("LOGIN_BLOCKED").await.len(), audited);
+    assert_eq!(
+        fixtures::scalar(&first.db, "select count(*) from t_rate_window")
+            .await
+            .expect("windows"),
+        1
+    );
 }
 
 #[tokio::test]

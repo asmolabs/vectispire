@@ -85,6 +85,11 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   query in storage, the route in the server, and let each be as small as it can be.
 - **Name things for what they mean.** `java_*` names (`java_strip`, `truncate_utf16`, `java_string`) are
   only for behaviour a contract fixes — a stored value, a hash input, an external answer — and say so.
+- **Never read a file under `vectispire-java/` from Rust code, a build script, a test or a script; copy it
+  into `vectispire-rust/`.** Java is frozen at 1.0 final and will be deleted, and `rust.yml` deletes it before
+  building and testing: an `include_str!` reaching into it fails there. What was copied is the authority
+  (`ARCHITECTURE.md`, "Independent of the Java tree"): the migrations, `rules/`, the export schema,
+  `test-fixtures/`. A test whose only point is to compare with a Java source file has no place here.
 
 ## Parity, where a contract asks for it
 
@@ -93,7 +98,8 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   resolves and recreates the backlog, triage lost, and fails nowhere.
 - **Proven by values the JVM computed, never by re-writing the formula in the test.** Add the case to
   `vectispire-rust/parity/Golden.java` (JDK only — no classpath), run `java parity/Golden.java`, paste
-  the output into a `tests/java_parity.rs`, saying where it came from.
+  the output into a `tests/java_parity.rs`, saying where it came from. A driver that needs Java's sources runs
+  against a checkout of the last Java commit, never against files copied back (`parity/README.md`).
 - **Java's string rules, where a value is stored or hashed.** `str::trim` is not `String.strip` (Rust
   strips U+00A0, Java does not; Java strips U+001C–U+001F, Rust does not), and neither is `String.trim`.
   Use `vectispire_domain::text::{java_strip, java_trim, non_blank}` there, and only there.
@@ -112,10 +118,11 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   `#[derive(sqlx::FromRow)]` structs (`#[sqlx(try_from = "time::OffsetDateTime")]` for an `Instant`),
   a boolean as `engine.flag(col)`, an integer expression as `engine.as_bigint(expr)`. Write a difference
   out per engine only where the SQL really differs, with the reason beside it.
-- **The schema belongs to Flyway's migrations, read in place** by `vectispire-storage/build.rs` — never
-  copied. The migrator writes Flyway's history and checksum, so Java and Rust open each other's
-  databases; it handles placeholders in every directory, `DELIMITER //` (MySQL's V65) and dollar quotes.
-  V1–V39 are never edited.
+- **Java's Flyway migrations are frozen in `vectispire-storage/java-flyway/`**, byte for byte Java 1.0's,
+  every file's checksum pinned (`java-flyway/CHECKSUMS`): **never edit a file there** — every Java
+  installation's history recorded those checksums. The migrator writes Flyway's history and checksum to
+  read and rebuild a Java database; it handles placeholders in every directory, `DELIMITER //` (MySQL's
+  V65) and dollar quotes. Rust's own schema is `storage/schema/`.
 - **No queue is shared with Java any more** (the switch converts the database; Java never runs beside
   Rust): the relay delivers every outbox type a Rust feature queues. A type queued with no deliverer
   is a defect — `owasp_report` sat undelivered under a misspelt type until a port noticed.

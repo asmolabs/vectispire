@@ -86,12 +86,43 @@ refuses each.
 MySQL, installed and backed up by you:
 
 - **One host in the URL.** `mysql+srv` and several hosts are refused at startup.
-- **TLS through Connector/J**: `sslMode=VERIFY_IDENTITY`. Put the server's CA in a PKCS12 truststore,
-  set `database.trustStore` to its Secret, and name the truststore in the URL with
-  `trustCertificateKeyStoreUrl=file:/etc/vectispire/mysql/truststore.p12`.
+- **TLS through Connector/J** (the Java control plane): `sslMode=VERIFY_IDENTITY`. Put the server's CA in
+  a PKCS12 truststore, set `database.trustStore` to its Secret, and name the truststore in the URL with
+  `trustCertificateKeyStoreUrl=file:/etc/vectispire/mysql/truststore.p12`. Vectispire 2 (Rust) refuses
+  that option — see [Certificate authorities](#certificate-authorities).
 - **Server settings:** `max_allowed_packet` at least `160M`, and `default_time_zone` `'+00:00'`.
 - Flyway migrates at startup under a MySQL named lock. **Back up before every upgrade**: there is no
   down migration.
+
+## Certificate authorities
+
+**The trust stores this chart renders are the JVM's**: `database.trustStore` is a PKCS12 file Connector/J
+reads, `agents.trustStore` one the Java agent's JVM takes as `-Djavax.net.ssl.trustStore`, in place of its
+`cacerts`. They serve the Java control plane and the Java agent of this chart's `appVersion`.
+
+**Vectispire 2, the Rust control plane and agent, has no JVM and reads no keystore.** It verifies every
+TLS peer against the public roots it carries (webpki), never the image's or the host's store, and a
+destination behind a private CA is given that CA as PEM — trusted **in place of** the public roots, for that
+destination alone, its name still verified, and a bundle holding a leaf or a lapsed CA refused at start:
+
+| Destination | Rust setting |
+|---|---|
+| The database | `VECTISPIRE_DB_SSL_ROOT_CERT`, a PEM file (or the URL's `sslrootcert` / `ssl-ca`); a Java keystore option in the URL stops the start |
+| The mail relay | `VECTISPIRE_MAIL_CA`, the PEM itself, or `VECTISPIRE_MAIL_CA_FILE` / `/run/secrets/VECTISPIRE_MAIL_CA` |
+| The OIDC provider | `VECTISPIRE_OIDC_CA`, the same three ways |
+| The agent's link to the control plane | `VECTISPIRE_TLS_CA_BUNDLE`, a PEM file, on the agent |
+| A tracker, a forge, a SIEM collector | the CA pasted in the interface, per destination (`ticket_ca_pem`, the forge connection's, the collector's) |
+
+Until the chart carries the Rust images, a Rust installation through it uses the chart's mounts with a PEM
+in them, and names the file in `extraEnv` / `agents.extraEnv`:
+
+- the database: `database.trustStore` holding the PEM (`key: ca.pem`, mounted under `mountPath`), and
+  `VECTISPIRE_DB_SSL_ROOT_CERT=/etc/vectispire/mysql/ca.pem`, the URL without `trustCertificateKeyStore*`;
+- the mail relay and the OIDC provider: the PEM itself in `VECTISPIRE_MAIL_CA` / `VECTISPIRE_OIDC_CA`,
+  from a Secret (`valueFrom.secretKeyRef`);
+- the agent: `agents.trustStore` holding the PEM, and `VECTISPIRE_TLS_CA_BUNDLE=/etc/vectispire/trust/<key>`.
+  The `-Djavax.net.ssl.*` options the chart renders beside it are the JVM's; the Rust agent ignores them.
+  Its `git` reads `SSL_CERT_FILE` and `SSL_CERT_DIR` for a forge behind a private CA.
 
 ## The Ingress
 

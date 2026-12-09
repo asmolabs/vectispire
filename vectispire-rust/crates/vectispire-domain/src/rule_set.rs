@@ -38,11 +38,9 @@ const MAX_NOTE_LENGTH: usize = 16_000;
 /// How many rule ids a refusal's sentence names before saying how many more.
 const NAMED_IN_DETAIL: usize = 10;
 
-/// The one Semgrep rule Vectispire ships (the gitleaks configuration is not a Semgrep rule), read from
-/// the Java tree in place — the file both control planes hand to the scanner.
-pub const BUNDLED_SEMGREP: &str = include_str!(
-    "../../../../vectispire-java/vectispire-common/src/main/resources/rules/semgrep/python/dangerous-eval.yaml"
-);
+/// The one Semgrep rule Vectispire ships (the gitleaks configuration is not a Semgrep rule), from the
+/// workspace's `rules/` — the file the agent hands to the scanner.
+pub const BUNDLED_SEMGREP: &str = include_str!("../../../rules/semgrep/python/dangerous-eval.yaml");
 
 /// An upload as the screen sends it: JSON, never an archive — nothing to extract server-side.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
