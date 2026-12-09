@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 09/12/2026, `7957c6238` sur `rust-2` + 49 fichier(s) non commités.
+État au 09/12/2026, `2d3d4e625` sur `rust-2` + 1 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -56,8 +56,10 @@ _Fait et commité (`929a1d4b9`), campagne verte sur les quatre serveurs (58 suit
 
 _Fait et commité (`bbd350458`), campagne verte sur les quatre serveurs (58 suites chacun) : **le design de l'interface** (un design neuf et simple, décidé le 09/12) — une feuille de style servie comme fichier, sans CDN ni police externe ; jetons de couleur, d'espacement et de typographie ; thèmes clair et sombre (système par défaut, choix mémorisé) ; menu en six groupes selon le rôle, colonne fixe sur ordinateur, superposé sur téléphone ; sévérités lisibles sans la couleur (forme et mot) ; dialogue modal commun ; contraste AA visé, focus visible, mouvements réduits respectés. Plus aucun style en ligne : **la CSP passe à `style-src 'self'`**, et le job `browser` de la CI refuse un style en ligne. Vérifié par 62 captures dans Chromium (clair, sombre, ordinateur, téléphone)._
 
-1. **Ce qui reste pour la bascule** : le chart Helm et le site de documentation, qui décrivent encore le magasin de confiance de la JVM (en cours).
-2. **Les manques de second rang** : Vault Transit (rendre `seal`/`open` asynchrones ; une valeur `vault:` est aujourd'hui refusée, jamais improvisée), le plafond des webhooks partagé entre instances (`t_rate_window`, en cours).
+_Fait et commité (`e68a10bd2`), campagne verte sur les quatre serveurs (58 suites chacun) et en mode `cross` : **Rust indépendant de l'arbre Java** — `vectispire-rust/` compile et se teste sans `vectispire-java/` (migrations Flyway de Java 1.0 figées avec leurs sommes de contrôle, règles livrées, schéma d'export, contrat d'API, fixtures copiés ; `rust.yml` efface l'arbre Java avant de compiler et passe grype sur le SBOM des binaires) ; **le plafond des webhooks partagé entre instances** (`t_rate_window`, une transaction par appel : jamais au-delà du plafond, jamais de refus en deçà, contrairement à Java) ; **le dialogue modal retient la tabulation** et rend le focus ; **les contrastes AA mesurés** par un test sur les deux thèmes (58 paires, deux couleurs corrigées) ; `change-password` en camelCase ; le chart Helm et les docs décrivent les AC que lit Vectispire 2._
+
+1. **Ce qui reste pour la bascule** : rien de connu côté code ; la bascule réelle d'une installation Java (guide `docs/*/SWITCH_TO_RUST*`).
+2. **Les manques de second rang** : Vault Transit (rendre `seal`/`open` asynchrones ; une valeur `vault:` est aujourd'hui refusée, jamais improvisée) ; le plafond des webhooks n'est pas réglable (300/min).
 3. **Les vérifications jamais faites** : l'exécuteur Kubernetes sur un vrai cluster, les clones SSH et HTTPS contre une vraie forge, l'agent Rust contre un plan de contrôle Java démarré, une première exécution de la CI (`rust.yml`) — donc un push.
 4. **Le schéma Rust** : les améliorations une par une en migrations Rust (identifiants `char(36)`, `NULL` pour faux, orthographes d'Hibernate) ; pour une version Java plus récente que V102, régénérer la base V1.
 5. **Les manques ASVS propres à Rust** (registre relu le 09/12) : antivirus des preuves (V5.4.3) ; mots de passe divulgués (V6.2.12) écarté, pas d'appel externe — les mots de passe courants sont refusés par la liste embarquée.
@@ -294,6 +296,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-08 | `d6d1c2559+` | 322 (+0) | 70 (+0) | 170 / 20 / 4 | 1896 (+0) | 216914 (+0) |
 | 2026-12-08 | `d1ec93a86+` | 322 (+0) | 70 (+0) | 170 / 20 / 4 | 1896 (+0) | 216920 (+6) |
 | 2026-12-08 | `929a1d4b9+` | 322 (+0) | 70 (+0) | 170 / 20 / 4 | 1902 (+6) | 217390 (+470) |
+| 2026-12-09 | `e68a10bd2+` | 322 (+0) | 70 (+0) | 170 / 20 / 4 | 1928 (+26) | 217998 (+608) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -301,6 +304,8 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-09 | `2d3d4e625` | docs(rust): dashboard — independent of Java, webhook ceiling, dialog focus |
+| 2026-12-09 | `e68a10bd2` | feat(rust): independent of the Java tree, a deployment-wide webhook ceiling, the dialog keeps focus |
 | 2026-12-09 | `7957c6238` | docs(rust): dashboard — next steps and attention points brought up to date |
 | 2026-12-09 | `03d507747` | docs(rust): dashboard — the design's campaign is green on the four servers |
 | 2026-12-08 | `bbd350458` | feat(rust): the interface's own design, and style-src 'self' |
@@ -329,6 +334,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-05 | `ead0c7924` | docs(rust): the dashboard — the CI/CD imports and exports in progress |
 | 2026-12-04 | `9326d6ba4` | feat(rust): the SIEM export, and the CI/CD API's first block with integration keys |
 | 2026-12-04 | `6f9154e5c` | docs(rust): the dashboard — the SIEM export and the CI/CD API in progress |
-| 2026-12-04 | `5e6b32d92` | feat(rust): licences, end of life and the inventory on agent results; the agents' administration |
-| 2026-12-04 | `4904a96ba` | docs(rust): the dashboard — licences, end of life and the inventory in progress |
 <!-- /generated:commits -->
