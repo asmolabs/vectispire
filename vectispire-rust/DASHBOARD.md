@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 08/12/2026, `bbd350458` sur `rust-2` + 1 fichier(s) non commités.
+État au 09/12/2026, `03d507747` sur `rust-2` + 1 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -56,11 +56,11 @@ _Fait et commité (`929a1d4b9`), campagne verte sur les quatre serveurs (58 suit
 
 _Fait et commité (`bbd350458`), campagne verte sur les quatre serveurs (58 suites chacun) : **le design de l'interface** (un design neuf et simple, décidé le 09/12) — une feuille de style servie comme fichier, sans CDN ni police externe ; jetons de couleur, d'espacement et de typographie ; thèmes clair et sombre (système par défaut, choix mémorisé) ; menu en six groupes selon le rôle, colonne fixe sur ordinateur, superposé sur téléphone ; sévérités lisibles sans la couleur (forme et mot) ; dialogue modal commun ; contraste AA visé, focus visible, mouvements réduits respectés. Plus aucun style en ligne : **la CSP passe à `style-src 'self'`**, et le job `browser` de la CI refuse un style en ligne. Vérifié par 62 captures dans Chromium (clair, sombre, ordinateur, téléphone)._
 
-1. **Ce qui reste pour la bascule** : `ForgeReviewService` (un module : lecteurs de merge requests GitLab et GitHub, sa table) ; le chart Helm et le site de documentation, qui décrivent encore le magasin de confiance de la JVM.
-2. **Les manques de second rang** : Vault Transit (rendre `seal`/`open` asynchrones), le plafond des webhooks partagé entre instances (`t_rate_window`), le catalogue de règles amont, la veille des jetons de forge et `ForgeReviewService`, le balayage des orphelins, les purges (fenêtre de preuves, revues IA).
+1. **Ce qui reste pour la bascule** : le chart Helm et le site de documentation, qui décrivent encore le magasin de confiance de la JVM (en cours).
+2. **Les manques de second rang** : Vault Transit (rendre `seal`/`open` asynchrones ; une valeur `vault:` est aujourd'hui refusée, jamais improvisée), le plafond des webhooks partagé entre instances (`t_rate_window`, en cours).
 3. **Les vérifications jamais faites** : l'exécuteur Kubernetes sur un vrai cluster, les clones SSH et HTTPS contre une vraie forge, l'agent Rust contre un plan de contrôle Java démarré, une première exécution de la CI (`rust.yml`) — donc un push.
 4. **Le schéma Rust** : les améliorations une par une en migrations Rust (identifiants `char(36)`, `NULL` pour faux, orthographes d'Hibernate) ; pour une version Java plus récente que V102, régénérer la base V1.
-5. **Les manques ASVS propres à Rust** (registre relu le 08/12) : mots de passe divulgués (V6.2.12, écarté : pas d'appel externe ; les courants sont en cours), SBOM des binaires (`cargo cyclonedx`), délai de remédiation écrit (V15.1.1), antivirus des preuves (V5.4.3), rechiffrement après rotation (V11.1.1).
+5. **Les manques ASVS propres à Rust** (registre relu le 09/12) : antivirus des preuves (V5.4.3) ; mots de passe divulgués (V6.2.12) écarté, pas d'appel externe — les mots de passe courants sont refusés par la liste embarquée.
 
 ## Points d'attention
 
@@ -70,8 +70,8 @@ _Fait et commité (`bbd350458`), campagne verte sur les quatre serveurs (58 suit
 - **gitleaks** passé sur l'historique de `rust-2` le 08/12 avec l'image que `ci.yml` épingle : 28 détections, toutes des fixtures de test relues une à une et épinglées dans `.gitleaksignore` (`416cc0e17`) ; aucune fuite ensuite.
 - **`POST /auth/change-password` lit `current_password`/`new_password`** (les noms Java, gardés par le premier module) alors que sa réponse est en camelCase, et un champ absent est répondu « mot de passe actuel incorrect » : à harmoniser au prochain passage sur l'authentification.
 - **La base V1 de Rust est le schéma Java V102** (celui de cet arbre) alors que Java est à V106 : une installation Java plus récente est refusée par le migrateur tant que la base V1 n'est pas régénérée.
-- **Le magasin de confiance TLS sortant est webpki** (pas le `cacerts` de la JVM) : une AC interne s'épingle par destination (`PinnedCa`, `VECTISPIRE_MAIL_CA`) ; le fournisseur SSO et le lien de l'agent n'ont pas encore d'AC épinglée.
-- **Le plafond de requêtes par clé d'API est fixe (600/min)** : `VECTISPIRE_API_KEY_REQUESTS_PER_MINUTE` n'est pas lu. Les plafonds par adresse comptent l'adresse du pair : derrière un proxy, tous les clients en partagent un (proxys de confiance non portés).
+- **Le magasin de confiance TLS sortant est webpki** (pas le `cacerts` de la JVM) : une AC interne s'épingle par destination (`PinnedCa`, `VECTISPIRE_MAIL_CA`) ; le fournisseur SSO et le lien de l'agent ont la leur depuis `620163b1a`.
+- **Le plafond de requêtes par clé d'API** se règle par `VECTISPIRE_API_KEY_REQUESTS_PER_MINUTE`, et les plafonds par adresse lisent l'adresse du client derrière un proxy déclaré de confiance (`23562a179`).
 - **Rien n'est poussé** : la branche `rust-2` n'existe qu'en local, le workflow `.github/workflows/rust.yml` n'a jamais tourné.
 - **Le dialogue modal ne retient pas la tabulation** (le focus y entre et Échap le ferme, mais Tab peut en sortir) ; les contrastes AA ont été choisis, pas mesurés par un outil.
 - **RUSTSEC-2023-0071** (`rsa`, via `sqlx-mysql`) ignoré avec sa raison dans `deny.toml` : aucune clé RSA n'est utilisée.
@@ -303,6 +303,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-09 | `03d507747` | docs(rust): dashboard — the design's campaign is green on the four servers |
 | 2026-12-08 | `bbd350458` | feat(rust): the interface's own design, and style-src 'self' |
 | 2026-12-08 | `929a1d4b9` | feat(rust): the interface builds for the browser and is served |
 | 2026-12-08 | `d1ec93a86` | test(rust): the claim's wait test checks the hand-over before the wait ends, not a five-second race |
@@ -332,5 +333,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-04 | `5e6b32d92` | feat(rust): licences, end of life and the inventory on agent results; the agents' administration |
 | 2026-12-04 | `4904a96ba` | docs(rust): the dashboard — licences, end of life and the inventory in progress |
 | 2026-12-03 | `47e40307b` | feat(rust): a scan's notifications, through the outbox and the pinned sender; lapsed leases reclaimed |
-| 2026-12-03 | `8e952c103` | feat(rust): the outbox — a result's audit entry commits with the result, relayed every minute |
 <!-- /generated:commits -->
