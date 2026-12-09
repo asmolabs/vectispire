@@ -284,6 +284,79 @@ async fn rusts_history_is_its_own_and_a_second_start_applies_nothing() {
     );
 }
 
+/// The schema owner and the application's account are two accounts (docs/*/SWITCH_TO_RUST*, "Database
+/// accounts"): a new version started by mistake under the application's account has its first statement
+/// refused. That changed nothing, so it is not recorded and the owner's next start applies it — where a
+/// failure recorded there would make that start demand a restore. A script refused *after* a statement took
+/// effect is still recorded failed on MySQL, whose DDL commits as it goes; PostgreSQL rolls it back whole.
+/// The refusals are staged with an object already there rather than an account, which a fixture cannot make.
+#[tokio::test]
+async fn a_migration_refused_before_any_effect_is_retried() {
+    let failed_rows = |db: &Database| {
+        let db = db.clone();
+        async move {
+            fixtures::scalar(
+                &db,
+                "select count(*) from vectispire_schema_history where version is not null and version > 2",
+            )
+            .await
+            .expect("history")
+        }
+    };
+
+    // V4 begins with `create table t_administrator_removal`: refused at its first statement.
+    let db = fresh("first_statement_refused").await;
+    migrate::migrate_until(&db, 3).await.expect("up to V3");
+    fixtures::execute(&db, "create table t_administrator_removal (id bigint)")
+        .await
+        .expect("staged");
+    migrate::migrate(&db).await.expect_err("V4 refused");
+    assert_eq!(
+        failed_rows(&db).await,
+        1,
+        "only V3 recorded: V4 changed nothing"
+    );
+    fixtures::execute(&db, "drop table t_administrator_removal")
+        .await
+        .expect("unstaged");
+    assert_eq!(
+        migrate::migrate(&db).await.expect("V4 retried").applied,
+        vec![4]
+    );
+
+    // V3 adds a column to t_finding, then to t_issue: refused at its second statement.
+    let db = fresh("later_statement_refused").await;
+    migrate::migrate_until(&db, 2).await.expect("up to V2");
+    fixtures::execute(
+        &db,
+        "alter table t_issue add column suppressed_in_source varchar(500)",
+    )
+    .await
+    .expect("staged");
+    migrate::migrate(&db).await.expect_err("V3 refused");
+    match db.engine() {
+        Engine::MySql => {
+            assert_eq!(
+                failed_rows(&db).await,
+                1,
+                "V3 half applied, recorded failed"
+            );
+            let refusal = migrate::migrate(&db).await.expect_err("refused");
+            assert!(refusal.to_string().contains("half-migrated"), "{refusal}");
+        }
+        Engine::Postgres => {
+            assert_eq!(failed_rows(&db).await, 0, "rolled back whole");
+            fixtures::execute(&db, "alter table t_issue drop column suppressed_in_source")
+                .await
+                .expect("unstaged");
+            assert_eq!(
+                migrate::migrate(&db).await.expect("V3 retried").applied,
+                vec![3, 4]
+            );
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_database_flyway_migrated_is_read_and_never_opened_in_place() {
     let oracle = oracle().await;

@@ -351,11 +351,10 @@ async fn repository_task(
                 redact_url(url)
             )));
         };
-        let secret = cipher::open_with_any(
-            &state.keys,
-            &token.token,
-            &cipher::Context::git_token(&token.id),
-        );
+        let secret = state
+            .keys
+            .open(&token.token, &cipher::Context::git_token(&token.id))
+            .await;
         if secret.state == SecretState::Unreadable {
             return Ok(Err(format!(
                 "The HTTPS token \"{}\" cannot be decrypted by any configured encryption key.",
@@ -376,11 +375,10 @@ async fn repository_task(
                 redact_url(url)
             )));
         };
-        let secret = cipher::open_with_any(
-            &state.keys,
-            &key.private_key,
-            &cipher::Context::ssh_private_key(&key.id),
-        );
+        let secret = state
+            .keys
+            .open(&key.private_key, &cipher::Context::ssh_private_key(&key.id))
+            .await;
         if secret.state == SecretState::Unreadable {
             // Said explicitly: without it the failure would read as the git server's refusal.
             return Ok(Err(format!(

@@ -15,13 +15,14 @@ mod syslog;
 pub use syslog::{MAX_DATAGRAM, SyslogSender, TIMEOUT};
 
 use crate::error::{ApiError, ApiResult};
+use crate::kms::{Kms, SealError};
 use crate::notify::Undelivered;
 use crate::outbound::OutboundGuard;
 use crate::send::{JsonPost, JsonRequest, SendError};
 use crate::state::AppState;
 use axum::http::StatusCode;
 use std::sync::{Arc, OnceLock};
-use vectispire_crypto::{Context, FORMAT_PREFIX, Keyring, SecretState, open_with_any};
+use vectispire_crypto::{Context, SecretState, is_ciphertext};
 use vectispire_domain::instant::Instant;
 use vectispire_domain::notifications::jackson_json;
 use vectispire_domain::outbound::Policy;
@@ -42,10 +43,6 @@ pub const HANDLED: &[&str] = &[TYPE];
 
 /// The CEF header's `Device Version`: this build's.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-
-/// A ciphertext of the Vault provider, which this control plane cannot open — Java's
-/// `VaultKmsProvider.CIPHERTEXT_PREFIX`.
-const VAULT_PREFIX: &str = "vault:";
 
 /// The doors an event leaves by — no database: what the connection test, the stop notice and the relay
 /// share.
@@ -137,7 +134,7 @@ impl Transports<'_> {
 pub struct Exporter<'a> {
     pub db: &'a Database,
     /// The installation's keys, current first.
-    pub keys: &'a Keyring,
+    pub keys: &'a Kms,
     pub transports: Transports<'a>,
     /// The moment a pinned collector CA is checked current at.
     pub now: Instant,
@@ -278,7 +275,9 @@ pub async fn deliver(
             message: unreadable.to_string(),
         })?;
     let header = if protocol.carries_headers() {
-        read_header(exporter.keys, config.auth_header.as_deref()).map_err(|_| {
+        read_header(exporter.keys, config.auth_header.as_deref())
+            .await
+            .map_err(|_| {
             Undelivered::Held(
                 "the SIEM authorization header cannot be decrypted by any configured key: the event waits rather \
                  than leaving without it. Restore the previous encryption key, or set the header again on the SIEM \
@@ -327,8 +326,8 @@ pub struct UnreadableHeader;
 ///
 /// # Errors
 /// A ciphertext none of `keys` opens.
-pub fn read_header(
-    keys: &Keyring,
+pub async fn read_header(
+    keys: &Kms,
     stored: Option<&str>,
 ) -> Result<Option<String>, UnreadableHeader> {
     let Some(value) = stored
@@ -337,14 +336,14 @@ pub fn read_header(
     else {
         return Ok(None);
     };
-    if !value.starts_with(FORMAT_PREFIX) && !value.starts_with(VAULT_PREFIX) {
+    if !is_ciphertext(value) {
         tracing::warn!(
             "The SIEM authorization header is stored in the clear — it predates encryption. It still works. Save it \
              again from the SIEM settings to encrypt it."
         );
         return Ok(Some(value.to_owned()));
     }
-    let opened = open_with_any(keys, value, &Context::siem_auth_header());
+    let opened = keys.open(value, &Context::siem_auth_header()).await;
     if opened.state == SecretState::Unreadable {
         tracing::error!(
             "The SIEM authorization header cannot be decrypted by any configured key — set it again on the SIEM \
@@ -434,17 +433,19 @@ pub async fn save(
     let sealed = match checked.header.as_deref() {
         None => None,
         Some(header) => {
-            let key = exporter.keys.current().ok_or_else(|| {
-                ApiError::new(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    ProblemCode::EncryptionKeyMissing,
-                    "No encryption key is configured: the authorization header cannot be stored encrypted.",
-                )
-            })?;
-            Some(
-                vectispire_crypto::seal(key, header, &Context::siem_auth_header())
-                    .map_err(|e| ApiError::internal(&e))?,
-            )
+            let sealed = exporter
+                .keys
+                .seal(header, &Context::siem_auth_header())
+                .await
+                .map_err(|refused| match refused {
+                    SealError::NoKey => ApiError::new(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        ProblemCode::EncryptionKeyMissing,
+                        "No encryption key is configured: the authorization header cannot be stored encrypted.",
+                    ),
+                    other => other.into(),
+                })?;
+            Some(sealed)
         }
     };
     let written = store::save(exporter.db, &checked, sealed, now)
@@ -500,7 +501,7 @@ async fn announce_stop(
         }
     }
     // A collector that cannot be authenticated to is not told — Java's unreadable collector.
-    let Ok(header) = read_header(exporter.keys, previous.sealed_header.as_deref()) else {
+    let Ok(header) = read_header(exporter.keys, previous.sealed_header.as_deref()).await else {
         tracing::warn!("The SIEM collector being left could not be read, so it was not told");
         return String::new();
     };

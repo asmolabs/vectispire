@@ -50,14 +50,18 @@ impl From<UnknownFramework> for ApiError {
     }
 }
 
-/// What this deployment has switched on. Vault is not ported and reads as off, which caps the controls
-/// resting on it — never as on; the audit mirror is the writer's own (`VECTISPIRE_AUDIT_MIRROR`). The identity provider and the password door are
+/// What this deployment has switched on. Vault is credited only while it answers ([`crate::kms::Kms::external_custody`]):
+/// configured and unreachable caps the controls resting on it, as unconfigured does; the audit mirror is the writer's own (`VECTISPIRE_AUDIT_MIRROR`). The identity provider and the password door are
 /// the sign-in's own (`SignInMethodPolicy`, as Java's compliance reads it).
-fn platform(state: &AppState, four_eyes_required: bool, accounts: PasswordAccounts) -> Platform {
+async fn platform(
+    state: &AppState,
+    four_eyes_required: bool,
+    accounts: PasswordAccounts,
+) -> Platform {
     let methods = state.sign_on.methods();
     Platform {
-        encryption_configured: state.keys.current().is_some(),
-        external_kms: false,
+        encryption_configured: state.keys.can_seal(),
+        external_kms: state.keys.external_custody().await,
         audit_mirror_configured: state.audit.has_mirror(),
         four_eyes_required,
         single_sign_on_configured: methods.single_sign_on(),
@@ -79,7 +83,7 @@ pub(crate) async fn estate(state: &AppState, visible: &Visibility) -> ApiResult<
         with_inventory: rows.with_inventory,
         freshness_days: rows.freshness_days,
         audit_chain_valid: rows.audit_chain_valid,
-        platform: platform(state, rows.four_eyes_required, rows.password_accounts),
+        platform: platform(state, rows.four_eyes_required, rows.password_accounts).await,
         now,
     })
 }

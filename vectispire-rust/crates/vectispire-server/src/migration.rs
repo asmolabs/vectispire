@@ -26,10 +26,10 @@
 use crate::clock::Clock;
 use crate::config::ConfigError;
 use crate::database_url::{Credentials, DatabaseUrl, TlsSettings};
+use crate::kms::Kms;
 use crate::outbound::Outbound;
 use crate::state::AppState;
 use std::time::Instant as Elapsed;
-use vectispire_crypto::Keyring;
 use vectispire_domain::audit::{Verification, verify_chain};
 use vectispire_domain::encryption_census::StoreCensus;
 use vectispire_storage::audit::{self, StoredEntry};
@@ -251,7 +251,7 @@ fn failed(error: impl std::fmt::Display) -> MigrationError {
 pub async fn run(
     from: &Endpoint,
     to: &Endpoint,
-    keys: Keyring,
+    keys: Kms,
     log: Log<'_>,
 ) -> Result<Summary, MigrationError> {
     let started = Elapsed::now();
@@ -316,7 +316,7 @@ async fn convert(
     source: &Database,
     target: &Database,
     installed: &java_schema::Installed,
-    keys: Keyring,
+    keys: Kms,
     log: Log<'_>,
 ) -> Result<Summary, MigrationError> {
     let newest = migrate::BASELINE_JAVA_VERSION;
@@ -488,7 +488,7 @@ async fn convert(
     let sealed: u64 = ours.iter().map(|s| s.current + s.previous_key).sum();
     log(&format!(
         "sealed values: {sealed} open under the configured keys, {unreadable} do not{}",
-        if keys.current().is_none() {
+        if !keys.can_seal() {
             " — ENCRYPTION_KEY is not set: set the Java control plane's"
         } else {
             ""
@@ -522,7 +522,7 @@ async fn verification(db: &Database) -> Result<Verification, StorageError> {
 }
 
 /// The sealed stores counted against `keys`, as `GET /actuator/encryption` counts them.
-async fn census(db: &Database, keys: &Keyring) -> Result<Vec<StoreCensus>, MigrationError> {
+async fn census(db: &Database, keys: &Kms) -> Result<Vec<StoreCensus>, MigrationError> {
     let state = AppState::configured(
         db.clone(),
         Clock::System,

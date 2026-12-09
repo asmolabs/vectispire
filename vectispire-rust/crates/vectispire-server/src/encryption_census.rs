@@ -7,8 +7,9 @@
 //! rotation left half-way is in the log of every restart, not in the first sign-in refused the day the old
 //! key is removed.
 
+use crate::kms::Kms;
 use crate::state::AppState;
-use vectispire_crypto::{Context, FORMAT_PREFIX, Keyring, SecretState, open_with_any};
+use vectispire_crypto::{Context, SecretState, is_ciphertext};
 use vectispire_domain::encryption_census::{Seal, Store, StoreCensus};
 use vectispire_domain::settings::Setting;
 use vectispire_domain::text::java_trim;
@@ -16,20 +17,17 @@ use vectispire_storage::sealed_values::{self, SealedColumn};
 use vectispire_storage::signing::{self as signing_rows, Row};
 use vectispire_storage::{Result, settings};
 
-/// A Vault Transit ciphertext — recognised as a ciphertext (never as a value in the clear), though this
-/// build opens none: Vault is not ported.
-const VAULT_PREFIX: &str = "vault:";
-
-/// `EncryptionService.sealOf`: what a stored value is sealed under, without handing out what it holds.
-fn seal_of(keys: &Keyring, stored: Option<&str>, context: &Context) -> Seal {
+/// `EncryptionService.sealOf`: what a stored value is sealed under, without handing out what it holds. Under
+/// Vault's custody a value a local key opens is `PreviousKey` ([`Kms::open`]): one still to move into Vault.
+async fn seal_of(keys: &Kms, stored: Option<&str>, context: &Context) -> Seal {
     let value = java_trim(stored.unwrap_or_default());
     if value.is_empty() {
         return Seal::Empty;
     }
-    if !value.starts_with(FORMAT_PREFIX) && !value.starts_with(VAULT_PREFIX) {
+    if !is_ciphertext(value) {
         return Seal::Clear;
     }
-    match open_with_any(keys, value, context).state {
+    match keys.open(value, context).await.state {
         SecretState::Current => Seal::Current,
         SecretState::PreviousKey => Seal::PreviousKey,
         SecretState::Unreadable => Seal::Unreadable,
@@ -65,30 +63,35 @@ pub async fn take(state: &AppState) -> Result<Vec<StoreCensus>> {
         ),
     ] {
         let rows = sealed_values::rows(db, column).await?;
-        census.push(StoreCensus::of(
-            store,
-            rows.iter()
-                .map(|row| seal_of(keys, row.sealed.as_deref(), &context(&row.id))),
-        ));
+        let mut seals = Vec::with_capacity(rows.len());
+        for row in &rows {
+            seals.push(seal_of(keys, row.sealed.as_deref(), &context(&row.id)).await);
+        }
+        census.push(StoreCensus::of(store, seals));
     }
 
     let factors = sealed_values::second_factors(db).await?;
-    census.push(StoreCensus::of(
-        Store::TotpSecrets,
-        factors
-            .iter()
-            .map(|f| seal_of(keys, f.totp_secret.as_deref(), &Context::totp_secret(f.id))),
-    ));
-    census.push(StoreCensus::of(
-        Store::TotpBackupCodes,
-        factors.iter().map(|f| {
+    let (mut secrets, mut codes) = (Vec::new(), Vec::new());
+    for factor in &factors {
+        secrets.push(
             seal_of(
                 keys,
-                f.mfa_backup_codes.as_deref(),
-                &Context::mfa_backup_codes(f.id),
+                factor.totp_secret.as_deref(),
+                &Context::totp_secret(factor.id),
             )
-        }),
-    ));
+            .await,
+        );
+        codes.push(
+            seal_of(
+                keys,
+                factor.mfa_backup_codes.as_deref(),
+                &Context::mfa_backup_codes(factor.id),
+            )
+            .await,
+        );
+    }
+    census.push(StoreCensus::of(Store::TotpSecrets, secrets));
+    census.push(StoreCensus::of(Store::TotpBackupCodes, codes));
 
     for (store, setting, context) in [
         (
@@ -115,7 +118,7 @@ pub async fn take(state: &AppState) -> Result<Vec<StoreCensus>> {
         let stored = settings::get(db, setting.key()).await?;
         census.push(StoreCensus::of(
             store,
-            [seal_of(keys, stored.as_deref(), &context)],
+            [seal_of(keys, stored.as_deref(), &context).await],
         ));
     }
 
@@ -134,7 +137,7 @@ pub async fn take(state: &AppState) -> Result<Vec<StoreCensus>> {
         let stored = signing_rows::read(db, row).await?;
         census.push(StoreCensus::of(
             store,
-            [seal_of(keys, stored.as_deref(), &context)],
+            [seal_of(keys, stored.as_deref(), &context).await],
         ));
     }
     Ok(census)
@@ -150,7 +153,17 @@ pub async fn warn_at_start(state: &AppState) {
             return;
         }
     };
+    let under_vault = state.keys.transit().is_some();
     for store in census.iter().filter(|s| s.depends_on_previous_key()) {
+        if under_vault {
+            tracing::warn!(
+                "{}: {} value(s) are still sealed under a local ENCRYPTION_KEY rather than by Vault; keep that key configured until they are re-sealed — {}.",
+                store.store,
+                store.previous_key,
+                store.reseal
+            );
+            continue;
+        }
         tracing::warn!(
             "{}: {} value(s) are still sealed under a previous ENCRYPTION_KEY, which must stay in VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS until they are re-sealed — {}.",
             store.store,

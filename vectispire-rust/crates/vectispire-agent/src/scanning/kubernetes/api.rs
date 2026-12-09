@@ -158,7 +158,13 @@ impl KubernetesApi {
         Self::new(&host, port, &account.join("ca.crt"), account.join("token"))
     }
 
-    fn new(host: &str, port: u16, ca: &Path, token: PathBuf) -> Result<Self, String> {
+    /// The API server at `host:port`, trusted through the authority in `ca` alone, called with the token
+    /// read from `token` at every call. [`Self::in_cluster`] is this with the pod's own; the k3s suite
+    /// (`tests/kubernetes.rs`) calls it with the agent's service account of a cluster in a container.
+    ///
+    /// # Errors
+    /// A CA that cannot be read or holds no certificate, a host TLS cannot check.
+    pub fn new(host: &str, port: u16, ca: &Path, token: PathBuf) -> Result<Self, String> {
         use rustls::pki_types::pem::PemObject;
         let unreadable = |e: String| {
             format!(
@@ -522,9 +528,7 @@ impl KubernetesApi {
             let stream = self.connect().await?;
             let (socket, response) = tokio_tungstenite::client_async(request, stream)
                 .await
-                .map_err(|e| {
-                    KubernetesError::new(format!("The exec in {target} was refused: {e}"), 0)
-                })?;
+                .map_err(|e| refused_handshake(&target, e))?;
             let spoken = response
                 .headers()
                 .get(http::header::SEC_WEBSOCKET_PROTOCOL)
@@ -698,6 +702,32 @@ pub fn exit_code(status: &[u8]) -> Result<Option<i32>, KubernetesError> {
         ),
         u16::try_from(document.path("code").as_int(0)).unwrap_or(0),
     ))
+}
+
+/// An exec the API server refused at the WebSocket handshake, **with its status and its own reason**: the
+/// upgrade answered `404` for a pod that is not there, `403` for a Role without `pods/exec`. Read as a
+/// failed connection — status 0 and tungstenite's "HTTP error: 404 Not Found" — the refusal was told
+/// apart from an unreachable server by nothing, and the API's sentence naming the pod or the verb was
+/// lost (found against k3s).
+fn refused_handshake(
+    target: &str,
+    error: tokio_tungstenite::tungstenite::Error,
+) -> KubernetesError {
+    match error {
+        tokio_tungstenite::tungstenite::Error::Http(response) => {
+            let status = response.status().as_u16();
+            let body = response
+                .body()
+                .as_deref()
+                .map(|body| excerpt(&String::from_utf8_lossy(body)))
+                .unwrap_or_default();
+            KubernetesError::new(
+                format!("The exec in {target} was refused: HTTP {status}: {body}"),
+                status,
+            )
+        }
+        other => KubernetesError::new(format!("The exec in {target} was refused: {other}"), 0),
+    }
 }
 
 fn authority(host: &str) -> String {

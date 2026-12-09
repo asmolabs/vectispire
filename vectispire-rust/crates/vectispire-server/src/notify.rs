@@ -19,9 +19,10 @@
 //! channel named in the payload, delivered by the same channel class a scan's delta goes through — its URL read
 //! at the send, the private-address switch, the signing secret, the relay and the recipients.
 
+use crate::kms::Kms;
 use crate::mail::{MailError, Relay};
 use crate::send::{JsonPost, JsonRequest, SendError};
-use vectispire_crypto::{Context, Keyring, SecretState, open_with_any};
+use vectispire_crypto::{Context, SecretState};
 use vectispire_domain::instant::Instant;
 use vectispire_domain::notifications::mail::{self as mail_text, MailContent};
 use vectispire_domain::notifications::token_alert::{self, Queued};
@@ -76,8 +77,8 @@ pub async fn messages(
 #[derive(Debug, Clone, Copy)]
 pub struct Channels<'a> {
     pub db: &'a Database,
-    /// The installation's keys, current first: the signing secret is sealed under one of them.
-    pub keys: &'a Keyring,
+    /// The installation's custody: the signing secret is sealed under it.
+    pub keys: &'a Kms,
     pub http: &'a dyn JsonPost,
     pub public_url: Option<&'a str>,
     /// The deployment's mail relay; `None` when it has none.
@@ -316,7 +317,7 @@ pub async fn deliver_alert(
     let policy = policy_of(&settings);
     match kind {
         ChannelKind::Webhook => {
-            let secret = signing_secret(channels.keys, &settings.signing_secret)?;
+            let secret = signing_secret(channels.keys, &settings.signing_secret).await?;
             let body = jackson_json(&token_alert::webhook(alert, message_id));
             let headers = signature::headers(&secret, now, &body);
             post(
@@ -406,7 +407,7 @@ pub async fn post_signed(
     label: &str,
     now: Instant,
 ) -> Result<(), Undelivered> {
-    let secret = signing_secret(channels.keys, &settings.signing_secret)?;
+    let secret = signing_secret(channels.keys, &settings.signing_secret).await?;
     let headers = signature::headers(&secret, now, body);
     post(channels, url, body, policy_of(settings), label, &headers).await
 }
@@ -422,7 +423,7 @@ async fn webhook(
 ) -> Result<(), Undelivered> {
     let destination = destination(channels, settings, team_id).await?;
     // One secret for the global channel and every team's — Java's accepted limit of this first form.
-    let secret = signing_secret(channels.keys, &settings.signing_secret)?;
+    let secret = signing_secret(channels.keys, &settings.signing_secret).await?;
     let body = payload.encoded().map_err(|error| Undelivered::Failed {
         kind: "IllegalStateException",
         message: format!("Payload could not be serialized: {error}"),
@@ -479,11 +480,13 @@ async fn destination(
 /// refuses the delivery** rather than sending unsigned: a receiver that checks would reject the message, and
 /// one that does not would accept a message Vectispire can no longer prove it sent — a security control
 /// switching itself off after a key rotation, silently.
-fn signing_secret(keys: &Keyring, stored: &str) -> Result<String, Undelivered> {
+async fn signing_secret(keys: &Kms, stored: &str) -> Result<String, Undelivered> {
     if stored.is_empty() {
         return Ok(String::new());
     }
-    let secret = open_with_any(keys, stored, &Context::notification_webhook_secret());
+    let secret = keys
+        .open(stored, &Context::notification_webhook_secret())
+        .await;
     if secret.state == SecretState::Unreadable {
         return Err(Undelivered::Failed {
             kind: "IllegalStateException",

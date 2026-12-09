@@ -27,6 +27,7 @@ pub mod forges;
 pub mod headers;
 pub mod housekeeping;
 pub mod inbound;
+pub mod kms;
 pub mod mail;
 pub mod maintenance;
 pub mod migration;

@@ -62,7 +62,7 @@ impl App {
         Self::with_keys(name, vec![key(1)]).await
     }
 
-    async fn with_keys(name: &str, keys: impl Into<Keyring>) -> Self {
+    async fn with_keys(name: &str, keys: impl Into<vectispire_server::kms::Kms>) -> Self {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL")
             .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
         let db = fixtures::migrated_database(&url, &format!("vectispire_rust_credentials_{name}"))

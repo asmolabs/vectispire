@@ -13,12 +13,13 @@ use super::accounts::ListQuery;
 use crate::auth::{Administrator, Caller};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, Params};
+use crate::kms::Kms;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use uuid::Uuid;
-use vectispire_crypto::{Context, EncryptionKey, Keyring, open_with_any, seal};
+use vectispire_crypto::Context;
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::credentials::{
     CredentialInputError, CredentialKind, EncryptionState, GitTokenRequest, GitTokenSummary, InUse,
@@ -44,20 +45,10 @@ impl From<InUse> for ApiError {
     }
 }
 
-/// `MissingEncryptionKeyException`: 412, the deployment misconfigured rather than broken — an operator
-/// reading it sets an environment variable instead of opening a ticket.
-fn current_key(state: &AppState) -> ApiResult<&EncryptionKey> {
-    state.keys.current().ok_or_else(|| {
-        ApiError::new(
-            StatusCode::PRECONDITION_FAILED,
-            ProblemCode::EncryptionKeyMissing,
-            "No encryption key is configured: a new value cannot be encrypted. Generate one with `openssl rand -base64 32` and set ENCRYPTION_KEY before saving a secret.",
-        )
-    })
-}
-
-pub(super) fn sealed(state: &AppState, plain: &str, context: &Context) -> ApiResult<String> {
-    seal(current_key(state)?, plain, context).map_err(|e| ApiError::internal(&e))
+/// Sealed under the deployment's custody ([`crate::kms`]): a missing key is Java's 412, a Vault that does not
+/// answer a 503 — and nothing is stored either way.
+pub(super) async fn sealed(state: &AppState, plain: &str, context: &Context) -> ApiResult<String> {
+    Ok(state.keys.seal(plain, context).await?)
 }
 
 /// A credential's id in the path: the canonical form, or Java's 400 for a malformed identifier.
@@ -78,8 +69,8 @@ fn credential_id(raw: &str, kind: CredentialKind) -> ApiResult<Uuid> {
 }
 
 /// Which configured key opens a stored secret — the page's rows only, as Java decrypts them.
-fn state_of(keys: &Keyring, sealed: &str, context: &Context) -> EncryptionState {
-    open_with_any(keys, sealed, context).state.into()
+async fn state_of(keys: &Kms, sealed: &str, context: &Context) -> EncryptionState {
+    keys.open(sealed, context).await.state.into()
 }
 
 /// `GET /api/v1/ssh-keys`: newest first, all of them or one page — never a private key.
@@ -91,22 +82,23 @@ pub async fn list_ssh_keys(
     let window = ListWindow::requested(query.limit, query.offset)?;
     let every = store::ssh_keys(&state.db).await?;
     let page = window.map_or_else(|| every.clone(), |window| window.cut(&every));
-    Ok(Json(
-        page.into_iter()
-            .map(|key| SshKeySummary {
-                encryption_state: state_of(
-                    &state.keys,
-                    &key.sealed,
-                    &Context::ssh_private_key(&key.id.to_string()),
-                ),
-                id: key.id,
-                name: key.name,
-                public_key: key.public_key,
-                created_at: key.created_at,
-                used_by_repositories: key.used_by,
-            })
-            .collect(),
-    ))
+    let mut summaries = Vec::with_capacity(page.len());
+    for key in page {
+        summaries.push(SshKeySummary {
+            encryption_state: state_of(
+                &state.keys,
+                &key.sealed,
+                &Context::ssh_private_key(&key.id.to_string()),
+            )
+            .await,
+            id: key.id,
+            name: key.name,
+            public_key: key.public_key,
+            created_at: key.created_at,
+            used_by_repositories: key.used_by,
+        });
+    }
+    Ok(Json(summaries))
 }
 
 /// `POST /api/v1/ssh-keys`: the private key sealed under the new row's id, then filed.
@@ -122,7 +114,8 @@ pub async fn add_ssh_key(
         &state,
         key.private_key.expose(),
         &Context::ssh_private_key(&id.to_string()),
-    )?;
+    )
+    .await?;
     let now = state.clock.now();
     store::insert_ssh_key(&state.db, id, &key, &ciphertext, now).await?;
     state
@@ -154,23 +147,24 @@ pub async fn list_git_tokens(
     let window = ListWindow::requested(query.limit, query.offset)?;
     let every = store::git_tokens(&state.db).await?;
     let page = window.map_or_else(|| every.clone(), |window| window.cut(&every));
-    Ok(Json(
-        page.into_iter()
-            .map(|token| GitTokenSummary {
-                encryption_state: state_of(
-                    &state.keys,
-                    &token.sealed,
-                    &Context::git_token(&token.id.to_string()),
-                ),
-                id: token.id,
-                name: token.name,
-                host: token.host,
-                username: token.username,
-                created_at: token.created_at,
-                used_by_repositories: token.used_by,
-            })
-            .collect(),
-    ))
+    let mut summaries = Vec::with_capacity(page.len());
+    for token in page {
+        summaries.push(GitTokenSummary {
+            encryption_state: state_of(
+                &state.keys,
+                &token.sealed,
+                &Context::git_token(&token.id.to_string()),
+            )
+            .await,
+            id: token.id,
+            name: token.name,
+            host: token.host,
+            username: token.username,
+            created_at: token.created_at,
+            used_by_repositories: token.used_by,
+        });
+    }
+    Ok(Json(summaries))
 }
 
 /// `POST /api/v1/git-tokens`: bound to the one host it will be presented to (decision 0022).
@@ -185,7 +179,8 @@ pub async fn add_git_token(
         &state,
         token.token.expose(),
         &Context::git_token(&id.to_string()),
-    )?;
+    )
+    .await?;
     let now = state.clock.now();
     store::insert_git_token(&state.db, id, &token, &ciphertext, now).await?;
     state

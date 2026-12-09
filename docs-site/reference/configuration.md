@@ -52,6 +52,16 @@ decrypt — and Vault uses that context only on a derived key, ignoring it on an
 reads the key once and **refuses to encrypt under a key that is not derived**; what such a key already
 holds can still be read, with an error in the log, until the secrets are saved again under a derived key.
 
+**Vectispire 2.0 (Rust)** reads the key **at start** and refuses to start when Vault does not answer,
+refuses the token, or has no such key, naming Vault and never the token. A running instance whose Vault stops
+answering stores nothing (`503`) and reads what Vault holds as unreadable; it never falls back to the local key.
+It also refuses a `VECTISPIRE_ENCRYPTION_KMS_TYPE` other than `local` or `vault`, rather than reading a typo as
+`local`, and a key name or mount path that contains anything other than letters, digits, `-`, `_` and `.`.
+`VECTISPIRE_ENCRYPTION_VAULT_CA` (or `…_CA_FILE`) pins a private CA for Vault's certificate, trusted instead of
+the public CAs. `ENCRYPTION_KEY` and `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS` still open the `v2:` values written
+before Vault held custody. `/actuator/encryption` counts those values as `previousKey` until they are saved again
+(they are then re-sealed by Vault). Plain `http://` is accepted, with a warning at start.
+
 ## First account
 
 | Variable | Notes |
@@ -86,6 +96,10 @@ Once any account exists, both are ignored.
 | `VECTISPIRE_API_KEY_REQUESTS_PER_MINUTE` | `600` | Requests per minute per [integration API key](../administration/api-keys.md); beyond it, `429` with `Retry-After`. Sessions and agents are not counted. |
 | `VECTISPIRE_WEBHOOK_REQUESTS_PER_WINDOW` | `300` | Deliveries per window and per address accepted on the inbound [tracker webhook](../integrations/ticketing.md#inbound-webhook); beyond it, `429` with `Retry-After`. Raise it if a tracker behind a shared egress makes bulk transitions larger than that. |
 | `VECTISPIRE_WEBHOOK_REQUEST_WINDOW` | `PT1M` | The window of the setting above, as an ISO-8601 duration. |
+
+In Vectispire 2.0 (Rust), the same figure bounds each instance and the count that all instances share in
+the database. It must be between 1 and 100,000 deliveries, in a window of one second to one hour. A value
+outside that range stops the start and names the variable. Java read `0` or a negative value as `300`.
 | `VECTISPIRE_METRICS_SCRAPE_TOKEN` | *none* | The bearer a Prometheus server reads `/actuator/prometheus` with, at least 32 characters; recognised on that page and nowhere else. Unset, the page answers an administrator's session only — never an anonymous caller. See [Monitoring](../administration/monitoring.md). |
 | `VECTISPIRE_METRICS_SCRAPE_TOKEN_FILE` | *none* | The same token from a file, read again at each scrape; it wins over the variable. **Prefer this in production.** An unreadable file stops the application. |
 
@@ -261,7 +275,7 @@ never starts.
 
 | Variable | Notes |
 |---|---|
-| `VECTISPIRE_URL` | The control plane the agent polls. |
+| `VECTISPIRE_URL` | The control plane the agent polls, `https://`. Vectispire 2.0's (Rust) agent also reads it as `VECTISPIRE_AGENT_URL`, and **refuses to start on plain `http://`** unless the host is this machine — `localhost`, `127.0.0.0/8` or `[::1]` —: the key it sends on every poll and the results it returns would cross the network in clear. There is no setting to allow it. A control plane whose certificate comes from a private CA: `VECTISPIRE_TLS_CA_BUNDLE`, the CA's PEM file. A URL with a user name, a password, a query or a fragment is refused as well. |
 | `VECTISPIRE_AGENT_TOKEN` | An API key with the `agent` scope, shown once at creation. |
 | `VECTISPIRE_AGENT_WAIT` | How long one poll waits for work, `30s` by default; the server holds the request, so a queued scan leaves within the second. Between `1s` and `5m`. |
 | `VECTISPIRE_AGENT_RETRY` | How long the agent waits before polling again after a failed poll, `10s`. Between `1s` and `5m`. |

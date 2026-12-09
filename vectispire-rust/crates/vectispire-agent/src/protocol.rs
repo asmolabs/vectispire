@@ -245,6 +245,22 @@ impl Client {
             // proxy redirecting HTTP to HTTPS fails the agent loudly, which is the right outcome.
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(15));
+        if config.url.is_cleartext() {
+            // Plain HTTP is accepted to this machine only (`ControlPlaneUrl`); an `HTTP_PROXY` in the
+            // environment would otherwise carry the key, in clear, to a proxy on another host.
+            builder = builder.no_proxy();
+        }
+        if config.url.is_named_localhost() {
+            // `localhost` was accepted by its name: it is never handed to a resolver, so the connection
+            // goes where the start's decision assumed. Port 0: the URL's own port is used.
+            builder = builder.resolve_to_addrs(
+                "localhost",
+                &[
+                    std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, 0)),
+                    std::net::SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0)),
+                ],
+            );
+        }
         if let Some(ca) = &config.trust {
             // In place of the public roots, never beside them: a certificate some public CA issued for the
             // control plane's name does not pass. The name is verified either way.
@@ -256,7 +272,7 @@ impl Client {
         }
         Ok(Self {
             http: builder.build()?,
-            base: config.url.clone(),
+            base: config.url.as_str().to_owned(),
             token: config.token.clone(),
             trust: config.trust.clone(),
         })

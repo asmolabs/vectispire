@@ -48,6 +48,15 @@ scope and **no database access** — that is a security property rather than a d
 agent with a database connection would also need `ENCRYPTION_KEY`, which is the ability to
 decrypt every deploy key Vectispire holds.
 
+**The control plane is reached over HTTPS.** The agent sends its key on every poll and returns the
+results that resolve a target's backlog; over plain HTTP, anyone on the path reads the one and
+rewrites the other. Vectispire 2.0's (Rust) agent **refuses to start** on an `http://` address
+unless it names the agent's own machine (`localhost`, `127.0.0.0/8`, `[::1]`), and no setting
+lifts the refusal: put the control plane behind a TLS proxy and give the agent its `https://`
+address — with `VECTISPIRE_TLS_CA_BUNDLE` set to the CA's PEM file when the certificate comes from
+a private CA. The composition's `with-agent` profile still reaches the control plane at
+`http://control-plane:3180`: it is for evaluating the 1.x agent, and a 2.0 agent refuses it.
+
 In the shipped composition the agent reaches only the API and a daemon proxy of its own; the
 database and the control plane's proxy are on networks it is not attached to. That keeps it from
 *asking* for the key — it does not make one host two: both proxies reach the same daemon, and

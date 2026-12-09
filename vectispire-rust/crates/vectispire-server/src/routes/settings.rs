@@ -19,7 +19,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use std::sync::Arc;
-use vectispire_crypto::{Context, FORMAT_PREFIX, SecretState, open_with_any};
+use vectispire_crypto::{Context, SecretState, is_ciphertext};
 use vectispire_domain::ai::{EndpointCheck, Reader};
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::outbound::Policy;
@@ -32,9 +32,6 @@ use vectispire_domain::settings::{
 use vectispire_domain::siem::SecurityEventType;
 use vectispire_domain::text::java_trim;
 use vectispire_storage::settings_admin::{self as store, ChannelOff};
-
-/// A sealed value Vault holds: not opened by this build.
-const VAULT_PREFIX: &str = "vault:";
 
 /// The problem a disabled integration is refused with: its key as a member, so a screen names it in
 /// its own language.
@@ -156,15 +153,15 @@ async fn hold_internal(state: &AppState, provider: AiProvider, url: &str) -> Api
 
 /// Whether a stored credential is one this installation can use: a clear value written before it was
 /// encrypted still is; a sealed one only if a configured key opens it.
-fn opens(state: &AppState, stored: &str, context: &Context) -> bool {
+async fn opens(state: &AppState, stored: &str, context: &Context) -> bool {
     let stored = java_trim(stored);
     if stored.is_empty() {
         return false;
     }
-    if !stored.starts_with(FORMAT_PREFIX) && !stored.starts_with(VAULT_PREFIX) {
+    if !is_ciphertext(stored) {
         return true;
     }
-    open_with_any(&state.keys, stored, context).state != SecretState::Unreadable
+    state.keys.open(stored, context).await.state != SecretState::Unreadable
 }
 
 const fn context(credential: Credential) -> fn() -> Context {
@@ -184,7 +181,7 @@ async fn store_credential(
 ) -> ApiResult<bool> {
     let kind = credential.credential;
     let stored = match &credential.value {
-        Some(plain) => super::credentials::sealed(state, plain, &context(kind)())?,
+        Some(plain) => super::credentials::sealed(state, plain, &context(kind)()).await?,
         None => String::new(),
     };
     store::put_credential(
@@ -240,7 +237,8 @@ pub async fn ticket_token(
         &state,
         snapshot.value(Setting::TicketToken),
         &Context::ticket_token(),
-    );
+    )
+    .await;
     Ok(Json(token_state(&state, configured).await?))
 }
 
@@ -318,7 +316,7 @@ pub async fn ticket_webhook_secret(
 ) -> ApiResult<Json<CredentialState>> {
     let stored = stored(&state, Setting::TicketWebhookSecret).await?;
     Ok(Json(CredentialState {
-        configured: opens(&state, &stored, &Context::ticket_webhook_secret()),
+        configured: opens(&state, &stored, &Context::ticket_webhook_secret()).await,
     }))
 }
 

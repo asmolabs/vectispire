@@ -17,19 +17,10 @@ the Java database stays exactly as Java left it.
 - **The keys.** Have the Java control plane's `ENCRYPTION_KEY` (and `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`,
   if a rotation was under way). The conversion copies every sealed value as it is; Vectispire 2 opens them
   with the same key, and the conversion counts, on both sides, how many open under it.
-- **An empty database for Vectispire 2**, MySQL (8.4 LTS or 9.x) or PostgreSQL (17 or later), with a user
-  allowed to create tables. It may be on the other engine than the Java one: MySQL → PostgreSQL and back
-  are both converted.
-
-```sql
--- MySQL
-create database vectispire2 character set utf8mb4 collate utf8mb4_0900_ai_ci;
-create user 'vectispire2'@'%' identified by '…';
-grant all on vectispire2.* to 'vectispire2'@'%';
--- PostgreSQL
-create user vectispire2 password '…';
-create database vectispire2 owner vectispire2;
-```
+- **An empty database for Vectispire 2**, MySQL (8.4 LTS or 9.x) or PostgreSQL (17 or later). It may be on
+  the other engine than the Java one: MySQL → PostgreSQL and back are both converted. Create it with the two
+  accounts [Database accounts and their privileges](#database-accounts-and-their-privileges) describes: the
+  schema's owner converts into it, the application's account runs Vectispire 2 on it.
 
 ## 2. Stop Java, then back up
 
@@ -43,8 +34,8 @@ create database vectispire2 owner vectispire2;
 
 ```bash
 export ENCRYPTION_KEY=…                       # the Java control plane's
-export VECTISPIRE_MIGRATE_FROM_USER=vectispire VECTISPIRE_MIGRATE_FROM_PASSWORD_FILE=/run/secrets/java_db
-export VECTISPIRE_MIGRATE_TO_USER=vectispire2  VECTISPIRE_MIGRATE_TO_PASSWORD_FILE=/run/secrets/rust_db
+export VECTISPIRE_MIGRATE_FROM_USER=vectispire_reader VECTISPIRE_MIGRATE_FROM_PASSWORD_FILE=/run/secrets/java_db
+export VECTISPIRE_MIGRATE_TO_USER=vectispire_owner   VECTISPIRE_MIGRATE_TO_PASSWORD_FILE=/run/secrets/rust_db
 vectispire migrate --from jdbc:mysql://db:3306/vectispire --to jdbc:postgresql://pg:5432/vectispire2
 ```
 
@@ -58,7 +49,9 @@ vectispire migrate --from jdbc:mysql://db:3306/vectispire --to jdbc:postgresql:/
   neither on this machine nor reached by a one-label (container) name **requires TLS**; add `sslMode=DISABLED`
   (MySQL) or `sslmode=disable` (PostgreSQL) to connect without it on purpose. Any other option in the URL is
   refused, by name: nothing in it is ignored silently.
-- The source user only needs to read; a read-only account is a good idea.
+- The source user only needs to read: `SELECT` on MySQL; `SELECT` and `REFERENCES` on PostgreSQL, which
+  shows a table's keys only to an account holding more than `SELECT` on it
+  ([the statements](#database-accounts-and-their-privileges)). The target user is the schema's owner.
 
 The log goes to standard output, a line per step, each table with its row count:
 
@@ -98,7 +91,8 @@ schema's columns keep whole seconds, so PostgreSQL's fractions of a second are d
 ## 4. Start Vectispire 2
 
 Point Vectispire 2 at the converted database (`VECTISPIRE_DB_URL`, `VECTISPIRE_DB_USER`,
-`VECTISPIRE_DB_PASSWORD`) with the **same** `ENCRYPTION_KEY`. Keep `VECTISPIRE_AUDIT_MIRROR` pointing at the
+`VECTISPIRE_DB_PASSWORD`) as the **application's account**, not the schema's owner
+([below](#database-accounts-and-their-privileges)), with the **same** `ENCRYPTION_KEY`. Keep `VECTISPIRE_AUDIT_MIRROR` pointing at the
 same mirror file: the chain's entries and hashes were copied unchanged. Everyone signs in with the same
 password; API keys keep working; sessions open at the switch remain valid until they expire.
 
@@ -167,6 +161,93 @@ are `git`'s, which reads `SSL_CERT_FILE` and `SSL_CERT_DIR` for a forge behind a
 
 Stop Vectispire 2 and its agent, restore the backup of step 2 (the Java database, its mirror), start the
 Java control plane and its agent again. Anything done in Vectispire 2 since the switch is not carried back.
+
+## Database accounts and their privileges
+
+Vectispire 2 uses two accounts on its database, and the conversion a third on Java's. None needs a
+privilege on the server as a whole — no `SUPER`, `PROCESS`, `FILE` or `CREATE USER` on MySQL, no superuser,
+`CREATEDB` or `CREATEROLE` on PostgreSQL — and none creates a database: Vectispire creates databases only in
+its test suites.
+
+| Account | Used for | Allowed to |
+|---|---|---|
+| the schema's owner (`vectispire_owner` below) | `vectispire migrate --to`, and the first start of a version that brings new migrations | read and write rows, and change the schema |
+| the application's (`vectispire_app`) | every other start, and Vectispire 2 while it runs | read and write rows — nothing on the schema |
+| the conversion's reader (`vectispire_reader`) | `vectispire migrate --from` | read the Java database |
+
+**Why the application's account needs no more.** Running, Vectispire 2 sends `select` (some `for update`),
+`insert`, `update` and `delete`, takes named locks that need no privilege (`get_lock` on MySQL,
+`pg_advisory_lock` on PostgreSQL) and, on PostgreSQL, `lock table t_user` when it creates the first account,
+which `update` on the table allows. Every `create` and `alter` is a migration's. At each start it reads its
+schema's history and applies the migrations the database lacks: on a database already up to date that is a
+read, so the application's account starts it.
+
+```sql
+-- MySQL: the schema's grants cover the tables later migrations create.
+create database vectispire2 character set utf8mb4 collate utf8mb4_0900_ai_ci;
+create user 'vectispire_owner'@'%' identified by '…';
+grant select, insert, update, delete, create, alter, index, references, drop
+  on vectispire2.* to 'vectispire_owner'@'%';
+create user 'vectispire_app'@'%' identified by '…';
+grant select, insert, update, delete on vectispire2.* to 'vectispire_app'@'%';
+
+-- PostgreSQL (17 or later): the owner owns the database, so its `public` schema.
+create role vectispire_owner login password '…';
+create role vectispire_app login password '…';
+create database vectispire2 owner vectispire_owner;
+\c vectispire2
+revoke all on database vectispire2 from public;
+revoke create on schema public from public;
+grant connect on database vectispire2 to vectispire_app;
+grant usage on schema public to vectispire_app;
+-- what the owner creates from now on, the application may use:
+alter default privileges for role vectispire_owner in schema public
+  grant select, insert, update, delete on tables to vectispire_app;
+alter default privileges for role vectispire_owner in schema public
+  grant usage on sequences to vectispire_app;
+-- and, on a database whose tables already exist (converted before these lines ran):
+grant select, insert, update, delete on all tables in schema public to vectispire_app;
+grant usage on all sequences in schema public to vectispire_app;
+```
+
+- **The owner's list is the migrations' own.** Today's need `create`, `alter`, `index` (a `create index`) and
+  `references` (a foreign key) on MySQL — refused without either one, the start names the privilege. `drop`
+  is not used by any migration yet; it is in the list so that a release that drops a table does not stop
+  there. On PostgreSQL the owner of the database owns its schema and needs nothing else.
+- **The application's sequences** (PostgreSQL): `usage` lets an insert draw the next identifier
+  (`t_issue_ticket`'s, a sequence of its own); without it, linking an issue to a ticket is refused.
+- **The conversion's reader**: `select` on the Java database on MySQL. On PostgreSQL, `select` **and**
+  `references` on its tables: PostgreSQL shows a table's keys in `information_schema` only to an account
+  holding a privilege other than `select` on it, and the conversion reads every table's primary key there.
+  `references` lets the account declare a foreign key towards those tables from a table of its own, which it
+  cannot create where `create` was revoked from it; it changes no row.
+
+  ```sql
+  -- MySQL
+  create user 'vectispire_reader'@'%' identified by '…';
+  grant select on vectispire.* to 'vectispire_reader'@'%';
+  -- PostgreSQL, connected to the Java database
+  create role vectispire_reader login password '…';
+  grant connect on database vectispire to vectispire_reader;
+  grant usage on schema public to vectispire_reader;
+  grant select, references on all tables in schema public to vectispire_reader;
+  ```
+
+  A Java database older than V102 is brought up to it by Java's own migrations after the copy, on the
+  target: on MySQL, from a database older than V65, the owner then also needs `create routine` and
+  `alter routine` (V65 drops duplicated foreign keys with a procedure it removes after). This path was not
+  exercised with these grants; bringing Java to 1.0 final first avoids it.
+
+**Upgrading.** Stop every instance, start one with the owner's credentials (`VECTISPIRE_DB_USER`,
+`VECTISPIRE_DB_PASSWORD`) until its log says `schema up to date`, stop it, and start the instances with the
+application's account again. Started by mistake with the application's account, a new version stops at the
+first statement its account may not run, writing nothing: the owner's start then applies the migration.
+
+These grants were exercised on MySQL 9.4 and PostgreSQL 17.6: a fresh installation migrated by the owner,
+the application's account starting on it — the first account created, sign-in, a password change, a
+solution, an integration key issued and used, the audit chain verified, the maintenance tick's threat-feed
+writes — and refused at start on an empty database; `vectispire migrate` from each engine with the reader into
+a target owned by the owner, and the application's account starting on the result.
 
 ## For developers: supporting a newer Java version
 

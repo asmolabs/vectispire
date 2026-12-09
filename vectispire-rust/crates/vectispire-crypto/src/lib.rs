@@ -16,6 +16,7 @@ pub mod sealing;
 pub mod signing_record;
 mod token;
 pub mod totp;
+pub mod transit;
 
 pub use cipher::{Context, Decrypted, FORMAT_PREFIX, SecretState, open, open_with_any, seal};
 pub use key::{EncryptionKey, KeyError, MIN_PASSPHRASE_LENGTH};
@@ -27,6 +28,14 @@ pub use token::{
     API_KEY_PREFIX_LENGTH, HANDOFF_KEY_PREFIX, IssuedApiKey, IssuedToken, handoff_hash_of,
     issue_api_key, issue_session_token, random_bytes, session_hash_of,
 };
+
+/// Whether a stored value is a ciphertext of either kind this control plane reads — `v2:` (the local key) or
+/// `vault:` (Vault Transit) — Java's `EncryptionService.isCiphertext`. Anything else was stored before it was
+/// encrypted. A `vault:` value read as a clear one would hand its ciphertext to a tracker as its token.
+#[must_use]
+pub fn is_ciphertext(stored: &str) -> bool {
+    stored.starts_with(FORMAT_PREFIX) || transit::is_transit(stored)
+}
 
 /// Compares two secrets without stopping at the first differing byte, whose position an
 /// ordinary comparison leaks through its duration.

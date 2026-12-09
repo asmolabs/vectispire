@@ -23,7 +23,7 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 use std::collections::HashMap;
 use uuid::Uuid;
-use vectispire_crypto::{Context, SecretState, open_with_any};
+use vectispire_crypto::{Context, SecretState};
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::credentials::EncryptionState;
 use vectispire_domain::forges::discovery::{
@@ -111,14 +111,16 @@ async fn require_enabled(state: &AppState, kind: ForgeKind) -> ApiResult<()> {
     }
 }
 
-fn encryption_state(state: &AppState, connection: &StoredConnection) -> EncryptionState {
-    open_with_any(
-        &state.keys,
-        &connection.sealed_token,
-        &Context::forge_connection(&connection.id.to_string()),
-    )
-    .state
-    .into()
+async fn encryption_state(state: &AppState, connection: &StoredConnection) -> EncryptionState {
+    state
+        .keys
+        .open(
+            &connection.sealed_token,
+            &Context::forge_connection(&connection.id.to_string()),
+        )
+        .await
+        .state
+        .into()
 }
 
 async fn view(state: &AppState, connection: &StoredConnection) -> ApiResult<ForgeConnectionView> {
@@ -133,7 +135,7 @@ async fn view(state: &AppState, connection: &StoredConnection) -> ApiResult<Forg
         .unwrap_or(0);
     Ok(ForgeConnectionView::of(
         connection,
-        encryption_state(state, connection),
+        encryption_state(state, connection).await,
         enabled,
         latest,
         imported,
@@ -209,7 +211,7 @@ pub async fn list(
         let enabled = integrations::is_enabled(&state.db, connection.kind.integration()).await?;
         views.push(ForgeConnectionView::of(
             connection,
-            encryption_state(&state, connection),
+            encryption_state(&state, connection).await,
             enabled,
             latest.get(&connection.id).cloned(),
             imported.get(&connection.id).copied().unwrap_or(0),
@@ -277,7 +279,8 @@ pub async fn create(
             &state,
             token.expose(),
             &Context::forge_connection(&id.to_string()),
-        )?,
+        )
+        .await?,
         credential_kind: String::new(),
         scopes: None,
         can_write: None,
@@ -332,7 +335,8 @@ pub async fn replace_token(
         &state,
         token.expose(),
         &Context::forge_connection(&connection.id.to_string()),
-    )?;
+    )
+    .await?;
     connection.apply(&probed, now);
     connection.updated_at = now;
     connection.updated_by = caller.actor();
@@ -395,7 +399,7 @@ pub async fn update(
     }
     let trust_changed = internal != connection.internal_network || pem != connection.ca_pem;
     let context = Context::forge_connection(&connection.id.to_string());
-    let opened = open_with_any(&state.keys, &connection.sealed_token, &context);
+    let opened = state.keys.open(&connection.sealed_token, &context).await;
     if trust_changed {
         if opened.state == SecretState::Unreadable {
             return Err(ApiError::bad_request(
@@ -414,10 +418,11 @@ pub async fn update(
         .await?;
         connection.apply(&probed, now);
     }
-    // Re-sealed only under a current key: an edit made while only previous keys are set keeps the token as it is.
-    let resealed = opened.state == SecretState::PreviousKey && state.keys.current().is_some();
+    // Re-sealed only under a current key (or Vault): an edit made while only previous keys are set keeps the
+    // token as it is.
+    let resealed = opened.state == SecretState::PreviousKey && state.keys.can_seal();
     if resealed {
-        connection.sealed_token = sealed(&state, &opened.plain, &context)?;
+        connection.sealed_token = sealed(&state, &opened.plain, &context).await?;
     }
     let previous = std::mem::replace(&mut connection.name, name);
     connection.internal_network = internal;

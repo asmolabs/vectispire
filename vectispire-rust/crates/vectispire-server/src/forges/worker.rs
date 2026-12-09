@@ -21,7 +21,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use uuid::Uuid;
-use vectispire_crypto::{Context, SecretState, open_with_any};
+use vectispire_crypto::{Context, SecretState};
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::forges::discovery::{
     CANDIDATES, DiscoveredRepository, DiscoveryReason, DiscoveryState, LANGUAGE_LENGTH, LEASE,
@@ -538,11 +538,13 @@ async fn open(state: &AppState, connection: Uuid) -> Result<(Target, String), St
             format!("{unusable} Replace the CA on the connection."),
         )
     })?;
-    let opened = open_with_any(
-        &state.keys,
-        &stored.sealed_token,
-        &Context::forge_connection(&connection.to_string()),
-    );
+    let opened = state
+        .keys
+        .open(
+            &stored.sealed_token,
+            &Context::forge_connection(&connection.to_string()),
+        )
+        .await;
     if opened.state == SecretState::Unreadable {
         return Err(Stop::Listing(
             DiscoveryReason::ConnectionUnusable,

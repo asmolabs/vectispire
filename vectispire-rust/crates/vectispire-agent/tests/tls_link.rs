@@ -105,9 +105,16 @@ fn the_bundle_is_read_at_the_start_and_refused_in_its_words() {
         refused("https://vectispire.internal", common::LEAF),
         "VECTISPIRE_TLS_CA_BUNDLE: \"CN=localhost\" is not a certificate authority (its basic constraints do not say CA): pin the CA that issued the control plane's certificate, not the control plane's own."
     );
+    // Plain HTTP is accepted to this machine only, and a CA pinned for it is still a mistake.
     assert_eq!(
-        refused("http://vectispire.internal", common::CA),
+        refused("http://127.0.0.1:3180", common::CA),
         "VECTISPIRE_TLS_CA_BUNDLE: a CA is pinned for the control plane and VECTISPIRE_AGENT_URL is plain HTTP: nothing would be verified against it"
+    );
+    // To another host, the URL is refused first, and the refusal names the remedy.
+    assert!(
+        refused("http://vectispire.internal", common::CA).starts_with(
+            "VECTISPIRE_AGENT_URL: plain HTTP to vectispire.internal, which is not this machine"
+        )
     );
     let unreadable = AgentConfig::from_lookup(
         &|name| match name {

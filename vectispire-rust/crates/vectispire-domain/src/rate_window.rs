@@ -36,6 +36,22 @@ pub struct Ceiling {
 #[error("a rate window lasts at least a millisecond")]
 pub struct TooShort;
 
+/// A webhook ceiling a deployment asked for that would not be one — refused at start, never replaced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum OutOfBounds {
+    #[error(
+        "{0} deliveries per window: at least 1 — a ceiling of zero refuses every tracker, and the webhook is switched off by clearing its secret, not by its ceiling"
+    )]
+    TooFewHits(i64),
+    #[error(
+        "{0} deliveries per window: at most {max} — past that the ceiling stops no flood",
+        max = Ceiling::MAX_WEBHOOK_HITS
+    )]
+    TooManyHits(i64),
+    #[error("the window lasts between one second and one hour — {0} ms is outside")]
+    Window(i64),
+}
+
 impl Ceiling {
     /// `SecurityLimits`' shipped webhook ceiling: 300 a minute — a bulk edit in a tracker is a few
     /// hundred deliveries in a minute from one of its addresses, and a refused one is lost unless retried.
@@ -43,6 +59,30 @@ impl Ceiling {
         hits: NonZeroU32::MIN.saturating_add(299),
         length_millis: 60_000,
     };
+
+    /// The most deliveries per window a deployment may allow one address.
+    pub const MAX_WEBHOOK_HITS: u32 = 100_000;
+
+    /// The webhook's ceiling as a deployment sets it (`VECTISPIRE_WEBHOOK_REQUESTS_PER_WINDOW`,
+    /// `VECTISPIRE_WEBHOOK_REQUEST_WINDOW`): `1..=`[`Self::MAX_WEBHOOK_HITS`] deliveries in a window of one
+    /// second to one hour. **Refused, never replaced**: Java read zero or a negative count as its shipped
+    /// 300, so a deployment that meant "none" got the default without a word; and a window of a day would
+    /// answer a refused tracker `Retry-After` in hours, losing its deliveries.
+    pub fn webhook(hits: i64, length: Duration) -> Result<Self, OutOfBounds> {
+        let hits = match u32::try_from(hits).ok().and_then(NonZeroU32::new) {
+            Some(n) if n.get() <= Self::MAX_WEBHOOK_HITS => n,
+            _ if hits > 0 => return Err(OutOfBounds::TooManyHits(hits)),
+            _ => return Err(OutOfBounds::TooFewHits(hits)),
+        };
+        let millis = i64::try_from(length.whole_milliseconds()).unwrap_or(i64::MAX);
+        if !(1_000..=3_600_000).contains(&millis) {
+            return Err(OutOfBounds::Window(millis));
+        }
+        Ok(Self {
+            hits,
+            length_millis: millis,
+        })
+    }
 
     pub fn new(hits: NonZeroU32, length: Duration) -> Result<Self, TooShort> {
         let length_millis = i64::try_from(length.whole_milliseconds()).map_err(|_| TooShort)?;
@@ -181,6 +221,49 @@ mod tests {
         assert_eq!(ceiling.admits(&window, 3, now), Err(49));
         // Never zero, even in the window's last instant.
         assert_eq!(ceiling.admits(&window, 3, at(59_999)), Err(1));
+    }
+
+    #[test]
+    fn a_deployments_webhook_ceiling_is_bounded_and_never_replaced() {
+        let minute = Duration::minutes(1);
+        assert_eq!(Ceiling::webhook(300, minute), Ok(Ceiling::WEBHOOK));
+        assert_eq!(
+            Ceiling::webhook(1, Duration::seconds(1)).map(|c| (c.hits(), c.length())),
+            Ok((1, Duration::seconds(1)))
+        );
+        assert_eq!(
+            Ceiling::webhook(100_000, Duration::hours(1)).map(Ceiling::hits),
+            Ok(100_000)
+        );
+        assert_eq!(Ceiling::webhook(0, minute), Err(OutOfBounds::TooFewHits(0)));
+        assert_eq!(
+            Ceiling::webhook(-5, minute),
+            Err(OutOfBounds::TooFewHits(-5))
+        );
+        assert_eq!(
+            Ceiling::webhook(100_001, minute),
+            Err(OutOfBounds::TooManyHits(100_001))
+        );
+        assert_eq!(
+            Ceiling::webhook(i64::MAX, minute),
+            Err(OutOfBounds::TooManyHits(i64::MAX))
+        );
+        assert_eq!(
+            Ceiling::webhook(300, Duration::milliseconds(999)),
+            Err(OutOfBounds::Window(999))
+        );
+        assert_eq!(
+            Ceiling::webhook(300, Duration::hours(1) + Duration::milliseconds(1)),
+            Err(OutOfBounds::Window(3_600_001))
+        );
+        assert_eq!(
+            Ceiling::webhook(300, Duration::seconds(-60)),
+            Err(OutOfBounds::Window(-60_000))
+        );
+        assert_eq!(
+            OutOfBounds::TooFewHits(0).to_string(),
+            "0 deliveries per window: at least 1 — a ceiling of zero refuses every tracker, and the webhook is switched off by clearing its secret, not by its ceiling"
+        );
     }
 
     #[test]

@@ -13,6 +13,8 @@ export, CC BY-SA 4.0), ``assessment.py`` (how each level 1 and 2 requirement is 
 - a level 1 or 2 requirement matches no rule, or a rule matches no requirement;
 - a proof names a file that does not exist, or a test function that the file does not define —
   a register citing a test that was renamed away is a register that lies;
+- an annex cites a limit (`` `domain/team.rs:MAX_NAME_LENGTH = 100` ``) the code no longer defines, or
+  defines with another value — the validation rules and the upload table are only true while they hold;
 - the generated registers differ from what is on disk.
 """
 
@@ -149,6 +151,50 @@ def check_proofs(errors):
                     errors.append(f"{key}: {path} defines no fn {name}")
 
 
+# `domain/team.rs:MAX_NAME_LENGTH = 100`, `domain/paging.rs:ListWindow::MAX_LIMIT`,
+# `domain/imports/test_report.rs:ZipBounds::READER.entries = 5_000`: a crate's source file, a name it defines
+# (the last `::` segment), optionally a field of that constant's struct literal and the value written there.
+CITED = re.compile(r"`(domain|server|storage|crypto|agent|ui)/([\w/]+\.rs):((?:\w+::)*\w+)(?:\.(\w+))?(?: = ([^`]+))?`")
+NUMBER = re.compile(r"[0-9_ *+()]+")
+
+
+def number(expression):
+    """An integer literal or a product/sum of them, as code and annex both write limits; None otherwise."""
+    expression = expression.strip()
+    if not NUMBER.fullmatch(expression):
+        return None
+    return eval(expression.replace("_", ""), {"__builtins__": {}})  # digits and operators only, matched above
+
+
+def check_annex_citations(errors):
+    for lang in ("en", "fr"):
+        text = (HERE / f"annexes.{lang}.md").read_text(encoding="utf-8")
+        for crate, path, name, field, value in CITED.findall(text):
+            cited = f"{crate}/{path}:{name}"
+            file = RUST / "crates" / f"vectispire-{crate}" / "src" / path
+            if not file.exists():
+                errors.append(f"annexes.{lang}.md: {cited}: no file {file.relative_to(RUST)}")
+                continue
+            source = file.read_text(encoding="utf-8")
+            last = name.split("::")[-1]
+            definition = re.search(rf"\b(?:const|static)\s+{last}\s*:[^=]*=\s*([^;]+);", source)
+            if definition is None:
+                if value or field or not re.search(rf"\b(?:struct|enum|fn|mod|trait|type)\s+{last}\b", source):
+                    errors.append(f"annexes.{lang}.md: {cited}: {path} defines no {last}")
+                continue
+            if not value:
+                continue
+            written = definition.group(1)
+            if field:
+                inner = re.search(rf"\b{field}\s*:\s*([^,}}]+)", written)
+                if inner is None:
+                    errors.append(f"annexes.{lang}.md: {cited}.{field}: no field {field} in {last}")
+                    continue
+                written = inner.group(1)
+            if number(written) is None or number(written) != number(value):
+                errors.append(f"annexes.{lang}.md: {cited} is `{written.strip()}` in the code, the annex says {value}")
+
+
 def render(lang, requirements, annexes):
     t = TEXT[lang]
     selected = [r for r in requirements if r["L"] in ("1", "2")]
@@ -248,6 +294,7 @@ def main():
     for key in sorted(set(RULES) - used):
         errors.append(f"rule {key} matches no level 1 or 2 requirement")
     check_proofs(errors)
+    check_annex_citations(errors)
 
     if errors:
         print("\n".join(errors), file=sys.stderr)

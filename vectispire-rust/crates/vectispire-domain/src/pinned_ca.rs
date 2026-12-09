@@ -66,6 +66,12 @@ impl Subject {
         field: "The mail relay's CA",
         server: "the mail relay",
     };
+    /// `VECTISPIRE_ENCRYPTION_VAULT_CA`: the key management server — Rust's own, Java trusted the JVM's
+    /// `cacerts`.
+    pub const KEY_MANAGEMENT: Self = Self {
+        field: "The Vault server's CA",
+        server: "the Vault server",
+    };
     /// The identity provider's (`VECTISPIRE_OIDC_CA`) — Rust's own: Java's client trusted the JVM's store,
     /// replaced as a whole by `-Djavax.net.ssl.trustStore`.
     pub const IDENTITY_PROVIDER: Self = Self {

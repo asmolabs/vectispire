@@ -25,7 +25,7 @@ use super::probe::Target;
 use crate::state::AppState;
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap, HashSet};
-use vectispire_crypto::{Context, SecretState, open_with_any};
+use vectispire_crypto::{Context, SecretState};
 use vectispire_domain::checklists::measurement::{
     ChangeReviewEvidence, MergedChange, ReviewHistory, ReviewSettings,
 };
@@ -308,11 +308,13 @@ async fn attempt(
             return write(ReviewState::Unreadable, Some(link), unreadable(why), None).await;
         }
     };
-    let opened = open_with_any(
-        &state.keys,
-        &connection.sealed_token,
-        &Context::forge_connection(&link.connection.to_string()),
-    );
+    let opened = state
+        .keys
+        .open(
+            &connection.sealed_token,
+            &Context::forge_connection(&link.connection.to_string()),
+        )
+        .await;
     if opened.state == SecretState::Unreadable {
         let why = "the connection's token can no longer be decrypted by any configured key: replace it on the connection".to_owned();
         return write(ReviewState::Unreadable, Some(link), unreadable(why), None).await;

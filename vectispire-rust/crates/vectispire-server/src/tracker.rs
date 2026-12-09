@@ -21,7 +21,7 @@ use crate::pinned::{Call, Method, Response};
 use crate::send::SendError;
 use crate::state::AppState;
 use std::sync::Mutex;
-use vectispire_crypto::{Context, FORMAT_PREFIX, SecretState, open_with_any};
+use vectispire_crypto::{Context, SecretState, is_ciphertext};
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::pinned_ca::{PinnedCa, Refused};
@@ -64,7 +64,7 @@ impl Tracker {
     pub async fn load(state: &AppState) -> vectispire_storage::Result<(Self, Snapshot)> {
         let snapshot = settings_admin::snapshot(&state.db).await?;
         let config = TrackerConfig::of(&snapshot);
-        let token = readable_token(state, snapshot.value(Setting::TicketToken));
+        let token = readable_token(state, snapshot.value(Setting::TicketToken)).await;
         let trust = config.trust(state.clock.now());
         Ok((
             Self {
@@ -256,21 +256,18 @@ impl Tracker {
 
 /// The token as stored, opened: `""` when none is set or no configured key opens it. A value written before
 /// the setting was encrypted is still the token, as Java's tolerant read keeps it.
-fn readable_token(state: &AppState, stored: &str) -> String {
+async fn readable_token(state: &AppState, stored: &str) -> String {
     let stored = stored.trim();
     if stored.is_empty() {
         return String::new();
     }
-    if !stored.starts_with(FORMAT_PREFIX) {
-        if stored.starts_with("vault:") {
-            return String::new();
-        }
+    if !is_ciphertext(stored) {
         tracing::warn!(
             "The tracker access token is stored in the clear: save it again to encrypt it."
         );
         return stored.to_owned();
     }
-    let opened = open_with_any(&state.keys, stored, &Context::ticket_token());
+    let opened = state.keys.open(stored, &Context::ticket_token()).await;
     if opened.state == SecretState::Unreadable {
         tracing::error!(
             "The tracker access token cannot be decrypted by any configured key: no ticket is opened or closed until it is set again."
@@ -363,7 +360,9 @@ async fn record_accepted(state: &AppState) -> vectispire_storage::Result<()> {
 async fn health(state: &AppState) -> vectispire_storage::Result<(TicketTokenState, Snapshot)> {
     let snapshot = settings_admin::snapshot(&state.db).await?;
     let rows = settings_admin::token_rows(&state.db).await?;
-    let configured = !readable_token(state, snapshot.value(Setting::TicketToken)).is_empty();
+    let configured = !readable_token(state, snapshot.value(Setting::TicketToken))
+        .await
+        .is_empty();
     Ok((
         TicketTokenState::read(configured, &rows, &snapshot),
         snapshot,

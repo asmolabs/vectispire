@@ -149,12 +149,27 @@ RULES = {
         f"{DOM}/src/wire.rs"),
 
     # ------------------------------------------------------- V2 Validation and Business Logic
-    "V2.1.1": rule("partial",
-        "Rules exist in code, each with its message — sign-in names (`AccountRules`'s grammar), `ListWindow`, password length, enumerations — and the routes in `openapi.json`. No single document lists them per field yet.",
-        "Les règles existent dans le code, chacune avec son message — noms de connexion (grammaire d'`AccountRules`), `ListWindow`, longueur des mots de passe, énumérations — et les routes dans `openapi.json`. Aucun document ne les liste encore champ par champ."),
-    "V2.1.2": rule("todo",
-        "Not documented. The only combined rule today is `limit`/`offset` (`ListWindow`).",
-        "Non documenté. La seule règle combinée aujourd'hui est `limit`/`offset` (`ListWindow`)."),
+    "V2.1.1": rule("done",
+        "This register's annex \"Input validation rules\" states where input becomes a type (`Body`, `Params`, `RawBody`, then a `TryFrom` or a `parse`), "
+        "the common rules (text stripped and bounded, refused rather than cut; enumerations exact; `ListWindow`; dates; outbound addresses) and each kind of "
+        "data with its format, length, enumeration or range and the type that enforces it; imported documents in \"Uploads and imports\". "
+        "`register.py --check` fails when a limit the annex cites (`domain/team.rs:MAX_NAME_LENGTH = 100`) is gone from the code or holds another value.",
+        "L'annexe « Règles de validation des entrées » de ce registre dit où une entrée devient un type (`Body`, `Params`, `RawBody`, puis un `TryFrom` ou "
+        "un `parse`), les règles communes (texte épuré et borné, refusé plutôt que coupé ; énumérations exactes ; `ListWindow` ; dates ; adresses sortantes) "
+        "et chaque sorte de donnée avec son format, sa longueur, son énumération ou son intervalle et le type qui l'impose ; les documents importés dans "
+        "« Téléversements et imports ». `register.py --check` échoue quand une limite que cite l'annexe (`domain/team.rs:MAX_NAME_LENGTH = 100`) a quitté "
+        "le code ou y vaut autre chose.",
+        "security/asvs/register.py"),
+    "V2.1.2": rule("done",
+        "This register's annex \"Combined and contextual rules\" lists what one field cannot say alone, each checked in the domain before anything is written: "
+        "`limit`/`offset`, date ranges, one target of two, triage status against justification and review date, four-eyes, a credential against its URL and "
+        "host, a key's restriction, a SARIF source's scope and tools, the SIEM protocol against its endpoint, header and CA, the statement of applicability, "
+        "the accounts that keep an administrator, the losses a rule set's activation must name, a checklist's edition.",
+        "L'annexe « Règles combinées et contextuelles » de ce registre liste ce qu'un champ ne peut pas dire seul, chaque règle vérifiée dans le domaine avant "
+        "toute écriture : `limit`/`offset`, intervalles de dates, une cible sur deux, statut de triage face à la justification et à la date de revue, double "
+        "validation, un identifiant face à son URL et à son hôte, la restriction d'une clé, la portée et les outils d'une source SARIF, le protocole SIEM face "
+        "à son point d'accès, son en-tête et son AC, la déclaration d'applicabilité, les comptes qui gardent un administrateur, les pertes que doit nommer "
+        "l'activation d'un jeu de règles, l'édition d'une checklist."),
     "V2.1.3": rule("done",
         "The limits are documented in this register's annex, \"Limits and anti-automation\".",
         "Les limites sont documentées dans l'annexe de ce registre, « Limites et anti-automatisation »."),
@@ -189,21 +204,23 @@ RULES = {
         "In place: the sign-in doors bucketed per address (Java's `LoginRateLimitFilter`, ten a minute, before any lookup) and the password throttle's ceilings, "
         "counted in `t_login_attempt` by every instance (V6.3.1); refused bearer credentials capped (Java's `BearerRateLimitFilter`: 60 refusals in 5 minutes per "
         "address, then 429 for every credentialed request from it, the emptying audited and signalled); every integration API key held to "
-        "`VECTISPIRE_API_KEY_REQUESTS_PER_MINUTE` requests a minute (600 unless set, `KeyBudget`, 429); the anonymous tracker webhook held to 300 deliveries a "
-        "minute per address before any secret is read; four Argon2 derivations at a time; a body ceiling on every route and a page ceiling on every list. "
+        "`VECTISPIRE_API_KEY_REQUESTS_PER_MINUTE` requests a minute (600 unless set, `KeyBudget`, 429); the anonymous tracker webhook held to `VECTISPIRE_WEBHOOK_REQUESTS_PER_WINDOW` deliveries per `VECTISPIRE_WEBHOOK_REQUEST_WINDOW` "
+        "(300 a minute unless set, bounded at start) per address before any secret is read; four Argon2 derivations at a time; a body ceiling on every route and a page ceiling on every list. "
         "Every per-address ceiling counts the client the trusted proxies resolve (V15.3.4). "
-        "Not in place, as in Java: a signed-in session's own requests are not counted, so a person may ask for documents "
-        "(PDFs, exports, evidence bundles) as fast as they like. Per process still, as Java's are: the doors' bucket, the bearer ceiling and the key's budget. "
-        "The webhook's ceiling is counted by every instance together in `t_rate_window` too, as Java counts it, so the configured figure is the deployment's.",
+        "The webhook's ceiling is counted by every instance together in `t_rate_window` too, as Java counts it, so the configured figure is the deployment's. "
+        "Still partial, for two gaps: a signed-in session's own requests are not counted (as in Java), so a person may ask for the costly documents "
+        "(PDFs, exports, evidence bundles) as fast as they like — nothing bounds one session's share of the server; and the doors' bucket, the bearer ceiling "
+        "and a key's budget are per process (as Java's are), so N instances admit N times the figure.",
         "En place : les portes de connexion limitées par adresse (`LoginRateLimitFilter` de Java, dix par minute, avant toute recherche) et les plafonds du "
         "throttle des mots de passe, comptés dans `t_login_attempt` par toutes les instances (V6.3.1) ; les identifiants porteurs refusés plafonnés "
         "(`BearerRateLimitFilter` de Java : 60 refus en 5 minutes par adresse, puis 429 pour toute requête munie d'un identifiant depuis celle-ci, l'épuisement "
         "audité et signalé) ; chaque clé d'API d'intégration tenue à `VECTISPIRE_API_KEY_REQUESTS_PER_MINUTE` requêtes par minute (600 par défaut, `KeyBudget`, "
-        "429) ; le webhook anonyme des trackers tenu à 300 livraisons par minute et par adresse avant toute lecture de secret ; quatre dérivations Argon2 à la fois ; "
+        "429) ; le webhook anonyme des trackers tenu à `VECTISPIRE_WEBHOOK_REQUESTS_PER_WINDOW` livraisons par `VECTISPIRE_WEBHOOK_REQUEST_WINDOW` (300 par minute par défaut, bornes vérifiées au démarrage) et par adresse avant toute lecture de secret ; quatre dérivations Argon2 à la fois ; "
         "un plafond de corps sur chaque route et de page sur chaque liste. Chaque plafond par adresse compte le client que résolvent les proxys de confiance (V15.3.4). "
-        "Pas en place, comme en Java : les requêtes d'une session connectée ne sont pas comptées, une personne peut donc demander des documents "
-        "(PDF, exports, lots de preuves) aussi vite qu'elle veut. Encore par processus, comme ceux de Java : le seau des portes, le plafond des porteurs et le "
-        "budget de clé. Le plafond du webhook est aussi compté par toutes les instances ensemble dans `t_rate_window`, comme Java le compte : le chiffre réglé est celui du déploiement.",
+        "Le plafond du webhook est aussi compté par toutes les instances ensemble dans `t_rate_window`, comme Java le compte : le chiffre réglé est celui du déploiement. "
+        "Encore partiel, pour deux manques : les requêtes d'une session connectée ne sont pas comptées (comme en Java), une personne peut donc demander les "
+        "documents coûteux (PDF, exports, lots de preuves) aussi vite qu'elle veut — rien ne borne la part du serveur qu'une session prend ; et le seau des "
+        "portes, le plafond des porteurs et le budget d'une clé sont par processus (comme ceux de Java) : N instances admettent N fois le chiffre.",
         f"{SRV}/tests/deployment_controls.rs (an_api_key_is_held_to_the_configured_budget, two_instances_count_the_same_failures), {SRV}/tests/inbound.rs (the_ceiling_is_the_deployments_not_each_instances), {DB} (two_instances_hitting_one_window_share_its_count)"),
     # ------------------------------------------------------------------ V3 Web Frontend Security
     "V3.2.1": rule("done",
@@ -283,9 +300,25 @@ RULES = {
         f"{AGT}/src/scanning/kubernetes/api.rs"),
 
     # ------------------------------------------------------------------ V5 File Handling
-    "V5.1.1": rule("partial",
-        "Each upload's types and ceilings are stated in ARCHITECTURE.md beside its module: the checklist workbook (an `.xlsx` only, 10 MiB, at most 200 entries, 20 MiB an entry and 50 MiB inflated, 100 to one), a checklist proof (any type, 25 MiB, stored opaque and served back only as an attachment), the imports' readers. Not yet gathered in one document per upload feature.",
-        "Les types et plafonds de chaque téléversement sont décrits dans ARCHITECTURE.md à côté de son module : le classeur de checklist (un `.xlsx` seulement, 10 Mio, au plus 200 entrées, 20 Mio par entrée et 50 Mio décompressés, 100 pour un), une preuve de checklist (tout type, 25 Mio, stockée opaque et rendue seulement en pièce jointe), les lecteurs des imports. Pas encore rassemblés en un document par fonction de téléversement."),
+    "V5.1.1": rule("done",
+        "This register's annex \"Uploads and imports\" lists every route that accepts a file or a document — SARIF, coverage, test reports and their zip, "
+        "build SBOMs, VEX, Semgrep rule sets, the checklist workbook, a checklist proof, the agent's result, the tracker webhook, and the 1 MiB of every other "
+        "route — with its accepted types and extensions, its size ceiling, an archive's entries and inflated size, its counts, and what a refusal answers "
+        "(415, 413, 400, nothing recorded). It says how a file is made safe to download: only a checklist proof is served back, as an "
+        "`application/octet-stream` attachment with `nosniff`, whatever its declared type; and that no antivirus runs on uploads. The ceilings it cites are "
+        "held to the code by `register.py --check`.",
+        "L'annexe « Téléversements et imports » de ce registre liste chaque route qui accepte un fichier ou un document — SARIF, couverture, rapports de "
+        "tests et leur zip, SBOM de build, VEX, jeux de règles Semgrep, le classeur de checklist, une preuve de checklist, le résultat de l'agent, le webhook "
+        "des outils de suivi, et le 1 Mio de toute autre route — avec ses types et extensions acceptés, son plafond de taille, les entrées et la taille "
+        "décompressée d'une archive, ses comptes, et ce que répond un refus (415, 413, 400, rien d'enregistré). Elle dit comment un fichier est rendu sûr au "
+        "téléchargement : seule une preuve de checklist est resservie, en pièce jointe `application/octet-stream` avec `nosniff`, quel que soit son type "
+        "déclaré ; et qu'aucun antivirus ne tourne sur les téléversements. Les plafonds qu'elle cite sont tenus au code par `register.py --check`.",
+        f"{SRV}/tests/imports.rs (the_ceilings_are_the_routes_own_and_refused_before_the_credential, a_body_declaring_no_length_is_counted_and_refused_past_the_ceiling, "
+        "reports_a_zip_bomb_is_refused_while_it_inflates_and_records_nothing), "
+        f"{DOM}/src/checklists/workbook/tests.rs (what_is_not_a_plain_xlsx_is_refused_before_a_cell_is_read, a_zip_bomb_is_refused_as_it_inflates), "
+        f"{DOM}/src/rule_set/tests.rs (a_file_past_its_ceiling_and_too_many_files_are_refused), "
+        f"{SRV}/tests/checklists.rs (a_project_checklist_is_opened_answered_proven_submitted_returned_and_signed_off_with_its_document), "
+        "security/asvs/register.py"),
     "V5.2.1": rule("done",
         "Every body has a ceiling counted as it is read (1 MiB by default; a checklist workbook 10 MiB, a checklist proof 25 MiB, each import its own), answered 413 past it; an archive is counted again as it inflates.",
         "Chaque corps a un plafond compté à la lecture (1 Mio par défaut ; un classeur de checklist 10 Mio, une preuve de checklist 25 Mio, chaque import le sien), 413 au-delà ; une archive est recomptée à la décompression.",
@@ -634,8 +667,8 @@ RULES = {
         "(`docs/*/KEY_ROTATION*`, written for Java and read the same here); a value opened under a previous key is re-sealed under the current one where Java re-seals it"
         " — a second factor at its next check, the document signing key at the next start — and otherwise when it is saved again, as in Java, which has no batch "
         "re-encryption either. Java's census is served (`GET /actuator/encryption`, an administrator's session): each of the twelve stores' values counted per key, "
-        "`rotationFinished` when none still needs a previous key, and the stores still depending on one named in the log at every start. Vault Transit is not "
-        "ported: a `vault:` value is counted unreadable, never opened.",
+        "`rotationFinished` when none still needs a previous key, and the stores still depending on one named in the log at every start. Under Vault Transit "
+        "custody a `vault:` value is opened by Vault, and a local `v2:` value is counted `previousKey` until it is re-sealed into Vault.",
         "La rotation est prise en charge (`ENCRYPTION_KEY` avec `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`, la clé courante d'abord, la clé qui a ouvert signalée ; "
         "**seule `ENCRYPTION_KEY` scelle** — des clés précédentes données sans elle ouvrent ce qu'elles ont scellé, ne scellent rien (`encryption-key-missing`) "
         "et ne sont jamais comptées `current`, `Keyring`) et "
@@ -643,7 +676,8 @@ RULES = {
         "rescelle — un second facteur à sa prochaine vérification, la clé de signature des documents au prochain démarrage — et sinon quand elle est enregistrée à "
         "nouveau, comme en Java, qui n'a pas non plus de rechiffrement par lots. Le recensement de Java est servi (`GET /actuator/encryption`, session "
         "d'administrateur) : les valeurs de chacun des douze magasins comptées par clé, `rotationFinished` quand aucune n'a plus besoin d'une clé précédente, et les "
-        "magasins qui en dépendent encore nommés au journal à chaque démarrage. Vault Transit n'est pas porté : une valeur `vault:` est comptée illisible, jamais ouverte.",
+        "magasins qui en dépendent encore nommés au journal à chaque démarrage. Sous la garde de Vault Transit, une valeur `vault:` est ouverte par Vault, et une valeur locale `v2:` est "
+        "comptée `previousKey` jusqu'à ce qu'elle soit rescellée dans Vault.",
         f"{CRY}/src/cipher.rs (tests::rotation_reports_which_key_opened), {CRY}/src/keyring.rs (tests::a_previous_key_never_seals_nor_reads_as_current), "
         f"{SRV}/src/config.rs (tests::a_previous_key_is_never_the_sealing_one), {SRV}/tests/credentials.rs (previous_keys_alone_open_but_never_seal), "
         f"{SRV}/tests/deployment_controls.rs (the_census_lists_every_store_and_a_rotation_in_progress)"),
@@ -673,7 +707,9 @@ RULES = {
     "V12.1.3": rule("na", "No mutual TLS.", "Pas de TLS mutuel."),
     "V12.2": rule("deviation", "See V12.1: the public certificate is the proxy's.", "Voir V12.1 : le certificat public est celui du proxy."),
     "V12.3.1": rule("partial",
-        "The agent speaks HTTPS through rustls, with certificate validation and no redirect; plain HTTP is allowed and logged as a warning. The database connection's TLS "
+        "The agent speaks HTTPS through rustls, with certificate validation and no redirect; plain HTTP to the control plane is accepted only on this machine's loopback "
+        "(`localhost`, pinned to 127.0.0.1 and ::1 rather than resolved, `127.0.0.0/8`, `[::1]`) and never through a proxy, and any other `http://` stops the agent "
+        "at start, naming the variable and the remedy (`https://`, `VECTISPIRE_TLS_CA_BUNDLE` for a private CA). The database connection's TLS "
         "options — the JDBC driver's and sqlx's — are translated, any other URL option stops the start, `VECTISPIRE_DB_SSL_MODE` and "
         "`VECTISPIRE_DB_SSL_ROOT_CERT` say it beside the URL, and with nothing said TLS is **required** for a host that is not loopback or a one-label "
         "(container) name; a loopback or container database keeps TLS when offered. The mail relay is spoken to over STARTTLS, required by default — a relay not offering it fails the send rather "
@@ -681,7 +717,9 @@ RULES = {
         "destinations (notification webhooks, trackers, the SIEM webhook, the model endpoints) use the scheme the administrator gave, `http` included, and a syslog "
         "collector is reached over UDP or TCP in clear unless TLS is chosen. The identity provider and the control plane as the agent sees it may "
         "sit behind a private CA (`VECTISPIRE_OIDC_CA`, `VECTISPIRE_TLS_CA_BUNDLE`), trusted for them alone (V12.3.4).",
-        "L'agent parle HTTPS via rustls, avec validation des certificats et sans redirection ; HTTP en clair est accepté avec un avertissement. Les options "
+        "L'agent parle HTTPS via rustls, avec validation des certificats et sans redirection ; HTTP en clair vers le plan de contrôle n'est accepté que sur la boucle "
+        "locale de la machine (`localhost`, fixé à 127.0.0.1 et ::1 plutôt que résolu, `127.0.0.0/8`, `[::1]`) et jamais par un proxy, et tout autre `http://` arrête "
+        "l'agent au démarrage en nommant la variable et le remède (`https://`, `VECTISPIRE_TLS_CA_BUNDLE` pour une AC privée). Les options "
         "TLS de la connexion à la base — celles du pilote JDBC et de sqlx — sont traduites, toute autre option d'URL arrête le démarrage, "
         "`VECTISPIRE_DB_SSL_MODE` et `VECTISPIRE_DB_SSL_ROOT_CERT` le disent à côté de l'URL, et quand rien n'est dit TLS est **exigé** pour un hôte qui "
         "n'est ni local ni un nom à un seul label (conteneur) ; une base locale ou en conteneur garde TLS quand il est offert. Le relais de courriel est joint en STARTTLS, exigé par défaut — un relais qui ne l'offre pas fait échouer "
@@ -691,16 +729,18 @@ RULES = {
         "Le fournisseur d'identité et le plan de contrôle vu de l'agent peuvent être derrière une AC privée (`VECTISPIRE_OIDC_CA`, "
         "`VECTISPIRE_TLS_CA_BUNDLE`), reconnue pour eux seuls (V12.3.4).",
         f"{AGT}/src/protocol.rs, {AGT}/tests/tls_link.rs (the_control_plane_is_reached_through_its_pinned_ca_alone), "
+        f"{AGT}/src/config/control_plane.rs (plain_http_is_accepted_to_this_machine, plain_http_to_any_other_host_is_refused_naming_it, the_host_is_the_parser_s_not_a_prefix), "
+        f"{AGT}/tests/start.rs (plain_http_to_another_host_stops_the_agent_with_the_remedy, plain_http_to_localhost_goes_straight_to_this_machine), "
         f"{SRV}/tests/single_sign_on.rs (a_realm_behind_a_private_ca_is_reached_through_its_pinned_ca_alone), {SRV}/tests/mail_send.rs (the_public_roots_do_not_vouch_for_a_private_relay_and_no_password_is_sent), "
         f"{SRV}/src/database_url.rs (tests::the_jdbc_tls_options_are_translated, tests::a_remote_database_requires_tls_unless_told_otherwise)"),
     "V12.3.2": rule("done", "rustls validates every server certificate; nothing turns validation off.", "rustls valide chaque certificat serveur ; rien ne désactive la validation.", f"{AGT}/src/protocol.rs"),
     "V12.3.3": rule("partial",
         "See V12.3.1: the agent's link and the identity provider are HTTPS validated by rustls (a private CA through `VECTISPIRE_TLS_CA_BUNDLE`, "
-        "`VECTISPIRE_OIDC_CA`); the database is reached over TLS by default when it is not local, verified against its authority with "
+        "`VECTISPIRE_OIDC_CA`) — the agent's in plain HTTP only on this machine's loopback, any other `http://` stopping its start; the database is reached over TLS by default when it is not local, verified against its authority with "
         "`VECTISPIRE_DB_SSL_MODE=verify-identity` — only encrypted, without that, and in clear for a loopback or container database that offers no TLS; the "
         "outbound destinations an administrator configured may still be `http`.",
         "Voir V12.3.1 : le lien de l'agent et le fournisseur d'identité sont en HTTPS validé par rustls (une AC privée par `VECTISPIRE_TLS_CA_BUNDLE`, "
-        "`VECTISPIRE_OIDC_CA`) ; la base est jointe en TLS par défaut quand elle n'est pas locale, vérifiée contre son autorité avec "
+        "`VECTISPIRE_OIDC_CA`) — celui de l'agent en HTTP clair seulement sur la boucle locale de la machine, tout autre `http://` arrêtant son démarrage ; la base est jointe en TLS par défaut quand elle n'est pas locale, vérifiée contre son autorité avec "
         "`VECTISPIRE_DB_SSL_MODE=verify-identity` — seulement chiffrée sans cela, et en clair pour une base locale ou en conteneur qui n'offre pas TLS ; "
         "les destinations sortantes qu'un administrateur a configurées peuvent encore être en `http`.",
         f"{AGT}/tests/tls_link.rs (the_control_plane_is_reached_through_its_pinned_ca_alone), "
@@ -726,7 +766,30 @@ RULES = {
         "The agent authenticates to the control plane with its own integration key (scope `agent`, Argon2id, expiry, a disabled agent refused); a session or a key without the scope opens no agent route. A pinned agent's reports are also signed (Ed25519).",
         "L'agent s'authentifie auprès du plan de contrôle par sa propre clé d'intégration (portée `agent`, Argon2id, expiration, agent désactivé refusé) ; ni une session ni une clé sans la portée n'ouvrent une route d'agent. Les rapports d'un agent dont la clé est épinglée sont en outre signés (Ed25519).",
         f"{HTTP} (the_agent_protocol_answers_only_an_enabled_agent, a_pinned_agent_s_failure_report_must_be_signed)"),
-    "V13.2.2": rule("partial", "The database account is the operator's; nothing in this build requires more than the schema's own privileges, but no document states the minimum grants.", "Le compte de base est celui de l'opérateur ; rien dans cette version n'exige plus que les privilèges du schéma, mais aucun document n'énonce les droits minimaux."),
+    "V13.2.2": rule("done",
+        "**The database**: two accounts, written down with their grants for MySQL and PostgreSQL (`docs/*/SWITCH_TO_RUST*`, \"Database accounts and their "
+        "privileges\"): the application's reads and writes rows only — `select`, `insert`, `update`, `delete`, `usage` on PostgreSQL's sequences, nothing on the "
+        "schema or the server — since every `create` and `alter` is a migration's and the named locks need no privilege; the schema's owner, used to migrate, "
+        "adds `create`, `alter`, `index`, `references` (and `drop` for a later migration); `vectispire migrate` reads the Java database with `select` "
+        "(and `references` on PostgreSQL, whose `information_schema` hides a table's keys from an account holding only `select`). Exercised on MySQL 9.4 and "
+        "PostgreSQL 17.6: the application's account starts on a migrated database, signs in, writes and verifies the audit chain, and is refused at start on "
+        "an empty one; a new version started under it writes nothing and the owner's start then migrates (`migrate::apply_pending` records a MySQL script "
+        "failed only once a statement took effect). **The agent** holds an integration key of the `agent` scope, admitted on the agent protocol alone, "
+        "and no way to the database; on Kubernetes it acts under the chart's namespaced Role (pods, `pods/exec`, `pods/log`). The Docker executor needs the "
+        "daemon's socket, which has no narrower grant: run it on the agent's own host, or use the Kubernetes executor.",
+        "**La base** : deux comptes, écrits avec leurs droits pour MySQL et PostgreSQL (`docs/*/SWITCH_TO_RUST*`, « Comptes de base de données et leurs "
+        "privilèges ») : celui de l'application ne fait que lire et écrire des lignes — `select`, `insert`, `update`, `delete`, `usage` sur les séquences de "
+        "PostgreSQL, rien sur le schéma ni sur le serveur — puisque chaque `create` et `alter` appartient à une migration et que les verrous nommés ne demandent "
+        "aucun privilège ; le propriétaire du schéma, qui migre, y ajoute `create`, `alter`, `index`, `references` (et `drop` pour une migration future) ; "
+        "`vectispire migrate` lit la base Java avec `select` (et `references` sur PostgreSQL, dont l'`information_schema` cache les clés d'une table à un "
+        "compte qui n'a que `select`). Exercé sur MySQL 9.4 et PostgreSQL 17.6 : le compte de l'application démarre sur une base migrée, se connecte, écrit "
+        "et vérifie la chaîne d'audit, et il est refusé au démarrage sur une base vide ; une nouvelle version démarrée sous lui n'écrit rien et le démarrage du "
+        "propriétaire migre ensuite (`migrate::apply_pending` n'enregistre un script MySQL en échec qu'une fois qu'une instruction a pris effet). **L'agent** "
+        "tient une clé d'intégration de portée `agent`, admise sur le seul protocole des agents, et aucun chemin vers la base ; sur Kubernetes il agit sous le "
+        "Role à espace de noms de la charte (pods, `pods/exec`, `pods/log`). L'exécuteur Docker a besoin du socket du démon, qui n'a pas de droit plus étroit : "
+        "faites-le tourner sur l'hôte propre de l'agent, ou utilisez l'exécuteur Kubernetes.",
+        f"{DB} (a_migration_refused_before_any_effect_is_retried), "
+        f"{SRV}/tests/ci_api.rs (an_agent_key_is_kept_on_the_agent_routes), {AGT}/tests/isolation.rs (no_database_crate_is_in_the_agents_graph)"),
     "V13.2.3": rule("done", "No default credential: the database password, the encryption key and the first account all come from the operator.", "Aucun identifiant par défaut : le mot de passe de la base, la clé de chiffrement et le premier compte viennent tous de l'opérateur."),
     "V13.2.4": rule("partial",
         "Repositories are cloned only from the hosts `VECTISPIRE_GIT_ALLOWED_HOSTS` lists (every host when blank, Java's default), never from Vectispire's own endpoints whatever it lists; the guard of V1.3.6 holds the rest. A repository's URL is checked against it when it is filed or changed (with the clone's URL rules and the refusal of a credential in the URL), and the agent claim and the built-in worker ask it again before every repository task — one task builder for both; the trackers and the forge connections call through the same guard at every request (`pinned::OutboundHttp`), under the tracker setting's policy or the connection's internal-network statement, and a forge's next page is held to the connection's origin and API root before its credential is attached; a reference typed by a person or read from a tracker's answer is held to the tracker's grammar before it becomes a path segment. The model endpoints (Ollama, an OpenAI-compatible API) are called through the same door at every call, internal required unless a person acknowledged a public endpoint, the URL refused when it carries a query or a fragment — and what is sent is findings, never source code. "
@@ -735,7 +798,20 @@ RULES = {
         "Partielle parce que seuls les hôtes de clonage forment une liste d'autorisation : toute autre destination est l'URL qu'un administrateur a configurée, tenue aux refus de la garde et à sa politique privée ou publique plutôt qu'à une liste d'hôtes permis — une liste de destinations permises, si on la veut, relève du pare-feu sortant du déploiement.",
         f"{SRV}/src/outbound.rs (a_clone_is_refused_the_reserved_endpoints, the_list_refuses_with_the_url_redacted), {SRV}/src/config.rs (the_reserved_endpoints_are_read_from_the_deployment), {HTTP} (a_clone_the_outbound_guard_refuses_fails_at_the_claim), {SRV}/tests/targets.rs (the_host_list_and_vectispire_s_own_endpoints_are_refused_on_entry, each_refusal_is_a_400_in_words_and_writes_nothing), {SRV}/tests/forges.rs (a_next_page_elsewhere_is_never_followed_and_is_recorded), {SRV}/tests/trackers.rs (a_person_attaches_a_reference_the_tracker_issues), {SRV}/tests/owasp.rs (a_model_that_fails_or_an_endpoint_the_guard_refuses_leaves_a_failed_report, the_model_is_shown_the_findings_and_nothing_else_and_its_report_is_linked)"),
     "V13.2.5": rule("partial", "See V13.2.4.", "Voir V13.2.4."),
-    "V13.3.1": rule("partial", "Secrets are read from files (`/run/secrets/<NAME>`, `<NAME>_FILE`) so a secrets manager can provide them; Java's KMS provider is not ported.", "Les secrets sont lus depuis des fichiers (`/run/secrets/<NOM>`, `<NOM>_FILE`) pour qu'un gestionnaire de secrets les fournisse ; le fournisseur KMS de Java n'est pas porté.", f"{SRV}/src/config.rs (tests::jdbc_urls_and_secret_files)"),
+    "V13.3.1": rule("done",
+        "Secrets are read from files (`/run/secrets/<NAME>`, `<NAME>_FILE`) so a secrets manager can provide them. With `VECTISPIRE_ENCRYPTION_KMS_TYPE=vault`, "
+        "HashiCorp Vault's Transit engine holds the key that seals every stored secret (Java's `VaultKmsProvider`, `kms`): a derived key, the row's context sent "
+        "with each value, the key read at start. An unreachable Vault, a refused token or a missing key stops the start. A Vault that stops answering seals "
+        "nothing (503) and opens nothing, and there is never a local fallback. The token is in no sentence or log line, and Vault is reached through the "
+        "outbound door with an optional pinned CA. Proven against a real Vault (`scripts/test-vault.sh`, CI job `vault`).",
+        "Les secrets sont lus depuis des fichiers (`/run/secrets/<NOM>`, `<NOM>_FILE`) pour qu'un gestionnaire de secrets les fournisse. Avec "
+        "`VECTISPIRE_ENCRYPTION_KMS_TYPE=vault`, le moteur Transit de HashiCorp Vault détient la clé qui scelle chaque secret stocké (`VaultKmsProvider` de Java, "
+        "`kms`) : une clé dérivée, le contexte de la ligne envoyé avec chaque valeur, la clé lue au démarrage. Un Vault injoignable, un jeton refusé ou une clé "
+        "absente arrête le démarrage. Un Vault qui cesse de répondre ne scelle rien (503) et n'ouvre rien, et il n'y a jamais de repli local. Le jeton "
+        "n'apparaît dans aucune phrase ni ligne de journal, et Vault est joint par la porte sortante avec une AC épinglée facultative. Prouvé contre un Vault "
+        "réel (`scripts/test-vault.sh`, job CI `vault`).",
+        f"{SRV}/src/config.rs (tests::jdbc_urls_and_secret_files, tests::vaults_settings_are_read_and_refused_at_start), "
+        f"{SRV}/tests/vault.rs (a_refused_token_is_never_quoted_and_seals_nothing, an_unreachable_vault_stops_the_start)"),
     "V13.3.2": rule("done", "The agent cannot read the database or `ENCRYPTION_KEY`: no database crate is in its build graph (decision 0003). What it holds — its key, its result-signing seed, a credential it opened — is a `Secret`, wiped from memory when dropped and printed as `<redacted>`; its sealing pair is made at every start and never written; a failure's reason is scrubbed of all of them by value before it leaves. A deployment key is written 0600 in a 0700 directory outside the workspace the scanners mount, read before any network, and removed with the clone; an HTTPS token reaches git only in its environment, as a header git scopes to the token's own host — a URL naming another host refused before the network; registry credentials are written 0600 for one container and erased with it, and redacted from what the tool printed.", "L'agent ne peut lire ni la base ni `ENCRYPTION_KEY` : aucune crate de base de données n'est dans son graphe de compilation (décision 0003). Ce qu'il détient — sa clé, sa graine de signature des résultats, un identifiant qu'il a ouvert — est un `Secret`, effacé de la mémoire à sa libération et affiché `<redacted>` ; sa paire de scellement est créée à chaque démarrage et jamais écrite ; la raison d'un échec est expurgée de chacun d'eux, par valeur, avant de partir. Une clé de déploiement est écrite en 0600 dans un répertoire 0700 hors de l'espace de travail que montent les scanners, lue avant tout réseau, et supprimée avec le clonage ; un jeton HTTPS n'atteint git que dans son environnement, en en-tête que git restreint à l'hôte du jeton — une URL désignant un autre hôte refusée avant le réseau ; les identifiants de registre sont écrits en 0600 pour un conteneur et effacés avec lui, et expurgés de ce que l'outil a affiché.", f"{AGT}/src/scanning/clone.rs (tests::a_url_and_a_token_are_refused_before_the_network), {AGT}/src/scanning/docker/credentials.rs (tests::credentials_are_read_written_alone_and_redacted), {AGT}/tests/isolation.rs, {AGT}/src/secret.rs (a_secret_is_never_printed), {AGT}/tests/protocol.rs (a_failed_run_is_reported_signed_scrubbed_and_with_its_kind_and_no_result_is_posted)"),
     "V13.4.1": rule("done", "The binary embeds no source tree; the interface directory holds the build output only.", "Le binaire n'embarque aucune arborescence source ; le répertoire de l'interface ne contient que le résultat de la compilation."),
     "V13.4.2": rule("done", "No debug route or mode; errors never carry a trace.", "Aucune route ni mode de débogage ; les erreurs ne portent jamais de trace.", f"{SRV}/src/error.rs"),
@@ -783,18 +859,38 @@ RULES = {
         "`Cargo.lock` pins every dependency, `cargo deny` refuses an unknown source, a yanked or unmaintained crate; `.github/workflows/rust.yml` builds a "
         "CycloneDX 1.5 SBOM of each binary that ships — the control plane and the agent for Linux, the interface for WebAssembly — with `cargo cyclonedx` at the "
         "version `security/tools.txt` pins, and fails on one that lists nothing. The tools that build the interface are pinned as well: dx and wasm-bindgen in "
-        "`security/tools.txt`, binaryen's wasm-opt and esbuild by their digests, and dx forbidden to download anything (`NO_DOWNLOADS`). Run by hand (292, 215 and "
-        "171 components); partial until that workflow has run on a push.",
+        "`security/tools.txt`, binaryen's wasm-opt and esbuild by their digests, and dx forbidden to download anything (`NO_DOWNLOADS`). "
+        "Re-assessed 2026-12-09, still partial, for two gaps: that workflow has never run, nothing having been pushed — the SBOMs were only built by hand "
+        "(297, 230 and 171 components that day); and an SBOM is kept 30 days as the job's artifact, attached to no published release, so the inventory of what "
+        "a shipped version contains is not retained.",
         "`Cargo.lock` épingle chaque dépendance, `cargo deny` refuse une source inconnue, une crate retirée ou non maintenue ; `.github/workflows/rust.yml` construit "
         "un SBOM CycloneDX 1.5 de chaque binaire livré — le plan de contrôle et l'agent pour Linux, l'interface pour WebAssembly — avec `cargo cyclonedx` à la "
         "version qu'épingle `security/tools.txt`, et échoue sur un SBOM vide. Les outils qui construisent l'interface sont épinglés eux aussi : dx et wasm-bindgen "
-        "dans `security/tools.txt`, le wasm-opt de binaryen et esbuild par leur empreinte, et dx interdit de télécharger quoi que ce soit (`NO_DOWNLOADS`). Lancé à "
-        "la main (292, 215 et 171 composants) ; partiel tant que ce workflow n'a pas tourné sur un push."),
+        "dans `security/tools.txt`, le wasm-opt de binaryen et esbuild par leur empreinte, et dx interdit de télécharger quoi que ce soit (`NO_DOWNLOADS`). "
+        "Réévalué le 09/12/2026, toujours partiel, pour deux manques : ce workflow n'a jamais tourné, rien n'ayant été poussé — les SBOM n'ont été construits "
+        "qu'à la main (297, 230 et 171 composants ce jour-là) ; et un SBOM n'est gardé que 30 jours comme artefact du job, rattaché à aucune version publiée, "
+        "si bien que l'inventaire de ce qu'une version livrée contient n'est pas conservé."),
     "V15.1.3": rule("done", "The annex \"Limits and anti-automation\" names the expensive operations (Argon2, migrations).", "L'annexe « Limites et anti-automatisation » nomme les opérations coûteuses (Argon2, migrations)."),
     "V15.2.1": rule("partial",
-        "`cargo deny check` (RustSec advisories, yanked and unmaintained crates, licences, sources) is configured in `deny.toml` and run by `.github/workflows/rust.yml` — it already made the workspace leave chrono, declared unmaintained — against the time frames `docs/*/DEPENDENCY_UPDATES*` sets (V15.1.1). Partial until that workflow has run green on a push.",
-        "`cargo deny check` (avis RustSec, crates retirées ou non maintenues, licences, sources) est configuré dans `deny.toml` et lancé par `.github/workflows/rust.yml` — il a déjà fait quitter chrono, déclarée non maintenue, à l'espace de travail — au regard des délais que fixe `docs/*/DEPENDENCY_UPDATES*` (V15.1.1). Partiel tant que ce workflow n'a pas tourné au vert sur un push.",
-        "deny.toml"),
+        "`cargo deny check` (RustSec advisories, yanked and unmaintained crates, licences, sources) is configured in `deny.toml` and run by the `checks` job of "
+        "`.github/workflows/rust.yml` — it already made the workspace leave chrono, declared unmaintained — and fails on any advisory not accepted there with "
+        "its reason, stricter than the time frames `docs/*/DEPENDENCY_UPDATES*` sets (7, 30, 90, 180 days; V15.1.1); the `vulnerabilities` job scans the "
+        "three SBOMs with the grype the agent audits targets with (pinned by digest, held to it by "
+        "`the_pipeline_audits_vectispire_with_the_targets_grype`) and fails on a fixable high or critical. Re-assessed 2026-12-09, still partial: the "
+        "workflow has never run, nothing having been pushed (`cargo deny check` and grype were run by hand that day); it runs on a push only, so an advisory "
+        "published against an unchanged `Cargo.lock` is seen at the next push, however late — no scheduled run holds the 7-day frame; a fixable medium or "
+        "low that only grype reports fails nothing, and nothing counts its 90 or 180 days; and the quarterly update outside any advisory is a rule no check "
+        "enforces.",
+        "`cargo deny check` (avis RustSec, crates retirées ou non maintenues, licences, sources) est configuré dans `deny.toml` et lancé par le job `checks` de "
+        "`.github/workflows/rust.yml` — il a déjà fait quitter chrono, déclarée non maintenue, à l'espace de travail — et échoue sur tout avis qui n'y est pas "
+        "accepté avec sa raison, plus strict que les délais que fixe `docs/*/DEPENDENCY_UPDATES*` (7, 30, 90, 180 jours ; V15.1.1) ; le job `vulnerabilities` "
+        "analyse les trois SBOM avec le grype dont l'agent audite les cibles (épinglé par empreinte, tenu à lui par "
+        "`the_pipeline_audits_vectispire_with_the_targets_grype`) et échoue sur un avis élevé ou critique corrigeable. Réévalué le 09/12/2026, toujours "
+        "partiel : le workflow n'a jamais tourné, rien n'ayant été poussé (`cargo deny check` et grype ont été lancés à la main ce jour-là) ; il ne tourne "
+        "que sur un push, si bien qu'un avis publié contre un `Cargo.lock` inchangé n'est vu qu'au push suivant, si tard soit-il — aucune exécution planifiée "
+        "ne tient le délai de 7 jours ; un avis moyen ou faible corrigeable que seul grype signale ne fait rien échouer, et rien ne compte ses 90 ou 180 jours ; "
+        "et la mise à jour trimestrielle hors avis est une règle qu'aucun contrôle n'impose.",
+        f"deny.toml, {AGT}/src/scanning/images.rs (the_pipeline_audits_vectispire_with_the_targets_grype)"),
     "V15.2.2": rule("done", "Argon2 runs on blocking threads under a semaphore of 4, a permit waited for 10 s at most, then 503 `Retry-After`; bodies are bounded at 1 MiB. A PDF is drawn on a blocking thread and stops at 5,000 pages (`pdf::MAX_PAGES`), refused with 409 `document-too-large`.", "Argon2 s'exécute sur des threads bloquants sous un sémaphore de 4, un permis attendu 10 s au plus, puis 503 `Retry-After` ; les corps sont bornés à 1 Mio. Un PDF est dessiné sur un thread bloquant et s'arrête à 5 000 pages (`pdf::MAX_PAGES`), refusé en 409 `document-too-large`.", f"{SRV}/src/state.rs, {SRV}/src/pdf/layout.rs (tests::the_page_count_is_bounded)"),
     "V15.2.3": rule("done", "The test fixtures and their SQL are compiled only with the `db-tests` feature, never into a binary.", "Les données de test et leur SQL ne sont compilés qu'avec la feature `db-tests`, jamais dans un binaire.", f"{STO}/Cargo.toml"),
     "V15.3.1": rule("done", "Responses are typed views; a password hash, a session hash or a key never reaches a response type.", "Les réponses sont des vues typées ; une empreinte de mot de passe, de session ou une clé n'atteint jamais un type de réponse.", f"{DOM}/src/api.rs"),
@@ -869,7 +965,8 @@ RULES = {
     "V16.5.1": rule("done", "A 500 answers a generic sentence and a reference; the cause stays in the log.", "Une 500 répond une phrase générique et une référence ; la cause reste dans le journal.", f"{SRV}/src/error.rs"),
     "V16.5.2": rule("done", "The database unreachable: health answers `DOWN` (503) and requests fail with a problem; nothing is served from a stale state.", "Base injoignable : la santé répond `DOWN` (503) et les requêtes échouent par un problème ; rien n'est servi depuis un état périmé.", f"{SRV}/src/routes/health.rs"),
     "V16.5.3": rule("done", "Fail closed: an account with a second factor is let in on its code, never on its password alone, a gate policy applying the coverage rule fails a target whose inventory holds an ecosystem no installed rule reads, and rules that no longer read back are refused rather than replaced by the bundled rule alone, a credential never leaves in the clear: an agent without a verified sealing key is handed no scan carrying one, and its poll answers 412 when only those are left, an audit failure never hides behind success; the agent and the built-in worker claim no scan they cannot run (an executor that cannot — a Docker daemon that does not answer a ping, a Kubernetes Role that cannot create a pod — reports itself unavailable, and is handed nothing; a Kubernetes executor whose namespace would admit a privileged pod, or whose scan pods reach the API server, stops the agent at start), a scanner that failed leaves its result absent, never empty (decision 0007), refuses a credential that arrives in the clear or will not open, and hands back no result after a failed run — a failure report, which resolves nothing.", "Échec sûr : un compte à second facteur n'entre que sur son code, jamais sur son seul mot de passe, une politique de gate qui applique la règle de couverture fait échouer une cible dont l'inventaire contient un écosystème qu'aucune règle installée ne lit, et des règles qui ne se relisent plus sont refusées plutôt que remplacées par la seule règle livrée, un identifiant ne part jamais en clair : un agent sans clé de scellement vérifiée ne reçoit aucun scan qui en porte, et sa réclamation répond 412 quand il ne reste qu'eux, un échec d'audit n'est jamais masqué ; l'agent et l'exécuteur intégré ne réclament aucun scan qu'ils ne savent pas exécuter (un exécuteur qui ne le peut pas — un démon Docker qui ne répond pas à un ping, un rôle Kubernetes qui ne peut créer de pod — se déclare indisponible et ne reçoit rien ; un exécuteur Kubernetes dont l'espace de noms admettrait un pod privilégié, ou dont les pods de scan atteignent le serveur d'API, arrête l'agent au démarrage), un scanner en échec laisse son résultat absent, jamais vide (décision 0007), refuse un identifiant arrivé en clair ou qui ne s'ouvre pas, et ne rend aucun résultat après une exécution en échec — un rapport d'échec, qui ne résout rien.", f"{HTTP} (gate_inputs_and_refusals, the_coverage_rule_fails_a_target_whose_ecosystem_no_installed_rule_reads, a_delegated_agent_is_handed_a_credential_only_sealed_for_its_verified_key), {SRV}/tests/access.rs (enrolment_then_a_sign_in_in_two_steps), {SRV}/src/dispatch.rs, "
-        f"{SRV}/tests/built_in_worker.rs (a_daemon_that_does_not_answer_claims_nothing_and_the_screen_says_why), {AGT}/src/main.rs, {AGT}/tests/protocol.rs (a_credential_in_the_clear_is_refused_as_permanent_and_never_run), {AGT}/tests/docker.rs (a_scanner_that_cannot_run_leaves_its_field_absent_and_the_others_stand)"),
+        f"{SRV}/tests/built_in_worker.rs (a_daemon_that_does_not_answer_claims_nothing_and_the_screen_says_why), {AGT}/src/main.rs, {AGT}/tests/protocol.rs (a_credential_in_the_clear_is_refused_as_permanent_and_never_run), {AGT}/tests/docker.rs (a_scanner_that_cannot_run_leaves_its_field_absent_and_the_others_stand), "
+        f"{AGT}/tests/kubernetes.rs (a_scans_namespace_that_would_admit_a_privileged_pod_stops_the_start, without_policies_the_start_is_refused, an_online_policy_that_lets_scan_pods_reach_the_api_server_is_refused, a_scan_pod_that_still_reaches_the_api_server_never_starts_its_scanner, an_account_without_the_role_is_unavailable_with_the_api_server_s_answer)"),
 
     # ------------------------------------------------------------------ V17 WebRTC
     "V17": rule("na", "No WebRTC.", "Pas de WebRTC."),

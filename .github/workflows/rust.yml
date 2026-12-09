@@ -15,6 +15,8 @@ on:
       - 'docs/architecture/security/**'
       - '.github/workflows/rust.yml'
       - 'scripts/pull-pinned-image.sh'
+      # The chart's Role, which the `kubernetes` job's suite runs under.
+      - 'deploy/helm/vectispire/templates/agents/scans-role.yaml'
 
 permissions:
   contents: read
@@ -99,7 +101,7 @@ jobs:
       - name: formatting
         run: cargo fmt --all -- --check
       - name: clippy, every warning an error
-        run: cargo clippy --workspace --all-targets --locked --features vectispire-server/db-tests -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked --features vectispire-server/db-tests,vectispire-server/vault-tests -- -D warnings
       # The suites that need no database: the domain (with the JVM's values), crypto, the migrator's
       # parsing and checksums, the router's unit tests, the external-contract list against openapi.json,
       # the agent (its isolation from every database crate included) and the interface's renders.
@@ -326,3 +328,88 @@ jobs:
       # HTTP suites — the same script a developer runs. They fail without a server; they never skip.
       - name: the storage and HTTP suites on ${{ matrix.engine }}
         run: ./scripts/test-databases.sh ${{ matrix.engine }}
+
+  # **The Kubernetes executor against a real cluster** (decision 0045), as ci.yml's `kubernetes` job ran Java's
+  # `kubernetesTest`: k3s in a privileged container — the image Java's job ran, by tag and digest — the scans'
+  # namespace under Pod Security `restricted`, and the suite calling the API as the agent's service account under
+  # the chart's own Role, read from deploy/helm. The client (REST, exec over `v5.channel.k8s.io`), the executor (a
+  # pod per run, mounts copied in and back, every way of not running the scanner a failure, no pod left), the start's
+  # refusals with the chart's network and admission policies, and a repository scanned by gitleaks, checkov and
+  # semgrep in pods. On the runner, which has Docker; every push, because a client tested by nothing is the wiring
+  # nobody exercised — until this job the Rust executor had only ever met mocks.
+  kubernetes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: vectispire-rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No job pushes: the token is not left in .git/config for a build script or a test to read.
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            vectispire-rust/target
+          key: rust-kubernetes-${{ runner.os }}-${{ hashFiles('vectispire-rust/Cargo.lock', 'vectispire-rust/rust-toolchain.toml') }}
+          restore-keys: rust-kubernetes-${{ runner.os }}-
+      - name: the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: without the Java tree
+        run: rm -rf ../vectispire-java
+      # Starts k3s, sets up the namespace, the account and the chart's Role, runs the suite — the same script a
+      # developer runs. Without the cluster the suite fails; it never skips.
+      - name: the Kubernetes executor's suite on k3s
+        env:
+          KEEP: '0'
+        run: ./scripts/test-kubernetes.sh
+
+  # **Key custody in HashiCorp Vault Transit against a real Vault** (crates/vectispire-server/tests/vault.rs):
+  # Vault in dev mode as a service — by tag and digest, as every image — Transit enabled by the script, and the
+  # suite sealing, opening, rotating, refusing an unreachable Vault and a revoked token, and opening a value
+  # written as Java's `VaultKmsProvider` writes it. Java's own test answered for Vault with a stub; a custody
+  # nobody exercised is the wiring that fails the day it is needed. No database.
+  vault:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      vault:
+        image: hashicorp/vault:2.2.2@sha256:dfa48c2fa2b0099ccb47681ec5c4804bf5aec9d6879ecfee07ad4b92a5427ad6
+        env:
+          VAULT_DEV_ROOT_TOKEN_ID: vectispire-rust-test-root
+          VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+        ports:
+          - 8200:8200
+        options: --cap-add=IPC_LOCK
+    defaults:
+      run:
+        working-directory: vectispire-rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No job pushes: the token is not left in .git/config for a build script or a test to read.
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            vectispire-rust/target
+          key: rust-vault-${{ runner.os }}-${{ hashFiles('vectispire-rust/Cargo.lock', 'vectispire-rust/rust-toolchain.toml') }}
+          restore-keys: rust-vault-${{ runner.os }}-
+      - name: the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: without the Java tree
+        run: rm -rf ../vectispire-java
+      # The service's Vault, named to the script, which then starts none of its own; it fails without it, never
+      # skips.
+      - name: the Vault Transit suite
+        env:
+          VECTISPIRE_TEST_VAULT_ADDR: http://127.0.0.1:8200
+          VECTISPIRE_TEST_VAULT_TOKEN: vectispire-rust-test-root
+        run: ./scripts/test-vault.sh

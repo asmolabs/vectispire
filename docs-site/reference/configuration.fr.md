@@ -53,6 +53,18 @@ l'ignore sur une clé ordinaire. Vectispire lit la clé une fois et **refuse de 
 dérivée** ; ce qu'une telle clé détient déjà reste lisible, avec une erreur dans le journal, jusqu'à ce
 que les secrets soient enregistrés de nouveau sous une clé dérivée.
 
+**Vectispire 2.0 (Rust)** lit la clé **au démarrage** et refuse de démarrer si Vault ne répond pas, refuse
+le jeton ou n'a pas cette clé ; le message nomme Vault, jamais le jeton. Une instance dont le Vault cesse de
+répondre n'enregistre rien (`503`) et lit ce que Vault détient comme illisible ; elle ne se rabat jamais sur
+la clé locale. Elle refuse aussi un `VECTISPIRE_ENCRYPTION_KMS_TYPE` autre que `local` ou `vault`, plutôt que
+de lire une faute de frappe comme `local`, ainsi qu'un nom de clé ou un chemin de montage qui contient autre
+chose que des lettres, des chiffres, `-`, `_` et `.`. `VECTISPIRE_ENCRYPTION_VAULT_CA` (ou `…_CA_FILE`) épingle
+une AC privée pour le certificat de Vault, approuvée à la place des AC publiques. `ENCRYPTION_KEY` et
+`VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS` ouvrent toujours les valeurs `v2:` écrites avant que Vault n'en ait la
+garde. `/actuator/encryption` compte ces valeurs comme `previousKey` jusqu'à ce qu'elles soient enregistrées de
+nouveau (elles sont alors scellées par Vault). Le `http://` en clair est accepté, avec un avertissement au
+démarrage.
+
 ## Premier compte
 
 | Variable | Notes |
@@ -87,6 +99,11 @@ Dès qu'un compte existe, les deux sont ignorés.
 | `VECTISPIRE_API_KEY_REQUESTS_PER_MINUTE` | `600` | Requêtes par minute par [clé d'API d'intégration](../administration/api-keys.md) ; au-delà, `429` avec `Retry-After`. Les sessions et les agents ne sont pas comptés. |
 | `VECTISPIRE_WEBHOOK_REQUESTS_PER_WINDOW` | `300` | Livraisons acceptées par fenêtre et par adresse sur le [webhook entrant du tracker](../integrations/ticketing.md#inbound-webhook) ; au-delà, `429` avec `Retry-After`. À relever si un tracker derrière une sortie partagée fait des transitions en masse plus grandes. |
 | `VECTISPIRE_WEBHOOK_REQUEST_WINDOW` | `PT1M` | La fenêtre du réglage ci-dessus, en durée ISO-8601. |
+
+Dans Vectispire 2.0 (Rust), le même chiffre borne chaque instance et le décompte que toutes les instances
+partagent dans la base. Il doit être compris entre 1 et 100 000 livraisons, dans une fenêtre d'une seconde à
+une heure. Une valeur hors de ces bornes arrête le démarrage et nomme la variable. Java lisait `0` ou une valeur
+négative comme `300`.
 | `VECTISPIRE_METRICS_SCRAPE_TOKEN` | *aucun* | Le bearer avec lequel un serveur Prometheus lit `/actuator/prometheus`, d'au moins 32 caractères ; reconnu sur cette page et nulle part ailleurs. Sans lui, la page ne répond qu'à la session d'un administrateur — jamais à un appelant anonyme. Voir [Supervision](../administration/monitoring.md). |
 | `VECTISPIRE_METRICS_SCRAPE_TOKEN_FILE` | *aucun* | Le même jeton depuis un fichier, relu à chaque collecte ; il l'emporte sur la variable. **À préférer en production.** Un fichier illisible arrête l'application. |
 
@@ -266,7 +283,7 @@ a besoin du jeton de compte de service (l'exécuteur Kubernetes), un volume en l
 
 | Variable | Notes |
 |---|---|
-| `VECTISPIRE_URL` | Le plan de contrôle que l'agent interroge. |
+| `VECTISPIRE_URL` | Le plan de contrôle que l'agent interroge, en `https://`. L'agent de Vectispire 2.0 (Rust) la lit aussi sous le nom `VECTISPIRE_AGENT_URL`, et **refuse de démarrer en `http://` en clair** sauf si l'hôte est la machine elle-même — `localhost`, `127.0.0.0/8` ou `[::1]` — : la clé qu'il envoie à chaque interrogation et les résultats qu'il rend traverseraient le réseau en clair. Aucun réglage ne le permet. Un plan de contrôle dont le certificat vient d'une AC privée : `VECTISPIRE_TLS_CA_BUNDLE`, le fichier PEM de l'AC. Une URL portant un nom d'utilisateur, un mot de passe, une requête ou un fragment est refusée aussi. |
 | `VECTISPIRE_AGENT_TOKEN` | Une clé d'API avec la portée `agent`, affichée une seule fois à la création. |
 | `VECTISPIRE_AGENT_WAIT` | Combien de temps une interrogation attend du travail, `30s` par défaut ; le serveur tient la requête, si bien qu'une analyse en file part dans la seconde. Entre `1s` et `5m`. |
 | `VECTISPIRE_AGENT_RETRY` | Combien de temps l'agent attend avant d'interroger de nouveau après un échec, `10s`. Entre `1s` et `5m`. |

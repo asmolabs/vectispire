@@ -86,6 +86,11 @@ impl App {
     }
 
     fn on(db: Database) -> Self {
+        Self::with_controls(db, vectispire_server::controls::Controls::default())
+    }
+
+    /// An instance with the deployment's controls — its webhook ceiling among them.
+    fn with_controls(db: Database, controls: vectispire_server::controls::Controls) -> Self {
         let state = AppState::configured(
             db.clone(),
             Clock::fixed(now()),
@@ -93,7 +98,9 @@ impl App {
             Default::default(),
             vectispire_server::outbound::Outbound::unrestricted(),
         )
-        .expect("state");
+        .expect("state")
+        .with_controls(controls)
+        .expect("controls");
         let router =
             router(state, None).layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
         Self { router, db }
@@ -980,6 +987,39 @@ async fn the_ceiling_is_the_deployments_not_each_instances() {
             .expect("windows"),
         1
     );
+}
+
+/// `VECTISPIRE_WEBHOOK_REQUESTS_PER_WINDOW` read once, held by both layers: this instance's budget refuses
+/// the fourth delivery it sees, and the count the instances share refuses the fourth of the window wherever it
+/// lands — the same three, not the shipped 300 in either.
+#[tokio::test]
+async fn the_configured_ceiling_is_the_one_both_layers_count_against() {
+    use vectispire_domain::instant::Duration;
+    use vectispire_domain::rate_window::Ceiling;
+    use vectispire_server::controls::Controls;
+    let controls = || Controls {
+        webhook: Ceiling::webhook(3, Duration::minutes(1)).expect("ceiling"),
+        ..Controls::default()
+    };
+    let lone = App::new("webhook_configured").await;
+    let first = App::with_controls(lone.db.clone(), controls());
+    for _ in 0..3 {
+        assert_eq!(
+            first.deliver("github", &[], "{}").await.status,
+            StatusCode::FORBIDDEN
+        );
+    }
+    // This instance's budget: three a minute refill one every twenty seconds.
+    let refused = first.deliver("github", &[], "{}").await;
+    assert_eq!(refused.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(refused.headers[header::RETRY_AFTER], "20");
+
+    // Another instance, its own budget untouched: the shared count already holds three, so the window's
+    // fourth is refused until the window closes.
+    let second = App::with_controls(lone.db.clone(), controls());
+    let refused = second.deliver("github", &[], "{}").await;
+    assert_eq!(refused.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(refused.headers[header::RETRY_AFTER], "60");
 }
 
 #[tokio::test]

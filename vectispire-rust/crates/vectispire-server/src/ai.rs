@@ -14,7 +14,7 @@ use crate::pinned::{Call, Method, OutboundHttp};
 use crate::state::AppState;
 use std::sync::Arc;
 use std::time::Duration;
-use vectispire_crypto::{Context, SecretState, open_with_any};
+use vectispire_crypto::{Context, SecretState};
 use vectispire_domain::ai::{self, Message, ModelSettings};
 use vectispire_domain::integrations::{Integration, IntegrationDisabled};
 use vectispire_domain::settings::AiProvider;
@@ -99,16 +99,15 @@ pub async fn validated_url(state: &AppState, model: &ModelSettings) -> Result<St
 
 /// The provider's authentication: OpenAI's key, opened. **An unreadable key sends nothing** rather than
 /// the ciphertext — "missing" is diagnosable; an encrypted blob refused as "invalid key" is not.
-fn authentication(state: &AppState, model: &ModelSettings) -> Vec<(String, String)> {
+async fn authentication(state: &AppState, model: &ModelSettings) -> Vec<(String, String)> {
     let mut headers = vec![("Accept".to_owned(), "application/json".to_owned())];
     if model.provider != AiProvider::Openai || !model.has_openai_key() {
         return headers;
     }
-    let key = open_with_any(
-        &state.keys,
-        &model.sealed_openai_key,
-        &Context::openai_key(),
-    );
+    let key = state
+        .keys
+        .open(&model.sealed_openai_key, &Context::openai_key())
+        .await;
     if key.state == SecretState::Unreadable {
         tracing::error!(
             "The stored OpenAI key cannot be decrypted by any configured key — the request would go out unauthenticated and be refused. Set the API key again."
@@ -132,7 +131,7 @@ pub async fn available_models(state: &AppState, model: &ModelSettings) -> Vec<St
     }
     let listed = async {
         let url = validated_url(state, model).await?;
-        let headers = authentication(state, model);
+        let headers = authentication(state, model).await;
         let label = model.provider.wire_name();
         let response = door(state, model)
             .call(Call {
@@ -182,7 +181,7 @@ pub async fn chat(
         return Err(ModelError::Disabled(model.integration()));
     }
     let url = validated_url(state, model).await?;
-    let headers = authentication(state, model);
+    let headers = authentication(state, model).await;
     let body = ai::chat_body(model.provider, &model.model, messages).to_string();
     let label = model.provider.wire_name();
     let response = door(state, model)

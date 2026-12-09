@@ -11,12 +11,11 @@
 use crate::auth::Client;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::RawBody;
-use crate::inbound;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{FromRequest as _, Path, Request, State};
 use axum::http::{HeaderMap, StatusCode};
-use vectispire_crypto::{Context, FORMAT_PREFIX, SecretState, open_with_any};
+use vectispire_crypto::{Context, SecretState, is_ciphertext};
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::instant::Duration;
 use vectispire_domain::json_tree::JsonNode;
@@ -36,9 +35,6 @@ use vectispire_storage::triage::{self as triage_store, TriageFailure};
 /// What Spring answers for a missing body, before the controller runs.
 const NO_BODY: &str =
     "The request body could not be read: it is not JSON, or not the shape this route expects.";
-
-/// `VaultKmsProvider.CIPHERTEXT_PREFIX`: sealed, though not by a key this control plane holds.
-const VAULT_PREFIX: &str = "vault:";
 
 impl From<WebhookRefusal> for ApiError {
     fn from(refusal: WebhookRefusal) -> Self {
@@ -64,7 +60,7 @@ pub async fn webhook(
     // first, so that a flood it already refuses costs no statement; then the deployment's.
     let bucket = client_bucket(&client.address);
     let spent = match state.inbound.spend(&bucket, now) {
-        Ok(()) => inbound::count_shared(&state.db, &bucket, now).await,
+        Ok(()) => state.inbound.count_shared(&state.db, &bucket, now).await,
         refused => refused,
     };
     if let Err(seconds) = spent {
@@ -270,13 +266,16 @@ async fn webhook_secret(state: &AppState) -> ApiResult<WebhookSecret> {
     if stored.is_empty() {
         return Ok(WebhookSecret::Absent);
     }
-    if !stored.starts_with(FORMAT_PREFIX) && !stored.starts_with(VAULT_PREFIX) {
+    if !is_ciphertext(stored) {
         tracing::warn!(
             "The inbound webhook secret is stored in the clear — it predates encryption. It still works. Save it again from the settings screen to encrypt it."
         );
         return Ok(WebhookSecret::Present(stored.to_owned()));
     }
-    let opened = open_with_any(&state.keys, stored, &Context::ticket_webhook_secret());
+    let opened = state
+        .keys
+        .open(stored, &Context::ticket_webhook_secret())
+        .await;
     if opened.state == SecretState::Unreadable {
         tracing::error!(
             "The inbound webhook secret cannot be decrypted by any configured key — the ticket webhook refuses every call until it is set again."

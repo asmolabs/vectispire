@@ -196,10 +196,15 @@ async fn apply_pending(db: &Database, migrations: &[Migration], import: Import) 
             checksum: Some(&migration.checksum),
             installed_by: &installed_by,
         };
-        if let Err(error) = run_script(db, &statements, &row, started).await {
-            if db.engine() == Engine::MySql {
+        let mut ran = 0;
+        if let Err(error) = run_script(db, &statements, &row, started, &mut ran).await {
+            if db.engine() == Engine::MySql && ran > 0 {
                 // MySQL's DDL committed as it went: the version is half applied, and recorded as failed
                 // so that the next start refuses instead of re-running what already took effect.
+                // **Only once a statement took effect**: a script refused at its first statement — the
+                // application's account, which may not change the schema, started on a new version —
+                // changed nothing (a MySQL DDL statement is atomic), and recording it failed would make
+                // the schema owner's next start demand a restore for a database that is intact.
                 record(db, &row, elapsed(started), false).await?;
             }
             return Err(StorageError::Migration(format!(
@@ -356,17 +361,21 @@ async fn record(db: &Database, row: &Row<'_>, elapsed: i32, success: bool) -> Re
 
 /// One file's statements and its history row, in one transaction — which MySQL's DDL commits through
 /// anyway, and which on PostgreSQL makes the migration and its row one fact.
+/// Runs a script and records it applied, counting in `ran` the statements that succeeded — on MySQL,
+/// those that took effect whatever happens next.
 async fn run_script(
     db: &Database,
     statements: &[String],
     row: &Row<'_>,
     started: Instant,
+    ran: &mut usize,
 ) -> std::result::Result<(), sqlx::Error> {
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
         for statement in statements {
             // The text protocol: a `create procedure` cannot be prepared.
             sqlx::raw_sql(statement).execute(&mut *transaction).await?;
+            *ran += 1;
         }
         sqlx::query(&engine.sql(RECORD))
             .bind(row.rank)

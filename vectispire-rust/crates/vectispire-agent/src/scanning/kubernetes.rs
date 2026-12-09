@@ -215,19 +215,30 @@ impl KubernetesExecutor {
         env: &dyn Fn(&str) -> Option<String>,
     ) -> Result<Self, String> {
         let api = KubernetesApi::in_cluster(env).await?;
+        if settings.require_isolation && settings.probe_target.is_none() {
+            let (host, port) = api::cluster_address(env).await?;
+            settings.probe_target = Some(if host.contains(':') {
+                format!("[{host}]:{port}")
+            } else {
+                format!("{host}:{port}")
+            });
+        }
+        Self::start_on(api, settings).await
+    }
+
+    /// [`Self::start`] on an API already reached: the sweep and the start's refusals, the isolation probe
+    /// aimed at `settings.probe_target` — which must then be set when isolation is required.
+    ///
+    /// # Errors
+    /// A check failed, or could not be made.
+    pub async fn start_on(
+        api: KubernetesApi,
+        mut settings: KubernetesSettings,
+    ) -> Result<Self, String> {
         if settings.require_isolation {
-            let target = match &settings.probe_target {
-                Some(target) => target.clone(),
-                None => {
-                    let (host, port) = api::cluster_address(env).await?;
-                    if host.contains(':') {
-                        format!("[{host}]:{port}")
-                    } else {
-                        format!("{host}:{port}")
-                    }
-                }
-            };
-            settings.cut_off_from = Some(target);
+            settings.cut_off_from = Some(settings.probe_target.clone().ok_or_else(|| {
+                "Isolation is required and no address was given to probe it against. The agent does not start.".to_owned()
+            })?);
         }
         let executor = Self::with(api, settings);
         executor.sweep().await;
@@ -1165,8 +1176,11 @@ struct Deleted {
 
 impl Deleted {
     async fn finish(mut self) {
-        if let Some(pod) = self.pod.take() {
-            let _ = self.api.delete_pod(&self.namespace, &pod).await;
+        if let Some(pod) = self.pod.take()
+            && let Err(failed) = self.api.delete_pod(&self.namespace, &pod).await
+        {
+            // Said, not swallowed: the pod runs on until its deadline or the next start's sweep.
+            tracing::warn!(pod, "a scan pod could not be deleted: {failed}");
         }
     }
 }
@@ -1180,7 +1194,9 @@ impl Drop for Deleted {
         match tokio::runtime::Handle::try_current() {
             Ok(runtime) => {
                 runtime.spawn(async move {
-                    let _ = api.delete_pod(&namespace, &pod).await;
+                    if let Err(failed) = api.delete_pod(&namespace, &pod).await {
+                        tracing::warn!(pod, "a dropped run's pod could not be deleted: {failed}");
+                    }
                 });
             }
             Err(_) => tracing::warn!(pod, "a scan pod was left behind; the next start sweeps it"),

@@ -19,19 +19,10 @@ supprimez, la base Java reste exactement telle que Java l'a laissée.
 - **Les clés.** Ayez l'`ENCRYPTION_KEY` du plan de contrôle Java (et `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`
   si une rotation était en cours). La conversion copie chaque valeur scellée telle quelle ; Vectispire 2 les
   ouvre avec la même clé, et la conversion compte, des deux côtés, combien s'ouvrent avec elle.
-- **Une base vide pour Vectispire 2**, MySQL (8.4 LTS ou 9.x) ou PostgreSQL (17 ou plus), avec un utilisateur
-  autorisé à créer des tables. Elle peut être sur l'autre moteur que la base Java : MySQL → PostgreSQL et
-  l'inverse sont tous deux convertis.
-
-```sql
--- MySQL
-create database vectispire2 character set utf8mb4 collate utf8mb4_0900_ai_ci;
-create user 'vectispire2'@'%' identified by '…';
-grant all on vectispire2.* to 'vectispire2'@'%';
--- PostgreSQL
-create user vectispire2 password '…';
-create database vectispire2 owner vectispire2;
-```
+- **Une base vide pour Vectispire 2**, MySQL (8.4 LTS ou 9.x) ou PostgreSQL (17 ou plus). Elle peut être
+  sur l'autre moteur que la base Java : MySQL → PostgreSQL et l'inverse sont tous deux convertis. Créez-la
+  avec les deux comptes que décrit [Comptes de base de données et leurs privilèges](#comptes-de-base-de-données-et-leurs-privilèges) : le
+  propriétaire du schéma y convertit, le compte de l'application y fait tourner Vectispire 2.
 
 ## 2. Arrêter Java, puis sauvegarder
 
@@ -45,8 +36,8 @@ create database vectispire2 owner vectispire2;
 
 ```bash
 export ENCRYPTION_KEY=…                       # celle du plan de contrôle Java
-export VECTISPIRE_MIGRATE_FROM_USER=vectispire VECTISPIRE_MIGRATE_FROM_PASSWORD_FILE=/run/secrets/java_db
-export VECTISPIRE_MIGRATE_TO_USER=vectispire2  VECTISPIRE_MIGRATE_TO_PASSWORD_FILE=/run/secrets/rust_db
+export VECTISPIRE_MIGRATE_FROM_USER=vectispire_reader VECTISPIRE_MIGRATE_FROM_PASSWORD_FILE=/run/secrets/java_db
+export VECTISPIRE_MIGRATE_TO_USER=vectispire_owner   VECTISPIRE_MIGRATE_TO_PASSWORD_FILE=/run/secrets/rust_db
 vectispire migrate --from jdbc:mysql://db:3306/vectispire --to jdbc:postgresql://pg:5432/vectispire2
 ```
 
@@ -60,7 +51,9 @@ vectispire migrate --from jdbc:mysql://db:3306/vectispire --to jdbc:postgresql:/
   option, une base qui n'est ni sur cette machine ni jointe par un nom à un seul label (conteneur) **exige
   TLS** ; ajoutez `sslMode=DISABLED` (MySQL) ou `sslmode=disable` (PostgreSQL) pour s'en passer délibérément.
   Toute autre option de l'URL est refusée, nommée : rien n'y est ignoré en silence.
-- L'utilisateur de la source n'a besoin que de lire ; un compte en lecture seule est une bonne idée.
+- L'utilisateur de la source n'a besoin que de lire : `SELECT` sur MySQL ; `SELECT` et `REFERENCES` sur
+  PostgreSQL, qui ne montre les clés d'une table qu'à un compte qui y détient plus que `SELECT`
+  ([les instructions](#comptes-de-base-de-données-et-leurs-privilèges)). L'utilisateur de la cible est le propriétaire du schéma.
 
 Le journal va sur la sortie standard, une ligne par étape, chaque table avec son nombre de lignes (voir
 l'exemple de la version anglaise, [`SWITCH_TO_RUST.md`](../en/SWITCH_TO_RUST.md)).
@@ -89,7 +82,8 @@ de PostgreSQL y sont abandonnées.
 ## 4. Démarrer Vectispire 2
 
 Faites pointer Vectispire 2 vers la base convertie (`VECTISPIRE_DB_URL`, `VECTISPIRE_DB_USER`,
-`VECTISPIRE_DB_PASSWORD`) avec la **même** `ENCRYPTION_KEY`. Laissez `VECTISPIRE_AUDIT_MIRROR` pointer vers le
+`VECTISPIRE_DB_PASSWORD`) avec le **compte de l'application**, pas le propriétaire du schéma
+([ci-dessous](#comptes-de-base-de-données-et-leurs-privilèges)), et la **même** `ENCRYPTION_KEY`. Laissez `VECTISPIRE_AUDIT_MIRROR` pointer vers le
 même fichier miroir : les entrées de la chaîne et leurs empreintes ont été copiées inchangées. Chacun se
 connecte avec le même mot de passe ; les clés d'API continuent de fonctionner ; les sessions ouvertes au
 moment de la bascule restent valides jusqu'à leur expiration.
@@ -164,6 +158,99 @@ privée.
 Arrêtez Vectispire 2 et son agent, restaurez la sauvegarde de l'étape 2 (la base Java, son miroir), puis
 redémarrez le plan de contrôle Java et son agent. Ce qui a été fait dans Vectispire 2 depuis la bascule n'est
 pas repris.
+
+## Comptes de base de données et leurs privilèges
+
+Vectispire 2 utilise deux comptes sur sa base, et la conversion un troisième sur celle de Java. Aucun n'a
+besoin d'un privilège sur le serveur entier — ni `SUPER`, `PROCESS`, `FILE` ou `CREATE USER` sur MySQL, ni
+superutilisateur, `CREATEDB` ou `CREATEROLE` sur PostgreSQL — et aucun ne crée de base : Vectispire ne crée
+de bases que dans ses suites de tests.
+
+| Compte | Sert à | Autorisé à |
+|---|---|---|
+| le propriétaire du schéma (`vectispire_owner` ci-dessous) | `vectispire migrate --to`, et le premier démarrage d'une version qui apporte des migrations | lire et écrire des lignes, et modifier le schéma |
+| celui de l'application (`vectispire_app`) | tout autre démarrage, et Vectispire 2 en fonctionnement | lire et écrire des lignes — rien sur le schéma |
+| le lecteur de la conversion (`vectispire_reader`) | `vectispire migrate --from` | lire la base Java |
+
+**Pourquoi le compte de l'application n'a besoin de rien de plus.** En fonctionnement, Vectispire 2 envoie des
+`select` (certains `for update`), des `insert`, des `update` et des `delete`, prend des verrous nommés qui ne
+demandent aucun privilège (`get_lock` sur MySQL, `pg_advisory_lock` sur PostgreSQL) et, sur PostgreSQL,
+`lock table t_user` quand il crée le premier compte, ce que `update` sur la table permet. Chaque `create` et
+chaque `alter` appartient à une migration. À chaque démarrage, il lit l'historique de son schéma et applique
+les migrations qui manquent à la base : sur une base déjà à jour c'est une lecture, et le compte de
+l'application la démarre.
+
+```sql
+-- MySQL : les droits sur le schéma couvrent les tables que créeront les migrations suivantes.
+create database vectispire2 character set utf8mb4 collate utf8mb4_0900_ai_ci;
+create user 'vectispire_owner'@'%' identified by '…';
+grant select, insert, update, delete, create, alter, index, references, drop
+  on vectispire2.* to 'vectispire_owner'@'%';
+create user 'vectispire_app'@'%' identified by '…';
+grant select, insert, update, delete on vectispire2.* to 'vectispire_app'@'%';
+
+-- PostgreSQL (17 ou plus) : le propriétaire possède la base, donc son schéma `public`.
+create role vectispire_owner login password '…';
+create role vectispire_app login password '…';
+create database vectispire2 owner vectispire_owner;
+\c vectispire2
+revoke all on database vectispire2 from public;
+revoke create on schema public from public;
+grant connect on database vectispire2 to vectispire_app;
+grant usage on schema public to vectispire_app;
+-- ce que le propriétaire créera désormais, l'application pourra s'en servir :
+alter default privileges for role vectispire_owner in schema public
+  grant select, insert, update, delete on tables to vectispire_app;
+alter default privileges for role vectispire_owner in schema public
+  grant usage on sequences to vectispire_app;
+-- et, sur une base dont les tables existent déjà (convertie avant ces lignes) :
+grant select, insert, update, delete on all tables in schema public to vectispire_app;
+grant usage on all sequences in schema public to vectispire_app;
+```
+
+- **La liste du propriétaire est celle des migrations.** Celles d'aujourd'hui demandent `create`, `alter`,
+  `index` (un `create index`) et `references` (une clé étrangère) sur MySQL — sans l'un d'eux, le démarrage
+  est refusé et nomme le privilège. `drop` n'est encore utilisé par aucune migration ; il figure dans la liste
+  pour qu'une version qui supprime une table ne s'arrête pas là. Sur PostgreSQL, le propriétaire de la base
+  possède son schéma et n'a besoin de rien d'autre.
+- **Les séquences de l'application** (PostgreSQL) : `usage` permet à une insertion de tirer l'identifiant
+  suivant (celui de `t_issue_ticket`, une séquence à part) ; sans lui, lier un problème à un ticket est
+  refusé.
+- **Le lecteur de la conversion** : `select` sur la base Java avec MySQL. Avec PostgreSQL, `select` **et**
+  `references` sur ses tables : PostgreSQL ne montre les clés d'une table dans `information_schema` qu'à un
+  compte qui y détient un autre privilège que `select`, et la conversion y lit la clé primaire de chaque
+  table. `references` permet au compte de déclarer une clé étrangère vers ces tables depuis une table à lui,
+  qu'il ne peut pas créer là où `create` lui a été retiré ; il ne modifie aucune ligne.
+
+  ```sql
+  -- MySQL
+  create user 'vectispire_reader'@'%' identified by '…';
+  grant select on vectispire.* to 'vectispire_reader'@'%';
+  -- PostgreSQL, connecté à la base Java
+  create role vectispire_reader login password '…';
+  grant connect on database vectispire to vectispire_reader;
+  grant usage on schema public to vectispire_reader;
+  grant select, references on all tables in schema public to vectispire_reader;
+  ```
+
+  Une base Java antérieure à V102 y est amenée par les propres migrations de Java après la copie, sur la
+  cible : sur MySQL, depuis une base antérieure à V65, le propriétaire a alors aussi besoin de
+  `create routine` et `alter routine` (V65 supprime les clés étrangères en double avec une procédure qu'elle
+  retire ensuite). Ce chemin n'a pas été exercé avec ces droits ; amener d'abord Java à sa version 1.0 finale
+  l'évite.
+
+**Mettre à jour.** Arrêtez toutes les instances, démarrez-en une avec les identifiants du propriétaire
+(`VECTISPIRE_DB_USER`, `VECTISPIRE_DB_PASSWORD`) jusqu'à ce que son journal dise `schema up to date`,
+arrêtez-la, puis redémarrez les instances avec le compte de l'application. Démarrée par erreur avec le compte
+de l'application, une nouvelle version s'arrête à la première instruction que ce compte ne peut pas exécuter,
+sans rien écrire : le démarrage du propriétaire applique ensuite la migration.
+
+Ces droits ont été exercés sur MySQL 9.4 et PostgreSQL 17.6 : une installation neuve migrée par le
+propriétaire, le compte de l'application qui y démarre — premier compte créé, connexion, changement de mot de
+passe, une solution, une clé d'intégration émise et utilisée, la chaîne d'audit vérifiée, les écritures des
+flux de menaces de la tâche de maintenance — et refusé au démarrage sur une base vide ; `vectispire migrate`
+depuis chaque moteur avec le lecteur vers une cible appartenant au propriétaire, et le compte de
+l'application qui démarre sur le résultat.
 
 ## Pour les développeurs : prendre en charge une version Java plus récente
 

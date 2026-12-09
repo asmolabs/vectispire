@@ -46,34 +46,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         restricted = outbound.git_hosts.restricts(),
         "outbound guard ready"
     );
+    let keys = custody(config.keys, config.vault, &outbound.guard).await?;
     let sign_on = config.sign_on;
     single_sign_on_warnings(&sign_on);
-    let state = AppState::configured(
-        db.clone(),
-        clock.clone(),
-        config.keys,
-        config.scanning,
-        outbound,
-    )?
-    .with_access(
-        config.scim,
-        vectispire_domain::bearer_ceiling::FailureCeiling::new(
-            config.bearer_failures.0,
-            config.bearer_failures.1,
-        ),
-    )?
-    .with_signing(config.signing)?
-    .with_sign_on(sign_on)?
-    .with_sign_in_bucket(vectispire_server::sign_in_bucket::SignInBucket::new(
-        config.sign_in_attempts.0,
-        config.sign_in_attempts.1,
-    ))?
-    .with_brand(config.brand)?
-    .with_controls(config.controls)?
-    .with_threat_feeds(vectispire_server::threat_feeds::FeedSources::from_env()?)?
-    .with_mail(vectispire_server::mail::Relay::from_env(clock.now())?)?
-    .with_reports(report_executor(&config.reports)?)?
-    .with_worker(built_in_worker(&config.worker)?)?;
+    let state = AppState::configured(db.clone(), clock.clone(), keys, config.scanning, outbound)?
+        .with_access(
+            config.scim,
+            vectispire_domain::bearer_ceiling::FailureCeiling::new(
+                config.bearer_failures.0,
+                config.bearer_failures.1,
+            ),
+        )?
+        .with_signing(config.signing)?
+        .with_sign_on(sign_on)?
+        .with_sign_in_bucket(vectispire_server::sign_in_bucket::SignInBucket::new(
+            config.sign_in_attempts.0,
+            config.sign_in_attempts.1,
+        ))?
+        .with_brand(config.brand)?
+        .with_controls(config.controls)?
+        .with_threat_feeds(vectispire_server::threat_feeds::FeedSources::from_env()?)?
+        .with_mail(vectispire_server::mail::Relay::from_env(clock.now())?)?
+        .with_reports(report_executor(&config.reports)?)?
+        .with_worker(built_in_worker(&config.worker)?)?;
     if let Some(relay) = &state.mail {
         tracing::info!(relay = ?relay, "mail relay configured");
     }
@@ -136,7 +131,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// refusal), 1 when the target was written and is left marked unfinished.
 async fn migrate_command(arguments: impl Iterator<Item = String>) -> u8 {
     use std::io::Write as _;
-    use vectispire_server::config::{encryption_keys, read_secret};
+    use vectispire_server::config::{encryption_keys, read_secret, vault_settings};
     use vectispire_server::migration::{self, Arguments, Endpoint, Side};
 
     tracing_subscriber::fmt()
@@ -161,6 +156,11 @@ async fn migrate_command(arguments: impl Iterator<Item = String>) -> u8 {
         let from = Endpoint::parse(&arguments.from, Side::From, &secret)?;
         let to = Endpoint::parse(&arguments.to, Side::To, &secret)?;
         let keys = encryption_keys(&secret)?;
+        let vault = vault_settings(&env, &secret, &files)?;
+        let guard = Outbound::unrestricted().guard;
+        let keys = custody(keys, vault, &guard)
+            .await
+            .map_err(|refused| migration::MigrationError::Refused(refused.to_string()))?;
         migration::run(&from, &to, keys, &mut log).await
     }
     .await;
@@ -171,6 +171,33 @@ async fn migrate_command(arguments: impl Iterator<Item = String>) -> u8 {
             error.exit_code()
         }
     }
+}
+
+/// The deployment's key custody: the local keys, or Vault Transit beside them — its key read now, and the start
+/// stopped when Vault does not answer: never a quiet fallback to the local key.
+async fn custody(
+    keys: vectispire_crypto::Keyring,
+    vault: Option<vectispire_server::kms::VaultSettings>,
+    guard: &vectispire_server::outbound::OutboundGuard,
+) -> Result<vectispire_server::kms::Kms, vectispire_server::kms::VaultError> {
+    use vectispire_server::kms::{Kms, Transit};
+    let Some(settings) = vault else {
+        return Ok(Kms::Local(keys));
+    };
+    if settings.endpoint.starts_with("http:") {
+        tracing::warn!(
+            endpoint = settings.endpoint,
+            "Vault is reached over plain HTTP: its token and every secret sealed or opened cross the network in the clear. Use https:// (and VECTISPIRE_ENCRYPTION_VAULT_CA for a private CA)."
+        );
+    }
+    let transit = Transit::start(settings, Arc::clone(guard))
+        .await
+        .inspect_err(|refused| tracing::error!(%refused, "Vault Transit stops the start"))?;
+    tracing::info!(transit = ?transit, "key custody: HashiCorp Vault Transit");
+    Ok(Kms::Vault {
+        transit: Arc::new(transit),
+        local: keys,
+    })
 }
 
 /// The report plugins' executor on this control plane's container endpoint — none when the built-in worker's

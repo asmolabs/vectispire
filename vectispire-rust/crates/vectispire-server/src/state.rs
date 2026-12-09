@@ -2,6 +2,7 @@
 
 use crate::clock::Clock;
 use crate::error::ApiError;
+use crate::kms::Kms;
 use crate::outbound::{GitHosts, Outbound, OutboundGuard};
 use crate::pinned::OutboundPost;
 use crate::send::JsonPost;
@@ -10,7 +11,6 @@ use axum::http::StatusCode;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Semaphore;
-use vectispire_crypto::Keyring;
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::session::SessionPolicy;
 use vectispire_storage::Database;
@@ -25,8 +25,9 @@ pub struct Inner {
     pub db: Database,
     pub audit: AuditWriter,
     pub clock: Clock,
-    /// `ENCRYPTION_KEY`, the only key that seals, and the previous ones a rotation still reads.
-    pub keys: Keyring,
+    /// Who seals and opens the stored secrets ([`crate::kms`]): `ENCRYPTION_KEY`, the only local key that seals,
+    /// and the previous ones a rotation still reads — or Vault Transit beside them.
+    pub keys: Kms,
     pub sessions: SessionPolicy,
     pub queue: vectispire_domain::queue::Policy,
     pub scanning: Scanning,
@@ -122,7 +123,7 @@ impl AppState {
     pub fn new(
         db: Database,
         clock: Clock,
-        keys: impl Into<Keyring>,
+        keys: impl Into<Kms>,
     ) -> Result<Self, vectispire_crypto::PasswordError> {
         Self::with_scanning(db, clock, keys, Scanning::default())
     }
@@ -132,7 +133,7 @@ impl AppState {
     pub fn with_scanning(
         db: Database,
         clock: Clock,
-        keys: impl Into<Keyring>,
+        keys: impl Into<Kms>,
         scanning: Scanning,
     ) -> Result<Self, vectispire_crypto::PasswordError> {
         Self::configured(db, clock, keys, scanning, Outbound::unrestricted())
@@ -141,7 +142,7 @@ impl AppState {
     pub fn configured(
         db: Database,
         clock: Clock,
-        keys: impl Into<Keyring>,
+        keys: impl Into<Kms>,
         scanning: Scanning,
         outbound: Outbound,
     ) -> Result<Self, vectispire_crypto::PasswordError> {
@@ -154,7 +155,7 @@ impl AppState {
     pub fn assembled(
         db: Database,
         clock: Clock,
-        keys: impl Into<Keyring>,
+        keys: impl Into<Kms>,
         scanning: Scanning,
         outbound: Outbound,
         http: Arc<dyn JsonPost>,
@@ -214,7 +215,7 @@ impl AppState {
     }
 
     /// What the deployment sets for the request chain and the audit trail ([`crate::controls`]): the trusted
-    /// proxies, each integration key's budget, the password throttle's ceilings, the audit mirror. On a state
+    /// proxies, each integration key's budget, the tracker webhook's ceiling, the password throttle's ceilings, the audit mirror. On a state
     /// nothing else holds yet, as [`Self::with_access`].
     pub fn with_controls(
         mut self,
@@ -223,6 +224,7 @@ impl AppState {
         let inner = Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?;
         inner.trusted_proxies = controls.trusted_proxies;
         inner.key_budget = crate::auth::KeyBudget::new(controls.api_key_requests_per_minute);
+        inner.inbound = crate::inbound::Inbound::new(controls.webhook);
         inner.throttle = LoginThrottle::new(controls.sign_in);
         let mirror = controls.audit_mirror.map(Arc::new);
         inner.audit = match &mirror {

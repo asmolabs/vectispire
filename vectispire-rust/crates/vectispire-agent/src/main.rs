@@ -10,16 +10,28 @@ use vectispire_agent::config::AgentConfig;
 use vectispire_agent::scanning::Chosen;
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn main() -> std::process::ExitCode {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .json()
         .init();
+    // A refusal is logged in its own words: returned from `main`, the runtime would print its `Debug` —
+    // `Invalid { name: …, reason: "…" }`, quotes escaped — to standard error, beside the JSON log.
+    match run().await {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            tracing::error!("the agent stops: {error}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let config = AgentConfig::from_env()?;
     if config.is_cleartext() {
-        tracing::warn!(url = %config.url, "the control plane is reached over plain HTTP: the agent's key and its results travel in clear");
+        tracing::warn!(url = %config.url, "the control plane is reached over plain HTTP on this machine's loopback");
     }
     // The sealing pair's generation: the control plane keeps the newest it accepted, so a restarted
     // agent's key replaces the last one and a replayed older one does not.

@@ -15,11 +15,14 @@ projet d'écrire (V15.1.1) et de tenir (V15.2.1).
 | Chaque crate que l'espace de travail résout, à sa version exacte | `vectispire-rust/Cargo.lock`, commité | chaque build (`--locked`) : une résolution qui a bougé échoue |
 | Les avis publiés (RustSec), les crates retirées (*yanked*) et non maintenues, les licences, les sources, les crates interdites dans une couche (`sqlx` hors du stockage) | `Cargo.lock` face à la base RustSec du jour | `cargo deny check` (`vectispire-rust/deny.toml`), job `checks` de `.github/workflows/rust.yml`, à chaque push et à chaque pull request |
 | L'inventaire de ce qui est livré (V15.1.2) | le plan de contrôle et l'agent pour `x86_64-unknown-linux-gnu`, l'interface pour `wasm32-unknown-unknown`, dépendances de build exclues | `cargo cyclonedx` à la version qu'épingle `vectispire-rust/security/tools.txt`, même job : trois SBOM CycloneDX 1.5 conservés 30 jours comme artefact `rust-sbom` ; un SBOM sans composant fait échouer le job |
+| Les vulnérabilités corrigeables de ce qui est livré, d'après les avis de GitHub et la NVD autant que RustSec | les trois SBOM | Grype, épinglé par empreinte sur celui dont l'agent audite les cibles (`vectispire_agent::scanning::images::GRYPE`), job `vulnerabilities` du même workflow : tout le tableau affiché, le job en échec sur un avis élevé ou critique corrigeable |
 
 `cargo deny` fait échouer le job sur tout avis non accepté dans `deny.toml` : un avis publié contre une
 crate déjà livrée rend rouge l'exécution suivante, où qu'elle tourne. Il n'existe aucun état où un avis
-connu est vert sans décision écrite. Le côté Java est tenu par Grype sur ses propres SBOM
-([`ci.yml`](../../.github/workflows/ci.yml), job `vulnerabilities`) et n'est pas l'objet de cette page.
+connu est vert sans décision écrite. Grype n'échoue que sur un avis élevé ou critique corrigeable ; un avis
+moyen ou faible qu'il est seul à signaler figure dans son tableau, pour qui le lit. Le côté Java est tenu par
+Grype sur ses propres SBOM ([`ci.yml`](../../.github/workflows/ci.yml), job `vulnerabilities`) et n'est pas
+l'objet de cette page.
 
 ## Délais
 
@@ -55,3 +58,7 @@ côté d'elle dans `Cargo.toml` (`vectispire-rust/ARCHITECTURE.md`, « OWASP, as
   `dependabot.yml` avec la fusion.
 - **Pas d'exécution planifiée** : une branche calme n'est vérifiée que lorsqu'on y pousse. Le nightly qui
   lance `cargo deny` sur un `Cargo.lock` inchangé arrive lui aussi avec la fusion.
+- **Jamais exécuté encore** : rien de la branche Rust n'a été poussé, `rust.yml` n'a donc pas tourné ;
+  `cargo deny` et Grype sur les trois SBOM ont été lancés à la main.
+- **Rien ne compte les jours d'un avis moyen ou faible que seul Grype signale**, ni ne vérifie que la mise à
+  jour trimestrielle a eu lieu.

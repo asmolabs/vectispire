@@ -4,8 +4,10 @@
 //! `VECTISPIRE_AGENT_RETRY`), so the deployment of a Java agent starts this one unchanged; the Rust
 //! names come first when both are set.
 
+mod control_plane;
 mod executor;
 
+pub use control_plane::{ControlPlaneUrl, UnusableControlPlane};
 pub use executor::{ExecutorConfig, ExecutorKind};
 
 use crate::secret::Secret;
@@ -22,7 +24,8 @@ pub enum ConfigError {
 /// `Debug` prints neither the token nor the signing key (`Secret`).
 #[derive(Debug)]
 pub struct AgentConfig {
-    pub url: String,
+    /// `https://`, or `http://` to this machine only: anything else stops the start.
+    pub url: ControlPlaneUrl,
     pub token: Secret,
     /// The base64 Ed25519 seed whose public half an administrator pinned on this agent's row: its
     /// results, failure reports and sealing key are signed with it. **Configuration, never an
@@ -99,17 +102,16 @@ impl AgentConfig {
         env: &dyn Fn(&str) -> Option<String>,
         read_file: &dyn Fn(&str) -> Option<String>,
     ) -> Result<Self, ConfigError> {
-        let either = |names: [&str; 2]| names.into_iter().find_map(env);
-        let url = either(["VECTISPIRE_AGENT_URL", "VECTISPIRE_URL"])
-            .filter(|u| !u.trim().is_empty())
+        // The refusal names the variable that was read: a Java deployment sets `VECTISPIRE_URL`.
+        let (url_name, url) = ["VECTISPIRE_AGENT_URL", "VECTISPIRE_URL"]
+            .into_iter()
+            .find_map(|name| env(name).map(|value| (name, value)))
+            .filter(|(_, u)| !u.trim().is_empty())
             .ok_or(ConfigError::Missing("VECTISPIRE_AGENT_URL"))?;
-        let url = url.trim().trim_end_matches('/').to_owned();
-        if !(url.starts_with("https://") || url.starts_with("http://")) {
-            return Err(ConfigError::Invalid {
-                name: "VECTISPIRE_AGENT_URL",
-                reason: "an http:// or https:// URL".to_owned(),
-            });
-        }
+        let url = ControlPlaneUrl::parse(&url).map_err(|refused| ConfigError::Invalid {
+            name: url_name,
+            reason: refused.to_string(),
+        })?;
         // A secret from the variable, or from the file it names (a mounted secret).
         let secret = |name: &str, file: &str| {
             env(name)
@@ -199,10 +201,10 @@ impl AgentConfig {
         })
     }
 
-    /// Plain HTTP carries the agent's token in clear. Allowed — a lab, a loopback — but said.
+    /// Plain HTTP — accepted to this machine only, and said at start.
     #[must_use]
     pub fn is_cleartext(&self) -> bool {
-        self.url.starts_with("http://")
+        self.url.is_cleartext()
     }
 }
 
@@ -247,7 +249,7 @@ fn spoken(value: Duration) -> String {
 fn trust(
     env: &dyn Fn(&str) -> Option<String>,
     read_file: &dyn Fn(&str) -> Option<String>,
-    url: &str,
+    url: &ControlPlaneUrl,
 ) -> Result<Option<vectispire_domain::pinned_ca::PinnedCa>, ConfigError> {
     use vectispire_domain::pinned_ca::{PinnedCa, Subject};
     const NAME: &str = "VECTISPIRE_TLS_CA_BUNDLE";
@@ -261,7 +263,7 @@ fn trust(
         name: NAME,
         reason: format!("{path:?} cannot be read"),
     })?;
-    if url.starts_with("http://") {
+    if url.is_cleartext() {
         return Err(ConfigError::Invalid {
             name: NAME,
             reason: "a CA is pinned for the control plane and VECTISPIRE_AGENT_URL is plain HTTP: nothing would be verified against it".to_owned(),
@@ -306,7 +308,7 @@ mod tests {
             ("VECTISPIRE_AGENT_SIGNING_KEY", SEED),
         ])
         .expect("valid");
-        assert_eq!(c.url, "https://cp");
+        assert_eq!(c.url.as_str(), "https://cp");
         let shown = format!("{c:?}");
         assert!(
             !shown.contains("s3cret") && !shown.contains("BwcH"),
@@ -323,7 +325,7 @@ mod tests {
             ("VECTISPIRE_AGENT_RETRY", "2m"),
         ])
         .expect("valid");
-        assert_eq!(c.url, "https://java-cp");
+        assert_eq!(c.url.as_str(), "https://java-cp");
         assert_eq!(c.timing.claim_wait, Duration::from_secs(20));
         assert_eq!(c.timing.retry_delay, Duration::from_secs(120));
         assert_eq!(c.timing.heartbeat, Duration::from_secs(60));
@@ -348,6 +350,33 @@ mod tests {
         .expect("valid");
         assert_eq!(c.timing.claim_wait, CLAIM_WAIT.ceiling);
         assert_eq!(c.timing.heartbeat, HEARTBEAT.ceiling);
+    }
+
+    #[test]
+    fn plain_http_to_another_host_stops_the_start_naming_the_variable_read() {
+        for name in ["VECTISPIRE_AGENT_URL", "VECTISPIRE_URL"] {
+            let refused = config(&[
+                (name, "http://control-plane:3180"),
+                ("VECTISPIRE_AGENT_TOKEN", "t"),
+            ])
+            .map(|c| c.url.to_string());
+            match refused {
+                Err(error) => assert_eq!(
+                    error.to_string(),
+                    format!(
+                        "{name}: plain HTTP to control-plane, which is not this machine: the agent's key and its results would cross the network in clear. Give the control plane's https:// address, and set VECTISPIRE_TLS_CA_BUNDLE to the CA's PEM file if its certificate comes from a private CA. Plain HTTP is accepted only to localhost, 127.0.0.0/8 or [::1]"
+                    )
+                ),
+                Ok(url) => panic!("{url} was accepted"),
+            }
+        }
+        let local = config(&[
+            ("VECTISPIRE_AGENT_URL", "http://127.0.0.1:3180/"),
+            ("VECTISPIRE_AGENT_TOKEN", "t"),
+        ])
+        .expect("loopback");
+        assert!(local.is_cleartext());
+        assert_eq!(local.url.as_str(), "http://127.0.0.1:3180");
     }
 
     #[test]

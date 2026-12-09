@@ -88,6 +88,13 @@ impl Context {
     }
 }
 
+impl Context {
+    /// The associated data as bytes — AES-GCM's, and Vault Transit's key-derivation context.
+    pub(crate) fn as_bytes(&self) -> &[u8] {
+        self.0.as_bytes()
+    }
+}
+
 impl fmt::Debug for Context {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Context({})", self.0)

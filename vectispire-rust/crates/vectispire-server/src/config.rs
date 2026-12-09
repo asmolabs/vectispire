@@ -41,6 +41,9 @@ pub struct Config {
     /// `ENCRYPTION_KEY`, the only key that seals, and the previous ones a rotation still reads. Without the
     /// current one no secret can be stored, and the routes that need one answer `encryption-key-missing`.
     pub keys: Keyring,
+    /// `VECTISPIRE_ENCRYPTION_KMS_TYPE=vault` and its settings: Vault Transit seals, the keys above only open
+    /// what they sealed before ([`crate::kms`]). `None`: the local keys hold custody.
+    pub vault: Option<crate::kms::VaultSettings>,
     pub bootstrap: Option<(String, String)>,
     /// The built interface (`dx build`), served with the API on one origin.
     pub ui_dir: Option<PathBuf>,
@@ -85,6 +88,7 @@ impl std::fmt::Debug for Config {
             .field("listen", &self.listen)
             .field("database_connections", &self.database_connections)
             .field("keys", &self.keys)
+            .field("vault", &self.vault)
             .field("bootstrap", &self.bootstrap.as_ref().map(|(user, _)| user))
             .field("ui_dir", &self.ui_dir)
             .field("outbound", &self.outbound)
@@ -150,6 +154,7 @@ impl Config {
         let outbound = outbound_settings(env, &configured_database)?;
 
         let keys = encryption_keys(&secret)?;
+        let vault = vault_settings(env, &secret, read_file)?;
 
         let bootstrap = match (
             env("VECTISPIRE_BOOTSTRAP_USERNAME").map(|u| u.trim().to_owned()),
@@ -166,6 +171,7 @@ impl Config {
             database_url,
             database_connections: 16,
             keys,
+            vault,
             bootstrap,
             ui_dir: env("VECTISPIRE_UI_DIR")
                 .filter(|d| !d.is_empty())
@@ -661,6 +667,152 @@ pub fn encryption_keys(secret: &dyn Fn(&str) -> Option<String>) -> Result<Keyrin
     Ok(Keyring::new(current, previous))
 }
 
+/// `vectispire.encryption.kms-type` and `vault-*` (Java's `EncryptionProperties`, under the names Spring's
+/// relaxed binding reads them from). Unset, blank or `local`: no Vault. `vault`: the endpoint and the token are
+/// required — **the start stops without them**, never falling back to the local key (Java's refusal) — and the
+/// key name and mount default to `vectispire` and `transit`.
+///
+/// Refused here where Java was silent: a custody that is neither `local` nor `vault` (Java read a misspelt
+/// `vualt` as local), an endpoint that is no http(s) URL, a key name or a mount that would bend the URL they are
+/// written into, a CA with a plain-HTTP endpoint.
+///
+/// # Errors
+/// [`ConfigError::Invalid`] naming the variable.
+pub fn vault_settings(
+    env: &dyn Fn(&str) -> Option<String>,
+    secret: &dyn Fn(&str) -> Option<String>,
+    read_file: &dyn Fn(&str) -> Option<String>,
+) -> Result<Option<crate::kms::VaultSettings>, ConfigError> {
+    use crate::kms::{VaultSettings, VaultToken};
+    const TYPE: &str = "VECTISPIRE_ENCRYPTION_KMS_TYPE";
+    const ENDPOINT: &str = "VECTISPIRE_ENCRYPTION_VAULT_ENDPOINT";
+    const TOKEN: &str = "VECTISPIRE_ENCRYPTION_VAULT_TOKEN";
+    const TOKEN_FILE: &str = "VECTISPIRE_ENCRYPTION_VAULT_TOKEN_FILE";
+    const KEY_NAME: &str = "VECTISPIRE_ENCRYPTION_VAULT_KEY_NAME";
+    const MOUNT_PATH: &str = "VECTISPIRE_ENCRYPTION_VAULT_MOUNT_PATH";
+    const CA: &str = "VECTISPIRE_ENCRYPTION_VAULT_CA";
+    let set = |name: &str| {
+        env(name)
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty())
+    };
+    let invalid = |name: &'static str, reason: String| ConfigError::Invalid { name, reason };
+    match set(TYPE).map(|t| t.to_ascii_lowercase()).as_deref() {
+        None | Some("local") => return Ok(None),
+        Some("vault") => {}
+        Some(other) => {
+            return Err(invalid(
+                TYPE,
+                format!("{other:?} is not a key custody: local or vault"),
+            ));
+        }
+    }
+    let missing = |what: &str| {
+        format!(
+            "Vault KMS is configured ({TYPE}=vault) but no {what} was provided. Refusing to start rather than falling back to local encryption: secrets written under a local key are not in Vault and a later start that reaches Transit cannot read them. Set {ENDPOINT} and {TOKEN} (or {TOKEN_FILE}), or set {TYPE}=local deliberately."
+        )
+    };
+    let endpoint = set(ENDPOINT).ok_or_else(|| invalid(ENDPOINT, missing("endpoint")))?;
+    let url = reqwest::Url::parse(&endpoint)
+        .ok()
+        .filter(|url| {
+            matches!(url.scheme(), "http" | "https")
+                && url.has_host()
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.query().is_none()
+                && url.fragment().is_none()
+        })
+        .ok_or_else(|| {
+            invalid(
+                ENDPOINT,
+                format!(
+                    "{endpoint:?} is not an http(s) URL with a host and nothing after its path"
+                ),
+            )
+        })?;
+    if set(TOKEN).is_some() && set(TOKEN_FILE).is_some() {
+        return Err(invalid(
+            TOKEN,
+            format!(
+                "{TOKEN} and {TOKEN_FILE} are both set. Nothing here can say which secret is in force without choosing one you did not, so it refuses rather than picking. Unset {TOKEN} once the file is in place."
+            ),
+        ));
+    }
+    if let Some(path) = set(TOKEN_FILE)
+        && read_file(&path).is_none()
+    {
+        return Err(invalid(TOKEN_FILE, format!("{path} cannot be read")));
+    }
+    let token = secret(TOKEN)
+        .as_deref()
+        .and_then(VaultToken::new)
+        .ok_or_else(|| invalid(TOKEN, missing("token")))?;
+    let name = |variable: &'static str, default: &str, path: bool| {
+        let value = set(variable).unwrap_or_else(|| default.to_owned());
+        let value = if path {
+            value.trim_matches('/').to_owned()
+        } else {
+            value
+        };
+        let segment = |s: &str| {
+            !s.is_empty()
+                && s != "."
+                && s != ".."
+                && s.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        };
+        let readable = if path {
+            value.split('/').all(segment)
+        } else {
+            segment(&value)
+        };
+        if readable {
+            Ok(value)
+        } else {
+            Err(invalid(
+                variable,
+                format!(
+                    "{value:?}: letters, digits, '-', '_' and '.' only{}",
+                    if path {
+                        ", in segments separated by '/'"
+                    } else {
+                        ""
+                    }
+                ),
+            ))
+        }
+    };
+    let key_name = name(KEY_NAME, "vectispire", false)?;
+    let mount_path = name(MOUNT_PATH, "transit", true)?;
+    let ca = secret(CA)
+        .filter(|pem| !pem.trim().is_empty())
+        .map(|pem| {
+            vectispire_domain::pinned_ca::PinnedCa::parse(
+                &pem,
+                vectispire_domain::instant::Instant::now(),
+                vectispire_domain::pinned_ca::Subject::KEY_MANAGEMENT,
+            )
+        })
+        .transpose()
+        .map_err(|refused| invalid(CA, refused.0))?;
+    if ca.is_some() && url.scheme() == "http" {
+        return Err(invalid(
+            CA,
+            format!(
+                "a CA is pinned for Vault and {ENDPOINT} is plain HTTP: nothing would be verified against it"
+            ),
+        ));
+    }
+    Ok(Some(VaultSettings {
+        endpoint: endpoint.trim_end_matches('/').to_owned(),
+        token,
+        key_name,
+        mount_path,
+        ca,
+    }))
+}
+
 fn derive(name: &'static str, secret: &str) -> Result<EncryptionKey, ConfigError> {
     EncryptionKey::derive(secret).map_err(|e| ConfigError::Invalid {
         name,
@@ -704,6 +856,176 @@ mod tests {
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect();
         Config::from_lookup(&|n| vars.get(n).cloned(), &|p| files.get(p).cloned())
+    }
+
+    /// `EncryptionServiceTest`'s Vault cases and `EncryptionPropertiesTest`'s token file, under the names the
+    /// operator sets — and the refusals Java did not make.
+    #[test]
+    fn vaults_settings_are_read_and_refused_at_start() {
+        let vault = |vars: &[(&str, &str)], files: &[(&str, &str)]| {
+            config(vars, files)
+                .map(|c| {
+                    c.vault.map(|v| {
+                        format!(
+                            "{} {} {} {:?}",
+                            v.endpoint, v.mount_path, v.key_name, v.token
+                        )
+                    })
+                })
+                .map_err(|e| e.to_string())
+        };
+        let endpoint = (
+            "VECTISPIRE_ENCRYPTION_VAULT_ENDPOINT",
+            "https://vault.internal:8200//",
+        );
+        let token = ("VECTISPIRE_ENCRYPTION_VAULT_TOKEN", "hvs.secret");
+        assert_eq!(
+            vault(&[endpoint, token], &[]),
+            Ok(None),
+            "not asked for, not used"
+        );
+        assert_eq!(
+            vault(
+                &[
+                    ("VECTISPIRE_ENCRYPTION_KMS_TYPE", " Vault "),
+                    endpoint,
+                    token
+                ],
+                &[]
+            ),
+            Ok(Some(
+                "https://vault.internal:8200 transit vectispire VaultToken(<redacted>)".to_owned()
+            ))
+        );
+        assert_eq!(
+            vault(
+                &[
+                    ("VECTISPIRE_ENCRYPTION_KMS_TYPE", "vault"),
+                    endpoint,
+                    ("VECTISPIRE_ENCRYPTION_VAULT_TOKEN_FILE", "/run/token"),
+                    ("VECTISPIRE_ENCRYPTION_VAULT_MOUNT_PATH", "/kms/transit/"),
+                    ("VECTISPIRE_ENCRYPTION_VAULT_KEY_NAME", "estate-key"),
+                ],
+                &[("/run/token", "hvs.from-file\n")]
+            ),
+            Ok(Some(
+                "https://vault.internal:8200 kms/transit estate-key VaultToken(<redacted>)"
+                    .to_owned()
+            ))
+        );
+
+        let refused = |vars: &[(&str, &str)], files: &[(&str, &str)]| {
+            vault(vars, files).err().unwrap_or_default()
+        };
+        let asked = ("VECTISPIRE_ENCRYPTION_KMS_TYPE", "vault");
+        // Java's refusal, never a fallback to the local key.
+        assert!(refused(&[asked, token], &[]).starts_with("VECTISPIRE_ENCRYPTION_VAULT_ENDPOINT: Vault KMS is configured (VECTISPIRE_ENCRYPTION_KMS_TYPE=vault) but no endpoint was provided. Refusing to start rather than falling back to local encryption"));
+        assert!(refused(&[asked, endpoint], &[]).starts_with("VECTISPIRE_ENCRYPTION_VAULT_TOKEN: Vault KMS is configured (VECTISPIRE_ENCRYPTION_KMS_TYPE=vault) but no token was provided."));
+        assert!(
+            refused(
+                &[asked, endpoint, ("VECTISPIRE_ENCRYPTION_VAULT_TOKEN", "  ")],
+                &[]
+            )
+            .contains("no token was provided")
+        );
+        assert!(
+            refused(&[asked, endpoint, token, ("VECTISPIRE_ENCRYPTION_VAULT_TOKEN_FILE", "/run/token")], &[("/run/token", "x")])
+                .contains("VECTISPIRE_ENCRYPTION_VAULT_TOKEN and VECTISPIRE_ENCRYPTION_VAULT_TOKEN_FILE are both set")
+        );
+        assert_eq!(
+            refused(
+                &[
+                    asked,
+                    endpoint,
+                    ("VECTISPIRE_ENCRYPTION_VAULT_TOKEN_FILE", "/run/absent")
+                ],
+                &[]
+            ),
+            "VECTISPIRE_ENCRYPTION_VAULT_TOKEN_FILE: /run/absent cannot be read"
+        );
+        // Where Java was silent.
+        assert_eq!(
+            refused(
+                &[("VECTISPIRE_ENCRYPTION_KMS_TYPE", "vualt"), endpoint, token],
+                &[]
+            ),
+            "VECTISPIRE_ENCRYPTION_KMS_TYPE: \"vualt\" is not a key custody: local or vault"
+        );
+        assert!(
+            refused(
+                &[
+                    asked,
+                    (
+                        "VECTISPIRE_ENCRYPTION_VAULT_ENDPOINT",
+                        "vault.internal:8200"
+                    ),
+                    token
+                ],
+                &[]
+            )
+            .contains("is not an http(s) URL")
+        );
+        assert!(
+            refused(
+                &[
+                    asked,
+                    (
+                        "VECTISPIRE_ENCRYPTION_VAULT_ENDPOINT",
+                        "https://vault.internal/?x=1"
+                    ),
+                    token
+                ],
+                &[]
+            )
+            .contains("is not an http(s) URL")
+        );
+        assert!(
+            refused(
+                &[
+                    asked,
+                    endpoint,
+                    token,
+                    ("VECTISPIRE_ENCRYPTION_VAULT_KEY_NAME", "key?x=../")
+                ],
+                &[]
+            )
+            .starts_with("VECTISPIRE_ENCRYPTION_VAULT_KEY_NAME: ")
+        );
+        assert!(
+            refused(
+                &[
+                    asked,
+                    endpoint,
+                    token,
+                    ("VECTISPIRE_ENCRYPTION_VAULT_MOUNT_PATH", "transit/../sys")
+                ],
+                &[]
+            )
+            .starts_with("VECTISPIRE_ENCRYPTION_VAULT_MOUNT_PATH: ")
+        );
+        assert!(
+            refused(
+                &[
+                    asked,
+                    endpoint,
+                    token,
+                    ("VECTISPIRE_ENCRYPTION_VAULT_CA", "not a pem")
+                ],
+                &[]
+            )
+            .starts_with("VECTISPIRE_ENCRYPTION_VAULT_CA: ")
+        );
+        // The token appears in no refusal.
+        for vars in [
+            &[asked, token][..],
+            &[
+                asked,
+                ("VECTISPIRE_ENCRYPTION_VAULT_ENDPOINT", "nope"),
+                token,
+            ][..],
+        ] {
+            assert!(!refused(vars, &[]).contains("hvs.secret"));
+        }
     }
 
     /// `ScimPropertiesTest`, and the switch: off, a token left behind is not even checked.

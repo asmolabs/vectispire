@@ -49,6 +49,15 @@ Un agent **interroge en HTTP**, il n'a donc besoin d'aucun port entrant. Sa clé
 détail. Un agent disposant d'une connexion à la base aurait aussi besoin d'`ENCRYPTION_KEY`,
 c'est-à-dire de la capacité à déchiffrer toutes les clés de déploiement que Vectispire détient.
 
+**Le plan de contrôle est joint en HTTPS.** L'agent envoie sa clé à chaque interrogation et rend les
+résultats qui résolvent le backlog d'une cible ; en HTTP clair, quiconque se trouve sur le chemin lit
+l'une et réécrit les autres. L'agent de Vectispire 2.0 (Rust) **refuse de démarrer** sur une adresse
+`http://` qui ne désigne pas sa propre machine (`localhost`, `127.0.0.0/8`, `[::1]`), et aucun
+réglage ne lève ce refus : placez le plan de contrôle derrière un proxy TLS et donnez à l'agent son
+adresse `https://` — avec `VECTISPIRE_TLS_CA_BUNDLE` réglé sur le fichier PEM de l'AC quand le
+certificat vient d'une AC privée. Le profil `with-agent` de la composition joint encore le plan de
+contrôle à `http://control-plane:3180` : il sert à évaluer l'agent 1.x, et un agent 2.0 le refuse.
+
 Dans la composition fournie, l'agent n'atteint que l'API et un proxy du démon qui lui est propre ;
 la base et le proxy du plan de contrôle sont sur des réseaux auxquels il n'est pas rattaché. Cela
 l'empêche de *demander* la clé — cela ne fait pas deux hôtes d'un seul : les deux proxys atteignent

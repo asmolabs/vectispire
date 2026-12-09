@@ -164,8 +164,13 @@ second factor opened under a previous key is re-sealed under the current one at 
 key at the next start, every other value when it is saved again (`docs/*/KEY_ROTATION*`). Java's census is
 served — `GET /actuator/encryption`, an administrator's session — counting each store's values per key and
 answering `rotationFinished` when a previous key may be removed; a store still depending on one is named in
-the log at every start. Not ported: the Vault Transit provider (a `vault:` value is counted unreadable, never
-opened).
+the log at every start.
+
+**Custody in Vault Transit** (`VECTISPIRE_ENCRYPTION_KMS_TYPE=vault`, `kms`): a derived Transit key seals every
+new value as `vault:v<n>:…`, bound to its row by the context. The key is read at start, and an unreachable
+Vault, a refused token or a missing key stops the start. Vault's own rotation keeps old values readable. A
+`v2:` value written before is still opened by the local keys and counted `previousKey` until it is re-sealed
+into Vault. A Vault that stops answering seals nothing and opens nothing, with no local fallback.
 
 **The document signing key's life cycle**: configured (checked at start: a malformed, non-P-256 or revoked
 key stops it) or generated once and stored sealed, never replaced when it cannot be opened; re-sealed under
@@ -180,7 +185,7 @@ verifying nothing. The secret scalar is zeroized on drop and prints as the key's
 | From | To | Protocol | Authentication | Note |
 |---|---|---|---|---|
 | Browser | control plane | HTTPS through the TLS proxy | bearer token | one origin for the interface and the API |
-| Control plane | MySQL or PostgreSQL | the engine's protocol; TLS as the URL's options or `VECTISPIRE_DB_SSL_MODE` say (verification against `VECTISPIRE_DB_SSL_ROOT_CERT` or the public roots), **required** when nothing says and the host is neither loopback nor a one-label name; any other URL option refused at start | the operator's user and password | only `vectispire-storage` connects |
+| Control plane | MySQL or PostgreSQL | the engine's protocol; TLS as the URL's options or `VECTISPIRE_DB_SSL_MODE` say (verification against `VECTISPIRE_DB_SSL_ROOT_CERT` or the public roots), **required** when nothing says and the host is neither loopback nor a one-label name; any other URL option refused at start | the application's account: rows only, no privilege on the schema; the schema's owner only to migrate (`docs/*/SWITCH_TO_RUST*`, V13.2.2) | only `vectispire-storage` connects |
 | Agent | control plane | HTTPS (rustls) against the public roots or the CA `VECTISPIRE_TLS_CA_BUNDLE` names alone; HTTP accepted with a warning | agent key as a bearer; reports signed (Ed25519) | long polling; no redirect followed; delegated credentials sealed for the agent |
 | Control plane | notification webhooks, Slack, Teams, Discord, trackers, forges, the SIEM webhook, model endpoints, threat feeds, the identity provider | HTTP(S) as configured (forges HTTPS only) | each destination's own (a token, a header, HMAC-signed bodies, the OIDC client's secret) | through the outbound guard and the pinned sender: every address checked at every call, the connection pinned, no redirect, 4 MiB and a deadline; the identity provider behind the CA `VECTISPIRE_OIDC_CA` names, alone, when set |
 | Control plane | the SIEM collector over syslog | UDP, TCP or TLS | — | behind the same guard; TLS against the public roots or a pinned CA |
@@ -217,3 +222,138 @@ The agent has no way to the database: no database crate is in its build graph
 | Control plane, audit mirror | every audit entry, as stored, with its hash (`VECTISPIRE_AUDIT_MIRROR`) | a file outside the database, appended, for a collector to ship off the host | one JSON object per line, Java's members |
 
 Never logged: passwords, tokens, keys, decrypted values, the full database URL.
+
+### Input validation rules
+
+*V2.1.1*
+
+**Where input becomes a type.** A JSON body is read by `Body<T>`, a query string by `Params<T>`, a document
+by `RawBody<LIMIT>` (`server/extract.rs:Body`, `server/extract.rs:Params`, `server/extract.rs:RawBody`), then
+turned into a domain type by a `TryFrom` or a `parse` that returns a typed error. A body that is not JSON or
+not the route's shape, a query parameter given twice or of the wrong type, a path identifier that is not a
+number (`domain/query_param.rs:long`) are a 400 problem; a body sent as another media type than JSON is a 415;
+past the route's body ceiling, a 413. A member a body does not declare is ignored, except on the request
+types marked `deny_unknown_fields` — a target, a credential, a forge connection and its imports, a ticket
+link, a checklist's requests, a declaration of applicability, the exploration and history queries — where
+it is refused. Code that holds the domain type never checks it again.
+
+**The common rules**, every field unless its row below says otherwise:
+
+- **Text** is stripped as Java's `String.strip` strips it; a value blank after stripping is absent. A length
+  is counted in characters (in UTF-16 units where Java's count is kept: the password, a SARIF source's
+  fields) and checked before the database: what a person or a client sends past its limit is a 400 naming
+  the field and the limit, never cut (one exception kept from Java: a team's description, cut at its
+  column). What a scanner or an imported document carries into a descriptive
+  column is cut at the column's width instead (`domain/text.rs:truncate_utf16`), never refused for its
+  length alone.
+- **An enumeration** is one of its wire spellings, exactly (`wire_enum!`, `domain/wire.rs`); an unknown value
+  is a 400 that names it and lists the accepted ones, never read as absent.
+- **A page** is `ListWindow` on every list of the interface's routes: `limit` from 1 to 500
+  (`domain/paging.rs:ListWindow::MAX_LIMIT = 500`), `offset` zero or a multiple of `limit` — anything else
+  refused, never clamped.
+- **A date** typed by a person is ISO `YYYY-MM-DD`, between 1970 and 9998 (`domain/backlog_query.rs:BacklogQueryError`,
+  and the OWASP weekly series); a proof's day is neither before 1970 nor after today.
+- **An address the control plane will call** (a webhook, a tracker, a forge, a SIEM collector, a model
+  endpoint) is `http(s)` with a host and a port from 1 to 65535, its scheme required per destination
+  (forges `https` only), and its resolved address held to the destination's class — public, or internal for
+  an endpoint that receives source code — at every call (`domain/outbound.rs`).
+- **A secret** (a token, a password a destination is given, a header) is taken as sent and never cut; one a
+  header carries is refused when it holds a line break or a control character.
+
+| Data | Rule | Where |
+|---|---|---|
+| Sign-in name | 2 to 64 ASCII letters, digits, `.`, `_`, `-`; outside it, answered as an unknown account before any lookup | `domain/account.rs:Username` |
+| New password | see "Passwords": at least 12 characters (`domain/account.rs:NewPassword::MIN_LENGTH = 12`), not common, not built on a context word, not the current one | `domain/account.rs:NewPassword` |
+| E-mail address, display name | `name@host` shape; at most 255 characters each (`domain/account_admin.rs:BOUNDED_COLUMN = 255`) | `domain/account_admin.rs` |
+| Role, scope, target kind, triage status, VEX justification, severity, finding type, OWASP category, asset tier, SIEM protocol, ticket provider, report kinds | their enumerations, exactly | each type's `wire_enum!` |
+| Team | name required, at most 100 characters (`domain/team.rs:MAX_NAME_LENGTH = 100`); description cut at 255 (`domain/team.rs:MAX_DESCRIPTION_LENGTH = 255`); webhook URL at most 500 (`domain/team.rs:MAX_WEBHOOK_URL_LENGTH = 500`) and an outbound address; members must exist | `domain/team.rs` |
+| Solution, project | name required, at most 100 (`domain/solutions.rs:NAME_LENGTH = 100`); description at most 255 (`domain/solutions.rs:DESCRIPTION_LENGTH = 255`) | `domain/solutions.rs` |
+| Integration key | name required, at most 100 (`domain/api_key_admin.rs:MAX_NAME_LENGTH = 100`); at least one known scope, `agent` never issued here; lifetime 1 to 3650 days or none (`domain/api_key_admin.rs:MAX_LIFETIME_DAYS = 3650`) | `domain/api_key_admin.rs` |
+| Clone credential | name required, at most 255 (`domain/credentials.rs:NAME_LENGTH = 255`); an SSH private key a PEM block of at most 16,000 characters (`domain/credentials.rs:KEY_LENGTH = 16_000`); a token without space or line break, at most 8,192 (`domain/credentials.rs:TOKEN_LENGTH = 8_192`) | `domain/credentials.rs` |
+| Repository URL | `https`, `ssh` or `git`, the scheme in lower case, a host, at most one `@`, no space, `#`, `?` or `\`, no credential in it, no escaped character in the host part | `domain/repository_url.rs` |
+| Target fields | each at most 255 (`domain/target_admin.rs:COLUMN_LENGTH = 255`); the sub-path relative, directories of letters, digits and `. _ - @ +`, no empty, `.` or `..` segment; a cron expression of five fields; a rescan interval in minutes, zero or more; a registry `host[:port]`; an image name in lower case | `domain/target_admin.rs`, `domain/cron.rs` |
+| Forge connection | name at most 255 (`domain/forges.rs:NAME_LENGTH = 255`); address `https`, at most 512 (`domain/forges.rs:MAX_ADDRESS_LENGTH = 512`); token at most 1,024 (`domain/forges.rs:MAX_TOKEN_LENGTH = 1_024`); an import of at most 1,000 repositories (`domain/forges/selection.rs:MAX_IMPORT = 1_000`) | `domain/forges.rs`, `domain/forges/selection.rs` |
+| Triage decision | a status; a comment of at most 16,000 characters (`domain/triage.rs:MAX_COMMENT_LENGTH = 16_000`); a review delay of 1 to 3650 days (`domain/triage.rs:MAX_REVIEW_DAYS = 3650`); at most 500 issues at once (`domain/triage.rs:MAX_BULK = 500`) | `domain/triage.rs` |
+| Exception review | an outcome `CONFIRMED`, `EXTENDED` or `REVOKED`; a comment at most 16,000 | `domain/exceptions.rs` |
+| Gate verdict and policy | the verdict names a target; a policy states `failOnSeverity` (a severity or `none`) and each of its four rules | `domain/gate.rs:VerdictQuery`, `domain/gate.rs:GatePolicy` |
+| Backlog query | state, severity, type and OWASP category by enumeration; a search at most 500 characters (`domain/backlog_query.rs:SEARCH_MAX = 500`), an identifier at most 255 (`domain/backlog_query.rs:IDENTIFIER_MAX = 255`); a page of 1 to 500 (`domain/backlog_query.rs:MAX_PAGE_SIZE = 500`) | `domain/backlog_query.rs` |
+| Other windows | a component search at most 500 characters (`domain/component_search.rs:SEARCH_MAX = 500`); a triage history of 1 to 200 scans (`domain/triage_history.rs:MAX_SCANS = 200`); a trend of at most 365 days (`domain/posture/trends.rs:WindowDays::MAX = 365`); a weekly OWASP series of at most 52 weeks (`domain/owasp/weekly.rs:MAX_WEEKS = 52`); a verdict register of at most 500 (`domain/gate_register.rs:MAX_VERDICTS = 500`) | each module |
+| Settings | text at most 16,000 (`domain/settings.rs:TEXT_MAX = 16_000`), a secret at most 8,192 (`domain/settings.rs:MAX_SECRET_LENGTH = 8_192`), an independence window at most 3650 days (`domain/settings.rs:MAX_INDEPENDENCE_DAYS = 3650`), each setting by its catalogue type | `domain/settings.rs` |
+| SIEM export | endpoint at most 1,024 (`domain/siem/config.rs:MAX_ENDPOINT_LENGTH = 1024`), a URL for the webhook, `host:port` for syslog; an authorization header of at most 1,500 printable ASCII characters | `domain/siem/config.rs`, `domain/siem/endpoint.rs` |
+| A pinned CA | PEM of at most 16,384 characters (`domain/pinned_ca.rs:MAX_LENGTH = 16_384`) and 8 certificates (`domain/pinned_ca.rs:MAX_CERTIFICATES = 8`), CA certificates only, none lapsed | `domain/pinned_ca.rs` |
+| Second factor | a current 6-digit code or an unused backup code; an enrolment's secret at most 256 characters (`domain/mfa.rs:MAX_SECRET_LENGTH = 256`) and at least 128 bits (`domain/mfa.rs:MIN_KEY_BITS = 128`) | `domain/mfa.rs` |
+| SARIF source | slug 2 to 40 lower-case letters, digits and inner hyphens (`domain/sarif_sources.rs:MAX_SLUG = 40`), never renamed; name at most 100 (`domain/sarif_sources.rs:MAX_NAME = 100`); at most 20 tools (`domain/sarif_sources.rs:MAX_TOOLS = 20`), each 1 to 100 characters (`domain/imports/sarif.rs:MAX_TOOL_NAME = 100`) without comma or control character | `domain/sarif_sources.rs` |
+| Agent | name required; concurrency 1 to 16 (`domain/agent.rs:concurrency::MIN = 1`, `domain/agent.rs:concurrency::MAX = 16`); a signing key 32 bytes of base64 (Ed25519); at most 8 executors announced (`domain/agent.rs:MAX_EXECUTORS = 8`) | `domain/agent_admin.rs`, `domain/agent.rs` |
+| Scan plugin, report plugin | id at most 40 (`domain/plugins/registry.rs:MAX_ID = 40`), never reused or renamed; name at most 100; at most 32 arguments of 4,096 characters (`domain/plugins/registry.rs:MAX_ARGUMENTS = 32`, `domain/plugins/registry.rs:MAX_ARGUMENT = 4_096`); a report plugin's timeout 10 to 300 seconds (`domain/report_plugins.rs:MIN_TIMEOUT_SECONDS = 10`, `domain/report_plugins.rs:MAX_TIMEOUT_SECONDS = 300`) and output at most 50 MiB (`domain/report_plugins.rs:MAX_OUTPUT_BYTES = 50 * 1024 * 1024`) | `domain/plugins/registry.rs`, `domain/report_plugins.rs` |
+| Statement of applicability | control id at most 64 (`domain/compliance/soa.rs:CONTROL_ID_LENGTH = 64`), owner at most 255, text at most 16,000; the control one of the framework's | `domain/compliance/soa.rs` |
+| Checklist answers and proofs | comment at most 4,000 (`domain/checklists/answers.rs:MAX_COMMENT = 4_000`); link at most 2,000 (`domain/checklists/answers.rs:MAX_LINK = 2_000`), `http(s)`; a file's name at most 255 (`domain/checklists/answers.rs:MAX_FILE_NAME = 255`), its last path segment only, control characters removed | `domain/checklists/answers.rs` |
+| Ticket link | provider `jira`, `github` or `gitlab`; key at most 128 (`domain/tickets/links.rs:MAX_KEY_LENGTH = 128`); URL `http(s)` at most 512 (`domain/tickets/links.rs:MAX_URL_LENGTH = 512`) | `domain/tickets/links.rs` |
+| Return path after sign-in | one leading slash, printable ASCII, no backslash, no dot segment, at most 1,024 characters (`domain/return_path.rs:MAX_LENGTH = 1024`), every percent-decoding held to the same rules | `domain/return_path.rs` |
+| SCIM | attributes at most 255 (`domain/scim.rs:IDENTITY_COLUMN = 255`); a filter of the supported grammar; `count` at most 500 | `domain/scim.rs`, `domain/scim/filter.rs` |
+| Trusted proxies (configuration) | IP addresses or CIDR ranges, never a host name | `domain/client_address.rs` |
+
+Imported documents have their own readers and ceilings: see "Uploads and imports".
+
+### Combined and contextual rules
+
+*V2.1.2*
+
+What one field cannot say alone, checked in the domain before anything is written; each refusal is a 400,
+or a 409 when the state of a stored thing decides it.
+
+| Where | Rule |
+|---|---|
+| Any page (`ListWindow`) | `offset` on a page boundary of `limit`; an `offset` without a `limit` refused |
+| Backlog dates | each `…_to` on or after its `…_from` |
+| OWASP weekly coverage | `from` not after `to`, and the span at most 52 weeks |
+| Gate verdict | exactly one of `repository_id` or `container_id` |
+| Triage decision | `not_affected` requires a VEX justification; a risk accepted (`will_not_fix`) carries none and requires a review date; the review delay within 1 to 3650 days |
+| Triage under four-eyes | the approver is not the requester, nor administered by the requester within the independence window; an approval grants the status requested or is refused (`triage-approval-differs`); a tracker never approves; the issue unchanged since it was read, or nothing is recorded |
+| Exception review | `EXTENDED` requires a date, in the future and at most 3650 days away |
+| Repository | an SSH key **or** an HTTPS token, not both; a token only with an `https://` URL and only to the host it was issued for; an SSH key not over HTTPS; a manual-only schedule takes neither an interval nor a cron expression |
+| Integration key | a restriction names both a target kind and an existing target of that kind |
+| SARIF source | exactly one of a project or a repository; tools declared if and only if it delivers SARIF; its key holds the scope its kinds upload with |
+| SIEM export | an enabled export has an endpoint; an authorization header only with the webhook protocol; a collector CA only with syslog over TLS; the endpoint's form follows the protocol |
+| Statement of applicability | an applicable control states its implementation; an excluded one its justification; evidence held outside Vectispire says where; the review date within 3650 days either way |
+| Accounts | nobody deactivates, deletes or changes the role of their own account; the last active administrator stays; only a platform governor grants or administers that role; an account's own second factor is not reset by itself; a password-change requirement is lifted by the account changing its password, unless it signs in through the provider |
+| Account requests (four-eyes) | one pending change per account; the approver is neither the requester nor the account changed; a request refused once the account's role changed since it was filed |
+| Password | not built on the account's name, the installation's or the product's; not the current one |
+| Solutions and projects | a name unique where it lives; a solution deleted only once empty; a project moved only where its name is free |
+| Credentials | deleted only once no repository uses them |
+| Rule set activation | carried out only when the caller names the exact number of open issues it will lose (`accept_losing`) |
+| Plugins, report plugins | an id never reused nor changed by a manifest; a manifest approved by somebody other than who registered it; a withdrawn one never runs again |
+| Checklists | each change carries the revision's `edition` it was made on (refused when the revision moved); a proof's day between 1970 and today |
+| Imports | a document accepted only from the source declared for that kind and that repository, with that source's key |
+
+### Uploads and imports
+
+*V5.1.1*
+
+Every route that accepts a file or a document. **A ceiling is checked twice**: a declared `Content-Length`
+past it is refused before the body or the credential is read (413), and a body without one is counted as it
+arrives and refused at the ceiling. An archive is counted as it inflates, entry by entry, and refused at the
+first bound it passes. **Nothing an upload names is fetched or expanded**: no DTD, no entity, no external
+relationship, no link. A refused document records nothing — no import, no finding — and the refusal is audited.
+
+| Route | Accepted | Maximum size | Entries and counts | Refused |
+|---|---|---|---|---|
+| `POST /api/v1/repositories/{id}/sarif-imports` | SARIF 2.1 JSON — `application/json`, `application/sarif+json` | 32 MiB (`domain/imports.rs:SARIF = 32 * 1024 * 1024`) | at most 20 runs (`domain/imports/sarif.rs:MAX_RUNS = 20`), 100,000 results (`domain/imports/sarif.rs:MAX_RESULTS = 100_000`); JSON nested at most 64 deep (`domain/imports/strict_json.rs:MAX_DEPTH = 64`), a string at most 1,000,000 characters (`domain/imports/strict_json.rs:MAX_STRING = 1_000_000`) | another type 415; past the ceiling 413; unreadable, empty or past a count 400 |
+| `POST /api/v1/repositories/{id}/coverage-imports` | JaCoCo XML, Cobertura XML, LCOV text — `application/xml`, `text/xml`, `text/plain`, `application/octet-stream` | 16 MiB (`domain/imports.rs:COVERAGE = 16 * 1024 * 1024`) | XML at most 64 deep (`domain/imports/safe_xml.rs:MAX_DEPTH = 64`), 64 attributes an element (`domain/imports/safe_xml.rs:MAX_ATTRIBUTES = 64`), 4,000,000 elements (`domain/imports/coverage.rs:MAX_ELEMENTS = 4_000_000`), 200,000 files (`domain/imports/coverage.rs:MAX_FILES = 200_000`); no DOCTYPE | the same |
+| `POST /api/v1/repositories/{id}/test-report-imports` | JUnit XML, or a zip of JUnit XML files — `application/xml`, `text/xml`, `application/zip` | 32 MiB (`domain/imports.rs:TEST_REPORT = 32 * 1024 * 1024`) | a zip: at most 5,000 entries (`domain/imports/test_report.rs:ZipBounds::READER.entries = 5_000`), 32 MiB an entry inflated (`domain/imports/test_report.rs:ZipBounds::READER.entry_bytes = 32 * 1024 * 1024`), 256 MiB inflated in all (`domain/imports/test_report.rs:ZipBounds::READER.inflated_bytes = 256 * 1024 * 1024`); 20,000 suites (`domain/imports/test_report.rs:MAX_SUITES = 20_000`), 1,000,000 tests (`domain/imports/test_report.rs:MAX_TESTS = 1_000_000`) | the same; a zip refused as it inflates |
+| `POST /api/v1/repositories/{id}/build-sbom-imports` | CycloneDX JSON — `application/vnd.cyclonedx+json`, `application/json`, `application/octet-stream` | 32 MiB (`domain/imports.rs:SBOM = 32 * 1024 * 1024`) | at most 50,000 components (`domain/imports/build_sbom.rs:MAX_COMPONENTS = 50_000`); the JSON reader's bounds | the same |
+| `POST /api/v1/vex/ingest` | a CycloneDX or OpenVEX JSON document, its format found from its content | 8 MiB (`domain/vex_ingest.rs:BODY_LIMIT = 8 * 1024 * 1024`) | — | not UTF-8 JSON, or neither format, 400 with each format's reason |
+| `POST /api/v1/rule-sets` | Semgrep rules: a JSON body of files, each named `.yaml` or `.yml`, non-empty | the body 64 MiB (`domain/rule_set.rs:BODY_LIMIT = 64 * 1024 * 1024`) | at most 8,000 files (`domain/rule_set.rs:MAX_FILES = 8_000`), 512 KiB a file (`domain/rule_set.rs:MAX_FILE_BYTES = 512 * 1024`), 32 MiB in all (`domain/rule_set.rs:MAX_TOTAL_BYTES = 32 * 1024 * 1024`) | 400 naming the file; stored under names of Vectispire's own (`rule-0001.yaml`…), never parsed, run only by Semgrep in a container without network |
+| `POST /api/v1/checklist-templates/{slug}/versions` | an `.xlsx` workbook — `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` or `application/octet-stream` | 10 MiB (`domain/checklists/template.rs:WORKBOOK_LIMIT = 10 * 1024 * 1024`) | at most 200 entries (`domain/checklists/workbook.rs:Limits::DEFAULT.max_entries = 200`), 20 MiB an entry (`domain/checklists/workbook.rs:Limits::DEFAULT.max_entry_bytes = 20 * 1024 * 1024`), 50 MiB inflated (`domain/checklists/workbook.rs:Limits::DEFAULT.max_inflated_bytes = 50 * 1024 * 1024`), 100 to one past 100 KiB (`domain/checklists/workbook.rs:Limits::DEFAULT.max_ratio = 100`), 64 sheets, 1,000,000 cells | 415, 413, or 400 for a macro-enabled or legacy workbook, an OpenDocument file, a nested archive, a part held twice, a DOCTYPE, an external relationship; the file is kept for its version and never served back |
+| `POST /api/v1/projects/{id}/checklists/{revision}/items/{item}/evidence/files` | a proof, any type: its declared media type is recorded and shown, never used to serve it | 25 MiB (`server/routes/project_checklists.rs:EVIDENCE_LIMIT = 25 * 1024 * 1024`) | one file; non-empty; a name of at most 255 characters, its last path segment only | 413, 400 empty or unnamed |
+| `POST /api/v1/agent/jobs/{scan_id}/result` | the agent's result, JSON, signed by the agent's pinned key when it has one | 256 MiB (`domain/scan_artifacts.rs:MAX_RESULT_BYTES = 256 * 1024 * 1024`) | — | 413; unsigned from a pinned agent, or unreadable, refused |
+| `POST /api/v1/tickets/webhook/{provider}` | a tracker's JSON event | 1 MiB (`domain/tickets.rs:BODY_LIMIT = 1024 * 1024`) | — | 413; 401 when the tracker's secret does not match; 429 past the per-address ceiling |
+| Every other route | JSON | 1 MiB (`server/routes/mod.rs:DEFAULT_BODY_LIMIT = 1024 * 1024`) | — | 413 |
+
+**How a file is made safe for whoever downloads it.** Imports, rule sets, VEX documents and workbooks are
+never served back as files: they become rows, or rules handed to Semgrep. The one uploaded file a person
+downloads is a checklist proof, served only as an attachment: `Content-Type: application/octet-stream`,
+`X-Content-Type-Options: nosniff`, `Content-Disposition: attachment` with a name stripped of anything a header
+could carry, whatever type the uploader declared — so an HTML or SVG proof is never rendered on Vectispire's
+origin. The documents Vectispire produces (PDFs, exports, evidence bundles) are written by it, never copied
+from an upload. **No antivirus runs on uploads**: a proof is stored and returned byte for byte, and whoever
+downloads it opens it with their own tools and protections.

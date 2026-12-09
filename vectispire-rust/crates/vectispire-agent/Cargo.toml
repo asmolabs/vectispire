@@ -35,9 +35,17 @@ zeroize.workspace = true
 # without a daemon, never skips.
 docker-tests = []
 
+# The Kubernetes executor against a real cluster, k3s in a container (tests/kubernetes.rs, run by
+# scripts/test-kubernetes.sh) — fails without the cluster, never skips.
+k8s-tests = []
+
 [[test]]
 name = "docker"
 required-features = ["docker-tests"]
+
+[[test]]
+name = "kubernetes"
+required-features = ["k8s-tests"]
 
 [[bin]]
 name = "vectispire-agent"

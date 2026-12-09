@@ -15,10 +15,12 @@ keep (V15.2.1).
 | Every crate the workspace resolves, at its exact version | `vectispire-rust/Cargo.lock`, committed | every build (`--locked`): a resolution that moved fails |
 | Published advisories (RustSec), yanked and unmaintained crates, licences, sources, crates banned from a layer (`sqlx` outside storage) | `Cargo.lock` against the RustSec database of the day | `cargo deny check` (`vectispire-rust/deny.toml`), the `checks` job of `.github/workflows/rust.yml`, on every push and pull request |
 | The inventory of what ships (V15.1.2) | the control plane and the agent for `x86_64-unknown-linux-gnu`, the interface for `wasm32-unknown-unknown`, build-time dependencies aside | `cargo cyclonedx` at the version `vectispire-rust/security/tools.txt` pins, the same job: three CycloneDX 1.5 SBOMs kept 30 days as the `rust-sbom` artifact; one listing no component fails |
+| Vulnerabilities with a fix in what ships, from GitHub's advisories and the NVD as well as RustSec | the three SBOMs | Grype, pinned by digest to the one the agent audits targets with (`vectispire_agent::scanning::images::GRYPE`), job `vulnerabilities` of the same workflow: the whole table printed, the job failed on a fixable high or critical |
 
 `cargo deny` fails the job on any advisory not accepted in `deny.toml`, so an advisory published against a
 crate already shipped turns the next run red wherever it runs: there is no state in which a known advisory
-is green without a written decision. Java's side is held by Grype on its own SBOMs
+is green without a written decision. Grype fails only on a fixable high or critical; a medium or a low it
+alone reports is in its table, for whoever reads it. Java's side is held by Grype on its own SBOMs
 ([`ci.yml`](../../.github/workflows/ci.yml), job `vulnerabilities`) and is not this page's subject.
 
 ## Time frames
@@ -54,3 +56,7 @@ reason it is needed, its licence and its maintenance written beside it in `Cargo
   push and pull request, is what finds an advisory; a `cargo` entry joins `dependabot.yml` with the merge.
 - **No scheduled run**: a quiet branch is checked when it is pushed to. The nightly that runs `cargo deny`
   against an unchanged `Cargo.lock` comes with the merge too.
+- **Never run yet**: nothing of the Rust branch has been pushed, so `rust.yml` has not run; `cargo deny` and
+  Grype on the three SBOMs were run by hand.
+- **Nothing counts the days of a medium or a low that only Grype reports**, nor checks that the quarterly
+  update happened.

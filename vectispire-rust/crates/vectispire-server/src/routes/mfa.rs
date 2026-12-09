@@ -21,7 +21,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use vectispire_crypto::totp::{self, ISSUER};
-use vectispire_crypto::{Context, SecretState, open_with_any};
+use vectispire_crypto::{Context, SecretState};
 use vectispire_domain::api::LoginResponse;
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::login_throttle::{self, Ceilings, ClientId};
@@ -260,7 +260,7 @@ pub(super) async fn code_matches(
     if mfa::reads_as_time_code(cleaned)
         && let Some(secret) = &secret
     {
-        let opened = open_with_any(&state.keys, secret, &secret_context);
+        let opened = state.keys.open(secret, &secret_context).await;
         if opened.state != SecretState::Unreadable
             && let Some(step) = totp::matching_step(&opened.plain, cleaned, now)
             // A right code already used is refused like a wrong one: it is the replay.
@@ -273,7 +273,7 @@ pub(super) async fn code_matches(
     let Some(stored) = codes else {
         return Ok(false);
     };
-    let opened = open_with_any(&state.keys, &stored, &codes_context);
+    let opened = state.keys.open(&stored, &codes_context).await;
     if opened.state == SecretState::Unreadable {
         return Ok(false);
     }
@@ -287,7 +287,7 @@ pub(super) async fn code_matches(
         .filter(|(index, _)| *index != position)
         .map(|(_, code)| (*code).to_owned())
         .collect();
-    let replacement = sealed(state, &mfa::join_backup_codes(&remaining), &codes_context)?;
+    let replacement = sealed(state, &mfa::join_backup_codes(&remaining), &codes_context).await?;
     // Spent only if the codes are still the ones read: otherwise another sign-in spent one meanwhile —
     // perhaps this one — and a second success would be one code accepted twice.
     if !store::replace_backup_codes(&state.db, account.id, &stored, &replacement, now).await? {
@@ -322,12 +322,21 @@ async fn reseal(
     context: &Context,
     which: Which,
 ) -> ApiResult<String> {
-    let opened = open_with_any(&state.keys, stored, context);
-    // Without `ENCRYPTION_KEY` there is nothing to re-seal under: the value stays as it is, and still opens.
-    if opened.state != SecretState::PreviousKey || state.keys.current().is_none() {
+    let opened = state.keys.open(stored, context).await;
+    // Without `ENCRYPTION_KEY` (or a Transit key that seals) there is nothing to re-seal under: the value
+    // stays as it is, and still opens.
+    if opened.state != SecretState::PreviousKey || !state.keys.can_seal() {
         return Ok(stored.to_owned());
     }
-    let resealed = sealed(state, &opened.plain, context)?;
+    // A re-seal Vault does not answer leaves the value as it is — it still opens — rather than refuse the
+    // sign-in it rides on; the next one tries again.
+    let resealed = match state.keys.seal(&opened.plain, context).await {
+        Ok(resealed) => resealed,
+        Err(failure) => {
+            tracing::warn!(%failure, account, "the second factor was not re-sealed; it stays as it was");
+            return Ok(stored.to_owned());
+        }
+    };
     let replaced = match which {
         Which::Secret => store::replace_secret(&state.db, account, stored, &resealed).await?,
         Which::Codes => {
@@ -421,12 +430,14 @@ pub async fn enable(
     let step = totp::matching_step(&enrolment.secret, &enrolment.code, now)
         .ok_or(EnrolmentRefusal::WrongCode)?;
     let codes = totp::backup_codes(totp::BACKUP_CODES).map_err(|e| ApiError::internal(&e))?;
-    let sealed_secret = sealed(&state, &enrolment.secret, &Context::totp_secret(account.id))?;
+    let sealed_secret =
+        sealed(&state, &enrolment.secret, &Context::totp_secret(account.id)).await?;
     let sealed_codes = sealed(
         &state,
         &mfa::join_backup_codes(&codes),
         &Context::mfa_backup_codes(account.id),
-    )?;
+    )
+    .await?;
     // The code that proved the enrolment was seen on this request; it opens no sign-in after.
     if !store::enable(
         &state.db,

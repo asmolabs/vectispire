@@ -19,6 +19,7 @@
 //! [`Zeroizing`] text and parsed at once.
 
 use crate::error::ApiError;
+use crate::kms::{Kms, SealError, VaultError};
 use crate::state::AppState;
 use axum::http::StatusCode;
 use std::collections::{BTreeSet, HashSet};
@@ -26,7 +27,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use vectispire_crypto::cosign::{PrivateKeyError, PublicKey, SigningKey};
 use vectispire_crypto::signing_record::{Instance, Known, Record, reconcile};
-use vectispire_crypto::{Context, FORMAT_PREFIX, Keyring, SecretState, open_with_any, seal};
+use vectispire_crypto::{Context, SecretState, is_ciphertext};
 use vectispire_domain::instant::Instant;
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::signing::{
@@ -62,6 +63,9 @@ pub enum SigningError {
     Contended(String),
     #[error("a stored value could not be sealed: {0}")]
     Random(String),
+    /// Vault did not seal or open: refused, never sealed under a local key instead.
+    #[error(transparent)]
+    Vault(#[from] VaultError),
     #[error(transparent)]
     Storage(#[from] vectispire_storage::StorageError),
 }
@@ -74,6 +78,7 @@ impl From<SigningError> for ApiError {
                 ProblemCode::EncryptionKeyMissing,
                 NO_ENCRYPTION_KEY,
             ),
+            SigningError::Vault(failure) => SealError::Vault(failure).into(),
             other => ApiError::internal(&other),
         }
     }
@@ -143,7 +148,7 @@ pub struct SigningKeys {
 #[derive(Debug, Clone, Copy)]
 pub struct Store<'a> {
     pub db: &'a Database,
-    pub keys: &'a Keyring,
+    pub keys: &'a Kms,
     pub now: Instant,
 }
 
@@ -158,16 +163,19 @@ impl<'a> From<&'a AppState> for Store<'a> {
 }
 
 impl Store<'_> {
-    fn encrypt(&self, plain: &str, context: &Context) -> Result<String, SigningError> {
-        let key = self
-            .keys
-            .current()
-            .ok_or(SigningError::MissingEncryptionKey)?;
-        seal(key, plain, context).map_err(|e| SigningError::Random(e.to_string()))
+    async fn encrypt(&self, plain: &str, context: &Context) -> Result<String, SigningError> {
+        self.keys
+            .seal(plain, context)
+            .await
+            .map_err(|refused| match refused {
+                SealError::NoKey => SigningError::MissingEncryptionKey,
+                SealError::Vault(failure) => SigningError::Vault(failure),
+                SealError::Random(failure) => SigningError::Random(failure),
+            })
     }
 
-    fn inspect(&self, stored: &str, context: &Context) -> (Zeroizing<String>, SecretState) {
-        let opened = open_with_any(self.keys, stored, context);
+    async fn inspect(&self, stored: &str, context: &Context) -> (Zeroizing<String>, SecretState) {
+        let opened = self.keys.open(stored, context).await;
         (Zeroizing::new(opened.plain), opened.state)
     }
 }
@@ -203,7 +211,10 @@ impl SigningKeys {
         };
         // Only a key that can be read is refused here; one that cannot signs nothing either way, and its
         // refusal stays the first use's, with the reason it gives.
-        let Ok(key) = decrypt(store, &stored).and_then(|pem| Ok(SigningKey::parse(&pem)?)) else {
+        let Ok(key) = decrypt(store, &stored)
+            .await
+            .and_then(|pem| Ok(SigningKey::parse(&pem)?))
+        else {
             return Ok(());
         };
         refuse_revoked(&self.settings.revoked, &key)
@@ -217,11 +228,16 @@ impl SigningKeys {
         if stored.is_empty() {
             return Ok(());
         }
-        let (plain, state) = store.inspect(stored, &Context::document_signing_keys());
+        let (plain, state) = store
+            .inspect(stored, &Context::document_signing_keys())
+            .await;
         if state != SecretState::PreviousKey {
             return Ok(());
         }
-        match store.encrypt(&plain, &Context::document_signing_keys()) {
+        match store
+            .encrypt(&plain, &Context::document_signing_keys())
+            .await
+        {
             Ok(sealed) => {
                 if rows::replace(store.db, Row::SealedRecord, &raw, &sealed).await? {
                     tracing::info!(
@@ -243,7 +259,7 @@ impl SigningKeys {
             return Ok(());
         }
         let raw = rows::read(store.db, Row::SealedRecord).await?;
-        let Some(sealed) = self.open_record(store, raw.as_deref()) else {
+        let Some(sealed) = self.open_record(store, raw.as_deref()).await else {
             tracing::warn!(
                 "The unsealed record of published document signing keys (internal.document_signing_keys) is not adopted: the sealed record cannot be opened, and is not overwritten."
             );
@@ -284,7 +300,7 @@ impl SigningKeys {
         if adopted.is_empty() {
             return Ok(());
         }
-        if store.keys.current().is_none() {
+        if !store.keys.can_seal() {
             tracing::warn!(
                 "The document signing keys named in vectispire.signing.adopt-unsealed-keys are not adopted: without ENCRYPTION_KEY the record cannot be sealed."
             );
@@ -373,6 +389,7 @@ impl SigningKeys {
         let raw = rows::read(store.db, Row::SealedRecord).await?;
         let mut known = self
             .open_record(store, raw.as_deref())
+            .await
             .map(|r| r.keys)
             .unwrap_or_default();
         // The key that signs is always published, whatever the row says: a restore of an older dump can
@@ -469,7 +486,7 @@ impl SigningKeys {
     async fn register(&self, store: Store<'_>, active: &SigningKey) -> Result<(), SigningError> {
         for _ in 0..REGISTER_ATTEMPTS {
             let raw = rows::read(store.db, Row::SealedRecord).await?;
-            let Some(record) = self.open_record(store, raw.as_deref()) else {
+            let Some(record) = self.open_record(store, raw.as_deref()).await else {
                 // Never overwritten: the key it was sealed under may come back.
                 tracing::warn!(
                     "The document signing key {} is not recorded among the published keys: the record cannot be opened. It signs, and is published as the active key while it does.",
@@ -494,7 +511,7 @@ impl SigningKeys {
             if after == record.keys {
                 return Ok(());
             }
-            if store.keys.current().is_none() {
+            if !store.keys.can_seal() {
                 // A record nobody can authenticate is a record anybody can write: none is kept.
                 tracing::warn!(
                     "The document signing key {} is not recorded among the published keys: without ENCRYPTION_KEY the record cannot be sealed. Set ENCRYPTION_KEY before rotating the signing key, or what this one signed stops verifying.",
@@ -526,7 +543,10 @@ impl SigningKeys {
         let Some(stored) = stored_text(rows::read(store.db, Row::StoredKey).await?) else {
             return Ok(None);
         };
-        match decrypt(store, &stored).and_then(|pem| Ok(SigningKey::parse(&pem)?)) {
+        match decrypt(store, &stored)
+            .await
+            .and_then(|pem| Ok(SigningKey::parse(&pem)?))
+        {
             Ok(key) => Ok(Some(key.public().clone())),
             Err(unreadable) => {
                 tracing::warn!(
@@ -539,7 +559,7 @@ impl SigningKeys {
 
     /// The sealed record, opened: empty when there is none, `None` when what is stored is not a value this
     /// installation sealed for this row — refused whole, and never overwritten.
-    fn open_record(&self, store: Store<'_>, raw: Option<&str>) -> Option<Record> {
+    async fn open_record(&self, store: Store<'_>, raw: Option<&str>) -> Option<Record> {
         let stored = raw
             .map(vectispire_domain::text::java_trim)
             .filter(|s| !s.is_empty());
@@ -552,8 +572,10 @@ impl SigningKeys {
         {
             return read.clone();
         }
-        let read = if stored.starts_with(FORMAT_PREFIX) {
-            let (plain, state) = store.inspect(stored, &Context::document_signing_keys());
+        let read = if is_ciphertext(stored) {
+            let (plain, state) = store
+                .inspect(stored, &Context::document_signing_keys())
+                .await;
             (state != SecretState::Unreadable).then(|| self.read_lines(Some(&plain)))
         } else {
             None
@@ -603,8 +625,10 @@ fn stored_text(raw: Option<String>) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-fn decrypt(store: Store<'_>, stored: &str) -> Result<Zeroizing<String>, SigningError> {
-    let (plain, state) = store.inspect(stored, &Context::document_signing_key());
+async fn decrypt(store: Store<'_>, stored: &str) -> Result<Zeroizing<String>, SigningError> {
+    let (plain, state) = store
+        .inspect(stored, &Context::document_signing_key())
+        .await;
     if state == SecretState::Unreadable {
         return Err(SigningError::StoredKeyUnreadable);
     }
@@ -617,7 +641,9 @@ async fn write_record(
     read: Option<&str>,
     lines: &str,
 ) -> Result<bool, SigningError> {
-    let sealed = store.encrypt(lines, &Context::document_signing_keys())?;
+    let sealed = store
+        .encrypt(lines, &Context::document_signing_keys())
+        .await?;
     Ok(match read {
         None => rows::store_if_absent(store.db, Row::SealedRecord, &sealed).await?,
         Some(read) => rows::replace(store.db, Row::SealedRecord, read, &sealed).await?,
@@ -630,12 +656,17 @@ async fn write_record(
 async fn load_or_create(store: Store<'_>) -> Result<SigningKey, SigningError> {
     let raw = rows::read(store.db, Row::StoredKey).await?;
     if let Some(stored) = stored_text(raw.clone()) {
-        let (plain, state) = store.inspect(&stored, &Context::document_signing_key());
+        let (plain, state) = store
+            .inspect(&stored, &Context::document_signing_key())
+            .await;
         if state == SecretState::Unreadable {
             return Err(SigningError::StoredKeyUnreadable);
         }
         if state == SecretState::PreviousKey {
-            let resealed = match store.encrypt(&plain, &Context::document_signing_key()) {
+            let resealed = match store
+                .encrypt(&plain, &Context::document_signing_key())
+                .await
+            {
                 Ok(sealed) => rows::replace(
                     store.db,
                     Row::StoredKey,
@@ -661,12 +692,14 @@ async fn load_or_create(store: Store<'_>) -> Result<SigningKey, SigningError> {
     let generated = SigningKey::generate()?;
     // Refused without ENCRYPTION_KEY: a key that cannot be kept is a key whose signatures die with this
     // process.
-    let sealed = store.encrypt(&generated.to_pem()?, &Context::document_signing_key())?;
+    let sealed = store
+        .encrypt(&generated.to_pem()?, &Context::document_signing_key())
+        .await?;
     drop(generated);
     let inserted = rows::store_if_absent(store.db, Row::StoredKey, &sealed).await?;
     let kept = stored_text(rows::read(store.db, Row::StoredKey).await?)
         .ok_or(SigningError::StoredKeyUnreadable)?;
-    let key = SigningKey::parse(&decrypt(store, &kept)?)?;
+    let key = SigningKey::parse(&decrypt(store, &kept).await?)?;
     if inserted {
         tracing::info!(
             "Generated the document signing key {} and stored it encrypted. Keep ENCRYPTION_KEY: without it, this key cannot be read back and nothing can be signed.",
