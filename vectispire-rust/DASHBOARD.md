@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 08/12/2026, `929a1d4b9` sur `rust-2` + 24 fichier(s) non commités.
+État au 08/12/2026, `bbd350458` sur `rust-2` + 1 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -54,7 +54,7 @@ _Fait et commité (`d6d1c2559`), campagne verte sur les quatre serveurs (58 suit
 
 _Fait et commité (`929a1d4b9`), campagne verte sur les quatre serveurs (58 suites chacun) et en mode `cross` : **le build navigateur de l'interface**, jamais fait jusqu'ici — deux erreurs wasm corrigées (`uuid` qui réclamait un générateur aléatoire : seuls stockage, serveur et agent créent des identifiants ; une horloge qui aurait paniqué dans le navigateur, maintenant non compilée pour wasm), `dx` 0.7.10, un module wasm de 5,8 Mo (2 Mo compressé) servi par le serveur sans assouplir la CSP, vérifié dans Chromium headless (connexion jusqu'au changement de mot de passe, aucune erreur), job `browser` dans `rust.yml` sans téléchargement non vérifié. `bluetooth` retiré du `Permissions-Policy`._
 
-_Fait et commité (09/12/2026) : **le design de l'interface** (un design neuf et simple, décidé le 09/12) — une feuille de style servie comme fichier, sans CDN ni police externe ; jetons de couleur, d'espacement et de typographie ; thèmes clair et sombre (système par défaut, choix mémorisé) ; menu en six groupes selon le rôle, colonne fixe sur ordinateur, superposé sur téléphone ; sévérités lisibles sans la couleur (forme et mot) ; dialogue modal commun ; contraste AA visé, focus visible, mouvements réduits respectés. Plus aucun style en ligne : **la CSP passe à `style-src 'self'`**, et le job `browser` de la CI refuse un style en ligne. Vérifié par 62 captures dans Chromium (clair, sombre, ordinateur, téléphone)._
+_Fait et commité (`bbd350458`), campagne verte sur les quatre serveurs (58 suites chacun) : **le design de l'interface** (un design neuf et simple, décidé le 09/12) — une feuille de style servie comme fichier, sans CDN ni police externe ; jetons de couleur, d'espacement et de typographie ; thèmes clair et sombre (système par défaut, choix mémorisé) ; menu en six groupes selon le rôle, colonne fixe sur ordinateur, superposé sur téléphone ; sévérités lisibles sans la couleur (forme et mot) ; dialogue modal commun ; contraste AA visé, focus visible, mouvements réduits respectés. Plus aucun style en ligne : **la CSP passe à `style-src 'self'`**, et le job `browser` de la CI refuse un style en ligne. Vérifié par 62 captures dans Chromium (clair, sombre, ordinateur, téléphone)._
 
 1. **Ce qui reste pour la bascule** : `ForgeReviewService` (un module : lecteurs de merge requests GitLab et GitHub, sa table) ; le chart Helm et le site de documentation, qui décrivent encore le magasin de confiance de la JVM.
 2. **Les manques de second rang** : Vault Transit (rendre `seal`/`open` asynchrones), le plafond des webhooks partagé entre instances (`t_rate_window`), le catalogue de règles amont, la veille des jetons de forge et `ForgeReviewService`, le balayage des orphelins, les purges (fenêtre de preuves, revues IA).
@@ -303,6 +303,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-08 | `bbd350458` | feat(rust): the interface's own design, and style-src 'self' |
 | 2026-12-08 | `929a1d4b9` | feat(rust): the interface builds for the browser and is served |
 | 2026-12-08 | `d1ec93a86` | test(rust): the claim's wait test checks the hand-over before the wait ends, not a five-second race |
 | 2026-12-08 | `d6d1c2559` | feat(rust): hardening across authentication, secrets, scanning and the interface |
@@ -332,5 +333,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-04 | `4904a96ba` | docs(rust): the dashboard — licences, end of life and the inventory in progress |
 | 2026-12-03 | `47e40307b` | feat(rust): a scan's notifications, through the outbox and the pinned sender; lapsed leases reclaimed |
 | 2026-12-03 | `8e952c103` | feat(rust): the outbox — a result's audit entry commits with the result, relayed every minute |
-| 2026-12-03 | `25c7a4c56` | docs(rust): the dashboard brought up to date — every agent route served, the guard asked by the claim |
 <!-- /generated:commits -->
