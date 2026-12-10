@@ -8,9 +8,9 @@
 //! same transaction, so the record that it was said and what it causes commit together.
 
 use crate::{Database, Engine, InTransaction, Result, on, within};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::outbox::Outgoing;
 use vectispire_domain::tickets::token::ANNOUNCED;
+use vectispire_kernel::instant::Instant;
 
 /// The row's value, `None` without a row.
 pub async fn internal(db: &Database, key: &str) -> Result<Option<String>> {

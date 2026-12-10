@@ -8,10 +8,10 @@
 
 use crate::{InTransaction, Result, StorageError, outbox, within};
 use std::collections::BTreeMap;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::reactions::{
     CHECKLIST_AUTO_ANSWER, Evidence, MODEL_REVIEW, OWASP_AFTER_SCAN, Switches,
 };
+use vectispire_kernel::instant::Instant;
 
 /// Queues what the evidence asks for, in the caller's transaction.
 pub async fn queue_in<'t, 'c: 't>(

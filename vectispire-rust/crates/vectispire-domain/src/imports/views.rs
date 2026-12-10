@@ -2,8 +2,8 @@
 //! `TestReportImportView` and `BuildSbomView`, field for field (**CI/CD contracts**): `camelCase` as
 //! the records name them, an absent value written `null`.
 
-use crate::instant::Instant;
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::instant::Instant;
 
 /// An accepted SARIF import: what was declared, by which source and key, and what it did to the
 /// repository's backlog.
@@ -54,7 +54,7 @@ pub struct SarifImportRecord {
 fn split(stored: &str) -> Vec<String> {
     stored
         .split(',')
-        .map(crate::text::java_strip)
+        .map(vectispire_kernel::text::java_strip)
         .filter(|entry| !entry.is_empty())
         .map(str::to_owned)
         .collect()

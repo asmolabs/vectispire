@@ -18,13 +18,13 @@ use vectispire_domain::checklists::measurement::{
 };
 use vectispire_domain::checklists::rule::{Rule, ToolScope};
 use vectispire_domain::imports::coverage_packages::State as PackagesState;
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::integrations::Integration;
 use vectispire_domain::issue::FindingType;
 use vectispire_domain::issue::TriageStatus;
 use vectispire_domain::rules::Language;
 use vectispire_domain::scan_view::PluginOutcome;
 use vectispire_domain::schedule::{DEFAULT_INTERVAL_SETTING, Schedulable, default_interval};
+use vectispire_kernel::instant::{Duration, Instant};
 
 const BATCH: usize = 1_000;
 const COMPLETED: &str = "completed";
@@ -45,7 +45,7 @@ fn at(value: time::OffsetDateTime) -> Instant {
 fn languages(column: Option<&str>) -> Option<BTreeSet<Language>> {
     column.map(|c| {
         c.split(',')
-            .map(vectispire_domain::text::java_trim)
+            .map(vectispire_kernel::text::java_trim)
             .filter_map(Language::from_wire)
             .collect()
     })

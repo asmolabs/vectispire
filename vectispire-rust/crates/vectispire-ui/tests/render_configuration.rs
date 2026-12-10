@@ -5,13 +5,13 @@
 #![allow(clippy::expect_used)]
 
 use dioxus::prelude::*;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::license_inventory::{LicenseEntry, TargetKind};
 use vectispire_domain::license_policy::LicenseRiskCategory;
 use vectispire_domain::plugins::PluginView;
 use vectispire_domain::role::Role;
 use vectispire_domain::rule_set::{Coverage, RuleSetSummary, TriageImpact};
 use vectispire_domain::settings::{Catalogue, Setting, Snapshot};
+use vectispire_kernel::instant::Instant;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{
     Draft, LicenseTable, PluginTable, RuleSetTable, SettingsCatalogue, changes, coverage_line,

@@ -4,10 +4,10 @@
 use super::document::{PatchOperation, UserDocument};
 use super::{IDENTITY_COLUMN, Protected, ScimRefusal, require_provisionable};
 use crate::account::Username;
-use crate::instant::Instant;
 use crate::role::Role;
-use crate::text::{java_trim, non_blank};
 use serde_json::Value;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::text::{java_trim, non_blank};
 
 /// An account as SCIM reads and writes it: `t_user`'s columns under their meaning.
 #[derive(Debug, Clone, PartialEq, Eq)]

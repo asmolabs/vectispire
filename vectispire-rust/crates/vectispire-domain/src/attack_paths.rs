@@ -493,7 +493,7 @@ impl AttackPathGraph {
 mod tests {
     use super::*;
     use crate::api_inventory::ShadowStatus;
-    use crate::instant::Instant;
+    use vectispire_kernel::instant::Instant;
 
     fn endpoint(id: i64, path: &str, auth: bool) -> EndpointView {
         EndpointView {

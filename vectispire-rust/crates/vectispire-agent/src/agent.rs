@@ -20,8 +20,8 @@ use vectispire_domain::agent::{self, AgentId, CredentialsMode, Executors};
 use vectispire_domain::api::HelloResponse;
 use vectispire_domain::failure::{self, FailureKind};
 use vectispire_domain::scan_artifacts::MAX_RESULT_BYTES;
-use vectispire_domain::secret::Secret;
 use vectispire_domain::task::Target;
+use vectispire_kernel::secret::Secret;
 use vectispire_scanning::budget::MemoryBudget;
 use vectispire_scanning::executor::{Assignment, Executor, Probe, Supplies};
 

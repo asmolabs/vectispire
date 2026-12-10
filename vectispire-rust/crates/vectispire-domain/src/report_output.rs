@@ -26,8 +26,8 @@ use crate::imports::InvalidReport;
 use crate::imports::safe_xml::{self, Budget, Doctype, Element, Handler};
 use crate::imports::zip::{Archive, Counter, Unreadable};
 use crate::report_plugins::ReportMediaType;
-use crate::text::truncate_utf16;
 use std::collections::BTreeMap;
+use vectispire_kernel::text::truncate_utf16;
 
 /// What the check concluded.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -217,7 +217,7 @@ fn resolve(source: &str, target: &str) -> String {
 
 /// Java's `String.strip`, then `toLowerCase(Locale.ROOT)`.
 fn lowered(value: &str) -> String {
-    crate::text::java_strip(value).to_lowercase()
+    vectispire_kernel::text::java_strip(value).to_lowercase()
 }
 
 fn office_open_xml(output: &[u8], limits: ZipLimits, main_type: &str) -> Result<(), OutputRefused> {
@@ -320,7 +320,7 @@ impl Handler for ContentTypes {
         if CODE_TYPES.iter().any(|code| lower.contains(code)) {
             let why = format!(
                 "it declares the content type {}, which carries code: a macro-enabled package is refused whatever its extension.",
-                crate::text::java_strip(declared)
+                vectispire_kernel::text::java_strip(declared)
             );
             self.refusal = Some(OutputRefused(why.clone()));
             // Stops the reading; the refusal above is what is said.
@@ -359,10 +359,11 @@ impl Handler for Relationships<'_> {
         }
         // `String.valueOf(…)`: an absent attribute reads "null".
         let relationship =
-            crate::text::java_strip(element.attribute("Type").unwrap_or("null")).to_owned();
+            vectispire_kernel::text::java_strip(element.attribute("Type").unwrap_or("null"))
+                .to_owned();
         let target = element.attribute("Target");
         let mode = element.attribute("TargetMode").unwrap_or("null");
-        if crate::text::java_strip(mode).eq_ignore_ascii_case("external") {
+        if vectispire_kernel::text::java_strip(mode).eq_ignore_ascii_case("external") {
             if !relationship.ends_with("/hyperlink") {
                 let why = format!(
                     "part {} makes the reader fetch \"{}\" ({relationship}); a link is the only external relationship a signed document may hold.",
@@ -379,7 +380,10 @@ impl Handler for Relationships<'_> {
             && relationship.ends_with("/officeDocument")
             && self.found.is_none()
         {
-            self.found = Some(resolve(&self.source, crate::text::java_strip(target)));
+            self.found = Some(resolve(
+                &self.source,
+                vectispire_kernel::text::java_strip(target),
+            ));
         }
         Ok(())
     }

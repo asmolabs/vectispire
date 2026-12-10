@@ -17,8 +17,8 @@ use http_body_util::BodyExt as _;
 use serde_json::{Value, json};
 use std::net::SocketAddr;
 use tower::ServiceExt as _;
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::role::Role;
+use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_server::clock::Clock;
 use vectispire_server::{AppState, router};
 use vectispire_storage::fixtures::{self, BacklogIssue, HistoryScan, OwnedKey};
@@ -82,7 +82,7 @@ impl App {
             .await
             .expect("a fresh database");
         let state = AppState::builder(db.clone(), Clock::fixed(now()), Vec::new())
-            .brand(vectispire_domain::report::Brand::new(Some(
+            .brand(vectispire_domain::brand::Brand::new(Some(
                 " Acme Sécurité ",
             )))
             .build()

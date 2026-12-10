@@ -58,13 +58,13 @@ pub fn to_jackson_pretty_vec<T: Serialize + ?Sized>(value: &T) -> serde_json::Re
 /// integers, booleans, options and sequences, and `serde_json::Value`. The writer is a `Vec` (no I/O
 /// error) and every name is a string; the one failure `serde_json` has left — a map keyed by something
 /// other than a string or an integer — is a defect of the document's type, never of its data.
-pub(crate) fn to_jackson_string<T: Serialize + ?Sized>(value: &T) -> String {
+pub fn to_jackson_string<T: Serialize + ?Sized>(value: &T) -> String {
     written(to_jackson_vec(value))
 }
 
 /// [`to_jackson_pretty_vec`] as text, for a document whose `Serialize` cannot fail (see
 /// [`to_jackson_string`]).
-pub(crate) fn to_jackson_pretty_string<T: Serialize + ?Sized>(value: &T) -> String {
+pub fn to_jackson_pretty_string<T: Serialize + ?Sized>(value: &T) -> String {
     written(to_jackson_pretty_vec(value))
 }
 
@@ -83,7 +83,7 @@ struct JacksonFormatter;
 
 impl Formatter for JacksonFormatter {
     fn write_f64<W: ?Sized + io::Write>(&mut self, writer: &mut W, value: f64) -> io::Result<()> {
-        writer.write_all(crate::scan_artifacts::jackson::java_double_text(value).as_bytes())
+        writer.write_all(java_double_text(value).as_bytes())
     }
 
     fn write_f32<W: ?Sized + io::Write>(&mut self, writer: &mut W, value: f32) -> io::Result<()> {
@@ -214,6 +214,88 @@ impl Formatter for JacksonPretty {
     }
 }
 
+/// `Double.toString`: the shortest decimal that reads back as the same double, written plainly with
+/// at least one fraction digit between 10⁻³ and 10⁷, and as `d.dddE±n` outside.
+///
+/// Subnormals are not covered: for one whose shortest decimal has a single digit, the JDK prefers a
+/// closer two-digit one (`4.9E-324` for `Double.MIN_VALUE`, where this writes `5.0E-324`).
+#[must_use]
+pub fn java_double_text(value: f64) -> String {
+    if value == 0.0 {
+        return if value.is_sign_negative() {
+            "-0.0"
+        } else {
+            "0.0"
+        }
+        .to_owned();
+    }
+    if !value.is_finite() {
+        return if value.is_nan() {
+            "NaN"
+        } else if value > 0.0 {
+            "Infinity"
+        } else {
+            "-Infinity"
+        }
+        .to_owned();
+    }
+    let decimal = Decimal::of(value);
+    let sign = if decimal.negative { "-" } else { "" };
+    let digits = &decimal.digits;
+    let magnitude = value.abs();
+    if (1e-3..1e7).contains(&magnitude) {
+        // Plain: the point after `exponent + 1` digits, padded with zeros on either side.
+        let point = decimal.exponent + 1;
+        let (whole, fraction) = if point <= 0 {
+            let zeros = "0".repeat(usize::try_from(-point).unwrap_or_default());
+            ("0".to_owned(), format!("{zeros}{digits}"))
+        } else {
+            let point = usize::try_from(point).unwrap_or_default();
+            if point >= digits.len() {
+                (
+                    format!("{digits}{}", "0".repeat(point - digits.len())),
+                    "0".to_owned(),
+                )
+            } else {
+                (digits[..point].to_owned(), digits[point..].to_owned())
+            }
+        };
+        format!("{sign}{whole}.{fraction}")
+    } else {
+        let (first, rest) = digits.split_at(1);
+        let rest = if rest.is_empty() { "0" } else { rest };
+        format!("{sign}{first}.{rest}E{}", decimal.exponent)
+    }
+}
+
+/// A finite, non-zero double as its shortest round-tripping decimal: `0.d₁d₂…` written as the digits
+/// `d₁d₂…` and the power of ten of `d₁`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Decimal {
+    pub negative: bool,
+    /// Significant digits, no leading or trailing zero.
+    pub digits: String,
+    /// The value is `d₁.d₂d₃… × 10^exponent`.
+    pub exponent: i32,
+}
+
+impl Decimal {
+    #[must_use]
+    pub fn of(value: f64) -> Self {
+        // `{:e}` writes the shortest round-tripping digits — the same digits `Double.toString`
+        // chooses for every normal double — as `d.ddde±n`.
+        let text = format!("{:e}", value.abs());
+        let (mantissa, exponent) = text.split_once('e').unwrap_or((text.as_str(), "0"));
+        let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+        let digits = digits.trim_end_matches('0');
+        Self {
+            negative: value.is_sign_negative(),
+            digits: if digits.is_empty() { "0" } else { digits }.to_owned(),
+            exponent: exponent.parse().unwrap_or_default(),
+        }
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -222,7 +304,7 @@ mod tests {
 
     /// Each expectation was measured on Jackson 2.22.4 and is recorded where it was measured: the
     /// escapes in `scan_artifacts::jackson`'s former writer test and `exports::java`'s, the numbers in
-    /// `tests/java_parity.rs` (`Double.toString`), the pretty layout in `compliance::bundle`'s test.
+    /// `tests/java_parity.rs` (`Double.toString`), the pretty layout in `evidence_bundle`'s test.
     #[test]
     fn a_string_is_escaped_as_jackson_escapes_it() {
         assert_eq!(

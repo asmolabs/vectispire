@@ -106,7 +106,7 @@ pub async fn clean_sessions(state: &AppState) -> Vec<(AuthTable, u64)> {
 /// `evidence_retention_days`: the instant before which evidence goes, or `None` to keep it for ever.
 async fn evidence_window(
     state: &AppState,
-) -> Result<Option<vectispire_domain::instant::Instant>, StorageError> {
+) -> Result<Option<vectispire_kernel::instant::Instant>, StorageError> {
     let snapshot = settings(state).await?;
     Ok(evidence_cutoff(
         as_int(&snapshot, Setting::EvidenceRetentionDays),

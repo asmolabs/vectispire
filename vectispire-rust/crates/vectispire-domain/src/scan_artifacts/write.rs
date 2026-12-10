@@ -4,7 +4,7 @@
 //! they are a protocol contract: proven byte for byte against Jackson 2.22.4 (`parity/AgentWire.java`).
 //!
 //! Each record is a private struct below, its fields in the record's component order, written through
-//! [`crate::jackson_json`]. Absent and empty stay apart on the wire (decision 0007): `None` is written
+//! [`vectispire_kernel::jackson_json`]. Absent and empty stay apart on the wire (decision 0007): `None` is written
 //! `null`, "did not look"; `Some(vec![])` is `[]`, "looked, found nothing".
 
 use super::{
@@ -12,10 +12,10 @@ use super::{
     SarifFinding, SastFinding, ScanArtifacts, SecretFinding,
 };
 use crate::issue::Severity;
-use crate::jackson_json::to_jackson_string;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeSet;
+use vectispire_kernel::jackson_json::to_jackson_string;
 
 /// `Severity` has no `@JsonValue`: Jackson writes the constant's name.
 const fn java_name(severity: Severity) -> &'static str {

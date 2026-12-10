@@ -1,6 +1,6 @@
 ---
 name: rust-rewriter
-description: Works on the Rust implementation of Vectispire in vectispire-rust/ — seven crates (domain, crypto, storage on MySQL and PostgreSQL, server, scanning — the executors and scanners the agent and the server's built-in worker share —, agent, and the Dioxus 0.7 interface replacing vectispire-angular/), written as idiomatic Rust, version 2.0.0 with contracts of its own (Java's routes kept unless deliberately changed and recorded; the data migrated from the Java installation converted, never lost), and held to OWASP ASVS level 2. Use for any change there.
+description: Works on the Rust implementation of Vectispire in vectispire-rust/ — eight crates (kernel — the vocabulary below everything —, domain, crypto, storage on MySQL and PostgreSQL, server, scanning — the executors and scanners the agent and the server's built-in worker share —, agent, and the Dioxus 0.7 interface replacing vectispire-angular/), written as idiomatic Rust, version 2.0.0 with contracts of its own (Java's routes kept unless deliberately changed and recorded; the data migrated from the Java installation converted, never lost), and held to OWASP ASVS level 2. Use for any change there.
 tools: Bash, Read, Edit, Write, Grep, Glob
 model: opus
 ---
@@ -73,12 +73,12 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
 - **Conversions are `From`.** A view is built by `impl From<&DomainThing> for View` (or a method on the
   domain type) in the domain, next to both types — not by a mapping function in a handler. The domain
   owns its wire types (`vectispire_domain::api`), so the orphan rule never forces a helper elsewhere.
-- **No library type in a signature that crosses a crate**: time is `vectispire_domain::instant::Instant`
+- **No library type in a signature that crosses a crate**: time is `vectispire_kernel::instant::Instant`
   and `Duration` (chrono was dropped when it was declared unmaintained — the change stayed in one file);
   ids are newtypes (`RepositoryId`, `ContainerId`); enumerations are `wire_enum!`s, never strings.
 - **Enums over booleans, `Option` over sentinels, sum types over flags.** `Visibility::{Everything, Only}`,
   `PolicyScope::{Global, Target}`, `SeverityRequest::{Unset, Disabled, Threshold}`.
-- **A secret field is a `vectispire_domain::secret::Secret`, never a `String` with a hand-written `Debug`** —
+- **A secret field is a `vectispire_kernel::secret::Secret`, never a `String` with a hand-written `Debug`** —
   a password, a code, a token, a key, a seed, an opened ciphertext, in any crate. It prints `<redacted>`, has
   no `Display`, is wiped on drop and stays a plain string on the wire; read it with `expose()` at the one place
   that seals, hashes or sends it. A hand-written redaction is the one somebody forgets: a login body, an
@@ -91,6 +91,16 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   `tests/declared_orders.rs`.
 - **Requirements are types**: a route takes `Caller<Writer>`; the extractor refuses before the handler
   runs. Do not check a role inside a handler.
+- **The domain's top-level modules form a DAG** (`crates/vectispire-domain/tests/module_graph.rs`, no accepted
+  cycle). When a module needs a type from a module that already reaches it, move the shared vocabulary down into a
+  leaf (`brand`, `day`, `notification_channel`, `ticket_provider`, `owasp_tag`) or the aggregate up into a module of
+  its own (`evidence_bundle`, `scope_compliance`) — never a line in the test's `ALLOWED`. A 17-module cycle grew
+  one convenient `use` at a time (`password_policy` reading `report::Brand`), and with it no module could be moved,
+  understood or split out alone.
+- **What every crate spells the same way is `vectispire-kernel`'s**: `wire_enum!`, `Lenient`, `text`, `instant`,
+  `digest`, `Secret`, `jackson_json`, the ids, the signing and sealing words — named by their kernel path. It stays
+  light (`vectispire-kernel/tests/light.rs`: no domain, no reader, no regex, no runtime in its graph), and crypto
+  depends on it, never on the domain (`deny.toml`). A rule of the product is the domain's, not the kernel's.
 - **Iterators, not index loops; `match`, not `if` chains on strings; small modules.** A Java
   service + repository + DTO triple is not the unit of a Rust module: put the rule in the domain, the
   query in storage, the route in the server, and let each be as small as it can be.
@@ -113,8 +123,8 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   against a checkout of the last Java commit, never against files copied back (`parity/README.md`).
 - **Java's string rules, where a value is stored or hashed.** `str::trim` is not `String.strip` (Rust
   strips U+00A0, Java does not; Java strips U+001C–U+001F, Rust does not), and neither is `String.trim`.
-  Use `vectispire_domain::text::{java_strip, java_trim, non_blank}` there, and only there.
-- **A document whose bytes Java hashed, signed or stored is written through `vectispire_domain::jackson_json`,
+  Use `vectispire_kernel::text::{java_strip, java_trim, non_blank}` there, and only there.
+- **A document whose bytes Java hashed, signed or stored is written through `vectispire_kernel::jackson_json`,
   from private `#[derive(Serialize)]` structs whose field order is Java's key order — never concatenated by
   hand, never `serde_json::to_string`.** Jackson writes a control character as `\u001F` (upper-case hex, where
   serde writes `\u001f`), `/`, DEL and U+2028 as they are, a double as `Double.toString` (`1.0E7`): a digest

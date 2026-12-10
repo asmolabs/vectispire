@@ -144,7 +144,7 @@ impl Layout {
     /// A paragraph broken where it stops fitting, measured against the face: "iiii" and "MMMM" are the
     /// same count and four times the width.
     fn paragraph(&mut self, value: &str, font: Font, indent: f32) -> Result<(), RenderError> {
-        if vectispire_domain::text::is_java_blank(value) {
+        if vectispire_kernel::text::is_java_blank(value) {
             return Ok(());
         }
         for line in wrap(value, font, CONTENT_WIDTH - indent)? {
@@ -305,7 +305,7 @@ impl Layout {
 
 /// Java's `\s+` after `String.trim`: the six ASCII separators, and one empty word for an empty text.
 fn words(value: &str) -> Vec<&str> {
-    let trimmed = vectispire_domain::text::java_trim(value);
+    let trimmed = vectispire_kernel::text::java_trim(value);
     if trimmed.is_empty() {
         return vec![""];
     }
@@ -318,7 +318,7 @@ fn words(value: &str) -> Vec<&str> {
 /// `ReportCursor.wrap`: words added while they fit; a single word wider than the line is written over-wide
 /// rather than looping for ever, which is visible and finite.
 fn wrap(value: &str, font: Font, max_width: f32) -> Result<Vec<String>, RenderError> {
-    if vectispire_domain::text::is_java_blank(value) {
+    if vectispire_kernel::text::is_java_blank(value) {
         return Ok(Vec::new());
     }
     let mut lines = Vec::new();

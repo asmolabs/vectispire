@@ -23,10 +23,10 @@ use tower::ServiceExt as _;
 use vectispire_domain::agent::ExecutorTarget;
 use vectispire_domain::agent_activity::Say;
 use vectispire_domain::failure::FailureKind;
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::issue::Severity;
 use vectispire_domain::role::Role;
 use vectispire_domain::scan_artifacts::{DependencyFinding, ScanArtifacts, ScanDuration};
+use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_scanning::executor::{
     Assignment, ExecutionError, Executor, Probe, Scripted, Supplies,
 };
@@ -424,14 +424,14 @@ async fn the_worker_runs_the_whole_task_with_its_credentials_in_the_clear_and_it
         seen[0]
             .deployment_key
             .as_ref()
-            .map(vectispire_domain::secret::Secret::expose),
+            .map(vectispire_kernel::secret::Secret::expose),
         Some(DEPLOY_KEY)
     );
     assert_eq!(
         seen[0]
             .https_token
             .as_ref()
-            .map(vectispire_domain::secret::Secret::expose),
+            .map(vectispire_kernel::secret::Secret::expose),
         Some(HTTPS_TOKEN)
     );
     assert_eq!(

@@ -13,9 +13,7 @@ use serde::Deserialize;
 use std::net::IpAddr;
 use std::sync::Arc;
 use vectispire_domain::audit::{Entry, compute_entry_hash};
-use vectispire_domain::digest::canonical_instant;
 use vectispire_domain::git_hosts::GitHostAllowlist;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::{FindingIdentity, FindingType};
 use vectispire_domain::net::{self, HostAddress};
 use vectispire_domain::outbound::{
@@ -24,6 +22,8 @@ use vectispire_domain::outbound::{
 };
 use vectispire_domain::repository_url::{self, HostName};
 use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget, short_name};
+use vectispire_kernel::digest::canonical_instant;
+use vectispire_kernel::instant::Instant;
 
 /// A JVM answer that is a value or a refusal's message, as two optional members of a line.
 fn outcome<T: Clone>(value: Option<&T>, error: Option<&String>) -> Result<T, String> {

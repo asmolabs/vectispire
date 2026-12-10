@@ -25,10 +25,10 @@ use vectispire_domain::mfa::sentences as mfa_sentences;
 use vectispire_domain::oidc;
 use vectispire_domain::password_policy::PasswordContext;
 use vectispire_domain::problem::ProblemCode;
-use vectispire_domain::secret::Secret;
 use vectispire_domain::session::{Assurance, HANDOFF_LIFETIME, Standing};
 use vectispire_domain::siem::SecurityEventType;
-use vectispire_domain::text::is_java_blank;
+use vectispire_kernel::secret::Secret;
+use vectispire_kernel::text::is_java_blank;
 use vectispire_storage::audit::Record;
 use vectispire_storage::sessions::{self, Origin, Session};
 use vectispire_storage::users::{self, Account};
@@ -273,7 +273,7 @@ async fn account_throttled(
     username: &str,
     account: Option<i64>,
     refused: &impl Fn(AuditOperation, String) -> Record,
-    wait: vectispire_domain::instant::Duration,
+    wait: vectispire_kernel::instant::Duration,
 ) -> ApiError {
     let budget = account.map_or_else(
         || login_throttle::user_key(username),
@@ -356,7 +356,7 @@ async fn code_sent_with_password(
 /// A session just opened: the token — its only copy, the row holds the hash — and when it ends.
 pub(super) struct Issued {
     pub token: Secret,
-    pub expires_at: vectispire_domain::instant::Instant,
+    pub expires_at: vectispire_kernel::instant::Instant,
 }
 
 /// Opens a session for the account — its sign-in having proved `assurance` —, recorded as opened from

@@ -6,7 +6,7 @@ use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use std::fmt;
 use subtle::ConstantTimeEq;
 use unicode_normalization::UnicodeNormalization;
-use vectispire_domain::secret::Secret;
+use vectispire_kernel::secret::Secret;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 pub const LENGTH_BYTES: usize = 32;
@@ -126,7 +126,7 @@ impl fmt::Debug for EncryptionKey {
 }
 
 fn java_trim(value: &str) -> &str {
-    vectispire_domain::text::java_trim(value)
+    vectispire_kernel::text::java_trim(value)
 }
 
 /// Base64 for exactly 32 bytes. The shape alone is not enough: a 44-character string that is not
@@ -167,7 +167,7 @@ mod tests {
             EncryptionKey::refusal_as_current_key(encoded.expose()),
             None
         );
-        vectispire_domain::secret::assert_redacted(&encoded, encoded.expose());
+        vectispire_kernel::secret::assert_redacted(&encoded, encoded.expose());
         assert_eq!(format!("{key:?}"), "EncryptionKey[32 bytes]");
     }
 

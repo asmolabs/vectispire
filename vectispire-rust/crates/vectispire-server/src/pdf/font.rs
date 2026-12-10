@@ -149,16 +149,16 @@ mod tests {
         ] {
             let row = format!(
                 "| `{file}` | `{}` |",
-                vectispire_domain::digest::sha256_hex(bytes)
+                vectispire_kernel::digest::sha256_hex(bytes)
             );
             assert!(notice.contains(&row), "{file}: NOTICE.md lacks {row}");
         }
         assert_eq!(
-            vectispire_domain::digest::sha256_hex(REGULAR),
+            vectispire_kernel::digest::sha256_hex(REGULAR),
             "76d04c18ea243f426b7de1f3ad208e927008f961dc5945e5aad352d0dfde8ee8"
         );
         assert_eq!(
-            vectispire_domain::digest::sha256_hex(BOLD),
+            vectispire_kernel::digest::sha256_hex(BOLD),
             "788abee4c806d660e8aee46689dd8540cd4bb98da03dcc9d171ce3efd99a9173"
         );
     }

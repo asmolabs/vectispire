@@ -10,10 +10,10 @@
 //! names in the enum's order, each licence list trimmed, upper-cased, sorted and comma-joined.
 
 use crate::license_policy::{LicensePolicy, LicenseRiskCategory, RawEntry};
-use crate::text::java_trim;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
+use vectispire_kernel::text::java_trim;
 
 wire_enum! {
     /// Whose an entry is.
@@ -161,7 +161,7 @@ impl From<&[LicenseEntry]> for LicenseSummary {
         let unique: BTreeSet<&str> = entries
             .iter()
             .map(|e| e.license.as_str())
-            .filter(|l| !crate::text::java_strip(l).is_empty())
+            .filter(|l| !vectispire_kernel::text::java_strip(l).is_empty())
             .collect();
         let count = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
         Self {

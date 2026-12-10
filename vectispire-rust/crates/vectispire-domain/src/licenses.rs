@@ -7,8 +7,8 @@
 //! ([`crate::ingest`] declares the type whenever a catalogue exists).
 
 use crate::catalogue::Catalogue;
-use crate::text::{java_strip, java_trim};
 use std::collections::BTreeSet;
+use vectispire_kernel::text::{java_strip, java_trim};
 
 /// `Setting.LICENSE_BLOCKLIST`: comma-separated SPDX identifiers, `""` by default (no row).
 pub const BLOCKLIST_SETTING: &str = "license_blocklist";

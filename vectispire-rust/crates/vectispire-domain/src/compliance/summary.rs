@@ -13,14 +13,14 @@ use super::mttr::{self, MttrResult, ResolvedIssue};
 use crate::gate::{
     self, GateIssue, Observation, PolicyScope, PolicyVersion, RequestedPolicy, ResolveFor,
 };
-use crate::instant::{Duration, Instant};
 use crate::issue::{FindingType, Severity};
 use crate::rule_set::{ActiveSet, InvalidRuleSet, installed, uncovered_by_target};
 use crate::scan::ScanStatus;
 use crate::target::{ContainerId, RepositoryId, ScanTarget};
-use crate::text::{is_java_whitespace, java_equals_ignore_case, java_trim};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use vectispire_kernel::instant::{Duration, Instant};
+use vectispire_kernel::text::{is_java_whitespace, java_equals_ignore_case, java_trim};
 
 /// A scan as the overview reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -9,8 +9,8 @@ use super::{
     BOLD_9, BOLD_10, BOLD_12, BOLD_16, Brand, Document, REGULAR_9, REGULAR_10, day, or_blank,
     stamp, truncate,
 };
-use crate::instant::Instant;
 use crate::triage_history::{Decision, ObservedIssue, RepositoryHistory, ScanHistory};
+use vectispire_kernel::instant::Instant;
 
 const COLUMNS: &[f32] = &[0.0, 60.0, 200.0, 330.0, 430.0];
 const WIDTHS: &[usize] = &[10, 24, 22, 17, 18];
@@ -117,7 +117,7 @@ fn scan(document: &mut Document, scan: &ScanHistory) {
     if let Some(error) = scan
         .error
         .as_deref()
-        .filter(|e| !crate::text::is_java_blank(e))
+        .filter(|e| !vectispire_kernel::text::is_java_blank(e))
     {
         // Printed even for a completed scan: this is where a step that looked at nothing is recorded.
         document.text(format!("Reported: {}", truncate(error, 95)), REGULAR_9);
@@ -161,7 +161,7 @@ fn decisions(document: &mut Document, issue: &ObservedIssue) {
         if let Some(comment) = decision
             .comment
             .as_deref()
-            .filter(|c| !crate::text::is_java_blank(c))
+            .filter(|c| !vectispire_kernel::text::is_java_blank(c))
         {
             document.text(truncate(&format!("         \"{comment}\""), 110), REGULAR_9);
         }

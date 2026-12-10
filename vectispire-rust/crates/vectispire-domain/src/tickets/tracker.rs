@@ -16,8 +16,8 @@ use crate::issue::{FindingType, Severity};
 use crate::outbound::Policy;
 use crate::pinned_ca::{PinnedCa, Refused, Subject};
 use crate::settings::{Setting, Snapshot};
-use crate::text::{java_trim, truncate_utf16};
 use serde_json::{Value, json};
+use vectispire_kernel::text::{java_trim, truncate_utf16};
 
 /// `Tickets.MAX_TICKETS_PER_SWEEP`: a first pass over a mature backlog would otherwise open several hundred
 /// tickets at once — a rate-limiting problem, and above all a social one.
@@ -85,7 +85,10 @@ impl TrackerConfig {
     /// # Errors
     /// The stored text no longer reads, or is no longer valid: the gesture fails and says why, rather than
     /// falling back on the public CAs.
-    pub fn trust(&self, now: crate::instant::Instant) -> Result<Option<PinnedCa>, Refused> {
+    pub fn trust(
+        &self,
+        now: vectispire_kernel::instant::Instant,
+    ) -> Result<Option<PinnedCa>, Refused> {
         if self.ca_pem.is_empty() {
             return Ok(None);
         }
@@ -658,7 +661,7 @@ pub struct TicketableIssue {
 }
 
 fn blank(value: Option<&str>) -> bool {
-    value.is_none_or(|v| crate::text::java_strip(v).is_empty())
+    value.is_none_or(|v| vectispire_kernel::text::java_strip(v).is_empty())
 }
 
 /// `Tickets.title`: short enough for a ticket list, precise enough to be searchable.

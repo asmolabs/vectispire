@@ -5,9 +5,9 @@
 //! may legitimately start branches (several roots), never fork one: the storage takes the chain's
 //! row lock before reading the head.
 
-use crate::digest::{canonical_instant, sha256_fields};
-use crate::instant::Instant;
 use std::collections::HashSet;
+use vectispire_kernel::digest::{canonical_instant, sha256_fields};
+use vectispire_kernel::instant::Instant;
 
 wire_enum! {
     /// Stored as written, upper case: the column already holds these spellings.
@@ -324,7 +324,7 @@ mod tests {
     #[test]
     fn the_hash_is_the_java_formula() {
         let e = &entry(1, "a").entry;
-        let expected = crate::digest::sha256_hex(
+        let expected = vectispire_kernel::digest::sha256_hex(
             "\u{0}2026-01-01T00:00:01.000Z\u{0}LOGIN_SUCCESS\u{0}1\u{0}alice\u{0}\u{0}\u{0}a",
         );
         assert_eq!(compute_entry_hash(e), expected);

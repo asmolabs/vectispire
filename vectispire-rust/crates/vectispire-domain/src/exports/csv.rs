@@ -10,8 +10,8 @@
 //! apostrophe goes first, inside them.
 
 use super::exportable::ExportableIssue;
-use crate::instant::Instant;
 use crate::issue::{FindingType, IssueState};
+use vectispire_kernel::instant::Instant;
 
 /// One column: its header and its value, **declared together** so that the header row and a value row
 /// cannot drift apart — a column inserted in one list and not the other shifts every later value into
@@ -33,7 +33,7 @@ fn number(value: Option<f64>) -> String {
         // `value == Math.floor(value) && !isInfinite` then `longValue()`, which saturates as `as` does.
         #[allow(clippy::cast_possible_truncation)]
         Some(value) if value.is_finite() && value == value.floor() => (value as i64).to_string(),
-        Some(value) => crate::scan_artifacts::jackson::java_double_text(value),
+        Some(value) => vectispire_kernel::jackson_json::java_double_text(value),
     }
 }
 

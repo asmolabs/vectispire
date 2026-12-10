@@ -92,7 +92,7 @@ pub fn migrations(engine: Engine) -> Result<Vec<Migration>> {
 pub fn checksum(sql: &str) -> String {
     let text = sql.strip_prefix('\u{FEFF}').unwrap_or(sql);
     let normalised: String = text.lines().collect::<Vec<_>>().join("\n");
-    vectispire_domain::digest::sha256_hex(normalised)
+    vectispire_kernel::digest::sha256_hex(normalised)
 }
 
 /// What a run did.

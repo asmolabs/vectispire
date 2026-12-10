@@ -1,8 +1,8 @@
 #![allow(clippy::expect_used)]
 
 use super::*;
-use crate::lenient::Lenient;
 use crate::role::Role;
+use vectispire_kernel::lenient::Lenient;
 
 fn now() -> Instant {
     Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant")

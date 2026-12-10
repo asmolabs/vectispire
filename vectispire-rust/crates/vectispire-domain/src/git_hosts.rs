@@ -103,7 +103,7 @@ impl GitHostAllowlist {
     pub fn parse(configured: &str) -> Result<Self, HostError> {
         let mut entries: Vec<HostPattern> = Vec::new();
         for raw in configured.split(',') {
-            let entry = crate::text::java_trim(raw).to_lowercase();
+            let entry = vectispire_kernel::text::java_trim(raw).to_lowercase();
             if entry.is_empty() {
                 continue;
             }

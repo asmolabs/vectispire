@@ -1,9 +1,9 @@
 //! A calendar day in UTC — the bucket of every series here. Not the server's zone: two instances in
 //! two zones must draw the same chart.
 
-use crate::instant::{Duration, Instant};
 use serde::{Serialize, Serializer};
 use std::fmt;
+use vectispire_kernel::instant::{Duration, Instant};
 
 /// One UTC calendar day.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

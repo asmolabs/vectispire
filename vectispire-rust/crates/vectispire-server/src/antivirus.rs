@@ -29,8 +29,8 @@ use clamd::{Clamd, ClamdError, ClamdSettings, Verdict};
 use std::sync::Arc;
 use std::time::Duration;
 use vectispire_domain::audit::AuditOperation;
-use vectispire_domain::digest::sha256_hex;
 use vectispire_domain::problem::ProblemCode;
+use vectispire_kernel::digest::sha256_hex;
 
 /// `VECTISPIRE_CLAMAV_ADDRESS`.
 pub const ADDRESS: &str = "VECTISPIRE_CLAMAV_ADDRESS";

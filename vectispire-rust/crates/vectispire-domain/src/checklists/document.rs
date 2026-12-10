@@ -8,8 +8,8 @@ use super::statement::{self, Act, Answer, Line, Measured, Proof, Statement};
 use super::views::{
     AnswerRow, ChecklistRow, EvidenceRow, ItemRow, MeasurementRow, TemplateRow, VersionRow,
 };
-use crate::instant::Instant;
 use std::collections::{BTreeMap, BTreeSet};
+use vectispire_kernel::instant::Instant;
 
 pub const WORKBOOK: &str = "checklist.xlsx";
 pub const STATEMENT: &str = "checklist.json";

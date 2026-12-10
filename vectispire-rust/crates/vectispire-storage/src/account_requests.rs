@@ -22,9 +22,9 @@ use vectispire_domain::account_admin::{
 use vectispire_domain::account_requests::{
     AccountRequestView, DecisionRefusal, FilingRefusal, Independence, RequestKind, RequestStatus,
 };
-use vectispire_domain::instant::Instant;
 use vectispire_domain::role::Role;
 use vectispire_domain::triage::FourEyes;
+use vectispire_kernel::instant::Instant;
 
 #[derive(sqlx::FromRow)]
 struct Row {

@@ -11,7 +11,7 @@ use crate::send::SendError;
 use crate::state::AppState;
 use vectispire_domain::forges::discovery::{LEASE, MAX_RATE_LIMIT_WAIT, RENEWAL};
 use vectispire_domain::forges::listing::{rate_limited, rate_wait, same_origin};
-use vectispire_domain::instant::{Duration, Instant};
+use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_storage::forges::{self as store, Progress};
 
 const RETRIES: u32 = 3;

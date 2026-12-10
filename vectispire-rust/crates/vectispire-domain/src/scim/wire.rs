@@ -68,7 +68,7 @@ impl From<&ProvisionedAccount> for User {
         let emails = account
             .email
             .as_deref()
-            .filter(|email| !crate::text::java_strip(email).is_empty())
+            .filter(|email| !vectispire_kernel::text::java_strip(email).is_empty())
             .map(|email| Email {
                 value: email.to_owned(),
                 kind: "work",

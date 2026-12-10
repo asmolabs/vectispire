@@ -8,7 +8,7 @@
 
 use crate::{Database, Result, on};
 use uuid::Uuid;
-use vectispire_domain::instant::Instant;
+use vectispire_kernel::instant::Instant;
 
 /// Writes one failure under each key, in one transaction, and answers the rows' ids — the attempt's
 /// reservation, which a success or a refusal takes back ([`release`]).

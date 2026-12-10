@@ -14,10 +14,10 @@
 use super::chat_text::{discord_text, slack_text, teams_text};
 use super::mail::public_base;
 use super::{ChannelKind, NotificationSettings};
-use crate::instant::Instant;
 use crate::tickets::token::{Notice, TokenAlert, one_line};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use vectispire_kernel::instant::Instant;
 
 /// The outbox `message_type` a token's alert to one channel is queued under. Stored on every row: it does
 /// not move.
@@ -98,7 +98,7 @@ pub fn slack(alert: &TokenAlert, public_url: Option<&str>) -> Value {
     } else {
         format!(
             "{}…",
-            crate::text::truncate_utf16(&headline, SLACK_HEADER - 1)
+            vectispire_kernel::text::truncate_utf16(&headline, SLACK_HEADER - 1)
         )
     };
     let mut blocks = vec![

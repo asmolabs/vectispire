@@ -5,8 +5,8 @@
 
 #![allow(clippy::expect_used, clippy::too_many_lines)]
 
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::target::{RepositoryId, ScanTarget};
+use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_server::AppState;
 use vectispire_server::clock::Clock;
 use vectispire_server::scheduler::run_once;

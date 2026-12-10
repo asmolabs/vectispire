@@ -28,10 +28,10 @@ use lettre::transport::smtp::authentication::Credentials;
 use lettre::transport::smtp::client::{Certificate, CertificateStore, Tls, TlsParameters};
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 use std::time::Duration;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::notifications::mail::MailContent;
 use vectispire_domain::pinned_ca::{PinnedCa, Subject};
-use vectispire_domain::text::java_trim;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::text::java_trim;
 use zeroize::Zeroizing;
 
 /// Java's `mail.smtp.connectiontimeout`, `timeout` and `writetimeout`: a relay that accepts a connection and

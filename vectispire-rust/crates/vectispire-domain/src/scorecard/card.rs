@@ -12,11 +12,11 @@
 
 use super::{Counts, GradingRow, SecurityGrade, WEIGHTS};
 use crate::compliance::engine::round_float;
-use crate::lenient::Lenient;
 use crate::scope::Scope;
 use crate::target::ScanTarget;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use vectispire_kernel::lenient::Lenient;
 
 /// What a target nobody can name any more is called — `TargetNaming.DELETED`.
 pub const DELETED: &str = "deleted target";
@@ -95,7 +95,7 @@ pub(super) enum Class {
 
 impl GradingRow {
     pub(super) fn is_open(&self) -> bool {
-        use crate::text::java_equals_ignore_case;
+        use vectispire_kernel::text::java_equals_ignore_case;
         self.state
             .as_ref()
             .map(Lenient::as_str)

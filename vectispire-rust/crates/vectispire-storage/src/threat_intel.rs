@@ -7,7 +7,7 @@
 
 use crate::{Database, Result, on};
 use std::collections::{BTreeMap, BTreeSet};
-use vectispire_domain::text::java_trim;
+use vectispire_kernel::text::java_trim;
 
 const BATCH: usize = 500;
 

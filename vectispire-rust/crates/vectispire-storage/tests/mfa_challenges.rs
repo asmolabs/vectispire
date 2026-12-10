@@ -5,10 +5,10 @@
 
 #![allow(clippy::expect_used)]
 
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::mfa::CHALLENGES_PER_ACCOUNT;
 use vectispire_domain::role::Role;
 use vectispire_domain::session::{Assurance, SessionId};
+use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_storage::mfa::{self, ChallengeOrigin, Replace};
 use vectispire_storage::sessions::{self, Origin, Session};
 use vectispire_storage::{Database, fixtures, users};

@@ -6,10 +6,10 @@
 //! name is unique within its solution, a solution's among solutions — each case aside — and a project
 //! moves with everything that names it, since nothing names a solution but `t_project.solution_id`.
 
-use crate::instant::Instant;
-use crate::text::java_trim;
 use crate::visibility::Visibility;
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::text::java_trim;
 
 /// The width of `t_solution.name` and `t_project.name`.
 pub const NAME_LENGTH: usize = 100;

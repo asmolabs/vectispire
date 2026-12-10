@@ -25,7 +25,7 @@ use vectispire_crypto::transit::{self, KeyFacts};
 use vectispire_crypto::{Context, Decrypted, EncryptionKey, Keyring, SecretState};
 use vectispire_domain::outbound::Policy;
 use vectispire_domain::pinned_ca::PinnedCa;
-use vectispire_domain::secret::Secret;
+use vectispire_kernel::secret::Secret;
 
 /// Java's `VaultKmsProvider.TIMEOUT`: each connection and read; the whole exchange gets twice it.
 const TIMEOUT: Duration = Duration::from_secs(5);

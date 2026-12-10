@@ -58,7 +58,7 @@ const LOCK_WAIT_SECONDS: i64 = 600;
 
 /// The same lock as a PostgreSQL advisory key: the first eight bytes of the name's SHA-256.
 fn advisory_key(name: &str) -> i64 {
-    let digest = vectispire_domain::digest::sha256(&[name.as_bytes()]);
+    let digest = vectispire_kernel::digest::sha256(&[name.as_bytes()]);
     i64::from_be_bytes(digest[..8].try_into().unwrap_or_default())
 }
 

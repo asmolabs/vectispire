@@ -14,7 +14,6 @@
 use crate::narrowing::targets_in;
 use crate::{Database, Engine, Result, on, targets};
 use std::collections::{BTreeSet, HashMap};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::Severity;
 use vectispire_domain::issue::TriageStatus;
 use vectispire_domain::rules::Language;
@@ -27,6 +26,7 @@ use vectispire_domain::target::{
     ContainerId, RepositoryId, ScanTarget, image_display_name, repository_display_name,
 };
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::instant::Instant;
 
 /// `t_user_target.target_kind` / `t_team_target.target_kind` of a project grant.
 const KIND_PROJECT: &str = "project";

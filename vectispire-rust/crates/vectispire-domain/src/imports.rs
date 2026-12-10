@@ -27,7 +27,7 @@ pub mod test_report;
 pub mod views;
 pub mod zip;
 
-use crate::text::truncate_utf16;
+use vectispire_kernel::text::truncate_utf16;
 
 /// The route ceilings, `vectispire.http.max-body.*` at their defaults — Spring's `DataSize`, so a
 /// megabyte is 2²⁰ bytes. The route refuses a declared length past them before reading a byte, and the
@@ -115,7 +115,7 @@ pub(crate) fn shorten(value: &str, width: usize) -> String {
 /// The ASCII digits of a count, at most eighteen of them so that parsing never overflows — the
 /// readers' `number`, `lenientCount` and lcov's `signed` all start from this.
 pub(crate) fn digits18(value: &str) -> Option<i64> {
-    let digits = crate::text::java_strip(value);
+    let digits = vectispire_kernel::text::java_strip(value);
     (!digits.is_empty() && digits.len() <= 18 && digits.bytes().all(|b| b.is_ascii_digit()))
         .then(|| digits.parse().ok())
         .flatten()

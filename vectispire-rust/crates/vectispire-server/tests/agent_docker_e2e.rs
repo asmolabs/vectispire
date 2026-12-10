@@ -14,7 +14,7 @@ use std::process::Command;
 use std::time::Duration as StdDuration;
 use vectispire_agent::agent::{Agent, Served};
 use vectispire_agent::config::AgentConfig;
-use vectispire_domain::instant::{Duration, Instant};
+use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_scanning::Chosen;
 use vectispire_scanning::workspace::{private_directory, remove_tree};
 use vectispire_server::clock::Clock;

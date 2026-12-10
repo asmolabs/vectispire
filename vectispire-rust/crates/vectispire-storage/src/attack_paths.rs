@@ -10,10 +10,10 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use vectispire_domain::api_inventory::{ContractView, StoredEndpoint};
 use vectispire_domain::attack_paths::OpenIssue;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::TriageStatus;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::instant::Instant;
 
 const BATCH: usize = 1_000;
 

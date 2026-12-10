@@ -21,9 +21,9 @@
 //! `IETFUtils.valueToString`'s escapes). Proven against the JVM running Java's own class
 //! (`parity/PinnedCas.java`, `tests/java_parity_pinned_ca.rs`). A CA is public: it is stored as written.
 
-use crate::instant::Instant;
-use crate::text::java_trim;
 use base64::Engine as _;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::text::java_trim;
 use x509_cert::Certificate;
 use x509_cert::der::asn1::ObjectIdentifier;
 use x509_cert::der::{Any, Decode, Encode, Tagged};

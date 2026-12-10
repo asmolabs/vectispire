@@ -2,10 +2,10 @@
 //! `ScanSummary`, `ScanDetail`, `FindingView`, `PluginOutcome` and `QueuedScan`. **An external contract**:
 //! the names, the order of a history (newest first) and the `null`s are Java's.
 
-use crate::instant::Instant;
 use crate::issue::FindingType;
 use crate::target_names::TargetNames;
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::instant::Instant;
 
 /// A scan's row, as the routes read it — `ScanView`'s fields the answers use.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,7 +139,7 @@ impl PluginOutcome {
     #[must_use]
     pub fn read(column: Option<&str>) -> Vec<Self> {
         column
-            .filter(|c| crate::text::non_blank(Some(c)).is_some())
+            .filter(|c| vectispire_kernel::text::non_blank(Some(c)).is_some())
             .and_then(|c| serde_json::from_str(c).ok())
             .unwrap_or_default()
     }
@@ -152,7 +152,7 @@ pub fn examined_types(column: Option<&str>) -> Option<Vec<String>> {
     column.map(|column| {
         let mut types: Vec<&'static str> = column
             .split(',')
-            .map(crate::text::java_trim)
+            .map(vectispire_kernel::text::java_trim)
             .filter(|name| !name.is_empty())
             .filter_map(FindingType::from_wire)
             .map(FindingType::wire_name)

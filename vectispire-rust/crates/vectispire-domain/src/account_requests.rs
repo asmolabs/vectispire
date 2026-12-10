@@ -9,9 +9,9 @@
 //! A raise to an approving role is refused, besides, when either of them set the account's password.
 
 use crate::account_admin::AccountGesture;
-use crate::instant::Instant;
 use crate::role::Role;
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::instant::Instant;
 
 wire_enum! {
     /// `t_account_request.kind`.

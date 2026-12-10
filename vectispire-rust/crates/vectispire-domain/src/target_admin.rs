@@ -279,7 +279,7 @@ impl Schedule {
 /// [`TargetInputError::UnusableCron`].
 pub fn validated_cron(expression: &str) -> Result<Option<String>, TargetInputError> {
     // `cron::is_valid` trims as the scheduler reads; the stored value is trimmed the same way.
-    let trimmed = crate::text::java_trim(expression);
+    let trimmed = vectispire_kernel::text::java_trim(expression);
     if trimmed.is_empty() {
         return Ok(None);
     }
@@ -616,12 +616,12 @@ impl RepositoryIdentity {
     #[must_use]
     pub fn of(url: &str, branch: Option<&str>, sub_path: Option<&str>) -> Option<Self> {
         let branch = match branch {
-            Some(branch) if crate::text::non_blank(Some(branch)).is_some() => {
-                crate::text::java_trim(branch).to_owned()
+            Some(branch) if vectispire_kernel::text::non_blank(Some(branch)).is_some() => {
+                vectispire_kernel::text::java_trim(branch).to_owned()
             }
             _ => DEFAULT_BRANCH.to_owned(),
         };
-        let sub_path = crate::text::java_trim(sub_path.unwrap_or_default())
+        let sub_path = vectispire_kernel::text::java_trim(sub_path.unwrap_or_default())
             .trim_end_matches('/')
             .to_owned();
         repository_url::identity(url).map(|repository| Self {
@@ -635,7 +635,7 @@ impl RepositoryIdentity {
     /// parts, 64 characters whatever their lengths.
     #[must_use]
     pub fn guard(&self) -> String {
-        crate::digest::sha256_fields([
+        vectispire_kernel::digest::sha256_fields([
             Some(self.repository.as_str()),
             Some(self.branch.as_str()),
             Some(self.sub_path.as_str()),

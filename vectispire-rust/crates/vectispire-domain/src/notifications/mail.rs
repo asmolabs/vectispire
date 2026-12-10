@@ -15,8 +15,8 @@
 
 use super::Payload;
 use super::payload::Detail;
-use crate::text::{is_java_blank, non_blank};
 use crate::tickets::token::{TokenAlert, one_line};
+use vectispire_kernel::text::{is_java_blank, non_blank};
 
 /// A message: its subject and its body — `MailMessage.Content`.
 #[derive(Debug, Clone, PartialEq, Eq)]

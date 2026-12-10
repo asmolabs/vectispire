@@ -6,8 +6,8 @@
 
 use super::chat_text::teams_text;
 use super::{Detail, Payload, issues_link};
-use crate::text::non_blank;
 use serde_json::{Value, json};
+use vectispire_kernel::text::non_blank;
 
 /// The only content type Teams accepts for an adaptive card.
 const ADAPTIVE_CARD: &str = "application/vnd.microsoft.card.adaptive";

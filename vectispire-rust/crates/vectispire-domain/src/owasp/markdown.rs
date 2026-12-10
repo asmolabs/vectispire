@@ -129,7 +129,7 @@ fn blockquote(line: &str) -> Option<&str> {
 }
 
 fn is_table_row(line: &str) -> bool {
-    let trimmed = crate::text::java_trim(line);
+    let trimmed = vectispire_kernel::text::java_trim(line);
     trimmed.starts_with('|') && trimmed.ends_with('|') && trimmed.encode_utf16().count() > 2
 }
 
@@ -140,22 +140,22 @@ static SEPARATOR: LazyLock<Option<Regex>> = LazyLock::new(|| {
 fn is_table_separator(line: &str) -> bool {
     SEPARATOR
         .as_ref()
-        .is_some_and(|r| r.is_match(crate::text::java_trim(line)))
+        .is_some_and(|r| r.is_match(vectispire_kernel::text::java_trim(line)))
 }
 
 fn parse_cells(line: &str) -> Vec<String> {
-    let mut trimmed = crate::text::java_trim(line);
+    let mut trimmed = vectispire_kernel::text::java_trim(line);
     trimmed = trimmed.strip_prefix('|').unwrap_or(trimmed);
     trimmed = trimmed.strip_suffix('|').unwrap_or(trimmed);
     trimmed
         .split('|')
-        .map(|part| strip(crate::text::java_trim(part)))
+        .map(|part| strip(vectispire_kernel::text::java_trim(part)))
         .collect()
 }
 
 /// The Top 10 code a heading opens with — `^(A(?:0[1-9]|10))(?!\d)` on the upper-cased heading.
 fn category_of(heading: &str) -> Option<String> {
-    let upper = crate::text::java_strip(heading).to_uppercase();
+    let upper = vectispire_kernel::text::java_strip(heading).to_uppercase();
     let code = upper.get(..3)?;
     let next_is_digit = upper[3..]
         .chars()
@@ -215,13 +215,13 @@ fn strip(value: &str) -> String {
     let bold = replace(&BOLD, value.to_owned());
     let single = single_emphasis(&bold);
     let code = replace(&CODE, single);
-    crate::text::java_strip(&code).to_owned()
+    vectispire_kernel::text::java_strip(&code).to_owned()
 }
 
 /// The blocks of a report; none for a blank one.
 #[must_use]
 pub fn parse(markdown: &str) -> Vec<Block> {
-    if crate::text::java_strip(markdown).is_empty() {
+    if vectispire_kernel::text::java_strip(markdown).is_empty() {
         return Vec::new();
     }
     let mut blocks = Vec::new();
@@ -261,8 +261,11 @@ pub fn parse(markdown: &str) -> Vec<Block> {
     };
 
     for raw in markdown.split('\n') {
-        let line = raw.trim_end_matches(crate::text::is_java_whitespace);
-        if line.chars().all(crate::text::is_java_whitespace) {
+        let line = raw.trim_end_matches(vectispire_kernel::text::is_java_whitespace);
+        if line
+            .chars()
+            .all(vectispire_kernel::text::is_java_whitespace)
+        {
             flush_paragraph(&mut blocks, &mut paragraph);
             flush_quote(&mut blocks, &mut quote);
             flush_table(&mut blocks, &mut table, separator);
@@ -287,12 +290,12 @@ pub fn parse(markdown: &str) -> Vec<Block> {
             if !quote.is_empty() {
                 quote.push(' ');
             }
-            quote.push_str(crate::text::java_strip(text));
+            quote.push_str(vectispire_kernel::text::java_strip(text));
             continue;
         } else if !quote.is_empty() {
             flush_quote(&mut blocks, &mut quote);
         }
-        if let Some((level, text)) = heading(crate::text::java_strip(line)) {
+        if let Some((level, text)) = heading(vectispire_kernel::text::java_strip(line)) {
             flush_paragraph(&mut blocks, &mut paragraph);
             let text = strip(text);
             let category = category_of(&text);
@@ -326,7 +329,7 @@ pub fn parse(markdown: &str) -> Vec<Block> {
         if !paragraph.is_empty() {
             paragraph.push(' ');
         }
-        paragraph.push_str(crate::text::java_strip(line));
+        paragraph.push_str(vectispire_kernel::text::java_strip(line));
     }
     flush_paragraph(&mut blocks, &mut paragraph);
     flush_quote(&mut blocks, &mut quote);

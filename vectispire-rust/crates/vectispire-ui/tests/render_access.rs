@@ -105,7 +105,7 @@ fn Host(props: Shown) -> Element {
         _ => rsx! {
             TeamTable { lang: l, rows: vec![TeamSummary {
                 id: 3, name: "Backend".into(), description: None,
-                created_at: vectispire_domain::instant::Instant::utc(2026, 6, 1, 0, 0, 0).expect("instant"),
+                created_at: vectispire_kernel::instant::Instant::utc(2026, 6, 1, 0, 0, 0).expect("instant"),
                 member_count: 2, target_count: 1, notified: true,
             }], on_action: move |_| {} }
         },

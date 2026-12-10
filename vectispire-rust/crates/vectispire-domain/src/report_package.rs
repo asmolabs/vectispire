@@ -15,10 +15,10 @@
 //! The zip around them is this build's `DocumentZip` (ARCHITECTURE.md, "Differences with Java").
 
 use crate::checklists::document_zip::{self, Entry};
-use crate::digest::sha256_hex;
-use crate::instant::Instant;
 use crate::signing::DsseEnvelope;
 use serde::Serialize;
+use vectispire_kernel::digest::sha256_hex;
+use vectispire_kernel::instant::Instant;
 
 pub const STATEMENT_V1: &str = "https://in-toto.io/Statement/v1";
 pub const PREDICATE_TYPE: &str = "https://vectispire.dev/report-provenance/v1";
@@ -161,7 +161,7 @@ impl Provenance {
     /// # Errors
     /// Never for these types; `serde_json`'s signature.
     pub fn statement(&self) -> serde_json::Result<Vec<u8>> {
-        crate::jackson_json::to_jackson_vec(self)
+        vectispire_kernel::jackson_json::to_jackson_vec(self)
     }
 
     /// The SHA-256 the statement names its subject by.
@@ -211,7 +211,7 @@ pub fn package(
         Entry::of(output_name, output.to_vec()),
         Entry::of(
             PROVENANCE,
-            crate::jackson_json::to_jackson_pretty_vec(envelope)?,
+            vectispire_kernel::jackson_json::to_jackson_pretty_vec(envelope)?,
         ),
     ]);
     let sha256 = sha256_hex(&content);

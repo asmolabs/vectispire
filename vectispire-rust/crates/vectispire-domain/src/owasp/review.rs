@@ -12,13 +12,13 @@
 
 use super::coverage::{CATEGORIES, State, placement_of};
 use super::markdown::Block;
-use crate::instant::{Duration, Instant};
 use crate::issue::{FindingType, Severity};
 use crate::issue_view::IssueView;
-use crate::lenient::Lenient;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
+use vectispire_kernel::instant::{Duration, Instant};
+use vectispire_kernel::lenient::Lenient;
 
 /// The instruction. Everything after the DATA marker is untrusted data — a finding's description, a
 /// secret's path and a rule's message are written by somebody else.
@@ -144,7 +144,7 @@ pub struct Subject {
 
 fn blank(value: Option<&str>) -> &str {
     match value {
-        Some(v) if !crate::text::java_strip(v).is_empty() => v,
+        Some(v) if !vectispire_kernel::text::java_strip(v).is_empty() => v,
         _ => "-",
     }
 }
@@ -179,7 +179,7 @@ pub fn digest(subject: &Subject, evidence: &[Evidence], limit: usize) -> String 
         format!(
             "Project version: {}",
             match subject.project_version.as_deref() {
-                Some(v) if !crate::text::java_strip(v).is_empty() => v,
+                Some(v) if !vectispire_kernel::text::java_strip(v).is_empty() => v,
                 _ => "unknown",
             }
         ),
@@ -231,7 +231,7 @@ pub fn identifiers_shown(evidence: &[Evidence], limit: usize) -> Vec<String> {
     let mut shown: Vec<String> = Vec::new();
     for item in &evidence[..evidence.len().min(limit)] {
         if let Some(id) = item.identifier.as_deref()
-            && !crate::text::java_strip(id).is_empty()
+            && !vectispire_kernel::text::java_strip(id).is_empty()
             && !shown.iter().any(|s| s == id)
         {
             shown.push(id.to_owned());
@@ -249,14 +249,14 @@ pub fn placed_by_rule(inputs: Option<&str>) -> bool {
 /// `evidence_identifiers` as written: a JSON array of strings, as Jackson writes it.
 #[must_use]
 pub fn write_identifiers(identifiers: &[String]) -> String {
-    crate::jackson_json::to_jackson_string(identifiers)
+    vectispire_kernel::jackson_json::to_jackson_string(identifiers)
 }
 
 /// The column read back: `None` for nothing readable — "not recorded", which an empty list ("shown
 /// nothing identified") would misstate.
 #[must_use]
 pub fn read_identifiers(column: Option<&str>) -> Option<Vec<String>> {
-    let column = column.filter(|c| !crate::text::java_strip(c).is_empty())?;
+    let column = column.filter(|c| !vectispire_kernel::text::java_strip(c).is_empty())?;
     let values: Vec<Option<String>> = serde_json::from_str(column).ok()?;
     values.into_iter().collect()
 }
@@ -267,7 +267,7 @@ pub fn failure_text(message: &str) -> String {
     if message.encode_utf16().count() <= 500 {
         message.to_owned()
     } else {
-        format!("{}…", crate::text::truncate_utf16(message, 497))
+        format!("{}…", vectispire_kernel::text::truncate_utf16(message, 497))
     }
 }
 

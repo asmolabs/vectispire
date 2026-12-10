@@ -25,11 +25,11 @@ use tokio::io::AsyncReadExt as _;
 use tokio::net::{TcpListener, UdpSocket};
 use tower::ServiceExt as _;
 use vectispire_crypto::{Context, EncryptionKey, open};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::role::Role;
 use vectispire_domain::siem::{
     CefEvent, NOT_DELIVERED, QueuedEvent, REFUSED_BY_POLICY, SecurityEventType, secret_leak,
 };
+use vectispire_kernel::instant::Instant;
 use vectispire_server::clock::Clock;
 use vectispire_server::notify::Undelivered;
 use vectispire_server::siem::{self, Exporter, HANDLED, SyslogSender};
@@ -382,7 +382,7 @@ async fn the_authorization_header_is_stored_encrypted_and_a_blank_one_keeps_it()
     assert_eq!(
         open(&key(3), &stored, &Context::siem_auth_header())
             .as_ref()
-            .map(vectispire_domain::secret::Secret::expose),
+            .map(vectispire_kernel::secret::Secret::expose),
         Some("Bearer secret-siem-token-123"),
         "sealed for its own column"
     );
@@ -551,7 +551,7 @@ async fn pki_app(name: &str) -> App {
     let app = App::new(name).await;
     app.state
         .clock
-        .advance(vectispire_domain::instant::Duration::days(73));
+        .advance(vectispire_kernel::instant::Duration::days(73));
     app.allow_private(true).await;
     app
 }

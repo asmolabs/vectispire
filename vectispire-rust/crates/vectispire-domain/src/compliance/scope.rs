@@ -7,10 +7,10 @@
 //!
 //! The screen's routes: camelCase, the state of the scope answered after a change.
 
-use crate::instant::{Duration, Instant};
 use crate::target::ScanTarget;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use vectispire_kernel::instant::{Duration, Instant};
 
 /// `isms_scope_statement`, empty by default.
 pub const STATEMENT: &str = "isms_scope_statement";

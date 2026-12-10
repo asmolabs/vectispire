@@ -10,9 +10,10 @@
 //! `mail`) or its outbox type, and an unknown one is a 404 where Java answered 200 with `success: false`.
 //! Mail is listed and never configured: this control plane has no SMTP relay.
 
-use crate::instant::Instant;
-use crate::notifications::{ChannelKind, Detail, NotificationSettings, Payload};
+use crate::notification_channel::ChannelKind;
+use crate::notifications::{Detail, NotificationSettings, Payload};
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::instant::Instant;
 
 /// The events a channel announces, as the screen lists them.
 pub const SUPPORTED_EVENTS: [&str; 4] = [
@@ -66,7 +67,7 @@ const fn display_name(kind: ChannelKind) -> &'static str {
 /// `maskDestination`: an address list as it is, a short URL as `***`, a long one cut to its ends.
 #[must_use]
 pub fn mask(destination: &str) -> String {
-    if crate::text::java_strip(destination).is_empty() {
+    if vectispire_kernel::text::java_strip(destination).is_empty() {
         return String::new();
     }
     if destination.contains('@') {

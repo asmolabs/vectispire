@@ -3,8 +3,9 @@
 //! The triage it queues is [`crate::triage::request`]'s.
 
 use crate::{Database, Result, StorageError, flag, on};
-use vectispire_domain::instant::Instant;
-use vectispire_domain::tickets::{TicketProvider, TicketedIssue};
+use vectispire_domain::ticket_provider::TicketProvider;
+use vectispire_domain::tickets::TicketedIssue;
+use vectispire_kernel::instant::Instant;
 
 /// Whether a delivery's body was new.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

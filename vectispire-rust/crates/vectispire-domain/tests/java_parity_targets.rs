@@ -12,10 +12,10 @@
 #![allow(clippy::expect_used)]
 
 use vectispire_domain::cron::CronSchedule;
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::schedule::{Schedulable, Scheduled, latest_slot, slot_offset};
 use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
 use vectispire_domain::target_admin::{RepositoryIdentity, validated_cron};
+use vectispire_kernel::instant::{Duration, Instant};
 
 #[derive(Debug, PartialEq, Eq)]
 enum Form {

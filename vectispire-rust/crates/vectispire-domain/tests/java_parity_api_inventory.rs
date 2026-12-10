@@ -6,7 +6,7 @@
 #![allow(clippy::unwrap_used)]
 
 use vectispire_domain::api_inventory::{StoredEndpoint, openapi_document};
-use vectispire_domain::instant::Instant;
+use vectispire_kernel::instant::Instant;
 
 /// `(id, method, path, summary, filePath, operationId)` — the rows of each case, in `parity/ApiInventory.java`'s order.
 type Row = (

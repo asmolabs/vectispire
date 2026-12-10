@@ -4,10 +4,10 @@
 use super::ScimRefusal;
 use super::document::{PatchOperation, node_text};
 use crate::account::Username;
-use crate::instant::Instant;
 use crate::team::MAX_NAME_LENGTH;
-use crate::text::{java_equals_ignore_case, java_strip, java_trim};
 use serde_json::Value;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::text::{java_equals_ignore_case, java_strip, java_trim};
 
 /// A team's name as the directory gives it: trimmed (`String.trim`), present, within the column — a name
 /// past it was the insert's 500, the directory's mistake reported as the server's.

@@ -5,8 +5,9 @@
 //! deployment has signed with is `vectispire_crypto::signing_record`. What is here is pure and is the
 //! wire: the statuses, the sentences an auditor reads, the order of the published list.
 
-use crate::instant::Instant;
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::instant::Instant;
+pub use vectispire_kernel::signing::{DsseEnvelope, DsseSignature, KeyStatus};
 
 /// The algorithm every answer names: Java's `CosignSigner.ALGORITHM`.
 pub const ALGORITHM: &str = "SHA256withECDSA";
@@ -18,15 +19,6 @@ pub const STORED_KEY: &str = "internal.document_signing_key";
 pub const SEALED_KNOWN_KEYS: &str = "internal.document_signing_keys.sealed";
 /// The unsealed record a pre-1.0 `develop` build kept: read, never trusted, never written.
 pub const KNOWN_KEYS: &str = "internal.document_signing_keys";
-
-wire_enum! {
-    /// Where a known key stands: the one signing now, one that signed before, or one not to trust.
-    pub enum KeyStatus {
-        Active => "ACTIVE",
-        Retired => "RETIRED",
-        Revoked => "REVOKED",
-    }
-}
 
 /// A public half this deployment has signed with, as `GET /api/v1/crypto/public-keys` answers it —
 /// Java's `PublishedKeyResponse`, `null`s written.
@@ -226,28 +218,12 @@ impl CosignCliHelper {
     }
 }
 
-/// A Dead Simple Signing Envelope, as Java's `DsseEnvelope` record is written: `payloadType`, `payload`
-/// (base64), `signatures` of `{keyid, sig}`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DsseEnvelope {
-    pub payload_type: String,
-    pub payload: String,
-    pub signatures: Vec<DsseSignature>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DsseSignature {
-    pub keyid: String,
-    pub sig: String,
-}
-
 /// The ids of `vectispire.signing.revoked-keys` and `…adopt-unsealed-keys`: comma-separated, each
 /// `String.trim`med, the blanks dropped, lower-cased (`Locale.ROOT`, ASCII for a hex id).
 #[must_use]
 pub fn key_ids(list: &str) -> std::collections::BTreeSet<String> {
     list.split(',')
-        .map(crate::text::java_trim)
+        .map(vectispire_kernel::text::java_trim)
         .filter(|id| !id.is_empty())
         .map(str::to_lowercase)
         .collect()

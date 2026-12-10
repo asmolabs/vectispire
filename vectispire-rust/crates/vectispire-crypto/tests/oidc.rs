@@ -211,7 +211,7 @@ fn every_authorization_request_carries_fresh_secrets() {
     assert_ne!(one.state, two.state);
     assert_ne!(one.nonce, two.nonce);
     assert_ne!(one.code_verifier, two.code_verifier);
-    vectispire_domain::secret::assert_redacted(&one, one.state.expose());
-    vectispire_domain::secret::assert_redacted(&one, one.nonce.expose());
-    vectispire_domain::secret::assert_redacted(&one, one.code_verifier.expose());
+    vectispire_kernel::secret::assert_redacted(&one, one.state.expose());
+    vectispire_kernel::secret::assert_redacted(&one, one.nonce.expose());
+    vectispire_kernel::secret::assert_redacted(&one, one.code_verifier.expose());
 }

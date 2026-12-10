@@ -5,9 +5,9 @@
 
 use crate::{Database, Result, on};
 use vectispire_domain::issue::TriageStatus;
-use vectispire_domain::lenient::Lenient;
 use vectispire_domain::license_policy::LicensePolicy;
 use vectispire_domain::scorecard::GradingRow;
+use vectispire_kernel::lenient::Lenient;
 
 /// The repository's badge token: `None` when the repository does not exist, `Some(None)` when nothing
 /// is published.

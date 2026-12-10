@@ -14,9 +14,9 @@ use crate::checklists::measurement::{
     ChangeReviewEvidence, MergedChange, ReviewHistory, ReviewSettings,
 };
 use crate::checklists::rule::Rule;
-use crate::instant::{Duration, Instant};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
+use vectispire_kernel::instant::{Duration, Instant};
 
 wire_enum! {
     /// A reading's state, `t_forge_review_reading.state`.
@@ -219,7 +219,7 @@ pub fn boolean(node: Option<&Value>, default: bool) -> bool {
 #[must_use]
 pub fn non_blank(node: Option<&Value>, field: &str) -> Option<String> {
     match path(node, field) {
-        Some(Value::String(text)) if !crate::text::java_strip(text).is_empty() => {
+        Some(Value::String(text)) if !vectispire_kernel::text::java_strip(text).is_empty() => {
             Some(text.clone())
         }
         _ => None,

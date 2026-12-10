@@ -27,9 +27,9 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use tower::ServiceExt as _;
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::oidc::{LinkClaim, LinkRules, SecondFactorPolicy};
 use vectispire_domain::role::Role;
+use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_server::clock::Clock;
 use vectispire_server::sign_in_bucket::SignInBucket;
 use vectispire_server::single_sign_on::{

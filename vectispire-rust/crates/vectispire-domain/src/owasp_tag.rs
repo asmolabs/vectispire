@@ -165,7 +165,7 @@ pub fn category_of_declaration(declaration: &str) -> Option<String> {
 /// `Character.isWhitespace` for the leading run Java's `stripLeading` removes.
 fn leading_units(line: &str) -> usize {
     line.chars()
-        .take_while(|c| crate::text::is_java_whitespace(*c))
+        .take_while(|c| vectispire_kernel::text::is_java_whitespace(*c))
         .map(char::len_utf16)
         .sum()
 }
@@ -173,7 +173,7 @@ fn leading_units(line: &str) -> usize {
 /// Everything the file's keys of this name hold, inline and indented under them.
 fn declarations(yaml: &str, key: &LazyLock<Option<Regex>>) -> String {
     let mut declared = String::new();
-    if crate::text::java_strip(yaml).is_empty() {
+    if vectispire_kernel::text::java_strip(yaml).is_empty() {
         return declared;
     }
     let Some(key) = key.as_ref() else {
@@ -196,7 +196,10 @@ fn declarations(yaml: &str, key: &LazyLock<Option<Regex>>) -> String {
 fn block(rest: &str, indent: usize) -> String {
     let mut inside = String::new();
     for line in rest.split('\n') {
-        if line.chars().all(crate::text::is_java_whitespace) {
+        if line
+            .chars()
+            .all(vectispire_kernel::text::is_java_whitespace)
+        {
             continue;
         }
         if leading_units(line) <= indent {
@@ -233,7 +236,7 @@ pub fn installed(active: &[crate::rules::StoredFile]) -> Installed {
     let bundled = crate::rules::BUNDLED
         .iter()
         .filter(|path| path.starts_with("semgrep/"))
-        .map(|path| ((*path).to_owned(), crate::rule_set::BUNDLED_SEMGREP));
+        .map(|path| ((*path).to_owned(), crate::rules::BUNDLED_SEMGREP));
     let uploaded = active
         .iter()
         .map(|file| (file.rule_tree_path(), file.content.as_deref().unwrap_or("")));

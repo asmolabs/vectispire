@@ -3,8 +3,8 @@
 
 use crate::{Database, Result, flag, on};
 use vectispire_domain::in_toto::{FindingsSummary, RecordedVerdict};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::target::ScanTarget;
+use vectispire_kernel::instant::Instant;
 
 /// The scan's findings counted per severity, actively exploited, of type secret, and all — one statement.
 pub async fn finding_counts(db: &Database, scan_id: i64) -> Result<FindingsSummary> {

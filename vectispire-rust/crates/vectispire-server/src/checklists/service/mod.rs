@@ -51,9 +51,9 @@ use vectispire_domain::checklists::views::{
     LineView, MeasurementRow, RevisionSummary, VersionRef, VersionRow, current_answers,
 };
 use vectispire_domain::checklists::{Conflict, Invalid, MeasuredLine, Refusal};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::solution_tree::Reader;
 use vectispire_domain::target::ScanTarget;
+use vectispire_kernel::instant::Instant;
 use vectispire_storage::audit::{AuditWriter, Record};
 use vectispire_storage::checklists::{self as store, Person};
 use vectispire_storage::{Database, StorageError};

@@ -12,7 +12,7 @@ use std::sync::LazyLock;
 use vectispire_domain::imports::InvalidReport;
 use vectispire_domain::imports::safe_xml::{self, Budget, Doctype, Element, Handler};
 use vectispire_domain::scan_artifacts::Project;
-use vectispire_domain::text::{java_strip, java_trim};
+use vectispire_kernel::text::{java_strip, java_trim};
 
 /// A version longer than this is a paragraph — a placeholder nobody substituted — not a version.
 const MAX_VERSION: usize = 100;

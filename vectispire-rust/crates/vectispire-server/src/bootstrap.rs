@@ -13,7 +13,7 @@
 use crate::state::AppState;
 use vectispire_domain::account::{InvalidPassword, InvalidUsername, NewPassword, Username};
 use vectispire_domain::password_policy::PasswordContext;
-use vectispire_domain::secret::Secret;
+use vectispire_kernel::secret::Secret;
 use vectispire_storage::{StorageError, users};
 
 /// Why the bootstrap account was not created; the start stops on it.

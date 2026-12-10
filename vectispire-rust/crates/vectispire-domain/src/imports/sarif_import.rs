@@ -13,8 +13,8 @@ use super::source::{self, DeclaredSource, Refusal};
 use super::{InvalidSarif, utf16_len};
 use crate::issue::{FindingType, ToolKey};
 use crate::observation::ObservedFinding;
-use crate::text::truncate_utf16;
 use std::collections::BTreeSet;
+use vectispire_kernel::text::truncate_utf16;
 
 /// The stored list of tools: `t_sarif_import.tools` is a `varchar(1000)`.
 pub const MAX_TOOLS_TEXT: usize = 1_000;

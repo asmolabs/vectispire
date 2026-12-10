@@ -9,11 +9,11 @@
 //! may see, since a restricted reader's rows are read through a visibility clause: a cursor taken from a
 //! row they may not see would hand them its instant and its id, page after empty page.
 
-use crate::instant::Instant;
 use crate::target::ScanTarget;
 use crate::target_names::TargetNames;
 use crate::visibility::Visibility;
 use serde::Serialize;
+use vectispire_kernel::instant::Instant;
 
 /// A register is read, not paged through to its end: past a few hundred rows nobody reads on.
 pub const MAX_VERDICTS: i32 = 500;
@@ -66,7 +66,7 @@ impl RegisterCursor {
     /// reader where they already were.
     #[must_use]
     pub fn parse(encoded: Option<&str>) -> Option<Self> {
-        let encoded = encoded.filter(|e| !crate::text::java_strip(e).is_empty())?;
+        let encoded = encoded.filter(|e| !vectispire_kernel::text::java_strip(e).is_empty())?;
         let (millis, id) = encoded.split_once(':')?;
         if millis.is_empty() || id.is_empty() {
             return None;

@@ -11,9 +11,9 @@ use vectispire_domain::mfa::{
     MfaDisableRequest, MfaDisabled, MfaEnableRequest, MfaEnabled, MfaReplaceRequest, MfaReplaced,
     MfaSetup, MfaVerifyRequest,
 };
-use vectispire_domain::secret::Secret;
 use vectispire_domain::session::{SessionId, SessionView, SessionsEnded};
 use vectispire_domain::team::{TeamSummary, WebhookRequest};
+use vectispire_kernel::secret::Secret;
 
 /// What an account's creation or change came to: filed under four-eyes — the request — or applied —
 /// the account. Read by shape: only a request carries `kind` and `requestedById`.

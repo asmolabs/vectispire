@@ -13,11 +13,11 @@
 use crate::imports::sarif::MAX_TOOL_NAME;
 use crate::imports::source::{SourceKind, SourceScope};
 use crate::imports::{has_iso_control, utf16_len};
-use crate::instant::Instant;
 use crate::target::RepositoryId;
-use crate::text::{java_strip, java_trim};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::text::{java_strip, java_trim};
 
 pub const MAX_SLUG: usize = 40;
 pub const MAX_NAME: usize = 100;
@@ -210,7 +210,7 @@ fn kinds(names: Option<&[Option<String>]>) -> Result<BTreeSet<SourceKind>, Sourc
             let normalized = java_strip(name.as_deref().unwrap_or("")).to_lowercase();
             SourceKind::from_wire(&normalized).ok_or_else(|| {
                 SourceInputError::UnknownKind(
-                    crate::text::truncate_utf16(&normalized, 40).to_owned(),
+                    vectispire_kernel::text::truncate_utf16(&normalized, 40).to_owned(),
                 )
             })
         })
@@ -222,10 +222,11 @@ fn kinds(names: Option<&[Option<String>]>) -> Result<BTreeSet<SourceKind>, Sourc
 fn tools(typed: Option<&[Option<String>]>, sarif: bool) -> Result<Vec<String>, SourceInputError> {
     let typed = typed.unwrap_or_default();
     if !sarif {
-        let any = typed
-            .iter()
-            .flatten()
-            .any(|tool| !tool.chars().all(crate::text::is_java_whitespace));
+        let any = typed.iter().flatten().any(|tool| {
+            !tool
+                .chars()
+                .all(vectispire_kernel::text::is_java_whitespace)
+        });
         return if any {
             Err(SourceInputError::ToolsWithoutSarif)
         } else {

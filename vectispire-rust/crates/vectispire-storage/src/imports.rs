@@ -21,10 +21,10 @@ use vectispire_domain::imports::test_report::TestReport;
 use vectispire_domain::imports::views::{
     BuildSbomView, CoverageImportView, SarifImportRecord, SarifImportView, TestReportImportView,
 };
-use vectispire_domain::instant::Instant;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::reactions::Evidence;
 use vectispire_domain::target::RepositoryId;
+use vectispire_kernel::instant::Instant;
 
 /// An insert's generated id: `last_insert_id` on MySQL, `returning id` on PostgreSQL. `$bound` is a
 /// local macro binding the statement's values, the same on both engines.

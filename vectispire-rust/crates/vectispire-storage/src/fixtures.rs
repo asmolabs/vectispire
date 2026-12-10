@@ -4,7 +4,7 @@
 //! creates them, and doing it here keeps `sqlx` out of the other crates' tests.
 
 use crate::{Database, Engine, Pool, Result, on};
-use vectispire_domain::instant::Instant;
+use vectispire_kernel::instant::Instant;
 
 /// Creates a database next to the one `url` names, empty, and connects to it.
 pub async fn fresh_database(url: &str, name: &str) -> Result<Database> {

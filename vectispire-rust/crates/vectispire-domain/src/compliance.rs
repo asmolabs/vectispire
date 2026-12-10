@@ -2,7 +2,6 @@
 //! `ComplianceService`: the frameworks and their controls, the assessment, the mean time to
 //! remediate, and the summary a pipeline reads.
 
-pub mod bundle;
 pub mod engine;
 pub mod framework;
 pub mod history;

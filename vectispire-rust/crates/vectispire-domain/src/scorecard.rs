@@ -120,9 +120,9 @@ pub struct Counts {
 /// (case-folded, `closed` as resolved), as Java did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GradingRow {
-    pub severity: Option<crate::lenient::Lenient<crate::issue::Severity>>,
+    pub severity: Option<vectispire_kernel::lenient::Lenient<crate::issue::Severity>>,
     pub kev: bool,
-    pub state: Option<crate::lenient::Lenient<crate::issue::IssueState>>,
+    pub state: Option<vectispire_kernel::lenient::Lenient<crate::issue::IssueState>>,
     pub count: u64,
 }
 

@@ -5,7 +5,7 @@
 #![allow(clippy::expect_used)]
 
 use vectispire_domain::checklists::answers::{ProofKind, TemplateVersionStatus};
-use vectispire_domain::instant::Instant;
+use vectispire_kernel::instant::Instant;
 use vectispire_storage::Database;
 use vectispire_storage::checklists::{
     self as store, DraftEdit, Drafted, ItemsEdit, LineWrite, NewAnswer, NewImport, NewProof,

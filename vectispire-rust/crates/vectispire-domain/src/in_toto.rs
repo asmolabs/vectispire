@@ -7,10 +7,10 @@
 //! `null` because no scan records it. Refused rather than approximated: a scan that did not complete, is
 //! attached to no target or left no SBOM is not attestable (409 `not-attestable`).
 
-use crate::digest::sha256_hex;
-use crate::instant::Instant;
 use serde::Serialize;
 use std::collections::BTreeMap;
+use vectispire_kernel::digest::sha256_hex;
+use vectispire_kernel::instant::Instant;
 
 pub const IN_TOTO_STATEMENT_V01: &str = "https://in-toto.io/Statement/v0.1";
 /// Every count of [`FindingsSummary`] in findings (decision 0043 §6).
@@ -153,7 +153,7 @@ impl InTotoStatement {
         // `isBlank`: Java's whitespace.
         let sbom = scan
             .sbom
-            .filter(|s| !s.chars().all(crate::text::is_java_whitespace))
+            .filter(|s| !s.chars().all(vectispire_kernel::text::is_java_whitespace))
             .ok_or(NotAttestable::NoSbom(scan.id))?;
         let digest = sha256_hex(sbom.as_bytes());
         Ok(Self {

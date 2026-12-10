@@ -10,9 +10,9 @@ mod common;
 
 use common::{Answer, FakeServer};
 use serde_json::json;
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::outbound::Policy;
 use vectispire_domain::threat_intel::{EPSS_FRESHNESS, FeedState, KEV_FRESHNESS};
+use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_server::AppState;
 use vectispire_server::clock::Clock;
 use vectispire_server::threat_feeds::{self, FeedSchedule, FeedSources};

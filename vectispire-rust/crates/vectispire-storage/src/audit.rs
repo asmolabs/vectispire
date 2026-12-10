@@ -13,10 +13,10 @@ use std::time::Duration as Pause;
 use uuid::Uuid;
 use vectispire_domain::audit::{AuditOperation, Entry, VerifiableEntry, compute_entry_hash};
 use vectispire_domain::audit_mirror::MirroredEntry;
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::siem::{AuditedEntry, CefEvent, SecurityEventType};
-use vectispire_domain::text::{java_strip, truncate_utf16};
+use vectispire_kernel::instant::{Duration, Instant};
+use vectispire_kernel::text::{java_strip, truncate_utf16};
 
 const TEXT_COLUMN: usize = 255;
 const ADDRESS_COLUMN: usize = 64;

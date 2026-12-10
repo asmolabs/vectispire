@@ -42,7 +42,7 @@ impl CellRef {
     /// `B12`, `$B$12`; `None` for anything else, a whole column or row included.
     #[must_use]
     pub fn parse(reference: &str) -> Option<Self> {
-        let text: String = crate::text::java_strip(reference)
+        let text: String = vectispire_kernel::text::java_strip(reference)
             .chars()
             .filter(|c| *c != '$')
             .collect();
@@ -77,7 +77,7 @@ impl fmt::Display for CellRef {
 /// A column's letters as a person types them (`"f"` or `"F"`); `None` for anything else.
 #[must_use]
 pub fn column(letters: &str) -> Option<u32> {
-    let text = crate::text::java_strip(letters);
+    let text = vectispire_kernel::text::java_strip(letters);
     if text.is_empty() || text.len() > 3 || !text.bytes().all(|b| b.is_ascii_alphabetic()) {
         return None;
     }
@@ -129,7 +129,9 @@ impl CellRange {
     /// `A1:G1`, or a single cell as a range of one; `None` for anything else.
     #[must_use]
     pub fn parse(reference: &str) -> Option<Self> {
-        let corners: Vec<&str> = crate::text::java_strip(reference).split(':').collect();
+        let corners: Vec<&str> = vectispire_kernel::text::java_strip(reference)
+            .split(':')
+            .collect();
         match corners.as_slice() {
             [one] => CellRef::parse(one).map(|cell| Self::new(cell, cell)),
             [a, b] => Some(Self::new(CellRef::parse(a)?, CellRef::parse(b)?)),
@@ -271,7 +273,7 @@ impl Sheet {
     #[must_use]
     pub fn blank(&self, cell: CellRef) -> bool {
         self.text(cell)
-            .trim_matches(crate::text::is_java_whitespace)
+            .trim_matches(vectispire_kernel::text::is_java_whitespace)
             .is_empty()
             && !self.cells.get(&cell).is_some_and(CellValue::is_formula)
     }

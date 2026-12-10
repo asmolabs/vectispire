@@ -21,12 +21,12 @@ mod signer_key;
 
 pub use registry::*;
 
-use crate::digest::sha256_fields;
 use crate::rules::Language;
-use crate::text::{java_strip, java_trim};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeSet;
 use std::fmt;
+use vectispire_kernel::digest::sha256_fields;
+use vectispire_kernel::text::{java_strip, java_trim};
 
 /// The output a manifest naming none writes, in `/repo/output`.
 pub const DEFAULT_OUTPUT: &str = "results.sarif";

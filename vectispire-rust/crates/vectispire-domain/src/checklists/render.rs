@@ -23,9 +23,9 @@ use super::layout::{Column, HeaderField, Layout};
 use super::statement::{Act, Answer, Line, Measured, Proof, Statement};
 use super::workbook::{self, MAX_CELL_TEXT, PackageEntry, Workbook};
 use super::{UnrenderableCell, answers::SYSTEM_NAME};
-use crate::digest::sha256_hex;
-use crate::instant::Instant;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use vectispire_kernel::digest::sha256_hex;
+use vectispire_kernel::instant::Instant;
 
 pub const EVIDENCE_SHEET: &str = "Evidence";
 /// The first line of a document nobody has signed: a draft, a submitted or a superseded revision.
@@ -218,7 +218,7 @@ fn writes(layout: &Layout, statement: &Statement, date1904: bool) -> Result<Writ
             comment_column,
             answer
                 .and_then(|given| given.comment.clone())
-                .filter(|c| !c.chars().all(crate::text::is_java_whitespace))
+                .filter(|c| !c.chars().all(vectispire_kernel::text::is_java_whitespace))
                 .map_or(CellWrite::Blank, CellWrite::Text),
         );
     }
@@ -347,7 +347,7 @@ impl Package {
         self.index.get(part).copied().ok_or_else(|| {
             invalid(format!(
                 "The workbook refers to part {}, which the package does not hold.",
-                crate::text::truncate_utf16(part, 120)
+                vectispire_kernel::text::truncate_utf16(part, 120)
             ))
         })
     }
@@ -382,7 +382,7 @@ impl Package {
             {
                 return Err(invalid(format!(
                     "Part {part} is written in {}, which the renderer does not write into.",
-                    crate::text::truncate_utf16(&declared, 20)
+                    vectispire_kernel::text::truncate_utf16(&declared, 20)
                 )));
             }
         }
@@ -477,8 +477,8 @@ impl Relationship {
             {
                 found.push(Self {
                     id: tag.attribute("Id").unwrap_or_default(),
-                    kind: crate::text::java_strip(&kind).to_owned(),
-                    target: workbook::resolve(source, crate::text::java_strip(&target)),
+                    kind: vectispire_kernel::text::java_strip(&kind).to_owned(),
+                    target: workbook::resolve(source, vectispire_kernel::text::java_strip(&target)),
                 });
             }
         }
@@ -517,7 +517,7 @@ impl WorkbookParts {
             }
             if tag.local() == "workbookPr" {
                 let value = tag.attribute("date1904").unwrap_or_else(|| "0".to_owned());
-                let value = crate::text::java_strip(&value);
+                let value = vectispire_kernel::text::java_strip(&value);
                 date1904 = value == "1" || value.eq_ignore_ascii_case("true");
             } else if tag.local() == "sheet" {
                 let id = tag
@@ -535,7 +535,7 @@ impl WorkbookParts {
                 });
                 if let Some(number) = tag
                     .attribute("sheetId")
-                    .and_then(|v| crate::text::java_strip(&v).parse::<i32>().ok())
+                    .and_then(|v| vectispire_kernel::text::java_strip(&v).parse::<i32>().ok())
                 {
                     max_id = max_id.max(i64::from(number));
                 }
@@ -641,7 +641,7 @@ mod splice {
     ) -> Result<Option<String>, RenderError> {
         Ok(override_of(content_types, part)?
             .and_then(|tag| tag.attribute("ContentType"))
-            .map(|t| crate::text::java_strip(&t).to_owned()))
+            .map(|t| vectispire_kernel::text::java_strip(&t).to_owned()))
     }
 }
 
@@ -862,8 +862,11 @@ impl<'a> Patcher<'a> {
                     self.depended_on.push(UnrenderableCell {
                         cell: reference.to_string(),
                         kind,
-                        range: crate::text::truncate_utf16(crate::text::java_strip(&range), 30)
-                            .to_owned(),
+                        range: vectispire_kernel::text::truncate_utf16(
+                            vectispire_kernel::text::java_strip(&range),
+                            30,
+                        )
+                        .to_owned(),
                     });
                 }
             }
@@ -908,7 +911,7 @@ impl<'a> Patcher<'a> {
         match write {
             CellWrite::Text(text) => cell.push_str(&format!(
                 " t=\"inlineStr\"><{p}is><{p}t xml:space=\"preserve\">{}</{p}t></{p}is></{p}c>",
-                cursor::escape_text(crate::text::truncate_utf16(text, MAX_CELL_TEXT))
+                cursor::escape_text(vectispire_kernel::text::truncate_utf16(text, MAX_CELL_TEXT))
             )),
             CellWrite::Number(literal) => {
                 cell.push_str(&format!("><{p}v>{literal}</{p}v></{p}c>"));
@@ -971,17 +974,19 @@ fn at(column: u32, row: u32) -> Result<CellRef, RenderError> {
 }
 
 fn row_number(value: &str) -> Result<u32, RenderError> {
-    crate::text::java_strip(value).parse::<u32>().map_err(|_| {
-        invalid(format!(
-            "The checklist sheet numbers a row \"{}\".",
-            crate::text::truncate_utf16(value, 20)
-        ))
-    })
+    vectispire_kernel::text::java_strip(value)
+        .parse::<u32>()
+        .map_err(|_| {
+            invalid(format!(
+                "The checklist sheet numbers a row \"{}\".",
+                vectispire_kernel::text::truncate_utf16(value, 20)
+            ))
+        })
 }
 
 /// Whether a column lies within a row's `spans`, "1:7" or several such, space-separated.
 fn within(spans: &str, column: u32) -> bool {
-    for span in crate::text::java_strip(spans).split_whitespace() {
+    for span in vectispire_kernel::text::java_strip(spans).split_whitespace() {
         let bounds: Vec<&str> = span.split(':').collect();
         let (Some(from), Some(to)) = (bounds.first(), bounds.last()) else {
             return false;
@@ -1048,7 +1053,7 @@ fn evidence_sheet(statement: &Statement, layout: &Layout, namespace: &str) -> St
     let label = template
         .label
         .as_deref()
-        .filter(|l| !l.chars().all(crate::text::is_java_whitespace))
+        .filter(|l| !l.chars().all(vectispire_kernel::text::is_java_whitespace))
         .map_or_else(String::new, |l| format!(" ({l})"));
     rows.push(vec![
         text("Template"),
@@ -1126,7 +1131,7 @@ fn evidence_sheet(statement: &Statement, layout: &Layout, namespace: &str) -> St
                 Value::Number(n) => sheet.push_str(&format!("<c r=\"{reference}\"><v>{n}</v></c>")),
                 Value::Text(t) if !t.is_empty() => sheet.push_str(&format!(
                     "<c r=\"{reference}\" t=\"inlineStr\"><is><t xml:space=\"preserve\">{}</t></is></c>",
-                    cursor::escape_text(crate::text::truncate_utf16(t, MAX_CELL_TEXT))
+                    cursor::escape_text(vectispire_kernel::text::truncate_utf16(t, MAX_CELL_TEXT))
                 )),
                 Value::Text(_) => {}
             }
@@ -1350,7 +1355,7 @@ mod cursor {
     }
 
     fn whitespace(c: char) -> bool {
-        crate::text::is_java_whitespace(c)
+        vectispire_kernel::text::is_java_whitespace(c)
     }
 
     impl<'a> Cursor<'a> {
@@ -1382,7 +1387,8 @@ mod cursor {
                     self.position = close + 1;
                     return Ok(Some(Tag {
                         kind: Kind::End,
-                        name: crate::text::java_strip(&self.xml[open + 2..close]).to_owned(),
+                        name: vectispire_kernel::text::java_strip(&self.xml[open + 2..close])
+                            .to_owned(),
                         start: open,
                         end: close + 1,
                         attributes: Vec::new(),

@@ -8,10 +8,10 @@
 
 use crate::narrowing::targets_in;
 use crate::{Database, Engine, Result, on};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::license_inventory::TargetNames;
 use vectispire_domain::license_policy::{ComponentRow, LicenceFinding, ScanSbom};
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::instant::Instant;
 
 /// Scans per `in (…)`: far under every engine's bind-parameter ceiling.
 const SCAN_BATCH: usize = 1_000;

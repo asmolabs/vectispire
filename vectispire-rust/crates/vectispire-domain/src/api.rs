@@ -7,10 +7,10 @@
 //! — only the problem document omits its empty members, as Spring's `ProblemDetail` does. Field names follow the contract — mixed `camelCase` and `snake_case` where
 //! the Java records mixed them — because existing clients (pipelines, the CLI) read them.
 
-use crate::instant::Instant;
-use crate::secret::Secret;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::secret::Secret;
 
 pub use crate::problem::Problem;
 
@@ -128,17 +128,8 @@ pub struct AuditVerification {
 
 // ---- targets ------------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LastScan {
-    pub id: i64,
-    pub status: String,
-    pub created_at: Instant,
-    pub error: Option<String>,
-}
-
-/// The repository list's row — defined with the container list's, an external contract.
-pub use crate::target_view::RepositorySummary;
+/// The repository list's row and its latest scan — defined with the container list's, an external contract.
+pub use crate::target_view::{LastScan, RepositorySummary};
 
 // ---- gate ---------------------------------------------------------------------------------
 

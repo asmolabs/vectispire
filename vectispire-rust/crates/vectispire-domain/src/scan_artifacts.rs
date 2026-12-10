@@ -20,10 +20,10 @@ pub use duration::ScanDuration;
 
 use crate::issue::{Severity, ToolKey};
 use crate::rules::Language;
-use crate::text::{java_strip, java_trim};
 use jackson::{Read, field};
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
+use vectispire_kernel::text::{java_strip, java_trim};
 
 /// The largest result body the control plane reads — Java's ceiling on
 /// `POST /api/v1/agent/jobs/{scanId}/result`. A large image's SBOM runs to tens of megabytes; past
@@ -150,7 +150,7 @@ impl Sbom {
     /// not the same bytes).
     #[must_use]
     pub fn column(&self) -> String {
-        crate::jackson_json::to_jackson_string(&self.0)
+        vectispire_kernel::jackson_json::to_jackson_string(&self.0)
     }
 }
 

@@ -5,10 +5,10 @@
 
 #![allow(clippy::expect_used)]
 
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::oidc::{Claimed, LinkClaim, LinkRules, SignOnRefused, Subject};
 use vectispire_domain::role::Role;
 use vectispire_domain::session::{Assurance, SessionId};
+use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_storage::sessions::Origin;
 use vectispire_storage::sign_on::{self, NewHandoff, SignOn};
 use vectispire_storage::{Database, fixtures, users};
@@ -37,7 +37,7 @@ fn claimed(name: &str) -> Claimed {
 }
 
 fn handoff(hash: &str, assurance: Assurance) -> NewHandoff {
-    let digest = vectispire_domain::digest::sha256(&[hash.as_bytes()]);
+    let digest = vectispire_kernel::digest::sha256(&[hash.as_bytes()]);
     let mut id = [0_u8; 16];
     id.copy_from_slice(&digest[..16]);
     NewHandoff {

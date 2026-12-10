@@ -2,8 +2,8 @@
 //! later — Java's `OutboxService` and its repository. The rows are a data contract with Java's relay.
 
 use crate::{Database, InTransaction, Result, on, within};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::outbox::{Outgoing, Status};
+use vectispire_kernel::instant::Instant;
 
 /// Adds a message to **the caller's open transaction** — never one of its own: committed apart, it
 /// would announce what a rollback then removed, or be lost by the very crash it exists to survive.

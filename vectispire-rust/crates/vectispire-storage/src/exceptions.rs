@@ -9,12 +9,12 @@ use crate::{Database, Result, on};
 use vectispire_domain::exceptions::{
     Applied, Change, DECISIONS, ExceptedIssue, HistoryEntry, RegisterCounts, ReviewDecision,
 };
-use vectispire_domain::instant::Instant;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::target::ScanTarget;
 use vectispire_domain::target_names::TargetNames;
 use vectispire_domain::triage::{Refusal, TriageOrigin};
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::instant::Instant;
 
 fn statuses() -> String {
     DECISIONS
@@ -251,7 +251,7 @@ pub async fn review(
         let from = held
             .triage_status
             .clone()
-            .filter(|s| !vectispire_domain::text::java_strip(s).is_empty())
+            .filter(|s| !vectispire_kernel::text::java_strip(s).is_empty())
             .unwrap_or_else(|| "under_review".to_owned());
         sqlx::query(&engine.sql(
             "insert into t_issue_triage_event (issue_id, from_status, to_status, justification, comment, actor, origin,

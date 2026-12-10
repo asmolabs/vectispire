@@ -10,8 +10,8 @@ mod fake_smtp;
 use fake_smtp::{FakeSmtp, Options};
 use std::collections::HashMap;
 use std::time::Duration;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::notifications::mail::MailContent;
+use vectispire_kernel::instant::Instant;
 use vectispire_server::mail::{MailError, Relay};
 
 fn now() -> Instant {

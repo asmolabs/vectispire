@@ -11,7 +11,7 @@ use dioxus::prelude::*;
 use vectispire_domain::api::SignInMethods;
 use vectispire_domain::oidc::Refusal;
 use vectispire_domain::return_path::{ReturnPath, form_encoded};
-use vectispire_domain::secret::Secret;
+use vectispire_kernel::secret::Secret;
 
 /// The second step of a sign-in: the challenge's token, held in memory only while the code is typed.
 #[derive(Debug, Clone, PartialEq)]

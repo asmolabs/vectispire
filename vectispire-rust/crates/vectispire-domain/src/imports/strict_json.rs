@@ -200,7 +200,7 @@ pub(crate) fn elements(node: Option<&Value>) -> Vec<&Value> {
 /// blank.
 pub(crate) fn text(node: Option<&Value>, field: &str) -> Option<String> {
     match get(node, field) {
-        Some(Value::String(value)) => Some(crate::text::java_strip(value))
+        Some(Value::String(value)) => Some(vectispire_kernel::text::java_strip(value))
             .filter(|v| !v.is_empty())
             .map(str::to_owned),
         _ => None,

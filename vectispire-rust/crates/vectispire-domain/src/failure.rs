@@ -21,7 +21,7 @@ impl FailureKind {
     /// absent included — transient.
     #[must_use]
     pub fn reported(value: Option<&str>) -> Self {
-        match value.map(|v| crate::text::java_trim(v).to_lowercase()) {
+        match value.map(|v| vectispire_kernel::text::java_trim(v).to_lowercase()) {
             Some(v) if v == "permanent" => Self::Permanent,
             _ => Self::Transient,
         }
@@ -59,7 +59,7 @@ static SPACES: LazyLock<Regex> = LazyLock::new(|| pattern(r" {2,}"));
 /// assignments and URL credentials removed, controls flattened, and bounded.
 #[must_use]
 pub fn scrub(raw: &str, secrets: &[&str]) -> String {
-    if crate::text::java_strip(raw).is_empty() {
+    if vectispire_kernel::text::java_strip(raw).is_empty() {
         return String::new();
     }
     let mut text = raw.to_owned();
@@ -80,11 +80,11 @@ pub fn scrub(raw: &str, secrets: &[&str]) -> String {
     });
     let text = CONTROLS.replace_all(&text, " ");
     let text = SPACES.replace_all(&text, " ");
-    bounded(crate::text::java_trim(&text))
+    bounded(vectispire_kernel::text::java_trim(&text))
 }
 
 fn without(text: &str, secret: &str) -> String {
-    let trimmed = crate::text::java_trim(secret);
+    let trimmed = vectispire_kernel::text::java_trim(secret);
     if trimmed.is_empty() {
         return text.to_owned();
     }
@@ -98,7 +98,7 @@ fn without(text: &str, secret: &str) -> String {
     for line in trimmed.split([
         '\n', '\r', '\u{000B}', '\u{000C}', '\u{0085}', '\u{2028}', '\u{2029}',
     ]) {
-        let part = crate::text::java_trim(line);
+        let part = vectispire_kernel::text::java_trim(line);
         if long_enough(part) && !part.starts_with("-----") {
             result = result.replace(part, MASK);
         }
@@ -110,7 +110,10 @@ fn bounded(text: &str) -> String {
     if text.encode_utf16().count() <= MAX_LENGTH {
         return text.to_owned();
     }
-    format!("{}…", crate::text::truncate_utf16(text, MAX_LENGTH - 1))
+    format!(
+        "{}…",
+        vectispire_kernel::text::truncate_utf16(text, MAX_LENGTH - 1)
+    )
 }
 
 #[cfg(test)]

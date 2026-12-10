@@ -29,10 +29,10 @@ use vectispire_domain::backlog::{
     Filed, Grouped, ImportObservation, Issue, MissingToolKey, ResolutionScope, Triage, TriageEntry,
     TriageOrigin, describe, resolution_seconds,
 };
-use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::{FindingType, IssueState, Severity, TriageStatus};
 use vectispire_domain::observation::{Observation, ObservedFinding, Reconciliation};
 use vectispire_domain::target::ScanTarget;
+use vectispire_kernel::instant::Instant;
 
 /// Fingerprints per lookup, and tools per resolution query: far under every engine's ceiling of bind
 /// parameters — PostgreSQL's driver refuses a statement past 65,535, and a scan's findings are sized

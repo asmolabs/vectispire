@@ -7,10 +7,10 @@
 use crate::api::ViolationView;
 use crate::compliance::summary::TargetPosture;
 use crate::gate::{GateRule, Observation};
-use crate::instant::Instant;
 use crate::target::TargetKind;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use vectispire_kernel::instant::Instant;
 
 /// The banner's counts — `SecurityOverview.Overview`'s.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

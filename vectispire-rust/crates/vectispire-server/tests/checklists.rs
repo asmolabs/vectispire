@@ -18,8 +18,8 @@ use http_body_util::BodyExt as _;
 use serde_json::{Value, json};
 use std::net::SocketAddr;
 use tower::ServiceExt as _;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::role::Role;
+use vectispire_kernel::instant::Instant;
 use vectispire_server::clock::Clock;
 use vectispire_server::{AppState, router};
 use vectispire_storage::fixtures;
@@ -1087,7 +1087,7 @@ async fn a_project_checklist_is_opened_answered_proven_submitted_returned_and_si
         .await;
     assert_eq!(package.status, StatusCode::OK);
     assert_eq!(
-        vectispire_domain::digest::sha256_hex(&package.bytes),
+        vectispire_kernel::digest::sha256_hex(&package.bytes),
         stored_sha
     );
     let parts =
@@ -1991,7 +1991,7 @@ async fn the_weekly_reminders_write_to_each_contact_and_to_the_cisos_once_a_week
 async fn change_review_lines_are_read_from_the_forge_by_the_hourly_turn() {
     use common::{Answer, FakeServer, Seen};
     use vectispire_domain::forges::reviews::ReviewBounds;
-    use vectispire_domain::instant::Duration;
+    use vectispire_kernel::instant::Duration;
     use vectispire_server::forges::reviews::read_due;
 
     let mut app = App::new("change_reviews").await;
@@ -2197,7 +2197,7 @@ async fn change_review_lines_are_read_from_the_forge_by_the_hourly_turn() {
         let evidence = row.evidence.as_deref().expect("evidence");
         assert_eq!(
             row.evidence_sha256.as_deref(),
-            Some(vectispire_domain::digest::sha256_hex(evidence).as_str()),
+            Some(vectispire_kernel::digest::sha256_hex(evidence).as_str()),
             "the look's digest is the stored evidence's"
         );
     }

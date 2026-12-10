@@ -9,9 +9,9 @@
 //! section. The archive around the entries is a container (`checklists::document_zip`): the JVM's zlib and
 //! `miniz_oxide` compress the same bytes differently, so a zip is never compared across the two.
 
-use crate::instant::Instant;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use vectispire_kernel::instant::Instant;
 
 /// The manifest's generation: 1.1 added sections 09–12, 1.2 section 13, 1.3 section 14, 1.4 the withheld
 /// sections, 1.5 section 15. An archive opened in two years says which generation produced it.
@@ -162,7 +162,9 @@ pub struct AuditLine {
 pub fn audit_lines(entries: &[AuditLine]) -> serde_json::Result<Vec<u8>> {
     let mut out = Vec::new();
     for entry in entries {
-        out.extend(crate::jackson_json::to_jackson_pretty_vec(entry)?);
+        out.extend(vectispire_kernel::jackson_json::to_jackson_pretty_vec(
+            entry,
+        )?);
         out.push(b'\n');
     }
     Ok(out)
@@ -281,7 +283,7 @@ pub fn gate_evidence(
         std::collections::BTreeMap::new();
     for row in &visible {
         let tally = months
-            .entry(crate::posture::day::Day::of(row.decided_at).year_month())
+            .entry(crate::day::Day::of(row.decided_at).year_month())
             .or_default();
         tally.0 += 1;
         if !row.passed {
@@ -362,12 +364,12 @@ pub struct CoverageEvidence {
     pub freshness_days: i32,
     pub rule_coverage: crate::rule_set::Coverage,
     pub scope_statement: String,
-    pub scope_coverage: super::scope::ScopeCoverage,
+    pub scope_coverage: crate::compliance::scope::ScopeCoverage,
 }
 
 /// `writeValueAsBytes` with `INDENT_OUTPUT`: Jackson 2's `DefaultPrettyPrinter`, as every entry of the
-/// bundle is written — the server's name for [`crate::jackson_json::to_jackson_pretty_vec`].
-pub use crate::jackson_json::to_jackson_pretty_vec as jackson_pretty;
+/// bundle is written — the server's name for [`vectispire_kernel::jackson_json::to_jackson_pretty_vec`].
+pub use vectispire_kernel::jackson_json::to_jackson_pretty_vec as jackson_pretty;
 
 #[cfg(test)]
 mod tests {

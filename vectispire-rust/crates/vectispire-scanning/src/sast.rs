@@ -24,7 +24,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use vectispire_domain::issue::Severity;
 use vectispire_domain::json_tree::JsonNode;
-use vectispire_domain::owasp::tag::{category_of_cwe_declaration, category_of_declaration};
+use vectispire_domain::owasp_tag::{category_of_cwe_declaration, category_of_declaration};
 use vectispire_domain::scan_artifacts::SastFinding;
 
 const LABEL: &str = "semgrep (source code analysis)";
@@ -247,7 +247,7 @@ fn read_sarif(file: &Path, ceiling: u64) -> Result<Suppressed, StepFailure> {
                 "is not a regular file, or is larger than the {ceiling} bytes a scanner may hand back"
             ))
         })?;
-    let document = JsonNode::read(vectispire_domain::text::java_strip(
+    let document = JsonNode::read(vectispire_kernel::text::java_strip(
         &String::from_utf8_lossy(&bytes),
     ))
     .map_err(|_| unreadable("is not JSON"))?;
@@ -258,8 +258,8 @@ fn read_sarif(file: &Path, ceiling: u64) -> Result<Suppressed, StepFailure> {
 /// or its error stream when it said nothing there.
 #[must_use]
 pub fn diagnosis(stdout: &str, stderr: &str) -> String {
-    let stderr = vectispire_domain::text::java_strip(stderr).to_owned();
-    let payload = vectispire_domain::text::java_strip(stdout);
+    let stderr = vectispire_kernel::text::java_strip(stderr).to_owned();
+    let payload = vectispire_kernel::text::java_strip(stdout);
     let errors = match JsonNode::read(payload).ok().filter(|_| !payload.is_empty()) {
         Some(report) => match report.path("errors") {
             JsonNode::Array(errors) => errors.clone(),
@@ -271,7 +271,7 @@ pub fn diagnosis(stdout: &str, stderr: &str) -> String {
     for error in &errors {
         let kind = error.path("type").text_or_empty();
         let message = error.path("message").text_or_empty();
-        let blank = |text: &str| vectispire_domain::text::java_strip(text).is_empty();
+        let blank = |text: &str| vectispire_kernel::text::java_strip(text).is_empty();
         if blank(&kind) && blank(&message) {
             continue;
         }

@@ -54,7 +54,7 @@ pub async fn request(
     }
     let Some(plugin) = body
         .plugin_id
-        .filter(|p| !p.chars().all(vectispire_domain::text::is_java_whitespace))
+        .filter(|p| !p.chars().all(vectispire_kernel::text::is_java_whitespace))
     else {
         return Err(ApiError::bad_request(
             "A report request names the report plugin to render it with (pluginId).",

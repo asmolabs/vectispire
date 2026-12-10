@@ -7,14 +7,14 @@
 //! the administrator list.
 
 use crate::account::{InvalidPassword, InvalidUsername, NewPassword, Username};
-use crate::instant::Instant;
+use crate::brand::Brand;
 use crate::password_policy::PasswordContext;
-use crate::report::Brand;
 use crate::role::Role;
-use crate::secret::Secret;
-use crate::text::{java_trim, truncate_utf16};
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::secret::Secret;
+use vectispire_kernel::text::{java_trim, truncate_utf16};
 
 wire_enum! {
     /// What one administrator does to another account that makes the account partly theirs

@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 use vectispire_domain::inventory::apis::MAX_ENDPOINTS;
 use vectispire_domain::json_tree::JsonNode;
 use vectispire_domain::scan_artifacts::{ApiContract, ApiEndpoint, ApiVisibility};
-use vectispire_domain::text::java_trim;
+use vectispire_kernel::text::java_trim;
 
 /// How long the whole discovery may run before it is abandoned as failed.
 pub const DEADLINE: Duration = Duration::from_secs(5 * 60);
@@ -754,7 +754,7 @@ fn is_known_public_path(path: &str) -> bool {
 
 fn path_of_params(params: Option<&str>) -> String {
     params
-        .filter(|params| !vectispire_domain::text::java_strip(params).is_empty())
+        .filter(|params| !vectispire_kernel::text::java_strip(params).is_empty())
         .and_then(|params| QUOTED.captures(params))
         .and_then(|found| found.get(1))
         .map(|path| java_trim(path.as_str()).to_owned())

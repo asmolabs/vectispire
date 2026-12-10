@@ -41,7 +41,6 @@ use vectispire_domain::issue_view::{IssueDetail, IssuePage, IssueView};
 use vectispire_domain::sarif_sources::{DeclarationRequest, EnabledRequest, SarifSourceView};
 use vectispire_domain::scan_view::QueuedScan;
 use vectispire_domain::scan_view::{ScanDetail, ScanSummary};
-use vectispire_domain::secret::Secret;
 use vectispire_domain::solution_tree::{ProjectComponents, ProjectDetail, SolutionTree};
 use vectispire_domain::solutions::{NodeRequest, ProjectChangeRequest, ProjectView, SolutionView};
 use vectispire_domain::target::ScanTarget;
@@ -51,6 +50,7 @@ use vectispire_domain::target_admin::{
 use vectispire_domain::target_view::ContainerSummary;
 use vectispire_domain::team::{TeamRequest, TeamSummary};
 use vectispire_domain::triage::{BulkTriageRequest, TriageRequest};
+use vectispire_kernel::secret::Secret;
 
 /// The backlog's filters, as the list screen holds them: each absent or `false` is no filter, and is not
 /// sent — the server acts on `true` alone for the switches.
@@ -1021,7 +1021,7 @@ mod tests {
     use std::net::TcpListener;
     use std::time::Duration;
     use vectispire_domain::api::UserSummary;
-    use vectispire_domain::secret::Secret;
+    use vectispire_kernel::secret::Secret;
 
     #[test]
     fn only_a_401_on_the_session_ends_it() {

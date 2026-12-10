@@ -15,7 +15,7 @@
 
 use crate::state::AppState;
 use std::sync::LazyLock;
-use vectispire_domain::instant::{Duration, Instant};
+use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_storage::scheduler::{self as store, Round, SCHEDULER_LEASE};
 use vectispire_storage::targets;
 

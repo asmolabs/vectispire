@@ -24,7 +24,7 @@ use crate::{Database, Engine, Result, StorageError, on};
 use sqlx::Row as _;
 use std::collections::{BTreeMap, BTreeSet};
 use time::OffsetDateTime;
-use vectispire_domain::instant::Instant;
+use vectispire_kernel::instant::Instant;
 
 /// The history tables, which belong to the migrators and are never copied: the source's is Flyway's,
 /// the target's Rust's own.
@@ -676,7 +676,7 @@ impl Copied {
         for value in row {
             value.feed(&mut bytes);
         }
-        let hash = vectispire_domain::digest::sha256(&[&bytes]);
+        let hash = vectispire_kernel::digest::sha256(&[&bytes]);
         let mut first = [0_u8; 16];
         first.copy_from_slice(&hash[..16]);
         self.rows += 1;

@@ -15,7 +15,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use vectispire_domain::integrations::{Integration, IntegrationDisabled};
 use vectispire_domain::notification_center::{self, ChannelStatus, NOT_DELIVERED, TestResult};
-use vectispire_domain::notifications::ChannelKind;
+use vectispire_domain::notification_channel::ChannelKind;
 use vectispire_storage::notifications as store;
 
 fn integration_of(kind: ChannelKind) -> Integration {

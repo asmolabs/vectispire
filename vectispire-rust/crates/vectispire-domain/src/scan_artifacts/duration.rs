@@ -6,9 +6,10 @@
 //! number of seconds (`12.345000000`), which agents wrote before the contract was pinned.
 
 use super::Unreadable;
-use super::jackson::{Decimal, Read};
-use crate::text::java_trim;
+use super::jackson::Read;
 use serde_json::{Number, Value};
+use vectispire_kernel::jackson_json::Decimal;
+use vectispire_kernel::text::java_trim;
 
 /// How long a scan took, as the milliseconds `Duration.toMillis()` gives — cut toward zero, so
 /// `PT0.0009S` and `-PT0.0009S` are both `0`.

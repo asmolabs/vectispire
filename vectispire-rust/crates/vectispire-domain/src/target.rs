@@ -1,17 +1,8 @@
 //! What a scan examines: a repository or a container image — Java's `ScanTarget`.
 
-use serde::{Deserialize, Serialize};
 use std::fmt;
 
-/// A repository's row id. A type of its own so a container's id cannot be passed for it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct RepositoryId(pub i64);
-
-/// A container image's row id.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct ContainerId(pub i64);
+pub use vectispire_kernel::ids::{ContainerId, RepositoryId};
 
 /// A scanned thing. Ordered repositories first, then by id, so sets of them print stably.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -174,8 +165,8 @@ pub fn short_name(url: &str) -> String {
 /// Java's `RepositoryUrl.displayName`: the chosen name, trimmed, or the URL's short name.
 #[must_use]
 pub fn repository_display_name(chosen: Option<&str>, url: &str) -> String {
-    match chosen.filter(|n| !crate::text::java_strip(n).is_empty()) {
-        Some(name) => crate::text::java_trim(name).to_owned(),
+    match chosen.filter(|n| !vectispire_kernel::text::java_strip(n).is_empty()) {
+        Some(name) => vectispire_kernel::text::java_trim(name).to_owned(),
         None => short_name(url),
     }
 }

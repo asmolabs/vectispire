@@ -12,14 +12,14 @@ use super::rule::{
     Aggregation, AllowedComponent, CoverageScope, Metric, Ratio, Rule, SeverityThreshold,
     ToolScope, names,
 };
-use crate::digest::sha256_hex;
-use crate::instant::{Duration, Instant};
 use crate::issue::{FindingType, Severity};
-use crate::jackson_json::to_jackson_string;
 use crate::rules::Language;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use stored_json::{EvidenceDocument, ReviewDocument};
+use vectispire_kernel::digest::sha256_hex;
+use vectispire_kernel::instant::{Duration, Instant};
+use vectispire_kernel::jackson_json::to_jackson_string;
 
 mod stored_json;
 
@@ -213,7 +213,7 @@ impl Component {
     #[must_use]
     pub fn stated_version(&self) -> Option<&str> {
         self.version.as_deref().filter(|v| {
-            let stripped = crate::text::java_strip(v);
+            let stripped = vectispire_kernel::text::java_strip(v);
             !stripped.is_empty() && !stripped.eq_ignore_ascii_case("UNKNOWN")
         })
     }

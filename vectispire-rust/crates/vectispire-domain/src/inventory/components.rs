@@ -8,8 +8,8 @@
 use crate::dependency_graph::{DependencyGraph, Directness};
 use crate::scan_artifacts::Sbom;
 use crate::scan_artifacts::jackson::as_text;
-use crate::text::{java_strip, truncate_utf16};
 use serde_json::Value;
+use vectispire_kernel::text::{java_strip, truncate_utf16};
 
 /// `t_component`'s widths, applied here as Java applies them rather than discovered as a write
 /// failure mid-scan — in UTF-16 units, as Java counts.

@@ -5,9 +5,9 @@ use super::cef::CefEvent;
 use super::event_type::SecurityEventType;
 use crate::backlog::Filed;
 use crate::gate::PolicySource;
-use crate::instant::{Duration, Instant};
 use crate::issue::Severity;
 use crate::target::ScanTarget;
+use vectispire_kernel::instant::{Duration, Instant};
 
 /// `VECTI-SEC-029`, once per new high secret ([`crate::backlog::Issue::is_leak`]), at the issue's first
 /// sighting. Its number, its target, its rule — **never its description**: for a secret it is the

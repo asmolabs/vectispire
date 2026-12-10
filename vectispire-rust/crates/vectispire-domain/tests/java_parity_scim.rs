@@ -443,7 +443,7 @@ fn the_ceilings_window_is_written_as_the_jvm_writes_a_duration() {
     for (millis, jvm) in cases {
         assert_eq!(
             vectispire_domain::bearer_ceiling::java_duration(
-                vectispire_domain::instant::Duration::milliseconds(*millis)
+                vectispire_kernel::instant::Duration::milliseconds(*millis)
             ),
             *jvm
         );

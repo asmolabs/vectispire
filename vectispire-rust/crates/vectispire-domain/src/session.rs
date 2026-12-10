@@ -1,10 +1,10 @@
 //! Session lifetimes, the bearer header, what a sign-in proved and the id a person names a session by —
 //! Java's `Sessions`, minus the randomness, which is `vectispire-crypto`'s.
 
-use crate::instant::{Duration, Instant};
 use crate::role::Role;
-use crate::text::java_trim;
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::instant::{Duration, Instant};
+use vectispire_kernel::text::java_trim;
 
 /// How long a session lives: an absolute bound from sign-in, and an idle bound from last use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,46 +133,7 @@ pub fn recently_signed_in(opened_at: Instant, now: Instant) -> bool {
 )]
 pub struct ReauthenticationRequired;
 
-/// The id a session is named by on the "my sessions" screen: 128 random bits in lower-case hexadecimal,
-/// `t_session.public_id`. **Never the token's hash** — the table's key —, which a log or a screenshot would
-/// otherwise carry to whoever could replay it against a copy of the table, and which says what the token
-/// is a hash of to nobody.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct SessionId(String);
-
-/// A session id that is not 32 lower-case hexadecimal characters.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("A session id is 32 lower-case hexadecimal characters.")]
-pub struct InvalidSessionId;
-
-impl SessionId {
-    const LENGTH: usize = 32;
-
-    /// From sixteen random bytes (`vectispire_crypto::issue_session_id`).
-    #[must_use]
-    pub fn from_random(bytes: [u8; 16]) -> Self {
-        Self(bytes.iter().map(|b| format!("{b:02x}")).collect())
-    }
-
-    /// A presented or stored id.
-    ///
-    /// # Errors
-    /// [`InvalidSessionId`] for anything but 32 lower-case hexadecimal characters.
-    pub fn parse(raw: &str) -> Result<Self, InvalidSessionId> {
-        if raw.len() == Self::LENGTH && raw.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-        {
-            Ok(Self(raw.to_owned()))
-        } else {
-            Err(InvalidSessionId)
-        }
-    }
-
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
+pub use vectispire_kernel::ids::{InvalidSessionId, SessionId};
 
 /// One of an account's live sessions, as the screen lists it — nothing that opens it.
 #[derive(Debug, Clone, PartialEq, Eq)]

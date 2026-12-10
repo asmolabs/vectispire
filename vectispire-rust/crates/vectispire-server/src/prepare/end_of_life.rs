@@ -21,8 +21,8 @@ use vectispire_domain::end_of_life::{
     self as rules, API_ROOT, Candidate, EndOfLifeFinding, Product, PurlIndex, UnreadableVersion,
     WarningWindow,
 };
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::outbound::Policy;
+use vectispire_kernel::instant::{Duration, Instant};
 
 /// How long an answer is kept: the catalogue changes by the day, not by the scan.
 pub const CACHE_TTL: Duration = Duration::hours(24);

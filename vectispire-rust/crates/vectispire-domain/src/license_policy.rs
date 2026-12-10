@@ -8,8 +8,8 @@
 //! two control planes count the same entries; the order Java's hash map lists them in is not needed here.
 
 use crate::json_tree::JsonNode;
-use crate::text::{java_equals_ignore_case, java_strip, java_trim};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use vectispire_kernel::text::{java_equals_ignore_case, java_strip, java_trim};
 
 wire_enum! {
     /// Java's `LicenseRiskCategory`, stored by its constants' names.

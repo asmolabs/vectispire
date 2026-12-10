@@ -19,14 +19,14 @@ use vectispire_domain::api::{
 };
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::failure::{self, FailureKind};
-use vectispire_domain::instant::Duration;
 use vectispire_domain::outbox::{Outgoing, agent_result_audit};
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::queue::Abandoned;
 use vectispire_domain::rules::{self, RuleSetResponse};
 use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::scan_artifacts::ScanArtifacts;
-use vectispire_domain::text::java_trim;
+use vectispire_kernel::instant::Duration;
+use vectispire_kernel::text::java_trim;
 use vectispire_storage::agents::{self, Announcement};
 use vectispire_storage::audit::Record;
 use vectispire_storage::queue;

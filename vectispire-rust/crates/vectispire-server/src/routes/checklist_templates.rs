@@ -137,7 +137,7 @@ fn ordinal_of(raw: &str) -> ApiResult<i64> {
 }
 
 async fn require_template(state: &AppState, slug: &str) -> ApiResult<TemplateRow> {
-    store::template(&state.db, vectispire_domain::text::java_strip(slug))
+    store::template(&state.db, vectispire_kernel::text::java_strip(slug))
         .await?
         .ok_or_else(|| ApiError::not_found(rules::no_template(slug)))
 }
@@ -295,7 +295,7 @@ pub async fn preview(
     let shown = match query
         .sheet
         .as_deref()
-        .map(vectispire_domain::text::java_strip)
+        .map(vectispire_kernel::text::java_strip)
     {
         Some(sheet) if !sheet.is_empty() => sheet.to_owned(),
         _ => layout

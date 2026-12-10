@@ -7,8 +7,8 @@ use super::{
     BOLD_10, BOLD_12, BOLD_16, Brand, Document, LINE, REGULAR_9, REGULAR_10, Rgb, Step, stamp,
 };
 use crate::compliance::{ComplianceEvaluation, Status};
-use crate::instant::Instant;
-use crate::scan_artifacts::jackson::java_double_text;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::jackson_json::java_double_text;
 
 const INK: Rgb = Rgb(0x1F, 0x2A, 0x37);
 const ACCENT: Rgb = Rgb(0x1E, 0x40, 0xAF);

@@ -264,7 +264,7 @@ impl BlastRadiusReport {
                 source_file: row
                     .file_path
                     .clone()
-                    .filter(|f| !crate::text::java_strip(f).is_empty())
+                    .filter(|f| !vectispire_kernel::text::java_strip(f).is_empty())
                     .unwrap_or_else(|| {
                         row.purl.as_deref().map_or_else(
                             || "manifest".to_owned(),

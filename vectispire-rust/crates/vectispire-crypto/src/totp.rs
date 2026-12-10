@@ -14,8 +14,8 @@ use crate::secret_equals;
 use crate::token::fill_random;
 use hmac::{Hmac, KeyInit as _, Mac};
 use sha1::Sha1;
-use vectispire_domain::instant::Instant;
-use vectispire_domain::text::java_trim;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::text::java_trim;
 
 const STEP_SECONDS: i64 = 30;
 const CODE_DIGITS: usize = 6;

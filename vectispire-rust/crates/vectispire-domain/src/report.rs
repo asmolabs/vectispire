@@ -16,7 +16,8 @@ pub mod history;
 pub mod owasp;
 pub mod posture;
 
-use crate::instant::Instant;
+use crate::brand::Brand;
+use vectispire_kernel::instant::Instant;
 
 /// A colour, as `java.awt.Color` gives it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -181,35 +182,6 @@ impl Document {
     }
 }
 
-/// The name a document states for this installation — `vectispire.branding.name`: trimmed as Java's
-/// `String.trim` trims, and `Vectispire` when absent or blank.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Brand(String);
-
-impl Brand {
-    pub const DEFAULT: &'static str = "Vectispire";
-
-    #[must_use]
-    pub fn new(configured: Option<&str>) -> Self {
-        let name = configured
-            .map(crate::text::java_trim)
-            .filter(|name| !crate::text::is_java_blank(name))
-            .unwrap_or(Self::DEFAULT);
-        Self(name.to_owned())
-    }
-
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl Default for Brand {
-    fn default() -> Self {
-        Self::new(None)
-    }
-}
-
 /// `ReportCursor.truncate`: at most `width` UTF-16 units, else `width - 1` of them and an ellipsis.
 #[must_use]
 pub fn truncate(value: &str, width: usize) -> String {
@@ -218,7 +190,7 @@ pub fn truncate(value: &str, width: usize) -> String {
     }
     format!(
         "{}…",
-        crate::text::truncate_utf16(value, width.saturating_sub(1))
+        vectispire_kernel::text::truncate_utf16(value, width.saturating_sub(1))
     )
 }
 
@@ -239,22 +211,13 @@ pub fn day(instant: Instant) -> String {
 /// `value == null || value.isBlank() ? fallback : value`.
 fn or_blank<'a>(value: Option<&'a str>, fallback: &'a str) -> &'a str {
     value
-        .filter(|v| !crate::text::is_java_blank(v))
+        .filter(|v| !vectispire_kernel::text::is_java_blank(v))
         .unwrap_or(fallback)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_brand_is_trimmed_and_blank_is_the_product() {
-        assert_eq!(Brand::new(None).as_str(), "Vectispire");
-        assert_eq!(Brand::new(Some(" \t")).as_str(), "Vectispire");
-        assert_eq!(Brand::new(Some(" Acme ")).as_str(), "Acme");
-        // `String.trim` keeps a no-break space; `isBlank` does not count it as blank either.
-        assert_eq!(Brand::new(Some("\u{a0}")).as_str(), "\u{a0}");
-    }
 
     #[test]
     fn truncation_counts_utf16_units_and_ends_with_an_ellipsis() {

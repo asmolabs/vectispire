@@ -8,9 +8,9 @@
 
 use super::contacts::Gap;
 use super::text::normalize;
+use crate::day::Day;
 use crate::notifications::mail::MailContent;
-use crate::posture::day::Day;
-use crate::text::java_strip;
+use vectispire_kernel::text::java_strip;
 
 /// The lines named per project and profile; the rest are counted, and the page lists them all.
 pub const LINES_NAMED: usize = 20;

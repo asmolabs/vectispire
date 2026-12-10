@@ -30,12 +30,12 @@ use std::sync::{Arc, Mutex};
 use vectispire_domain::agent::{Executor as Reported, ExecutorTarget, Executors};
 use vectispire_domain::agent_activity::{BuiltInTaker, BuiltInWorkerState};
 use vectispire_domain::failure::FailureKind;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::plugins::PluginManifest;
 use vectispire_domain::rules::{self, StoredFile};
 use vectispire_domain::scan_artifacts::ScanArtifacts;
-use vectispire_domain::secret::Secret;
 use vectispire_domain::task::{PluginRef, ScanTask, Target};
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::secret::Secret;
 use vectispire_scanning::executor::{
     Assignment, Credentials, ExecutionError, Executor, Fetched, HttpsToken, Probe, Source,
     Supplies, SupplyError,

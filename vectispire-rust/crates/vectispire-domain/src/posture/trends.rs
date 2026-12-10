@@ -8,9 +8,9 @@
 //! "open" means open **at the end** of the day; the mean time to resolve covers what was resolved **in
 //! the window** — `null`, never zero, when nothing was.
 
-use super::day::Day;
-use crate::instant::Instant;
+use crate::day::Day;
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::instant::Instant;
 
 /// The days a series may cover — asked, defaulted, refused outside its bounds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,7 +162,7 @@ pub const SCORE_FORMULA_CHANGED_ON: &str = "internal.scorecard_formula_changed_o
 /// line rather than a line on a wrong day.
 #[must_use]
 pub fn formula_changed_on(stored: Option<&str>) -> Option<Day> {
-    let text = crate::text::java_trim(stored?);
+    let text = vectispire_kernel::text::java_trim(stored?);
     let well_formed = text.len() == 10
         && text.bytes().enumerate().all(|(i, b)| {
             if i == 4 || i == 7 {

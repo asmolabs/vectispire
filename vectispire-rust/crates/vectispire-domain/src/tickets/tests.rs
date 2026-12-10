@@ -2,8 +2,8 @@
 //! sentences, and `WebhookRefusalsTest`, carried. The JVM-computed values are in `tests/java_parity_inbound.rs`.
 
 use super::*;
-use crate::instant::{Duration, Instant};
 use crate::json_tree::JsonNode;
+use vectispire_kernel::instant::{Duration, Instant};
 
 fn event(provider: TicketProvider, body: &str) -> TicketEvent {
     TicketEvent::extract(provider, &JsonNode::read(body).expect("json")).expect("event")

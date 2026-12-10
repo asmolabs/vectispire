@@ -11,9 +11,9 @@
 //! wrote and a file this build writes are one file to the comparison, which reads `entryHash` alone.
 
 use crate::audit::Entry;
-use crate::digest::canonical_instant;
 use serde::Serialize;
 use std::collections::HashMap;
+use vectispire_kernel::digest::canonical_instant;
 
 /// One line of the mirror.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -125,7 +125,7 @@ pub fn tampering(broken_at: Option<&str>, missing_from_table: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::instant::Instant;
+    use vectispire_kernel::instant::Instant;
 
     #[test]
     fn the_line_carries_javas_members_in_javas_order() {

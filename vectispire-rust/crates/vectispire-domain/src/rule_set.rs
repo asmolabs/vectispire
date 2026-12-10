@@ -15,12 +15,12 @@
 //! leaves the active set takes its open issues — and their triage — with it at the next scan. The
 //! impact is said before, and the change is refused unless the caller names exactly that loss.
 
-use crate::digest::sha256_hex;
-use crate::instant::Instant;
 use crate::rules::{BUNDLED, StoredFile};
 use crate::target::ScanTarget;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use vectispire_kernel::digest::sha256_hex;
+use vectispire_kernel::instant::Instant;
 
 /// `RuleSet.MAX_FILES`: above the upstream catalogue's few thousand files.
 pub const MAX_FILES: usize = 8_000;
@@ -37,10 +37,6 @@ const MAX_NAME_LENGTH: usize = 255;
 const MAX_NOTE_LENGTH: usize = 16_000;
 /// How many rule ids a refusal's sentence names before saying how many more.
 const NAMED_IN_DETAIL: usize = 10;
-
-/// The one Semgrep rule Vectispire ships (the gitleaks configuration is not a Semgrep rule), from the
-/// workspace's `rules/` — the file the agent hands to the scanner.
-pub const BUNDLED_SEMGREP: &str = include_str!("../../../rules/semgrep/python/dangerous-eval.yaml");
 
 /// An upload as the screen sends it: JSON, never an archive — nothing to extract server-side.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -272,7 +268,7 @@ pub fn rule_ids_of(files: &[StoredFile]) -> Vec<String> {
 /// The bundled rules' ids — they run beside whichever set is active, so their issues lose nothing.
 #[must_use]
 pub fn bundled_rule_ids() -> Vec<String> {
-    rule_ids_in(BUNDLED_SEMGREP)
+    rule_ids_in(crate::rules::BUNDLED_SEMGREP)
 }
 
 /// What a change of the active set would do to the backlog.
@@ -445,7 +441,7 @@ pub struct DeactivateRequest {
 /// # Errors
 /// [`InvalidRuleSet`] past the column.
 pub fn activation_note(note: Option<&str>) -> Result<Option<String>, InvalidRuleSet> {
-    let Some(note) = note.filter(|n| !crate::text::java_strip(n).is_empty()) else {
+    let Some(note) = note.filter(|n| !vectispire_kernel::text::java_strip(n).is_empty()) else {
         return Ok(None);
     };
     let note = java_trimmed(note);
@@ -525,7 +521,7 @@ pub struct Coverage {
     /// How the installed code-analysis rules declare their OWASP category — the rules tagged with another
     /// edition counted with their reason rather than left to be discovered category by category.
     #[serde(default)]
-    pub owasp: crate::owasp::tag::OwaspTagging,
+    pub owasp: crate::owasp_tag::OwaspTagging,
 }
 
 /// The ecosystem mapped to the rule directory that would cover it; one absent here is never reported.
@@ -547,7 +543,7 @@ fn covering_language(ecosystem: &str) -> Option<&'static str> {
 fn rule_directory(path: &str) -> Option<String> {
     let segments: Vec<&str> = path
         .split(['/', '\\'])
-        .filter(|s| !crate::text::java_strip(s).is_empty())
+        .filter(|s| !vectispire_kernel::text::java_strip(s).is_empty())
         .collect();
     (segments.len() >= 3 && segments[0].eq_ignore_ascii_case("semgrep"))
         .then(|| segments[1].to_lowercase())
@@ -618,7 +614,7 @@ impl Coverage {
             ecosystems_in_estate: assessed.ecosystems.into_iter().collect(),
             uncovered: assessed.uncovered,
             rule_files: i64::try_from(assessed.rule_files).unwrap_or(i64::MAX),
-            owasp: crate::owasp::tag::installed(active).tagging,
+            owasp: crate::owasp_tag::installed(active).tagging,
         }
     }
 }

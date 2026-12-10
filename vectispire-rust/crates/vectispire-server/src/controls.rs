@@ -111,7 +111,7 @@ fn whole_number(
 mod tests {
     use super::*;
     use std::collections::HashMap;
-    use vectispire_domain::instant::Duration;
+    use vectispire_kernel::instant::Duration;
 
     fn read(vars: &[(&str, &str)]) -> Result<Controls, ConfigError> {
         let vars: HashMap<&str, &str> = vars.iter().copied().collect();

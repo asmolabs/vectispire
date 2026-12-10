@@ -21,14 +21,14 @@ mod tests;
 
 pub use catalogue::{Section, Sensitivity, Setting, SettingType};
 
-use crate::instant::Instant;
-use crate::notifications::ChannelKind;
+use crate::notification_channel::ChannelKind;
 use crate::role::Role;
-use crate::secret::Secret;
-use crate::text::java_trim;
-use crate::tickets::TicketProvider;
+use crate::ticket_provider::TicketProvider;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::secret::Secret;
+use vectispire_kernel::text::java_trim;
 
 /// `MAX_INDEPENDENCE_DAYS`: ten years, longer than any account's independence is worth waiting for.
 pub const MAX_INDEPENDENCE_DAYS: i64 = 3650;
@@ -302,7 +302,7 @@ pub fn plan(
     body: &[(String, Option<String>)],
     writer: Role,
     snapshot: &Snapshot,
-    now: crate::instant::Instant,
+    now: vectispire_kernel::instant::Instant,
 ) -> Result<Plan, SaveRefusal> {
     if body.is_empty() {
         return Err(SaveRefusal::Invalid("No setting supplied.".to_owned()));

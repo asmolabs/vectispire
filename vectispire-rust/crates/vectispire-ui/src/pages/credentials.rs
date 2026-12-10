@@ -20,7 +20,7 @@ use uuid::Uuid;
 use vectispire_domain::credentials::{
     EncryptionState, GitTokenRequest, GitTokenSummary, SshKeyRequest, SshKeySummary,
 };
-use vectispire_domain::secret::Secret;
+use vectispire_kernel::secret::Secret;
 
 /// Which credential a row is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

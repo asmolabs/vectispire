@@ -13,7 +13,7 @@
 //! **One difference, stated**: a lone surrogate escape (`"\uD800"`) is a `String` Java can hold and Rust
 //! cannot; it reads as U+FFFD here.
 
-use crate::scan_artifacts::jackson::java_double_text;
+use vectispire_kernel::jackson_json::java_double_text;
 
 /// `StreamReadConstraints.DEFAULT_MAX_DEPTH`: arrays and objects open at once.
 const MAX_DEPTH: usize = 1_000;
@@ -163,7 +163,7 @@ impl JsonNode {
 /// `NumberInput.parseAsInt(text, default)`: trimmed; digits after an optional sign are an `int` or the
 /// default when they overflow; anything else is `Double.parseDouble`, cut toward zero, or the default.
 fn parse_as_int(text: &str, default: i32) -> i32 {
-    let trimmed = crate::text::java_trim(text);
+    let trimmed = vectispire_kernel::text::java_trim(text);
     if trimmed.is_empty() {
         return default;
     }
@@ -185,7 +185,7 @@ fn parse_as_int(text: &str, default: i32) -> i32 {
 /// `Double.parseDouble` on what a scanner prints: a decimal, its `d`/`f` suffix allowed, `Infinity` and
 /// `NaN` spelt as Java spells them; hexadecimal floats are not read.
 fn java_parse_double(text: &str) -> Option<f64> {
-    let text = crate::text::java_trim(text);
+    let text = vectispire_kernel::text::java_trim(text);
     let body = text.strip_suffix(['d', 'D', 'f', 'F']).unwrap_or(text);
     let unsigned = body.trim_start_matches(['+', '-']);
     match unsigned {

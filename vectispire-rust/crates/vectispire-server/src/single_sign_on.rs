@@ -45,7 +45,6 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use vectispire_crypto::oidc::{AuthorizationSecrets, JwsError, KeySet, s256};
 use vectispire_domain::audit::AuditOperation;
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::oidc::id_token::{
     Expected, FederatedIdentity, InvalidIdToken, ProviderMetadata, UnusableMetadata, same_subject,
     validate,
@@ -57,8 +56,9 @@ use vectispire_domain::oidc::{
 use vectispire_domain::outbound::Policy;
 use vectispire_domain::pinned_ca::{self, PinnedCa};
 use vectispire_domain::return_path::{ReturnPath, form_encoded};
-use vectispire_domain::secret::Secret;
 use vectispire_domain::session::HANDOFF_LIFETIME;
+use vectispire_kernel::instant::{Duration, Instant};
+use vectispire_kernel::secret::Secret;
 use vectispire_storage::audit::Record;
 use vectispire_storage::sessions::Origin;
 use vectispire_storage::sign_on::{self, NewHandoff, SignOn};

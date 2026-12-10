@@ -23,8 +23,8 @@ use crate::licenses::Blocklist;
 use crate::observation::{Observation, ObservedFinding};
 use crate::scan_artifacts::ScanArtifacts;
 use crate::target::ScanTarget;
-use crate::text::{java_strip, truncate_utf16};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use vectispire_kernel::text::{java_strip, truncate_utf16};
 
 /// What enrichment found for the scan's vulnerability identifiers: a score where one is known, and
 /// the ones exploited in the wild.

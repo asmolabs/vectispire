@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/vectispire-kernel",
     "crates/vectispire-domain",
     "crates/vectispire-crypto",
     "crates/vectispire-storage",
@@ -33,6 +34,7 @@ print_stderr = "deny"
 mem_forget = "deny"
 
 [workspace.dependencies]
+vectispire-kernel = { path = "crates/vectispire-kernel" }
 vectispire-domain = { path = "crates/vectispire-domain" }
 vectispire-crypto = { path = "crates/vectispire-crypto" }
 vectispire-storage = { path = "crates/vectispire-storage" }
@@ -110,7 +112,7 @@ sha2 = "0.11"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "mysql-rsa", "postgres", "time", "uuid", "macros"] }
 subtle = "2"
 # chrono is unmaintained (RUSTSEC-2026-0543); `time` is one of the two alternatives it names and the
-# one sqlx supports. Only `vectispire_domain::instant` names it in a signature.
+# one sqlx supports. Only `vectispire_kernel::instant` names it in a signature.
 time = { version = "0.3", default-features = false, features = ["std", "parsing", "formatting", "macros"] }
 thiserror = "2"
 # No feature here: a feature asked for at the workspace is every crate's, whatever its own line says. Each crate

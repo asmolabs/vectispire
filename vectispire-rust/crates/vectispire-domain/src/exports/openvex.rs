@@ -9,11 +9,11 @@ use super::FindingRecord;
 use super::disposition::{VexDisposition, VexJustification, will_not_fix_statement};
 use super::exportable::{ExportableIssue, IssueRecord};
 use super::java::{is_cve, present};
-use crate::instant::Instant;
 use crate::issue::FindingType;
 use crate::scan_view::ScanRecord;
 use serde::Serialize;
 use std::collections::BTreeMap;
+use vectispire_kernel::instant::Instant;
 
 pub const CONTEXT: &str = "https://openvex.dev/ns/v0.2.0";
 
@@ -273,7 +273,7 @@ impl OpenVexDocument {
 mod tests {
     use super::*;
     use crate::issue::TriageStatus;
-    use crate::jackson_json::to_jackson_vec;
+    use vectispire_kernel::jackson_json::to_jackson_vec;
 
     fn options() -> OpenVexOptions<'static> {
         OpenVexOptions {

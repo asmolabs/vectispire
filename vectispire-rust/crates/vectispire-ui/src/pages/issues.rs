@@ -24,9 +24,9 @@ use vectispire_domain::issue::{FindingType, Severity, TriageStatus};
 use vectispire_domain::issue_view::{
     BacklogEntry, IssueDetail as IssueDetailView, IssueView, TriageDecision,
 };
-use vectispire_domain::lenient::Lenient;
 use vectispire_domain::sla::SlaState;
 use vectispire_domain::triage::{BulkTriageRequest, MAX_REVIEW_DAYS, TriageRequest};
+use vectispire_kernel::lenient::Lenient;
 
 /// A page of the backlog: the server's default, well inside its ceiling.
 const PAGE: u32 = 50;

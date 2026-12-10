@@ -21,8 +21,8 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use tower::ServiceExt as _;
 use vectispire_crypto::{Context, EncryptionKey, open};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::role::Role;
+use vectispire_kernel::instant::Instant;
 use vectispire_server::clock::Clock;
 use vectispire_server::outbound::Outbound;
 use vectispire_server::pinned::OutboundHttp;
@@ -289,7 +289,7 @@ async fn a_connection_is_probed_kept_sealed_and_never_answered_with_its_token() 
     assert_eq!(
         open(&key(), &sealed, &Context::forge_connection(id))
             .as_ref()
-            .map(vectispire_domain::secret::Secret::expose),
+            .map(vectispire_kernel::secret::Secret::expose),
         Some(TOKEN)
     );
     assert_eq!(
@@ -965,7 +965,7 @@ async fn a_run_claimed_just_before_its_forge_was_switched_off_is_given_back() {
             discovery,
             "instance-a",
             at,
-            at + vectispire_domain::instant::Duration::minutes(3)
+            at + vectispire_kernel::instant::Duration::minutes(3)
         )
         .await
         .expect("take")
@@ -997,7 +997,7 @@ async fn a_pinned_ca_is_the_only_authority_a_connection_is_presented_through() {
     // the first session having lapsed meanwhile.
     app.state
         .clock
-        .advance(vectispire_domain::instant::Duration::days(191));
+        .advance(vectispire_kernel::instant::Duration::days(191));
     app.admin = app.signed_in("later", Role::Admin).await;
     let forge = FakeServer::start_tls(gitlab).await;
     let create = |ca: Option<&str>| {
@@ -1132,7 +1132,7 @@ async fn a_forge_token_s_expiry_is_announced_once_per_change() {
     // Twelve days ahead of 2027-01-01: announced, once — not at the next hour, nor by a restarted instance.
     app.state
         .clock
-        .advance(vectispire_domain::instant::Duration::days(201));
+        .advance(vectispire_kernel::instant::Duration::days(201));
     assert_eq!(token_watch::watch(&app.state).await, 1);
     assert_eq!(token_watch::watch(&app.state).await, 0);
     assert_eq!(row(&app).await, ["expires_soon"]);
@@ -1154,7 +1154,7 @@ async fn a_forge_token_s_expiry_is_announced_once_per_change() {
     // Past it: said to have stopped working, once.
     app.state
         .clock
-        .advance(vectispire_domain::instant::Duration::days(13));
+        .advance(vectispire_kernel::instant::Duration::days(13));
     assert_eq!(token_watch::watch(&app.state).await, 1);
     assert_eq!(token_watch::watch(&app.state).await, 0);
     vectispire_server::relay::relay(&app.state, 20).await;

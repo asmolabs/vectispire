@@ -3,8 +3,8 @@
 
 use crate::{Database, Engine, Result, StorageError, flag, on};
 use vectispire_domain::imports::source::{DeclaredSource, SourceKind, SourceScope};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::sarif_sources::{Declaration, SarifSourceView};
+use vectispire_kernel::instant::Instant;
 
 #[derive(sqlx::FromRow)]
 struct Row {

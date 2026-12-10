@@ -7,11 +7,11 @@
 //! in UTF-16 units; a control character is `Character.isISOControl`'s.
 
 use super::{PluginManifest, PluginSignature, SignatureForm, signer_key};
-use crate::digest::sha256_hex;
-use crate::instant::Instant;
 use crate::rules::Language;
-use crate::text::{is_java_whitespace, java_strip};
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::digest::sha256_hex;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::text::{is_java_whitespace, java_strip};
 
 pub const MAX_ID: usize = 40;
 pub const MAX_NAME: usize = 100;

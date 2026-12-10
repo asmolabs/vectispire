@@ -16,12 +16,12 @@
 //! **The window slides**, fifteen minutes: a fixed one hands a free burst at its boundary. The decision is
 //! pure — the instants are read by the storage, the moment is a parameter.
 
-use crate::digest::sha256_fields;
-use crate::instant::{Duration, Instant};
-use crate::text::java_trim;
 use crate::tickets::client_bucket;
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
+use vectispire_kernel::digest::sha256_fields;
+use vectispire_kernel::instant::{Duration, Instant};
+use vectispire_kernel::text::java_trim;
 
 /// `LoginThrottle.WINDOW`: every counter reads it, and the attempts' purge keeps twice as long.
 pub const WINDOW: Duration = Duration::minutes(15);

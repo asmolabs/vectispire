@@ -13,9 +13,9 @@
 //! forge refusing the token something.
 
 use super::discovery::DiscoveredRepository;
-use crate::instant::{Duration, Instant};
 use crate::repository_url::java_uri;
 use serde_json::Value;
+use vectispire_kernel::instant::{Duration, Instant};
 
 /// `ForgePath.segment`: everything but RFC 3986's unreserved characters percent-encoded, the slash included;
 /// `None` for a value no segment can carry — empty, or only dots, which a server would resolve as a step.

@@ -1,6 +1,6 @@
 //! A scan's lifecycle.
 
-use crate::text::java_trim;
+use vectispire_kernel::text::java_trim;
 
 wire_enum! {
     pub enum ScanStatus {

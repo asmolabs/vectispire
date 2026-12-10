@@ -10,8 +10,8 @@ use crate::{Database, Result, StorageError, on};
 use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
 use vectispire_domain::forges::reviews::{KIND_TOKEN, REASON_LENGTH, ReviewState};
-use vectispire_domain::instant::Instant;
-use vectispire_domain::text::truncate_utf16;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::text::truncate_utf16;
 
 /// How many ids one statement carries, far under every engine's bind limit.
 const BATCH: usize = 1_000;

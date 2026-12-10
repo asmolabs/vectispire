@@ -14,7 +14,6 @@ use vectispire_domain::agent_activity::{
 use vectispire_domain::attack_paths::{AttackPathGraph, OpenIssue};
 use vectispire_domain::component_search::{ComponentRow, SearchResults};
 use vectispire_domain::exceptions::{ExceptedIssue, ExceptionEntry, Register, RegisterCounts};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::sbom_diff::{ScanSide, compare};
 use vectispire_domain::target::TargetKind;
 use vectispire_domain::threat_intel::{
@@ -23,6 +22,7 @@ use vectispire_domain::threat_intel::{
 use vectispire_domain::triage_history::{
     Decision, Dossier, ObservedIssue, RepositoryHistory, ScanHistory,
 };
+use vectispire_kernel::instant::Instant;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{
     ActivityView, AdviceView, AttackPathCard, DossierView, ExceptionTable, FeedStatusPanel,

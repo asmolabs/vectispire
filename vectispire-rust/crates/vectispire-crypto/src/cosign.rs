@@ -23,7 +23,7 @@ use p256::pkcs8::{
 };
 use sha2::{Digest as _, Sha256};
 use std::fmt;
-use vectispire_domain::signing::{DsseEnvelope, DsseSignature};
+use vectispire_kernel::signing::{DsseEnvelope, DsseSignature};
 use zeroize::Zeroizing;
 
 /// `java.util.Base64.getDecoder()`: padding optional, non-canonical trailing bits tolerated, nothing
@@ -120,7 +120,7 @@ impl PublicKey {
     /// unreadable — never an error.
     #[must_use]
     pub fn verify(&self, payload: &[u8], base64_signature: &str) -> bool {
-        let Ok(bytes) = JAVA_BASE64.decode(vectispire_domain::text::java_trim(base64_signature))
+        let Ok(bytes) = JAVA_BASE64.decode(vectispire_kernel::text::java_trim(base64_signature))
         else {
             return false;
         };

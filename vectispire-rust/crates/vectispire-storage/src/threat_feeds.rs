@@ -12,13 +12,13 @@
 
 use crate::{Database, InTransaction, Result, on, within};
 use std::collections::{HashMap, HashSet};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::siem::{CefEvent, SecurityEventType};
 use vectispire_domain::threat_intel::{
     EpssFeedStatus, EpssScore, FeedState, Freshness, KevCatalog, KevRow, KnownScore, RankedRow,
     ThreatIntelStatus, UnreadableFeed, truncated,
 };
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::instant::Instant;
 
 /// Open issues re-evaluated per transaction.
 pub const BACKLOG_PAGE: i64 = 500;
@@ -371,7 +371,7 @@ pub async fn kev_reevaluate_page(db: &Database, after: i64, now: Instant) -> Res
         };
         let wanted: Vec<String> = page
             .iter()
-            .map(|c| vectispire_domain::text::java_trim(&c.identifier).to_lowercase())
+            .map(|c| vectispire_kernel::text::java_trim(&c.identifier).to_lowercase())
             .filter(|id| !id.is_empty())
             .collect::<std::collections::BTreeSet<_>>()
             .into_iter()
@@ -395,11 +395,11 @@ pub async fn kev_reevaluate_page(db: &Database, after: i64, now: Instant) -> Res
         }
         let mut updated = 0;
         for issue in &page {
-            if vectispire_domain::text::java_strip(&issue.identifier).is_empty() {
+            if vectispire_kernel::text::java_strip(&issue.identifier).is_empty() {
                 continue;
             }
             let kev = listed
-                .contains(&vectispire_domain::text::java_trim(&issue.identifier).to_uppercase());
+                .contains(&vectispire_kernel::text::java_trim(&issue.identifier).to_uppercase());
             if kev == issue.kev.is_some_and(crate::flag) {
                 continue;
             }
@@ -701,7 +701,7 @@ pub async fn scores_of(
 ) -> Result<HashMap<String, KnownScore>> {
     let wanted: Vec<String> = identifiers
         .iter()
-        .map(|id| vectispire_domain::text::java_trim(id).to_uppercase())
+        .map(|id| vectispire_kernel::text::java_trim(id).to_uppercase())
         .filter(|id| id.starts_with("CVE-"))
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
@@ -759,7 +759,7 @@ pub async fn epss_rescore(db: &Database, generation: i64) -> Result<i64> {
         let known = scores_of(db, generation, &ids).await?;
         for (id, identifier, current) in &page {
             let Some(score) =
-                known.get(&vectispire_domain::text::java_trim(identifier).to_uppercase())
+                known.get(&vectispire_kernel::text::java_trim(identifier).to_uppercase())
             else {
                 continue;
             };
@@ -790,7 +790,7 @@ pub async fn lookup(
 ) -> Result<(HashMap<String, KevRow>, HashMap<String, KnownScore>, bool)> {
     let wanted: Vec<String> = identifiers
         .iter()
-        .map(|id| vectispire_domain::text::java_trim(id).to_lowercase())
+        .map(|id| vectispire_kernel::text::java_trim(id).to_lowercase())
         .filter(|id| !id.is_empty())
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
@@ -911,7 +911,7 @@ pub async fn exploitation_of(
     }
     let id = identifier.unwrap_or_default().to_owned();
     let (listed, scores, read) = lookup(db, std::slice::from_ref(&id)).await?;
-    let lower = vectispire_domain::text::java_trim(&id).to_lowercase();
+    let lower = vectispire_kernel::text::java_trim(&id).to_lowercase();
     let kev = if !read {
         KevListing::Unknown
     } else if listed.get(&lower).is_some_and(|row| row.kev) {

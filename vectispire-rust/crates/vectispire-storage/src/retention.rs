@@ -11,9 +11,9 @@
 //! one statement each, as in Java.
 
 use crate::{Database, Result, on};
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::retention::{Candidate, RetentionPolicy};
 use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+use vectispire_kernel::instant::{Duration, Instant};
 
 /// Identifiers to one `in (…)` of the payload purge — Java's `RetentionService.BATCH_SIZE`: far under every
 /// driver's parameter ceiling.

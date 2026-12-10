@@ -10,7 +10,6 @@
 use crate::narrowing::{kind_and_id_in, targets_in};
 use crate::{Database, Engine, Result, on};
 use sqlx::Row as _;
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::issue::TriageStatus;
 use vectispire_domain::owasp::State;
 use vectispire_domain::owasp::coverage::category_of;
@@ -19,6 +18,7 @@ use vectispire_domain::owasp::weekly::StateCount;
 use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::instant::{Duration, Instant};
 
 /// The triage statuses that settle an issue, bound as text.
 fn settled_statuses() -> Vec<&'static str> {

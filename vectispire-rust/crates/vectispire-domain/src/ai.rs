@@ -17,10 +17,10 @@ use crate::advisor::{Advice, AdviceLanguage, RemediationAdvice, VexSuggestion, r
 use crate::integrations::Integration;
 use crate::outbound::Policy;
 use crate::settings::{AiProvider, DEFAULT_OLLAMA_URL, DEFAULT_OPENAI_URL, Setting, Snapshot};
-use crate::text::java_trim;
 use crate::threat_intel::{Exploitation, KevListing};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use vectispire_kernel::text::java_trim;
 
 /// `AiReview.DEFAULT_MODEL`.
 pub const DEFAULT_MODEL: &str = "gemma4:12b-it-qat";
@@ -278,7 +278,7 @@ pub struct AdviceFacts {
 /// `present`: absent or blank is absent; otherwise trimmed as Java's `trim` does.
 fn present(value: Option<&str>) -> Option<String> {
     value
-        .filter(|v| !crate::text::java_strip(v).is_empty())
+        .filter(|v| !vectispire_kernel::text::java_strip(v).is_empty())
         .map(|v| java_trim(v).to_owned())
 }
 
@@ -327,7 +327,7 @@ pub fn advice_messages(facts: &AdviceFacts, language: AdviceLanguage) -> Vec<Mes
     };
     let epss = facts.exploitation.epss.map_or_else(
         || "unknown".to_owned(),
-        crate::scan_artifacts::jackson::java_double_text,
+        vectispire_kernel::jackson_json::java_double_text,
     );
     let prompt = format!(
         "Explain this vulnerability in {} for a developer: CVE: {}, Package: {}, Version: {}, Fixed: {}, KEV: {kev}, EPSS: {epss}. \

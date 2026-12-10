@@ -11,7 +11,7 @@ use dioxus::prelude::*;
 use vectispire_domain::api_key_admin::KeyTargets;
 use vectispire_domain::grants::{Grant, GrantKind, TargetGrant};
 use vectispire_domain::role::Role;
-use vectispire_domain::secret::Secret;
+use vectispire_kernel::secret::Secret;
 
 #[must_use]
 pub(crate) const fn role_label(lang: Lang, role: Role) -> &'static str {

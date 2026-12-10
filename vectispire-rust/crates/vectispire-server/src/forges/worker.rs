@@ -34,7 +34,7 @@ use vectispire_domain::forges::listing::{
     withheld_organisations,
 };
 use vectispire_domain::forges::{ForgeKind, GITHUB_API_VERSION, policy_of};
-use vectispire_domain::secret::Secret;
+use vectispire_kernel::secret::Secret;
 use vectispire_storage::audit::Record;
 use vectispire_storage::forges::{self as store, Ending};
 use vectispire_storage::integrations;

@@ -5,10 +5,10 @@
 //! **The visibility comes first** in both, so a hidden issue answers 404 whatever the body holds — a 400 to a
 //! malformed body on an issue the caller may not see would tell the two apart. The routes parse after it.
 
-use crate::instant::Instant;
 use crate::integrations::Integration;
-use crate::text::{java_strip, java_trim};
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::text::{java_strip, java_trim};
 
 /// The widths of `t_issue_ticket`'s provider, key and URL columns.
 const MAX_PROVIDER_LENGTH: usize = 32;

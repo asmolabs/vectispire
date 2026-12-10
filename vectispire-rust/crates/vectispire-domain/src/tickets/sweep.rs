@@ -97,9 +97,9 @@ pub fn closed_description(reference: &str) -> String {
 mod tests {
     use super::*;
     use crate::gate::{GatePolicy, PolicyVersion};
-    use crate::instant::Instant;
     use crate::issue::{FindingType, Severity};
     use crate::target::RepositoryId;
+    use vectispire_kernel::instant::Instant;
 
     fn candidate(severity: Severity, target: ScanTarget) -> SweepCandidate {
         SweepCandidate {

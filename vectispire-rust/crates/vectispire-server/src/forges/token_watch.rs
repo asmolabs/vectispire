@@ -56,7 +56,7 @@ fn where_of(connection: &StoredConnection) -> String {
 async fn watch_one(
     state: &AppState,
     connection: &StoredConnection,
-    now: vectispire_domain::instant::Instant,
+    now: vectispire_kernel::instant::Instant,
 ) -> vectispire_storage::Result<bool> {
     let current = Notice::of(false, Standing::of(connection.token_expires_at, now));
     let key = format!("{FORGE_ANNOUNCED}{}", connection.id);

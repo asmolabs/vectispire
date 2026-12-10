@@ -11,7 +11,6 @@ use vectispire_domain::api::ViolationView;
 use vectispire_domain::compliance::Framework;
 use vectispire_domain::compliance::engine::Status;
 use vectispire_domain::compliance::history::{self, ComplianceSnapshot};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::Severity;
 use vectispire_domain::posture::dashboard::{FailingTarget, Posture};
 use vectispire_domain::posture::remediation::{self, Open, OpenFamily, RemediationCoverage};
@@ -20,6 +19,7 @@ use vectispire_domain::posture::trends::WindowDays;
 use vectispire_domain::scorecard::{SecurityGrade, SecurityScorecard};
 use vectispire_domain::sla::RemediationSla;
 use vectispire_domain::target::TargetKind;
+use vectispire_kernel::instant::Instant;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{
     BacklogBySeverity, CoverageNote, DistributionTable, FailingTargets, HistorySeries,

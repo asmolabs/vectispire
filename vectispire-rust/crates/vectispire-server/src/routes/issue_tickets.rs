@@ -22,7 +22,7 @@ use vectispire_domain::issue_view::IssueView;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::query_param;
 use vectispire_domain::settings::Setting;
-use vectispire_domain::tickets::TicketProvider;
+use vectispire_domain::ticket_provider::TicketProvider;
 use vectispire_domain::tickets::links::{
     AttachTicketRequest, Attachment, AttachmentRefusal, IssueTicketView, LinkRefusal, LinkRequest,
 };
@@ -117,7 +117,7 @@ pub async fn attach(
     {
         return Err(IntegrationDisabled(integration).into());
     }
-    let project = vectispire_domain::text::java_trim(settings.value(Setting::TicketProject));
+    let project = vectispire_kernel::text::java_trim(settings.value(Setting::TicketProject));
     if let Some(refused) = reference_refusal(provider, &reference, project) {
         return Err(AttachmentRefusal::NotTheTrackers(refused).into());
     }

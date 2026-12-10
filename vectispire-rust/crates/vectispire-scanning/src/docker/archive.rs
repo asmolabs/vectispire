@@ -117,7 +117,7 @@ fn size(header: &[u8]) -> Result<u64, Unreadable> {
         return Ok(value);
     }
     let octal = c_string(&header[124..136]);
-    let octal = vectispire_domain::text::java_strip(&octal);
+    let octal = vectispire_kernel::text::java_strip(&octal);
     if octal.is_empty() {
         return Ok(0);
     }

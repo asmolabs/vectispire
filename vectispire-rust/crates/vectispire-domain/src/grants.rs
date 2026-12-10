@@ -94,7 +94,7 @@ pub struct UngrantableTarget {
 impl GrantKind {
     /// Trimmed and lowercased, then one of the three.
     pub fn parse(raw: Option<&str>) -> Result<Self, UnknownGrantKind> {
-        let normalized = raw.map(|k| crate::text::java_trim(k).to_lowercase());
+        let normalized = raw.map(|k| vectispire_kernel::text::java_trim(k).to_lowercase());
         normalized
             .as_deref()
             .and_then(Self::from_wire)

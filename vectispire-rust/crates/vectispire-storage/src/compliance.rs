@@ -17,13 +17,13 @@ use vectispire_domain::compliance::soa::{
 use vectispire_domain::compliance::summary::{
     LatestScan, OpenGroup, OverdueGroup, OverviewInput, ResolvedRow,
 };
-use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::{Severity, TriageStatus};
 use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::sla::{RemediationSla, java_parse_int};
 use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
-use vectispire_domain::text::is_java_whitespace;
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::text::is_java_whitespace;
 
 /// `compliance_freshness_days` and its catalogue default.
 const FRESHNESS: (&str, i32) = ("compliance_freshness_days", 30);

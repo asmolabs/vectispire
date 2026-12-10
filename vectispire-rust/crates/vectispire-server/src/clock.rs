@@ -1,7 +1,7 @@
 //! The time, read in one place so that tests can hold it still.
 
 use std::sync::{Arc, Mutex, PoisonError};
-use vectispire_domain::instant::{Duration, Instant};
+use vectispire_kernel::instant::{Duration, Instant};
 
 #[derive(Debug, Clone, Default)]
 pub enum Clock {

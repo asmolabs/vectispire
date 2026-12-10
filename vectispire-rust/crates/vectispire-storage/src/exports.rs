@@ -12,10 +12,10 @@ use std::collections::{BTreeSet, HashMap};
 use vectispire_domain::exports::cyclonedx::{ListedComponent, NewestScan};
 use vectispire_domain::exports::exportable::IssueRecord;
 use vectispire_domain::exports::{FindingRecord, MAX_EXPORTED};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::inventory::completion::Origin;
 use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::instant::Instant;
 
 const ISSUE_COLUMNS: &str = "i.id, i.repo_id, i.container_id, i.fingerprint, i.type, i.identifier, i.severity, i.cvss_score,
      i.epss_score, i.package_name, i.package_version, i.purl, i.file_path, i.line, i.fix_state, i.fix_versions,

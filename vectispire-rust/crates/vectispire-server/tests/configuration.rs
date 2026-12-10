@@ -17,9 +17,9 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use tower::ServiceExt as _;
 use vectispire_crypto::EncryptionKey;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::outbound::Resolver;
 use vectispire_domain::role::Role;
+use vectispire_kernel::instant::Instant;
 use vectispire_server::clock::Clock;
 use vectispire_server::outbound::{Outbound, OutboundSettings};
 use vectispire_server::{AppState, router};
@@ -590,7 +590,7 @@ mod settings_routes {
                 &vectispire_crypto::Context::ticket_webhook_secret()
             )
             .as_ref()
-            .map(vectispire_domain::secret::Secret::expose),
+            .map(vectispire_kernel::secret::Secret::expose),
             Some("hunter2")
         );
         assert_eq!(

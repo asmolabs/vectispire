@@ -19,8 +19,8 @@ use ed25519_dalek::{Signature, Signer as _, SigningKey, Verifier as _, Verifying
 // an ephemeral key or a nonce made of anything else would be worse than no envelope.
 use getrandom::SysRng;
 use rand_core::{Rng as _, UnwrapErr};
-use vectispire_domain::agent::AgentId;
-use vectispire_domain::digest::sha256;
+use vectispire_kernel::digest::sha256;
+use vectispire_kernel::ids::AgentId;
 use x25519_dalek::{PublicKey, StaticSecret};
 
 /// An envelope's prefix: what tells the agent it has to unseal.
@@ -287,7 +287,7 @@ fn verify_statement(
 ) -> bool {
     let decode = |text: Option<&str>| {
         let text = text
-            .map(vectispire_domain::text::java_trim)
+            .map(vectispire_kernel::text::java_trim)
             .filter(|t| !t.is_empty())?;
         lenient().decode(text).ok()
     };
@@ -353,7 +353,7 @@ pub fn sign_announcement(
     sealing_key: &str,
 ) -> Option<String> {
     let seed: [u8; 32] = lenient()
-        .decode(vectispire_domain::text::java_trim(seed))
+        .decode(vectispire_kernel::text::java_trim(seed))
         .ok()?
         .try_into()
         .ok()?;

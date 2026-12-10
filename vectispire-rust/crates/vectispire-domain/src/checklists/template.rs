@@ -12,9 +12,9 @@ use super::stored::DraftAuthor;
 use super::text::clip;
 use super::views::{ItemPair, LayoutForm, VersionRow};
 use super::{Cause, Conflict, Invalid};
-use crate::text::java_strip;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use vectispire_kernel::text::java_strip;
 
 /// The most cells of a sheet a preview carries; a template is a few hundred, a catalogue more.
 pub const PREVIEW_CELLS: usize = 20_000;
@@ -434,7 +434,7 @@ impl Editor {
         let name = java_strip(&self.username);
         authors.iter().any(|a| {
             a.account_id == self.account_id
-                || crate::text::java_equals_ignore_case(java_strip(&a.username), name)
+                || vectispire_kernel::text::java_equals_ignore_case(java_strip(&a.username), name)
         })
     }
 

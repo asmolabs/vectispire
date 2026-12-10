@@ -18,9 +18,9 @@ use tower::ServiceExt as _;
 use vectispire_crypto::totp::code_at;
 use vectispire_crypto::{Context, EncryptionKey, open};
 use vectispire_domain::account_admin;
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::role::Role;
 use vectispire_domain::session::Assurance;
+use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_server::clock::Clock;
 use vectispire_server::{AppState, router};
 use vectispire_storage::fixtures;
@@ -73,7 +73,7 @@ impl App {
             // challenge's own budget behind it — Java's suite resets its limiter for the same reason.
             .sign_in_bucket(vectispire_server::sign_in_bucket::SignInBucket::new(
                 10_000,
-                vectispire_domain::instant::Duration::minutes(1),
+                vectispire_kernel::instant::Duration::minutes(1),
             ))
             .build()
             .expect("state");
@@ -369,7 +369,7 @@ async fn enrolment_then_a_sign_in_in_two_steps() {
     assert_eq!(
         open(&key(), &sealed_secret, &Context::totp_secret(alice))
             .as_ref()
-            .map(vectispire_domain::secret::Secret::expose),
+            .map(vectispire_kernel::secret::Secret::expose),
         Some(secret.as_str())
     );
     assert_eq!(
@@ -382,7 +382,7 @@ async fn enrolment_then_a_sign_in_in_two_steps() {
             &stored.backup_codes.expect("codes"),
             &Context::mfa_backup_codes(alice)
         ),
-        Some(vectispire_domain::secret::Secret::new(backups.join(",")))
+        Some(vectispire_kernel::secret::Secret::new(backups.join(",")))
     );
     let again = app
         .post(

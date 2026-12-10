@@ -23,10 +23,10 @@ use vectispire_domain::api_key_admin::{
     target_label,
 };
 use vectispire_domain::audit::AuditOperation;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::target::{ScanTarget, TargetKind};
 use vectispire_domain::target_names::TargetNames;
+use vectispire_kernel::instant::Instant;
 use vectispire_storage::api_key_admin::{self as store, AdministeredKey, NewKey};
 use vectispire_storage::{grants as grant_store, targets, visibility};
 

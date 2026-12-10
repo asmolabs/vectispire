@@ -6,10 +6,10 @@
 //! with the run (`export_targets`, fingerprint keys); a reader who no longer sees one of them is told the run
 //! does not exist — whoever sees the project *now* may not have seen what it held then.
 
-use crate::instant::Instant;
 use crate::target::ScanTarget;
 use crate::visibility::Visibility;
 use serde::Serialize;
+use vectispire_kernel::instant::Instant;
 
 /// The latest runs a list answers without a window.
 pub const LISTED: i64 = 200;
@@ -148,7 +148,10 @@ pub fn bounded_detail(detail: &str) -> String {
     if detail.encode_utf16().count() <= DETAIL {
         return detail.to_owned();
     }
-    format!("{}…", crate::text::truncate_utf16(detail, DETAIL - 1))
+    format!(
+        "{}…",
+        vectispire_kernel::text::truncate_utf16(detail, DETAIL - 1)
+    )
 }
 
 /// `ReportRunService.activeKey`: what keeps one run of a plugin per project pending or running at a time.
@@ -445,7 +448,7 @@ pub fn targets_seen_by(recorded: Option<&str>, visibility: &Visibility, narrowed
 /// `requireSha256`: 64 lower-case hexadecimal characters once stripped and lowered, a `sha256:` prefix
 /// accepted.
 pub fn document_digest(raw: &str) -> Result<String, InvalidDigest> {
-    let lowered = crate::text::java_strip(raw).to_lowercase();
+    let lowered = vectispire_kernel::text::java_strip(raw).to_lowercase();
     let digest = lowered.strip_prefix("sha256:").unwrap_or(&lowered);
     if digest.len() == 64
         && digest

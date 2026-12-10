@@ -9,9 +9,9 @@ use super::provisioning::{
 use super::wire::{Error, Group, ListResponse, User};
 use super::{Page, Protected, ScimRefusal};
 use crate::account::Username;
-use crate::instant::Instant;
 use crate::role::Role;
 use serde_json::{Value, json};
+use vectispire_kernel::instant::Instant;
 
 fn user(body: &str) -> Result<UserDocument, Unreadable> {
     UserDocument::read(body.as_bytes())

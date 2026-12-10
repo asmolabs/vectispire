@@ -12,9 +12,9 @@ use super::{
     stamp,
 };
 use crate::advisor::AdviceLanguage;
-use crate::instant::Instant;
 use crate::owasp::coverage::{CoverageLine, Grid, State};
 use crate::owasp::markdown::{self, Kind};
+use vectispire_kernel::instant::Instant;
 
 const INK: Rgb = Rgb(0x1F, 0x2A, 0x37);
 const ACCENT: Rgb = Rgb(0x9A, 0x3F, 0x3F);
@@ -207,7 +207,7 @@ fn cover(document: &mut Document, subject: &Subject<'_>, language: AdviceLanguag
     document.coloured(subject.target_name, BOLD_12, INK);
     let version = subject
         .project_version
-        .filter(|v| !crate::text::is_java_blank(v))
+        .filter(|v| !vectispire_kernel::text::is_java_blank(v))
         .map_or_else(String::new, |version| {
             format!("  ·  {}", Words::Version.with(language, &[&version]))
         });

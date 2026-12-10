@@ -270,7 +270,7 @@ fn push_once(list: &mut Vec<String>, value: String) {
 pub fn split(list: Option<&str>) -> Vec<String> {
     list.map(|l| {
         l.split(',')
-            .map(|p| crate::text::java_trim(p).to_owned())
+            .map(|p| vectispire_kernel::text::java_trim(p).to_owned())
             .filter(|p| !p.is_empty())
             .collect()
     })
@@ -282,8 +282,8 @@ pub fn split(list: Option<&str>) -> Vec<String> {
 pub fn highest(candidates: &[String]) -> Option<String> {
     candidates
         .iter()
-        .filter(|c| !crate::text::java_strip(c).is_empty())
-        .map(|c| crate::text::java_trim(c).to_owned())
+        .filter(|c| !vectispire_kernel::text::java_strip(c).is_empty())
+        .map(|c| vectispire_kernel::text::java_trim(c).to_owned())
         .reduce(|best, next| {
             if compare_versions(&next, &best) == Ordering::Greater {
                 next

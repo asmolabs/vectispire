@@ -8,7 +8,6 @@
 
 pub mod analytics;
 pub mod dashboard;
-pub mod day;
 pub mod quality;
 pub mod remediation;
 pub mod security;

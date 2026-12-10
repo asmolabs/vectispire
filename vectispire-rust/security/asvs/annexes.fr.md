@@ -265,7 +265,7 @@ plus jamais.
   les champs d'une source SARIF) et se vérifie avant la base : ce qu'une personne ou un client envoie au-delà
   de sa limite est un 400 qui nomme le champ et la limite, jamais coupé (une exception gardée de Java : la
   description d'une équipe, coupée à sa colonne). Ce qu'un scanner ou un document importé porte dans une
-  colonne descriptive y est coupé à la largeur de la colonne (`domain/text.rs:truncate_utf16`), jamais refusé
+  colonne descriptive y est coupé à la largeur de la colonne (`kernel/text.rs:truncate_utf16`), jamais refusé
   pour sa seule longueur.
 - **Une énumération** est l'une de ses graphies de fil, exactement (`wire_enum!`, `domain/wire.rs`) ; une
   valeur inconnue est un 400 qui la nomme et liste celles acceptées, jamais lue comme absente.

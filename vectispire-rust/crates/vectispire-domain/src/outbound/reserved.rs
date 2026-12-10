@@ -17,8 +17,8 @@
 //! (`Character.isWhitespace`), `split(",")` dropping trailing empty parts.
 
 use super::{Infrastructure, ReservedEndpoint, ReservedHost};
-use crate::text::{is_java_whitespace, java_trim};
 use std::fmt;
+use vectispire_kernel::text::{is_java_whitespace, java_trim};
 
 /// The API server's secure port where the cluster's installer chose the default.
 pub const KUBERNETES_API_SERVER_PORT: u16 = 6443;

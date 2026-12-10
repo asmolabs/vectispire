@@ -190,7 +190,7 @@ async fn migrate_command(arguments: impl Iterator<Item = String>) -> u8 {
         .with_writer(std::io::stderr)
         .init();
     let mut log = |line: &str| {
-        let at = vectispire_domain::instant::Instant::now().truncated_to_seconds();
+        let at = vectispire_kernel::instant::Instant::now().truncated_to_seconds();
         let _ = writeln!(
             std::io::stdout().lock(),
             "{} migrate: {line}",
@@ -247,7 +247,7 @@ async fn upgrade_schema_command(mut arguments: impl Iterator<Item = String>) -> 
         .with_writer(std::io::stderr)
         .init();
     let log = |line: &str| {
-        let at = vectispire_domain::instant::Instant::now().truncated_to_seconds();
+        let at = vectispire_kernel::instant::Instant::now().truncated_to_seconds();
         let _ = writeln!(
             std::io::stdout().lock(),
             "{} {UPGRADE_SCHEMA}: {line}",

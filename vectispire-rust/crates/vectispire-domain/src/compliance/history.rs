@@ -18,10 +18,10 @@ use super::engine::Status;
 use super::framework::Framework;
 use super::soa::SoaStatement;
 use super::summary::ComplianceSummary;
-use crate::instant::Instant;
 use crate::rules::Language;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use vectispire_kernel::instant::Instant;
 
 /// Below this, a score change is noise: one issue opening or closing moves a percentage about this much.
 const NOISE: i32 = 2;
@@ -265,7 +265,7 @@ pub fn capture(
     rules: Rules,
     now: Instant,
 ) -> Vec<Capture> {
-    let period = crate::posture::day::Day::of(now).year_month();
+    let period = crate::day::Day::of(now).year_month();
     let int = |n: usize| i32::try_from(n).unwrap_or(i32::MAX);
     summary
         .evaluations

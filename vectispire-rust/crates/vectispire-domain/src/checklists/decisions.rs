@@ -437,7 +437,7 @@ pub fn as_signed_off(
     checklist: &ChecklistRow,
     signer: (i64, &str),
     four_eyes: bool,
-    at: crate::instant::Instant,
+    at: vectispire_kernel::instant::Instant,
 ) -> ChecklistRow {
     ChecklistRow {
         status: ChecklistStatus::SignedOff.wire_name().to_owned(),

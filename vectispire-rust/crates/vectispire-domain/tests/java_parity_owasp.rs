@@ -14,16 +14,17 @@ use vectispire_domain::compliance::soa::{
     Applicability, Declaration, EvidenceSource, Implementation,
 };
 use vectispire_domain::gate::Observation;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::FindingType;
-use vectispire_domain::jackson_json::to_jackson_pretty_vec as jackson_pretty;
 use vectispire_domain::owasp::coverage::{
     self, DeclaredGrid, Evidence, Measurement, OwaspScope, Split, State, across_targets,
 };
-use vectispire_domain::owasp::{csv, markdown, review, tag, weekly};
+use vectispire_domain::owasp::{csv, markdown, review, weekly};
+use vectispire_domain::owasp_tag;
 use vectispire_domain::rules::Language;
 use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
 use vectispire_domain::threat_intel::{Exploitation, KevListing};
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::jackson_json::to_jackson_pretty_vec as jackson_pretty;
 
 #[derive(Debug)]
 pub struct T {
@@ -266,23 +267,27 @@ fn a_fold_over_targets_is_the_jvms() {
 fn the_rules_owasp_tagging_is_the_jvms() {
     for (content, declared, placed, reason, cwe) in TAGS {
         assert_eq!(
-            tag::declared_in(content),
+            owasp_tag::declared_in(content),
             *declared,
             "declared in {content:?}"
         );
-        assert_eq!(tag::placed_in(content), *placed, "placed in {content:?}");
         assert_eq!(
-            tag::untagged_reason_of(content).map(|r| r.wire_name()),
+            owasp_tag::placed_in(content),
+            *placed,
+            "placed in {content:?}"
+        );
+        assert_eq!(
+            owasp_tag::untagged_reason_of(content).map(|r| r.wire_name()),
             *reason,
             "reason of {content:?}"
         );
         assert_eq!(
-            tag::category_of_cwe_declaration(content),
+            owasp_tag::category_of_cwe_declaration(content),
             *cwe,
             "cwe of {content:?}"
         );
     }
-    let tally = tag::tally(TAGS.iter().map(|t| t.0));
+    let tally = owasp_tag::tally(TAGS.iter().map(|t| t.0));
     assert_eq!(serde_json::to_string(&tally).expect("json"), TALLY);
 }
 

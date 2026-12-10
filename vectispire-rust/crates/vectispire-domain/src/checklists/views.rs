@@ -6,10 +6,10 @@ use super::items::{ChecklistItem, EvidenceKind, EvidenceRequirement, ItemKey};
 use super::layout::Layout;
 use super::stored::DraftAuthor;
 use super::{Invalid, UnrenderableCell};
-use crate::instant::Instant;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use vectispire_kernel::instant::Instant;
 
 // ------------------------------------------------------------------ rows
 

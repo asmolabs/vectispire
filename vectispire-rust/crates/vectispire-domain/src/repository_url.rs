@@ -20,8 +20,8 @@
 pub(crate) mod java_uri;
 
 use crate::net::is_link_local_literal;
-use crate::text::{java_strip, java_trim};
 use std::fmt;
+use vectispire_kernel::text::{java_strip, java_trim};
 
 const LINK_LOCAL_REFUSED: &str = "The URL points at a link-local or cloud metadata address, where the instance metadata lives. Clone from the forge's own address.";
 

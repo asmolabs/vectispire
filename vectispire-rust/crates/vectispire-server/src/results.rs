@@ -7,10 +7,10 @@
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 use vectispire_domain::ingest;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::outbox::Outgoing;
 use vectispire_domain::scan_artifacts::ScanArtifacts;
 use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+use vectispire_kernel::instant::Instant;
 use vectispire_storage::{queue, results, settings, threat_intel};
 
 /// What became of a result.

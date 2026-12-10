@@ -1,5 +1,5 @@
 use super::*;
-use crate::instant::Instant;
+use vectispire_kernel::instant::Instant;
 
 fn at() -> Instant {
     Instant::parse("2026-11-02T09:00:00Z").expect("instant")

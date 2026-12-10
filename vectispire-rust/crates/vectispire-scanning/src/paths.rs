@@ -14,7 +14,7 @@ pub const MOUNT: &str = "/repo";
 #[must_use]
 pub fn source(sub_path: Option<&str>) -> String {
     let base = format!("{MOUNT}/{SOURCE_SUBDIR}");
-    match sub_path.filter(|sub| !vectispire_domain::text::java_strip(sub).is_empty()) {
+    match sub_path.filter(|sub| !vectispire_kernel::text::java_strip(sub).is_empty()) {
         None => base,
         Some(sub) => format!(
             "{base}/{}",

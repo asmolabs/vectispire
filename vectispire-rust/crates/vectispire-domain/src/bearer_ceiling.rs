@@ -8,8 +8,8 @@
 //! Generous on purpose (sixty in five minutes): a stale agent key or a tab left open across an expiry must not
 //! lock an operator out of their own control plane.
 
-use crate::instant::{Duration, Instant};
 use std::collections::HashMap;
+use vectispire_kernel::instant::{Duration, Instant};
 
 /// Clients remembered at once; the least recently refilled is forgotten past it — the map must not be the
 /// attack.

@@ -126,7 +126,7 @@ fn read_run(run: &Value, roots: &[&str], budget: &mut usize) -> Result<Run, Inva
     }
     let driver = get(get(Some(run), "tool"), "driver");
     let tool_name = match get(driver, "name") {
-        Some(Value::String(name)) => crate::text::java_strip(name).to_owned(),
+        Some(Value::String(name)) => vectispire_kernel::text::java_strip(name).to_owned(),
         _ => String::new(),
     };
     if tool_name.is_empty() {
@@ -298,7 +298,7 @@ fn score(value: Option<&Value>) -> Option<f64> {
     let parsed = match value? {
         Value::Number(number) => number.as_f64()?,
         Value::String(text) => {
-            let text = crate::text::java_trim(text);
+            let text = vectispire_kernel::text::java_trim(text);
             let text = text.strip_suffix(['d', 'D', 'f', 'F']).unwrap_or(text);
             text.parse::<f64>().ok()?
         }

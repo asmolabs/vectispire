@@ -8,7 +8,7 @@
 //! that the product is unaffected, and reads as under investigation (decision 0007).
 
 use crate::issue::TriageStatus;
-use crate::text::java_trim;
+use vectispire_kernel::text::java_trim;
 
 wire_enum! {
     /// OpenVEX's justifications, which CSAF's flag labels repeat word for word. **The wire name is the
@@ -27,7 +27,7 @@ impl VexJustification {
     #[must_use]
     pub fn lenient(value: Option<&str>) -> Option<Self> {
         let value = value?;
-        if crate::text::java_strip(value).is_empty() {
+        if vectispire_kernel::text::java_strip(value).is_empty() {
             return None;
         }
         Self::from_wire(&java_trim(value).to_lowercase())

@@ -13,9 +13,9 @@
 use crate::exports::java::compare_utf16;
 use crate::json_tree::JsonNode;
 use crate::license_policy::{UNDECLARED, declared_or_unknown};
-use crate::text::java_strip;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
+use vectispire_kernel::text::java_strip;
 
 /// A scan's SBOM did not parse: the two scans are not compared.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]

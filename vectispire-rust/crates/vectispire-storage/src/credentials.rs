@@ -13,7 +13,7 @@
 use crate::{Database, Result, StorageError, on};
 use uuid::Uuid;
 use vectispire_domain::credentials::{CredentialKind, NewGitToken, NewSshKey};
-use vectispire_domain::instant::Instant;
+use vectispire_kernel::instant::Instant;
 
 /// A deployment key as stored — its private half sealed.
 #[derive(Debug, Clone, PartialEq, Eq)]

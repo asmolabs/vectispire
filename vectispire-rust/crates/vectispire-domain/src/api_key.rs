@@ -7,9 +7,9 @@
 //! stays narrow.
 
 use crate::target::{ScanTarget, TargetKind};
-use crate::text::java_trim;
 use crate::visibility::Visibility;
 use std::collections::BTreeSet;
+use vectispire_kernel::text::java_trim;
 
 wire_enum! {
     /// What a key is allowed to do. **Stored** (`t_api_key.scopes`, comma-separated), and named in a
@@ -89,7 +89,7 @@ pub fn java_attribution(username: &str, key_name: &str) -> String {
 /// there; a `String` cannot hold half a pair, so the pair is dropped whole — the one place this can
 /// differ, on a name nobody types.
 fn java_substring(value: &str, units: usize) -> &str {
-    crate::text::truncate_utf16(value, units)
+    vectispire_kernel::text::truncate_utf16(value, units)
 }
 
 #[cfg(test)]

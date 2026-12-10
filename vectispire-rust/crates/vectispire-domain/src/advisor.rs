@@ -31,7 +31,10 @@ impl AdviceLanguage {
     /// # Errors
     /// [`UnknownLanguage`].
     pub fn parse(code: Option<&str>) -> Result<Self, UnknownLanguage> {
-        match code.map(crate::text::java_trim).filter(|c| !c.is_empty()) {
+        match code
+            .map(vectispire_kernel::text::java_trim)
+            .filter(|c| !c.is_empty())
+        {
             None => Ok(Self::English),
             Some(asked) => Self::from_wire(&asked.to_lowercase()).ok_or(UnknownLanguage),
         }
@@ -98,8 +101,8 @@ pub struct Subject {
 
 fn present(value: Option<&str>) -> Option<String> {
     value
-        .filter(|v| !crate::text::java_strip(v).is_empty())
-        .map(|v| crate::text::java_trim(v).to_owned())
+        .filter(|v| !vectispire_kernel::text::java_strip(v).is_empty())
+        .map(|v| vectispire_kernel::text::java_trim(v).to_owned())
 }
 
 /// `AiVulnerabilityAdvice.percent`: a probability as a percentage to three decimals at most, half up,
@@ -157,7 +160,7 @@ pub fn references(identifier: Option<&str>) -> Vec<String> {
     if !Exploitation::names_a_cve(identifier) {
         return Vec::new();
     }
-    let id = crate::text::java_trim(identifier.unwrap_or_default()).to_uppercase();
+    let id = vectispire_kernel::text::java_trim(identifier.unwrap_or_default()).to_uppercase();
     vec![
         format!("https://nvd.nist.gov/vuln/detail/{id}"),
         "https://www.first.org/epss".to_owned(),
@@ -167,7 +170,7 @@ pub fn references(identifier: Option<&str>) -> Vec<String> {
 /// An upgrade command and its descriptor, for the ecosystem a purl names — `Ecosystem.upgradeOf`.
 #[must_use]
 pub fn upgrade(purl: Option<&str>, version: Option<&str>) -> Option<(String, String)> {
-    let version = crate::text::java_trim(version?);
+    let version = vectispire_kernel::text::java_trim(version?);
     let one_version = version
         .chars()
         .next()
@@ -250,11 +253,11 @@ fn decode(part: &str) -> Option<String> {
         }
     }
     let decoded = String::from_utf8_lossy(&out).into_owned();
-    (!crate::text::java_strip(&decoded).is_empty()).then_some(decoded)
+    (!vectispire_kernel::text::java_strip(&decoded).is_empty()).then_some(decoded)
 }
 
 fn coordinates(purl: &str) -> Option<(String, Option<String>, String)> {
-    let mut value = crate::text::java_trim(purl)
+    let mut value = vectispire_kernel::text::java_trim(purl)
         .strip_prefix("pkg:")?
         .to_owned();
     for separator in ['#', '?'] {

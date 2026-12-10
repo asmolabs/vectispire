@@ -10,8 +10,8 @@
 
 use crate::scan_artifacts::{ApiContract, ApiEndpoint, ApiVisibility};
 use crate::target::RepositoryId;
-use crate::text::truncate_utf16;
 use std::collections::HashMap;
+use vectispire_kernel::text::truncate_utf16;
 
 /// `ApiEndpoint.MAX_PER_REPOSITORY`: the most endpoints one discovery may report. Past it the
 /// discovery fails rather than cut; a remote agent that sent more anyway is not believed for the half.

@@ -5,9 +5,9 @@
 //! resets every window); a settled or resolved issue has no deadline; a window of zero (or less) is *no
 //! deadline*, never "due immediately"; and "due soon" is a fixed week, not a fraction of the window.
 
-use crate::instant::{Duration, Instant};
 use crate::issue::Severity;
 use std::collections::BTreeMap;
+use vectispire_kernel::instant::{Duration, Instant};
 
 wire_enum! {
     /// Where an issue stands against its window, as the backlog sends it (`slaState`).
@@ -121,7 +121,7 @@ impl RemediationSla {
 /// non-ASCII digits; a setting written so falls back to its default here (`ARCHITECTURE.md`).
 #[must_use]
 pub fn java_parse_int(value: &str) -> Option<i64> {
-    let text = crate::text::java_trim(value);
+    let text = vectispire_kernel::text::java_trim(value);
     let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;

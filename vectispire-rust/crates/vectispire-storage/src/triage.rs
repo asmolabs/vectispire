@@ -11,16 +11,16 @@
 
 use crate::{Database, InTransaction, Result, StorageError, on, settings, within};
 use vectispire_domain::exports::disposition::VexJustification;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::TriageStatus;
-use vectispire_domain::lenient::Lenient;
 use vectispire_domain::target::ScanTarget;
-use vectispire_domain::text::java_trim;
 use vectispire_domain::triage::{
     AccountGesture, Current, FOUR_EYES_REQUIRED, FourEyes, INDEPENDENCE_DAYS, Queued, Refusal,
     Transition, TriageOrigin, is_expired, require_as_requested, require_second_pair,
 };
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
+use vectispire_kernel::text::java_trim;
 
 /// Why a decision was not written: refused by a rule, or the database failed.
 #[derive(Debug, thiserror::Error)]

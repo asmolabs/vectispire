@@ -12,7 +12,7 @@ use aes_gcm::{Aes256Gcm, Nonce};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use std::fmt;
-use vectispire_domain::secret::Secret;
+use vectispire_kernel::secret::Secret;
 use zeroize::Zeroizing;
 
 /// The marker every ciphertext carries; public so a caller can ask "was this ever encrypted"
@@ -181,7 +181,7 @@ pub enum SecretState {
 
 /// What the credentials' screen says of a stored secret: `current`, `previous_key`, `unreadable` —
 /// `SecretState.name().toLowerCase()`.
-impl From<SecretState> for vectispire_domain::credentials::EncryptionState {
+impl From<SecretState> for vectispire_kernel::encryption::EncryptionState {
     fn from(state: SecretState) -> Self {
         match state {
             SecretState::Current => Self::Current,

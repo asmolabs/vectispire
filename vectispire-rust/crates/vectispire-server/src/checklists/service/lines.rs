@@ -20,8 +20,8 @@ use vectispire_domain::checklists::views::{
     AnswerRow, ChecklistRow, ChecklistView, ItemRow, current_answers,
 };
 use vectispire_domain::checklists::{Cause, Conflict, Members, Refusal, decisions};
-use vectispire_domain::digest::sha256_hex;
-use vectispire_domain::instant::Instant;
+use vectispire_kernel::digest::sha256_hex;
+use vectispire_kernel::instant::Instant;
 use vectispire_storage::checklists::{self as store, LineWrite, NewAnswer, NewProof, Written};
 
 /// One write on one line of a draft, if the line is as the person read it — read again and decided again

@@ -7,8 +7,8 @@
 //! JVM (`parity/Scheduling.java`).
 
 use crate::cron::CronSchedule;
-use crate::instant::{Duration, Instant};
 use crate::target::ScanTarget;
+use vectispire_kernel::instant::{Duration, Instant};
 
 wire_enum! {
     pub enum ScheduleMode {
@@ -66,7 +66,7 @@ impl Schedulable<'_> {
             .map(|minutes| Duration::minutes(i64::from(minutes)))
             .filter(|d| d.is_positive());
         // `isBlank`: what `String.strip` would empty.
-        let has_cron = crate::text::non_blank(self.cron).is_some();
+        let has_cron = vectispire_kernel::text::non_blank(self.cron).is_some();
         let (mode, interval) = if self.manual_only {
             (ScheduleMode::Manual, None)
         } else if has_cron {
@@ -159,7 +159,7 @@ impl Scheduled<'_> {
         // unstripped — `String.strip` would make `0 2 * * *\u{2003}` readable, which Spring refuses.
         if let Some(expression) = schedule
             .cron
-            .filter(|c| crate::text::non_blank(Some(c)).is_some())
+            .filter(|c| vectispire_kernel::text::non_blank(Some(c)).is_some())
         {
             return CronSchedule::parse(expression)
                 .is_some_and(|cron| cron_due(&cron, self.last_scheduled_at, now));

@@ -21,7 +21,7 @@ use ring::signature::{RSA_PKCS1_2048_8192_SHA256, RsaPublicKeyComponents};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::fmt;
-use vectispire_domain::secret::Secret;
+use vectispire_kernel::secret::Secret;
 
 /// Why an ID token's signature is not accepted. The sentences say what failed, never what the token held.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

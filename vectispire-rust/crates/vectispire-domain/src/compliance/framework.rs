@@ -3,9 +3,9 @@
 //! and `GET /api/v1/compliance/frameworks/{framework}`, CI/CD contracts: they are Java's, character for
 //! character (proven by the JVM, `parity/Compliance.java`).
 
-use crate::text::java_trim;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
+use vectispire_kernel::text::java_trim;
 
 wire_enum! {
     /// A framework, by its constant's name as Jackson writes it. Declaration order is the order the

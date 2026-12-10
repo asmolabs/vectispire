@@ -233,7 +233,7 @@ pub async fn weekly_coverage(
     // A day's margin: the date carried from Flyway's history held no zone, and a whole week is lost at most.
     let reopened_from = store::reopenings_recorded_since(&state.db)
         .await?
-        .map(|at| weekly::first_week_from(at + vectispire_domain::instant::Duration::days(1)));
+        .map(|at| weekly::first_week_from(at + vectispire_kernel::instant::Duration::days(1)));
     let empty = BTreeMap::new();
     let answered = weeks
         .iter()

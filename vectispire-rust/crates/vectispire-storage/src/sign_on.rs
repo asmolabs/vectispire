@@ -14,11 +14,11 @@ use crate::users::Account;
 use crate::{Database, Engine, Result, StorageError, flag, on};
 use sqlx::FromRow;
 use std::collections::BTreeSet;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::oidc::{Candidate, Claimed, Link, LinkRules, SignOnRefused, Subject};
 use vectispire_domain::role::Role;
 use vectispire_domain::session::{Assurance, SessionId};
-use vectispire_domain::text::truncate_utf16;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::text::truncate_utf16;
 
 /// The channel single sign-on's memberships are marked with (`TeamMemberEntity.Origin.OIDC`): the
 /// reconciliation adds and removes its own rows and never touches an administrator's or SCIM's.

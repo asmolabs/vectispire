@@ -11,12 +11,12 @@ use crate::{Database, Pool, Result, StorageError, flag, on};
 use vectispire_domain::dependency_graph::Directness;
 use vectispire_domain::exports::exportable::FixState;
 use vectispire_domain::gate::GateIssue;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::{FindingType, Severity, TriageStatus};
 use vectispire_domain::target::ScanTarget;
 use vectispire_domain::tickets::links::{Attachment, IssueTicketView, NewLink};
 use vectispire_domain::tickets::sweep::SweepCandidate;
 use vectispire_domain::tickets::tracker::TicketableIssue;
+use vectispire_kernel::instant::Instant;
 
 /// What a decision about an issue's tickets needs: where it belongs, and the reference it carries.
 #[derive(Debug, Clone, PartialEq, Eq)]

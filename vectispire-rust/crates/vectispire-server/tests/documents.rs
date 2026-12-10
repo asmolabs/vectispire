@@ -8,8 +8,8 @@ mod doc_app;
 
 use axum::http::{Method, StatusCode};
 use doc_app::{App, now};
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::role::Role;
+use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_server::signing::SigningSettings;
 use vectispire_storage::fixtures::{self, HistoryScan, VerdictFixture};
 
@@ -108,7 +108,7 @@ async fn the_attestation_names_the_sbom_and_the_verdict_of_its_window() {
     );
     assert_eq!(
         body["subject"][0]["digest"]["sha256"],
-        vectispire_domain::digest::sha256_hex(SBOM)
+        vectispire_kernel::digest::sha256_hex(SBOM)
     );
     assert_eq!(
         body["predicate"]["builder"]["version"],
@@ -549,7 +549,7 @@ async fn the_project_export_is_signed_bounded_and_for_whoever_sees_the_project_w
     assert!(
         audited[0].starts_with(&format!(
             "Project export downloaded, export.json SHA-256 {}: project \"Payments\", vectispire-project-export 1.1, 2 issue(s)",
-            vectispire_domain::digest::sha256_hex(json)
+            vectispire_kernel::digest::sha256_hex(json)
         )),
         "{}",
         audited[0]

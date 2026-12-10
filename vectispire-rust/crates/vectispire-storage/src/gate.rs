@@ -5,7 +5,6 @@ use crate::narrowing::targets_in;
 use crate::{Database, Engine, Result, flag, on};
 use std::collections::HashMap;
 use vectispire_domain::gate::{GateIssue, GatePolicy, PolicyScope, PolicyVersion, StoredPolicy};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::{FindingType, Severity, TriageStatus};
 use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::siem::CefEvent;
@@ -13,6 +12,7 @@ use vectispire_domain::target::{
     ContainerId, RepositoryId, ScanTarget, image_display_name, repository_display_name,
 };
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::instant::Instant;
 
 #[derive(sqlx::FromRow)]
 struct PolicyRow {
@@ -35,7 +35,7 @@ struct PolicyRow {
 /// Java's `ActiveGatePolicies.thresholdOf`: blank is the rule switched off; a stored value nobody
 /// can read falls back to the built-in threshold rather than to `unknown`, which would fail nothing.
 fn threshold_of(stored: Option<&str>) -> Option<Severity> {
-    let stored = stored.filter(|s| !vectispire_domain::text::java_strip(s).is_empty())?;
+    let stored = stored.filter(|s| !vectispire_kernel::text::java_strip(s).is_empty())?;
     match Severity::lenient(Some(stored)) {
         Severity::Unknown => GatePolicy::BUILT_IN.fail_on_severity,
         severity => Some(severity),
@@ -113,8 +113,8 @@ pub async fn store(
     now: Instant,
 ) -> Result<PolicyVersion> {
     let note = note
-        .map(vectispire_domain::text::java_trim)
-        .filter(|n| !n.is_empty() && !vectispire_domain::text::java_strip(n).is_empty());
+        .map(vectispire_kernel::text::java_trim)
+        .filter(|n| !n.is_empty() && !vectispire_kernel::text::java_strip(n).is_empty());
     let (kind, id) = (scope.kind(), scope.id());
     let severity = policy.fail_on_severity.map(Severity::wire_name);
     let version: i32 = on!(db, |pool, engine| {
@@ -399,7 +399,7 @@ async fn write_verdict(
     verdict: &VerdictRecord<'_>,
     event: Option<&CefEvent>,
 ) -> Result<uuid::Uuid> {
-    use vectispire_domain::text::truncate_utf16;
+    use vectispire_kernel::text::truncate_utf16;
     let id = uuid::Uuid::new_v4();
     let (repo, container) = match verdict.target {
         ScanTarget::Repository(_) => (Some(verdict.target.id()), None),

@@ -3,10 +3,10 @@
 
 use crate::{Database, Result, StorageError, on};
 use vectispire_domain::agent::AgentId;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::task::ImageReference;
-use vectispire_domain::text::truncate_utf16;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::text::truncate_utf16;
 
 /// `t_scan.error` holds this many characters at most.
 const ERROR_MAX_LENGTH: usize = 2_000;

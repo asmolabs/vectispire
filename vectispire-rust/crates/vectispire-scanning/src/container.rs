@@ -486,7 +486,7 @@ impl CollectedOutput {
         let suffix = format!(" {}", bounded.target);
         let available: Vec<u64> = printed
             .lines()
-            .map(vectispire_domain::text::java_strip)
+            .map(vectispire_kernel::text::java_strip)
             .filter(|line| line.ends_with(&suffix))
             .filter_map(|line| {
                 let columns: Vec<&str> = line.split_ascii_whitespace().collect();
@@ -566,12 +566,12 @@ impl StepFailure {
     /// a verbose checker's first lines carry the cause.
     #[must_use]
     pub fn exited(label: &str, exit_code: i64, stderr: &str) -> Self {
-        let output = vectispire_domain::text::java_strip(stderr);
+        let output = vectispire_kernel::text::java_strip(stderr);
         Self::of(
             label,
             format!(
                 "Scanner \"{label}\" exited with {exit_code}. {}",
-                vectispire_domain::text::truncate_utf16(output, 2000)
+                vectispire_kernel::text::truncate_utf16(output, 2000)
             ),
         )
     }
@@ -638,7 +638,7 @@ pub fn parse_json(
     if !accepted.contains(&result.exit_code) {
         return Err(StepFailure::exited(label, result.exit_code, &result.stderr));
     }
-    Ok(first_json_value(vectispire_domain::text::java_strip(
+    Ok(first_json_value(vectispire_kernel::text::java_strip(
         &result.stdout,
     )))
 }
@@ -656,7 +656,7 @@ pub fn parse_tree(
     if !accepted.contains(&result.exit_code) {
         return Err(StepFailure::exited(label, result.exit_code, &result.stderr));
     }
-    let payload = vectispire_domain::text::java_strip(&result.stdout);
+    let payload = vectispire_kernel::text::java_strip(&result.stdout);
     if payload.is_empty() {
         return Ok(None);
     }

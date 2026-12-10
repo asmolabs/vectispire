@@ -27,11 +27,11 @@
 
 use std::sync::Arc;
 use vectispire_domain::audit::{AuditOperation, verify_chain};
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::role::Role;
 use vectispire_domain::session::{Assurance, SessionId};
 use vectispire_domain::target::{RepositoryId, ScanTarget};
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_storage::fixtures::{self, sibling};
 use vectispire_storage::{
     Database, Engine, audit, java_schema, migrate, sessions, settings, targets, users, visibility,

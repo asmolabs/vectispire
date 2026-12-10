@@ -76,7 +76,7 @@ impl BuildSbom {
         };
         if !SPEC_VERSIONS.contains(&spec.as_str()) {
             let shown = if utf16_len(&spec) > 20 {
-                format!("{}…", crate::text::truncate_utf16(&spec, 20))
+                format!("{}…", vectispire_kernel::text::truncate_utf16(&spec, 20))
             } else {
                 spec
             };
@@ -217,7 +217,7 @@ fn tool(tools: Option<&Value>) -> Option<String> {
             .map_or_else(String::new, |group| format!("{group} "));
         let version = text(Some(tool), "version").map_or_else(String::new, |v| format!(" {v}"));
         let named = format!("{group}{name}{version}");
-        Some(crate::text::truncate_utf16(&named, MAX_TOOL).to_owned())
+        Some(vectispire_kernel::text::truncate_utf16(&named, MAX_TOOL).to_owned())
     })
 }
 

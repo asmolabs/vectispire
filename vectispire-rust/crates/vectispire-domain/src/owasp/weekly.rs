@@ -8,9 +8,9 @@
 //! week that began before reopenings were recorded (V68), where zero would claim what nobody saw.
 
 use super::coverage::{CATEGORIES, Split, State, across_targets};
-use crate::instant::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use vectispire_kernel::instant::{Duration, Instant};
 
 /// How many weeks one request may span: a year. A wider window is refused, not cut.
 pub const MAX_WEEKS: i64 = 52;
@@ -64,7 +64,7 @@ pub enum WindowError {
 }
 
 fn parse_day(name: &'static str, raw: &str) -> Result<Instant, WindowError> {
-    let trimmed = crate::text::java_trim(raw);
+    let trimmed = vectispire_kernel::text::java_trim(raw);
     let unreadable = || WindowError::Unreadable(name, trimmed.chars().take(64).collect());
     let bytes = trimmed.as_bytes();
     let shaped = bytes.len() == 10
@@ -102,7 +102,8 @@ pub fn window(
     to: Option<&str>,
     now: Instant,
 ) -> Result<Vec<Instant>, WindowError> {
-    let blank = |v: Option<&str>| v.is_none_or(|v| crate::text::java_strip(v).is_empty());
+    let blank =
+        |v: Option<&str>| v.is_none_or(|v| vectispire_kernel::text::java_strip(v).is_empty());
     let current = week_of(now);
     let to = if blank(to) {
         current

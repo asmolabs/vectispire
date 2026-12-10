@@ -9,7 +9,7 @@
 
 use crate::{Database, Engine, InTransaction, Result, flag, on, within};
 use std::collections::BTreeMap;
-use vectispire_domain::notifications::ChannelKind;
+use vectispire_domain::notification_channel::ChannelKind;
 use vectispire_domain::role::Role;
 use vectispire_domain::settings::{
     Setting, Snapshot, TOKEN_CHECKED_AT, TOKEN_REFUSED, TOKEN_REPORTED_EXPIRY, TokenRows,

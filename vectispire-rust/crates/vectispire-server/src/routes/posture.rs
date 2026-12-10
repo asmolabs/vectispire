@@ -22,12 +22,12 @@ use serde::Deserialize;
 use std::collections::BTreeSet;
 use vectispire_domain::compliance::SummaryScope;
 use vectispire_domain::compliance::summary;
+use vectispire_domain::day::Day;
 use vectispire_domain::exports::cyclonedx::{ProjectNotFound, VisibleScope};
 use vectispire_domain::issue::FindingType;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::posture::analytics::{self, PostureTrendAnalytics};
 use vectispire_domain::posture::dashboard::{DashboardOverview, DashboardReads, RECENT_SCANS};
-use vectispire_domain::posture::day::Day;
 use vectispire_domain::posture::quality::QualityOverview;
 use vectispire_domain::posture::remediation::{
     self, LimitRefused, RemediationCoverage, RemediationDistribution, SecurityDebtReport,
@@ -35,7 +35,8 @@ use vectispire_domain::posture::remediation::{
 use vectispire_domain::posture::security::SecurityOverview;
 use vectispire_domain::posture::trends::{self, Trends, WindowDays, WindowRefused};
 use vectispire_domain::query_param;
-use vectispire_domain::scope::{self, Allowance, Scope, ScopeCompliance, SolutionNotFound};
+use vectispire_domain::scope::{self, Allowance, Scope, SolutionNotFound};
+use vectispire_domain::scope_compliance::ScopeCompliance;
 use vectispire_domain::scorecard::simulation::{ScoreSimulation, SimulationQuery, SimulationReads};
 use vectispire_domain::scorecard::{
     self as cards, Names, PortfolioScorecard, ScopeReads, SecurityScorecard, Subject, Weights,

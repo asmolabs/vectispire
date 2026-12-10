@@ -15,14 +15,14 @@ pub mod listing;
 pub mod reviews;
 pub mod selection;
 
-use crate::instant::Instant;
 use crate::outbound::Policy;
 use crate::pinned_ca::{PinnedCa, Refused, Subject};
 use crate::repository_url::{self, java_uri};
-use crate::secret::Secret;
-use crate::text::java_trim;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::secret::Secret;
+use vectispire_kernel::text::java_trim;
 
 /// `t_forge_connection.name`'s width.
 pub const NAME_LENGTH: usize = 255;
@@ -344,7 +344,10 @@ impl ForgeToken {
                 "The token is longer than {MAX_TOKEN_LENGTH} characters."
             ));
         }
-        if token.chars().any(crate::text::is_java_whitespace) {
+        if token
+            .chars()
+            .any(vectispire_kernel::text::is_java_whitespace)
+        {
             return refused("The token contains spaces or line breaks: paste the token alone.");
         }
         Ok(Self(Secret::new(token)))
@@ -758,7 +761,7 @@ impl StoredConnection {
         self.forge_version = probe
             .version
             .as_deref()
-            .map(|version| crate::text::truncate_utf16(version, 64).to_owned());
+            .map(|version| vectispire_kernel::text::truncate_utf16(version, 64).to_owned());
         self.probed_at = now;
     }
 }

@@ -15,7 +15,6 @@ pub mod coverage;
 pub mod csv;
 pub mod markdown;
 pub mod review;
-pub mod tag;
 pub mod weekly;
 mod words;
 

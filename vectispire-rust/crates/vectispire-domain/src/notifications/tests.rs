@@ -6,9 +6,9 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use super::*;
-use crate::instant::Instant;
 use crate::issue::FindingType;
 use serde_json::Value;
+use vectispire_kernel::instant::Instant;
 
 fn issue(id: i64, kind: FindingType, severity: Severity, kev: bool) -> NotifiableIssue {
     NotifiableIssue {

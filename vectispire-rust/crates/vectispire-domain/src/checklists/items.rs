@@ -10,10 +10,10 @@ use super::cells::{CellRef, Sheet};
 use super::layout::{Column, Layout};
 use super::text::{clip, normalize};
 use super::workbook::Workbook;
-use crate::digest::{sha256_fields, sha256_hex};
-use crate::text::java_strip;
 use std::collections::HashMap;
 use std::fmt;
+use vectispire_kernel::digest::{sha256_fields, sha256_hex};
+use vectispire_kernel::text::java_strip;
 
 /// The most characters of an id from an id column.
 pub const MAX_ID: usize = 200;

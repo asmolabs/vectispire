@@ -12,7 +12,7 @@ use crate::state::AppState;
 use vectispire_crypto::{Context, SecretState, is_ciphertext};
 use vectispire_domain::encryption_census::{Seal, Store, StoreCensus};
 use vectispire_domain::settings::Setting;
-use vectispire_domain::text::java_trim;
+use vectispire_kernel::text::java_trim;
 use vectispire_storage::sealed_values::{self, SealedColumn};
 use vectispire_storage::signing::{self as signing_rows, Row};
 use vectispire_storage::{Result, settings};

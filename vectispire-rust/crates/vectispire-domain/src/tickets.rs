@@ -22,13 +22,14 @@ pub use event::TicketEvent;
 pub use limits::{DeliveryBudget, RefusalTally, client_bucket};
 
 use crate::audit::AuditOperation;
-use crate::digest::{constant_time_equals, hmac_sha256_hex};
 use crate::exports::disposition::VexJustification;
 use crate::issue::TriageStatus;
-use crate::secret::Secret;
-use crate::text::{java_equals_ignore_case, java_strip, java_trim, truncate_utf16};
+use crate::ticket_provider::TicketProvider;
 use crate::triage::{MAX_COMMENT_LENGTH, TriageRequest};
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::digest::{constant_time_equals, hmac_sha256_hex};
+use vectispire_kernel::secret::Secret;
+use vectispire_kernel::text::{java_equals_ignore_case, java_strip, java_trim, truncate_utf16};
 
 /// `Setting.TICKET_WEBHOOK_SECRET`: `""` unless a row says otherwise; sealed under
 /// `setting:ticket_webhook_secret`, or a clear value written before it was encrypted.
@@ -49,59 +50,6 @@ const CLAIMED_AUTHOR_LENGTH: usize = 200;
 /// How `actionTaken` begins for a delivery ignored because the tracker's integration is off: a token
 /// a tracker's delivery log can be searched for.
 const IGNORED_INTEGRATION_DISABLED: &str = "ignored_integration_disabled";
-
-wire_enum! {
-    /// Where a ticket is opened, if anywhere — Java's `TicketProvider`.
-    pub enum TicketProvider {
-        None => "none",
-        Gitlab => "gitlab",
-        Github => "github",
-        Jira => "jira",
-        Servicenow => "servicenow",
-    }
-}
-
-impl TicketProvider {
-    /// `fromWireName`: blank is none, otherwise `String.trim()` and lower-cased.
-    #[must_use]
-    pub fn lenient(value: &str) -> Option<Self> {
-        if java_strip(value).is_empty() {
-            return None;
-        }
-        Self::from_wire(&java_trim(value).to_lowercase())
-    }
-
-    /// The configured tracker: an unreadable setting is none.
-    #[must_use]
-    pub fn configured(stored: Option<&str>) -> Self {
-        Self::lenient(stored.unwrap_or("none")).unwrap_or(Self::None)
-    }
-
-    /// The Java constant's name, which the audit entries and the actor (`JIRA_webhook`) carry.
-    #[must_use]
-    pub const fn constant(self) -> &'static str {
-        match self {
-            Self::None => "NONE",
-            Self::Gitlab => "GITLAB",
-            Self::Github => "GITHUB",
-            Self::Jira => "JIRA",
-            Self::Servicenow => "SERVICENOW",
-        }
-    }
-
-    /// The integration a governor switches it by (`tracker.jira`, decision 0040); `None` names no
-    /// tracker, and has no switch.
-    #[must_use]
-    pub fn integration_key(self) -> Option<String> {
-        (self != Self::None).then(|| format!("tracker.{}", self.wire_name()))
-    }
-
-    /// Who decided, in the triage and the audit log: the integration, never the name the payload claims.
-    #[must_use]
-    pub fn actor(self) -> String {
-        format!("{}_webhook", self.constant())
-    }
-}
 
 /// What the stored secret amounts to: three cases, because two of them refuse differently.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -303,7 +251,7 @@ fn java_utf8(bytes: &[u8]) -> String {
 /// covers, not a delivery id travelling in a header it does not.
 #[must_use]
 pub fn delivery_hash(provider: TicketProvider, body: &str) -> String {
-    crate::digest::sha256_hex(format!("{}:{body}", provider.wire_name()))
+    vectispire_kernel::digest::sha256_hex(format!("{}:{body}", provider.wire_name()))
 }
 
 /// How a webhook was refused — a problem document, its sentence Java's.

@@ -20,8 +20,8 @@ use vectispire_domain::compliance::soa::{
 use vectispire_domain::compliance::{
     ComplianceEvaluation, ComplianceSummary, Framework, Status, TargetCompliance,
 };
-use vectispire_domain::instant::Instant;
 use vectispire_domain::role::Role;
+use vectispire_kernel::instant::Instant;
 
 pub(crate) fn status_word(lang: Lang, status: Status) -> &'static str {
     match status {

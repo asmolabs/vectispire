@@ -11,9 +11,9 @@
 //! a secret setting, nor the token.
 
 use crate::audit::AuditOperation;
-use crate::instant::{Duration, Instant};
 use crate::settings::TicketTokenState;
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::instant::{Duration, Instant};
 
 /// The row the standing last announced is kept in.
 pub const ANNOUNCED: &str = "ticket_token_announced";
@@ -376,7 +376,7 @@ pub(crate) fn one_line(value: &str) -> String {
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
     // `String.trim`, not `str::trim`: a name opening with a no-break space keeps it, as Java's does.
-    crate::text::java_trim(&line).to_owned()
+    vectispire_kernel::text::java_trim(&line).to_owned()
 }
 
 #[cfg(test)]

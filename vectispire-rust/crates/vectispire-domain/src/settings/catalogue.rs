@@ -8,7 +8,7 @@
 
 use super::{DEFAULT_OLLAMA_URL, DEFAULT_OPENAI_URL, MAX_INDEPENDENCE_DAYS, TEXT_MAX};
 use crate::repository_url::{carries_credential, java_uri};
-use crate::text::java_trim;
+use vectispire_kernel::text::java_trim;
 
 wire_enum! {
     /// What a value has to look like — `SettingType`, validated at entry, never on read.

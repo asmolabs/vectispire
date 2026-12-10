@@ -12,12 +12,12 @@
 
 pub use crate::account_admin::AccountGesture;
 use crate::exports::disposition::VexJustification;
-use crate::instant::{Duration, Instant};
 use crate::issue::TriageStatus;
-use crate::lenient::Lenient;
 use crate::siem::SecurityEventType;
-use crate::text::{java_trim, non_blank};
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::instant::{Duration, Instant};
+use vectispire_kernel::lenient::Lenient;
+use vectispire_kernel::text::{java_trim, non_blank};
 
 /// The longest review delay, in days: ten years, as for an API key's lifetime.
 pub const MAX_REVIEW_DAYS: i64 = 3650;

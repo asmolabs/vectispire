@@ -51,7 +51,7 @@ fn boolean(value: Option<&Value>) -> Read<Option<bool>> {
         },
         Some(Value::String(text)) => {
             // Jackson trims as `String.trim` does, then folds the case of the two words only.
-            let trimmed = crate::text::java_trim(text);
+            let trimmed = vectispire_kernel::text::java_trim(text);
             if trimmed.is_empty() || trimmed == "null" {
                 Ok(None)
             } else if trimmed.eq_ignore_ascii_case("true") {

@@ -3,14 +3,14 @@
 //! checklists, the scan screen and the exports read them back, and Java reads what Rust wrote.
 
 use crate::issue::FindingType;
-use crate::jackson_json::to_jackson_string;
 use crate::observation::Reconciliation;
 use crate::rules::Language;
 use crate::scan::ScanStatus;
 use crate::scan_artifacts::{PluginStep, Project, ScanArtifacts, language_named};
-use crate::text::truncate_utf16;
 use serde::Serialize;
 use std::collections::BTreeSet;
+use vectispire_kernel::jackson_json::to_jackson_string;
+use vectispire_kernel::text::truncate_utf16;
 
 /// `t_scan`'s result columns for one accepted result.
 #[derive(Debug, Clone, PartialEq, Eq)]

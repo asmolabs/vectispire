@@ -7,7 +7,7 @@
 use dioxus::prelude::*;
 use vectispire_domain::api::UserSummary;
 use vectispire_domain::role::Role;
-use vectispire_domain::secret::Secret;
+use vectispire_kernel::secret::Secret;
 
 /// The bearer token is a [`Secret`]: never printed, wiped when the session is dropped (a sign-out, a reload).
 #[derive(Debug, Clone, PartialEq)]

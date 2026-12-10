@@ -4,8 +4,8 @@
 
 use crate::{Database, Result, on};
 use vectispire_domain::agent_activity::{ActiveScan, LastDay, WaitingScans};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::target_names::TargetNames;
+use vectispire_kernel::instant::Instant;
 
 /// An agent's row, its key still to be judged by whoever holds the key reader.
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -138,7 +138,7 @@ pub async fn waiting_repositories(db: &Database) -> Result<Vec<WaitingScans>> {
     Ok(rows
         .into_iter()
         .map(|(label, repository, scans, carries)| WaitingScans {
-            required_label: label.filter(|l| !vectispire_domain::text::java_strip(l).is_empty()),
+            required_label: label.filter(|l| !vectispire_kernel::text::java_strip(l).is_empty()),
             repository_id: repository,
             scans,
             carries_credentials: carries == 1,

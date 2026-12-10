@@ -9,9 +9,9 @@
 //! ASCII spaces (not Unicode's), `(?i)` folds ASCII only (`uſername` is not `userName`), and `.` stops at
 //! every line terminator Java knows (`\n`, `\r`, U+0085, U+2028, U+2029). Proven by the JVM.
 
-use crate::text::{java_strip, java_trim, truncate_utf16};
 use regex::Regex;
 use std::sync::LazyLock;
+use vectispire_kernel::text::{java_strip, java_trim, truncate_utf16};
 
 static SUPPORTED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(

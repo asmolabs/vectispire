@@ -12,8 +12,8 @@
 //! and blank is absent.
 
 use crate::scan_artifacts::Sbom;
-use crate::text::java_trim;
 use serde_json::Value;
+use vectispire_kernel::text::java_trim;
 
 /// The packages of one SBOM, and the image's own distribution.
 #[derive(Debug, Clone, PartialEq, Eq)]

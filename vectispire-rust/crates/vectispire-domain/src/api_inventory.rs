@@ -8,11 +8,11 @@
 //! spaces a level, `{ }` for an empty object). Proven by values the JVM wrote (`parity/ApiInventory.java`).
 
 use crate::exports::java::compare_utf16;
-use crate::instant::Instant;
-use crate::jackson_json::to_jackson_pretty_string;
 use crate::scan_artifacts::ApiVisibility;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::jackson_json::to_jackson_pretty_string;
 
 /// A row of `t_api_endpoint`, as stored.
 #[derive(Debug, Clone, PartialEq, Eq)]

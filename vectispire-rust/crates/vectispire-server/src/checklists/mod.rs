@@ -25,7 +25,7 @@ use vectispire_domain::checklists::measurement::{Measurement, evaluate};
 use vectispire_domain::checklists::rule::Rule;
 use vectispire_domain::checklists::text::clip;
 use vectispire_domain::checklists::views::{AnswerRow, ChecklistRow, ItemRow, current_answers};
-use vectispire_domain::instant::Instant;
+use vectispire_kernel::instant::Instant;
 use vectispire_storage::audit::Record;
 use vectispire_storage::checklists::{self as store, MeasuredAnswer, NewMeasurement};
 use vectispire_storage::{Database, Result, StorageError};

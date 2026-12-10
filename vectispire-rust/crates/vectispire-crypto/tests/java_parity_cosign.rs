@@ -20,7 +20,7 @@
 use vectispire_crypto::cosign::{PublicKey, SigningKey, pre_authentication_encoding};
 use vectispire_crypto::signing_record::{Known, Record};
 use vectispire_crypto::{Context, EncryptionKey, Keyring, open};
-use vectispire_domain::signing::{DsseEnvelope, DsseSignature};
+use vectispire_kernel::signing::{DsseEnvelope, DsseSignature};
 
 fn key() -> EncryptionKey {
     use base64::Engine as _;

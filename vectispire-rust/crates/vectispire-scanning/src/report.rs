@@ -223,13 +223,13 @@ impl Run<'_> {
             );
         }
         if result.exit_code != 0 {
-            let said = vectispire_domain::text::java_strip(&result.stderr);
+            let said = vectispire_kernel::text::java_strip(&result.stderr);
             return Outcome::failed(
                 RunReason::ExitCode,
                 format!(
                     "It exited with {}. {}",
                     result.exit_code,
-                    vectispire_domain::text::truncate_utf16(said, QUOTED)
+                    vectispire_kernel::text::truncate_utf16(said, QUOTED)
                 ),
                 true,
             );

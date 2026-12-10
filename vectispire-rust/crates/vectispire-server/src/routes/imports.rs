@@ -31,7 +31,6 @@ use serde::Deserialize;
 use vectispire_domain::api_key::ApiKeyScope;
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::backlog::ImportObservation;
-use vectispire_domain::digest::sha256_hex;
 use vectispire_domain::imports::build_sbom::BuildSbom;
 use vectispire_domain::imports::coverage::{self, CoverageFormat, CoverageReport};
 use vectispire_domain::imports::sarif::SarifReport;
@@ -48,6 +47,7 @@ use vectispire_domain::paging::ListWindow;
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::query_param;
 use vectispire_domain::target::{RepositoryId, ScanTarget};
+use vectispire_kernel::digest::sha256_hex;
 use vectispire_storage::imports::{self as stored, Provenance, SarifFigures};
 
 pub const SARIF_LIMIT: usize = ceilings::SARIF;

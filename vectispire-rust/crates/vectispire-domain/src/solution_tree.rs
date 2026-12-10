@@ -17,13 +17,13 @@
 
 use crate::exports::cyclonedx::{ConsolidatedInventory, InventoryState, VisibleScope};
 use crate::exports::java::compare_case_insensitive;
-use crate::instant::Instant;
 use crate::issue::Severity;
 use crate::rules::Language;
 use crate::target::{RepositoryId, ScanTarget};
 use crate::visibility::Visibility;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
+use vectispire_kernel::instant::Instant;
 
 /// Unresolved issues by severity, settled triage left out; `total` the sum of the six, so a screen does
 /// not add them itself and disagree.

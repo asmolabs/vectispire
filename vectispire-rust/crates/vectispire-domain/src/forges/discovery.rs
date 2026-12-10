@@ -6,9 +6,9 @@
 //! **Unknown is not zero** (decision 0007's rule on metadata): a value the forge did not give is stored
 //! `null` and shown unknown, never read as small, language-less, not a fork or inactive.
 
-use crate::instant::{Duration, Instant};
-use crate::text::truncate_utf16;
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::instant::{Duration, Instant};
+use vectispire_kernel::text::truncate_utf16;
 
 /// A run's lease: longer than anything between two renewals.
 pub const LEASE: Duration = Duration::minutes(3);

@@ -19,8 +19,8 @@ use vectispire_domain::compliance::Framework;
 use vectispire_domain::compliance::engine::{self, PasswordAccounts, Platform, PostureInput};
 use vectispire_domain::compliance::mttr::{self, ResolvedIssue, SeverityKey};
 use vectispire_domain::compliance::summary::target_scores;
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::issue::Severity;
+use vectispire_kernel::instant::{Duration, Instant};
 
 /// `ComplianceFramework.fromIdentifier(value)`: the framework, or the exception's message.
 #[derive(Deserialize)]

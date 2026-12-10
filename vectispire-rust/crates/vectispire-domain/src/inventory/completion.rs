@@ -15,8 +15,8 @@
 //! are read as Java left them.
 
 use super::components::{Listed, is_blank};
-use crate::text::{java_strip, java_trim};
 use std::collections::{HashMap, HashSet};
+use vectispire_kernel::text::{java_strip, java_trim};
 
 /// Who listed a row: `t_component.origin`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

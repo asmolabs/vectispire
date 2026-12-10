@@ -21,7 +21,6 @@ use axum::http::StatusCode;
 use std::collections::BTreeSet;
 use vectispire_domain::compliance::summary::SummaryScope;
 use vectispire_domain::exports::cyclonedx::{ConsolidatedInventory, VisibleScope};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::{Severity, TriageStatus};
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::project_export::{
@@ -33,6 +32,7 @@ use vectispire_domain::scan_view::{PluginOutcome, examined_types};
 use vectispire_domain::solution_tree::Reader;
 use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::instant::Instant;
 use vectispire_storage::project_export as store;
 use vectispire_storage::users::Account;
 

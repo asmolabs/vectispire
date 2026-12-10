@@ -10,9 +10,7 @@
 use crate::narrowing::targets_in;
 use crate::{Database, Result, flag, on};
 use std::collections::{BTreeMap, BTreeSet};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::{Severity, TriageStatus};
-use vectispire_domain::lenient::Lenient;
 use vectispire_domain::posture::Violations;
 use vectispire_domain::posture::analytics::{IssueObservation, TargetResolutions};
 use vectispire_domain::posture::quality::{Bucket, QualityOverview, TOP};
@@ -24,6 +22,8 @@ use vectispire_domain::scorecard::{GradingRow, TargetRow};
 use vectispire_domain::sla::RemediationSla;
 use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 
 /// `and <the visibility>` over the issues' two columns, or nothing for an unrestricted reader.
 fn narrowed(visible: &Visibility) -> String {

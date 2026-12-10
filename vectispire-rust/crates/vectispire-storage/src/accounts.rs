@@ -17,8 +17,8 @@ use vectispire_domain::account_admin::{
     AccountGesture, AdministeredAccount, DecidedChange, Email, EmailOutcome,
 };
 use vectispire_domain::grants::{Grant, GrantKind};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::role::Role;
+use vectispire_kernel::instant::Instant;
 
 #[derive(sqlx::FromRow)]
 struct Row {

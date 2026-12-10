@@ -13,12 +13,12 @@
 use serde_json::Value;
 use vectispire_domain::checklists::contacts::Gap;
 use vectispire_domain::checklists::reminder::{self, Line, ProfileLines, Reason, Unreached};
-use vectispire_domain::instant::Instant;
+use vectispire_domain::day::Day;
 use vectispire_domain::issue::Severity;
 use vectispire_domain::notifications::posture_digest::{Counts, PostureDigest, java_one_decimal};
 use vectispire_domain::notifications::{Payload, jackson_json, mail, token_alert};
-use vectispire_domain::posture::day::Day;
 use vectispire_domain::tickets::token::TokenAlert;
+use vectispire_kernel::instant::Instant;
 
 fn text<'a>(line: &'a Value, key: &str) -> &'a str {
     line[key]

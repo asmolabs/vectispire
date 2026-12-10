@@ -27,7 +27,7 @@ use vectispire_domain::checklists::views::{
     ProjectContext, RevisionSummary, TemplateView, VersionView,
 };
 use vectispire_domain::checklists::{Cause, IncompleteLine, MeasuredLine, UnrenderableCell};
-use vectispire_domain::secret::Secret;
+use vectispire_kernel::secret::Secret;
 
 /// The ceiling on a template's workbook, as the import route holds it (10 MB).
 pub const WORKBOOK_LIMIT: usize = vectispire_domain::checklists::template::WORKBOOK_LIMIT;

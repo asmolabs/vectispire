@@ -16,7 +16,7 @@
 
 use super::InvalidReport;
 use crate::target::RepositoryId;
-use crate::text::java_strip;
+use vectispire_kernel::text::java_strip;
 
 wire_enum! {
     /// What a declared source may deliver (`t_sarif_source.kinds`, comma-separated).

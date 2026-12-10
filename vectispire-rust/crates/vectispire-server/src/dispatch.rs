@@ -192,7 +192,7 @@ async fn first_eligible(
     agent: &Agent,
     runnable: &BTreeSet<ExecutorTarget>,
     exclude_credentials: bool,
-    now: vectispire_domain::instant::Instant,
+    now: vectispire_kernel::instant::Instant,
 ) -> ApiResult<Selection> {
     let mut after = None;
     let mut kept = false;

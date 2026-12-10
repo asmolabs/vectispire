@@ -9,8 +9,8 @@
 
 use crate::net::parse_literal;
 use crate::repository_url::java_uri;
-use crate::text::java_trim;
 use std::net::IpAddr;
+use vectispire_kernel::text::java_trim;
 
 wire_enum! {
     /// The four values the screen offers. **What is stored is what is spoken**: the protocol was stored
@@ -129,7 +129,7 @@ fn webhook(value: &str) -> Result<SiemEndpoint, InvalidEndpoint> {
     if uri
         .host
         .as_deref()
-        .is_none_or(|host| crate::text::java_strip(host).is_empty())
+        .is_none_or(|host| vectispire_kernel::text::java_strip(host).is_empty())
     {
         return Err(InvalidEndpoint::NoHost);
     }

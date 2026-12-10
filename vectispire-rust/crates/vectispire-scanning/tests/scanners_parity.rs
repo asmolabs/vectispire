@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use vectispire_domain::json_tree::JsonNode;
 use vectispire_domain::scan_artifacts::{ScanArtifacts, ScanDuration};
-use vectispire_domain::text::java_strip;
+use vectispire_kernel::text::java_strip;
 use vectispire_scanning::container::{StepFailure, first_json_value};
 use vectispire_scanning::{api_discovery, census, dependencies, iac, manifest, sast, secrets};
 

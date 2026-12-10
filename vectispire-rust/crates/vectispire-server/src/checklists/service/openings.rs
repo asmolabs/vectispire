@@ -113,7 +113,7 @@ pub async fn open(
             "Name the template (\"template\", its slug) and its version (\"version\", its number) to open the checklist on.",
         ));
     };
-    let slug = vectispire_domain::text::java_strip(slug);
+    let slug = vectispire_kernel::text::java_strip(slug);
     let template = store::template(ctx.db, slug).await?.ok_or_else(|| {
         Failure::not_found(vectispire_domain::checklists::template::no_template(slug))
     })?;

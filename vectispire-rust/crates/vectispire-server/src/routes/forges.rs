@@ -39,14 +39,14 @@ use vectispire_domain::forges::{
     ForgeConnectionView, ForgeKind, ForgeToken, FormRefusal, StoredConnection, connection_name,
     name_taken, owner_of, policy_of, refuse_for_cloud,
 };
-use vectispire_domain::instant::Instant;
 use vectispire_domain::integrations::IntegrationDisabled;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::pinned_ca::{PinnedCa, Refused, Subject};
 use vectispire_domain::problem::ProblemCode;
-use vectispire_domain::secret::Secret;
 use vectispire_domain::siem::SecurityEventType;
 use vectispire_domain::target::redact_url;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::secret::Secret;
 use vectispire_storage::forges::{self as store, ImportTarget, SnapshotColumn};
 use vectispire_storage::{integrations, target_admin};
 

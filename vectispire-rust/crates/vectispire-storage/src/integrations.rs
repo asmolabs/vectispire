@@ -10,12 +10,12 @@
 
 use crate::{Database, InTransaction, Result, flag, on, within};
 use std::collections::BTreeMap;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::integrations::{
     Integration, IntegrationInUse, IntegrationRow, IntegrationView, Uses,
 };
 use vectispire_domain::settings::Snapshot;
 use vectispire_domain::siem::{SINGLETON_ID, SiemProtocol};
+use vectispire_kernel::instant::Instant;
 
 #[derive(sqlx::FromRow)]
 struct Row {

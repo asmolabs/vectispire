@@ -3,10 +3,10 @@
 //! Whole days (`Duration.toHours() / 24`, at least one), averaged per severity and over all, each
 //! rounded to a tenth by `Math.round(x * 10.0) / 10.0`. Proven by the JVM (`parity/Compliance.java`).
 
-use crate::instant::Instant;
 use crate::issue::Severity;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use vectispire_kernel::instant::Instant;
 
 wire_enum! {
     /// A severity as a key of `mttrBySeverityDays`: Jackson writes an enum key by its constant's name.

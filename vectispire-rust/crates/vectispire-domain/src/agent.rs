@@ -5,8 +5,8 @@
 //! two releases: the first raises [`CURRENT`] and keeps the old form beside the new, the next
 //! raises [`OLDEST_SERVED`] and deletes it. Never both in one release.
 
-use crate::text::java_trim;
 use std::collections::BTreeSet;
+use vectispire_kernel::text::java_trim;
 
 pub const CURRENT: u32 = 1;
 pub const OLDEST_SERVED: u32 = 1;
@@ -82,16 +82,7 @@ mod tests {
 
 use serde::{Deserialize, Serialize};
 
-/// An agent's id: a UUID, written in `t_agent.id` as its 36 characters.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct AgentId(pub uuid::Uuid);
-
-impl std::fmt::Display for AgentId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.0.fmt(f)
-    }
-}
+pub use vectispire_kernel::ids::AgentId;
 
 /// How many scans an agent runs at once — Java's `AgentConcurrency`.
 pub mod concurrency {
@@ -117,7 +108,7 @@ pub mod concurrency {
     /// control plane sent none and applied no limit, and the agent keeps what its hello said.
     #[must_use]
     pub fn parse_header(header: Option<&str>) -> Option<i32> {
-        let text = crate::text::java_trim(header?);
+        let text = vectispire_kernel::text::java_trim(header?);
         let n: i32 = text.parse().ok()?;
         Some(effective(Some(n)))
     }
@@ -198,7 +189,7 @@ impl Executors {
                     let kind = executor
                         .kind
                         .as_deref()
-                        .map(crate::text::java_strip)
+                        .map(vectispire_kernel::text::java_strip)
                         .unwrap_or_default();
                     let detail = executor
                         .detail
@@ -262,7 +253,7 @@ impl Executors {
 pub fn labels(raw: Option<&str>) -> Vec<String> {
     raw.map(|raw| {
         raw.split(',')
-            .map(|label| crate::text::java_trim(label).to_lowercase())
+            .map(|label| vectispire_kernel::text::java_trim(label).to_lowercase())
             .filter(|label| !label.is_empty())
             .collect()
     })
@@ -289,5 +280,5 @@ impl Executor {
 
 /// Java's `substring(0, max)`: UTF-16 units, a pair kept whole.
 fn clip(text: &str, max: usize) -> String {
-    crate::text::truncate_utf16(text, max).to_owned()
+    vectispire_kernel::text::truncate_utf16(text, max).to_owned()
 }

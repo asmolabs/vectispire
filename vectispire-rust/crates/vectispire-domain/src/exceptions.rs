@@ -11,11 +11,11 @@
 //! **A screen's route**: camelCase, `ListWindow` paging over the register newest first (Java's cursor), and
 //! the four figures counted over the reader's whole register rather than over the page read.
 
-use crate::instant::Instant;
 use crate::issue::TriageStatus;
 use crate::target::TargetKind;
 use crate::triage::{MAX_COMMENT_LENGTH, MAX_REVIEW_DAYS, TriageOrigin};
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::instant::Instant;
 
 /// The statuses that are exceptions: granted, and awaiting a second pair of eyes.
 pub const DECISIONS: [TriageStatus; 3] = [
@@ -210,7 +210,7 @@ impl ReviewDecision {
         let outcome = match request
             .outcome
             .as_deref()
-            .map(crate::text::java_trim)
+            .map(vectispire_kernel::text::java_trim)
             .filter(|o| !o.is_empty())
         {
             None => return Err(InvalidReview::NoOutcome),
@@ -232,7 +232,7 @@ impl ReviewDecision {
                 if date <= now {
                     return Err(InvalidReview::PastDate);
                 }
-                if date > now + crate::instant::Duration::days(MAX_REVIEW_DAYS) {
+                if date > now + vectispire_kernel::instant::Duration::days(MAX_REVIEW_DAYS) {
                     return Err(InvalidReview::TooFar);
                 }
                 Review::Extended(date)
@@ -394,7 +394,7 @@ mod tests {
             ReviewDecision::parse(&request(Some("EXTENDED"), Some(now)), now),
             Err(InvalidReview::PastDate)
         );
-        let far = now + crate::instant::Duration::days(MAX_REVIEW_DAYS + 1);
+        let far = now + vectispire_kernel::instant::Duration::days(MAX_REVIEW_DAYS + 1);
         assert_eq!(
             ReviewDecision::parse(&request(Some("EXTENDED"), Some(far)), now),
             Err(InvalidReview::TooFar)

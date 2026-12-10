@@ -128,7 +128,7 @@ pub fn compare_case_insensitive(a: &str, b: &str) -> Ordering {
 /// `String.isBlank()`'s complement, returning the value untouched — `Texts.blankToNull`.
 #[must_use]
 pub fn present(value: Option<&str>) -> Option<&str> {
-    value.filter(|v| !crate::text::java_strip(v).is_empty())
+    value.filter(|v| !vectispire_kernel::text::java_strip(v).is_empty())
 }
 
 /// Whether `identifier` starts with `CVE-` once upper-cased — `toUpperCase(Locale.ROOT).startsWith`.
@@ -141,7 +141,7 @@ pub fn is_cve(identifier: Option<&str>) -> bool {
 }
 
 /// Jackson's writer, where the exports and the server's callers have always named it.
-pub use crate::jackson_json::{to_jackson_pretty_vec, to_jackson_vec};
+pub use vectispire_kernel::jackson_json::{to_jackson_pretty_vec, to_jackson_vec};
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]

@@ -19,7 +19,7 @@
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
-use vectispire_domain::instant::{Duration, Instant};
+use vectispire_kernel::instant::{Duration, Instant};
 
 /// How long a verified token is trusted without a new derivation.
 pub const TTL: Duration = Duration::seconds(60);

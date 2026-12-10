@@ -3,14 +3,14 @@
 //! contract) and what a report plugin reads.
 //!
 //! **Its shape is the contract**: snake_case members in Java's order, `null`s written, written pretty as
-//! Jackson writes it ([`crate::jackson_json::to_jackson_pretty_vec`]) — the schema
+//! Jackson writes it ([`vectispire_kernel::jackson_json::to_jackson_pretty_vec`]) — the schema
 //! (`GET /api/v1/schemas/project-export/1`) is Java's own file, copied byte for byte into `assets/`. **What is never in it**:
 //! source (an issue's title only for the types whose text is an advisory's or a catalogue's), a credential
 //! (the masked URL), an e-mail address (people by display name, and nobody where the name is an address).
 
 use crate::checklists::statement::Statement;
-use crate::instant::Instant;
 use serde::Serialize;
+use vectispire_kernel::instant::Instant;
 
 pub const NAME: &str = "vectispire-project-export";
 pub const VERSION: &str = "1.1";
@@ -148,10 +148,10 @@ impl Scan {
     #[must_use]
     pub fn failures(error: Option<&str>) -> Vec<String> {
         error
-            .filter(|e| !e.chars().all(crate::text::is_java_whitespace))
+            .filter(|e| !e.chars().all(vectispire_kernel::text::is_java_whitespace))
             .map(|e| {
                 e.split(" | ")
-                    .filter(|f| !f.chars().all(crate::text::is_java_whitespace))
+                    .filter(|f| !f.chars().all(vectispire_kernel::text::is_java_whitespace))
                     .map(str::to_owned)
                     .collect()
             })
@@ -439,7 +439,11 @@ pub const GOVERNOR_REFUSED: &str = "A project export is taken by a write account
 #[must_use]
 pub fn locale(accept_language: Option<&str>) -> Option<String> {
     let header = accept_language?;
-    if header.chars().all(crate::text::is_java_whitespace) || header.encode_utf16().count() > 200 {
+    if header
+        .chars()
+        .all(vectispire_kernel::text::is_java_whitespace)
+        || header.encode_utf16().count() > 200
+    {
         return None;
     }
     let first = header.split(',').next()?;
@@ -481,13 +485,16 @@ pub fn locale(accept_language: Option<&str>) -> Option<String> {
 /// after all — the account's own, or any.
 #[must_use]
 pub fn printable_name(stored: Option<&str>, email: Option<&str>) -> Option<String> {
-    let name = crate::text::java_strip(stored?);
+    let name = vectispire_kernel::text::java_strip(stored?);
     if name.is_empty() {
         return None;
     }
     let address = looks_like_address(name)
         || email.is_some_and(|e| {
-            crate::text::java_equals_ignore_case(name, crate::text::java_strip(e))
+            vectispire_kernel::text::java_equals_ignore_case(
+                name,
+                vectispire_kernel::text::java_strip(e),
+            )
         });
     (!address).then(|| name.to_owned())
 }

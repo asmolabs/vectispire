@@ -22,12 +22,12 @@ use axum::response::{IntoResponse, Response};
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::checklists::document;
 use vectispire_domain::checklists::document_zip::{self, Entry};
-use vectispire_domain::digest::sha256_hex;
 use vectispire_domain::project_export::{self as doc, Bounds};
 use vectispire_domain::query_param::{self, Unconvertible};
 use vectispire_domain::solution_tree::Reader;
 use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::digest::sha256_hex;
 
 /// A path variable Spring converts to a number, refused in its words under its own name.
 fn number(name: &'static str, raw: &str) -> Result<i64, Unconvertible> {

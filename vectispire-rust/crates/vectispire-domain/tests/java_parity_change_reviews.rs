@@ -8,8 +8,8 @@
 use vectispire_domain::checklists::measurement::{
     ChangeReviewEvidence, MergedChange, ReviewHistory, ReviewSettings,
 };
-use vectispire_domain::digest::sha256_hex;
-use vectispire_domain::instant::Instant;
+use vectispire_kernel::digest::sha256_hex;
+use vectispire_kernel::instant::Instant;
 
 /// `(json, sha256)` per case, pasted from the JVM's output.
 const JVM: [(&str, &str); 3] = [

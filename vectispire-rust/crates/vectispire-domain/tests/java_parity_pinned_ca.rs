@@ -6,8 +6,8 @@
 
 #![allow(clippy::unwrap_used, dead_code)]
 
-use vectispire_domain::instant::Instant;
 use vectispire_domain::pinned_ca::{PinnedCa, Subject};
+use vectispire_kernel::instant::Instant;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Outcome {

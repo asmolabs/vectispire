@@ -4,8 +4,8 @@
 
 use crate::{Database, Result, on};
 use vectispire_domain::api_key::{Scopes, restriction};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::instant::Instant;
 
 /// A stored key, before its secret is verified. The hash never leaves through `Debug`.
 #[derive(Clone)]

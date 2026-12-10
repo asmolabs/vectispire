@@ -6,13 +6,10 @@
 //! (decision 0023). A scope the caller sees nothing of is refused exactly as an absent one: the same
 //! sentence, so a refusal confirms nothing.
 
-use crate::compliance::ComplianceSummary;
 use crate::exports::cyclonedx::VisibleScope;
-use crate::scorecard::SecurityScorecard;
 use crate::solution_tree::Estate;
 use crate::target::ScanTarget;
 use crate::visibility::Visibility;
-use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 wire_enum! {
@@ -53,39 +50,6 @@ impl From<VisibleScope> for Scope {
             name: project.name,
             targets: project.targets,
             partial: project.partial,
-        }
-    }
-}
-
-/// A project's or a solution's compliance and score — Java's `ScopeCompliance`, the answer of
-/// `GET /api/v1/projects/{id}/compliance` and `GET /api/v1/solutions/{id}/compliance` (CI/CD contracts).
-/// Both halves are computed over the scope's visible targets and nothing else.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ScopeCompliance {
-    pub kind: ScopeKind,
-    pub id: i64,
-    pub name: String,
-    pub partial: bool,
-    /// The visible targets both figures were computed over.
-    pub target_count: usize,
-    /// The estate summary's shape, narrowed to those targets.
-    pub compliance: ComplianceSummary,
-    /// Graded by the scope's weakest observed target (decision 0036).
-    pub scorecard: SecurityScorecard,
-}
-
-impl ScopeCompliance {
-    #[must_use]
-    pub fn of(scope: &Scope, compliance: ComplianceSummary, scorecard: SecurityScorecard) -> Self {
-        Self {
-            kind: scope.kind,
-            id: scope.id,
-            name: scope.name.clone(),
-            partial: scope.partial,
-            target_count: scope.targets.len(),
-            compliance,
-            scorecard,
         }
     }
 }
@@ -231,9 +195,9 @@ pub fn visible_scopes(estate: &Estate, allowance: Allowance<'_>) -> Vec<Scope> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::instant::Instant;
     use crate::solution_tree::{FiledTarget, ProjectRow, SolutionRow};
     use crate::target::{ContainerId, RepositoryId};
+    use vectispire_kernel::instant::Instant;
 
     fn estate() -> Estate {
         let at = Instant::EPOCH;

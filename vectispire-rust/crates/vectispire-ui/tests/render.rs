@@ -150,7 +150,7 @@ fn the_policy_table_reads_the_rules_in_both_languages() {
             include_plugins: true,
             note: None,
             created_by: Some("ciso".into()),
-            created_at: vectispire_domain::instant::Instant::utc(2026, 6, 1, 12, 0, 0),
+            created_at: vectispire_kernel::instant::Instant::utc(2026, 6, 1, 12, 0, 0),
         }
     }
     let render =

@@ -16,8 +16,8 @@ use vectispire_domain::failure::FailureKind;
 use vectispire_domain::plugins::PluginManifest;
 use vectispire_domain::rules::StoredFile;
 use vectispire_domain::scan_artifacts::ScanArtifacts;
-use vectispire_domain::secret::Secret;
 use vectispire_domain::task::{PluginRef, ScanTask};
+use vectispire_kernel::secret::Secret;
 
 /// A claimed scan, its credentials opened — what an executor runs.
 #[derive(Debug)]

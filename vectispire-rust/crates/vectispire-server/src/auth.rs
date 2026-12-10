@@ -25,11 +25,11 @@ use std::marker::PhantomData;
 use std::sync::Mutex;
 use vectispire_domain::api_key::{ApiKeyScope, java_attribution};
 use vectispire_domain::audit::AuditOperation;
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::role::Role;
 use vectispire_domain::session::{Assurance, SessionId, SessionState, Standing, bearer_token};
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_storage::api_keys::{self, StoredKey};
 use vectispire_storage::audit::Record;
 use vectispire_storage::users::Account;
@@ -635,7 +635,7 @@ async fn session(state: &AppState, token: &str) -> ApiResult<Option<Presented>> 
 /// pipeline calls into 503s at the sign-in screen. What the row says — gone, expired — is still decided
 /// here, from the row, every time.
 pub async fn resolve_key(state: &AppState, presented: &str) -> ApiResult<Option<StoredKey>> {
-    let token = vectispire_domain::text::java_trim(presented);
+    let token = vectispire_kernel::text::java_trim(presented);
     let Some(prefix) = token
         .get(..KEY_PREFIX_LENGTH)
         .filter(|_| token.len() > KEY_PREFIX_LENGTH)

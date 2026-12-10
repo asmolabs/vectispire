@@ -8,11 +8,11 @@
 use dioxus::prelude::*;
 use std::collections::BTreeMap;
 use vectispire_domain::advisor::{Advice, RemediationAdvice, VexSuggestion};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::owasp::coverage::{self, DeclaredGrid, Evidence, Measurement, OwaspScope};
 use vectispire_domain::owasp::review::{Report, StoredReview};
 use vectispire_domain::owasp::weekly::{self, Flow};
 use vectispire_domain::target::{ContainerId, ScanTarget};
+use vectispire_kernel::instant::Instant;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{AdviceView, OwaspGridTable, ReportBlocks, WeeklyHeatmap};
 

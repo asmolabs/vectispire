@@ -101,7 +101,7 @@ pub async fn purge(state: &AppState) -> u64 {
     if days <= 0 {
         return 0;
     }
-    let cutoff = state.clock.now() - vectispire_domain::instant::Duration::days(days);
+    let cutoff = state.clock.now() - vectispire_kernel::instant::Duration::days(days);
     match store::purge_before(&state.db, cutoff).await {
         Ok(purged) => {
             if purged > 0 {

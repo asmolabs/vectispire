@@ -14,7 +14,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration as StdDuration;
-use vectispire_domain::instant::{Duration, Instant};
+use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_scanning::workspace::{private_directory, remove_tree};
 use vectispire_server::AppState;
 use vectispire_server::clock::Clock;

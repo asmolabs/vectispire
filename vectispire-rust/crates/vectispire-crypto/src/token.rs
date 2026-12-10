@@ -5,8 +5,8 @@
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use vectispire_domain::digest::sha256_hex;
-use vectispire_domain::secret::Secret;
+use vectispire_kernel::digest::sha256_hex;
+use vectispire_kernel::secret::Secret;
 
 const TOKEN_BYTES: usize = 32;
 
@@ -45,10 +45,10 @@ pub fn issue_session_token() -> Result<IssuedToken, RandomFailure> {
 
 /// The id a new session is named by on the sessions screen: 128 bits from the OS, unrelated to the token —
 /// knowing it opens nothing, and nothing about the token can be learnt from it.
-pub fn issue_session_id() -> Result<vectispire_domain::session::SessionId, RandomFailure> {
+pub fn issue_session_id() -> Result<vectispire_kernel::ids::SessionId, RandomFailure> {
     let mut material = [0_u8; 16];
     fill_random(&mut material)?;
-    Ok(vectispire_domain::session::SessionId::from_random(material))
+    Ok(vectispire_kernel::ids::SessionId::from_random(material))
 }
 
 /// The stored form of a presented session token.
@@ -69,7 +69,7 @@ pub const HANDOFF_KEY_PREFIX: &str = "handoff:";
 #[must_use]
 pub fn handoff_hash_of(presented: &str) -> String {
     let digest =
-        vectispire_domain::digest::sha256(&[HANDOFF_KEY_PREFIX.as_bytes(), presented.as_bytes()]);
+        vectispire_kernel::digest::sha256(&[HANDOFF_KEY_PREFIX.as_bytes(), presented.as_bytes()]);
     format!("{HANDOFF_KEY_PREFIX}{}", URL_SAFE_NO_PAD.encode(digest))
 }
 
@@ -116,9 +116,9 @@ mod tests {
                 .bytes()
                 .all(|b| b.is_ascii_hexdigit())
         );
-        vectispire_domain::secret::assert_redacted(&issued, token);
+        vectispire_kernel::secret::assert_redacted(&issued, token);
         let key = issue_api_key().expect("random");
-        vectispire_domain::secret::assert_redacted(
+        vectispire_kernel::secret::assert_redacted(
             &key,
             &key.key.expose()[API_KEY_PREFIX_LENGTH..],
         );

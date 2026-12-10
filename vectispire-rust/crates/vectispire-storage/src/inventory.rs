@@ -8,7 +8,6 @@
 
 use crate::{InTransaction, Result, StorageError, within};
 use vectispire_domain::dependency_graph::DependencyGraph;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::inventory::apis::{ApiSurface, ContractRow, EndpointRow, Half, Kept};
 use vectispire_domain::inventory::completion::{
     self, Build, BuildSbomId, Origin, Row, Stated, Stored,
@@ -16,6 +15,7 @@ use vectispire_domain::inventory::completion::{
 use vectispire_domain::inventory::components;
 use vectispire_domain::scan_artifacts::{ApiContract, ApiEndpoint, Sbom};
 use vectispire_domain::target::RepositoryId;
+use vectispire_kernel::instant::Instant;
 
 /// Rows per insert: 14 columns each stays far below PostgreSQL's 65,535 bind parameters, and a batch
 /// of the widest rows well within MySQL's default packet.

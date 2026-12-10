@@ -8,10 +8,10 @@
 use super::{BOLD_9, BOLD_10, BOLD_12, BOLD_16, Brand, Document, REGULAR_9, REGULAR_10, stamp};
 use crate::exports::exportable::ExportableIssue;
 use crate::gate::Observation;
-use crate::instant::Instant;
 use crate::issue::Severity;
 use crate::sla::{RemediationSla, SlaState};
 use crate::target::TargetKind;
+use vectispire_kernel::instant::Instant;
 
 const COLUMNS: &[f32] = &[0.0, 70.0, 230.0, 400.0];
 const WIDTHS: &[usize] = &[12, 24, 32, 22];
@@ -216,7 +216,7 @@ fn dash(value: Option<&str>) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::instant::Duration;
+    use vectispire_kernel::instant::Duration;
 
     fn subject(brand: &Brand) -> Subject<'_> {
         Subject {

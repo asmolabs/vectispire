@@ -17,13 +17,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration as StdDuration;
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::gate::Observation;
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::issue::FindingType;
 use vectispire_domain::owasp::coverage::{
     self, Evidence, Grid, Measurement, Split, State, category_of,
 };
 use vectispire_domain::owasp::review::{self, ReviewRefused, StoredReview};
-use vectispire_domain::owasp::{tag, weekly};
+use vectispire_domain::owasp::weekly;
+use vectispire_domain::owasp_tag;
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::rule_set::{Coverage, CoverageState};
 use vectispire_domain::rules::{Language, read_files};
@@ -31,8 +31,9 @@ use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::scan_view::examined_types;
 use vectispire_domain::settings::Setting;
 use vectispire_domain::target::{RepositoryId, ScanTarget};
-use vectispire_domain::text::java_trim;
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::instant::{Duration, Instant};
+use vectispire_kernel::text::java_trim;
 use vectispire_storage::audit::Record;
 use vectispire_storage::owasp::{self as store, OpenCount, Outcome, ReportedScan};
 use vectispire_storage::{rule_sets, settings_admin};
@@ -115,7 +116,7 @@ pub async fn reading(state: &AppState) -> ApiResult<Reading> {
             .ok_or_else(|| ApiError::internal(&format!("rule set {} is unreadable", set.id)))?,
         None => Vec::new(),
     };
-    let installed = tag::installed(&active);
+    let installed = owasp_tag::installed(&active);
     let coverage = Coverage::assess(&active, &rule_sets::purl_types(&state.db).await?);
     let newest: BTreeMap<ScanTarget, store::NewestFinished> = store::newest_finished(&state.db)
         .await?

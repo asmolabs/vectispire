@@ -7,14 +7,14 @@
 //! closed and how fast, and the order. It used to grade with weights of its own, and a target read one
 //! grade on the dashboard and another on its badge.
 
-use super::day::Day;
 use super::trends::WindowDays;
-use crate::instant::{Duration, Instant};
+use crate::day::Day;
 use crate::scorecard::SecurityGrade;
 use crate::scorecard::card::{Names, TargetGrade};
 use crate::target::{ScanTarget, TargetKind};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use vectispire_kernel::instant::{Duration, Instant};
 
 /// An issue that touches the window: open at its start or later, or resolved inside it.
 #[derive(Debug, Clone, PartialEq, Eq)]

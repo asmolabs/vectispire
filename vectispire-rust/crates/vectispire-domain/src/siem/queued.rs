@@ -7,9 +7,9 @@
 
 use super::cef::{CefEvent, Extensions};
 use super::event_type::SecurityEventType;
-use crate::instant::Instant;
 use crate::outbox::Outgoing;
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::instant::Instant;
 
 /// The outbox `message_type`. Stored on every row: it must not move.
 pub const TYPE: &str = "siem_event";

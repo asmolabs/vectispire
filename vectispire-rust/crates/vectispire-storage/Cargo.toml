@@ -23,6 +23,7 @@ tokio = { workspace = true, features = ["rt", "time", "sync"] }
 tracing.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 vectispire-domain.workspace = true
+vectispire-kernel.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

@@ -138,6 +138,10 @@ pub const BUNDLED: [&str; 2] = [
     "semgrep/python/dangerous-eval.yaml",
 ];
 
+/// The one Semgrep rule Vectispire ships (the gitleaks configuration is not a Semgrep rule), from the
+/// workspace's `rules/` — the file the agent hands to the scanner.
+pub const BUNDLED_SEMGREP: &str = include_str!("../../../rules/semgrep/python/dangerous-eval.yaml");
+
 /// One file of a stored rule set, as `t_semgrep_rule_set.files` holds it (a JSON array) and as the
 /// agent fetches it — Java's `RuleSet.StoredFile`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -194,7 +198,7 @@ pub fn language_of(path: &str) -> Option<Language> {
     if segments.len() < 3 || !segments[0].eq_ignore_ascii_case("semgrep") {
         return None;
     }
-    Language::from_wire(&crate::text::java_trim(segments[1]).to_lowercase())
+    Language::from_wire(&vectispire_kernel::text::java_trim(segments[1]).to_lowercase())
 }
 
 /// What the rules read: the bundled ones always, the active set's on top. An active set whose files

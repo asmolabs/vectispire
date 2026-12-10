@@ -4,9 +4,9 @@
 //! **The rows are a data contract**: during a switch, a message Java queued may be relayed here and
 //! the reverse, so a message type, its payload's field names and the stamped `message_id` are Java's.
 
-use crate::instant::{Duration, Instant};
-use crate::text::truncate_utf16;
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::instant::{Duration, Instant};
+use vectispire_kernel::text::truncate_utf16;
 
 wire_enum! {
     pub enum Status {

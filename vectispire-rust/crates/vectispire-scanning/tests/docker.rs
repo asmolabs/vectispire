@@ -476,7 +476,7 @@ async fn a_deployment_key_that_does_not_parse_is_refused_before_the_network() {
     let daemon = GitDaemon::start(fixture_repository);
     let executor = ContainerExecutor::new("docker", docker(), settings(ScannerImages::pinned()));
     let mut keyed = assignment(&daemon.url, &[Step::Secrets]);
-    keyed.credentials.deployment_key = Some(vectispire_domain::secret::Secret::new(
+    keyed.credentials.deployment_key = Some(vectispire_kernel::secret::Secret::new(
         "-----BEGIN OPENSSH PRIVATE KEY-----\nnot a key\n-----END OPENSSH PRIVATE KEY-----"
             .to_owned(),
     ));
@@ -979,7 +979,7 @@ async fn a_report_plugin_is_verified_then_run_closed_with_the_export_alone() {
     };
     assert_eq!(
         String::from_utf8_lossy(&output).trim(),
-        vectispire_domain::digest::sha256_hex(REPORT_EXPORT),
+        vectispire_kernel::digest::sha256_hex(REPORT_EXPORT),
         "the plugin read the export it was given, byte for byte — no network, the input read-only and alone"
     );
 
@@ -1105,10 +1105,10 @@ async fn a_report_plugin_is_verified_then_run_closed_with_the_export_alone() {
 /// in the file and the attestation is refused.
 #[tokio::test]
 async fn a_produced_report_s_package_verifies_with_cosign() {
-    use vectispire_domain::digest::sha256_hex;
-    use vectispire_domain::instant::Instant;
     use vectispire_domain::report_package::{self as p, Provenance};
     use vectispire_domain::report_runs::Outcome;
+    use vectispire_kernel::digest::sha256_hex;
+    use vectispire_kernel::instant::Instant;
     use vectispire_scanning::images::COSIGN;
     use vectispire_scanning::report::render;
     let docker = docker();

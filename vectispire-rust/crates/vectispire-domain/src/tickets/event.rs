@@ -3,7 +3,7 @@
 
 use super::TicketProvider;
 use crate::json_tree::JsonNode;
-use crate::text::java_equals_ignore_case;
+use vectispire_kernel::text::java_equals_ignore_case;
 
 /// What the tracker says happened to one ticket.
 #[derive(Debug, Clone, PartialEq, Eq)]

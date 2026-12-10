@@ -16,9 +16,9 @@ use vectispire_domain::forges::selection::{
     ForgeCandidate, ForgeCandidatePage, ForgeImportPreview, ForgeRefusedImport, ImportSkip,
 };
 use vectispire_domain::forges::{ConnectionState, ForgeConnectionView, ForgeEdition, ForgeKind};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::integrations::{Integration, IntegrationRow, IntegrationView};
 use vectispire_domain::tickets::links::IssueTicketView;
+use vectispire_kernel::instant::Instant;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{
     CandidateTable, DuplicateGroups, EndpointTable, ForgeConnectionTable, IntegrationTable,

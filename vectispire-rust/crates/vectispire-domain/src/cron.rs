@@ -20,8 +20,8 @@
 //! Five fields, the crontab form everything in the product teaches, are read with a seconds field of
 //! `0` put in front — never `*`, which would fire sixty times a minute. Six are read as written.
 
-use crate::instant::Instant;
 use time::{Date, Month, PrimitiveDateTime, Time};
+use vectispire_kernel::instant::Instant;
 
 /// The day-of-week names, `MON` = 1, in Spring's order of replacement.
 const DAYS: [&str; 7] = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
@@ -47,14 +47,16 @@ const MAX_ATTEMPTS: u32 = 366;
 #[must_use]
 pub fn is_valid(expression: &str) -> bool {
     // `isBlank`: Java's whitespace, which is not the set `String.trim` removes.
-    !expression.chars().all(crate::text::is_java_whitespace)
+    !expression
+        .chars()
+        .all(vectispire_kernel::text::is_java_whitespace)
         && CronSchedule::parse_normalized(&normalize(expression)).is_some()
 }
 
 /// `CronExpressions.normalize`: five fields gain a seconds field of `0`. The count splits on Java's
 /// `\s+` — ASCII whitespace only — after `String.trim`.
 fn normalize(expression: &str) -> String {
-    let trimmed = crate::text::java_trim(expression);
+    let trimmed = vectispire_kernel::text::java_trim(expression);
     let fields = trimmed
         .split([' ', '\t', '\n', '\u{b}', '\u{c}', '\r'])
         .filter(|f| !f.is_empty())
@@ -91,7 +93,7 @@ impl CronSchedule {
         if expression.is_empty() {
             return None;
         }
-        let trimmed = crate::text::java_trim(expression);
+        let trimmed = vectispire_kernel::text::java_trim(expression);
         let resolved = MACROS
             .iter()
             .find(|(name, _)| name.eq_ignore_ascii_case(trimmed))
@@ -100,7 +102,7 @@ impl CronSchedule {
         // trimmed (`String.trim`), empty ones dropped — a tab stays inside its field and fails it.
         let fields: Vec<&str> = resolved
             .split(' ')
-            .map(crate::text::java_trim)
+            .map(vectispire_kernel::text::java_trim)
             .filter(|t| !t.is_empty())
             .collect();
         let [seconds, minutes, hours, days_of_month, months, days_of_week] = fields.as_slice()

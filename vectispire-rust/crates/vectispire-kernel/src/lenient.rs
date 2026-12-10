@@ -87,11 +87,20 @@ impl<'de, T: WireEnum> Deserialize<'de> for Lenient<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::issue::Severity;
+
+    wire_enum! {
+        /// A stored vocabulary, as `issue::Severity` spells its first values.
+        enum Severity {
+            Critical => "critical",
+            High => "high",
+        }
+    }
 
     #[test]
     fn a_known_spelling_is_its_variant_and_anything_else_comes_back_as_it_was() {
-        assert_eq!(Lenient::read("high"), Lenient::Known(Severity::High));
+        for known in Severity::ALL {
+            assert_eq!(Lenient::read(known.wire_name()), Lenient::Known(*known));
+        }
         for stored in ["HIGH", " high", "severe", ""] {
             let read: Lenient<Severity> = Lenient::read(stored);
             assert_eq!(read, Lenient::Unknown(stored.to_owned()), "{stored:?}");

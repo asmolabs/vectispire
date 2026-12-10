@@ -22,7 +22,7 @@ use crate::{Database, Engine, Result, StorageError, on};
 use std::collections::{BTreeMap, HashMap};
 use std::ops::RangeInclusive;
 use std::time::Instant;
-use vectispire_domain::instant::Instant as Moment;
+use vectispire_kernel::instant::Instant as Moment;
 
 /// Flyway's history table.
 pub const HISTORY: &str = "flyway_schema_history";

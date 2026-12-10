@@ -6,12 +6,12 @@
 //! a secret: what narrows the lookup before a hash is checked) are stored; nothing can show it again.
 
 use crate::api_key::ApiKeyScope;
-use crate::instant::{Duration, Instant};
-use crate::secret::Secret;
 use crate::target::{ScanTarget, TargetKind};
-use crate::text::{is_java_whitespace, java_trim};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use vectispire_kernel::instant::{Duration, Instant};
+use vectispire_kernel::secret::Secret;
+use vectispire_kernel::text::{is_java_whitespace, java_trim};
 
 /// Narrower than the column: the name is written beside the account's in every audit entry the key
 /// causes, and that column is 255 wide.

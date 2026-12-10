@@ -13,9 +13,9 @@
 use super::exportable::{Directness, ExportableIssue, FixState};
 use super::java::present;
 use crate::issue::{FindingType, Severity};
-use crate::text::truncate_utf16;
 use serde::Serialize;
 use std::collections::BTreeMap;
+use vectispire_kernel::text::truncate_utf16;
 
 pub const SCHEMA: &str = "https://json.schemastore.org/sarif-2.1.0.json";
 pub const VERSION: &str = "2.1.0";
@@ -436,7 +436,9 @@ mod tests {
             },
         );
         assert_eq!(stated.runs[0].tool.driver.version.as_deref(), Some("2.3.4"));
-        let json = String::from_utf8(crate::jackson_json::to_jackson_vec(&log).unwrap()).unwrap();
+        let json =
+            String::from_utf8(vectispire_kernel::jackson_json::to_jackson_vec(&log).unwrap())
+                .unwrap();
         assert!(!json.contains("informationUri") && !json.contains("\"version\":null"));
     }
 

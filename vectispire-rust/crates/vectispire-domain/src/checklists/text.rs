@@ -11,10 +11,10 @@
 //! subset of the other two), format characters (`\p{Cf}`) removed, the ends stripped as
 //! `String.strip` strips them. It keeps case.
 
-use crate::text::java_strip;
 use regex::Regex;
 use std::sync::LazyLock;
 use unicode_normalization::UnicodeNormalization as _;
+use vectispire_kernel::text::java_strip;
 
 fn pattern(text: &str) -> Regex {
     Regex::new(text).unwrap_or_else(|e| unreachable!("a constant pattern compiles: {e}"))

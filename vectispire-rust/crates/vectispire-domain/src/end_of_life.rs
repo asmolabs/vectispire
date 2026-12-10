@@ -13,13 +13,13 @@
 //! patch moves.
 
 use crate::catalogue::{Catalogue, Distro};
-use crate::instant::Instant;
 use crate::issue::Severity;
 use crate::scan_artifacts::jackson::as_text;
-use crate::text::{java_strip, java_trim};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use time::Date;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::text::{java_strip, java_trim};
 
 /// `Setting.EOL_ENABLED`: `"true"` by default (no row); any other stored value is off.
 pub const ENABLED_SETTING: &str = "eol_detection_enabled";

@@ -8,11 +8,11 @@
 
 #![allow(clippy::expect_used)]
 
-use vectispire_domain::compliance::bundle::{
+use vectispire_domain::evidence_bundle::{
     AuditLine, EvidenceBundleManifest, EvidenceFileEntry, WithheldSection, audit_lines,
 };
-use vectispire_domain::instant::Instant;
-use vectispire_domain::jackson_json::to_jackson_pretty_vec as jackson_pretty;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::jackson_json::to_jackson_pretty_vec as jackson_pretty;
 
 fn at(text: &str) -> Instant {
     Instant::parse(text).expect("an instant")

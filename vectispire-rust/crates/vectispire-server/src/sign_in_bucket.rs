@@ -21,9 +21,9 @@ use axum::http::{HeaderValue, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use std::sync::{Mutex, PoisonError};
-use vectispire_domain::instant::Duration;
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::tickets::{DeliveryBudget, client_bucket};
+use vectispire_kernel::instant::Duration;
 
 /// `LoginRateLimitFilter.DEFAULT_CAPACITY` and `DEFAULT_REFILL_PERIOD`.
 pub const DEFAULT_ATTEMPTS: u32 = 10;

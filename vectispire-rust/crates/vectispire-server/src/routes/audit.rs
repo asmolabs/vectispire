@@ -12,7 +12,7 @@ use vectispire_domain::audit::verify_chain;
 use vectispire_domain::audit_mirror;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::siem::{CefEvent, SecurityEventType};
-use vectispire_domain::text::non_blank;
+use vectispire_kernel::text::non_blank;
 use vectispire_storage::audit::{self, Filter, StoredEntry};
 
 const DEFAULT_LIMIT: u32 = 50;

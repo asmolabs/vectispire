@@ -2,8 +2,8 @@
 //! named to its owner by `public_id`, never by that key ([`SessionId`]).
 
 use crate::{Database, Result, StorageError, flag, on};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::session::{Assurance, LiveSession, SessionId};
+use vectispire_kernel::instant::Instant;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Session {
@@ -62,7 +62,7 @@ pub struct Origin<'a> {
 }
 
 pub async fn insert(db: &Database, session: &Session, origin: Origin<'_>) -> Result<()> {
-    use vectispire_domain::text::truncate_utf16;
+    use vectispire_kernel::text::truncate_utf16;
     on!(db, |pool, engine| {
         sqlx::query(&engine.sql(
             "insert into t_session (token_hash, public_id, user_id, created_at, last_seen_at, expires_at, user_agent, ip_address, second_factor)

@@ -12,15 +12,15 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Mutex;
 use vectispire_crypto::{Context, EncryptionKey};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::{FindingType, Severity};
+use vectispire_domain::notification_channel::ChannelKind;
 use vectispire_domain::notifications::{
-    ChannelKind, MailRelay, Payload, discord_embed, jackson_json, setting, signature, slack_blocks,
-    teams_card,
+    MailRelay, Payload, discord_embed, jackson_json, setting, signature, slack_blocks, teams_card,
 };
 use vectispire_domain::observation::{Observation, ObservedFinding};
 use vectispire_domain::outbound::Policy;
 use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+use vectispire_kernel::instant::Instant;
 use vectispire_server::kms::Kms;
 use vectispire_server::notify::{self, Channels, HANDLED, Undelivered};
 use vectispire_server::send::{JsonPost, JsonRequest, SendError, Sent};

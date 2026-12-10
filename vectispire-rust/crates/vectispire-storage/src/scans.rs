@@ -3,12 +3,12 @@
 
 use crate::narrowing::targets_in;
 use crate::{Database, Engine, InTransaction, Result, StorageError, flag, on};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::scan_view::{FindingView, QueuedScan, ScanRecord};
 use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::instant::Instant;
 
 /// What a scan's detail shows of its findings: the most severe five hundred.
 pub const MAX_FINDINGS: i64 = 500;

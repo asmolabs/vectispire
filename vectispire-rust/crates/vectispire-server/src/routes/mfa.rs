@@ -33,10 +33,10 @@ use vectispire_domain::mfa::{
     Presented, ReplacementRefusal, sentences,
 };
 use vectispire_domain::problem::ProblemCode;
-use vectispire_domain::secret::Secret;
 use vectispire_domain::session::{Assurance, Standing};
 use vectispire_domain::siem::SecurityEventType;
-use vectispire_domain::text::java_trim;
+use vectispire_kernel::secret::Secret;
+use vectispire_kernel::text::java_trim;
 use vectispire_storage::audit::Record;
 use vectispire_storage::mfa::{self as store, ChallengeOrigin};
 use vectispire_storage::sessions as session_store;
@@ -62,7 +62,7 @@ const ACCOUNT_MISSING: &str = "Account not found.";
 pub(super) enum Challenge {
     Issued(Secret),
     /// The account's second factor is locked for this long: no challenge.
-    Locked(vectispire_domain::instant::Duration),
+    Locked(vectispire_kernel::instant::Duration),
     /// Ten thousand challenges already wait: refused rather than grown. Transient by construction.
     Saturated,
 }

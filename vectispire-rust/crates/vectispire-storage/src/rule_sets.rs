@@ -10,9 +10,9 @@
 
 use crate::{Database, InTransaction, Result, on, within};
 use std::collections::BTreeMap;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::rule_set::{AcceptedSet, ActiveSet, RuleSetSummary};
 use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+use vectispire_kernel::instant::Instant;
 
 /// The columns a listing shows.
 const SUMMARY: &str = "id, name, content_hash, rule_count, file_count, size_bytes, uploaded_by, uploaded_at, activation_note";

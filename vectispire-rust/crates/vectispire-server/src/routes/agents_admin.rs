@@ -159,7 +159,7 @@ pub async fn pin_signing_key(
     let id = agent_id(&raw)?;
     let agent = store::find(&state.db, id).await?.ok_or_else(not_found)?;
     let supplied =
-        vectispire_domain::text::java_trim(body.public_key.as_deref().unwrap_or("")).to_owned();
+        vectispire_kernel::text::java_trim(body.public_key.as_deref().unwrap_or("")).to_owned();
     let (pinned, private_key, said) = if supplied.is_empty() {
         let said = format!(
             "Result-signing key removed for agent {}: its results are accepted on its API key alone, and it is handed no \

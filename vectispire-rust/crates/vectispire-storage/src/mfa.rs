@@ -9,9 +9,9 @@
 //! counted by the database (`count_attempt`), never read, incremented and written back.
 
 use crate::{Database, Result, flag, on};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::mfa::CHALLENGES_PER_ACCOUNT;
-use vectispire_domain::text::truncate_utf16;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::text::truncate_utf16;
 
 /// An account's second factor as stored: sealed values, opened by the caller with its keys.
 #[derive(Clone, PartialEq, Eq)]

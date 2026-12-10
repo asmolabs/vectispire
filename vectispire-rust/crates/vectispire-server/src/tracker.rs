@@ -23,20 +23,20 @@ use crate::state::AppState;
 use std::sync::Mutex;
 use vectispire_crypto::{Context, SecretState, is_ciphertext};
 use vectispire_domain::audit::AuditOperation;
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::pinned_ca::{PinnedCa, Refused};
-use vectispire_domain::secret::Secret;
 use vectispire_domain::settings::{
     Setting, Snapshot, TOKEN_CHECKED_AT, TOKEN_REFUSED, TOKEN_REPORTED_EXPIRY, TicketTokenState,
 };
 use vectispire_domain::target::ScanTarget;
-use vectispire_domain::tickets::TicketProvider;
+use vectispire_domain::ticket_provider::TicketProvider;
 use vectispire_domain::tickets::sweep::{ActivePolicies, closed_description};
 use vectispire_domain::tickets::token::{self, Notice, TokenAlert};
 use vectispire_domain::tickets::tracker::{
     self, Closing, MAX_TICKETS_PER_SWEEP, RESOLVED_BY_SCAN, Ticket, TicketableIssue, TrackerConfig,
     TrackerFailure, TrackerMethod, TrackerRequest,
 };
+use vectispire_kernel::instant::{Duration, Instant};
+use vectispire_kernel::secret::Secret;
 use vectispire_storage::audit::Record;
 use vectispire_storage::{issue_tickets, settings_admin, tracker_token};
 

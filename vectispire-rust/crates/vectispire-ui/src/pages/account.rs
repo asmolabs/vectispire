@@ -18,7 +18,7 @@ use crate::i18n::access::AccessWords;
 use crate::session::{Session, SessionNotice, use_notice, use_session};
 use dioxus::prelude::*;
 use vectispire_domain::mfa::MfaSetup;
-use vectispire_domain::secret::Secret;
+use vectispire_kernel::secret::Secret;
 
 /// Where the enrolment stands.
 #[derive(Debug, Clone, PartialEq)]

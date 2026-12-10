@@ -8,8 +8,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use super::*;
-use crate::instant::Instant;
 use crate::issue::Severity;
+use vectispire_kernel::instant::Instant;
 
 #[rustfmt::skip]
 #[allow(clippy::all)]

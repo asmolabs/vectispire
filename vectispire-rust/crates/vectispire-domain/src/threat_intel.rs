@@ -14,12 +14,12 @@
 //!
 //! **The screens' routes**: camelCase; the audit sentences, the states and the stored values are Java's.
 
-use crate::instant::Instant;
 use crate::json_tree::JsonNode;
 use crate::target::TargetKind;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Read as _;
+use vectispire_kernel::instant::Instant;
 
 /// `last_error` and `epss_error` are 500 wide.
 pub const ERROR_MAX: usize = 500;
@@ -116,10 +116,10 @@ impl KevCatalog {
             let JsonNode::Text(id) = entry.path("cveID") else {
                 continue;
             };
-            let cve = crate::text::java_trim(id).to_uppercase();
+            let cve = vectispire_kernel::text::java_trim(id).to_uppercase();
             if is_cve(&cve) && seen.insert(cve.clone()) {
                 let listed = match entry.path("dateAdded") {
-                    JsonNode::Text(text) => day(crate::text::java_trim(text)),
+                    JsonNode::Text(text) => day(vectispire_kernel::text::java_trim(text)),
                     _ => None,
                 };
                 added.push((cve, listed));
@@ -140,13 +140,16 @@ impl KevCatalog {
             )));
         }
         let version = match payload.path("catalogVersion") {
-            JsonNode::Text(v) if !crate::text::java_strip(v).is_empty() => {
-                Some(crate::text::java_trim(v).chars().take(32).collect())
-            }
+            JsonNode::Text(v) if !vectispire_kernel::text::java_strip(v).is_empty() => Some(
+                vectispire_kernel::text::java_trim(v)
+                    .chars()
+                    .take(32)
+                    .collect(),
+            ),
             _ => None,
         };
         let released = match payload.path("dateReleased") {
-            JsonNode::Text(t) => Instant::parse(crate::text::java_trim(t)).ok(),
+            JsonNode::Text(t) => Instant::parse(vectispire_kernel::text::java_trim(t)).ok(),
             _ => None,
         };
         Ok(Self {
@@ -224,8 +227,11 @@ fn header(line: Option<&str>) -> Result<EpssHeader, UnreadableFeed> {
         let Some((key, value)) = pair.split_once(':') else {
             continue;
         };
-        let value = crate::text::java_trim(value);
-        match crate::text::java_trim(key).to_lowercase().as_str() {
+        let value = vectispire_kernel::text::java_trim(value);
+        match vectispire_kernel::text::java_trim(key)
+            .to_lowercase()
+            .as_str()
+        {
             "model_version" => version = (!value.is_empty()).then(|| value.to_owned()),
             "score_date" => date = epss_instant(value),
             _ => {}
@@ -248,7 +254,7 @@ fn header(line: Option<&str>) -> Result<EpssHeader, UnreadableFeed> {
 }
 
 fn probability(field: &str, column: &str, number: usize) -> Result<f64, UnreadableFeed> {
-    let trimmed = crate::text::java_trim(field);
+    let trimmed = vectispire_kernel::text::java_trim(field);
     let value: f64 = trimmed
         .parse()
         .map_err(|_| UnreadableFeed(format!("line {number}: the {column} is not a number")))?;
@@ -328,9 +334,9 @@ impl EpssFile {
             Some((n, l)) => Some(ascii(n, &l)?),
             None => None,
         };
-        if !columns
-            .is_some_and(|c| crate::text::java_trim(&c).to_lowercase() == "cve,epss,percentile")
-        {
+        if !columns.is_some_and(|c| {
+            vectispire_kernel::text::java_trim(&c).to_lowercase() == "cve,epss,percentile"
+        }) {
             return Err(UnreadableFeed(
                 "the second line is not the header \"cve,epss,percentile\": it is not the EPSS file".to_owned(),
             ));
@@ -338,7 +344,7 @@ impl EpssFile {
         let mut scores = Vec::new();
         for (number, line) in lines {
             let line = ascii(number, &line)?;
-            if crate::text::java_strip(&line).is_empty() {
+            if vectispire_kernel::text::java_strip(&line).is_empty() {
                 continue;
             }
             if scores.len() == EPSS_MAX_ROWS {
@@ -353,7 +359,7 @@ impl EpssFile {
                     fields.len()
                 )));
             }
-            let cve = crate::text::java_trim(fields[0]).to_uppercase();
+            let cve = vectispire_kernel::text::java_trim(fields[0]).to_uppercase();
             if !is_cve(&cve) {
                 return Err(UnreadableFeed(format!(
                     "line {number} does not begin with a CVE identifier"
@@ -610,36 +616,42 @@ impl ThreatIntelStatus {
 /// long after an attempt a failed one is retried — Java's `REFRESH_AFTER` and `RETRY_AFTER`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Freshness {
-    pub refresh_after: crate::instant::Duration,
-    pub retry_after: crate::instant::Duration,
+    pub refresh_after: vectispire_kernel::instant::Duration,
+    pub retry_after: vectispire_kernel::instant::Duration,
 }
 
 /// CISA publishes on working days, sometimes twice: six hours bound how late a newly listed CVE reaches
 /// the SIEM. The retry is under the hourly turn, so the turn's own drift never skips one, and above zero,
 /// so several instances ask once between them rather than once each.
 pub const KEV_FRESHNESS: Freshness = Freshness {
-    refresh_after: crate::instant::Duration::hours(6),
-    retry_after: crate::instant::Duration::minutes(30),
+    refresh_after: vectispire_kernel::instant::Duration::hours(6),
+    retry_after: vectispire_kernel::instant::Duration::minutes(30),
 };
 
 /// FIRST publishes once a day; 23 hours rather than 24 because the hourly turn drifts later each time, by
 /// the time it takes to run, and a full day would slip a turn every day. A failure is retried every turn
 /// but one.
 pub const EPSS_FRESHNESS: Freshness = Freshness {
-    refresh_after: crate::instant::Duration::hours(23),
-    retry_after: crate::instant::Duration::minutes(50),
+    refresh_after: vectispire_kernel::instant::Duration::hours(23),
+    retry_after: vectispire_kernel::instant::Duration::minutes(50),
 };
 
 impl Freshness {
     /// A turn at `now` reads again what was synchronised before this instant…
     #[must_use]
-    pub fn stale_before(self, now: crate::instant::Instant) -> crate::instant::Instant {
+    pub fn stale_before(
+        self,
+        now: vectispire_kernel::instant::Instant,
+    ) -> vectispire_kernel::instant::Instant {
         now - self.refresh_after
     }
 
     /// …unless an attempt was made after this one.
     #[must_use]
-    pub fn retry_before(self, now: crate::instant::Instant) -> crate::instant::Instant {
+    pub fn retry_before(
+        self,
+        now: vectispire_kernel::instant::Instant,
+    ) -> vectispire_kernel::instant::Instant {
         now - self.retry_after
     }
 }
@@ -901,10 +913,9 @@ impl FleetSummary {
         let mut ranked: Vec<PrioritizedIssue> = rows
             .into_iter()
             .map(|row| {
-                let record = row
-                    .identifier
-                    .as_deref()
-                    .and_then(|id| intel.get(&crate::text::java_trim(id).to_lowercase()));
+                let record = row.identifier.as_deref().and_then(|id| {
+                    intel.get(&vectispire_kernel::text::java_trim(id).to_lowercase())
+                });
                 let kev = row.kev || record.is_some_and(|r| r.kev);
                 let epss = row.epss.or_else(|| record.and_then(|r| r.epss_score));
                 if kev {
@@ -996,7 +1007,7 @@ impl Exploitation {
     /// Whether `identifier` is a CVE the catalogue could list.
     #[must_use]
     pub fn names_a_cve(identifier: Option<&str>) -> bool {
-        identifier.is_some_and(|id| is_cve(&crate::text::java_trim(id).to_uppercase()))
+        identifier.is_some_and(|id| is_cve(&vectispire_kernel::text::java_trim(id).to_uppercase()))
     }
 }
 

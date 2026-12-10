@@ -6,9 +6,9 @@
 //! signature covered, as a JSON object.
 
 use super::Claimed;
-use crate::instant::{Duration, Instant};
 use serde::Deserialize;
 use serde_json::{Map, Value};
+use vectispire_kernel::instant::{Duration, Instant};
 
 /// Spring's `clockSkew`, for the expiry, the issue time and `nbf`: sixty seconds either way.
 pub const CLOCK_SKEW: Duration = Duration::seconds(60);

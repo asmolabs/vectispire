@@ -9,8 +9,8 @@
 
 use crate::cosign::PublicKey;
 use std::collections::BTreeSet;
-use vectispire_domain::instant::Instant;
-use vectispire_domain::signing::KeyStatus;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::signing::KeyStatus;
 
 /// A public half signed with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,7 +104,7 @@ impl Record {
     #[must_use]
     pub fn read(row: Option<&str>) -> Self {
         let mut record = Self::default();
-        let Some(row) = row.map(vectispire_domain::text::java_trim) else {
+        let Some(row) = row.map(vectispire_kernel::text::java_trim) else {
             return record;
         };
         for line in java_lines(row).filter(|l| !is_java_blank(l)) {
@@ -148,7 +148,7 @@ fn java_lines(text: &str) -> impl Iterator<Item = &str> {
 
 fn is_java_blank(line: &str) -> bool {
     line.chars()
-        .all(vectispire_domain::text::is_java_whitespace)
+        .all(vectispire_kernel::text::is_java_whitespace)
 }
 
 /// What [`reconcile`] needs to know of the instance.

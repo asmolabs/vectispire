@@ -12,10 +12,10 @@ use vectispire_domain::report_plugins::ReportPluginView;
 use vectispire_domain::rule_set::{
     Activated, Coverage, RuleSetSummary, TriageImpact, UploadRequest, Uploaded,
 };
-use vectispire_domain::secret::Secret;
 use vectispire_domain::settings::{
     Catalogue, Credential, CredentialState, TicketTokenState, Updated,
 };
+use vectispire_kernel::secret::Secret;
 
 /// The route of a credential written by its own route.
 const fn credential_path(credential: Credential) -> &'static str {

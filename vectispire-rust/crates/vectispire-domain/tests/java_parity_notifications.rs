@@ -10,12 +10,12 @@
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
-use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::{FindingType, Severity};
 use vectispire_domain::notifications::{
     Detail, NotifiableIssue, Payload, Selection, discord_embed, jackson_json, signature,
     slack_blocks, teams_card,
 };
+use vectispire_kernel::instant::Instant;
 
 // ---- the output of parity/Notifications.java ----
 const HMAC_KEY_1_X: &str = "fc4913c41a7bf793267e2a384f3261c9436ec2cd097bd745e7b0d99113f510ec";

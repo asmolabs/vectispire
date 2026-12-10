@@ -15,8 +15,8 @@ use vectispire_domain::checklists::measurement::{
     ChangeReviewEvidence, EvidenceStatus, Figure, Look, Measurement, MergedChange, NoDataReason,
     RepositoryEvidence, ReviewHistory, ReviewSettings, Source,
 };
-use vectispire_domain::instant::Instant;
 use vectispire_domain::scan_artifacts::ScanArtifacts;
+use vectispire_kernel::instant::Instant;
 
 /// What a document's string member may hold.
 const TRICKY: &str = "q\"\\/\u{1}\u{1f}\u{b}\u{8}\u{c}\r\t\n\u{7f}é\u{2028}😀";

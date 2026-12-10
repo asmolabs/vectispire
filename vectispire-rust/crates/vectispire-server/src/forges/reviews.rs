@@ -29,16 +29,16 @@ use vectispire_crypto::{Context, SecretState};
 use vectispire_domain::checklists::measurement::{
     ChangeReviewEvidence, MergedChange, ReviewHistory, ReviewSettings,
 };
-use vectispire_domain::digest::sha256_hex;
 use vectispire_domain::forges::listing::path_segment;
 use vectispire_domain::forges::reviews::{
     self as rules, GithubSettings, GitlabPush, ReviewBounds, ReviewState, UNLINKED, Wanted,
     elements, instant, int, non_blank, path, plain_text, text,
 };
 use vectispire_domain::forges::{ForgeKind, GITHUB_API_VERSION, policy_of};
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::repository_url;
-use vectispire_domain::secret::Secret;
+use vectispire_kernel::digest::sha256_hex;
+use vectispire_kernel::instant::{Duration, Instant};
+use vectispire_kernel::secret::Secret;
 use vectispire_storage::forge_reviews::{self as store, Link, Written};
 use vectispire_storage::{forges, integrations};
 

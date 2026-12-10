@@ -18,11 +18,11 @@
 //! scan folding the same issue read it again rather than put it back.
 
 use crate::{Database, Result, on, siem};
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::issue::{Severity, TriageStatus};
 use vectispire_domain::siem::{LateIssue, sla_breach};
 use vectispire_domain::sla::{RemediationSla, WINDOWS};
 use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+use vectispire_kernel::instant::{Duration, Instant};
 
 /// How far back a passed deadline is still announced: longer than any outage the turn should outlive. A
 /// deadline missed by more is a figure on the compliance report, not a fresh alarm.

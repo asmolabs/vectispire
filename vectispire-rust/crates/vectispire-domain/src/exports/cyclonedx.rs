@@ -11,12 +11,12 @@ use super::exportable::IssueRecord;
 use super::java::{
     abs_hash, compare_case_insensitive, compare_utf16, hash_map_order, is_cve, present,
 };
-use crate::instant::Instant;
 use crate::inventory::completion::Origin;
 use crate::scan_view::ScanRecord;
 use crate::target::ScanTarget;
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap, HashSet};
+use vectispire_kernel::instant::Instant;
 
 pub const BOM_FORMAT: &str = "CycloneDX";
 pub const SPEC_VERSION: &str = "1.5";

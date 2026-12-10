@@ -9,7 +9,7 @@ mod control_plane;
 pub use control_plane::{ControlPlaneUrl, UnusableControlPlane};
 
 use std::time::Duration;
-use vectispire_domain::secret::Secret;
+use vectispire_kernel::secret::Secret;
 use vectispire_scanning::config::{ExecutorConfig, Refused, parse_duration};
 
 #[derive(Debug, thiserror::Error)]
@@ -282,7 +282,7 @@ fn trust(
     }
     PinnedCa::parse(
         &pem,
-        vectispire_domain::instant::Instant::now(),
+        vectispire_kernel::instant::Instant::now(),
         Subject::CONTROL_PLANE,
     )
     .map(Some)

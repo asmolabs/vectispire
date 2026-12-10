@@ -8,9 +8,9 @@
 //! the MAC, or an attacker rewrites it freely and the receiver's replay window is theirs. The body signed is
 //! the body sent — the encoded bytes, never an object serialized a second time.
 
-use crate::digest::hmac_sha256_hex;
-use crate::instant::Instant;
-use crate::text::non_blank;
+use vectispire_kernel::digest::hmac_sha256_hex;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::text::non_blank;
 
 /// `sha256=<hex>`, prefixed so a second algorithm can be added without ambiguity.
 pub const SIGNATURE_HEADER: &str = "X-Vectispire-Signature";

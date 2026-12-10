@@ -12,7 +12,7 @@ use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_domain::agent::AgentId;
 use vectispire_domain::agent_admin::{AgentSummary, ChangeRequest, DeclareRequest};
-use vectispire_domain::secret::Secret;
+use vectispire_kernel::secret::Secret;
 
 /// What a row's button asks of the page.
 #[derive(Debug, Clone, PartialEq)]

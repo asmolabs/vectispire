@@ -14,7 +14,7 @@ use axum::http::StatusCode;
 use std::sync::Arc;
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::grants::{self, GrantRequest, TargetGrant};
-use vectispire_domain::notifications::ChannelKind;
+use vectispire_domain::notification_channel::ChannelKind;
 use vectispire_domain::outbound::Policy;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::problem::ProblemCode;
@@ -22,7 +22,7 @@ use vectispire_domain::team::{
     self, TeamChange, TeamChannel, TeamInputError, TeamName, TeamRequest, TeamSummary,
     WebhookRequest,
 };
-use vectispire_domain::text::java_trim;
+use vectispire_kernel::text::java_trim;
 use vectispire_storage::teams::ChannelWrite;
 use vectispire_storage::{grants as grant_store, notifications as notification_store, teams};
 

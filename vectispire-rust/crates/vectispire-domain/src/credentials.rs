@@ -10,12 +10,13 @@
 //! a token's host as `RepositoryUrl.normalizeHost` writes it (a repository's URL is compared with it), and
 //! the refusals' sentences and the audit's.
 
-use crate::instant::Instant;
 use crate::repository_url::{HostError, HostName};
-use crate::secret::Secret;
-use crate::text::{is_java_whitespace, java_trim};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+pub use vectispire_kernel::encryption::EncryptionState;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::secret::Secret;
+use vectispire_kernel::text::{is_java_whitespace, java_trim};
 
 /// The width of a credential's name and a token's username (`varchar(255)`).
 pub const NAME_LENGTH: usize = 255;
@@ -197,17 +198,6 @@ impl TryFrom<&GitTokenRequest> for NewGitToken {
             username: (!username.is_empty()).then(|| username.to_owned()),
             token: Secret::new(token),
         })
-    }
-}
-
-wire_enum! {
-    /// Whether the configured keys still open a stored secret. A column and not a log line: a secret
-    /// only the previous key opens has not finished being rotated, and one no key opens fails the next
-    /// clone that needs it — hours later, in an agent.
-    pub enum EncryptionState {
-        Current => "current",
-        PreviousKey => "previous_key",
-        Unreadable => "unreadable",
     }
 }
 

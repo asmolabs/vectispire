@@ -64,7 +64,7 @@ impl ApiError {
     /// A 429 saying how long to wait, in whole seconds and at least one — `Retry-After`, and
     /// `retryAfterSeconds` in the problem, where the sign-in screen reads it.
     #[must_use]
-    pub fn throttled(code: ProblemCode, wait: vectispire_domain::instant::Duration) -> Self {
+    pub fn throttled(code: ProblemCode, wait: vectispire_kernel::instant::Duration) -> Self {
         let seconds = u64::try_from(wait.whole_seconds()).unwrap_or(0).max(1);
         Self {
             retry_after_seconds: Some(seconds),

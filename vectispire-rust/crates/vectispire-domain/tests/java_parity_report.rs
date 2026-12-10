@@ -10,13 +10,13 @@
 #![allow(clippy::expect_used)]
 
 use vectispire_domain::checklists::document_zip;
-use vectispire_domain::digest::sha256_hex;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::report_package::{
     CLAIM, Export, Output, PAYLOAD_TYPE, Plugin, Predicate, Producer, Project, Provenance,
     Requester, Run, Signer, package,
 };
 use vectispire_domain::signing::{DsseEnvelope, DsseSignature};
+use vectispire_kernel::digest::sha256_hex;
+use vectispire_kernel::instant::Instant;
 
 pub const KEYLESS_STATEMENT: &str = r#"{"_type":"https://in-toto.io/Statement/v1","subject":[{"name":"summary.csv","digest":{"sha256":"588da354aaf5a9528aaa0b2e07656c2e3291faa6e13ceb7979f7d0e18b1697cb"}}],"predicateType":"https://vectispire.dev/report-provenance/v1","predicate":{"run":{"id":7,"requestedAt":"2026-06-01T12:00:00.123456Z","startedAt":"2026-06-01T12:00:01Z","exportedAt":"2026-06-01T12:00:02.500Z","finishedAt":"2026-06-01T12:00:09.000001Z"},"project":{"id":12,"name":"Caisse « Été » \"v2\""},"requester":{"accountId":3,"displayName":"Ada Lovelace"},"plugin":{"id":"acme-csv","manifestDigest":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","image":"ghcr.io/acme/reports@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","imageDigest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","signer":{"identity":"https://github.com/acme/reports/.github/workflows/release.yml@refs/tags/v1","issuer":"https://token.actions.githubusercontent.com","publicKeySha256":null}},"export":{"schema":"vectispire-project-export","schemaVersion":"1.1","id":"export-1","sha256":"87c3a83f6b8b6117aa4374f9f279d4d771ad84ba8d06d8355c8bebfc7a0fa6a5","size":38},"output":{"name":"summary.csv","mediaType":"text/csv","sha256":"588da354aaf5a9528aaa0b2e07656c2e3291faa6e13ceb7979f7d0e18b1697cb","size":18},"producer":{"productVersion":"1.0.0","signingKeyId":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"},"claim":"This installation gave this export, of this project, at this instant, to this image, verified as built by this signer, at the request of this account, and these are the bytes the image wrote. It does not claim the document is a true rendering of the export: the export is kept, and rendering it again with the same image checks that."}}"#;
 pub const KEYLESS_ENTRY_0_NAME: &str = r#"summary.csv"#;

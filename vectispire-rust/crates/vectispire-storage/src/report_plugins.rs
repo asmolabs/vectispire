@@ -8,10 +8,10 @@
 
 use crate::{Database, InTransaction, Result, StorageError, flag, on, within};
 use vectispire_domain::account_admin::AccountGesture;
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::report_plugins::{
     ManifestStatus, ReportPluginManifest, ReportPluginManifestView, ReportPluginRefusal,
 };
+use vectispire_kernel::instant::{Duration, Instant};
 
 /// A registry row.
 #[derive(Debug, Clone, PartialEq, Eq)]

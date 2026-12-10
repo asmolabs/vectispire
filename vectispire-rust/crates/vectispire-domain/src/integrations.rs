@@ -9,10 +9,10 @@
 //! V94 seeded every integration of its day, enabled; one added later reads off until a governor enables it,
 //! so an upgrade never widens what an installation reaches.
 
-use crate::instant::Instant;
 use crate::settings::{Setting, Snapshot};
 use crate::siem::SiemProtocol;
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::instant::Instant;
 
 wire_enum! {
     /// What kind of system an integration is: its key's first segment.
@@ -318,7 +318,7 @@ pub fn switched_sentence(integration: Integration, enabled: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::notifications::ChannelKind;
+    use crate::notification_channel::ChannelKind;
 
     #[test]
     fn the_registry_names_each_adapters_own_key() {

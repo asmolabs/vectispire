@@ -15,7 +15,7 @@ use crate::i18n::shell::Words;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use std::future::Future;
-use vectispire_domain::secret::Secret;
+use vectispire_kernel::secret::Secret;
 
 /// A read from the server, as a screen holds it: `None` while it runs.
 pub type Load<T, E = ApiFailure> = Resource<Result<T, E>>;

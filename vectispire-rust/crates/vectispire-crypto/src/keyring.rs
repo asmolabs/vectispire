@@ -8,7 +8,7 @@
 
 use crate::cipher::{Decrypted, SecretState, open, seal};
 use crate::{Context, EncryptionKey};
-use vectispire_domain::secret::Secret;
+use vectispire_kernel::secret::Secret;
 
 /// Why nothing was sealed.
 #[derive(Debug, thiserror::Error)]

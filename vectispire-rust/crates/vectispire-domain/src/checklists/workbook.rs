@@ -20,11 +20,11 @@
 
 use super::Invalid;
 use super::cells::{CellRange, CellRef, CellValue, ListValidation, MAX_COLUMN, MAX_ROW, Sheet};
-use crate::digest::sha256_hex;
 use crate::imports::InvalidReport;
 use crate::imports::safe_xml::{self, Budget, Doctype, Element, Handler};
 use crate::imports::zip::{Archive, Counter, Header, Unreadable};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use vectispire_kernel::digest::sha256_hex;
 
 /// Excel's own ceiling on a cell's text; longer was not written by Excel.
 pub const MAX_CELL_TEXT: usize = 32_767;
@@ -135,16 +135,20 @@ impl Workbook {
     /// literal list, a range on a sheet of this workbook, or a defined name standing for one.
     #[must_use]
     pub fn list_values(&self, validation: &ListValidation, on: &Sheet) -> Vec<String> {
-        self.values(crate::text::java_strip(&validation.source), on, 0)
+        self.values(
+            vectispire_kernel::text::java_strip(&validation.source),
+            on,
+            0,
+        )
     }
 
     fn values(&self, formula: &str, on: &Sheet, indirections: u8) -> Vec<String> {
         let source = formula
             .strip_prefix('=')
-            .map_or(formula, crate::text::java_strip);
+            .map_or(formula, vectispire_kernel::text::java_strip);
         let mut words: Vec<String> = Vec::new();
         let mut keep = |word: &str| {
-            let word = crate::text::java_strip(word);
+            let word = vectispire_kernel::text::java_strip(word);
             if !word.is_empty() && !words.iter().any(|w| w == word) {
                 words.push(word.to_owned());
             }
@@ -235,7 +239,7 @@ fn clipped(name: &str) -> String {
 /// A part name as the package's index keys it: no leading slash, percent-escapes decoded, lower case.
 #[must_use]
 pub fn normalized_name(name: &str) -> String {
-    let stripped = crate::text::java_strip(name).trim_start_matches('/');
+    let stripped = vectispire_kernel::text::java_strip(name).trim_start_matches('/');
     percent_decoded(stripped).to_lowercase()
 }
 
@@ -613,7 +617,7 @@ impl Reader {
                 if name == "definedName"
                     && let Some(defined) = self.name.take()
                 {
-                    let formula = crate::text::java_strip(&self.formula).to_owned();
+                    let formula = vectispire_kernel::text::java_strip(&self.formula).to_owned();
                     match self.names.iter_mut().find(|(n, _)| *n == defined) {
                         Some(existing) => existing.1 = formula,
                         None => self.names.push((defined, formula)),
@@ -759,7 +763,7 @@ impl SheetReader<'_> {
         let literal = &self.value;
         let text = |text: &str| (!text.is_empty()).then(|| CellValue::Text(text.to_owned()));
         let bool_of = |literal: &str| {
-            let v = crate::text::java_strip(literal);
+            let v = vectispire_kernel::text::java_strip(literal);
             CellValue::Bool(v == "1" || v.eq_ignore_ascii_case("true"))
         };
         if self.has_formula {
@@ -771,7 +775,7 @@ impl SheetReader<'_> {
                 }
             });
             return Ok(Some(CellValue::Formula {
-                expression: crate::text::java_strip(&self.formula).to_owned(),
+                expression: vectispire_kernel::text::java_strip(&self.formula).to_owned(),
                 cached,
             }));
         }
@@ -780,7 +784,7 @@ impl SheetReader<'_> {
                 if !self.has_value {
                     return Ok(None);
                 }
-                let digits = crate::text::java_strip(literal);
+                let digits = vectispire_kernel::text::java_strip(literal);
                 let index = (!digits.is_empty()
                     && digits.len() <= 9
                     && digits.bytes().all(|b| b.is_ascii_digit()))
@@ -807,9 +811,9 @@ impl SheetReader<'_> {
             "b" => self.has_value.then(|| bool_of(literal)),
             "e" => self
                 .has_value
-                .then(|| CellValue::Error(crate::text::java_strip(literal).to_owned())),
+                .then(|| CellValue::Error(vectispire_kernel::text::java_strip(literal).to_owned())),
             _ => {
-                let kept = crate::text::java_strip(literal);
+                let kept = vectispire_kernel::text::java_strip(literal);
                 (!kept.is_empty()).then(|| CellValue::Number(kept.to_owned()))
             }
         })
@@ -872,7 +876,7 @@ impl Handler for SheetReader<'_> {
                         cell,
                         (
                             kind.to_owned(),
-                            super::text::clip(crate::text::java_strip(range), 30),
+                            super::text::clip(vectispire_kernel::text::java_strip(range), 30),
                         ),
                     );
                 }
@@ -964,7 +968,8 @@ impl Handler for SheetReader<'_> {
                 if !covered.is_empty() {
                     self.validations.push(ListValidation {
                         ranges: covered,
-                        source: crate::text::java_strip(&self.validation_formula).to_owned(),
+                        source: vectispire_kernel::text::java_strip(&self.validation_formula)
+                            .to_owned(),
                         from_extension: self.within("ext"),
                     });
                 }
@@ -976,7 +981,7 @@ impl Handler for SheetReader<'_> {
 }
 
 fn row_number(literal: &str, what: &str) -> Result<u32, InvalidReport> {
-    let digits = crate::text::java_strip(literal);
+    let digits = vectispire_kernel::text::java_strip(literal);
     digits
         .parse::<u32>()
         .ok()
@@ -1035,13 +1040,14 @@ fn content_types(
             let Some(kind) = element.attribute("ContentType") else {
                 return Ok(());
             };
-            let lower = crate::text::java_strip(kind).to_lowercase();
+            let lower = vectispire_kernel::text::java_strip(kind).to_lowercase();
             if element.name == "Default"
                 && let Some(extension) = element.attribute("Extension")
             {
-                self.0
-                    .defaults
-                    .insert(crate::text::java_strip(extension).to_lowercase(), lower);
+                self.0.defaults.insert(
+                    vectispire_kernel::text::java_strip(extension).to_lowercase(),
+                    lower,
+                );
             } else if element.name == "Override"
                 && let Some(part) = element.attribute("PartName")
             {
@@ -1087,10 +1093,9 @@ fn relationships(part: &Part, budget: &mut Budget) -> Result<Vec<Relationship>, 
                 return Ok(());
             }
             let target = element.attribute("Target");
-            if element
-                .attribute("TargetMode")
-                .is_some_and(|mode| crate::text::java_strip(mode).eq_ignore_ascii_case("external"))
-            {
+            if element.attribute("TargetMode").is_some_and(|mode| {
+                vectispire_kernel::text::java_strip(mode).eq_ignore_ascii_case("external")
+            }) {
                 return Err(InvalidReport(format!(
                     "Part {} points outside the package, at \"{}\"; a template with an external link is not imported, because the document rendered from it is signed.",
                     self.part,
@@ -1100,8 +1105,8 @@ fn relationships(part: &Part, budget: &mut Budget) -> Result<Vec<Relationship>, 
             if let (Some(target), Some(kind)) = (target, element.attribute("Type")) {
                 self.found.push(Relationship {
                     id: element.attribute("Id").unwrap_or("null").to_owned(),
-                    kind: crate::text::java_strip(kind).to_owned(),
-                    target: resolve(&self.owner, crate::text::java_strip(target)),
+                    kind: vectispire_kernel::text::java_strip(kind).to_owned(),
+                    target: resolve(&self.owner, vectispire_kernel::text::java_strip(target)),
                 });
             }
             Ok(())

@@ -2,8 +2,8 @@
 
 use crate::{Database, Result, StorageError, flag, on};
 use vectispire_domain::agent::{self, AgentId, Executors};
-use vectispire_domain::instant::Instant;
-use vectispire_domain::text::truncate_utf16;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::text::truncate_utf16;
 
 /// An agent as the protocol reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -28,12 +28,12 @@ use std::sync::{Arc, Mutex};
 use vectispire_crypto::cosign::{PrivateKeyError, PublicKey, SigningKey};
 use vectispire_crypto::signing_record::{Instance, Known, Record, reconcile};
 use vectispire_crypto::{Context, SecretState, is_ciphertext};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::problem::ProblemCode;
-use vectispire_domain::secret::Secret;
 use vectispire_domain::signing::{
     DsseEnvelope, KeyStatus, PublishedKey, Verification, key_ids, publication_order,
 };
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::secret::Secret;
 use vectispire_storage::Database;
 use vectispire_storage::signing::{self as rows, Row};
 
@@ -98,7 +98,7 @@ impl SigningSettings {
     /// export.
     pub fn new(key: Option<&str>, revoked: &str, adopted: &str) -> Result<Self, SigningError> {
         let revoked = key_ids(revoked);
-        let configured = match key.map(vectispire_domain::text::java_trim) {
+        let configured = match key.map(vectispire_kernel::text::java_trim) {
             Some(text) if !text.is_empty() => {
                 let key = SigningKey::parse(text)?;
                 refuse_revoked(&revoked, &key)?;
@@ -224,7 +224,7 @@ impl SigningKeys {
         let Some(raw) = rows::read(store.db, Row::SealedRecord).await? else {
             return Ok(());
         };
-        let stored = vectispire_domain::text::java_trim(&raw);
+        let stored = vectispire_kernel::text::java_trim(&raw);
         if stored.is_empty() {
             return Ok(());
         }
@@ -561,7 +561,7 @@ impl SigningKeys {
     /// installation sealed for this row — refused whole, and never overwritten.
     async fn open_record(&self, store: Store<'_>, raw: Option<&str>) -> Option<Record> {
         let stored = raw
-            .map(vectispire_domain::text::java_trim)
+            .map(vectispire_kernel::text::java_trim)
             .filter(|s| !s.is_empty());
         let Some(stored) = stored else {
             return Some(Record::default());
@@ -621,7 +621,7 @@ impl SigningKeys {
 
 /// A stored value `String.trim`med, `None` when blank.
 fn stored_text(raw: Option<String>) -> Option<String> {
-    raw.map(|v| vectispire_domain::text::java_trim(&v).to_owned())
+    raw.map(|v| vectispire_kernel::text::java_trim(&v).to_owned())
         .filter(|v| !v.is_empty())
 }
 

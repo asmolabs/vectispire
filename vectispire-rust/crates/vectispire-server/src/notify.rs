@@ -23,17 +23,18 @@ use crate::kms::Kms;
 use crate::mail::{MailError, Relay};
 use crate::send::{JsonPost, JsonRequest, SendError};
 use vectispire_crypto::{Context, SecretState};
-use vectispire_domain::instant::Instant;
+use vectispire_domain::notification_channel::ChannelKind;
 use vectispire_domain::notifications::mail::{self as mail_text, MailContent};
 use vectispire_domain::notifications::token_alert::{self, Queued};
 use vectispire_domain::notifications::{
-    Addressed, ChannelKind, DELIVERED, MailRelay, NotificationSettings, Payload, discord_embed,
-    jackson_json, signature, slack_blocks, teams_card,
+    Addressed, DELIVERED, MailRelay, NotificationSettings, Payload, discord_embed, jackson_json,
+    signature, slack_blocks, teams_card,
 };
 use vectispire_domain::outbound::Policy;
 use vectispire_domain::outbox::{Outgoing, recordable_error};
-use vectispire_domain::secret::Secret;
 use vectispire_domain::target::ScanTarget;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::secret::Secret;
 use vectispire_storage::backlog::Fold;
 use vectispire_storage::{Database, StorageError, notifications as store};
 
@@ -468,7 +469,7 @@ async fn destination(
             .await
             .map_err(|error| Undelivered::storage(&error))?
             // As stored, untrimmed, and gone when blank — Java's `filter(url -> !url.isBlank())`.
-            .filter(|url| vectispire_domain::text::non_blank(Some(url)).is_some())
+            .filter(|url| vectispire_kernel::text::non_blank(Some(url)).is_some())
             .ok_or_else(|| {
                 Undelivered::Gone(format!(
                     "team {team} no longer has a webhook — deleted, or its channel was cleared"

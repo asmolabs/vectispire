@@ -20,8 +20,8 @@ use vectispire_domain::checklists::revision::{CarriedAnswer, CarriedProof};
 use vectispire_domain::checklists::views::{
     AnswerRow, ChecklistRow, EvidenceRow, ItemRow, TemplateRow, VersionRow,
 };
-use vectispire_domain::instant::Instant;
 use vectispire_domain::paging::ListWindow;
+use vectispire_kernel::instant::Instant;
 
 /// Ids bound per statement: every engine stops binding somewhere.
 const BATCH: usize = 1_000;

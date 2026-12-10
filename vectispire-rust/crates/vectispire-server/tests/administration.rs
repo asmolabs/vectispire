@@ -18,8 +18,8 @@ use tower::ServiceExt as _;
 use vectispire_domain::account_admin::{
     self, AccountRefusal, DecidedChange, EmailOutcome, Lockout,
 };
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::role::Role;
+use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_server::clock::Clock;
 use vectispire_server::{AppState, router};
 use vectispire_storage::accounts::{self, Locked};

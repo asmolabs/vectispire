@@ -3,14 +3,14 @@
 //! Java's records carry, under the same names — `isKev` and `isDirectDependency` included — and `null`
 //! where Java writes `null`.
 
-use crate::instant::Instant;
 use crate::issue::{FindingType, IssueState, Severity, TriageStatus};
-use crate::lenient::Lenient;
 use crate::scan::ScanStatus;
 use crate::sla::{RemediationSla, SlaState};
 use crate::target::ScanTarget;
 use crate::target_names::TargetNames;
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 
 /// An issue as it crosses the API: the row's fields, and none of the row.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

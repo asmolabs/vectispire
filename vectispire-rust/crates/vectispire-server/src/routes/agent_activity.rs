@@ -17,7 +17,7 @@ use vectispire_domain::agent_activity::{
     Activity, AgentRow, BuiltInWorkerState, UnroutableLabel, UnservedCredentialedScans,
     last_day_since, unroutable, unserved,
 };
-use vectispire_domain::instant::Instant;
+use vectispire_kernel::instant::Instant;
 use vectispire_storage::agent_activity as store;
 
 async fn agents(state: &AppState) -> ApiResult<Vec<AgentRow>> {

@@ -5,9 +5,9 @@
 //! never a dismissal; an unknown severity is `unknown`; a fix state nobody wrote is `unknown`, never
 //! `fixed`; an unknown directness stays unknown rather than reading as transitive.
 
-use crate::instant::Instant;
 use crate::issue::{FindingType, IssueState, Severity, TriageStatus};
 use crate::target::ScanTarget;
+use vectispire_kernel::instant::Instant;
 
 /// The columns of `t_issue` the exports read, as stored.
 #[derive(Debug, Clone, PartialEq)]

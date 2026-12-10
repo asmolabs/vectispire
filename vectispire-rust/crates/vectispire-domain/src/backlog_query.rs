@@ -5,10 +5,10 @@
 //! visibility beside it, never inside it — a filter the request supplies is a filter the request can
 //! omit.
 
-use crate::instant::Instant;
 use crate::issue::{FindingType, IssueState, Severity};
 use crate::query_param::{self, Unconvertible};
-use crate::text::java_trim;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::text::java_trim;
 
 /// The page ceiling. A larger `limit` is brought within, not refused — Java's rule on this route.
 pub const MAX_PAGE_SIZE: i32 = 500;
@@ -183,7 +183,7 @@ fn wire_list<T: std::fmt::Display>(values: &[T]) -> String {
 
 /// `isBlank`.
 fn blank(value: Option<&str>) -> bool {
-    crate::text::non_blank(value).is_none()
+    vectispire_kernel::text::non_blank(value).is_none()
 }
 
 impl BacklogQuery {
@@ -338,7 +338,9 @@ fn day(
         0,
     )
     .ok_or_else(not_a_date)?;
-    Ok(Some(midnight + crate::instant::Duration::days(days_after)))
+    Ok(Some(
+        midnight + vectispire_kernel::instant::Duration::days(days_after),
+    ))
 }
 
 /// `ISO_LOCAL_DATE`'s shape: a year of four digits — more only behind a sign —, then two-digit month

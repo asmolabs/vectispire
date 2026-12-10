@@ -1,9 +1,9 @@
 //! Issues: their identity across scans, and the vocabularies that describe them.
 
-use crate::digest::sha256_fields;
 use crate::target::ScanTarget;
-use crate::text::{java_strip, java_trim};
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::digest::sha256_fields;
+use vectispire_kernel::text::{java_strip, java_trim};
 
 wire_enum! {
     /// Declared worst first, so the derived order reads "more severe is smaller".
@@ -247,8 +247,8 @@ pub fn tool_fingerprint(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::digest::sha256_hex;
     use crate::target::RepositoryId;
+    use vectispire_kernel::digest::sha256_hex;
 
     const REPO: ScanTarget = ScanTarget::Repository(RepositoryId(42));
 

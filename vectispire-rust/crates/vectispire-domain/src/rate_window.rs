@@ -11,9 +11,9 @@
 //! a subject can spend its allowance at the end of one window and again at the start of the next —
 //! accepted for a limit meant to stop a flood rather than to meter a quota.
 
-use crate::digest::sha256_hex;
-use crate::instant::{Duration, Instant};
 use std::num::NonZeroU32;
+use vectispire_kernel::digest::sha256_hex;
+use vectispire_kernel::instant::{Duration, Instant};
 
 wire_enum! {
     /// The limits counted across instances. The spelling enters every row's key.

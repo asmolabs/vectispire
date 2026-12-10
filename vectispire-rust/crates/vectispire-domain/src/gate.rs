@@ -7,8 +7,8 @@
 
 use crate::issue::{FindingType, GateParticipation, Severity, TriageStatus};
 use crate::scan::ScanStatus;
-use crate::text::java_trim;
 use std::collections::BTreeMap;
+use vectispire_kernel::text::java_trim;
 
 /// What the gate applies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -301,7 +301,7 @@ pub struct GateIssue {
 
 impl GateIssue {
     fn has_published_fix(&self) -> bool {
-        crate::text::non_blank(self.fix_versions.as_deref()).is_some()
+        vectispire_kernel::text::non_blank(self.fix_versions.as_deref()).is_some()
     }
 }
 
@@ -453,8 +453,8 @@ fn is_considered(issue: &GateIssue, policy: &GatePolicy) -> bool {
 use crate::api::{
     AppliedPolicy, GatePolicyView, GateRequest, GateResponse, PolicyRequest, ViolationView,
 };
-use crate::instant::Instant;
 use crate::target::ScanTarget;
+use vectispire_kernel::instant::Instant;
 
 /// What a stored policy applies to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -586,7 +586,7 @@ impl TryFrom<&PolicyRequest> for GatePolicy {
         let severity = body
             .fail_on_severity
             .as_deref()
-            .filter(|s| !crate::text::java_strip(s).is_empty())
+            .filter(|s| !vectispire_kernel::text::java_strip(s).is_empty())
             .ok_or(PolicyRequestError::SeverityRequired)?;
         let required =
             |value: Option<bool>, field| value.ok_or(PolicyRequestError::Required(field));

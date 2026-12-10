@@ -14,10 +14,10 @@
 //! `Instant.toString()` writes them. The JSON is a screen's: camelCase, the dossier's scan limit 1 to 200.
 
 use crate::exports::csv::neutralize;
-use crate::instant::Instant;
 use crate::target::redact_url;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use vectispire_kernel::instant::Instant;
 
 /// The scans a trail reads, at most: a report, not a feed.
 pub const MAX_SCANS: u32 = 200;
@@ -95,7 +95,7 @@ pub struct RepositoryHistory {
 }
 
 fn present(value: Option<&String>) -> bool {
-    value.is_some_and(|v| !crate::text::java_strip(v).is_empty())
+    value.is_some_and(|v| !vectispire_kernel::text::java_strip(v).is_empty())
 }
 
 impl From<&RepositoryFacts> for RepositoryHistory {

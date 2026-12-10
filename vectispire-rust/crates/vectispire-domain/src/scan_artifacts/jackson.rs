@@ -6,12 +6,13 @@
 //! `null`, `""` and `"null"` as `0` and `12.7` as `12`; an enumeration reads its constant's *name* and
 //! its *ordinal*; a string field takes a number or a boolean as its text. Every rule was measured on
 //! Jackson 2.22.4 — the version `libs.versions.toml` pins — against the Java records themselves, and
-//! the cases are carried in `scan_artifacts`'s tests. Writing is [`crate::jackson_json`]'s. What a document Java refuses must be refused
+//! the cases are carried in `scan_artifacts`'s tests. Writing is [`vectispire_kernel::jackson_json`]'s. What a document Java refuses must be refused
 //! here, or an agent's malformed body is ingested by one control plane and refused by the other.
 
 use super::Unreadable;
-use crate::text::java_trim;
 use serde_json::{Map, Number, Value};
+use vectispire_kernel::jackson_json::java_double_text;
+use vectispire_kernel::text::java_trim;
 
 pub(super) type Read<T> = Result<T, Unreadable>;
 
@@ -234,86 +235,6 @@ pub(crate) fn java_number_text(number: &Number) -> String {
         (None, Some(whole), _) => whole.to_string(),
         (None, None, Some(real)) => java_double_text(real),
         (None, None, None) => number.to_string(),
-    }
-}
-
-/// `Double.toString`: the shortest decimal that reads back as the same double, written plainly with
-/// at least one fraction digit between 10⁻³ and 10⁷, and as `d.dddE±n` outside.
-///
-/// Subnormals are not covered: for one whose shortest decimal has a single digit, the JDK prefers a
-/// closer two-digit one (`4.9E-324` for `Double.MIN_VALUE`, where this writes `5.0E-324`).
-#[must_use]
-pub(crate) fn java_double_text(value: f64) -> String {
-    if value == 0.0 {
-        return if value.is_sign_negative() {
-            "-0.0"
-        } else {
-            "0.0"
-        }
-        .to_owned();
-    }
-    if !value.is_finite() {
-        return if value.is_nan() {
-            "NaN"
-        } else if value > 0.0 {
-            "Infinity"
-        } else {
-            "-Infinity"
-        }
-        .to_owned();
-    }
-    let decimal = Decimal::of(value);
-    let sign = if decimal.negative { "-" } else { "" };
-    let digits = &decimal.digits;
-    let magnitude = value.abs();
-    if (1e-3..1e7).contains(&magnitude) {
-        // Plain: the point after `exponent + 1` digits, padded with zeros on either side.
-        let point = decimal.exponent + 1;
-        let (whole, fraction) = if point <= 0 {
-            let zeros = "0".repeat(usize::try_from(-point).unwrap_or_default());
-            ("0".to_owned(), format!("{zeros}{digits}"))
-        } else {
-            let point = usize::try_from(point).unwrap_or_default();
-            if point >= digits.len() {
-                (
-                    format!("{digits}{}", "0".repeat(point - digits.len())),
-                    "0".to_owned(),
-                )
-            } else {
-                (digits[..point].to_owned(), digits[point..].to_owned())
-            }
-        };
-        format!("{sign}{whole}.{fraction}")
-    } else {
-        let (first, rest) = digits.split_at(1);
-        let rest = if rest.is_empty() { "0" } else { rest };
-        format!("{sign}{first}.{rest}E{}", decimal.exponent)
-    }
-}
-
-/// A finite, non-zero double as its shortest round-tripping decimal: `0.d₁d₂…` written as the digits
-/// `d₁d₂…` and the power of ten of `d₁`.
-pub(crate) struct Decimal {
-    pub negative: bool,
-    /// Significant digits, no leading or trailing zero.
-    pub digits: String,
-    /// The value is `d₁.d₂d₃… × 10^exponent`.
-    pub exponent: i32,
-}
-
-impl Decimal {
-    pub fn of(value: f64) -> Self {
-        // `{:e}` writes the shortest round-tripping digits — the same digits `Double.toString`
-        // chooses for every normal double — as `d.ddde±n`.
-        let text = format!("{:e}", value.abs());
-        let (mantissa, exponent) = text.split_once('e').unwrap_or((text.as_str(), "0"));
-        let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
-        let digits = digits.trim_end_matches('0');
-        Self {
-            negative: value.is_sign_negative(),
-            digits: if digits.is_empty() { "0" } else { digits }.to_owned(),
-            exponent: exponent.parse().unwrap_or_default(),
-        }
     }
 }
 

@@ -13,9 +13,9 @@ use std::net::SocketAddr;
 use std::time::Duration as StdDuration;
 use vectispire_agent::agent::{Agent, Served};
 use vectispire_agent::config::AgentConfig;
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::issue::Severity;
 use vectispire_domain::scan_artifacts::{DependencyFinding, ScanArtifacts, ScanDuration};
+use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_scanning::executor::{ExecutionError, Scripted};
 use vectispire_server::clock::Clock;
 use vectispire_server::{AppState, router};
@@ -310,7 +310,7 @@ async fn the_agent_claims_beats_opens_its_credential_and_its_signed_result_compl
         seen[0]
             .deployment_key
             .as_ref()
-            .map(vectispire_domain::secret::Secret::expose),
+            .map(vectispire_kernel::secret::Secret::expose),
         Some(DEPLOY_KEY)
     );
     assert_eq!(

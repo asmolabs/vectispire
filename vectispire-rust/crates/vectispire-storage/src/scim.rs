@@ -15,12 +15,12 @@ use crate::accounts::Locked;
 use crate::{Database, Engine, InTransaction, Result, StorageError, flag, on, within};
 use sqlx::FromRow;
 use vectispire_domain::account::Username;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::role::Role;
 use vectispire_domain::scim::{
     GroupMember, GroupName, GroupStep, MemberRef, NewProvisionedAccount, Patched,
     ProvisionedAccount, ProvisionedGroup, Replacement, ScimRefusal,
 };
+use vectispire_kernel::instant::Instant;
 
 /// The channel SCIM's membership rows are marked with (`TeamMemberEntity.Origin.SCIM`).
 const ORIGIN: &str = "scim";

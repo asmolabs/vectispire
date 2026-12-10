@@ -8,8 +8,8 @@
 
 use crate::{Database, Result, flag, on};
 use std::collections::BTreeMap;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::target::ScanTarget;
+use vectispire_kernel::instant::Instant;
 
 fn ids(targets: &[ScanTarget]) -> (String, String) {
     let list = |pick: &dyn Fn(&ScanTarget) -> Option<i64>| {

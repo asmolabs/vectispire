@@ -8,7 +8,7 @@
 mod golden;
 
 use serde::Deserialize;
-use vectispire_domain::tickets::TicketProvider;
+use vectispire_domain::ticket_provider::TicketProvider;
 use vectispire_domain::tickets::tracker::{
     github_repository_path, java_one_decimal, reference_path,
 };

@@ -13,10 +13,10 @@
 
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::login_throttle::{
     self, Ceilings, ClientId, MAX_SECOND_FACTOR_FAILURES, SignInLimits, WINDOW,
 };
+use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_storage::{Database, Result, login_attempts};
 
 /// The ceilings this deployment set (`VECTISPIRE_SIGN_IN_*`), and when each spent budget was last said in

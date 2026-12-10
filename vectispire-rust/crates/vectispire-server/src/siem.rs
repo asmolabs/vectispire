@@ -23,18 +23,18 @@ use crate::state::AppState;
 use axum::http::StatusCode;
 use std::sync::Arc;
 use vectispire_crypto::{Context, SecretState, is_ciphertext};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::notifications::jackson_json;
 use vectispire_domain::outbound::Policy;
 use vectispire_domain::pinned_ca::PinnedCa;
 use vectispire_domain::problem::ProblemCode;
-use vectispire_domain::secret::Secret;
 use vectispire_domain::siem::{
     ALLOW_PRIVATE_DESTINATION, CefEvent, Collector, InvalidConfig, LABEL, NOT_DELIVERED,
     QueuedEvent, REFUSED_BY_POLICY, SecurityEventType, SiemConfigRequest, SiemConfigView,
     SiemEndpoint, SiemProtocol, SiemTestRequest, StoredConfig, TestResult, audit_description,
     stop_notice, syslog_message,
 };
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::secret::Secret;
 use vectispire_storage::{Database, StorageError, settings, siem as store};
 
 pub use vectispire_domain::siem::TYPE;
@@ -93,7 +93,7 @@ impl Transports<'_> {
                 // The body the exporter has always sent, so existing receivers keep working.
                 let body = jackson_json(&serde_json::json!({ "cef": cef }));
                 let headers: Vec<(String, String)> = header
-                    .filter(|h| !vectispire_domain::text::java_strip(h).is_empty())
+                    .filter(|h| !vectispire_kernel::text::java_strip(h).is_empty())
                     .map(|h| ("Authorization".to_owned(), h.to_owned()))
                     .into_iter()
                     .collect();
@@ -331,7 +331,7 @@ pub async fn read_header(
     stored: Option<&str>,
 ) -> Result<Option<Secret>, UnreadableHeader> {
     let Some(value) = stored
-        .map(vectispire_domain::text::java_trim)
+        .map(vectispire_kernel::text::java_trim)
         .filter(|v| !v.is_empty())
     else {
         return Ok(None);
@@ -558,7 +558,7 @@ pub async fn test_connection(
     let Some(endpoint) = request
         .endpoint
         .as_deref()
-        .filter(|e| !vectispire_domain::text::java_strip(e).is_empty())
+        .filter(|e| !vectispire_kernel::text::java_strip(e).is_empty())
     else {
         return Ok(TestResult::failed("An endpoint is required."));
     };

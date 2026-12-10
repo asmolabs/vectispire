@@ -7,9 +7,9 @@
 //! verdicts deletes the proof nine months before an annual assessment asks for it. So the payloads read
 //! `retention_keep_per_target` and `retention_max_age_days`, the evidence `evidence_retention_days`.
 
-use crate::instant::{Duration, Instant};
 use crate::target::ScanTarget;
 use std::collections::HashMap;
+use vectispire_kernel::instant::{Duration, Instant};
 
 /// The scans' raw payloads (`sbom`, `cves`): which can be dropped. The summary, the findings and the
 /// issues are kept whatever happens — the normalised projection is the durable record, so dropping a blob

@@ -13,10 +13,10 @@
 
 use crate::agent::{Executor, ExecutorTarget, Executors, labels};
 use crate::agent_admin::is_online;
-use crate::instant::{Duration, Instant};
 use crate::target::TargetKind;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap, HashSet};
+use vectispire_kernel::instant::{Duration, Instant};
 
 /// An agent row as the activity reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,7 +139,7 @@ const fn kind_of(target: ExecutorTarget) -> TargetKind {
 fn required(label: Option<&String>) -> Option<&str> {
     label
         .map(String::as_str)
-        .filter(|l| !crate::text::java_strip(l).is_empty())
+        .filter(|l| !vectispire_kernel::text::java_strip(l).is_empty())
 }
 
 impl Activity {

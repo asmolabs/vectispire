@@ -29,8 +29,8 @@ use std::process::Stdio;
 use std::time::Duration;
 use vectispire_domain::failure::FailureKind;
 use vectispire_domain::repository_url::{self, RepositoryUrl};
-use vectispire_domain::secret::Secret;
 use vectispire_domain::target::redact_url;
+use vectispire_kernel::secret::Secret;
 
 /// What a token is sent as when the forge wants no particular user name.
 pub const TOKEN_USER: &str = "x-access-token";
@@ -128,12 +128,12 @@ pub struct CloneRequest<'a> {
 impl CloneRequest<'_> {
     fn has_key(&self) -> bool {
         self.key
-            .is_some_and(|key| !vectispire_domain::text::java_strip(key.expose()).is_empty())
+            .is_some_and(|key| !vectispire_kernel::text::java_strip(key.expose()).is_empty())
     }
 
     fn has_token(&self) -> bool {
         self.https.is_some_and(|https| {
-            !vectispire_domain::text::java_strip(https.token.expose()).is_empty()
+            !vectispire_kernel::text::java_strip(https.token.expose()).is_empty()
         })
     }
 }
@@ -487,7 +487,7 @@ fn git_command(
         let user = https
             .username
             .as_deref()
-            .filter(|user| !vectispire_domain::text::java_strip(user).is_empty())
+            .filter(|user| !vectispire_kernel::text::java_strip(user).is_empty())
             .unwrap_or(TOKEN_USER);
         let basic = base64::engine::general_purpose::STANDARD
             .encode(format!("{user}:{}", https.token.expose()));

@@ -11,9 +11,9 @@
 
 use super::event_type::{FixedSeverity, SecurityEventType, cef_severity_of};
 use crate::audit::AuditOperation;
-use crate::instant::Instant;
 use crate::issue::Severity;
-use crate::text::{java_strip, truncate_utf16};
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::text::{java_strip, truncate_utf16};
 
 /// What a stored or queued event may not be — Java's `IllegalArgumentException` from the record's
 /// constructor: a programming error on the way in, an unreadable row on the way back.

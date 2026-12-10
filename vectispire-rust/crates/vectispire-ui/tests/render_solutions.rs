@@ -4,12 +4,12 @@
 #![allow(clippy::expect_used)]
 
 use dioxus::prelude::*;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::rules::Language;
 use vectispire_domain::solution_tree::{
     ComponentTarget, InventoryWire, MergedComponentView, OpenIssues, ProjectDetail, ProjectNode,
     SolutionNode, SolutionRef, SolutionTree, TargetInventoryView, TargetRef, Unfiled,
 };
+use vectispire_kernel::instant::Instant;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{
     ComponentTable, ProjectHeader, SolutionTreeView, TargetInventoryList, filtered,

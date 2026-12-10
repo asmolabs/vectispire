@@ -171,7 +171,7 @@ pub struct MavenVersion {
 impl MavenVersion {
     #[must_use]
     pub fn of(version: &str) -> Self {
-        let lower = crate::text::java_strip(version).to_lowercase();
+        let lower = vectispire_kernel::text::java_strip(version).to_lowercase();
         let chars: Vec<char> = lower.chars().collect();
         let mut list = Builder {
             root: Vec::new(),
@@ -298,14 +298,14 @@ fn refused(spec: &str, why: &str) -> Invalid {
 impl MavenVersionRange {
     #[must_use]
     pub fn looks_like_range(spec: &str) -> bool {
-        let text = crate::text::java_strip(spec);
+        let text = vectispire_kernel::text::java_strip(spec);
         text.starts_with('[') || text.starts_with('(')
     }
 
     /// # Errors
     /// [`Invalid`] naming why it does not read.
     pub fn parse(spec: &str) -> Result<Self, Invalid> {
-        let text = crate::text::java_strip(spec);
+        let text = vectispire_kernel::text::java_strip(spec);
         if !Self::looks_like_range(text) {
             return Err(refused(text, "a range opens with [ or ("));
         }
@@ -336,9 +336,9 @@ impl MavenVersionRange {
                 }
             }
             restrictions.push(restriction);
-            rest = crate::text::java_strip(&rest[close + 1..]);
+            rest = vectispire_kernel::text::java_strip(&rest[close + 1..]);
             if let Some(after) = rest.strip_prefix(',') {
-                rest = crate::text::java_strip(after);
+                rest = vectispire_kernel::text::java_strip(after);
                 if rest.is_empty() {
                     return Err(refused(
                         text,
@@ -377,7 +377,7 @@ impl MavenVersionRange {
 fn restriction(whole: &str, spec: &str) -> Result<Restriction, Invalid> {
     let lower_inclusive = spec.starts_with('[');
     let upper_inclusive = spec.ends_with(']');
-    let inner = crate::text::java_strip(&spec[1..spec.len() - 1]);
+    let inner = vectispire_kernel::text::java_strip(&spec[1..spec.len() - 1]);
     let Some(comma) = inner.find(',') else {
         if !lower_inclusive || !upper_inclusive {
             return Err(refused(
@@ -431,14 +431,14 @@ fn restriction(whole: &str, spec: &str) -> Result<Restriction, Invalid> {
 }
 
 fn bound(whole: &str, text: &str) -> Result<Option<MavenVersion>, Invalid> {
-    let bound = crate::text::java_strip(text);
+    let bound = vectispire_kernel::text::java_strip(text);
     if bound.is_empty() {
         return Ok(None);
     }
     if bound.contains(',')
         || bound.chars().any(|c| {
             matches!(c, '[' | ']' | '(' | ')')
-                || crate::text::is_java_whitespace(c)
+                || vectispire_kernel::text::is_java_whitespace(c)
                 || crate::plugins::has_control(&c.to_string())
         })
     {

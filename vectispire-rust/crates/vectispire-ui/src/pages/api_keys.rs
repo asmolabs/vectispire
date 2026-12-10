@@ -17,8 +17,8 @@ use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_domain::api_key::ApiKeyScope;
 use vectispire_domain::api_key_admin::{ApiKeySummary, KeyRequest, KeyTargets};
-use vectispire_domain::secret::Secret;
 use vectispire_domain::target::TargetKind;
+use vectispire_kernel::secret::Secret;
 
 /// The scopes this screen issues: every one but the agent's.
 fn issuable() -> impl Iterator<Item = ApiKeyScope> {

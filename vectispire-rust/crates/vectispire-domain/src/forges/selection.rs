@@ -15,14 +15,14 @@
 use super::ForgeKind;
 use super::FormRefusal;
 use super::discovery::{FORGE_ID_LENGTH, ForgeRepositoryView, LANGUAGE_LENGTH, PATH_LENGTH};
-use crate::instant::{Duration, Instant};
 use crate::paging::ListWindow;
 use crate::repository_url;
 use crate::target_admin::{CredentialChoices, NewUrl, RepositoryRequest, RepositorySettings};
-use crate::text::java_trim;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
+use vectispire_kernel::instant::{Duration, Instant};
+use vectispire_kernel::text::java_trim;
 
 /// The most repositories one import creates, in one transaction; a larger selection is several.
 pub const MAX_IMPORT: usize = 1_000;

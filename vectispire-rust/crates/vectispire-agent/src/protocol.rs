@@ -18,8 +18,8 @@ use vectispire_domain::api::{
 use vectispire_domain::failure::FailureKind;
 use vectispire_domain::plugins::PluginManifest;
 use vectispire_domain::rules::{RuleSetResponse, StoredFile};
-use vectispire_domain::secret::Secret;
 use vectispire_domain::task::{AgentTask, PluginRef};
+use vectispire_kernel::secret::Secret;
 use vectispire_scanning::executor::{Fetched, Source, SupplyError};
 
 /// What a call could not do. Only [`Self::is_fatal`] ones stop the agent; the rest are a turn lost.
@@ -289,7 +289,7 @@ impl Client {
         if let Some(ca) = &self.trust {
             ca.clone()
                 .require_current(
-                    vectispire_domain::instant::Instant::now(),
+                    vectispire_kernel::instant::Instant::now(),
                     vectispire_domain::pinned_ca::Subject::CONTROL_PLANE,
                 )
                 .map_err(|lapsed| ProtocolError::Untrusted(lapsed.0))?;

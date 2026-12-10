@@ -5,8 +5,8 @@
 use crate::narrowing::targets_in;
 use crate::{Database, Result, on};
 use vectispire_domain::component_search::{ComponentQuery, ComponentRow, MAX_ROWS, SearchTerm};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::instant::Instant;
 
 #[derive(sqlx::FromRow)]
 struct Row {

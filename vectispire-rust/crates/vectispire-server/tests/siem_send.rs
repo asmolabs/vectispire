@@ -22,13 +22,13 @@ use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio_rustls::TlsAcceptor;
 use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use tokio_rustls::rustls::{self, RootCertStore, ServerConfig};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::outbound::{
     Destination, Guard, Infrastructure, Policy, ReservedEndpoint, ReservedHost, ResolveWith,
 };
 use vectispire_domain::siem::{
     CefEvent, LABEL, SecurityEventType, SiemEndpoint, SiemProtocol, octet_counted,
 };
+use vectispire_kernel::instant::Instant;
 use vectispire_server::outbound::{OutboundGuard, SharedResolver};
 use vectispire_server::pinned::OutboundPost;
 use vectispire_server::send::SendError;

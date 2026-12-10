@@ -6,9 +6,9 @@ use super::Invalid;
 use super::items::EvidenceKind;
 use super::layout::AnswerWords;
 use super::text::clip;
-use crate::instant::Instant;
-use crate::text::java_strip;
 use time::{Date, Month};
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::text::java_strip;
 
 wire_enum! {
     /// What a person answers, whatever words the template uses for it.
@@ -112,7 +112,7 @@ impl GivenAnswer {
 /// # Errors
 /// [`Invalid`] past `max` characters.
 pub fn optional(value: Option<&str>, max: usize, what: &str) -> Result<Option<String>, Invalid> {
-    let trimmed = crate::text::java_trim(value.unwrap_or(""));
+    let trimmed = vectispire_kernel::text::java_trim(value.unwrap_or(""));
     if trimmed.is_empty() {
         return Ok(None);
     }
@@ -285,7 +285,7 @@ pub fn problems(
     if (answer.value.requires_comment() || declared_not_measured)
         && answer
             .comment
-            .is_none_or(|c| crate::text::java_strip(c).is_empty())
+            .is_none_or(|c| vectispire_kernel::text::java_strip(c).is_empty())
     {
         problems.push(LineProblem::CommentRequired);
     }

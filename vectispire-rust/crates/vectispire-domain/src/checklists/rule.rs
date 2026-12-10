@@ -12,12 +12,12 @@
 use super::Invalid;
 use super::maven::MavenVersionRange;
 use super::text::clip;
-use crate::digest::sha256_hex;
 use crate::issue::{FindingType, Severity};
-use crate::text::{is_java_whitespace, java_strip};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use vectispire_kernel::digest::sha256_hex;
+use vectispire_kernel::text::{is_java_whitespace, java_strip};
 
 /// A year and a day: evidence older than that is no measurement of the state a release ships in.
 pub const MAX_AGE_DAYS: i64 = 366;

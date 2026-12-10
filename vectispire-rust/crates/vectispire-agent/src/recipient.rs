@@ -8,8 +8,8 @@
 use vectispire_crypto::sealing::{self, Context, KeyPair};
 use vectispire_domain::agent::AgentId;
 use vectispire_domain::api::SealingKeyRequest;
-use vectispire_domain::secret::Secret;
 use vectispire_domain::task::{AgentTask, Target};
+use vectispire_kernel::secret::Secret;
 use vectispire_scanning::executor::{Assignment, Credentials, HttpsToken};
 
 #[derive(Debug)]

@@ -13,14 +13,14 @@
 //! **One approved digest serves, one pending waits** — a manifest registered under four-eyes is approved
 //! by somebody else, whatever four-eyes says at the approval.
 
-use crate::digest::{sha256_fields, sha256_hex};
-use crate::instant::Instant;
 use crate::plugins::{
     InvalidPlugin, MAX_NAME, PluginSignature, SignatureFields, require_arguments, require_id,
     require_image, require_output_name, require_text,
 };
-use crate::text::java_strip;
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::digest::{sha256_fields, sha256_hex};
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::text::java_strip;
 
 /// Where the plugin reads the export, alone and read-only.
 pub const INPUT: &str = "/report/input";

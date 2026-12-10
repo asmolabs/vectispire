@@ -1,7 +1,7 @@
 //! What happens to a scan that could not run — Java's `ScanQueue` rules (common).
 
 use crate::failure::FailureKind;
-use crate::instant::{Duration, Instant};
+use vectispire_kernel::instant::{Duration, Instant};
 
 /// What a scan taken over too many times without completing says — Java's `LEASE_EXHAUSTED_MESSAGE`,
 /// stored on the scan.

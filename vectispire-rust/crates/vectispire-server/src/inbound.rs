@@ -6,9 +6,9 @@
 
 use std::collections::BTreeSet;
 use std::sync::{Mutex, PoisonError};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::rate_window::{Ceiling, Limit};
 use vectispire_domain::tickets::{DeliveryBudget, RefusalTally};
+use vectispire_kernel::instant::Instant;
 use vectispire_storage::{Database, rate_windows};
 
 #[derive(Debug)]

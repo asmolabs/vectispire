@@ -9,11 +9,11 @@ use super::cef::CefEvent;
 use super::endpoint::{InvalidEndpoint, SiemEndpoint, SiemProtocol};
 use super::event_type::SecurityEventType;
 use crate::audit::AuditOperation;
-use crate::instant::Instant;
 use crate::pinned_ca::{PinnedCa, Refused, Subject};
-use crate::secret::Secret;
-use crate::text::{java_strip, java_trim};
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::secret::Secret;
+use vectispire_kernel::text::{java_strip, java_trim};
 
 /// The row's id: the configuration is a singleton.
 pub const SINGLETON_ID: i64 = 1;

@@ -6,13 +6,14 @@
 #![allow(clippy::expect_used)]
 
 use sha2::{Digest, Sha256};
-use vectispire_domain::digest::hmac_sha256_hex;
 use vectispire_domain::license_policy::{LicensePolicy, LicenseRiskCategory};
 use vectispire_domain::scorecard::{Counts, SecurityGrade, WEIGHTS, badge};
-use vectispire_domain::text::{java_equals_ignore_case, truncate_utf16};
+use vectispire_domain::ticket_provider::TicketProvider;
 use vectispire_domain::tickets::{
-    Presented, TicketProvider, authentic, client_bucket, decoded_body, delivery_hash,
+    Presented, authentic, client_bucket, decoded_body, delivery_hash,
 };
+use vectispire_kernel::digest::hmac_sha256_hex;
+use vectispire_kernel::text::{java_equals_ignore_case, truncate_utf16};
 
 fn sha256(value: &str) -> String {
     hex::encode(Sha256::digest(value.as_bytes()))

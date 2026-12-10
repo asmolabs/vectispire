@@ -5,10 +5,10 @@
 //! The arithmetic of the codes is `vectispire_crypto::totp`'s; the stored values (the sealed secret, the
 //! sealed backup codes, the last step used, the challenge's hashed token) are Java's columns.
 
-use crate::instant::Duration;
-use crate::secret::Secret;
-use crate::text::java_trim;
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::instant::Duration;
+use vectispire_kernel::secret::Secret;
+use vectispire_kernel::text::java_trim;
 
 /// A challenge dies after this many codes, right or wrong: six digits are the whole secret of the factor,
 /// so the number of tries is its whole strength. Then the password exchange starts again.
@@ -507,15 +507,15 @@ mod tests {
             qr_code_uri: "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP".into(),
             issuer: "Vectispire".into(),
         };
-        crate::secret::assert_redacted(&setup, "JBSWY3DP");
+        vectispire_kernel::secret::assert_redacted(&setup, "JBSWY3DP");
         let enabled = MfaEnabled {
             success: true,
             backup_codes: vec!["a1b2-c3d4".into()],
             sign_in_again: false,
         };
-        crate::secret::assert_redacted(&enabled, "a1b2");
+        vectispire_kernel::secret::assert_redacted(&enabled, "a1b2");
         let typed = "hunter2-hunter2";
-        crate::secret::assert_redacted(
+        vectispire_kernel::secret::assert_redacted(
             &MfaEnableRequest {
                 password: Some(typed.into()),
                 secret: Some(typed.into()),
@@ -523,14 +523,14 @@ mod tests {
             },
             typed,
         );
-        crate::secret::assert_redacted(
+        vectispire_kernel::secret::assert_redacted(
             &MfaVerifyRequest {
                 mfa_token: Some(typed.into()),
                 code: Some(typed.into()),
             },
             typed,
         );
-        crate::secret::assert_redacted(
+        vectispire_kernel::secret::assert_redacted(
             &MfaReplaceRequest {
                 password: Some(typed.into()),
                 secret: Some(typed.into()),
@@ -539,14 +539,14 @@ mod tests {
             },
             typed,
         );
-        crate::secret::assert_redacted(
+        vectispire_kernel::secret::assert_redacted(
             &MfaReplaced {
                 backup_codes: vec!["a1b2-c3d4".into()],
                 sessions_ended: 1,
             },
             "a1b2",
         );
-        crate::secret::assert_redacted(
+        vectispire_kernel::secret::assert_redacted(
             &MfaDisableRequest {
                 code: Some(typed.into()),
             },

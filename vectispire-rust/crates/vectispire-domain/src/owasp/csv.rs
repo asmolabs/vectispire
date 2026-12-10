@@ -11,7 +11,7 @@ use super::words;
 use crate::advisor::AdviceLanguage;
 use crate::compliance::soa::Declaration;
 use crate::exports::csv::neutralize;
-use crate::instant::Instant;
+use vectispire_kernel::instant::Instant;
 
 const ROW_TERMINATOR: &str = "\r\n";
 

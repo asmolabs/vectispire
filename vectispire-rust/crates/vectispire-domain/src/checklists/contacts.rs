@@ -96,7 +96,7 @@ pub const NOT_REMINDED: &str = "not_reminded";
 /// `AccountNames.displayNameOf`: the display name, unless blank or an address.
 #[must_use]
 pub fn display_name(display_name: Option<&str>, email: Option<&str>) -> Option<String> {
-    let name = crate::text::java_strip(display_name?);
+    let name = vectispire_kernel::text::java_strip(display_name?);
     if name.is_empty() {
         return None;
     }
@@ -112,8 +112,12 @@ pub fn display_name(display_name: Option<&str>, email: Option<&str>) -> Option<S
                 .split_once('.')
                 .is_some_and(|(a, b)| !a.is_empty() && !b.is_empty() && !domain.contains(bad))
     });
-    let is_email = email
-        .is_some_and(|e| crate::text::java_equals_ignore_case(name, crate::text::java_strip(e)));
+    let is_email = email.is_some_and(|e| {
+        vectispire_kernel::text::java_equals_ignore_case(
+            name,
+            vectispire_kernel::text::java_strip(e),
+        )
+    });
     (!looks_like_address && !is_email).then(|| name.to_owned())
 }
 

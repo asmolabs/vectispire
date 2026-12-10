@@ -14,19 +14,16 @@ crc32fast.workspace = true
 miniz_oxide.workspace = true
 quick-xml.workspace = true
 hex.workspace = true
-hmac.workspace = true
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-# `secret::Secret`: compared in constant time, wiped on drop. Both pure Rust, both build for wasm.
-subtle.workspace = true
 thiserror.workspace = true
 # A checklist template's words are NFKC-normalised before they identify an item (`checklists::text`).
 unicode-normalization.workspace = true
 uuid = { workspace = true, features = ["serde"] }
+vectispire-kernel.workspace = true
 x509-cert.workspace = true
-zeroize.workspace = true
 
 
 [lints]

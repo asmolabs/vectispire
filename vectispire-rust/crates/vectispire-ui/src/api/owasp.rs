@@ -6,7 +6,7 @@ use vectispire_domain::compliance::soa::{Declaration, DeclarationRequest};
 use vectispire_domain::owasp::coverage::DeclaredGrid;
 use vectispire_domain::owasp::review::Report;
 use vectispire_domain::owasp::weekly::WeeklyCoverage;
-use vectispire_domain::secret::Secret;
+use vectispire_kernel::secret::Secret;
 
 /// What a grid is computed over: the reader's estate, or one project or solution of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

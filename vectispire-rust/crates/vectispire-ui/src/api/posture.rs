@@ -11,11 +11,12 @@ use vectispire_domain::posture::remediation::{
 };
 use vectispire_domain::posture::security::SecurityOverview;
 use vectispire_domain::posture::trends::Trends;
-use vectispire_domain::scope::{ScopeCompliance, ScopeKind};
+use vectispire_domain::scope::ScopeKind;
+use vectispire_domain::scope_compliance::ScopeCompliance;
 use vectispire_domain::scorecard::simulation::{ScoreSimulation, SimulationQuery};
 use vectispire_domain::scorecard::{PortfolioScorecard, SecurityScorecard};
-use vectispire_domain::secret::Secret;
 use vectispire_domain::target::ScanTarget;
+use vectispire_kernel::secret::Secret;
 
 /// The query string of the simulation's weights: only those set are sent.
 fn weights(query: &SimulationQuery) -> String {

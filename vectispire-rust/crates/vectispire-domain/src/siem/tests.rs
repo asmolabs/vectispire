@@ -7,9 +7,9 @@
 use super::cef::{escape_extension_value, escape_header};
 use super::*;
 use crate::audit::AuditOperation;
-use crate::instant::Instant;
 use crate::issue::Severity;
 use std::collections::HashSet;
+use vectispire_kernel::instant::Instant;
 
 fn ts() -> Instant {
     Instant::parse("2026-09-26T10:00:00Z").unwrap()
@@ -819,7 +819,7 @@ fn the_header_is_webhook_only_printable_and_bounded() {
             .unwrap()
             .header
             .as_ref()
-            .map(crate::secret::Secret::expose),
+            .map(vectispire_kernel::secret::Secret::expose),
         Some("Bearer t")
     );
     // Blank: keep the stored one, so nothing is typed.

@@ -10,7 +10,6 @@ use crate::{Database, Result, flag, on, settings};
 use sqlx::QueryBuilder;
 use std::collections::{BTreeSet, HashMap};
 use vectispire_domain::api::{LastScan, RepositorySummary};
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::rules::Language;
 use vectispire_domain::schedule::{self, DEFAULT_INTERVAL_SETTING, Schedulable};
@@ -19,8 +18,9 @@ use vectispire_domain::target::{
 };
 use vectispire_domain::target_names::TargetNames;
 use vectispire_domain::target_view::{ContainerSummary, image_reference};
-use vectispire_domain::text::java_trim;
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::instant::{Duration, Instant};
+use vectispire_kernel::text::java_trim;
 
 /// Identifiers per statement: far under every engine's bind-parameter ceiling.
 const BATCH: usize = 1_000;

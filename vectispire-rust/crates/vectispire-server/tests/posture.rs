@@ -14,8 +14,8 @@ use http_body_util::BodyExt as _;
 use serde_json::{Value, json};
 use std::net::SocketAddr;
 use tower::ServiceExt as _;
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::role::Role;
+use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_server::clock::Clock;
 use vectispire_server::{AppState, router};
 use vectispire_storage::fixtures::{self, IssueFixture, OwnedKey};
@@ -758,7 +758,7 @@ async fn the_evidence_bundle_is_verifiable_and_narrowed() {
         assert_eq!(file["sizeBytes"], bytes.len(), "{path}");
         assert_eq!(
             file["sha256"],
-            vectispire_domain::digest::sha256_hex(&bytes),
+            vectispire_kernel::digest::sha256_hex(&bytes),
             "{path}"
         );
     }
@@ -837,8 +837,7 @@ async fn the_evidence_bundle_is_verifiable_and_narrowed() {
                                      medium_count, low_count, fail_on_severity, policy_source, policy_version,
                                      relaxations_ignored, decided_at, decided_by) values";
     app.execute(&format!("{verdicts} {}", row(0, api, 1))).await;
-    let cap =
-        usize::try_from(vectispire_domain::compliance::bundle::VERDICT_READ_CAP).expect("cap");
+    let cap = usize::try_from(vectispire_domain::evidence_bundle::VERDICT_READ_CAP).expect("cap");
     for chunk in (1..=cap).collect::<Vec<_>>().chunks(500) {
         let values: Vec<String> = chunk.iter().map(|id| row(*id, other, 10)).collect();
         app.execute(&format!("{verdicts} {}", values.join(", ")))

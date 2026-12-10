@@ -26,8 +26,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Semaphore;
 use vectispire_domain::problem::ProblemCode;
-use vectispire_domain::secret::Secret;
 use vectispire_domain::session::SessionPolicy;
+use vectispire_kernel::secret::Secret;
 use vectispire_storage::Database;
 use vectispire_storage::audit::{AuditWriter, Record};
 
@@ -144,7 +144,7 @@ pub struct Documents {
     /// The document signing key ([`crate::signing`]): what every export, sign-off and report is signed with.
     pub signing: crate::signing::SigningKeys,
     /// The name the exported documents state for this installation — `vectispire.branding.name`.
-    pub brand: vectispire_domain::report::Brand,
+    pub brand: vectispire_domain::brand::Brand,
     /// The author a VEX document names when the caller names none: `VECTISPIRE_VEX_AUTHOR`, else the brand.
     pub vex_author: String,
 }
@@ -271,7 +271,7 @@ pub struct Builder {
     reports: crate::reports::Reports,
     worker: crate::worker::BuiltInWorker,
     mail: Option<crate::mail::Relay>,
-    brand: vectispire_domain::report::Brand,
+    brand: vectispire_domain::brand::Brand,
     vex_author: Option<String>,
     antivirus: crate::antivirus::Antivirus,
     instance: Instance,
@@ -310,7 +310,7 @@ impl AppState {
             reports: crate::reports::Reports::default(),
             worker: crate::worker::BuiltInWorker::off(),
             mail: None,
-            brand: vectispire_domain::report::Brand::default(),
+            brand: vectispire_domain::brand::Brand::default(),
             vex_author: None,
             antivirus: crate::antivirus::Antivirus::Off,
             instance: Instance::default(),
@@ -457,7 +457,7 @@ impl Builder {
     }
 
     /// The installation's name on its documents (`VECTISPIRE_BRAND_NAME`…).
-    pub fn brand(mut self, brand: vectispire_domain::report::Brand) -> Self {
+    pub fn brand(mut self, brand: vectispire_domain::brand::Brand) -> Self {
         self.brand = brand;
         self
     }

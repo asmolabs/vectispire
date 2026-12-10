@@ -53,7 +53,7 @@ fn carries_credential(headers: &HeaderMap) -> bool {
         None => headers
             .get("x-api-key")
             .and_then(|v| v.to_str().ok())
-            .is_some_and(|v| !vectispire_domain::text::java_strip(v).is_empty()),
+            .is_some_and(|v| !vectispire_kernel::text::java_strip(v).is_empty()),
     }
 }
 

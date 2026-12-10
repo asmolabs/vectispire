@@ -3,9 +3,9 @@
 //! are this interface's (camelCase), the rules and the sentences Java's.
 
 use crate::agent::{CredentialsMode, concurrency, labels};
-use crate::instant::{Duration, Instant};
-use crate::secret::Secret;
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::instant::{Duration, Instant};
+use vectispire_kernel::secret::Secret;
 
 /// What the agent's key is called, in front of the agent's name, in a column of 255 — the narrower of
 /// the two the name lands in.
@@ -44,7 +44,10 @@ fn within(value: String, max: usize, what: &'static str) -> Result<String, Agent
 }
 
 fn trimmed(value: Option<&str>) -> String {
-    value.map(crate::text::java_trim).unwrap_or("").to_owned()
+    value
+        .map(vectispire_kernel::text::java_trim)
+        .unwrap_or("")
+        .to_owned()
 }
 
 /// The labels as stored: parsed, joined with commas; `None` when there are none.

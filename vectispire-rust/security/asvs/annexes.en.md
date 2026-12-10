@@ -252,7 +252,7 @@ it is refused. Code that holds the domain type never checks it again.
   fields) and checked before the database: what a person or a client sends past its limit is a 400 naming
   the field and the limit, never cut (one exception kept from Java: a team's description, cut at its
   column). What a scanner or an imported document carries into a descriptive
-  column is cut at the column's width instead (`domain/text.rs:truncate_utf16`), never refused for its
+  column is cut at the column's width instead (`kernel/text.rs:truncate_utf16`), never refused for its
   length alone.
 - **An enumeration** is one of its wire spellings, exactly (`wire_enum!`, `domain/wire.rs`); an unknown value
   is a 400 that names it and lists the accepted ones, never read as absent.

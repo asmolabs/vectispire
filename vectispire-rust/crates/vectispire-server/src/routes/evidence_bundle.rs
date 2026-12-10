@@ -24,11 +24,11 @@ use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use vectispire_domain::audit::AuditOperation;
-use vectispire_domain::compliance::bundle::{
-    self, ATTESTATIONS, AUDIT_LOG, AuditLine, Bundle, CoverageEvidence, OWASP_GRID, PROGRESSION,
-    SectionCoverage, TimelinessEvidence, VERDICT_READ_CAP,
-};
 use vectispire_domain::compliance::{SummaryScope, history, scope::ScopeView, soa};
+use vectispire_domain::evidence_bundle::{
+    self as bundle, ATTESTATIONS, AUDIT_LOG, AuditLine, Bundle, CoverageEvidence, OWASP_GRID,
+    PROGRESSION, SectionCoverage, TimelinessEvidence, VERDICT_READ_CAP,
+};
 use vectispire_domain::exceptions::{ExceptionEntry, Register};
 use vectispire_domain::exports::csaf::CsafDocument;
 use vectispire_domain::exports::cyclonedx::{CycloneDxDocument, Produced};

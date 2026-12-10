@@ -30,8 +30,6 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use vectispire_domain::audit::AuditOperation;
-use vectispire_domain::digest::sha256_hex;
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::project_export as doc;
 use vectispire_domain::report_output::{self, Verdict};
 use vectispire_domain::report_package::{self as report_package, PAYLOAD_TYPE, Provenance};
@@ -41,6 +39,8 @@ use vectispire_domain::report_plugins::{
 use vectispire_domain::report_runs::{
     Outcome, RunReason, RunState, bounded_detail, ceiling, sweep,
 };
+use vectispire_kernel::digest::sha256_hex;
+use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_storage::audit::Record;
 use vectispire_storage::report_runs::{self as store, Claimed, Ending, Kept};
 
@@ -416,7 +416,7 @@ pub fn spawn_retention(state: AppState) -> tokio::task::JoinHandle<()> {
 pub async fn purge(state: &AppState) -> (u64, u64) {
     use vectispire_domain::settings::Setting;
     let days = match vectispire_storage::settings_admin::snapshot(&state.db).await {
-        Ok(snapshot) => vectispire_domain::sla::java_parse_int(vectispire_domain::text::java_trim(
+        Ok(snapshot) => vectispire_domain::sla::java_parse_int(vectispire_kernel::text::java_trim(
             snapshot.value(Setting::EvidenceRetentionDays),
         )),
         Err(error) => {

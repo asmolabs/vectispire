@@ -9,10 +9,10 @@
 
 use crate::{Database, Engine, Result, StorageError, on};
 use std::collections::BTreeMap;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::report_runs::{LISTED, PRODUCTIONS, RunRow, Withdrawal};
 use vectispire_domain::report_runs::{RunReason, RunState, active_key};
+use vectispire_kernel::instant::Instant;
 
 const COLUMNS: &str = "id, project_id, project_name, plugin_id, state, reason, detail, requested_at, requested_by,
     started_at, exported_at, finished_at, manifest_digest, image_digest, signer_identity, signer_issuer,

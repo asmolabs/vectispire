@@ -2,9 +2,9 @@
 //! **An external contract**: the agent of the previous release reads this JSON, so the field names,
 //! the `kind` tag, the steps' upper-case spellings and every `null` are Jackson's.
 
-use crate::secret::Secret;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use vectispire_kernel::secret::Secret;
 
 /// One claimed scan, at the attempt the claim counted.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

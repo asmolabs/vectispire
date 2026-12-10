@@ -25,8 +25,8 @@ pub async fn manifest(db: &Database, plugin: &str, digest: &str) -> Result<Optio
 // ------------------------------------------------------------------ the registry (`PluginService`)
 
 use crate::{InTransaction, StorageError, flag, within};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::plugins::PluginActivationView;
+use vectispire_kernel::instant::Instant;
 
 /// A registry row (`t_plugin`).
 #[derive(Debug, Clone, PartialEq, Eq)]

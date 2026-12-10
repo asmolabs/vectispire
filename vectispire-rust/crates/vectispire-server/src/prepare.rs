@@ -21,9 +21,9 @@ use vectispire_domain::end_of_life::{
     Detection, ENABLED_SETTING, EndOfLifeFinding, WARN_DAYS_SETTING,
 };
 use vectispire_domain::ingest::Extra;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::licenses::{BLOCKLIST_SETTING, Blocklist};
 use vectispire_domain::scan_artifacts::ScanArtifacts;
+use vectispire_kernel::instant::Instant;
 use vectispire_storage::settings;
 
 /// The licence list and the end-of-life findings, ready for [`vectispire_domain::ingest::observe_with`].

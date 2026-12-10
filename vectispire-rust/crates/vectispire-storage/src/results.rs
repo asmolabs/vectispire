@@ -6,7 +6,6 @@ use crate::backlog::{self, Fold, FoldError, WRITE_ATTEMPTS};
 use crate::{Database, StorageError, inventory, notifications, on, outbox, reactions};
 use vectispire_domain::dependency_graph::DependencyGraph;
 use vectispire_domain::ingest::Observed;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::notifications::MailRelay;
 use vectispire_domain::outbox::Outgoing;
 use vectispire_domain::reactions::Evidence;
@@ -14,6 +13,7 @@ use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::scan_artifacts::ScanArtifacts;
 use vectispire_domain::scan_result::ResultColumns;
 use vectispire_domain::target::ScanTarget;
+use vectispire_kernel::instant::Instant;
 
 /// A result to write: whose scan it is, what it says, and what announces it.
 #[derive(Debug, Clone, Copy)]

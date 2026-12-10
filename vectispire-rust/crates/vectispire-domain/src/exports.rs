@@ -1,7 +1,7 @@
 //! The documents Vectispire hands to somebody else — a code-scanning platform (SARIF), a spreadsheet
 //! (CSV), a downstream consumer (OpenVEX, CSAF 2.0, CycloneDX VEX). **CI/CD contracts**: every field,
 //! its spelling, its order and its absence are Java's, because a pipeline, a code host or a VEX consumer
-//! parses them; the bytes are Jackson's ([`crate::jackson_json::to_jackson_vec`]).
+//! parses them; the bytes are Jackson's ([`vectispire_kernel::jackson_json::to_jackson_vec`]).
 //!
 //! **Three readings of one triage would be three products**: every VEX format asks
 //! [`disposition::VexDisposition`] and only spells its answer (decision 0041).

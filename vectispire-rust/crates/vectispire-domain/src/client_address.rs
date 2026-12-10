@@ -19,8 +19,8 @@
 //! read in ASCII digits only.
 
 use crate::net::{parse_host_literal, parse_literal};
-use crate::text::java_trim;
 use std::net::IpAddr;
+use vectispire_kernel::text::java_trim;
 
 /// The literal a forwarded hop names — `AddressLiterals.of`: trimmed as `String.trim`, without brackets
 /// or a port, otherwise as written (`2001:DB8::7` keeps its case: it is what the audit records) — or

@@ -11,7 +11,7 @@
 //! read as the complete report.
 
 use super::{InvalidSarif, is_iso_control, shorten};
-use crate::text::java_strip;
+use vectispire_kernel::text::java_strip;
 
 const REFUSED_LINK: &str = "names a location outside the analysed tree";
 

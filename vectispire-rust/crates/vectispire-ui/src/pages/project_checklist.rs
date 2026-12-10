@@ -43,8 +43,8 @@ use vectispire_domain::checklists::views::{
     MeasurementsView, OfferedVersion, ProjectContext, RevisionSummary,
 };
 use vectispire_domain::checklists::{Cause, MeasuredLine};
-use vectispire_domain::instant::Instant;
-use vectispire_domain::secret::Secret;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::secret::Secret;
 
 // ---------------------------------------------------------------------------------------------- words
 

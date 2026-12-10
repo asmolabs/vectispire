@@ -25,6 +25,7 @@ tokio-tungstenite.workspace = true
 tracing.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 vectispire-domain.workspace = true
+vectispire-kernel.workspace = true
 
 [features]
 # The Docker executor against a real daemon and the pinned scanner images (tests/docker.rs, run by

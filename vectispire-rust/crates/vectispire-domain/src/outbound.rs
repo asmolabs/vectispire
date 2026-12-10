@@ -36,11 +36,11 @@ pub use reserved::{
 
 use crate::net::{self, HostAddress};
 use crate::repository_url::java_uri;
-use crate::text::java_equals_ignore_case;
 use std::cell::OnceCell;
 use std::fmt;
 use std::net::IpAddr;
 use std::sync::Arc;
+use vectispire_kernel::text::java_equals_ignore_case;
 
 /// What kind of destination a given use may name. Three named policies rather than two booleans: the
 /// fourth state the booleans spelled — must be internal, may not be private — refused every URL.
@@ -253,7 +253,7 @@ impl<R: Resolver> Guard<R> {
         label: &'static str,
     ) -> Result<Destination, Refused> {
         let refuse = |reason| Refused { label, reason };
-        let candidate = crate::text::java_trim(url);
+        let candidate = vectispire_kernel::text::java_trim(url);
         if candidate.is_empty() {
             return Err(refuse(Unsafe::Empty));
         }
@@ -295,7 +295,7 @@ impl<R: Resolver> Guard<R> {
         label: &'static str,
     ) -> Result<Destination, Refused> {
         let refuse = |reason| Refused { label, reason };
-        let host = unbracketed(crate::text::java_trim(host));
+        let host = unbracketed(vectispire_kernel::text::java_trim(host));
         if host.is_empty() {
             return Err(refuse(Unsafe::MissingHost));
         }
@@ -323,7 +323,7 @@ impl<R: Resolver> Guard<R> {
     /// meant to reach an internal forge but never the infrastructure every other door refuses.
     #[must_use]
     pub fn reserved_reason(&self, host: &str, port: u32, label: &'static str) -> Option<Refused> {
-        let host = unbracketed(crate::text::java_trim(host));
+        let host = unbracketed(vectispire_kernel::text::java_trim(host));
         if host.is_empty() {
             return None;
         }

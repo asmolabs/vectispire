@@ -11,7 +11,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::fmt::Debug;
-use vectispire_domain::secret::{Secret, assert_redacted};
+use vectispire_kernel::secret::{Secret, assert_redacted};
 
 const SECRET: &str = "hunter2-correct-horse-battery";
 
@@ -107,12 +107,12 @@ fn the_requests_and_answers_that_carry_a_secret_never_print_it() {
 #[test]
 fn the_values_read_from_a_request_never_print_their_secret() {
     use vectispire_domain::account::{CurrentPassword, NewPassword};
+    use vectispire_domain::brand::Brand;
     use vectispire_domain::forges::ForgeToken;
     use vectispire_domain::mfa::{
         Enrolment, MfaEnableRequest, MfaReplaceRequest, MfaVerifyRequest, Presented, Replacement,
     };
     use vectispire_domain::password_policy::PasswordContext;
-    use vectispire_domain::report::Brand;
     use vectispire_domain::tickets::{self, WebhookSecret};
 
     let brand = Brand::default();

@@ -3,8 +3,8 @@
 
 use super::chat_text::discord_text;
 use super::{Payload, issues_link};
-use crate::instant::Instant;
 use serde_json::{Value, json};
+use vectispire_kernel::instant::Instant;
 
 const RED: u32 = 0x00DC_2626;
 const AMBER: u32 = 0x00D9_7706;

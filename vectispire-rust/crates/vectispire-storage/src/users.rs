@@ -2,8 +2,8 @@
 
 use crate::{Database, Engine, Result, StorageError, flag, on};
 use vectispire_domain::account::Username;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::role::Role;
+use vectispire_kernel::instant::Instant;
 
 /// An account as authentication reads it. `Debug` leaves the hash out.
 #[derive(Clone)]

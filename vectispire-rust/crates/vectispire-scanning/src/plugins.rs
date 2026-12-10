@@ -78,7 +78,7 @@ pub enum MirrorError {
 /// # Errors
 /// See [`MirrorError`].
 pub fn require_mirror(mirror: &str) -> Result<String, MirrorError> {
-    let trimmed = vectispire_domain::text::java_strip(mirror).trim_end_matches('/');
+    let trimmed = vectispire_kernel::text::java_strip(mirror).trim_end_matches('/');
     if trimmed.is_empty()
         || trimmed.contains("://")
         || trimmed.contains('@')
@@ -560,8 +560,8 @@ pub(crate) async fn verify(
     if result.exit_code == 0 {
         return Ok(());
     }
-    let said = vectispire_domain::text::java_strip(&result.stderr);
-    let quoted = vectispire_domain::text::truncate_utf16(said, 2000);
+    let said = vectispire_kernel::text::java_strip(&result.stderr);
+    let quoted = vectispire_kernel::text::truncate_utf16(said, 2000);
     if REGISTRY_REFUSED.is_match(said) {
         let access = containers.registry_access_for(reference);
         let held = if access.credentials_held {

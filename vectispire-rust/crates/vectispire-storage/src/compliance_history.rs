@@ -11,12 +11,12 @@ use vectispire_domain::compliance::Framework;
 use vectispire_domain::compliance::engine::Status;
 use vectispire_domain::compliance::history::{Capture, ComplianceSnapshot, RepositoryEvidence};
 use vectispire_domain::gate::Observation;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::FindingType;
 use vectispire_domain::rules::Language;
 use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::scan_view::examined_types;
-use vectispire_domain::text::java_trim;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::text::java_trim;
 
 #[derive(sqlx::FromRow)]
 struct SnapshotRow {

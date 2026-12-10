@@ -74,6 +74,9 @@ deny = [
     # `ENCRYPTION_KEY`. This refuses a direct dependency; vectispire-agent's tests/isolation.rs reads both
     # graphs whole, for a path through another crate.
     { crate = "vectispire-storage", wrappers = ["vectispire-server"], reason = "only the control plane holds a database connection; the agent and vectispire-scanning cannot (decision 0003)" },
+    # The kernel is below everything, and crypto needs only the kernel: neither reaches the domain, whose 88k lines
+    # bring its XML, zip and certificate readers along. A crate that needs a domain type takes it from here.
+    { crate = "vectispire-domain", wrappers = ["vectispire-storage", "vectispire-server", "vectispire-scanning", "vectispire-agent", "vectispire-ui"], reason = "vectispire-kernel and vectispire-crypto sit below the domain" },
     { crate = "diesel", reason = "one database layer: sqlx, in vectispire-storage" },
     { crate = "sqlx-sqlite", reason = "one database layer: sqlx's MySQL and PostgreSQL drivers, in vectispire-storage" },
     { crate = "tokio-postgres", reason = "one database layer: sqlx, in vectispire-storage" },

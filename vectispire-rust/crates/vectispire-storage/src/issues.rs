@@ -9,12 +9,12 @@ use crate::narrowing::targets_in;
 use crate::{Database, Result, flag, on, settings};
 use std::collections::BTreeMap;
 use vectispire_domain::backlog_query::{BacklogQuery, Lifetime, OWASP_CATEGORIES, OwaspPlacement};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::{Severity, TriageStatus};
 use vectispire_domain::issue_view::{IssueView, Sighting, TriageDecision};
-use vectispire_domain::lenient::Lenient;
 use vectispire_domain::sla::{RemediationSla, WINDOWS};
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 
 /// A detail shows where an issue was seen, not every scan that ever ran.
 const MAX_SIGHTINGS: i64 = 100;

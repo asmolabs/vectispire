@@ -7,9 +7,14 @@
 //!
 //! The calculations are the Java ones, to the byte. Each module says which class it reproduces;
 //! a divergence is not a style difference but two answers to "is this the same issue".
+//!
+//! **Its top-level modules form a DAG** (`tests/module_graph.rs`): a type two modules share lives in a leaf
+//! below both, an aggregate in a module above what it gathers. What every crate spells alike — the instant,
+//! Java's string rules, `Secret`, Jackson's writer, `wire_enum!` — is `vectispire_kernel`'s, below this crate.
 
+// `wire_enum!`, in every module, as `#[macro_use] mod wire` made it before the kernel held it.
 #[macro_use]
-mod wire;
+extern crate vectispire_kernel;
 
 pub mod account;
 pub mod account_admin;
@@ -30,6 +35,7 @@ pub mod backlog;
 pub mod backlog_query;
 pub mod bearer_ceiling;
 pub mod blast_radius;
+pub mod brand;
 pub mod catalogue;
 pub mod checklists;
 pub mod client_address;
@@ -37,11 +43,12 @@ pub mod compliance;
 pub mod component_search;
 pub mod credentials;
 pub mod cron;
+pub mod day;
 pub mod dependency_graph;
-pub mod digest;
 pub mod duplicates;
 pub mod encryption_census;
 pub mod end_of_life;
+pub mod evidence_bundle;
 pub mod exceptions;
 pub mod exports;
 pub mod failure;
@@ -53,14 +60,11 @@ pub mod grants;
 pub mod imports;
 pub mod in_toto;
 pub mod ingest;
-pub mod instant;
 pub mod integrations;
 pub mod inventory;
 pub mod issue;
 pub mod issue_view;
-pub mod jackson_json;
 pub mod json_tree;
-pub mod lenient;
 pub mod license_inventory;
 pub mod license_policy;
 pub mod licenses;
@@ -68,12 +72,14 @@ pub mod login_throttle;
 pub mod mfa;
 pub mod net;
 pub mod notification_center;
+pub mod notification_channel;
 pub mod notifications;
 pub mod observation;
 pub mod oidc;
 pub mod outbound;
 pub mod outbox;
 pub mod owasp;
+pub mod owasp_tag;
 pub mod paging;
 pub mod password_policy;
 pub mod pinned_ca;
@@ -105,8 +111,8 @@ pub mod scan_view;
 pub mod schedule;
 pub mod scim;
 pub mod scope;
+pub mod scope_compliance;
 pub mod scorecard;
-pub mod secret;
 pub mod session;
 pub mod settings;
 pub mod siem;
@@ -120,8 +126,8 @@ pub mod target_names;
 pub mod target_view;
 pub mod task;
 pub mod team;
-pub mod text;
 pub mod threat_intel;
+pub mod ticket_provider;
 pub mod tickets;
 pub mod triage;
 pub mod triage_history;

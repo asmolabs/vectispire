@@ -18,17 +18,18 @@ mod pdf_reader;
 
 use std::collections::{BTreeMap, BTreeSet};
 use vectispire_domain::advisor::AdviceLanguage;
+use vectispire_domain::brand::Brand;
 use vectispire_domain::compliance::{ComplianceEvaluation, ControlAssessment, Framework, Status};
 use vectispire_domain::exports::exportable::ExportableIssue;
 use vectispire_domain::gate::Observation;
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::issue::{FindingType, Severity, TriageStatus};
 use vectispire_domain::owasp::coverage::{self, Evidence, Grid, Measurement};
-use vectispire_domain::report::{self, Brand};
+use vectispire_domain::report;
 use vectispire_domain::rules::Language;
 use vectispire_domain::sla::RemediationSla;
 use vectispire_domain::target::{RepositoryId, ScanTarget, TargetKind};
 use vectispire_domain::triage_history::{Decision, ObservedIssue, RepositoryHistory, ScanHistory};
+use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_server::pdf;
 
 fn at(text: &str) -> Instant {

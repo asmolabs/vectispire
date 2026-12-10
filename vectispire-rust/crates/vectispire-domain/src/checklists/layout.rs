@@ -82,7 +82,7 @@ pub struct AnswerWords {
 }
 
 fn word(value: Option<&str>, what: &str) -> Result<String, Invalid> {
-    let kept = crate::text::java_trim(value.unwrap_or(""));
+    let kept = vectispire_kernel::text::java_trim(value.unwrap_or(""));
     if kept.is_empty() {
         return Err(Invalid(format!("{what} is required.")));
     }
@@ -437,7 +437,7 @@ fn best_block(
     let mut headings: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
     for (cell, value) in &sheet.cells {
         if let CellValue::Text(text) = value
-            && !crate::text::java_strip(text).is_empty()
+            && !vectispire_kernel::text::java_strip(text).is_empty()
         {
             headings.entry(cell.row()).or_default().push(cell.column());
         }
@@ -586,7 +586,8 @@ fn header_cells(sheet: &Sheet, header_row: u32, header: &mut BTreeMap<HeaderFiel
             let CellValue::Text(text) = value else {
                 continue;
             };
-            if label.column() <= skip_until || crate::text::java_strip(text).is_empty() {
+            if label.column() <= skip_until || vectispire_kernel::text::java_strip(text).is_empty()
+            {
                 continue;
             }
             let merge: Option<CellRange> = sheet.merged_at(*label);

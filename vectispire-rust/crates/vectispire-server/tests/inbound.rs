@@ -17,9 +17,9 @@ use serde_json::{Value, json};
 use std::net::SocketAddr;
 use tower::ServiceExt as _;
 use vectispire_crypto::{Context, EncryptionKey};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::role::Role;
 use vectispire_domain::scorecard::{self, SecurityGrade};
+use vectispire_kernel::instant::Instant;
 use vectispire_server::clock::Clock;
 use vectispire_server::{AppState, router};
 use vectispire_storage::fixtures::{self, BacklogIssue, HistoryScan};
@@ -564,7 +564,7 @@ async fn a_refusal_is_an_accepted_exposure_queued_with_a_proposed_review() {
                    "sender":{"login":"maintainer"}}"#;
     let signature = format!(
         "sha256={}",
-        vectispire_domain::digest::hmac_sha256_hex(SECRET.as_bytes(), body)
+        vectispire_kernel::digest::hmac_sha256_hex(SECRET.as_bytes(), body)
     );
     let reply = app
         .deliver(
@@ -696,7 +696,7 @@ async fn a_delivery_replayed_later_is_not_acted_on_twice() {
     );
     // Remembered under the JVM's hash of `jira:<body>`.
     let hash = vectispire_domain::tickets::delivery_hash(
-        vectispire_domain::tickets::TicketProvider::Jira,
+        vectispire_domain::ticket_provider::TicketProvider::Jira,
         &body,
     );
     assert_eq!(
@@ -993,8 +993,8 @@ async fn the_ceiling_is_the_deployments_not_each_instances() {
 /// lands — the same three, not the shipped 300 in either.
 #[tokio::test]
 async fn the_configured_ceiling_is_the_one_both_layers_count_against() {
-    use vectispire_domain::instant::Duration;
     use vectispire_domain::rate_window::Ceiling;
+    use vectispire_kernel::instant::Duration;
     use vectispire_server::controls::Controls;
     let controls = || Controls {
         webhook: Ceiling::webhook(3, Duration::minutes(1)).expect("ceiling"),

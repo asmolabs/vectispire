@@ -3,12 +3,12 @@
 //! moment is a parameter; the server holds one of each behind a lock.
 
 use crate::client_address::address_literal;
-use crate::instant::{Duration, Instant};
 use crate::net::parse_literal;
 use crate::rate_window::Ceiling;
-use crate::text::is_java_blank;
 use std::collections::HashMap;
 use std::net::IpAddr;
+use vectispire_kernel::instant::{Duration, Instant};
+use vectispire_kernel::text::is_java_blank;
 
 /// Addresses either map remembers: the map must not itself be the attack.
 const MAX_ADDRESSES: usize = 10_000;

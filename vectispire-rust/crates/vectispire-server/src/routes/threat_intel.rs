@@ -97,7 +97,7 @@ pub async fn priorities(
     let (listed, scores, read) = store::lookup(&state.db, &identifiers).await?;
     let intel = identifiers
         .iter()
-        .map(|id| vectispire_domain::text::java_trim(id).to_lowercase())
+        .map(|id| vectispire_kernel::text::java_trim(id).to_lowercase())
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
         .filter_map(|lower| {

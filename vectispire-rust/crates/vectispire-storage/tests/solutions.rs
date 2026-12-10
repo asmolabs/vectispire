@@ -4,10 +4,10 @@
 
 #![allow(clippy::expect_used)]
 
-use vectispire_domain::instant::Instant;
 use vectispire_domain::solutions::{Level, NewNode, NodeName, TreeRefusal};
 use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::instant::Instant;
 use vectispire_storage::fixtures::{self, BacklogIssue};
 use vectispire_storage::{Database, solutions};
 

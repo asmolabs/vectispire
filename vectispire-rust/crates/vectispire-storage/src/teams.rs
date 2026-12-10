@@ -9,8 +9,8 @@ use crate::accounts::grants_of;
 use crate::{Database, Engine, Result, on};
 use std::collections::BTreeSet;
 use vectispire_domain::grants::Grant;
-use vectispire_domain::instant::Instant;
 use vectispire_domain::team::{TeamName, TeamSummary};
+use vectispire_kernel::instant::Instant;
 
 #[derive(sqlx::FromRow)]
 struct Row {
@@ -279,7 +279,7 @@ pub enum ChannelWrite {
 /// write and then finds the channel in use. The team's row is locked first, so a deletion racing it is
 /// answered as one rather than as a foreign key's 500.
 pub async fn set_webhook(db: &Database, id: i64, url: &str) -> Result<ChannelWrite> {
-    use vectispire_domain::notifications::ChannelKind;
+    use vectispire_domain::notification_channel::ChannelKind;
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
         let team: Option<i64> =

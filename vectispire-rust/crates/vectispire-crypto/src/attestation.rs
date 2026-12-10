@@ -10,7 +10,7 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use ed25519_dalek::{Signature, Signer as _, SigningKey, Verifier as _, VerifyingKey};
-use vectispire_domain::digest::sha256;
+use vectispire_kernel::digest::sha256;
 
 /// The header the signature travels in.
 pub const HEADER: &str = "X-Vectispire-Agent-Signature";
@@ -45,7 +45,7 @@ fn message(report: Report, scan_id: i64, body: &[u8]) -> [u8; 32] {
 /// Base64 (standard alphabet, padding optional as Java's decoder) of exactly `N` bytes, trimmed.
 fn decode<const N: usize>(text: Option<&str>) -> Option<[u8; N]> {
     let text = text
-        .map(vectispire_domain::text::java_trim)
+        .map(vectispire_kernel::text::java_trim)
         .filter(|t| !t.is_empty())?;
     let lenient = base64::engine::GeneralPurpose::new(
         &base64::alphabet::STANDARD,
@@ -98,13 +98,13 @@ pub fn public_key(private_key: &str) -> Option<String> {
 /// A signing pair made here, for an administrator who asked for one: the seed in base64 — what the
 /// agent is configured with, shown once — and the public half, which is pinned.
 #[must_use]
-pub fn generate() -> (vectispire_domain::secret::Secret, String) {
+pub fn generate() -> (vectispire_kernel::secret::Secret, String) {
     let mut seed = zeroize::Zeroizing::new([0_u8; 32]);
     // Panics if the OS source fails, as `OsRng` did: a seed made of anything else would be worse.
     rand_core::Rng::fill_bytes(&mut rand_core::UnwrapErr(getrandom::SysRng), seed.as_mut());
     let key = SigningKey::from_bytes(&seed);
     (
-        vectispire_domain::secret::Secret::new(STANDARD.encode(seed.as_ref())),
+        vectispire_kernel::secret::Secret::new(STANDARD.encode(seed.as_ref())),
         STANDARD.encode(key.verifying_key().to_bytes()),
     )
 }

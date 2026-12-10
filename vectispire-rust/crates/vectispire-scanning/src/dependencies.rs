@@ -263,7 +263,7 @@ fn text_or(node: &JsonNode, default: &str) -> String {
 /// A text node that is not blank, or `None`.
 fn non_blank_text(node: &JsonNode) -> Option<String> {
     match node {
-        JsonNode::Text(text) if !vectispire_domain::text::java_strip(text).is_empty() => {
+        JsonNode::Text(text) if !vectispire_kernel::text::java_strip(text).is_empty() => {
             Some(text.clone())
         }
         _ => None,
@@ -277,7 +277,7 @@ fn fix_versions(vulnerability: &JsonNode) -> String {
         JsonNode::Array(versions) => versions
             .iter()
             .map(JsonNode::text)
-            .filter(|version| !vectispire_domain::text::java_strip(version).is_empty())
+            .filter(|version| !vectispire_kernel::text::java_strip(version).is_empty())
             .collect::<Vec<_>>()
             .join(", "),
         _ => String::new(),

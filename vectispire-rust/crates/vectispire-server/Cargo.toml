@@ -251,6 +251,7 @@ uuid = { workspace = true, features = ["v4"] }
 vectispire-scanning.workspace = true
 vectispire-crypto.workspace = true
 vectispire-domain.workspace = true
+vectispire-kernel.workspace = true
 vectispire-storage.workspace = true
 webpki-roots.workspace = true
 zeroize.workspace = true

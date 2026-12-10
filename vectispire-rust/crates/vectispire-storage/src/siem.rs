@@ -15,8 +15,8 @@
 //! left so): read `at time zone 'UTC'`, written as UTC by the session's zone.
 
 use crate::{Database, Engine, InTransaction, Result, flag, on, outbox, within};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::siem::{CefEvent, CheckedConfig, QueuedEvent, SINGLETON_ID, StoredConfig};
+use vectispire_kernel::instant::Instant;
 
 #[derive(sqlx::FromRow)]
 struct Row {

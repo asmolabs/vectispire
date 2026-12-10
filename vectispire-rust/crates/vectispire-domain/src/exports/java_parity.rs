@@ -275,7 +275,7 @@ fn a_hash_map_iterates_as_the_jvm_s_does() {
 fn a_double_is_written_as_double_to_string_writes_it() {
     for (value, text) in golden::DOUBLES {
         assert_eq!(
-            crate::scan_artifacts::jackson::java_double_text(*value),
+            vectispire_kernel::jackson_json::java_double_text(*value),
             *text
         );
     }
@@ -304,7 +304,8 @@ fn names_sort_as_case_insensitive_order_then_compare_to_sort_them() {
 #[test]
 fn a_date_is_written_as_the_jvm_writes_it() {
     let (java_string, canonical, date) = golden::INSTANT;
-    let at = crate::instant::Instant::parse(java_string).unwrap_or(crate::instant::Instant::EPOCH);
+    let at = vectispire_kernel::instant::Instant::parse(java_string)
+        .unwrap_or(vectispire_kernel::instant::Instant::EPOCH);
     assert_eq!(at.java_string(), java_string);
     assert_eq!(at.canonical_millis(), canonical);
     let day = at.offset_date_time().date();

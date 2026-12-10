@@ -20,13 +20,13 @@ mod golden;
 
 use serde::Deserialize;
 use vectispire_domain::gate::{self, GatePolicy, GateRule, Observation};
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::issue::Severity;
 use vectispire_domain::retention::{Candidate, RetentionPolicy, evidence_cutoff};
 use vectispire_domain::rule_set::uncovered_ecosystems;
 use vectispire_domain::rules::StoredFile;
 use vectispire_domain::siem::{LateIssue, SecurityEventType, sla_breach};
 use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+use vectispire_kernel::instant::{Duration, Instant};
 
 const PREFIX: &str = "no installed rule covers ";
 const SUFFIX: &str = " \u{2014} this target's code was not examined";

@@ -10,7 +10,7 @@
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE};
 use std::path::{Path, PathBuf};
-use vectispire_domain::secret::Secret;
+use vectispire_kernel::secret::Secret;
 
 /// Docker Hub's key in a configuration, as the pulls key it.
 pub const DOCKER_HUB: &str = "https://index.docker.io/v1/";

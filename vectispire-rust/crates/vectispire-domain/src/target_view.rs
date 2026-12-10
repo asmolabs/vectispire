@@ -2,10 +2,19 @@
 //! `RepositorySummary`, `ContainerSummary` and `ScheduleInForce`. **An external contract**: pipelines
 //! and the shipped CLI read these lists by key, and a session and an API key get the same shape.
 
-use crate::api::LastScan;
-use crate::instant::Instant;
 use crate::schedule::InForce;
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::instant::Instant;
+
+/// A target's latest scan, as both lists carry it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LastScan {
+    pub id: i64,
+    pub status: String,
+    pub created_at: Instant,
+    pub error: Option<String>,
+}
 
 /// The schedule in force, as the server decides it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

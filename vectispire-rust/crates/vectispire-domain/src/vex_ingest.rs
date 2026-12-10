@@ -17,9 +17,9 @@
 use crate::exports::disposition::VexJustification;
 use crate::issue::TriageStatus;
 use crate::json_tree::JsonNode;
-use crate::text::java_strip;
 use crate::triage::{Current, MAX_COMMENT_LENGTH, require_as_requested};
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::text::java_strip;
 
 /// The import's ceiling: a VEX document is a list of statements, not an archive.
 pub const BODY_LIMIT: usize = 8 * 1024 * 1024;
@@ -270,11 +270,13 @@ impl Candidate {
     #[must_use]
     pub fn is_left(&self) -> bool {
         let current = Current {
-            status: crate::lenient::Lenient::read(self.triage_status.clone().unwrap_or_default()),
+            status: vectispire_kernel::lenient::Lenient::read(
+                self.triage_status.clone().unwrap_or_default(),
+            ),
             requested_status: self
                 .requested_status
                 .clone()
-                .map(crate::lenient::Lenient::read),
+                .map(vectispire_kernel::lenient::Lenient::read),
         };
         self.triage_status
             .as_deref()

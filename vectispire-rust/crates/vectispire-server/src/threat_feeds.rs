@@ -47,8 +47,8 @@ pub const EPSS_MAX_BYTES: u64 = 64 * 1024 * 1024;
 /// Each read's timeout for the archive: a few megabytes over a slow link to a mirror, once a day.
 pub const EPSS_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long a synchronisation holds the EPSS feed.
-const LEASE: vectispire_domain::instant::Duration =
-    vectispire_domain::instant::Duration::minutes(30);
+const LEASE: vectispire_kernel::instant::Duration =
+    vectispire_kernel::instant::Duration::minutes(30);
 
 /// Where each feed is read from, how far it may reach, and when the schedule looks.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,13 +106,13 @@ impl FeedSources {
     pub fn from_lookup(lookup: &dyn Fn(&str) -> Option<String>) -> Result<Self, UnreadableSwitch> {
         let url = |name: &str, default: &str| {
             lookup(name)
-                .map(|v| vectispire_domain::text::java_trim(&v).to_owned())
+                .map(|v| vectispire_kernel::text::java_trim(&v).to_owned())
                 .filter(|v| !v.is_empty())
                 .unwrap_or_else(|| default.to_owned())
         };
         let policy = |name: &'static str| -> Result<Policy, UnreadableSwitch> {
             match lookup(name)
-                .map(|v| vectispire_domain::text::java_trim(&v).to_lowercase())
+                .map(|v| vectispire_kernel::text::java_trim(&v).to_lowercase())
                 .as_deref()
             {
                 None | Some("" | "false") => Ok(Policy::PublicOnly),

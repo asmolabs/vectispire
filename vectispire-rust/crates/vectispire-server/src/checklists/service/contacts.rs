@@ -199,7 +199,7 @@ pub async fn link_contact(
         Failure::not_found(format!(
             "The checklist of project \"{}\" names no profile \"{}\".",
             project.name,
-            vectispire_domain::text::java_strip(profile)
+            vectispire_kernel::text::java_strip(profile)
         ))
     })?;
     let Some(account_id) = request.account_id else {

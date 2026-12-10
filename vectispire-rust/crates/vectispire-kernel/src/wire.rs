@@ -6,6 +6,7 @@
 /// stored: renaming a variant must not silently rename what the database holds or what a
 /// fingerprint hashed. `from_wire` is exact; callers that accepted a lenient form in Java say so
 /// with their own function.
+#[macro_export]
 macro_rules! wire_enum {
     (
         $(#[$meta:meta])*

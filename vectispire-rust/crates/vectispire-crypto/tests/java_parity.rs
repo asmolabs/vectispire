@@ -9,8 +9,8 @@ use vectispire_crypto::totp::{
     ISSUER, base32_decode, base32_encode, code_at, matching_step, otpauth_uri,
 };
 use vectispire_crypto::{Context, EncryptionKey, open};
-use vectispire_domain::instant::Instant;
-use vectispire_domain::secret::Secret;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::secret::Secret;
 
 fn at(seconds: i64) -> Instant {
     Instant::from_unix_millis(seconds * 1000).expect("instant")

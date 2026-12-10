@@ -4,8 +4,8 @@
 //! check it again, and code that needs one cannot be handed a bare string by mistake.
 
 use crate::password_policy::{self, ContextWord, PasswordContext};
-use crate::secret::Secret;
 use std::fmt;
+use vectispire_kernel::secret::Secret;
 
 /// A sign-in name: 2 to 64 of ASCII letters, digits, `.`, `_`, `-`.
 ///
@@ -219,7 +219,7 @@ impl CurrentPassword {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::report::Brand;
+    use crate::brand::Brand;
 
     #[test]
     fn a_current_password_is_anything_typed_and_never_shown() {
@@ -231,7 +231,7 @@ mod tests {
         let typed = CurrentPassword::parse(" ab".to_owned()).expect("typed");
         assert_eq!(typed.expose(), " ab");
         assert_eq!(format!("{typed:?}"), "CurrentPassword(<redacted>)");
-        crate::secret::assert_redacted(&typed, " ab");
+        vectispire_kernel::secret::assert_redacted(&typed, " ab");
     }
 
     #[test]

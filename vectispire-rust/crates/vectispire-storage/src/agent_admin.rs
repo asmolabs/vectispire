@@ -4,9 +4,9 @@
 use crate::{Database, Engine, Result, StorageError, flag, on};
 use vectispire_domain::agent::{AgentId, Executors};
 use vectispire_domain::agent_admin::{Declaration, KEY_NAME_PREFIX, Settings};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::scan::ScanStatus;
+use vectispire_kernel::instant::Instant;
 
 /// One agent, every column the screen shows.
 #[derive(Debug, Clone, PartialEq)]

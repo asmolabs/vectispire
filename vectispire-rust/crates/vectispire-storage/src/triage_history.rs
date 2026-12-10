@@ -7,13 +7,13 @@
 
 use crate::narrowing::repositories_in;
 use crate::{Database, Result, on};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::triage::TriageOrigin;
 use vectispire_domain::triage_history::{
     EventFacts, IssueFacts, MAX_SCANS, RepositoryFacts, ScanFacts,
 };
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::instant::Instant;
 
 const BATCH: usize = 1_000;
 

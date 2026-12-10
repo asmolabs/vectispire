@@ -6,9 +6,9 @@
 
 use crate::{Database, Result, StorageError, flag, on};
 use vectispire_domain::api_key::{ApiKeyScope, Scopes};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::role::Role;
 use vectispire_domain::target::ScanTarget;
+use vectispire_kernel::instant::Instant;
 
 /// A key as its administration reads it, with its owner. `Debug` has no hash to leave out: none is read.
 #[derive(Debug, Clone, PartialEq, Eq)]

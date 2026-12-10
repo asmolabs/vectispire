@@ -329,7 +329,7 @@ fn the_publication_s_trial_refuses_what_the_jvm_s_renderer_refuses() {
 /// byte for byte, and its digest — what an answer rests on and a sign-off compares.
 #[test]
 fn a_measurement_is_the_jvm_s_to_the_byte() {
-    let now = vectispire_domain::instant::Instant::parse("2026-10-01T10:00:00Z").unwrap();
+    let now = vectispire_kernel::instant::Instant::parse("2026-10-01T10:00:00Z").unwrap();
     for (rule, facts, evidence, digest) in jvm::MEASUREMENTS {
         let rule = Rule::parse(&serde_json::from_str(rule).unwrap()).unwrap();
         let facts: vectispire_domain::checklists::measurement::Facts =

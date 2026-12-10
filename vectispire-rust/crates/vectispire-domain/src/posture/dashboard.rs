@@ -7,13 +7,13 @@
 use super::security::OverviewCounts;
 use crate::api::ViolationView;
 use crate::compliance::summary::TargetPosture;
-use crate::instant::Instant;
 use crate::scan_view::ScanRecord;
 use crate::scorecard::card::Names;
 use crate::target::{ScanTarget, TargetKind};
-use crate::text::java_strip;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::text::java_strip;
 
 /// How many recent scans the page lists.
 pub const RECENT_SCANS: u32 = 8;

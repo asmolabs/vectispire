@@ -8,12 +8,12 @@
 //! first 255 characters one identity, and move the identity of any finding whose value is long — its
 //! triage lost.
 
-use crate::instant::Instant;
 use crate::issue::{FindingIdentity, FindingType, Fingerprint, IssueState, Severity, TriageStatus};
 use crate::observation::{Observation, ObservedFinding};
 use crate::target::ScanTarget;
-use crate::text::{non_blank, truncate_utf16};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::text::{non_blank, truncate_utf16};
 
 /// The ceiling of free text in a `text` column — Java's `BoundedText.TEXT_MAX`: 16,000 UTF-16 units
 /// is at most 48,000 bytes, which always fits MySQL's 65,535-byte `TEXT`.
@@ -755,7 +755,7 @@ mod tests {
         let mut again = finding(FindingType::Vulnerability, "CVE-1");
         again.package_version = Some("1.1".to_owned());
         again.severity = Severity::Critical;
-        let later = now() + crate::instant::Duration::hours(1);
+        let later = now() + vectispire_kernel::instant::Duration::hours(1);
         assert_eq!(issue.seen_again(&again, None, Some(8), later), None);
         assert_eq!(issue.epss_score, Some(0.97));
         assert!(
@@ -783,8 +783,8 @@ mod tests {
     #[test]
     fn reopening_clears_only_a_fixed_triage() {
         let f = finding(FindingType::Vulnerability, "CVE-1");
-        let resolved_at = now() + crate::instant::Duration::days(1);
-        let back = now() + crate::instant::Duration::days(2);
+        let resolved_at = now() + vectispire_kernel::instant::Duration::days(1);
+        let back = now() + vectispire_kernel::instant::Duration::days(2);
         for (status, cleared) in [
             (TriageStatus::Fixed, true),
             (TriageStatus::NotAffected, false),
@@ -841,7 +841,7 @@ mod tests {
     fn a_resolution_records_its_duration_only_after_the_discovery() {
         let f = finding(FindingType::Vulnerability, "CVE-1");
         let mut issue = opened(&f);
-        issue.resolve_at(now() + crate::instant::Duration::milliseconds(90_500));
+        issue.resolve_at(now() + vectispire_kernel::instant::Duration::milliseconds(90_500));
         assert_eq!(issue.state, IssueState::Resolved);
         assert_eq!(issue.resolution_seconds, Some(90));
         issue.resolve_at(now());
@@ -901,7 +901,7 @@ mod tests {
             scanned.last_seen_scan_id, None,
             "an import writes Java's null over the scan"
         );
-        issue.resolve_at(now() + crate::instant::Duration::seconds(5));
+        issue.resolve_at(now() + vectispire_kernel::instant::Duration::seconds(5));
         let reopened = issue.seen_again(&f, None, None, now()).expect("reopened");
         assert_eq!(
             reopened

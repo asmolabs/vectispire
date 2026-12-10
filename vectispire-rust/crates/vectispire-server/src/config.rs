@@ -13,8 +13,8 @@ use std::path::PathBuf;
 use vectispire_crypto::{EncryptionKey, Keyring};
 use vectispire_domain::git_hosts::GitHostAllowlist;
 use vectispire_domain::outbound::{self, Unreadable};
-use vectispire_domain::secret::Secret;
-use vectispire_domain::text::is_java_whitespace;
+use vectispire_kernel::secret::Secret;
+use vectispire_kernel::text::is_java_whitespace;
 
 #[derive(thiserror::Error)]
 pub enum ConfigError {
@@ -67,10 +67,10 @@ pub struct Config {
     pub sign_on: crate::single_sign_on::SignOnSettings,
     /// Sign-in attempts per address and the window they refill over
     /// (`VECTISPIRE_SECURITY_LOGIN_ATTEMPTS_PER_WINDOW`, `VECTISPIRE_SECURITY_LOGIN_ATTEMPT_WINDOW`).
-    pub sign_in_attempts: (u32, vectispire_domain::instant::Duration),
+    pub sign_in_attempts: (u32, vectispire_kernel::instant::Duration),
     /// Refused bearer tokens a client may present per window (`VECTISPIRE_BEARER_FAILURES_PER_WINDOW`,
     /// `VECTISPIRE_BEARER_FAILURE_WINDOW`).
-    pub bearer_failures: (u32, vectispire_domain::instant::Duration),
+    pub bearer_failures: (u32, vectispire_kernel::instant::Duration),
     /// The document signing key (`VECTISPIRE_SIGNING_KEY[_FILE]`, a P-256 PKCS#8 PEM, read and checked here)
     /// and the ids `VECTISPIRE_SIGNING_REVOKED_KEYS` and `VECTISPIRE_SIGNING_ADOPT_UNSEALED_KEYS` list.
     /// `Debug` names the key by its id.
@@ -78,7 +78,7 @@ pub struct Config {
     /// The name the exported documents state (`VECTISPIRE_BRAND_NAME`, else `VECTISPIRE_BRANDING_NAME`, else
     /// `VECTISPIRE_INSTANCE_NAME`): the first one set wins, even empty, as Spring's nested placeholders read
     /// them; trimmed, and `Vectispire` when blank.
-    pub brand: vectispire_domain::report::Brand,
+    pub brand: vectispire_domain::brand::Brand,
     /// The report plugins' executor: `VECTISPIRE_EMBEDDED_WORKER` (the built-in worker's switch, which Java puts
     /// it under), `VECTISPIRE_REPORT_CONCURRENCY`, `VECTISPIRE_REPORT_INTERVAL`, `VECTISPIRE_PLUGIN_REGISTRY`.
     pub reports: crate::reports::ReportSettings,
@@ -208,7 +208,7 @@ impl Config {
                 name: "VECTISPIRE_SIGNING_KEY",
                 reason: refused.to_string(),
             })?,
-            brand: vectispire_domain::report::Brand::new(
+            brand: vectispire_domain::brand::Brand::new(
                 [
                     "VECTISPIRE_BRAND_NAME",
                     "VECTISPIRE_BRANDING_NAME",
@@ -233,7 +233,7 @@ impl Config {
             mail: crate::mail::Relay::from_lookup(
                 env,
                 read_file,
-                vectispire_domain::instant::Instant::now(),
+                vectispire_kernel::instant::Instant::now(),
             )?,
             vex_author: env("VECTISPIRE_VEX_AUTHOR"),
         })
@@ -297,7 +297,7 @@ fn statement_timeout(
 
 fn positive(
     name: &'static str,
-    duration: vectispire_domain::instant::Duration,
+    duration: vectispire_kernel::instant::Duration,
 ) -> Result<std::time::Duration, ConfigError> {
     u64::try_from(duration.whole_milliseconds())
         .ok()
@@ -499,7 +499,7 @@ fn scim_settings(
                 name: FILE,
                 reason: format!("{path} cannot be read"),
             })?;
-            let secret = vectispire_domain::text::java_trim(&content).to_owned();
+            let secret = vectispire_kernel::text::java_trim(&content).to_owned();
             if secret.is_empty() {
                 return Err(ConfigError::Invalid {
                     name: FILE,
@@ -603,7 +603,7 @@ fn sign_on_settings(
                     .map(|pem| {
                         vectispire_domain::pinned_ca::PinnedCa::parse(
                             &pem,
-                            vectispire_domain::instant::Instant::now(),
+                            vectispire_kernel::instant::Instant::now(),
                             vectispire_domain::pinned_ca::Subject::IDENTITY_PROVIDER,
                         )
                     })
@@ -641,7 +641,7 @@ fn sign_on_settings(
 /// `5m`; milliseconds without one).
 fn bearer_failures(
     env: &dyn Fn(&str) -> Option<String>,
-) -> Result<(u32, vectispire_domain::instant::Duration), ConfigError> {
+) -> Result<(u32, vectispire_kernel::instant::Duration), ConfigError> {
     use vectispire_domain::bearer_ceiling::{DEFAULT_CAPACITY, DEFAULT_WINDOW};
     let capacity =
         match env("VECTISPIRE_BEARER_FAILURES_PER_WINDOW").filter(|v| !v.trim().is_empty()) {
@@ -664,7 +664,7 @@ fn bearer_failures(
 pub(crate) fn spring_duration(
     env: &dyn Fn(&str) -> Option<String>,
     name: &'static str,
-) -> Result<Option<vectispire_domain::instant::Duration>, ConfigError> {
+) -> Result<Option<vectispire_kernel::instant::Duration>, ConfigError> {
     let Some(value) = env(name).filter(|v| !v.trim().is_empty()) else {
         return Ok(None);
     };
@@ -684,7 +684,7 @@ pub(crate) fn spring_duration(
         }
     };
     millis
-        .map(vectispire_domain::instant::Duration::milliseconds)
+        .map(vectispire_kernel::instant::Duration::milliseconds)
         .map(Some)
         .ok_or_else(|| ConfigError::Invalid {
             name,
@@ -698,7 +698,7 @@ pub(crate) fn spring_duration(
 /// ([`crate::sign_in_bucket::SignInBucket::new`]) — a ceiling of zero would lock everybody out.
 fn sign_in_attempts(
     env: &dyn Fn(&str) -> Option<String>,
-) -> Result<(u32, vectispire_domain::instant::Duration), ConfigError> {
+) -> Result<(u32, vectispire_kernel::instant::Duration), ConfigError> {
     use crate::sign_in_bucket::{DEFAULT_ATTEMPTS, DEFAULT_WINDOW};
     const NAME: &str = "VECTISPIRE_SECURITY_LOGIN_ATTEMPTS_PER_WINDOW";
     let attempts = match env(NAME).filter(|v| !v.trim().is_empty()) {
@@ -938,7 +938,7 @@ pub fn vault_settings(
         .map(|pem| {
             vectispire_domain::pinned_ca::PinnedCa::parse(
                 &pem,
-                vectispire_domain::instant::Instant::now(),
+                vectispire_kernel::instant::Instant::now(),
                 vectispire_domain::pinned_ca::Subject::KEY_MANAGEMENT,
             )
         })
@@ -1364,7 +1364,7 @@ mod tests {
     #[test]
     fn the_bearer_ceiling_is_read_as_spring_boot_reads_it() {
         let ceiling = |vars: &[(&str, &str)]| config(vars, &[]).map(|c| c.bearer_failures);
-        let minutes = vectispire_domain::instant::Duration::minutes;
+        let minutes = vectispire_kernel::instant::Duration::minutes;
         assert_eq!(ceiling(&[]).ok(), Some((60, minutes(5))));
         assert_eq!(
             ceiling(&[

@@ -10,8 +10,9 @@
 use crate::{Database, InTransaction, Result, flag, on, within};
 use sqlx::QueryBuilder;
 use std::collections::{BTreeSet, HashMap};
+use vectispire_domain::notification_channel::ChannelKind;
 use vectispire_domain::notifications::{
-    ChannelKind, Listeners, NotifiableIssue, NotificationSettings, ScanDelta, setting,
+    Listeners, NotifiableIssue, NotificationSettings, ScanDelta, setting,
 };
 use vectispire_domain::target::{
     ScanTarget, TargetKind, image_display_name, repository_display_name,

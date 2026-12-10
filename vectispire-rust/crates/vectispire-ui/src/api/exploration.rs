@@ -12,10 +12,10 @@ use vectispire_domain::component_search::SearchResults;
 use vectispire_domain::exceptions::{Register, ReviewRequest};
 use vectispire_domain::notification_center::{ChannelStatus, TestResult};
 use vectispire_domain::sbom_diff::SbomDiff;
-use vectispire_domain::secret::Secret;
 use vectispire_domain::threat_intel::{FleetSummary, ThreatIntelRecord, ThreatIntelStatus};
 use vectispire_domain::triage_history::{Dossier, RepositoryHistory};
 use vectispire_domain::vex_ingest::IngestionResult;
+use vectispire_kernel::secret::Secret;
 
 /// A query value, percent-encoded: everything but the unreserved characters.
 #[must_use]

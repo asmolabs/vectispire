@@ -16,8 +16,8 @@ use vectispire_domain::forges::{
 };
 use vectispire_domain::integrations::{IntegrationEnabled, IntegrationView};
 use vectispire_domain::issue_view::IssueView;
-use vectispire_domain::secret::Secret;
 use vectispire_domain::tickets::links::{AttachTicketRequest, IssueTicketView, LinkRequest};
+use vectispire_kernel::secret::Secret;
 
 #[derive(Serialize)]
 struct Nothing {}

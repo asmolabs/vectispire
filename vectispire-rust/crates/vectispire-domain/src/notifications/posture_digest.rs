@@ -11,8 +11,8 @@
 //! is none); its `backlog_by_severity` is written worst first — Java's `Map.copyOf` iterates in an order salted
 //! per JVM run, so no receiver can depend on one. Proven against the JVM (`parity/Mail.java`).
 
+use crate::day::Day;
 use crate::issue::Severity;
-use crate::posture::day::Day;
 use serde_json::{Value, json};
 
 /// The figures a caller supplies — `PostureDigest.Counts`, every one from a reading a screen already makes.

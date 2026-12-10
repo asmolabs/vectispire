@@ -1,7 +1,7 @@
 //! The two stored documents a checklist's answer rests on by their SHA-256 — a measurement's evidence
 //! and a forge's reading — as Java's `ObjectNode`s wrote them: each struct's fields in the order Java put
 //! the members, every absent value written `null`, an instant as `Instant.toString`. Written through
-//! [`crate::jackson_json`], so the escapes and the numbers are Jackson's; a field moved here moves every
+//! [`vectispire_kernel::jackson_json`], so the escapes and the numbers are Jackson's; a field moved here moves every
 //! digest Java stored. Proven by the JVM (`tests/java_parity_checklists.rs`,
 //! `tests/java_parity_change_reviews.rs`).
 
@@ -9,8 +9,8 @@ use super::{
     ChangeReviewEvidence, Figure, Measurement, MergedChange, NoDataReason, RepositoryEvidence,
     ReviewHistory, ReviewSettings,
 };
-use crate::instant::Instant;
 use serde::Serialize;
+use vectispire_kernel::instant::Instant;
 
 /// `Measurement`'s evidence.
 #[derive(Serialize)]

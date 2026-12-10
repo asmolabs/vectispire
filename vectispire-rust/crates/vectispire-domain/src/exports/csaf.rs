@@ -12,9 +12,9 @@ use super::FindingRecord;
 use super::disposition::{VexDisposition, will_not_fix_statement};
 use super::exportable::{ExportableIssue, IssueRecord};
 use super::java::{abs_hash, hash_map_order, is_cve, present};
-use crate::instant::Instant;
 use crate::scan_view::ScanRecord;
 use serde::Serialize;
+use vectispire_kernel::instant::Instant;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CsafDocument {
@@ -571,7 +571,7 @@ fn in_hash_map_order(products: Vec<FullProductName>) -> Vec<FullProductName> {
 mod tests {
     use super::*;
     use crate::issue::{FindingType, Severity, TriageStatus};
-    use crate::jackson_json::to_jackson_vec;
+    use vectispire_kernel::jackson_json::to_jackson_vec;
 
     fn at(text: &str) -> Instant {
         Instant::parse(text).unwrap()

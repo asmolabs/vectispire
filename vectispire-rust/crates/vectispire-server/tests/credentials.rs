@@ -15,10 +15,10 @@ use serde_json::{Value, json};
 use std::net::SocketAddr;
 use tower::ServiceExt as _;
 use vectispire_crypto::{Context, EncryptionKey, Keyring, open};
-use vectispire_domain::instant::Instant;
 use vectispire_domain::role::Role;
 use vectispire_domain::target::{RepositoryId, ScanTarget};
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::instant::Instant;
 use vectispire_server::clock::Clock;
 use vectispire_server::{AppState, router};
 use vectispire_storage::fixtures;
@@ -226,7 +226,7 @@ async fn a_deployment_key_is_sealed_for_its_row_and_never_answered() {
     assert_eq!(
         open(&key(1), &stored, &Context::ssh_private_key(&id))
             .as_ref()
-            .map(vectispire_domain::secret::Secret::expose),
+            .map(vectispire_kernel::secret::Secret::expose),
         Some(PEM)
     );
     assert_eq!(open(&key(1), &stored, &Context::git_token(&id)), None);
@@ -303,7 +303,7 @@ async fn an_https_token_is_bound_to_its_host_and_never_answered() {
     assert_eq!(
         open(&key(1), &stored, &Context::git_token(&id))
             .as_ref()
-            .map(vectispire_domain::secret::Secret::expose),
+            .map(vectispire_kernel::secret::Secret::expose),
         Some("glpat-secret-token")
     );
     let listed = app.admin(Method::GET, "/api/v1/git-tokens", None).await;

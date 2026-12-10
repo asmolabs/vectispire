@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use vectispire_domain::compliance::engine::{self, PasswordAccounts, Platform, PostureInput};
 use vectispire_domain::compliance::soa::{self, SoaLine};
 use vectispire_domain::compliance::{Framework, TargetCompliance};
-use vectispire_domain::instant::Instant;
+use vectispire_kernel::instant::Instant;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{ComplianceMatrix, FrameworkControls, StatementTable};
 

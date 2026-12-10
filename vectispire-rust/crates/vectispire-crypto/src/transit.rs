@@ -11,7 +11,7 @@
 use crate::Context;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use vectispire_domain::secret::Secret;
+use vectispire_kernel::secret::Secret;
 use zeroize::Zeroizing;
 
 /// What every Transit ciphertext starts with — and so what marks a stored value as sealed by Vault,

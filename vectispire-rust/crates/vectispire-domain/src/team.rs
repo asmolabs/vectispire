@@ -6,9 +6,9 @@
 //! are **unioned** by the visibility — intersecting them would make joining a team narrow what somebody
 //! already had.
 
-use crate::instant::Instant;
-use crate::text::{java_trim, truncate_utf16};
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::instant::Instant;
+use vectispire_kernel::text::{java_trim, truncate_utf16};
 
 pub const MAX_NAME_LENGTH: usize = 100;
 pub const MAX_DESCRIPTION_LENGTH: usize = 255;

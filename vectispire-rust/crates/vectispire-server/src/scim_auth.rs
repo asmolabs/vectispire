@@ -21,7 +21,7 @@ use crate::state::AppState;
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use vectispire_domain::audit::AuditOperation;
-use vectispire_domain::secret::Secret;
+use vectispire_kernel::secret::Secret;
 use vectispire_storage::audit::Record;
 
 /// The shortest SCIM token accepted, in UTF-16 units (`ScimProperties.MIN_TOKEN_LENGTH`): a static secret

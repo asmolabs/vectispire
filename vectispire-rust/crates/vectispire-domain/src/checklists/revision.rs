@@ -6,8 +6,8 @@ use super::answers::{ChecklistAnswer, ChecklistStatus, LineProblem};
 use super::pairing::{Change, pair};
 use super::views::{AnswerRow, ChecklistRow, EvidenceRow, ItemRow, current_answers};
 use super::{Cause, Conflict, IncompleteLine, Invalid, Members};
-use crate::text::java_strip;
 use std::collections::BTreeMap;
+use vectispire_kernel::text::java_strip;
 
 /// How many times a write reads again after another write came first, before answering 409.
 pub const ATTEMPTS: usize = 3;
@@ -211,7 +211,7 @@ pub fn wrote(account_id: i64, username: &str, authors: &[Author]) -> bool {
     let name = java_strip(username);
     authors.iter().any(|a| {
         a.account_id == account_id
-            || crate::text::java_equals_ignore_case(java_strip(&a.username), name)
+            || vectispire_kernel::text::java_equals_ignore_case(java_strip(&a.username), name)
     })
 }
 

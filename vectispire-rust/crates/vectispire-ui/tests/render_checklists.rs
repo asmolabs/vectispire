@@ -21,7 +21,7 @@ use vectispire_domain::checklists::views::{
     MeasuredLineView, MeasurementView, MeasurementsView, OfferedVersion, PairingChange,
     PreviewCell, RevisionSummary, TemplateView, Unrenderable, VersionSummary,
 };
-use vectispire_domain::instant::Instant;
+use vectispire_kernel::instant::Instant;
 use vectispire_ui::api::Refused;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{

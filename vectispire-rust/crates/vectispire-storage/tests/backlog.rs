@@ -9,10 +9,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use vectispire_domain::backlog::{Filed, TriageOrigin};
-use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::issue::{FindingType, IssueState, Severity, TriageStatus};
 use vectispire_domain::observation::{Observation, ObservedFinding};
 use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_storage::backlog::{self, Fold, FoldError};
 use vectispire_storage::fixtures::{self, PendingScan};
 use vectispire_storage::{Database, Pool};

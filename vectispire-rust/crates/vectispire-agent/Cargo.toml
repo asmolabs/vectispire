@@ -18,6 +18,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 vectispire-crypto.workspace = true
 vectispire-domain.workspace = true
+vectispire-kernel.workspace = true
 vectispire-scanning.workspace = true
 
 [[bin]]

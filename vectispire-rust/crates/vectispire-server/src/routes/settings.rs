@@ -24,14 +24,14 @@ use vectispire_domain::ai::{EndpointCheck, Reader};
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::outbound::Policy;
 use vectispire_domain::problem::ProblemCode;
-use vectispire_domain::secret::Secret;
 use vectispire_domain::settings::{
     self, AiProvider, Catalogue, Credential, CredentialState, NewCredential, OversizedCredential,
     SaveRefusal, SecretRequest, Setting, Snapshot, TicketCaState, TicketTokenState, TokenRequest,
     Updated, acknowledgement_rows,
 };
 use vectispire_domain::siem::SecurityEventType;
-use vectispire_domain::text::java_trim;
+use vectispire_kernel::secret::Secret;
+use vectispire_kernel::text::java_trim;
 use vectispire_storage::settings_admin::{self as store, ChannelOff};
 
 /// The problem a disabled integration is refused with: its key as a member, so a screen names it in

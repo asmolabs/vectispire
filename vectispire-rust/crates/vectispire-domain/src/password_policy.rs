@@ -21,7 +21,7 @@
 //! letters are the strength the rule is about. Look-alike substitutions are not undone (`v3ctispire` is
 //! not `vectispire`): the rule is the trivial case ASVS names, defined so a person can predict it.
 
-use crate::report::Brand;
+use crate::brand::Brand;
 use std::collections::HashSet;
 use std::sync::LazyLock;
 use unicode_normalization::UnicodeNormalization;
