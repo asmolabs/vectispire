@@ -66,6 +66,30 @@ wire_enum! {
     }
 }
 
+/// The account a profile is linked to, as far as a reminder is concerned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Linked<'a> {
+    pub active: bool,
+    /// A role that causes effects, and the whole project visible to it.
+    pub fills: bool,
+    pub email: Option<&'a str>,
+}
+
+impl Gap {
+    /// What would keep the linked account from being reminded, in that order: gone, deactivated, unable to
+    /// fill the checklist in, no address.
+    #[must_use]
+    pub fn of(account: Option<Linked<'_>>) -> Option<Self> {
+        match account {
+            None => Some(Self::AccountGone),
+            Some(a) if !a.active => Some(Self::AccountInactive),
+            Some(a) if !a.fills => Some(Self::CannotFill),
+            Some(a) if a.email.is_none_or(|e| e.trim().is_empty()) => Some(Self::NoEmail),
+            Some(_) => None,
+        }
+    }
+}
+
 /// What a caller who may not relink the account is told of any gap.
 pub const NOT_REMINDED: &str = "not_reminded";
 
@@ -145,5 +169,38 @@ mod tests {
         assert_eq!(display_name(Some(" Ada "), None).as_deref(), Some("Ada"));
         assert_eq!(display_name(Some("ada@example.org"), None), None);
         assert_eq!(display_name(Some("ADA"), Some("ada")), None);
+    }
+}
+
+#[cfg(test)]
+mod gap_tests {
+    use super::{Gap, Linked};
+
+    #[test]
+    fn a_gap_is_named_in_the_order_a_reminder_meets_it() {
+        let ready = Linked {
+            active: true,
+            fills: true,
+            email: Some("a@example.org"),
+        };
+        assert_eq!(Gap::of(Some(ready)), None);
+        assert_eq!(Gap::of(None), Some(Gap::AccountGone));
+        let inactive = Linked {
+            active: false,
+            fills: false,
+            ..ready
+        };
+        assert_eq!(Gap::of(Some(inactive)), Some(Gap::AccountInactive));
+        let cannot = Linked {
+            fills: false,
+            email: None,
+            ..ready
+        };
+        assert_eq!(Gap::of(Some(cannot)), Some(Gap::CannotFill));
+        let blank = Linked {
+            email: Some("  "),
+            ..ready
+        };
+        assert_eq!(Gap::of(Some(blank)), Some(Gap::NoEmail));
     }
 }

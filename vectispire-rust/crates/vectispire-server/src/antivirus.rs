@@ -345,7 +345,7 @@ pub async fn screen<R: Requirement, A: Admission>(
     upload: &Upload,
     files: &[File<'_>],
 ) -> ApiResult<()> {
-    let Antivirus::ClamAv(clamd) = &state.antivirus else {
+    let Antivirus::ClamAv(clamd) = &state.egress.antivirus else {
         return Ok(());
     };
     for file in files {

@@ -14,8 +14,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration as StdDuration;
-use vectispire_agent::scanning::workspace::{private_directory, remove_tree};
 use vectispire_domain::instant::{Duration, Instant};
+use vectispire_scanning::workspace::{private_directory, remove_tree};
 use vectispire_server::AppState;
 use vectispire_server::clock::Clock;
 use vectispire_server::worker::{BuiltInWorker, WorkerSettings, docker_executor};
@@ -146,16 +146,10 @@ async fn the_control_plane_s_own_worker_scans_a_real_repository_and_folds_what_t
             ..WorkerSettings::default()
         },
     );
-    let state = AppState::configured(
-        db.clone(),
-        clock.clone(),
-        vec![test_key()],
-        Default::default(),
-        vectispire_server::outbound::Outbound::unrestricted(),
-    )
-    .expect("state")
-    .with_worker(worker)
-    .expect("worker");
+    let state = AppState::builder(db.clone(), clock.clone(), vec![test_key()])
+        .worker(worker)
+        .build()
+        .expect("state");
     let repository = fixtures::repository(&db, &git.url, "shop")
         .await
         .expect("repository");
@@ -238,7 +232,7 @@ async fn the_control_plane_s_own_worker_scans_a_real_repository_and_folds_what_t
         of("iac").iter().any(|id| id.starts_with("CKV")),
         "{found:?}"
     );
-    let state_now = state.worker.state();
+    let state_now = state.work.worker.state();
     assert!(
         state_now.runs_scans && state_now.executors[0].available,
         "{state_now:?}"

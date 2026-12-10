@@ -4,7 +4,7 @@
 //! The scanners used to obey `# nosemgrep`, `#checkov:skip=` and `gitleaks:allow`: the finding left the
 //! report, the scan read "ran, found nothing", the issue resolved (decision 0007) and the gate passed — on a
 //! commit, with no triage and no name. Here an agent posts what the agent's own readers make of the pinned
-//! scanners' real output (`vectispire-agent/tests/fixtures/suppressions/`, see `tests/suppressions.rs`
+//! scanners' real output (`vectispire-scanning/tests/fixtures/suppressions/`, see `tests/suppressions.rs`
 //! there): first the tree without the comments, then with them. Every issue stays open, under the same id
 //! — the fingerprint is the one the finding has without the comment — and its answer on the API carries
 //! `suppressedInSource`.
@@ -21,11 +21,11 @@ use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::Path;
 use tower::ServiceExt as _;
-use vectispire_agent::scanning::{iac, sast};
 use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::json_tree::JsonNode;
 use vectispire_domain::role::Role;
 use vectispire_domain::scan_artifacts::{ScanArtifacts, ScanDuration, SecretFinding};
+use vectispire_scanning::{iac, sast};
 use vectispire_server::clock::Clock;
 use vectispire_server::{AppState, router};
 use vectispire_storage::{Database, fixtures, users};
@@ -39,7 +39,7 @@ fn now() -> Instant {
 
 fn fixture(name: &str) -> JsonNode {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../vectispire-agent/tests/fixtures/suppressions")
+        .join("../vectispire-scanning/tests/fixtures/suppressions")
         .join(name);
     JsonNode::read(&std::fs::read_to_string(path).expect("fixture")).expect("json")
 }

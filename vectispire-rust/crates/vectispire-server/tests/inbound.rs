@@ -91,16 +91,10 @@ impl App {
 
     /// An instance with the deployment's controls — its webhook ceiling among them.
     fn with_controls(db: Database, controls: vectispire_server::controls::Controls) -> Self {
-        let state = AppState::configured(
-            db.clone(),
-            Clock::fixed(now()),
-            vec![key()],
-            Default::default(),
-            vectispire_server::outbound::Outbound::unrestricted(),
-        )
-        .expect("state")
-        .with_controls(controls)
-        .expect("controls");
+        let state = AppState::builder(db.clone(), Clock::fixed(now()), vec![key()])
+            .controls(controls)
+            .build()
+            .expect("state");
         let router =
             router(state, None).layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
         Self { router, db }

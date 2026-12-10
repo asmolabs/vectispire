@@ -146,6 +146,7 @@ async fn a_report_is_rendered_by_a_signed_image_and_its_package_verifies() {
     let envelope: DsseEnvelope = serde_json::from_slice(&entries[1].1).expect("envelope");
     let published = app
         .state
+        .documents
         .signing
         .published(vectispire_server::signing::Store::from(&app.state))
         .await

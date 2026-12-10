@@ -61,7 +61,7 @@ pub async fn credentials(
 /// The operator's host list, and Vectispire's own endpoints refused whatever it says — asked on entry,
 /// and again before every clone.
 async fn refuse_unlisted_host(state: &AppState, url: &NewUrl) -> ApiResult<()> {
-    match state.git_hosts.refusal(url.as_str()).await? {
+    match state.egress.git_hosts.refusal(url.as_str()).await? {
         Some(refusal) => Err(ApiError::bad_request(refusal)),
         None => Ok(()),
     }

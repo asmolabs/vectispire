@@ -250,6 +250,7 @@ async fn a_rotated_key_is_retired_not_forgotten_and_a_revoked_one_verifies_nothi
     let payload = "{\"status\": \"passed\"}";
     let (signature, old_id) = app
         .state
+        .documents
         .signing
         .sign(Store::from(&app.state), payload.as_bytes())
         .await
@@ -331,7 +332,14 @@ async fn a_rotated_key_is_retired_not_forgotten_and_a_revoked_one_verifies_nothi
     )
     .await
     .state;
-    assert!(state.signing.start(Store::from(&state)).await.is_err());
+    assert!(
+        state
+            .documents
+            .signing
+            .start(Store::from(&state))
+            .await
+            .is_err()
+    );
 }
 
 #[tokio::test]
@@ -355,6 +363,7 @@ async fn verification_names_the_key_it_was_checked_against() {
     let token = app.signed_in("reviewer", Role::User).await;
     let (signature, key_id) = app
         .state
+        .documents
         .signing
         .sign(Store::from(&app.state), payload.as_bytes())
         .await
@@ -439,6 +448,7 @@ async fn a_record_nobody_sealed_publishes_nothing_until_the_operator_vouches_for
     let elsewhere = App::over(&app.db, vec![encryption_key()], SigningSettings::default()).await;
     elsewhere
         .state
+        .documents
         .signing
         .start(Store::from(&elsewhere.state))
         .await
@@ -466,6 +476,7 @@ async fn a_record_nobody_sealed_publishes_nothing_until_the_operator_vouches_for
     .await;
     vouched
         .state
+        .documents
         .signing
         .start(Store::from(&vouched.state))
         .await

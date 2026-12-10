@@ -102,7 +102,7 @@ async fn build(state: &AppState, visible: &Visibility, generated_by: &str) -> Ap
     let mut bundle = Bundle::default();
 
     // 00 — a convenience, and said to be one: a key inside the bundle it verifies proves nothing.
-    let public = state.signing.active_public_pem(store).await?;
+    let public = state.documents.signing.active_public_pem(store).await?;
     bundle.add(
         "00_vectispire_public_key.pub",
         "Vectispire ECDSA P-256 public key, for convenience only: verify against a key obtained out of band (GET /api/v1/crypto/public-key.pub, or a pinned copy), never the one inside this bundle",
@@ -341,7 +341,7 @@ async fn build(state: &AppState, visible: &Visibility, generated_by: &str) -> Ap
         chain.broken.is_none(),
         audit_entries,
     ))?;
-    let (signature, _key) = state.signing.sign(store, &manifest).await?;
+    let (signature, _key) = state.documents.signing.sign(store, &manifest).await?;
     Ok(bundle.zip(&manifest, &signature))
 }
 
@@ -353,7 +353,11 @@ async fn sign_beside(
     description: &'static str,
     bytes: Vec<u8>,
 ) -> ApiResult<()> {
-    let (signature, _key) = state.signing.sign(Store::from(state), &bytes).await?;
+    let (signature, _key) = state
+        .documents
+        .signing
+        .sign(Store::from(state), &bytes)
+        .await?;
     bundle.add(name, description, bytes);
     let what = match name {
         "05_openvex_advisory.json" => "Cosign detached ECDSA signature for OpenVEX advisory",
@@ -422,6 +426,7 @@ async fn attestations(
             Ok(statement) => {
                 let bytes = pretty(&statement)?;
                 let envelope = state
+                    .documents
                     .signing
                     .dsse(Store::from(state), IN_TOTO_PAYLOAD_TYPE, &bytes)
                     .await?;

@@ -244,10 +244,11 @@ tower-http.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid = { workspace = true, features = ["v4"] }
-# The report plugins' executor (`reports`): the container backend and the renderer Java keeps in
-# vectispire-common beside the scanners, which this tree keeps in the agent's crate. The dependency points
-# this way only — the agent's graph still has no path to storage (its tests/isolation.rs).
-vectispire-agent.workspace = true
+# The built-in worker (`worker`) and the report plugins' executor (`reports`): the executors, the scanners and the
+# renderer, Java's vectispire-common. Not the agent: its protocol client is no part of the control plane. The
+# dependency points this way only — the scanning library has no path to storage (vectispire-agent's
+# tests/isolation.rs, deny.toml's wrappers).
+vectispire-scanning.workspace = true
 vectispire-crypto.workspace = true
 vectispire-domain.workspace = true
 vectispire-storage.workspace = true
@@ -256,6 +257,9 @@ zeroize.workspace = true
 
 [dev-dependencies]
 http-body-util = "0.1"
+# The real agent against this control plane, end to end (tests/agent_e2e.rs, tests/agent_docker_e2e.rs): a test
+# dependency only — the binary links the scanning library, never the agent.
+vectispire-agent.workspace = true
 # Reads the PDFs back in tests (tests/java_parity_pdf.rs, tests/reports.rs): Java's, written by PDFBox
 # with object and cross-reference streams, and ours, with an embedded font and its ToUnicode map — one
 # independent reader for both, so a comparison is not our writer checked by our own parser. A test

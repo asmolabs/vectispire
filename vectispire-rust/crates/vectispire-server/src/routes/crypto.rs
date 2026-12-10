@@ -36,13 +36,23 @@ fn pem_file(pem: String, file_name: &str) -> Response {
 
 /// `GET /api/v1/crypto/public-key.pub`: the key the published list calls active.
 pub async fn public_key(State(state): State<AppState>) -> ApiResult<Response> {
-    let pem = state.signing.active_public_pem(Store::from(&state)).await?;
+    let pem = state
+        .documents
+        .signing
+        .active_public_pem(Store::from(&state))
+        .await?;
     Ok(pem_file(pem, "vectispire-signing-key.pub"))
 }
 
 /// `GET /api/v1/crypto/public-keys`: every key this deployment has signed with, the active one first.
 pub async fn public_keys(State(state): State<AppState>) -> ApiResult<Json<Vec<PublishedKey>>> {
-    Ok(Json(state.signing.published(Store::from(&state)).await?))
+    Ok(Json(
+        state
+            .documents
+            .signing
+            .published(Store::from(&state))
+            .await?,
+    ))
 }
 
 /// `GET /api/v1/crypto/public-keys/{keyId}.pub`: one of them, as the PEM `cosign verify-blob --key` reads.
@@ -59,6 +69,7 @@ pub async fn public_key_by_id(
         ));
     };
     let key = state
+        .documents
         .signing
         .published_key(Store::from(&state), key_id)
         .await?
@@ -81,6 +92,7 @@ pub async fn verify(
         return Ok(Json(Verification::incomplete().into()));
     };
     let checked = state
+        .documents
         .signing
         .verify(
             Store::from(&state),
@@ -98,6 +110,6 @@ pub async fn cosign_cli_helper(
     State(state): State<AppState>,
     _caller: Caller<AnyAccount>,
 ) -> ApiResult<Json<CosignCliHelper>> {
-    let key_id = state.signing.key_id(Store::from(&state)).await?;
+    let key_id = state.documents.signing.key_id(Store::from(&state)).await?;
     Ok(Json(CosignCliHelper::for_key(key_id)))
 }

@@ -38,7 +38,8 @@ pub struct ListParams {
 }
 
 /// `GET /api/v1/history/repositories`: the repositories the caller may see, most recently scanned first,
-/// never-scanned last, ties by id — ordered before any row is built, the page cut after the allowance.
+/// never-scanned last, ties by id — the visibility, the order and the page in one statement, then the page's
+/// rows read together (`triage_history::repositories`), not four statements a repository.
 pub async fn repositories(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
@@ -49,17 +50,10 @@ pub async fn repositories(
         query_param::long("offset", params.offset.as_deref())?,
     )?;
     let visible = caller.allowance(&state).await?.visibility;
-    let mut ordered = store::visible_repositories(&state.db, &visible).await?;
-    triage_history::order(&mut ordered);
-    let page = window.map_or(ordered.clone(), |w| w.cut(&ordered));
-    let mut rows = Vec::with_capacity(page.len());
-    for (id, _) in page {
-        // Gone between the two reads: left out, as a list read a moment later would.
-        if let Some(facts) = store::repository(&state.db, id).await? {
-            rows.push(RepositoryHistory::from(&facts));
-        }
-    }
-    Ok(Json(rows))
+    let page = store::visible_page(&state.db, &visible, window).await?;
+    // One gone between the two reads is left out, as a list read a moment later would.
+    let rows = store::repositories(&state.db, &page).await?;
+    Ok(Json(rows.iter().map(RepositoryHistory::from).collect()))
 }
 
 /// The repository, if the caller sees it and it is filed — "Target not found." for both otherwise.
@@ -148,7 +142,7 @@ pub async fn pdf(
         &RepositoryHistory::from(&facts),
         &scans,
         state.clock.now(),
-        &state.brand,
+        &state.documents.brand,
     );
     let body = crate::pdf::render_blocking(document).await?;
     let mut response = (StatusCode::OK, body).into_response();

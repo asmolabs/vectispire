@@ -100,10 +100,10 @@ impl App {
             )
             .expect("key")
         };
-        let state = AppState::new(db.clone(), Clock::fixed(now()), vec![key])
-            .expect("state")
-            .with_mail(relay)
-            .expect("mail");
+        let state = AppState::builder(db.clone(), Clock::fixed(now()), vec![key])
+            .mail(relay)
+            .build()
+            .expect("state");
         let router = router(state.clone(), None)
             .layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
         let hash = vectispire_crypto::hash_password_with(PASSWORD, 64, 1, 1).expect("hash");
@@ -2324,4 +2324,266 @@ async fn change_review_lines_are_read_from_the_forge_by_the_hourly_turn() {
         job.handle.abort();
     }
     assert!(names.contains(&"change-reviews"), "{names:?}");
+}
+
+/// A page of a project's revisions is cut by the statement — the versions and the superseded revisions named
+/// for the page, even one on another page — and a page of candidates is cut after every account's whole-project
+/// visibility was judged: each page is the full list's, and the full list is what each account read alone
+/// answers.
+#[tokio::test]
+async fn the_revisions_and_the_candidates_page_as_their_whole_lists() {
+    use vectispire_domain::solution_tree::Reader;
+    let app = App::new("paging").await;
+    app.published("release").await;
+    vectispire_storage::settings::put(&app.db, "target_visibility", "assigned")
+        .await
+        .expect("partitioned");
+    let project = fixtures::project(&app.db, "Paged", now())
+        .await
+        .expect("project");
+    let repositories = [
+        fixtures::repository(&app.db, "https://git.example/paged-a.git", "paged-a")
+            .await
+            .expect("repo"),
+        fixtures::repository(&app.db, "https://git.example/paged-b.git", "paged-b")
+            .await
+            .expect("repo"),
+    ];
+    for repository in repositories {
+        fixtures::file_in_project(&app.db, true, repository, project)
+            .await
+            .expect("filed");
+    }
+    let base = format!("/api/v1/projects/{project}/checklists");
+    let opened = app
+        .call(
+            Method::POST,
+            &base,
+            &app.lead,
+            Some(json!({"template": "release", "version": 1})),
+        )
+        .await;
+    assert_eq!(opened.status, StatusCode::CREATED, "{}", opened.body);
+    // Seven superseded revisions under the open one, each superseding the one before it.
+    app_sql(
+        &app,
+        &format!("update t_checklist set revision = 8 where project_id = {project}"),
+    )
+    .await;
+    for revision in 1..=7 {
+        app_sql(
+            &app,
+            &format!(
+                "insert into t_checklist (project_id, template_version_id, revision, status, edition, author_id, author,
+                                          opened_at, opened_by, superseded_at, superseded_by)
+                 select project_id, template_version_id, {revision}, 'superseded', 1, author_id, author, opened_at,
+                        opened_by, opened_at, 'lead'
+                   from t_checklist where project_id = {project} and revision = 8"
+            ),
+        )
+        .await;
+    }
+    for revision in 2..=8 {
+        let previous = fixtures::scalar(
+            &app.db,
+            &format!(
+                "select id from t_checklist where project_id = {project} and revision = {}",
+                revision - 1
+            ),
+        )
+        .await
+        .expect("previous");
+        app_sql(
+            &app,
+            &format!(
+                "update t_checklist set supersedes_id = {previous} where project_id = {project} and revision = {revision}"
+            ),
+        )
+        .await;
+    }
+    let whole = app.call(Method::GET, &base, &app.auditor, None).await;
+    assert_eq!(whole.status, StatusCode::OK, "{}", whole.body);
+    let rows = whole.body.as_array().expect("revisions").clone();
+    let revisions: Vec<(i64, Value)> = rows
+        .iter()
+        .map(|r| {
+            (
+                r["revision"].as_i64().expect("revision"),
+                r["supersedesRevision"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        revisions,
+        (1..=8)
+            .rev()
+            .map(|r| (r, if r == 1 { Value::Null } else { json!(r - 1) }))
+            .collect::<Vec<_>>(),
+        "newest first, each naming the revision it superseded"
+    );
+    assert!(
+        rows.iter().all(|r| r["templateSlug"] == "release"),
+        "{}",
+        whole.body
+    );
+    let mut paged = Vec::new();
+    for offset in [0, 3, 6, 9] {
+        let page = app
+            .call(
+                Method::GET,
+                &format!("{base}?limit=3&offset={offset}"),
+                &app.auditor,
+                None,
+            )
+            .await;
+        assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+        paged.extend(page.body.as_array().expect("page").clone());
+    }
+    assert_eq!(paged, rows, "the pages are the whole list");
+
+    // Candidates: the five accounts the fixture made, and seven users — four granted both repositories, one
+    // granted one of them, one granted both and deactivated, one granted nothing.
+    let hash = vectispire_crypto::hash_password_with(PASSWORD, 64, 1, 1).expect("hash");
+    for (index, grants) in [2, 2, 1, 2, 0, 2, 2].into_iter().enumerate() {
+        let id = users::insert(
+            &app.db,
+            &format!("member{index}"),
+            None,
+            Role::User,
+            &hash,
+            false,
+            now(),
+        )
+        .await
+        .expect("account");
+        for repository in repositories.iter().take(grants) {
+            fixtures::grant(&app.db, Some(id), None, "repository", *repository)
+                .await
+                .expect("grant");
+        }
+        if index == 3 {
+            app_sql(
+                &app,
+                &format!("update t_user set is_active = false where id = {id}"),
+            )
+            .await;
+        }
+    }
+    // What each account read alone answers — the list before its allowances were read together.
+    let mut expected = Vec::new();
+    for (account, _) in vectispire_storage::accounts::list(&app.db, now())
+        .await
+        .expect("accounts")
+    {
+        if !account.active || !account.role.can_cause_effects() {
+            continue;
+        }
+        let allowance =
+            vectispire_storage::visibility::allowance(&app.db, account.id, account.role)
+                .await
+                .expect("allowance");
+        if (Reader {
+            visibility: &allowance.visibility,
+            granted_projects: &allowance.granted_projects,
+            narrowed_by_credential: false,
+        })
+        .sees_whole_project(project, &repositories)
+        {
+            expected.push(account.id);
+        }
+    }
+    let candidates = format!("{base}/contacts/candidates");
+    let whole = app.call(Method::GET, &candidates, &app.lead, None).await;
+    assert_eq!(whole.status, StatusCode::OK, "{}", whole.body);
+    let every = whole.body.as_array().expect("candidates").clone();
+    let ids: Vec<i64> = every
+        .iter()
+        .map(|c| c["accountId"].as_i64().expect("id"))
+        .collect();
+    assert_eq!(ids, expected);
+    assert!(ids.len() > 4, "more candidates than a page: {ids:?}");
+    let mut paged = Vec::new();
+    for offset in [0, 2, 4, 6, 8, 10] {
+        let page = app
+            .call(
+                Method::GET,
+                &format!("{candidates}?limit=2&offset={offset}"),
+                &app.lead,
+                None,
+            )
+            .await;
+        assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+        let page = page.body.as_array().expect("page").clone();
+        assert!(page.len() <= 2);
+        paged.extend(page);
+    }
+    assert_eq!(
+        paged, every,
+        "the pages are the whole list, judged before the cut"
+    );
+}
+
+async fn app_sql(app: &App, sql: &str) {
+    fixtures::execute(&app.db, sql).await.expect(sql);
+}
+
+/// The application layer is called with a context and an actor — no request, no router: the whole-project
+/// guard refuses a hidden project in the words of an absent one, and lets the project through to a reader of
+/// every repository filed in it.
+#[tokio::test]
+async fn the_checklist_service_is_called_without_a_request() {
+    use vectispire_domain::checklists::Refusal;
+    use vectispire_domain::visibility::Visibility;
+    use vectispire_server::auth::{Actor, Client};
+    use vectispire_server::checklists::service::{self, Context, Failure};
+    let app = App::new("service").await;
+    vectispire_storage::settings::put(&app.db, "target_visibility", "assigned")
+        .await
+        .expect("partitioned");
+    let project = fixtures::project(&app.db, "Direct", now())
+        .await
+        .expect("project");
+    let repository = fixtures::repository(&app.db, "https://git.example/direct.git", "direct")
+        .await
+        .expect("repo");
+    fixtures::file_in_project(&app.db, true, repository, project)
+        .await
+        .expect("filed");
+    let user: i64 = fixtures::scalar(&app.db, "select id from t_user where username = 'user'")
+        .await
+        .expect("id");
+    let actor = Actor {
+        id: user,
+        username: "user".to_owned(),
+        role: Role::User,
+        restriction: Visibility::Everything,
+        recorded_as: "user".to_owned(),
+        client: Client {
+            address: "10.0.0.7".to_owned(),
+            user_agent: None,
+        },
+    };
+    let ctx = Context::from(&app.state);
+    match service::project(&ctx, &actor, project).await {
+        Err(Failure::Refused(Refusal::NotFound(sentence))) => {
+            assert_eq!(sentence, "Project not found.");
+        }
+        other => panic!("a hidden project is absent: {other:?}"),
+    }
+    fixtures::grant(&app.db, Some(user), None, "repository", repository)
+        .await
+        .expect("grant");
+    let seen = service::project(&ctx, &actor, project)
+        .await
+        .expect("the whole project seen");
+    assert_eq!(
+        (seen.id, seen.repositories.as_slice()),
+        (project, &[repository][..])
+    );
+    assert!(
+        service::list(&ctx, &seen, None)
+            .await
+            .expect("revisions")
+            .is_empty()
+    );
 }

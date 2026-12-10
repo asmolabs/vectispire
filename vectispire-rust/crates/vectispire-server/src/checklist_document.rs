@@ -16,8 +16,8 @@
 //! insert of its result is in the transaction. A sign-off whose document cannot be produced does not happen,
 //! and a document is never stored for a sign-off that rolled back.
 
+use crate::checklists::service::{Context, Failure, Outcome};
 use crate::error::{ApiError, ApiResult};
-use crate::signing::Store;
 use crate::state::AppState;
 use std::collections::BTreeMap;
 use vectispire_domain::checklists::answers::{ChecklistStatus, MeasurementPurpose};
@@ -67,33 +67,33 @@ impl From<RenderError> for ApiError {
     }
 }
 
-fn gone(what: &str) -> ApiError {
-    ApiError::internal(&format!("{what} is gone."))
+fn gone(what: &str) -> Failure {
+    Failure::Defect(format!("{what} is gone."))
 }
 
 /// What a closed revision's stored measurements are: its submission's, the sign-off's over them.
 pub async fn closed_rows(
-    state: &AppState,
+    ctx: &Context<'_>,
     checklist_id: i64,
-) -> ApiResult<(Vec<MeasurementRow>, Vec<MeasurementRow>)> {
+) -> Outcome<(Vec<MeasurementRow>, Vec<MeasurementRow>)> {
     Ok((
-        store::measurements(&state.db, checklist_id, MeasurementPurpose::Submission).await?,
-        store::measurements(&state.db, checklist_id, MeasurementPurpose::SignOff).await?,
+        store::measurements(ctx.db, checklist_id, MeasurementPurpose::Submission).await?,
+        store::measurements(ctx.db, checklist_id, MeasurementPurpose::SignOff).await?,
     ))
 }
 
 /// Each measured line's measurement, as a read shows it: for a draft or a submitted revision what the rules
 /// find now — computed for this rendering, stored nowhere —, for a closed one what was stored.
 pub async fn measured_for(
-    state: &AppState,
+    ctx: &Context<'_>,
     project: Project<'_>,
     checklist: &ChecklistRow,
     items: &[ItemRow],
     now: Instant,
-) -> ApiResult<BTreeMap<i64, Measured>> {
-    let status = checklist.status().map_err(|e| ApiError::internal(&e))?;
+) -> Outcome<BTreeMap<i64, Measured>> {
+    let status = checklist.status().map_err(Failure::defect)?;
     if matches!(status, ChecklistStatus::Draft | ChecklistStatus::Submitted) {
-        let lines = crate::checklists::measure(&state.db, project.repositories, items, now).await?;
+        let lines = crate::checklists::measure(ctx.db, project.repositories, items, now).await?;
         return Ok(lines
             .into_iter()
             .map(|line| {
@@ -117,7 +117,7 @@ pub async fn measured_for(
             })
             .collect());
     }
-    let (submission, sign_off) = closed_rows(state, checklist.id).await?;
+    let (submission, sign_off) = closed_rows(ctx, checklist.id).await?;
     Ok(document::closed_measurements(&submission, &sign_off)
         .into_iter()
         .map(|(item, row)| (item, document::measured(row)))
@@ -126,29 +126,29 @@ pub async fn measured_for(
 
 /// The statement and the workbook of a revision, from its rows and the measurements given.
 pub async fn render(
-    state: &AppState,
+    ctx: &Context<'_>,
     project: Project<'_>,
     checklist: &ChecklistRow,
     signed: bool,
     now: Instant,
     measured: &BTreeMap<i64, Measured>,
-) -> ApiResult<Rendered> {
-    let version = store::version_by_id(&state.db, checklist.template_version_id)
+) -> Outcome<Rendered> {
+    let version = store::version_by_id(ctx.db, checklist.template_version_id)
         .await?
         .ok_or_else(|| gone(&format!("The version of checklist {}", checklist.id)))?;
-    let template = store::template_by_id(&state.db, version.template_id)
+    let template = store::template_by_id(ctx.db, version.template_id)
         .await?
         .ok_or_else(|| gone(&format!("Template {}", version.template_id)))?;
     let layout = version
         .read_layout()
-        .map_err(|e| ApiError::internal(&e))?
-        .ok_or_else(|| ApiError::internal(&"A published version has no layout."))?;
-    let source = store::source(&state.db, version.id)
+        .map_err(Failure::defect)?
+        .ok_or_else(|| Failure::defect("A published version has no layout."))?;
+    let source = store::source(ctx.db, version.id)
         .await?
         .ok_or_else(|| gone(&format!("The source of version {}", version.id)))?;
-    let items = store::items(&state.db, version.id).await?;
-    let answers = store::answers(&state.db, checklist.id).await?;
-    let evidence = store::evidence(&state.db, checklist.id).await?;
+    let items = store::items(ctx.db, version.id).await?;
+    let answers = store::answers(ctx.db, checklist.id).await?;
+    let evidence = store::evidence(ctx.db, checklist.id).await?;
     let parsed = document::statement(&Rows {
         project_id: project.id,
         project_name: project.name,
@@ -166,7 +166,7 @@ pub async fn render(
     });
     let workbook = render::render(&source, &layout, &parsed)?;
     // The real mapper's form — ISO instants, nulls written, the members in the record's order.
-    let statement = to_jackson_pretty_vec(&parsed).map_err(|e| ApiError::internal(&e))?;
+    let statement = to_jackson_pretty_vec(&parsed).map_err(Failure::defect)?;
     Ok(Rendered {
         workbook,
         statement,
@@ -246,19 +246,23 @@ pub fn measured_of_new(m: &store::NewMeasurement, now: Instant) -> Measured {
 /// Renders and signs the package of a revision as it stands once signed off: `signed_off` is the row with
 /// the sign-off's act written in, `measured` the measurements the sign-off stores over the submission's.
 pub async fn produce_signed(
-    state: &AppState,
+    ctx: &Context<'_>,
     project: Project<'_>,
     signed_off: &ChecklistRow,
     measured: &BTreeMap<i64, Measured>,
-) -> ApiResult<Signed> {
+) -> Outcome<Signed> {
     let at = signed_off
         .signed_off_at
-        .ok_or_else(|| ApiError::internal(&"Only a signed-off revision's document is signed."))?;
-    let rendered = render(state, project, signed_off, true, at, measured).await?;
-    let store = Store::from(state);
-    let (workbook_signature, signing_key_id) =
-        state.signing.sign(store, &rendered.workbook).await?;
-    let (statement_signature, _) = state.signing.sign(store, &rendered.statement).await?;
+        .ok_or_else(|| Failure::defect("Only a signed-off revision's document is signed."))?;
+    let rendered = render(ctx, project, signed_off, true, at, measured).await?;
+    let (workbook_signature, signing_key_id) = ctx
+        .signing
+        .sign(ctx.signing_store(), &rendered.workbook)
+        .await?;
+    let (statement_signature, _) = ctx
+        .signing
+        .sign(ctx.signing_store(), &rendered.statement)
+        .await?;
     let content = package(&rendered, Some((&workbook_signature, &statement_signature)));
     Ok(Signed {
         sha256: sha256_hex(&content),
@@ -293,6 +297,7 @@ pub async fn statements_for_export(
     visibility: &vectispire_domain::visibility::Visibility,
     narrowed_by_credential: bool,
 ) -> ApiResult<Vec<ExportedStatement>> {
+    let ctx = Context::from(state);
     let now = state.clock.now();
     let revisions = vectispire_storage::project_export::revisions(&state.db, project.id).await?;
     let mut signed_by_template: Vec<(i64, ExportedStatement)> = Vec::new();
@@ -301,8 +306,8 @@ pub async fn statements_for_export(
         let status = revision.status().map_err(|e| ApiError::internal(&e))?;
         if status.is_open() {
             let items = store::items(&state.db, revision.template_version_id).await?;
-            let measured = measured_for(state, project, revision, &items, now).await?;
-            let rendered = render(state, project, revision, false, now, &measured).await?;
+            let measured = measured_for(&ctx, project, revision, &items, now).await?;
+            let rendered = render(&ctx, project, revision, false, now, &measured).await?;
             open = Some(ExportedStatement {
                 draft: true,
                 document_sha256: None,
@@ -326,7 +331,7 @@ pub async fn statements_for_export(
         let Some(stored) = store::document(&state.db, revision.id).await? else {
             continue;
         };
-        let (submission, sign_off) = closed_rows(state, revision.id).await?;
+        let (submission, sign_off) = closed_rows(&ctx, revision.id).await?;
         let carried =
             document::carried(document::closed_measurements(&submission, &sign_off).into_values());
         if !document::seen_by(carried.as_ref(), visibility, narrowed_by_credential) {

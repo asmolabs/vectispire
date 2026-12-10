@@ -16,7 +16,6 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
-use std::sync::OnceLock;
 use vectispire_domain::exports::csaf::{CsafDocument, CsafOptions};
 use vectispire_domain::exports::cyclonedx::{
     ConsolidatedInventory, CycloneDxDocument, Produced, ProjectNotFound, VisibleScope,
@@ -34,22 +33,6 @@ use vectispire_storage::{exports as store, scans, targets};
 
 /// The version every document states about its producer: this build's.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-
-/// The author a VEX document names when the caller names none — `vectispire.exports.vex-author`:
-/// `VECTISPIRE_VEX_AUTHOR`, else the brand's name, else `Vectispire`. Read once.
-fn vex_author() -> &'static str {
-    static AUTHOR: OnceLock<String> = OnceLock::new();
-    AUTHOR.get_or_init(|| {
-        [
-            "VECTISPIRE_VEX_AUTHOR",
-            "VECTISPIRE_BRAND_NAME",
-            "VECTISPIRE_BRANDING_NAME",
-        ]
-        .iter()
-        .find_map(|name| std::env::var(name).ok())
-        .unwrap_or_else(|| "Vectispire".to_owned())
-    })
-}
 
 #[derive(Debug, Deserialize)]
 pub struct AuthorQuery {
@@ -156,7 +139,7 @@ pub async fn target_sarif(
         SarifOptions {
             target_name: &name,
             tool_version: Some(VERSION),
-            information_uri: state.scanning.public_url.as_deref(),
+            information_uri: state.work.scanning.public_url.as_deref(),
         },
     );
     attachment(
@@ -169,6 +152,7 @@ pub async fn target_sarif(
 /// `GET /api/v1/targets/{kind}/{id}/vex`: the triage decisions as OpenVEX; the caller may name the author.
 pub async fn target_vex(
     State(state): State<AppState>,
+    State(documents): State<std::sync::Arc<crate::state::Documents>>,
     caller: Caller<AnyAccount, ExportScope>,
     Path((kind, id)): Path<(String, String)>,
     Params(query): Params<AuthorQuery>,
@@ -178,6 +162,7 @@ pub async fn target_vex(
     let document_id = format!(
         "{}/vex/{}/{}",
         state
+            .work
             .scanning
             .public_url
             .as_deref()
@@ -188,7 +173,7 @@ pub async fn target_vex(
     let document = OpenVexDocument::for_target(
         &issues,
         OpenVexOptions {
-            author: present(query.author.as_deref()).unwrap_or(vex_author()),
+            author: present(query.author.as_deref()).unwrap_or(&documents.vex_author),
             product_id: &name,
             document_id: &document_id,
             timestamp: state.clock.now(),
@@ -204,6 +189,7 @@ pub async fn target_vex(
 /// `GET /api/v1/targets/{kind}/{id}/issues.csaf.json`: the triage decisions as CSAF 2.0 (VEX profile).
 pub async fn target_csaf(
     State(state): State<AppState>,
+    State(documents): State<std::sync::Arc<crate::state::Documents>>,
     caller: Caller<AnyAccount, ExportScope>,
     Path((kind, id)): Path<(String, String)>,
     Params(query): Params<AuthorQuery>,
@@ -214,9 +200,9 @@ pub async fn target_csaf(
         &issues,
         CsafOptions {
             target_name: &name,
-            author: present(query.author.as_deref()).unwrap_or(vex_author()),
+            author: present(query.author.as_deref()).unwrap_or(&documents.vex_author),
             tool_version: Some(VERSION),
-            namespace: state.scanning.public_url.as_deref(),
+            namespace: state.work.scanning.public_url.as_deref(),
             generated_at: state.clock.now(),
         },
     );
@@ -286,7 +272,7 @@ pub async fn target_posture_pdf(
             policy: posture.policy.describe_source(),
             last_scan_at: posture.last_scan.map(|scan| scan.created_at),
             generated_at: now,
-            brand: &state.brand,
+            brand: &state.documents.brand,
         },
         &issues,
         &sla,

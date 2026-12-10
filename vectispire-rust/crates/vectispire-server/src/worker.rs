@@ -6,8 +6,8 @@
 //! ([`crate::results::take`]), so a scan run here is folded exactly as an agent's is. What differs is where the
 //! task's credential and supplies come from: it runs in this process, so the task's key is opened here and
 //! never sealed, and the rule set and the plugin manifests are read from the tables rather than fetched over
-//! the protocol ([`Stored`]). The executor is the agent crate's own — Docker, behind
-//! [`vectispire_agent::scanning::runner::ContainerExecutor`].
+//! the protocol ([`Stored`]). The executor is the scanning library's, as on an agent — Docker, behind
+//! [`vectispire_scanning::runner::ContainerExecutor`].
 //!
 //! **Wired, or it is not a worker.** Java's built-in worker claimed nothing for as long as it existed, because
 //! no bean supplied its runner: every scan stayed `pending`, silently. Here the executor is composed by `main`
@@ -27,11 +27,6 @@ use std::collections::BTreeSet;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use vectispire_agent::executor::{
-    Assignment, Credentials, ExecutionError, Executor, Fetched, HttpsToken, Probe, Source,
-    Supplies, SupplyError,
-};
-use vectispire_agent::secret::Secret;
 use vectispire_domain::agent::{Executor as Reported, ExecutorTarget, Executors};
 use vectispire_domain::agent_activity::{BuiltInTaker, BuiltInWorkerState};
 use vectispire_domain::failure::FailureKind;
@@ -39,7 +34,12 @@ use vectispire_domain::instant::Instant;
 use vectispire_domain::plugins::PluginManifest;
 use vectispire_domain::rules::{self, StoredFile};
 use vectispire_domain::scan_artifacts::ScanArtifacts;
+use vectispire_domain::secret::Secret;
 use vectispire_domain::task::{PluginRef, ScanTask, Target};
+use vectispire_scanning::executor::{
+    Assignment, Credentials, ExecutionError, Executor, Fetched, HttpsToken, Probe, Source,
+    Supplies, SupplyError,
+};
 use vectispire_storage::{Database, plugins, queue, tasks};
 
 /// Where a failed attempt of this worker is said to have failed, in the scan's sentence.
@@ -116,13 +116,13 @@ impl<E: Executor + std::fmt::Debug> ScanExecutor for E {
 pub fn docker_executor(
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Arc<dyn ScanExecutor>, String> {
-    use vectispire_agent::scanning::clone::{HostKeyPolicy, WithoutKey};
-    use vectispire_agent::scanning::container::Limits;
-    use vectispire_agent::scanning::docker::Docker;
-    use vectispire_agent::scanning::images::ScannerImages;
-    use vectispire_agent::scanning::plugins::{PluginSettings, require_mirror};
-    use vectispire_agent::scanning::runner::{ContainerExecutor, ScanSettings};
-    use vectispire_agent::scanning::vulnerability_db::VulnerabilityDatabase;
+    use vectispire_scanning::clone::{HostKeyPolicy, WithoutKey};
+    use vectispire_scanning::container::Limits;
+    use vectispire_scanning::docker::Docker;
+    use vectispire_scanning::images::ScannerImages;
+    use vectispire_scanning::plugins::{PluginSettings, require_mirror};
+    use vectispire_scanning::runner::{ContainerExecutor, ScanSettings};
+    use vectispire_scanning::vulnerability_db::VulnerabilityDatabase;
     let text = |name: &str| {
         env(name)
             .map(|value| value.trim().to_owned())
@@ -197,15 +197,20 @@ impl BuiltInWorker {
     /// Switched on, with the executor that runs its scans.
     #[must_use]
     pub fn on(executor: Arc<dyn ScanExecutor>, settings: WorkerSettings) -> Self {
-        let host = std::env::var("HOSTNAME")
-            .ok()
-            .filter(|h| !h.trim().is_empty())
-            .unwrap_or_else(|| "control-plane".to_owned());
-        let host: String = host.chars().take(200).collect();
+        Self::on_instance(executor, settings, &crate::state::Instance::default())
+    }
+
+    /// [`Self::on`], its claims taken under this process's name (`HOSTNAME`, read once by the configuration).
+    #[must_use]
+    pub fn on_instance(
+        executor: Arc<dyn ScanExecutor>,
+        settings: WorkerSettings,
+        instance: &crate::state::Instance,
+    ) -> Self {
         let suffix = uuid::Uuid::new_v4().simple().to_string();
         Self(Some(Arc::new(Running {
             executor,
-            identity: format!("{host}/{}", &suffix[..8]),
+            identity: format!("{}/{}", instance.host_or_default(200), &suffix[..8]),
             settings,
             check: Mutex::new(None),
         })))
@@ -329,7 +334,7 @@ fn reported(kind: &str, probe: &Probe) -> Executors {
 /// Nothing when the worker is off. Never fails: a passing database outage is logged, and the next round
 /// tries again.
 pub async fn round(state: &AppState) -> Dispatched {
-    let Some(running) = state.worker.0.as_deref() else {
+    let Some(running) = state.work.worker.0.as_deref() else {
         return Dispatched::default();
     };
     match dispatch_round(state, running).await {
@@ -411,7 +416,7 @@ async fn claim(
     runnable: &BTreeSet<ExecutorTarget>,
 ) -> Result<Vec<(i64, i32)>, crate::error::ApiError> {
     let mut claimed = Vec::new();
-    for _ in 0..state.queue.claim_attempts {
+    for _ in 0..state.work.queue.claim_attempts {
         let now = state.clock.now();
         let page = queue::candidates(&state.db, &running.settings.labels, now, None).await?;
         let wanted: Vec<i64> = page
@@ -430,7 +435,7 @@ async fn claim(
                 scan,
                 &running.identity,
                 now,
-                now + state.queue.lease,
+                now + state.work.queue.lease,
             )
             .await?
             {
@@ -452,7 +457,7 @@ struct LeaseKeeper(tokio::task::JoinHandle<()>);
 impl LeaseKeeper {
     fn start(state: &AppState, scan: i64, worker: &str) -> Self {
         let (state, worker) = (state.clone(), worker.to_owned());
-        let lease = state.queue.lease;
+        let lease = state.work.queue.lease;
         let period = std::time::Duration::from_millis(
             u64::try_from(lease.whole_milliseconds() / 3)
                 .unwrap_or(1_000)
@@ -545,7 +550,7 @@ async fn execute(
         &state.db,
         scan,
         worker,
-        state.clock.now() + state.queue.lease,
+        state.clock.now() + state.work.queue.lease,
     )
     .await
     {
@@ -595,7 +600,7 @@ async fn execute(
 /// does not. A round never fails: a passing outage must not stop the schedule.
 pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        let Some(interval) = state.worker.0.as_deref().map(|r| r.settings.interval) else {
+        let Some(interval) = state.work.worker.0.as_deref().map(|r| r.settings.interval) else {
             return;
         };
         loop {

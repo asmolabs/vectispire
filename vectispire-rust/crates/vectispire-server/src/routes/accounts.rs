@@ -237,7 +237,7 @@ pub async fn create(
     caller: Caller<Administrator>,
     Body(body): Body<CreateAccountRequest>,
 ) -> ApiResult<Outcome> {
-    let account = NewAccount::parse(body, &state.brand)?;
+    let account = NewAccount::parse(body, &state.documents.brand)?;
     account_admin::refuse_governor_administration(caller.account.role, None, Some(account.role))?;
     if accounts::username_taken(&state.db, &account.username).await? {
         return Err(ApiError::bad_request(format!(
@@ -319,7 +319,10 @@ pub async fn update(
 ) -> ApiResult<Outcome> {
     let id = path_id(&raw, "account")?;
     let held = accounts::find(&state.db, id).await?.ok_or_else(not_found)?;
-    let change = AccountChange::parse(body, &PasswordContext::new(&state.brand, &held.username))?;
+    let change = AccountChange::parse(
+        body,
+        &PasswordContext::new(&state.documents.brand, &held.username),
+    )?;
 
     // Before anything is applied, so a refused address leaves nothing half done.
     if EmailOutcome::of(&change.email, held.email.as_deref()).changes() {

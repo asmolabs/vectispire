@@ -7,7 +7,6 @@
 //! fetched) is the loop's, so each method is one request and one reading of its answer.
 
 use crate::config::AgentConfig;
-use crate::secret::Secret;
 use reqwest::{Method, StatusCode};
 use serde::de::DeserializeOwned;
 use std::time::Duration;
@@ -19,7 +18,9 @@ use vectispire_domain::api::{
 use vectispire_domain::failure::FailureKind;
 use vectispire_domain::plugins::PluginManifest;
 use vectispire_domain::rules::{RuleSetResponse, StoredFile};
+use vectispire_domain::secret::Secret;
 use vectispire_domain::task::{AgentTask, PluginRef};
+use vectispire_scanning::executor::{Fetched, Source, SupplyError};
 
 /// What a call could not do. Only [`Self::is_fatal`] ones stop the agent; the rest are a turn lost.
 #[derive(Debug, thiserror::Error)]
@@ -628,4 +629,21 @@ impl Client {
             signing_key.and_then(|key| attestation::sign(report, key.expose(), scan_id, &body));
         Sent::Json { body, signature }
     }
+}
+
+/// An agent's supplies, fetched over the protocol: what the scanning library's executors ask for is
+/// the control plane's answer to [`Client::rule_set`] and [`Client::plugin`], each checked here.
+impl Source for Client {
+    fn rule_set<'a>(&'a self, hash: &'a str) -> Fetched<'a, Vec<StoredFile>> {
+        Box::pin(async move { Client::rule_set(self, hash).await.map_err(supply_error) })
+    }
+
+    fn plugin<'a>(&'a self, reference: &'a PluginRef) -> Fetched<'a, PluginManifest> {
+        Box::pin(async move { Client::plugin(self, reference).await.map_err(supply_error) })
+    }
+}
+
+/// The protocol's refusal, kept whole for whoever reads the step's failure.
+fn supply_error(error: ProtocolError) -> SupplyError {
+    SupplyError::Source(Box::new(error))
 }

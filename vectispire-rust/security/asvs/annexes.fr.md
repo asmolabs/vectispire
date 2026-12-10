@@ -208,11 +208,12 @@ est effacé à la libération et s'affiche comme l'identifiant de la clé.
 | Plan de contrôle | webhooks de notification, Slack, Teams, Discord, gestionnaires de tickets, forges, webhook SIEM, points d'accès des modèles, flux de menaces, fournisseur d'identité | HTTP(S) selon la configuration (HTTPS seul pour les forges) | celle de chaque destination (un jeton, un en-tête, des corps signés HMAC, le secret du client OIDC) | par la garde sortante et l'émetteur épinglé : chaque adresse vérifiée à chaque appel, la connexion épinglée, aucune redirection, 4 Mio et une échéance ; le fournisseur d'identité derrière la seule AC que nomme `VECTISPIRE_OIDC_CA`, si elle est donnée |
 | Plan de contrôle | le collecteur SIEM en syslog | UDP, TCP ou TLS | — | derrière la même garde ; TLS contre les racines publiques ou une AC épinglée |
 | Plan de contrôle | le relais de courriel | SMTP avec STARTTLS, exigé par défaut | utilisateur et mot de passe du relais, jamais envoyés sans TLS | configuration de l'opérateur, lue au démarrage — hors de la garde |
-| Plan de contrôle (son exécuteur intégré, actif avec `VECTISPIRE_EMBEDDED_WORKER`) | le démon Docker, les forges d'où il clone | le socket du démon ; HTTPS, SSH ou `git://` | celle du déploiement | l'exécuteur de l'agent lui-même, dans le processus ; l'URL du clonage tenue à la liste d'hôtes avant la tâche ; la clé de déploiement ouverte dans ce processus et confiée à `git` seul, jamais scellée ni envoyée |
+| Plan de contrôle (son exécuteur intégré, actif avec `VECTISPIRE_EMBEDDED_WORKER`) | le démon Docker, les forges d'où il clone | le socket du démon ; HTTPS, SSH ou `git://` | celle du déploiement | l'exécuteur de la bibliothèque d'analyse, celui de l'agent, dans le processus ; l'URL du clonage tenue à la liste d'hôtes avant la tâche ; la clé de déploiement ouverte dans ce processus et confiée à `git` seul, jamais scellée ni envoyée |
 | Agent | le démon Docker ou l'API Kubernetes, les forges d'où il clone | le socket du démon ou TLS ; HTTPS, SSH ou `git://` | celle du déploiement | l'URL du clonage revérifiée sur le réseau de l'agent |
 
 L'agent n'a aucune voie vers la base : aucune crate de base de données n'est dans son graphe de
-compilation (`crates/vectispire-agent/tests/isolation.rs`).
+compilation, ni dans celui de `vectispire-scanning`, les exécuteurs et scanners qu'il lie — que l'exécuteur
+intégré du plan de contrôle lie aussi (`crates/vectispire-agent/tests/isolation.rs`, `deny.toml`).
 
 ### Données sensibles
 

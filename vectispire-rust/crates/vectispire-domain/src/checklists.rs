@@ -24,6 +24,7 @@
 pub mod answers;
 pub mod cells;
 pub mod contacts;
+pub mod decisions;
 pub mod document;
 pub mod document_zip;
 pub mod items;

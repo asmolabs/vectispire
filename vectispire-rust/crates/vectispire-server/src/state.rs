@@ -1,4 +1,17 @@
-//! What every handler shares.
+//! What every handler shares — the core every route reads (the database, the clock, the audit trail, the key
+//! custody) and four sub-states, each a handler may extract alone through axum's [`FromRef`]:
+//!
+//! | sub-state | what it holds |
+//! |---|---|
+//! | [`Access`] | who may come in: sessions, the throttles and ceilings, SCIM, single sign-on, the key cache, the trusted proxies, the request pipeline, the password derivations |
+//! | [`Egress`] | every door out: the outbound guard and the hosts repositories are cloned from, the pinned senders, the threat feeds, the mail relay, the antivirus |
+//! | [`Work`] | what runs beside the requests: the scan policy, the built-in worker, the report executor, the OWASP writer, the supervised jobs and the shutdown token |
+//! | [`Documents`] | what a document is signed and named with: the signing keys, the brand, the VEX author |
+//!
+//! **Built once, by [`Builder`]**: every setting is handed to the builder in any order and the state is made by
+//! [`Builder::build`]; nothing is set on a state after it is built. The previous `with_*` setters reached into an
+//! `Arc` with `Arc::get_mut` and failed at run time (`AlreadyShared`) when called on a state already cloned —
+//! an ordering mistake the type checker now rules out.
 
 use crate::clock::Clock;
 use crate::error::ApiError;
@@ -7,6 +20,7 @@ use crate::outbound::{GitHosts, Outbound, OutboundGuard};
 use crate::pinned::OutboundPost;
 use crate::send::JsonPost;
 use crate::throttle::LoginThrottle;
+use axum::extract::FromRef;
 use axum::http::StatusCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,17 +35,28 @@ use vectispire_storage::audit::{AuditWriter, Record};
 #[derive(Clone, Debug)]
 pub struct AppState(Arc<Inner>);
 
+/// The core and the sub-states. Read through [`AppState`]'s `Deref`.
 #[derive(Debug)]
 pub struct Inner {
     pub db: Database,
     pub audit: AuditWriter,
+    /// The audit trail's second copy (`VECTISPIRE_AUDIT_MIRROR`), read back by the verification; the writer
+    /// ([`Self::audit`]) appends to it.
+    pub audit_mirror: Option<Arc<crate::audit_mirror::FileMirror>>,
     pub clock: Clock,
     /// Who seals and opens the stored secrets ([`crate::kms`]): `ENCRYPTION_KEY`, the only local key that seals,
     /// and the previous ones a rotation still reads — or Vault Transit beside them.
     pub keys: Kms,
+    pub access: Arc<Access>,
+    pub egress: Arc<Egress>,
+    pub work: Arc<Work>,
+    pub documents: Arc<Documents>,
+}
+
+/// Who may come in, and at what rate.
+#[derive(Debug)]
+pub struct Access {
     pub sessions: SessionPolicy,
-    pub queue: vectispire_domain::queue::Policy,
-    pub scanning: Scanning,
     pub throttle: LoginThrottle,
     /// The tracker webhook's ceilings and its suspension notices.
     pub inbound: crate::inbound::Inbound,
@@ -39,9 +64,6 @@ pub struct Inner {
     pub key_budget: crate::auth::KeyBudget,
     /// Whose `X-Forwarded-For` is believed (`VECTISPIRE_TRUSTED_PROXIES`, [`crate::client_address`]).
     pub trusted_proxies: vectispire_domain::client_address::TrustedProxies,
-    /// The audit trail's second copy (`VECTISPIRE_AUDIT_MIRROR`), read back by the verification; the writer
-    /// ([`Self::audit`]) appends to it.
-    pub audit_mirror: Option<Arc<crate::audit_mirror::FileMirror>>,
     /// SCIM provisioning's token and its binding rule ([`crate::scim_auth`]).
     pub scim: crate::scim_auth::ScimSettings,
     /// Single sign-on: the provider, what was learnt of it, the authorization requests waiting for their
@@ -51,51 +73,11 @@ pub struct Inner {
     pub sign_in_bucket: crate::sign_in_bucket::SignInBucket,
     /// The refused bearer tokens each client has spent ([`crate::bearer_ceiling`]). Per process, as Java's.
     pub bearer_failures: std::sync::Mutex<vectispire_domain::bearer_ceiling::FailureCeiling>,
-    /// Every outbound destination is checked by it: the policy on private addresses, the metadata
-    /// ranges, and Vectispire's own endpoints (the daemon, the database, the cluster's API).
-    pub outbound: OutboundGuard,
-    /// The hosts repositories may be cloned from, with the guard's reserved endpoints refused whatever
-    /// it lists — asked before every repository task is handed out.
-    pub git_hosts: GitHosts,
-    /// Every outbound JSON POST — the notification channels, the SIEM export: the guard asked again at
-    /// each send, the connection pinned to the addresses it checked, no redirect, bounded in time and
-    /// size ([`crate::pinned`]). A test hands another one to [`AppState::assembled`].
-    pub http: Arc<dyn JsonPost>,
-    /// Every call to a tracker or a forge — any verb, the integration's headers, whatever status answers —
-    /// through the same guard and pinning as [`Self::http`] ([`crate::pinned::OutboundHttp`]).
-    pub calls: crate::pinned::OutboundHttp,
-    /// The end-of-life catalogue, with its day-long cache: it lives as long as the process does.
-    pub end_of_life: Arc<crate::prepare::end_of_life::EndOfLifeLookup>,
-    /// The document signing key ([`crate::signing`]): what every export, sign-off and report is signed with.
-    pub signing: crate::signing::SigningKeys,
-    /// Where CISA's KEV catalogue and FIRST's EPSS file are read from, and how far each may reach
-    /// ([`crate::threat_feeds`]).
-    pub threat_feeds: crate::threat_feeds::FeedSources,
-    /// The OWASP reports completed scans asked for, written one at a time ([`crate::owasp::AfterScans`]).
-    pub owasp_reports: crate::owasp::AfterScans,
-    /// The mail relay (`VECTISPIRE_MAIL_*`, [`crate::mail`]); `None`: no relay — no mail channel, nothing queued
-    /// for one.
-    pub mail: Option<Arc<crate::mail::Relay>>,
-    /// The name the exported documents state for this installation — `vectispire.branding.name`.
-    pub brand: vectispire_domain::report::Brand,
-    /// The report plugins' executor, its worker and its lease ([`crate::reports`]); none by default — a
-    /// request is then refused `report-executor-unavailable`.
-    pub reports: crate::reports::Reports,
-    /// The built-in worker ([`crate::worker`]): off by default — the state a test starts from; `main` composes
-    /// it from `VECTISPIRE_EMBEDDED_WORKER`.
-    pub worker: crate::worker::BuiltInWorker,
     /// The API keys this process verified within the last minute ([`crate::key_cache`]): what spares a key
     /// its Argon2 derivation on every request. The key's row is still read each time.
     pub verified_keys: crate::key_cache::VerifiedKeys,
-    /// The supervised background jobs' states ([`crate::maintenance`]), read by the health probe.
-    pub jobs: Arc<crate::maintenance::JobHealth>,
-    /// Cancelled when the process stops: the supervised jobs end with it.
-    pub shutdown: tokio_util::sync::CancellationToken,
     /// The request pipeline's deadlines and load bound ([`crate::pipeline`]).
     pub pipeline: crate::pipeline::Pipeline,
-    /// The antivirus every upload is scanned by before it is read or stored (`VECTISPIRE_CLAMAV_ADDRESS`,
-    /// [`crate::antivirus`]); off by default — the state a test starts from.
-    pub antivirus: crate::antivirus::Antivirus,
     /// Argon2 holds 19 MiB a derivation: a burst of sign-ins without a bound is a way to exhaust
     /// the process's memory.
     derivations: Semaphore,
@@ -106,10 +88,117 @@ pub struct Inner {
     stand_in_hash: String,
 }
 
-/// [`AppState::with_access`] on a state already handed out.
-#[derive(Debug, thiserror::Error)]
-#[error("the access settings are set before the state is shared")]
-pub struct AlreadyShared;
+/// Every door out of the process.
+#[derive(Debug)]
+pub struct Egress {
+    /// Every outbound destination is checked by it: the policy on private addresses, the metadata
+    /// ranges, and Vectispire's own endpoints (the daemon, the database, the cluster's API).
+    pub guard: OutboundGuard,
+    /// The hosts repositories may be cloned from, with the guard's reserved endpoints refused whatever
+    /// it lists — asked before every repository task is handed out.
+    pub git_hosts: GitHosts,
+    /// Every outbound JSON POST — the notification channels, the SIEM export: the guard asked again at
+    /// each send, the connection pinned to the addresses it checked, no redirect, bounded in time and
+    /// size ([`crate::pinned`]). A test hands another one to [`Builder::http`].
+    pub http: Arc<dyn JsonPost>,
+    /// Every call to a tracker or a forge — any verb, the integration's headers, whatever status answers —
+    /// through the same guard and pinning as [`Self::http`] ([`crate::pinned::OutboundHttp`]).
+    pub calls: crate::pinned::OutboundHttp,
+    /// The end-of-life catalogue, with its day-long cache: it lives as long as the process does.
+    pub end_of_life: Arc<crate::prepare::end_of_life::EndOfLifeLookup>,
+    /// Where CISA's KEV catalogue and FIRST's EPSS file are read from, and how far each may reach
+    /// ([`crate::threat_feeds`]).
+    pub threat_feeds: crate::threat_feeds::FeedSources,
+    /// The mail relay (`VECTISPIRE_MAIL_*`, [`crate::mail`]); `None`: no relay — no mail channel, nothing queued
+    /// for one.
+    pub mail: Option<Arc<crate::mail::Relay>>,
+    /// The antivirus every upload is scanned by before it is read or stored (`VECTISPIRE_CLAMAV_ADDRESS`,
+    /// [`crate::antivirus`]); off by default — the state a test starts from.
+    pub antivirus: crate::antivirus::Antivirus,
+}
+
+/// What runs beside the requests.
+#[derive(Debug)]
+pub struct Work {
+    pub queue: vectispire_domain::queue::Policy,
+    pub scanning: Scanning,
+    /// This process among the instances (`HOSTNAME`): what its claims are taken under.
+    pub instance: Instance,
+    /// The OWASP reports completed scans asked for, written one at a time ([`crate::owasp::AfterScans`]).
+    pub owasp_reports: crate::owasp::AfterScans,
+    /// The report plugins' executor, its worker and its lease ([`crate::reports`]); none by default — a
+    /// request is then refused `report-executor-unavailable`.
+    pub reports: crate::reports::Reports,
+    /// The built-in worker ([`crate::worker`]): off by default — the state a test starts from; `main` composes
+    /// it from `VECTISPIRE_EMBEDDED_WORKER`.
+    pub worker: crate::worker::BuiltInWorker,
+    /// The supervised background jobs' states ([`crate::maintenance`]), read by the health probe.
+    pub jobs: Arc<crate::maintenance::JobHealth>,
+    /// Cancelled when the process stops: the supervised jobs end with it.
+    pub shutdown: tokio_util::sync::CancellationToken,
+}
+
+/// What a document is signed and named with.
+#[derive(Debug)]
+pub struct Documents {
+    /// The document signing key ([`crate::signing`]): what every export, sign-off and report is signed with.
+    pub signing: crate::signing::SigningKeys,
+    /// The name the exported documents state for this installation — `vectispire.branding.name`.
+    pub brand: vectispire_domain::report::Brand,
+    /// The author a VEX document names when the caller names none: `VECTISPIRE_VEX_AUTHOR`, else the brand.
+    pub vex_author: String,
+}
+
+/// This process as the other instances see it: the host it runs on (`HOSTNAME`, read once by
+/// [`crate::config::Config`]) and a suffix of its own, so that two instances on one host never share a claim.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Instance {
+    host: Option<String>,
+    suffix: String,
+}
+
+impl Default for Instance {
+    fn default() -> Self {
+        Self::on(None)
+    }
+}
+
+impl Instance {
+    /// The host name as configured; blank is none.
+    #[must_use]
+    pub fn on(host: Option<&str>) -> Self {
+        Self {
+            host: host
+                .map(str::trim)
+                .filter(|h| !h.is_empty())
+                .map(str::to_owned),
+            suffix: uuid::Uuid::new_v4().simple().to_string()[..8].to_owned(),
+        }
+    }
+
+    /// The host as the syslog header states it: `None` is the NILVALUE.
+    #[must_use]
+    pub fn host(&self) -> Option<&str> {
+        self.host.as_deref()
+    }
+
+    /// The host, `control-plane` when none is known, cut to `limit` characters — the first part of a claim.
+    #[must_use]
+    pub fn host_or_default(&self, limit: usize) -> String {
+        self.host
+            .as_deref()
+            .unwrap_or("control-plane")
+            .chars()
+            .take(limit)
+            .collect()
+    }
+
+    /// `host/kind-suffix`: what a claim of `kind` is taken under by this process.
+    #[must_use]
+    pub fn claimant(&self, kind: &str) -> String {
+        format!("{}/{kind}-{}", self.host_or_default(80), self.suffix)
+    }
+}
 
 /// How long a sign-in waits for a derivation permit before answering 503.
 const DERIVATION_WAIT: Duration = Duration::from_secs(10);
@@ -120,6 +209,30 @@ impl std::ops::Deref for AppState {
 
     fn deref(&self) -> &Inner {
         &self.0
+    }
+}
+
+macro_rules! sub_state {
+    ($($field:ident: $ty:ty),* $(,)?) => {$(
+        impl FromRef<AppState> for Arc<$ty> {
+            fn from_ref(state: &AppState) -> Self {
+                Arc::clone(&state.$field)
+            }
+        }
+    )*};
+}
+
+sub_state!(access: Access, egress: Egress, work: Work, documents: Documents);
+
+impl FromRef<AppState> for Database {
+    fn from_ref(state: &AppState) -> Self {
+        state.db.clone()
+    }
+}
+
+impl FromRef<AppState> for Clock {
+    fn from_ref(state: &AppState) -> Self {
+        state.clock.clone()
     }
 }
 
@@ -134,263 +247,325 @@ pub struct Scanning {
     pub public_url: Option<String>,
 }
 
+/// Every setting of a state, in any order, and the state made once from them. Each setter takes the builder
+/// and gives it back: no setting can be made on a state already shared.
+#[must_use]
+#[derive(Debug)]
+pub struct Builder {
+    db: Database,
+    clock: Clock,
+    keys: Kms,
+    scanning: Scanning,
+    outbound: Outbound,
+    http: Option<Arc<dyn JsonPost>>,
+    calls: Option<crate::pinned::OutboundHttp>,
+    scim: crate::scim_auth::ScimSettings,
+    bearer_ceiling: vectispire_domain::bearer_ceiling::FailureCeiling,
+    controls: Option<crate::controls::Controls>,
+    signing: crate::signing::SigningSettings,
+    sign_on: Option<crate::single_sign_on::SignOnSettings>,
+    sign_in_bucket: crate::sign_in_bucket::SignInBucket,
+    pipeline: Option<crate::pipeline::PipelineSettings>,
+    threat_feeds: crate::threat_feeds::FeedSources,
+    owasp_reports: crate::owasp::AfterScans,
+    reports: crate::reports::Reports,
+    worker: crate::worker::BuiltInWorker,
+    mail: Option<crate::mail::Relay>,
+    brand: vectispire_domain::report::Brand,
+    vex_author: Option<String>,
+    antivirus: crate::antivirus::Antivirus,
+    instance: Instance,
+}
+
 impl AppState {
+    /// A state with every default: no reserved endpoint, no host list ([`Outbound::unrestricted`]) — a test's.
     pub fn new(
         db: Database,
         clock: Clock,
         keys: impl Into<Kms>,
     ) -> Result<Self, vectispire_crypto::PasswordError> {
-        Self::with_scanning(db, clock, keys, Scanning::default())
+        Self::builder(db, clock, keys).build()
     }
 
-    /// No reserved endpoint and no host list ([`Outbound::unrestricted`]): for tests. A deployment's
-    /// state is built by [`Self::configured`] from its [`crate::config::Config`].
-    pub fn with_scanning(
-        db: Database,
-        clock: Clock,
-        keys: impl Into<Kms>,
-        scanning: Scanning,
-    ) -> Result<Self, vectispire_crypto::PasswordError> {
-        Self::configured(db, clock, keys, scanning, Outbound::unrestricted())
-    }
-
-    pub fn configured(
-        db: Database,
-        clock: Clock,
-        keys: impl Into<Kms>,
-        scanning: Scanning,
-        outbound: Outbound,
-    ) -> Result<Self, vectispire_crypto::PasswordError> {
-        let http = Arc::new(OutboundPost::new(Arc::clone(&outbound.guard)));
-        Self::assembled(db, clock, keys, scanning, outbound, http)
-    }
-
-    /// [`Self::configured`] with the sender named — a test's recording one, or a pinned sender with a
-    /// shorter timeout. A deployment's is the pinned sender over the same guard.
-    pub fn assembled(
-        db: Database,
-        clock: Clock,
-        keys: impl Into<Kms>,
-        scanning: Scanning,
-        outbound: Outbound,
-        http: Arc<dyn JsonPost>,
-    ) -> Result<Self, vectispire_crypto::PasswordError> {
-        let started_at = clock.now();
-        Ok(Self(Arc::new(Inner {
+    /// The builder of a state over these three, every other setting its default until set. A deployment's is
+    /// set from its [`crate::config::Config`] by `main`.
+    pub fn builder(db: Database, clock: Clock, keys: impl Into<Kms>) -> Builder {
+        Builder {
             db,
-            audit: AuditWriter::new(),
             clock,
             keys: keys.into(),
-            sessions: SessionPolicy::default(),
-            queue: vectispire_domain::queue::Policy::default(),
-            scanning,
-            throttle: LoginThrottle::default(),
-            inbound: crate::inbound::Inbound::default(),
-            key_budget: crate::auth::KeyBudget::default(),
-            trusted_proxies: vectispire_domain::client_address::TrustedProxies::default(),
-            audit_mirror: None,
+            scanning: Scanning::default(),
+            outbound: Outbound::unrestricted(),
+            http: None,
+            calls: None,
             scim: crate::scim_auth::ScimSettings::default(),
-            sign_on: Arc::default(),
+            bearer_ceiling: vectispire_domain::bearer_ceiling::FailureCeiling::default(),
+            controls: None,
+            signing: crate::signing::SigningSettings::default(),
+            sign_on: None,
             sign_in_bucket: crate::sign_in_bucket::SignInBucket::default(),
-            bearer_failures: std::sync::Mutex::default(),
-            calls: crate::pinned::OutboundHttp::new(Arc::clone(&outbound.guard)),
-            outbound: outbound.guard,
-            git_hosts: outbound.git_hosts,
-            http,
-            end_of_life: Arc::new(crate::prepare::end_of_life::EndOfLifeLookup::endoflife_date()),
-            signing: crate::signing::SigningKeys::new(
-                crate::signing::SigningSettings::default(),
-                started_at,
-            ),
+            pipeline: None,
             threat_feeds: crate::threat_feeds::FeedSources::default(),
             owasp_reports: crate::owasp::AfterScans::default(),
-            mail: None,
-            brand: vectispire_domain::report::Brand::default(),
             reports: crate::reports::Reports::default(),
             worker: crate::worker::BuiltInWorker::off(),
-            verified_keys: crate::key_cache::VerifiedKeys::default(),
-            jobs: Arc::default(),
-            shutdown: tokio_util::sync::CancellationToken::new(),
-            pipeline: crate::pipeline::Pipeline::default(),
+            mail: None,
+            brand: vectispire_domain::report::Brand::default(),
+            vex_author: None,
             antivirus: crate::antivirus::Antivirus::Off,
-            derivations: Semaphore::new(CONCURRENT_DERIVATIONS),
-            derivations_run: std::sync::atomic::AtomicU64::new(0),
-            stand_in_hash: vectispire_crypto::hash_password(
-                "stand-in: no account has this password",
-            )?,
-        })))
-    }
-
-    /// The access settings a deployment configures beside the defaults — SCIM's token, the bearer ceiling.
-    /// Called on a state nothing else holds yet, right after it is built: refused once it is shared, since a
-    /// router serving it would keep the settings it started with.
-    pub fn with_access(
-        mut self,
-        scim: crate::scim_auth::ScimSettings,
-        ceiling: vectispire_domain::bearer_ceiling::FailureCeiling,
-    ) -> Result<Self, AlreadyShared> {
-        let inner = std::sync::Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?;
-        inner.scim = scim;
-        inner.bearer_failures = std::sync::Mutex::new(ceiling);
-        Ok(self)
-    }
-
-    /// What the deployment sets for the request chain and the audit trail ([`crate::controls`]): the trusted
-    /// proxies, each integration key's budget, the tracker webhook's ceiling, the password throttle's ceilings, the audit mirror. On a state
-    /// nothing else holds yet, as [`Self::with_access`].
-    pub fn with_controls(
-        mut self,
-        controls: crate::controls::Controls,
-    ) -> Result<Self, AlreadyShared> {
-        let inner = Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?;
-        inner.trusted_proxies = controls.trusted_proxies;
-        inner.key_budget = crate::auth::KeyBudget::new(controls.api_key_requests_per_minute);
-        inner.inbound = crate::inbound::Inbound::new(controls.webhook);
-        inner.throttle = LoginThrottle::new(controls.sign_in);
-        let mirror = controls.audit_mirror.map(Arc::new);
-        inner.audit = match &mirror {
-            Some(file) => {
-                AuditWriter::mirrored(Arc::clone(file) as Arc<dyn vectispire_storage::audit::Mirror>)
-            }
-            None => AuditWriter::new(),
-        };
-        inner.audit_mirror = mirror;
-        Ok(self)
-    }
-
-    /// The deployment's signing settings (its configured key, the ids it revoked or vouches for), on a state
-    /// nothing else holds yet, as [`Self::with_access`].
-    pub fn with_signing(
-        mut self,
-        settings: crate::signing::SigningSettings,
-    ) -> Result<Self, AlreadyShared> {
-        let started_at = self.clock.now();
-        Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?.signing =
-            crate::signing::SigningKeys::new(settings, started_at);
-        Ok(self)
-    }
-
-    /// Where the threat feeds are read from — the deployment's mirrors, or a test's server — on a state
-    /// nothing else holds yet, as [`Self::with_access`].
-    pub fn with_threat_feeds(
-        mut self,
-        sources: crate::threat_feeds::FeedSources,
-    ) -> Result<Self, AlreadyShared> {
-        Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?.threat_feeds = sources;
-        Ok(self)
-    }
-
-    /// The OWASP report writer's wait for a busy model shortened — a test's. Called on a state nothing else
-    /// holds yet, as [`Self::with_access`].
-    pub fn with_owasp_reports(
-        mut self,
-        writer: crate::owasp::AfterScans,
-    ) -> Result<Self, AlreadyShared> {
-        Arc::get_mut(&mut self.0)
-            .ok_or(AlreadyShared)?
-            .owasp_reports = writer;
-        Ok(self)
-    }
-
-    /// The report plugins' executor ([`crate::reports::DockerExecutor`] in a deployment, a test's own), on a
-    /// state nothing else holds yet, as [`Self::with_access`].
-    pub fn with_reports(mut self, reports: crate::reports::Reports) -> Result<Self, AlreadyShared> {
-        Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?.reports = reports;
-        Ok(self)
-    }
-
-    /// The built-in worker, on a state nothing else holds yet, as [`Self::with_access`].
-    pub fn with_worker(
-        mut self,
-        worker: crate::worker::BuiltInWorker,
-    ) -> Result<Self, AlreadyShared> {
-        Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?.worker = worker;
-        Ok(self)
-    }
-
-    /// The deployment's mail relay ([`crate::mail::Relay::from_env`]), on a state nothing else holds yet, as
-    /// [`Self::with_access`].
-    pub fn with_mail(mut self, relay: Option<crate::mail::Relay>) -> Result<Self, AlreadyShared> {
-        Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?.mail = relay.map(Arc::new);
-        Ok(self)
+            instance: Instance::default(),
+        }
     }
 
     /// Whether this deployment has a mail relay — what decides whether mail is a channel at all.
     #[must_use]
     pub fn mail_relay(&self) -> vectispire_domain::notifications::MailRelay {
-        if self.mail.is_some() {
+        if self.egress.mail.is_some() {
             vectispire_domain::notifications::MailRelay::Configured
         } else {
             vectispire_domain::notifications::MailRelay::Absent
         }
     }
 
-    /// The installation's name on its documents (`VECTISPIRE_BRAND_NAME`…), on a state nothing else holds yet,
-    /// as [`Self::with_access`].
-    pub fn with_brand(
-        mut self,
-        brand: vectispire_domain::report::Brand,
-    ) -> Result<Self, AlreadyShared> {
-        Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?.brand = brand;
-        Ok(self)
-    }
-
-    /// The door to trackers and forges replaced — the real-socket tests' own, trusting their authority. Called
-    /// on a state nothing else holds yet, as [`Self::with_access`].
-    /// Single sign-on's provider and switches, on a state nothing else holds yet, as [`Self::with_access`].
-    pub fn with_sign_on(
-        mut self,
-        settings: crate::single_sign_on::SignOnSettings,
-    ) -> Result<Self, AlreadyShared> {
-        Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?.sign_on =
-            Arc::new(crate::single_sign_on::SingleSignOn::new(settings));
-        Ok(self)
-    }
-
-    /// The sign-in doors' per-address bucket as the deployment sets it, on a state nothing else holds yet, as
-    /// [`Self::with_access`].
-    pub fn with_sign_in_bucket(
-        mut self,
-        bucket: crate::sign_in_bucket::SignInBucket,
-    ) -> Result<Self, AlreadyShared> {
-        Arc::get_mut(&mut self.0)
-            .ok_or(AlreadyShared)?
-            .sign_in_bucket = bucket;
-        Ok(self)
-    }
-
-    /// The request pipeline's bounds as the deployment sets them, on a state nothing else holds yet, as
-    /// [`Self::with_access`].
-    pub fn with_pipeline(
-        mut self,
-        settings: crate::pipeline::PipelineSettings,
-    ) -> Result<Self, AlreadyShared> {
-        Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?.pipeline =
-            crate::pipeline::Pipeline::new(settings);
-        Ok(self)
-    }
-
-    /// The antivirus [`crate::antivirus::start`] checked, on a state nothing else holds yet, as [`Self::with_access`].
-    pub fn with_antivirus(
-        mut self,
-        antivirus: crate::antivirus::Antivirus,
-    ) -> Result<Self, AlreadyShared> {
-        Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?.antivirus = antivirus;
-        Ok(self)
-    }
-
     /// How many Argon2 verifications this process has run.
     #[must_use]
     pub fn derivations_run(&self) -> u64 {
-        self.derivations_run
+        self.access
+            .derivations_run
             .load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    pub fn with_calls(mut self, calls: crate::pinned::OutboundHttp) -> Result<Self, AlreadyShared> {
-        Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?.calls = calls;
-        Ok(self)
+    /// Verifies on a blocking thread under the derivation bound ([`Access::verify_password`]).
+    pub async fn verify_password(
+        &self,
+        password: Secret,
+        hash: Option<String>,
+    ) -> Result<bool, ApiError> {
+        self.access.verify_password(password, hash).await
     }
 
+    /// Hashes on a blocking thread under the derivation bound ([`Access::hash_password`]).
+    pub async fn hash_password(&self, password: Secret) -> Result<String, ApiError> {
+        self.access.hash_password(password).await
+    }
+
+    /// Records, never failing the caller.
+    pub async fn audit(&self, record: Record) {
+        self.audit.record(&self.db, record, self.clock.now()).await;
+    }
+}
+
+impl Builder {
+    /// What the control plane decides about every scan.
+    pub fn scanning(mut self, scanning: Scanning) -> Self {
+        self.scanning = scanning;
+        self
+    }
+
+    /// The outbound guard and the git hosts — a deployment's reserved endpoints. The senders not set otherwise
+    /// are built over this guard.
+    pub fn outbound(mut self, outbound: Outbound) -> Self {
+        self.outbound = outbound;
+        self
+    }
+
+    /// The JSON POST sender — a test's recording one, or a pinned sender with a shorter timeout. Unset: the
+    /// pinned sender over the guard.
+    pub fn http(mut self, http: Arc<dyn JsonPost>) -> Self {
+        self.http = Some(http);
+        self
+    }
+
+    /// The door to trackers and forges — the real-socket tests' own, trusting their authority. Unset: the
+    /// pinned door over the guard.
+    pub fn calls(mut self, calls: crate::pinned::OutboundHttp) -> Self {
+        self.calls = Some(calls);
+        self
+    }
+
+    /// SCIM's token and the bearer ceiling.
+    pub fn access(
+        mut self,
+        scim: crate::scim_auth::ScimSettings,
+        ceiling: vectispire_domain::bearer_ceiling::FailureCeiling,
+    ) -> Self {
+        self.scim = scim;
+        self.bearer_ceiling = ceiling;
+        self
+    }
+
+    /// What the deployment sets for the request chain and the audit trail ([`crate::controls`]): the trusted
+    /// proxies, each integration key's budget, the tracker webhook's ceiling, the password throttle's ceilings,
+    /// the audit mirror.
+    pub fn controls(mut self, controls: crate::controls::Controls) -> Self {
+        self.controls = Some(controls);
+        self
+    }
+
+    /// The deployment's signing settings: its configured key, the ids it revoked or vouches for.
+    pub fn signing(mut self, settings: crate::signing::SigningSettings) -> Self {
+        self.signing = settings;
+        self
+    }
+
+    /// Single sign-on's provider and switches.
+    pub fn sign_on(mut self, settings: crate::single_sign_on::SignOnSettings) -> Self {
+        self.sign_on = Some(settings);
+        self
+    }
+
+    /// The sign-in doors' per-address bucket.
+    pub fn sign_in_bucket(mut self, bucket: crate::sign_in_bucket::SignInBucket) -> Self {
+        self.sign_in_bucket = bucket;
+        self
+    }
+
+    /// The request pipeline's bounds.
+    pub fn pipeline(mut self, settings: crate::pipeline::PipelineSettings) -> Self {
+        self.pipeline = Some(settings);
+        self
+    }
+
+    /// Where the threat feeds are read from — the deployment's mirrors, or a test's server.
+    pub fn threat_feeds(mut self, sources: crate::threat_feeds::FeedSources) -> Self {
+        self.threat_feeds = sources;
+        self
+    }
+
+    /// The OWASP report writer — a test's, with its wait for a busy model shortened.
+    pub fn owasp_reports(mut self, writer: crate::owasp::AfterScans) -> Self {
+        self.owasp_reports = writer;
+        self
+    }
+
+    /// The report plugins' executor ([`crate::reports::DockerExecutor`] in a deployment, a test's own).
+    pub fn reports(mut self, reports: crate::reports::Reports) -> Self {
+        self.reports = reports;
+        self
+    }
+
+    /// The built-in worker.
+    pub fn worker(mut self, worker: crate::worker::BuiltInWorker) -> Self {
+        self.worker = worker;
+        self
+    }
+
+    /// The deployment's mail relay (`VECTISPIRE_MAIL_*`, read by [`crate::config::Config`]).
+    pub fn mail(mut self, relay: Option<crate::mail::Relay>) -> Self {
+        self.mail = relay;
+        self
+    }
+
+    /// The installation's name on its documents (`VECTISPIRE_BRAND_NAME`…).
+    pub fn brand(mut self, brand: vectispire_domain::report::Brand) -> Self {
+        self.brand = brand;
+        self
+    }
+
+    /// The author a VEX document names when the caller names none (`VECTISPIRE_VEX_AUTHOR`); unset or blank,
+    /// the brand.
+    pub fn vex_author(mut self, author: Option<String>) -> Self {
+        self.vex_author = author;
+        self
+    }
+
+    /// The antivirus [`crate::antivirus::start`] checked.
+    pub fn antivirus(mut self, antivirus: crate::antivirus::Antivirus) -> Self {
+        self.antivirus = antivirus;
+        self
+    }
+
+    /// This process among the instances (`HOSTNAME`).
+    pub fn instance(mut self, instance: Instance) -> Self {
+        self.instance = instance;
+        self
+    }
+
+    /// The state. Fails only when the stand-in password hash cannot be derived.
+    pub fn build(self) -> Result<AppState, vectispire_crypto::PasswordError> {
+        let started_at = self.clock.now();
+        let controls = self.controls.unwrap_or_default();
+        let mirror = controls.audit_mirror.map(Arc::new);
+        let audit = match &mirror {
+            Some(file) => {
+                AuditWriter::mirrored(Arc::clone(file) as Arc<dyn vectispire_storage::audit::Mirror>)
+            }
+            None => AuditWriter::new(),
+        };
+        let guard = self.outbound.guard;
+        let http = self
+            .http
+            .unwrap_or_else(|| Arc::new(OutboundPost::new(Arc::clone(&guard))));
+        let calls = self
+            .calls
+            .unwrap_or_else(|| crate::pinned::OutboundHttp::new(Arc::clone(&guard)));
+        let vex_author = self
+            .vex_author
+            .filter(|a| !a.is_empty())
+            .unwrap_or_else(|| self.brand.as_str().to_owned());
+        Ok(AppState(Arc::new(Inner {
+            db: self.db,
+            audit,
+            audit_mirror: mirror,
+            clock: self.clock,
+            keys: self.keys,
+            access: Arc::new(Access {
+                sessions: SessionPolicy::default(),
+                throttle: LoginThrottle::new(controls.sign_in),
+                inbound: crate::inbound::Inbound::new(controls.webhook),
+                key_budget: crate::auth::KeyBudget::new(controls.api_key_requests_per_minute),
+                trusted_proxies: controls.trusted_proxies,
+                scim: self.scim,
+                sign_on: Arc::new(
+                    self.sign_on
+                        .map(crate::single_sign_on::SingleSignOn::new)
+                        .unwrap_or_default(),
+                ),
+                sign_in_bucket: self.sign_in_bucket,
+                bearer_failures: std::sync::Mutex::new(self.bearer_ceiling),
+                verified_keys: crate::key_cache::VerifiedKeys::default(),
+                pipeline: self
+                    .pipeline
+                    .map(crate::pipeline::Pipeline::new)
+                    .unwrap_or_default(),
+                derivations: Semaphore::new(CONCURRENT_DERIVATIONS),
+                derivations_run: std::sync::atomic::AtomicU64::new(0),
+                stand_in_hash: vectispire_crypto::hash_password(
+                    "stand-in: no account has this password",
+                )?,
+            }),
+            egress: Arc::new(Egress {
+                guard,
+                git_hosts: self.outbound.git_hosts,
+                http,
+                calls,
+                end_of_life: Arc::new(
+                    crate::prepare::end_of_life::EndOfLifeLookup::endoflife_date(),
+                ),
+                threat_feeds: self.threat_feeds,
+                mail: self.mail.map(Arc::new),
+                antivirus: self.antivirus,
+            }),
+            work: Arc::new(Work {
+                queue: vectispire_domain::queue::Policy::default(),
+                scanning: self.scanning,
+                instance: self.instance,
+                owasp_reports: self.owasp_reports,
+                reports: self.reports,
+                worker: self.worker,
+                jobs: Arc::default(),
+                shutdown: tokio_util::sync::CancellationToken::new(),
+            }),
+            documents: Arc::new(Documents {
+                signing: crate::signing::SigningKeys::new(self.signing, started_at),
+                brand: self.brand,
+                vex_author,
+            }),
+        })))
+    }
+}
+
+impl Access {
     /// Verifies on a blocking thread under the derivation bound. `None` as `hash` verifies the
     /// stand-in, and answers `false` whatever it says.
     pub async fn verify_password(
@@ -438,9 +613,33 @@ impl AppState {
             .map_err(|e| ApiError::internal(&e))?
             .map_err(|e| ApiError::internal(&e))
     }
+}
 
-    /// Records, never failing the caller.
-    pub async fn audit(&self, record: Record) {
-        self.audit.record(&self.db, record, self.clock.now()).await;
+#[cfg(test)]
+mod tests {
+    use super::Instance;
+
+    #[test]
+    fn an_instance_claims_under_its_host_or_the_control_plane() {
+        let named = Instance::on(Some("  node-1 "));
+        assert_eq!(named.host(), Some("node-1"));
+        assert!(named.claimant("report").starts_with("node-1/report-"));
+        let blank = Instance::on(Some("   "));
+        assert_eq!(blank.host(), None);
+        assert!(
+            blank
+                .claimant("discovery")
+                .starts_with("control-plane/discovery-")
+        );
+        assert_eq!(
+            Instance::on(Some(&"x".repeat(300)))
+                .host_or_default(200)
+                .len(),
+            200
+        );
+        assert_ne!(
+            Instance::on(None).claimant("a"),
+            Instance::on(None).claimant("a")
+        );
     }
 }

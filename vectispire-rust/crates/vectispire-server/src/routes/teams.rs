@@ -260,7 +260,7 @@ pub async fn set_webhook(
             } else {
                 Policy::PublicOnly
             };
-            let guard = Arc::clone(&state.outbound);
+            let guard = Arc::clone(&state.egress.guard);
             let typed = url.clone();
             tokio::task::spawn_blocking(move || guard.validate(&typed, policy, "team webhook URL"))
                 .await

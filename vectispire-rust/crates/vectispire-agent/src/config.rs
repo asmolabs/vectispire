@@ -5,13 +5,12 @@
 //! names come first when both are set.
 
 mod control_plane;
-mod executor;
 
 pub use control_plane::{ControlPlaneUrl, UnusableControlPlane};
-pub use executor::{ExecutorConfig, ExecutorKind};
 
-use crate::secret::Secret;
 use std::time::Duration;
+use vectispire_domain::secret::Secret;
+use vectispire_scanning::config::{ExecutorConfig, Refused, parse_duration};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
@@ -19,6 +18,13 @@ pub enum ConfigError {
     Missing(&'static str),
     #[error("{name}: {reason}")]
     Invalid { name: &'static str, reason: String },
+}
+
+/// The executor's settings are read by the scanning library, which refuses by the same variable.
+impl From<Refused> for ConfigError {
+    fn from(Refused { name, reason }: Refused) -> Self {
+        Self::Invalid { name, reason }
+    }
 }
 
 /// `Debug` prints neither the token nor the signing key (`Secret`).
@@ -231,27 +237,6 @@ impl AgentConfig {
     #[must_use]
     pub fn is_cleartext(&self) -> bool {
         self.url.is_cleartext()
-    }
-}
-
-/// `30s`, `5m`, `1h`, `500ms`, or a bare number of seconds.
-///
-/// **A bare number is seconds here**, where Spring read it as milliseconds: `30` was the Java agent's
-/// commonest misconfiguration — thirty milliseconds, refused by the floor — and it means what its
-/// author meant here. A unit is still the way to write it for both.
-pub(crate) fn parse_duration(text: &str) -> Option<Duration> {
-    let text = text.trim();
-    let split = text
-        .find(|c: char| !c.is_ascii_digit())
-        .unwrap_or(text.len());
-    let (number, unit) = text.split_at(split);
-    let number: u64 = number.parse().ok()?;
-    match unit.trim() {
-        "" | "s" => Some(Duration::from_secs(number)),
-        "ms" => Some(Duration::from_millis(number)),
-        "m" => number.checked_mul(60).map(Duration::from_secs),
-        "h" => number.checked_mul(3600).map(Duration::from_secs),
-        _ => None,
     }
 }
 

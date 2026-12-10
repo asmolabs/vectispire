@@ -11,6 +11,7 @@
 //! **Answers are never rewritten**: answering inserts a row. Evidence is withdrawn, never deleted.
 
 use crate::{Database, Engine, InTransaction, Result, StorageError, flag, on, within};
+use std::collections::BTreeMap;
 use vectispire_domain::checklists::answers::{
     AnswerAuthor, ChecklistStatus, MeasurementPurpose, ProofKind, TemplateVersionStatus,
 };
@@ -20,6 +21,14 @@ use vectispire_domain::checklists::views::{
     AnswerRow, ChecklistRow, EvidenceRow, ItemRow, TemplateRow, VersionRow,
 };
 use vectispire_domain::instant::Instant;
+use vectispire_domain::paging::ListWindow;
+
+/// Ids bound per statement: every engine stops binding somewhere.
+const BATCH: usize = 1_000;
+
+fn placeholders(count: usize) -> String {
+    vec!["?"; count].join(", ")
+}
 
 /// An `insert` answering the new row's id on either engine.
 macro_rules! inserted {
@@ -217,6 +226,72 @@ pub async fn version(db: &Database, template_id: i64, ordinal: i64) -> Result<Op
         .await?
     });
     Ok(row.map(Into::into))
+}
+
+/// Every published version of every template, by template then number — what a checklist may be opened on,
+/// in one statement rather than one per template.
+pub async fn published_versions(db: &Database) -> Result<Vec<VersionRow>> {
+    let rows: Vec<VersionRecord> = on!(db, |pool, engine| {
+        sqlx::query_as(&engine.sql(&format!(
+            "{} where v.status = ? order by v.template_id, v.ordinal",
+            version_select(engine)
+        )))
+        .bind(TemplateVersionStatus::Published.wire_name())
+        .fetch_all(pool)
+        .await?
+    });
+    Ok(rows.into_iter().map(Into::into).collect())
+}
+
+/// These versions, by id, with their templates — what a page of revisions names its versions by, in one
+/// statement per thousand of each rather than two per revision.
+pub async fn versions_with_templates(
+    db: &Database,
+    ids: &[i64],
+) -> Result<BTreeMap<i64, (VersionRow, TemplateRow)>> {
+    let mut versions: Vec<VersionRow> = Vec::new();
+    for batch in ids.chunks(BATCH) {
+        let list = placeholders(batch.len());
+        let rows: Vec<VersionRecord> = on!(db, |pool, engine| {
+            let text = format!("{} where v.id in ({list})", version_select(engine));
+            let sql = engine.sql(&text);
+            let mut query = sqlx::query_as::<_, VersionRecord>(&sql);
+            for id in batch {
+                query = query.bind(*id);
+            }
+            query.fetch_all(pool).await?
+        });
+        versions.extend(rows.into_iter().map(VersionRow::from));
+    }
+    let mut template_ids: Vec<i64> = versions.iter().map(|v| v.template_id).collect();
+    template_ids.sort_unstable();
+    template_ids.dedup();
+    let mut templates: BTreeMap<i64, TemplateRow> = BTreeMap::new();
+    for batch in template_ids.chunks(BATCH) {
+        let list = placeholders(batch.len());
+        let rows: Vec<TemplateRecord> = on!(db, |pool, engine| {
+            let text = format!("{TEMPLATE} where id in ({list})");
+            let sql = engine.sql(&text);
+            let mut query = sqlx::query_as::<_, TemplateRecord>(&sql);
+            for id in batch {
+                query = query.bind(*id);
+            }
+            query.fetch_all(pool).await?
+        });
+        templates.extend(rows.into_iter().map(|r| {
+            let row = TemplateRow::from(r);
+            (row.id, row)
+        }));
+    }
+    Ok(versions
+        .into_iter()
+        .filter_map(|v| {
+            templates
+                .get(&v.template_id)
+                .cloned()
+                .map(|t| (v.id, (v, t)))
+        })
+        .collect())
 }
 
 pub async fn version_by_id(db: &Database, id: i64) -> Result<Option<VersionRow>> {
@@ -855,9 +930,59 @@ pub async fn checklists(db: &Database, project_id: i64) -> Result<Vec<ChecklistR
     Ok(rows.into_iter().map(Into::into).collect())
 }
 
-/// The project's newest revision.
+/// The project's newest revision — one row read, not its whole history.
 pub async fn latest(db: &Database, project_id: i64) -> Result<Option<ChecklistRow>> {
-    Ok(checklists(db, project_id).await?.into_iter().next())
+    Ok(checklists_page(db, project_id, Some(ListWindow::FIRST))
+        .await?
+        .into_iter()
+        .next())
+}
+
+/// A page of a project's revisions, newest first — the whole history without a window. The page is cut by
+/// the statement: a project's history is read a page at a time, whatever its length.
+pub async fn checklists_page(
+    db: &Database,
+    project_id: i64,
+    window: Option<ListWindow>,
+) -> Result<Vec<ChecklistRow>> {
+    let Some(window) = window else {
+        return checklists(db, project_id).await;
+    };
+    let rows: Vec<ChecklistRecord> = on!(db, |pool, engine| {
+        sqlx::query_as(&engine.sql(&format!(
+            "{} where project_id = ? order by revision desc limit ? offset ?",
+            checklist_select(engine)
+        )))
+        .bind(project_id)
+        .bind(i64::from(window.limit()))
+        .bind(i64::from(window.offset()))
+        .fetch_all(pool)
+        .await?
+    });
+    Ok(rows.into_iter().map(Into::into).collect())
+}
+
+/// The revision number of each of these checklists, by id — what a page names the revisions it superseded
+/// by, read in one statement per thousand.
+pub async fn revision_numbers(db: &Database, ids: &[i64]) -> Result<BTreeMap<i64, i64>> {
+    let mut numbers = BTreeMap::new();
+    for batch in ids.chunks(BATCH) {
+        let list = placeholders(batch.len());
+        let rows: Vec<(i64, i64)> = on!(db, |pool, engine| {
+            let text = format!(
+                "select id, {} from t_checklist where id in ({list})",
+                engine.as_bigint("revision")
+            );
+            let sql = engine.sql(&text);
+            let mut query = sqlx::query_as::<_, (i64, i64)>(&sql);
+            for id in batch {
+                query = query.bind(*id);
+            }
+            query.fetch_all(pool).await?
+        });
+        numbers.extend(rows);
+    }
+    Ok(numbers)
 }
 
 pub async fn revision(

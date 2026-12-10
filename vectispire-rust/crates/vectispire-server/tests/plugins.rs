@@ -49,14 +49,9 @@ impl App {
             "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=",
         )
         .expect("key");
-        let state = AppState::configured(
-            db.clone(),
-            clock.clone(),
-            vec![key],
-            Default::default(),
-            vectispire_server::outbound::Outbound::unrestricted(),
-        )
-        .expect("state");
+        let state = AppState::builder(db.clone(), clock.clone(), vec![key])
+            .build()
+            .expect("state");
         let router =
             router(state, None).layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
         Self { router, db, clock }

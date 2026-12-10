@@ -81,18 +81,12 @@ impl App {
         let db = fixtures::migrated_database(&url, &format!("vectispire_rust_reports_{name}"))
             .await
             .expect("a fresh database");
-        let state = AppState::configured(
-            db.clone(),
-            Clock::fixed(now()),
-            Vec::new(),
-            Default::default(),
-            vectispire_server::outbound::Outbound::unrestricted(),
-        )
-        .expect("state")
-        .with_brand(vectispire_domain::report::Brand::new(Some(
-            " Acme Sécurité ",
-        )))
-        .expect("not shared yet");
+        let state = AppState::builder(db.clone(), Clock::fixed(now()), Vec::new())
+            .brand(vectispire_domain::report::Brand::new(Some(
+                " Acme Sécurité ",
+            )))
+            .build()
+            .expect("state");
         let router =
             router(state, None).layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
         Self { router, db }

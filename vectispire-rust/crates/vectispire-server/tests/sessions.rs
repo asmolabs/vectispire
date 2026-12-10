@@ -63,19 +63,13 @@ impl App {
         let db = fixtures::migrated_database(&url, &format!("vectispire_rust_sessions_{name}"))
             .await
             .expect("a fresh database");
-        let state = AppState::configured(
-            db.clone(),
-            Clock::fixed(now()),
-            vec![key()],
-            Default::default(),
-            vectispire_server::outbound::Outbound::unrestricted(),
-        )
-        .expect("state")
-        .with_sign_in_bucket(vectispire_server::sign_in_bucket::SignInBucket::new(
-            10_000,
-            Duration::minutes(1),
-        ))
-        .expect("not shared yet");
+        let state = AppState::builder(db.clone(), Clock::fixed(now()), vec![key()])
+            .sign_in_bucket(vectispire_server::sign_in_bucket::SignInBucket::new(
+                10_000,
+                Duration::minutes(1),
+            ))
+            .build()
+            .expect("state");
         let router = router(state.clone(), None)
             .layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 9], 4242))));
         Self { router, state, db }

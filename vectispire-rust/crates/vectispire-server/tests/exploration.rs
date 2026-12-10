@@ -59,10 +59,10 @@ impl App {
         settings::put(&db, "target_visibility", "assigned")
             .await
             .expect("visibility");
-        let state = AppState::new(db.clone(), Clock::fixed(now()), Vec::new())
-            .expect("state")
-            .with_threat_feeds(feeds)
-            .expect("feeds");
+        let state = AppState::builder(db.clone(), Clock::fixed(now()), Vec::new())
+            .threat_feeds(feeds)
+            .build()
+            .expect("state");
         let router =
             router(state, None).layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
         Self { router, db }
@@ -1452,4 +1452,129 @@ async fn the_advisor_explains_what_it_read_within_sight() {
         .await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(body["code"], "integration-disabled");
+}
+
+/// The trail's list and the attack paths' overview page what the reader sees: nine repositories, three hidden
+/// among the newest scanned — a page cut before the visibility would come back short. Every page is the whole
+/// list's, and the whole list is what the trail read repository by repository answered before.
+#[tokio::test]
+async fn the_trail_and_the_overview_page_after_the_visibility() {
+    use vectispire_domain::triage_history::{self, RepositoryHistory};
+    let app = App::new("paging").await;
+    let (user_id, user) = app.signed_in("user", Role::User).await;
+    let mut ids = Vec::new();
+    for i in 0..9 {
+        ids.push(app.repository(&format!("paged{i}")).await);
+    }
+    for (index, day) in [
+        (0, 3),
+        (1, 5),
+        (2, 5),
+        (3, 1),
+        (5, 7),
+        (7, 2),
+        (8, 4),
+        (0, 6),
+    ] {
+        app.scan(
+            ids[index],
+            &format!("2026-05-0{day}T10:00:00Z"),
+            Some("1.0"),
+            None,
+        )
+        .await;
+    }
+    let issue = app
+        .issue(ids[2], "CVE-2026-7", "under_review", "open")
+        .await;
+    app.sql(&format!(
+        "insert into t_issue_triage_event (issue_id, from_status, to_status, actor, origin, occurred_at)
+         values ({issue}, 'under_review', 'affected', 'alice', 'manual', '2026-05-06 08:00:00')"
+    ))
+    .await;
+    let granted = [0, 2, 3, 4, 6, 8];
+    for index in granted {
+        fixtures::grant(&app.db, Some(user_id), None, "repository", ids[index])
+            .await
+            .expect("grant");
+    }
+
+    // The list as the route built it before: each visible repository read alone, then ordered.
+    let mut before = Vec::new();
+    for index in granted {
+        let facts = vectispire_storage::triage_history::repository(&app.db, ids[index])
+            .await
+            .expect("facts")
+            .expect("filed");
+        before.push(facts);
+    }
+    let mut order: Vec<_> = before
+        .iter()
+        .map(|f| (f.id, f.scans.iter().map(|s| s.created_at).max()))
+        .collect();
+    triage_history::order(&mut order);
+    let expected: Vec<Value> = order
+        .iter()
+        .map(|(id, _)| {
+            serde_json::to_value(RepositoryHistory::from(
+                before.iter().find(|f| f.id == *id).expect("facts"),
+            ))
+            .expect("json")
+        })
+        .collect();
+
+    let (status, whole) = app
+        .call(Method::GET, "/api/v1/history/repositories", &user)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{whole}");
+    assert_eq!(whole.as_array().expect("rows"), &expected);
+    let mut paged = Vec::new();
+    for offset in [0, 2, 4, 6] {
+        let (status, page) = app
+            .call(
+                Method::GET,
+                &format!("/api/v1/history/repositories?limit=2&offset={offset}"),
+                &user,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        let page = page.as_array().expect("page").clone();
+        assert!(page.len() <= 2);
+        paged.extend(page);
+    }
+    assert_eq!(paged, expected, "every page a page of what the reader sees");
+
+    let (status, overview) = app
+        .call(Method::GET, "/api/v1/attack-paths/overview", &user)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{overview}");
+    let whole: Vec<i64> = overview
+        .as_array()
+        .expect("graphs")
+        .iter()
+        .map(|g| g["targetId"].as_i64().expect("id"))
+        .collect();
+    assert_eq!(
+        whole,
+        granted.iter().map(|i| ids[*i]).collect::<Vec<_>>(),
+        "by id, the hidden ones absent"
+    );
+    let mut paged = Vec::new();
+    for offset in [0, 4, 8] {
+        let (status, page) = app
+            .call(
+                Method::GET,
+                &format!("/api/v1/attack-paths/overview?limit=4&offset={offset}"),
+                &user,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        paged.extend(
+            page.as_array()
+                .expect("page")
+                .iter()
+                .map(|g| g["targetId"].as_i64().expect("id")),
+        );
+    }
+    assert_eq!(paged, whole);
 }

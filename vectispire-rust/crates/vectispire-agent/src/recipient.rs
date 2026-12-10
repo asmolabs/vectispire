@@ -5,12 +5,12 @@
 //! key file to protect, rotate or forget, and nothing to recover from the disk of a compromised
 //! scanning machine. The pair's private half is zeroized when the process drops it.
 
-use crate::executor::{Assignment, Credentials, HttpsToken};
-use crate::secret::Secret;
 use vectispire_crypto::sealing::{self, Context, KeyPair};
 use vectispire_domain::agent::AgentId;
 use vectispire_domain::api::SealingKeyRequest;
+use vectispire_domain::secret::Secret;
 use vectispire_domain::task::{AgentTask, Target};
+use vectispire_scanning::executor::{Assignment, Credentials, HttpsToken};
 
 #[derive(Debug)]
 pub struct Recipient {

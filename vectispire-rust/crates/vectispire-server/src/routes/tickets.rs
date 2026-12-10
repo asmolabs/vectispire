@@ -60,8 +60,14 @@ pub async fn webhook(
     // Before any secret is decrypted, any HMAC computed or any refusal audited. This instance's budget
     // first, so that a flood it already refuses costs no statement; then the deployment's.
     let bucket = client_bucket(&client.address);
-    let spent = match state.inbound.spend(&bucket, now) {
-        Ok(()) => state.inbound.count_shared(&state.db, &bucket, now).await,
+    let spent = match state.access.inbound.spend(&bucket, now) {
+        Ok(()) => {
+            state
+                .access
+                .inbound
+                .count_shared(&state.db, &bucket, now)
+                .await
+        }
         refused => refused,
     };
     if let Err(seconds) = spent {
@@ -101,7 +107,7 @@ pub async fn webhook(
     };
     if !accepted {
         let description = tickets::refusal_description(provider, &secret, &client.address);
-        if let Some(note) = state.inbound.refused(&client.address, now) {
+        if let Some(note) = state.access.inbound.refused(&client.address, now) {
             state
                 .audit(
                     Record::new(
@@ -157,7 +163,7 @@ pub async fn webhook(
         _ => path_integration,
     };
     if !store::integration_enabled(&state.db, &integration).await? {
-        if state.inbound.begins_ignoring(&integration) {
+        if state.access.inbound.begins_ignoring(&integration) {
             tracing::info!(
                 integration = %integration,
                 "Ticket webhook: the {integration} integration is disabled. Its deliveries are authenticated, answered 200 and ignored — no triage and no ticket state is changed — until a platform governor re-enables it with PUT /api/v1/integrations/{integration}/enabled."
@@ -165,7 +171,7 @@ pub async fn webhook(
         }
         return Ok(Json(WebhookSyncResult::ignored(&integration)));
     }
-    if state.inbound.stops_ignoring(&integration) {
+    if state.access.inbound.stops_ignoring(&integration) {
         tracing::info!(
             integration = %integration,
             "Ticket webhook: the {integration} integration is enabled again; its deliveries are applied again."

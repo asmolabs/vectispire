@@ -81,7 +81,7 @@ pub async fn validated_url(state: &AppState, model: &ModelSettings) -> Result<St
         .api_root()
         .map_err(|e| ModelError::Refused(e.to_string()))?
         .to_owned();
-    let guard = Arc::clone(&state.outbound);
+    let guard = Arc::clone(&state.egress.guard);
     let policy = model.policy();
     let label = guard_label(model.provider);
     let checked = tokio::task::spawn_blocking(move || {
@@ -123,7 +123,10 @@ async fn authentication(state: &AppState, model: &ModelSettings) -> Vec<(String,
 
 fn door(state: &AppState, model: &ModelSettings) -> OutboundHttp {
     let seconds = u64::try_from(model.timeout_seconds).unwrap_or(300);
-    OutboundHttp::with_timeout(Arc::clone(&state.outbound), Duration::from_secs(seconds))
+    OutboundHttp::with_timeout(
+        Arc::clone(&state.egress.guard),
+        Duration::from_secs(seconds),
+    )
 }
 
 /// The models the host holds — **never fails**: unreachable, or a provider switched off (which is not

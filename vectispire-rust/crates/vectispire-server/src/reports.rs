@@ -56,7 +56,7 @@ pub trait ReportExecutor: Send + Sync + std::fmt::Debug {
 /// The control plane's container endpoint: the Docker backend the agent's executor uses.
 #[derive(Debug)]
 pub struct DockerExecutor {
-    docker: vectispire_agent::scanning::docker::Docker,
+    docker: vectispire_scanning::docker::Docker,
     /// `VECTISPIRE_PLUGIN_REGISTRY`: the scanner plugins' mirror, which must carry the signatures too. The
     /// scanner plugins' `plugin-signature-required` is deliberately not read: a report plugin's signer is
     /// required whatever it says.
@@ -72,9 +72,9 @@ impl DockerExecutor {
         env: &dyn Fn(&str) -> Option<String>,
         mirror: Option<String>,
     ) -> Result<Self, String> {
-        let docker = vectispire_agent::scanning::docker::Docker::from_env(
+        let docker = vectispire_scanning::docker::Docker::from_env(
             env,
-            vectispire_agent::scanning::container::Limits::default_for_host(),
+            vectispire_scanning::container::Limits::default_for_host(),
         )
         .map_err(|refused| refused.to_string())?;
         Ok(Self { docker, mirror })
@@ -83,7 +83,7 @@ impl DockerExecutor {
 
 impl ReportExecutor for DockerExecutor {
     fn render<'a>(&'a self, manifest: &'a ReportPluginManifest, export: &'a [u8]) -> Rendering<'a> {
-        Box::pin(vectispire_agent::scanning::report::render(
+        Box::pin(vectispire_scanning::report::render(
             &self.docker,
             self.mirror.as_deref(),
             manifest,
@@ -146,17 +146,22 @@ impl Default for Reports {
 impl Reports {
     #[must_use]
     pub fn new(executor: Option<Arc<dyn ReportExecutor>>, settings: &ReportSettings) -> Self {
-        let host = std::env::var("HOSTNAME").unwrap_or_else(|_| "control-plane".to_owned());
-        let host: String = host.chars().take(80).collect();
+        Self::of_instance(executor, settings, &crate::state::Instance::default())
+    }
+
+    /// [`Self::new`], its claims taken under this process's name (`HOSTNAME`, read once by the configuration).
+    #[must_use]
+    pub fn of_instance(
+        executor: Option<Arc<dyn ReportExecutor>>,
+        settings: &ReportSettings,
+        instance: &crate::state::Instance,
+    ) -> Self {
         Self {
             executor,
             concurrency: settings.concurrency.max(1),
             interval: settings.interval,
             lease: standard_lease(),
-            owner: format!(
-                "{host}/report-{}",
-                &uuid::Uuid::new_v4().simple().to_string()[..8]
-            ),
+            owner: instance.claimant("report"),
             in_flight: Arc::new(AtomicUsize::new(0)),
         }
     }
@@ -199,9 +204,9 @@ pub async fn claim(state: &AppState) -> vectispire_storage::Result<Option<i64>> 
         if store::take(
             &state.db,
             id,
-            &state.reports.owner,
+            &state.work.reports.owner,
             now,
-            now + state.reports.lease,
+            now + state.work.reports.lease,
         )
         .await?
         {
@@ -246,11 +251,11 @@ pub async fn fail_lapsed(state: &AppState) -> vectispire_storage::Result<Vec<i64
 /// A read or a write failed.
 pub async fn fail_unclaimed(state: &AppState) -> vectispire_storage::Result<Vec<i64>> {
     let now = state.clock.now();
-    let since = now - state.reports.lease;
+    let since = now - state.work.reports.lease;
     if store::executors_seen_since(&state.db, since).await? > 0 {
         return Ok(Vec::new());
     }
-    let minutes = (state.reports.lease.whole_seconds() / 60).max(1);
+    let minutes = (state.work.reports.lease.whole_seconds() / 60).max(1);
     let detail = sweep::unclaimed(minutes);
     let mut failed = Vec::new();
     for id in store::unclaimed(&state.db, since).await? {
@@ -280,7 +285,7 @@ pub async fn fail_unclaimed(state: &AppState) -> vectispire_storage::Result<Vec<
 /// # Errors
 /// A read or a write of the queue failed.
 pub async fn drain(state: &AppState) -> vectispire_storage::Result<usize> {
-    if !state.reports.has_executor() {
+    if !state.work.reports.has_executor() {
         return Ok(0);
     }
     fail_lapsed(state).await?;
@@ -295,7 +300,7 @@ pub async fn drain(state: &AppState) -> vectispire_storage::Result<usize> {
 /// Carries the run out, its lease renewed every third of it until it ends — on a task of its own, which the
 /// run's long container cannot hold up.
 async fn carry_out(state: &AppState, run_id: i64) {
-    let period = (state.reports.lease.whole_milliseconds() / 3).max(1_000);
+    let period = (state.work.reports.lease.whole_milliseconds() / 3).max(1_000);
     let period = std::time::Duration::from_millis(u64::try_from(period).unwrap_or(1_000));
     let keeper = {
         let state = state.clone();
@@ -303,8 +308,8 @@ async fn carry_out(state: &AppState, run_id: i64) {
             let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
             loop {
                 tick.tick().await;
-                let until = state.clock.now() + state.reports.lease;
-                match store::renew(&state.db, run_id, &state.reports.owner, until).await {
+                let until = state.clock.now() + state.work.reports.lease;
+                match store::renew(&state.db, run_id, &state.work.reports.owner, until).await {
                     Ok(true) => {}
                     Ok(false) => tracing::warn!(
                         run = run_id,
@@ -316,7 +321,7 @@ async fn carry_out(state: &AppState, run_id: i64) {
             }
         })
     };
-    execute(state, run_id, &state.reports.owner).await;
+    execute(state, run_id, &state.work.reports.owner).await;
     keeper.abort();
 }
 
@@ -324,10 +329,10 @@ async fn carry_out(state: &AppState, run_id: i64) {
 /// is no executor — it claims nothing it could not run.
 pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        if !state.reports.has_executor() {
+        if !state.work.reports.has_executor() {
             return;
         }
-        let mut tick = tokio::time::interval(state.reports.interval);
+        let mut tick = tokio::time::interval(state.work.reports.interval);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tick.tick().await;
@@ -336,8 +341,8 @@ pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
                 tracing::error!(%error, "The report turn failed");
                 continue;
             }
-            let in_flight = Arc::clone(&state.reports.in_flight);
-            while in_flight.load(Ordering::SeqCst) < state.reports.concurrency {
+            let in_flight = Arc::clone(&state.work.reports.in_flight);
+            while in_flight.load(Ordering::SeqCst) < state.work.reports.concurrency {
                 match claim(&state).await {
                     Ok(Some(id)) => {
                         in_flight.fetch_add(1, Ordering::SeqCst);
@@ -538,7 +543,7 @@ async fn decide(
     learnt: &mut Learnt,
 ) -> Result<Outcome, Fault> {
     let run = &claimed.run;
-    let Some(executor) = state.reports.executor.clone() else {
+    let Some(executor) = state.work.reports.executor.clone() else {
         return Ok(Outcome::failed(
             RunReason::ExecutorError,
             "This control plane has no container endpoint to run it on.",
@@ -870,6 +875,7 @@ async fn judge(
                 Verdict::Accepted => {
                     let store_handle = crate::signing::Store::from(state);
                     let key_id = state
+                        .documents
                         .signing
                         .key_id(store_handle)
                         .await
@@ -880,6 +886,7 @@ async fn judge(
                         .statement()
                         .map_err(|e| Fault::Api(e.to_string()))?;
                     let envelope = state
+                        .documents
                         .signing
                         .dsse(crate::signing::Store::from(state), PAYLOAD_TYPE, &statement)
                         .await

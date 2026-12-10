@@ -34,9 +34,8 @@ async fn database(name: &str) -> Database {
 
 /// An instance on `db`, reading both feeds from `server` — `kev` and `epss` the paths it asks.
 fn instance(db: &Database, server: &FakeServer, kev: &str, epss: &str) -> AppState {
-    AppState::new(db.clone(), Clock::fixed(now()), Vec::new())
-        .expect("state")
-        .with_threat_feeds(FeedSources {
+    AppState::builder(db.clone(), Clock::fixed(now()), Vec::new())
+        .threat_feeds(FeedSources {
             kev_url: format!("{}{kev}", server.origin()),
             kev_policy: Policy::InternalAllowed,
             epss_url: format!("{}{epss}", server.origin()),
@@ -46,7 +45,8 @@ fn instance(db: &Database, server: &FakeServer, kev: &str, epss: &str) -> AppSta
                 every: std::time::Duration::from_secs(3600),
             },
         })
-        .expect("feeds")
+        .build()
+        .expect("state")
 }
 
 fn epss_file() -> String {

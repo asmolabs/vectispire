@@ -20,7 +20,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration as StdDuration;
 use tower::ServiceExt as _;
-use vectispire_agent::executor::{Assignment, ExecutionError, Executor, Probe, Scripted, Supplies};
 use vectispire_domain::agent::ExecutorTarget;
 use vectispire_domain::agent_activity::Say;
 use vectispire_domain::failure::FailureKind;
@@ -28,6 +27,9 @@ use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::issue::Severity;
 use vectispire_domain::role::Role;
 use vectispire_domain::scan_artifacts::{DependencyFinding, ScanArtifacts, ScanDuration};
+use vectispire_scanning::executor::{
+    Assignment, ExecutionError, Executor, Probe, Scripted, Supplies,
+};
 use vectispire_server::clock::Clock;
 use vectispire_server::worker::{BuiltInWorker, Dispatched, ScanExecutor, WorkerSettings};
 use vectispire_server::{AppState, router};
@@ -171,16 +173,10 @@ impl Plane {
         let worker = worker.map_or_else(BuiltInWorker::off, |(executor, settings)| {
             BuiltInWorker::on(executor, settings)
         });
-        let state = AppState::configured(
-            db.clone(),
-            Clock::fixed(now()),
-            vec![test_key()],
-            Default::default(),
-            vectispire_server::outbound::Outbound::unrestricted(),
-        )
-        .expect("state")
-        .with_worker(worker)
-        .expect("worker");
+        let state = AppState::builder(db.clone(), Clock::fixed(now()), vec![test_key()])
+            .worker(worker)
+            .build()
+            .expect("state");
         let router = router(state.clone(), None)
             .layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
         Self { db, state, router }
@@ -390,7 +386,7 @@ async fn switched_off_it_claims_nothing_and_counts_as_nobody() {
         Dispatched::default()
     );
     assert_eq!(plane.scan(scan).await.0, "pending");
-    assert!(plane.state.worker.taker().is_none());
+    assert!(plane.state.work.worker.taker().is_none());
 }
 
 #[tokio::test]
@@ -466,7 +462,7 @@ async fn a_daemon_that_does_not_answer_claims_nothing_and_the_screen_says_why() 
         .await;
     let scan = plane.pending(repository, None).await;
     assert_eq!(
-        plane.state.worker.state().checked_at,
+        plane.state.work.worker.state().checked_at,
         None,
         "nothing asked before the first round"
     );
@@ -486,7 +482,7 @@ async fn a_daemon_that_does_not_answer_claims_nothing_and_the_screen_says_why() 
         1,
         "no attempt spent on a claim it could not run"
     );
-    let said = plane.state.worker.state();
+    let said = plane.state.work.worker.state();
     assert!(!said.executors[0].available);
     assert!(
         said.executors[0]
@@ -496,7 +492,14 @@ async fn a_daemon_that_does_not_answer_claims_nothing_and_the_screen_says_why() 
         "{said:?}"
     );
     assert!(
-        plane.state.worker.taker().expect("runs").targets.is_empty(),
+        plane
+            .state
+            .work
+            .worker
+            .taker()
+            .expect("runs")
+            .targets
+            .is_empty(),
         "the activity offers it nothing while its daemon is down"
     );
 
@@ -540,7 +543,7 @@ async fn its_room_is_its_limit_less_its_own_scans_whatever_the_agents_run() {
     assert_eq!(*executor.ran.lock().expect("lock"), vec![first]);
 
     // Holding one of its own, it has no room left.
-    let identity = plane.state.worker.identity().expect("runs").to_owned();
+    let identity = plane.state.work.worker.identity().expect("runs").to_owned();
     plane
         .sql(&format!(
             "update t_scan set status = 'scanning', claimed_by = '{identity}', claimed_at = '2026-06-01 12:00:00', lease_expires_at = '2026-06-01 12:10:00' where id = {first}"
@@ -695,16 +698,10 @@ async fn a_scan_taken_over_before_its_turn_in_the_round_is_not_run() {
         next: second,
         ran: std::sync::Mutex::default(),
     });
-    let state = AppState::configured(
-        db.clone(),
-        Clock::fixed(now()),
-        vec![test_key()],
-        Default::default(),
-        vectispire_server::outbound::Outbound::unrestricted(),
-    )
-    .expect("state")
-    .with_worker(BuiltInWorker::on(executor.clone(), settings(2, &[])))
-    .expect("worker");
+    let state = AppState::builder(db.clone(), Clock::fixed(now()), vec![test_key()])
+        .worker(BuiltInWorker::on(executor.clone(), settings(2, &[])))
+        .build()
+        .expect("state");
 
     let done = vectispire_server::worker::round(&state).await;
     assert_eq!((done.claimed, done.completed), (2, 1));

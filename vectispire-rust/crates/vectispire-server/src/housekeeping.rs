@@ -88,7 +88,7 @@ pub async fn clean_sessions(state: &AppState) -> Vec<(AuthTable, u64)> {
     let now = state.clock.now();
     let mut cleaned = Vec::with_capacity(AuthTable::ALL.len());
     for table in AuthTable::ALL {
-        let known_clients = state.throttle.limits().known_client_retention;
+        let known_clients = state.access.throttle.limits().known_client_retention;
         let removed = retention::purge_authentication(&state.db, table, now, known_clients)
             .await
             .unwrap_or_else(|error| {

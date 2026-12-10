@@ -101,6 +101,7 @@ impl Tracker {
     ) -> Result<Response, SendError> {
         let headers = self.config.headers(self.token.expose());
         state
+            .egress
             .calls
             .call(Call {
                 method: match request.method {

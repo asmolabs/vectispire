@@ -162,9 +162,9 @@ async fn deliver(state: &AppState, message: &Message, at: Instant) -> Result<(),
         let channels = Channels {
             db: &state.db,
             keys: &state.keys,
-            http: state.http.as_ref(),
-            public_url: state.scanning.public_url.as_deref(),
-            mail: state.mail.as_deref(),
+            http: state.egress.http.as_ref(),
+            public_url: state.work.scanning.public_url.as_deref(),
+            mail: state.egress.mail.as_deref(),
         };
         if message.message_type == vectispire_domain::notifications::token_alert::TYPE {
             return notify::deliver_alert(&channels, &message.payload, &message.id, at).await;
@@ -247,13 +247,16 @@ async fn checklist_answer(state: &AppState, message: &Message) -> Result<(), Und
             kind: "IllegalStateException",
             message: format!("Checklist answer {} names no repository", message.id),
         })?;
-    crate::checklists::answer_from_evidence(state, repository)
-        .await
-        .map(|_| ())
-        .map_err(|error| Undelivered::Failed {
-            kind: "StorageError",
-            message: error.to_string(),
-        })
+    crate::checklists::answer_from_evidence(
+        &crate::checklists::service::Context::from(state),
+        repository,
+    )
+    .await
+    .map(|_| ())
+    .map_err(|error| Undelivered::Failed {
+        kind: "StorageError",
+        message: error.to_string(),
+    })
 }
 
 /// Deletes what was delivered more than a week ago.

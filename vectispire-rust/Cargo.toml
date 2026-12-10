@@ -5,6 +5,7 @@ members = [
     "crates/vectispire-crypto",
     "crates/vectispire-storage",
     "crates/vectispire-server",
+    "crates/vectispire-scanning",
     "crates/vectispire-agent",
     "crates/vectispire-ui",
 ]
@@ -35,6 +36,7 @@ mem_forget = "deny"
 vectispire-domain = { path = "crates/vectispire-domain" }
 vectispire-crypto = { path = "crates/vectispire-crypto" }
 vectispire-storage = { path = "crates/vectispire-storage" }
+vectispire-scanning = { path = "crates/vectispire-scanning" }
 vectispire-agent = { path = "crates/vectispire-agent" }
 vectispire-ui = { path = "crates/vectispire-ui" }
 vectispire-server = { path = "crates/vectispire-server" }
@@ -58,7 +60,7 @@ p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pem",
 hkdf = "0.13"
 hmac = "0.13"
 http = "1"
-# The agent's Docker client (`vectispire_agent::scanning::docker`): HTTP/1 over the daemon's socket, one
+# The Docker client (`vectispire_scanning::docker`): HTTP/1 over the daemon's socket, one
 # request per connection. Already in the graph through reqwest and axum.
 http-body-util = "0.1"
 hyper = { version = "1", default-features = false, features = ["client", "http1"] }
@@ -68,9 +70,9 @@ hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
 # refused, a subject is encoded, never written raw). MIT or Apache-2.0, maintained, pure Rust; no connection pool,
 # no native TLS, no system trust store: the webpki roots, or the relay's pinned CA.
 lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "tokio1-rustls", "ring", "webpki-roots", "builder"] }
-# The Kubernetes executor's `exec` (decision 0045): WebSocket frames of the `v5.channel.k8s.io` protocol,
-# over the TLS stream the agent opens itself with the cluster's CA — no TLS feature of its own. Its
-# tungstenite is already in the graph through dioxus.
+# The Kubernetes executor's `exec` (decision 0045, `vectispire_scanning::kubernetes`): WebSocket frames of the
+# `v5.channel.k8s.io` protocol, over the TLS stream the executor opens itself with the cluster's CA — no TLS
+# feature of its own. Its tungstenite is already in the graph through dioxus.
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 # The imports' readers (`vectispire_domain::imports`): XML that resolves nothing — no DTD, no entity —

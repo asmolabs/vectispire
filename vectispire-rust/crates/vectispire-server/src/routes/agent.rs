@@ -264,7 +264,7 @@ pub async fn heartbeat(
 ) -> ApiResult<StatusCode> {
     let scan = scan_id(&raw)?;
     heard_from(&state, &caller).await?;
-    let until = state.clock.now() + state.queue.lease;
+    let until = state.clock.now() + state.work.queue.lease;
     if !queue::renew_lease(&state.db, scan, &caller.worker(), until).await? {
         return Err(conflict(
             "This scan is no longer yours: its lease was taken over.",
@@ -429,9 +429,9 @@ pub async fn report_failure(
     }
     let now = state.clock.now();
     let done = Abandoned {
-        next: state.queue.after_failure(attempt, kind, now),
+        next: state.work.queue.after_failure(attempt, kind, now),
         attempt,
-        max_attempts: state.queue.max_attempts,
+        max_attempts: state.work.queue.max_attempts,
     };
     let to = if done.retried() {
         ScanStatus::Pending

@@ -82,23 +82,12 @@ impl std::fmt::Debug for Relay {
 }
 
 impl Relay {
-    /// From the environment, as `main` reads it. `Ok(None)`: no host, no relay.
-    ///
-    /// # Errors
-    /// A value that cannot be what it names stops the start, naming the variable.
-    pub fn from_env(now: Instant) -> Result<Option<Self>, ConfigError> {
-        Self::from_lookup(
-            &|name| std::env::var(name).ok(),
-            &|path| std::fs::read_to_string(path).ok(),
-            now,
-        )
-    }
-
     /// From any source — the tests hand in maps. Secrets as the rest of the configuration reads them: the
     /// variable, `<NAME>_FILE`, or `/run/secrets/<NAME>`.
     ///
     /// # Errors
-    /// As [`Self::from_env`].
+    /// A value that cannot be what it names stops the start, naming the variable. `Ok(None)`: no host, no
+    /// relay.
     pub fn from_lookup(
         env: &dyn Fn(&str) -> Option<String>,
         read_file: &dyn Fn(&str) -> Option<String>,

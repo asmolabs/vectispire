@@ -597,7 +597,7 @@ pub async fn offer(state: &AppState, repository: i64, scan: i64) -> ApiResult<Of
         );
         return Ok(Offer::ProviderDisabled);
     }
-    let after = &state.owasp_reports;
+    let after = &state.work.owasp_reports;
     if *after.writing() == Some(repository) || is_running(state, repository).await? {
         return Ok(Offer::AlreadyRunning);
     }
@@ -635,7 +635,7 @@ impl Drop for Writing<'_> {
 /// a spawned task's error would vanish, and this is the only place an automatic report's failure is told.
 async fn write_after_scan(state: AppState, repository: i64) {
     loop {
-        let after = &state.owasp_reports;
+        let after = &state.work.owasp_reports;
         let turn = after.turn.lock().await;
         let Some(scan) = after.held().get(&repository).copied() else {
             return;

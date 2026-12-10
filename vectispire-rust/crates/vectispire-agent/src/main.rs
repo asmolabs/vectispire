@@ -7,7 +7,7 @@
 
 use vectispire_agent::agent::Agent;
 use vectispire_agent::config::AgentConfig;
-use vectispire_agent::scanning::Chosen;
+use vectispire_scanning::Chosen;
 
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
@@ -39,7 +39,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))?;
     let executor = Chosen::from_config(&config.executor, &|name| std::env::var(name).ok()).await?;
-    tracing::info!(executor = %vectispire_agent::executor::Executor::kind(&executor), "executor chosen");
+    tracing::info!(executor = %vectispire_scanning::executor::Executor::kind(&executor), "executor chosen");
     let agent = Agent::new(&config, executor, generation)?;
     let hostname = hostname();
     agent

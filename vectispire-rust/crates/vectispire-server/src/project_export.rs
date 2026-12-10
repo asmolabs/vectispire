@@ -208,7 +208,7 @@ pub async fn build(
         locale,
         installation: Installation {
             name: INSTALLATION_NAME.to_owned(),
-            public_url: state.scanning.public_url.clone(),
+            public_url: state.work.scanning.public_url.clone(),
         },
     };
 

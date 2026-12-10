@@ -51,7 +51,7 @@ pub async fn activity(
     let names = vectispire_storage::targets::names(&state.db).await?;
     let scans = store::active_scans(&state.db, &names).await?;
     let last_day = store::last_day(&state.db, last_day_since(now)).await?;
-    let worker = state.worker.taker();
+    let worker = state.work.worker.taker();
     Ok(Json(Activity::of(
         &fleet,
         worker.as_ref(),
@@ -70,7 +70,7 @@ pub async fn non_routables(
     let pending = store::pending_by_label(&state.db).await?;
     Ok(Json(unroutable(
         &fleet,
-        state.worker.taker().as_ref(),
+        state.work.worker.taker().as_ref(),
         &pending,
     )))
 }
@@ -89,7 +89,11 @@ pub async fn credentialed_backlog(
 pub(crate) async fn unserved_now(state: &AppState) -> ApiResult<UnservedCredentialedScans> {
     let fleet = agents(state).await?;
     let waiting = store::waiting_repositories(&state.db).await?;
-    Ok(unserved(&fleet, state.worker.taker().as_ref(), &waiting))
+    Ok(unserved(
+        &fleet,
+        state.work.worker.taker().as_ref(),
+        &waiting,
+    ))
 }
 
 /// `GET /api/v1/admin/agents/built-in-worker`: whether this instance's built-in worker runs, and what its
@@ -98,5 +102,5 @@ pub async fn built_in_worker(
     State(state): State<AppState>,
     _caller: Caller<Administrator>,
 ) -> Json<BuiltInWorkerState> {
-    Json(state.worker.state())
+    Json(state.work.worker.state())
 }

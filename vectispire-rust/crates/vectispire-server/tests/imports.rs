@@ -95,14 +95,9 @@ impl App {
         let db = fixtures::migrated_database(&url, &format!("vectispire_rust_imports_{name}"))
             .await
             .expect("a fresh database");
-        let state = AppState::configured(
-            db.clone(),
-            Clock::fixed(now()),
-            Vec::new(),
-            Default::default(),
-            vectispire_server::outbound::Outbound::unrestricted(),
-        )
-        .expect("state");
+        let state = AppState::builder(db.clone(), Clock::fixed(now()), Vec::new())
+            .build()
+            .expect("state");
         let router =
             router(state, None).layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
         let hash = vectispire_crypto::hash_password_with(PASSWORD, 64, 1, 1).expect("hash");

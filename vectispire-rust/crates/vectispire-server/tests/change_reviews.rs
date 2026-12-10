@@ -51,16 +51,11 @@ async fn state() -> AppState {
         .expect("a fresh database");
     let outbound = Outbound::unrestricted();
     let calls = OutboundHttp::new(Arc::clone(&outbound.guard));
-    AppState::configured(
-        db,
-        Clock::fixed(now()),
-        Vec::new(),
-        Default::default(),
-        outbound,
-    )
-    .expect("state")
-    .with_calls(calls)
-    .expect("calls")
+    AppState::builder(db, Clock::fixed(now()), Vec::new())
+        .outbound(outbound)
+        .calls(calls)
+        .build()
+        .expect("state")
 }
 
 /// A forge answering each request target by the table, 404 otherwise.

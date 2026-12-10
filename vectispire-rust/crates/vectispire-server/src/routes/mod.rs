@@ -129,7 +129,7 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
         ),
         None => api.fallback(no_such_route),
     };
-    let pipeline = resolver.pipeline.clone();
+    let pipeline = resolver.access.pipeline.clone();
     // The order is `crate::pipeline`'s: the request id, the trace, the security headers and the panic catcher
     // outermost; then the client resolved once from the trusted proxies, before anything counts or records it
     // (Java's `ClientAddressFilter`, at the head of the chain), and the bearer ceiling on every route, the

@@ -21,7 +21,7 @@ use crate::outbound::OutboundGuard;
 use crate::send::{JsonPost, JsonRequest, SendError};
 use crate::state::AppState;
 use axum::http::StatusCode;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use vectispire_crypto::{Context, SecretState, is_ciphertext};
 use vectispire_domain::instant::Instant;
 use vectispire_domain::notifications::jackson_json;
@@ -54,6 +54,9 @@ pub struct Transports<'a> {
     /// A syslog collector's: asked here, at every send, before the socket opens.
     pub guard: &'a OutboundGuard,
     pub syslog: &'a SyslogSender,
+    /// The HOSTNAME a syslog header states: the container's name (read once by the configuration), or the
+    /// NILVALUE.
+    pub host: Option<&'a str>,
 }
 
 impl Transports<'_> {
@@ -111,7 +114,7 @@ impl Transports<'_> {
                 port,
             } => {
                 let destination = checked(self.guard, host, *port, policy).await?;
-                let message = syslog_message(event, hostname(), &cef);
+                let message = syslog_message(event, self.host, &cef);
                 match trust.filter(|_| *protocol == SiemProtocol::SyslogTls) {
                     Some(ca) => {
                         self.syslog
@@ -149,9 +152,10 @@ impl<'a> Exporter<'a> {
             db: &state.db,
             keys: &state.keys,
             transports: Transports {
-                http: state.http.as_ref(),
-                guard: &state.outbound,
+                http: state.egress.http.as_ref(),
+                guard: &state.egress.guard,
                 syslog,
+                host: state.work.instance.host(),
             },
             now: state.clock.now(),
         }
@@ -199,17 +203,6 @@ async fn checked(
         reason: format!("the destination could not be checked ({e})."),
     })?
     .map_err(|refused| SendError::Refused(refused.to_string()))
-}
-
-/// The HOSTNAME a syslog header states: the container's name, or the NILVALUE.
-fn hostname() -> Option<&'static str> {
-    static NAME: OnceLock<Option<String>> = OnceLock::new();
-    NAME.get_or_init(|| {
-        std::env::var("HOSTNAME")
-            .ok()
-            .filter(|name| !name.trim().is_empty())
-    })
-    .as_deref()
 }
 
 /// Delivers one outbox row of type [`TYPE`] to the collector configured **now**.

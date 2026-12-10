@@ -64,7 +64,20 @@ deny = [
     # Only the storage crate speaks SQL: a handler, the agent or the interface reaching the driver
     # directly is the layering ArchUnit held on the Java side, held here by the graph.
     { crate = "sqlx", wrappers = ["vectispire-storage"], reason = "only vectispire-storage speaks SQL" },
+    # Nor reaches past sqlx to its drivers: a crate naming sqlx-mysql itself would hold a connection with no
+    # line above to refuse it.
+    { crate = "sqlx-core", wrappers = ["sqlx", "sqlx-macros", "sqlx-macros-core", "sqlx-mysql", "sqlx-postgres"], reason = "only vectispire-storage speaks SQL, through sqlx" },
+    { crate = "sqlx-mysql", wrappers = ["sqlx", "sqlx-macros-core"], reason = "only vectispire-storage speaks SQL, through sqlx" },
+    { crate = "sqlx-postgres", wrappers = ["sqlx", "sqlx-macros-core"], reason = "only vectispire-storage speaks SQL, through sqlx" },
+    # Only the control plane holds a database connection (decision 0003): the agent and the scanning library it
+    # runs scans with — which the control plane links too — never depend on storage, or an agent would need
+    # `ENCRYPTION_KEY`. This refuses a direct dependency; vectispire-agent's tests/isolation.rs reads both
+    # graphs whole, for a path through another crate.
+    { crate = "vectispire-storage", wrappers = ["vectispire-server"], reason = "only the control plane holds a database connection; the agent and vectispire-scanning cannot (decision 0003)" },
     { crate = "diesel", reason = "one database layer: sqlx, in vectispire-storage" },
+    { crate = "sqlx-sqlite", reason = "one database layer: sqlx's MySQL and PostgreSQL drivers, in vectispire-storage" },
+    { crate = "tokio-postgres", reason = "one database layer: sqlx, in vectispire-storage" },
+    { crate = "mysql_async", reason = "one database layer: sqlx, in vectispire-storage" },
 ]
 
 [sources]

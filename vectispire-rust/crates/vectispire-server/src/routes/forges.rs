@@ -766,7 +766,7 @@ async fn plan(
             .flatten()
         {
             if !host_refusals.contains_key(url)
-                && let Some(refusal) = state.git_hosts.refusal(url).await?
+                && let Some(refusal) = state.egress.git_hosts.refusal(url).await?
             {
                 host_refusals.insert(url.clone(), refusal);
             }

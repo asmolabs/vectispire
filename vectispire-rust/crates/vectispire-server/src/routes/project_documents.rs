@@ -11,6 +11,7 @@
 
 use crate::auth::{AnyAccount, Caller, ExportScope, Held as _};
 use crate::checklist_document::{self, Project};
+use crate::checklists::service::Context;
 use crate::error::{ApiError, ApiResult};
 use crate::project_export::{self, Requester};
 use crate::signing::Store;
@@ -112,7 +113,8 @@ pub async fn checklist_document(
     // A closed revision's document carries the repositories of its stored measurements, which the project
     // may have dropped since: read by those who see each of them (decision 0042).
     if !status.is_open() {
-        let (submission, sign_off) = checklist_document::closed_rows(&state, checklist.id).await?;
+        let (submission, sign_off) =
+            checklist_document::closed_rows(&Context::from(&state), checklist.id).await?;
         let carried =
             document::carried(document::closed_measurements(&submission, &sign_off).into_values());
         if !document::seen_by(carried.as_ref(), &allowance.visibility, narrowed) {
@@ -133,11 +135,23 @@ pub async fn checklist_document(
             let items =
                 vectispire_storage::checklists::items(&state.db, checklist.template_version_id)
                     .await?;
-            let measured =
-                checklist_document::measured_for(&state, project, &checklist, &items, now).await?;
-            let rendered =
-                checklist_document::render(&state, project, &checklist, false, now, &measured)
-                    .await?;
+            let measured = checklist_document::measured_for(
+                &Context::from(&state),
+                project,
+                &checklist,
+                &items,
+                now,
+            )
+            .await?;
+            let rendered = checklist_document::render(
+                &Context::from(&state),
+                project,
+                &checklist,
+                false,
+                now,
+                &measured,
+            )
+            .await?;
             checklist_document::package(&rendered, None)
         }
     };
@@ -188,7 +202,11 @@ pub async fn export(
         Bounds::STANDARD,
     )
     .await?;
-    let (signature, key_id) = state.signing.sign(Store::from(&state), &built.json).await?;
+    let (signature, key_id) = state
+        .documents
+        .signing
+        .sign(Store::from(&state), &built.json)
+        .await?;
     let content = document_zip::write(&[
         Entry::of("export.json", built.json.clone()),
         Entry::of("export.json.sig", signature.into_bytes()),

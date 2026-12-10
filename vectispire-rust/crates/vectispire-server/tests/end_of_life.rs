@@ -485,17 +485,13 @@ mod with_settings {
         )
         .expect("key");
         let unrestricted = Outbound::unrestricted();
-        AppState::configured(
-            db,
-            Clock::fixed(now()),
-            vec![key],
-            Default::default(),
-            Outbound {
+        AppState::builder(db, Clock::fixed(now()), vec![key])
+            .outbound(Outbound {
                 guard: guard(),
                 git_hosts: unrestricted.git_hosts,
-            },
-        )
-        .expect("state")
+            })
+            .build()
+            .expect("state")
     }
 
     fn types(prepared: &Prepared, sbom: &str) -> Vec<FindingType> {

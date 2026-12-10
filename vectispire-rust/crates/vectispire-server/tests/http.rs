@@ -46,14 +46,10 @@ impl App {
             .await
             .expect("a fresh database");
         let clock = Clock::fixed(Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant"));
-        let state = AppState::configured(
-            db.clone(),
-            clock.clone(),
-            vec![test_key()],
-            Default::default(),
-            outbound,
-        )
-        .expect("state");
+        let state = AppState::builder(db.clone(), clock.clone(), vec![test_key()])
+            .outbound(outbound)
+            .build()
+            .expect("state");
         let router = router(state.clone(), None)
             .layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
         Self {
@@ -3974,7 +3970,7 @@ async fn the_pipeline_wraps_the_router_the_binary_serves() {
         "crash-looping",
         panics_at_once,
         (),
-        std::sync::Arc::clone(&app.state.jobs),
+        std::sync::Arc::clone(&app.state.work.jobs),
         stop.clone(),
         vectispire_server::maintenance::Supervision {
             first_backoff: std::time::Duration::from_millis(5),
@@ -3984,7 +3980,7 @@ async fn the_pipeline_wraps_the_router_the_binary_serves() {
     );
     let mut failing = false;
     for _ in 0..200 {
-        if app.state.jobs.failing() == vec!["crash-looping"] {
+        if app.state.work.jobs.failing() == vec!["crash-looping"] {
             failing = true;
             break;
         }

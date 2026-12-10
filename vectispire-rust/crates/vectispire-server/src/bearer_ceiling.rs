@@ -70,6 +70,7 @@ pub async fn bearer_ceiling(
     // The budget is the client's /64 in IPv6; the audit entry names the address itself.
     let bucket = client_bucket(&client.address);
     let waiting = state
+        .access
         .bearer_failures
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -116,6 +117,7 @@ pub async fn bearer_ceiling(
 async fn failed(state: &AppState, bucket: &str, client: &Client, path: &str) {
     let (emptied, description) = {
         let mut ceiling = state
+            .access
             .bearer_failures
             .lock()
             .unwrap_or_else(PoisonError::into_inner);

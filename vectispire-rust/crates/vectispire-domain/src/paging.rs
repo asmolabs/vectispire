@@ -23,6 +23,11 @@ pub enum InvalidWindow {
 
 impl ListWindow {
     pub const MAX_LIMIT: u32 = 500;
+    /// The first row alone — what a read of "the newest" asks a statement for.
+    pub const FIRST: Self = Self {
+        limit: 1,
+        offset: 0,
+    };
 
     pub fn new(limit: i64, offset: i64) -> Result<Self, InvalidWindow> {
         let limit = u32::try_from(limit)

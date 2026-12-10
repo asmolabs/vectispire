@@ -60,16 +60,10 @@ impl App {
         settings::put(&db, account_admin::FOUR_EYES_SETTING, "false")
             .await
             .expect("setting");
-        let state = AppState::configured(
-            db.clone(),
-            Clock::fixed(now()),
-            Vec::new(),
-            Default::default(),
-            vectispire_server::outbound::Outbound::unrestricted(),
-        )
-        .expect("state")
-        .with_brand(Brand::new(Some("Acme Security")))
-        .expect("brand");
+        let state = AppState::builder(db.clone(), Clock::fixed(now()), Vec::new())
+            .brand(Brand::new(Some("Acme Security")))
+            .build()
+            .expect("state");
         let router = router(state.clone(), None)
             .layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 9], 4242))));
         Self { router, state, db }

@@ -70,34 +70,40 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let antivirus = antivirus(config.antivirus, &outbound.guard).await?;
     let sign_on = config.sign_on;
     single_sign_on_warnings(&sign_on);
-    let state = AppState::configured(db.clone(), clock.clone(), keys, config.scanning, outbound)?
-        .with_access(
+    let instance = config.instance.clone();
+    let state = AppState::builder(db.clone(), clock.clone(), keys)
+        .scanning(config.scanning)
+        .outbound(outbound)
+        .access(
             config.scim,
             vectispire_domain::bearer_ceiling::FailureCeiling::new(
                 config.bearer_failures.0,
                 config.bearer_failures.1,
             ),
-        )?
-        .with_signing(config.signing)?
-        .with_sign_on(sign_on)?
-        .with_sign_in_bucket(vectispire_server::sign_in_bucket::SignInBucket::new(
+        )
+        .signing(config.signing)
+        .sign_on(sign_on)
+        .sign_in_bucket(vectispire_server::sign_in_bucket::SignInBucket::new(
             config.sign_in_attempts.0,
             config.sign_in_attempts.1,
-        ))?
-        .with_brand(config.brand)?
-        .with_controls(config.controls)?
-        .with_threat_feeds(vectispire_server::threat_feeds::FeedSources::from_env()?)?
-        .with_mail(vectispire_server::mail::Relay::from_env(clock.now())?)?
-        .with_reports(report_executor(&config.reports)?)?
-        .with_worker(built_in_worker(&config.worker)?)?
-        .with_pipeline(config.pipeline)?
-        .with_antivirus(antivirus)?;
-    if let Some(relay) = &state.mail {
+        ))
+        .brand(config.brand)
+        .vex_author(config.vex_author)
+        .controls(config.controls)
+        .threat_feeds(config.threat_feeds)
+        .mail(config.mail)
+        .reports(report_executor(&config.reports, &instance)?)
+        .worker(built_in_worker(&config.worker, &instance)?)
+        .pipeline(config.pipeline)
+        .antivirus(antivirus)
+        .instance(instance)
+        .build()?;
+    if let Some(relay) = &state.egress.mail {
         tracing::info!(relay = ?relay, "mail relay configured");
     }
     // A rotation left half-way is said at every start, store by store, while a previous key is still needed.
     vectispire_server::encryption_census::warn_at_start(&state).await;
-    if state.trusted_proxies.none() {
+    if state.access.trusted_proxies.none() {
         tracing::info!(
             "No trusted proxies configured — X-Forwarded-For is ignored. Set VECTISPIRE_TRUSTED_PROXIES when running behind a reverse proxy or a load balancer."
         );
@@ -111,6 +117,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Java's `SigningKeyService` constructor: a revoked generated key stops the start; the record of
     // published keys is re-sealed under the current ENCRYPTION_KEY and the vouched-for keys adopted.
     state
+        .documents
         .signing
         .start(vectispire_server::signing::Store::from(&state))
         .await?;
@@ -124,10 +131,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // The provider's description read now, so a misconfigured issuer is said at start — without stopping it:
     // the password is the way in while the realm is unreachable, and the first sign-on reads it again.
-    if state.sign_on.configured() {
+    if state.access.sign_on.configured() {
         let warming = state.clone();
         tokio::spawn(async move {
-            match warming.sign_on.warm_up(&warming).await {
+            match warming.access.sign_on.warm_up(&warming).await {
                 Ok(()) => tracing::info!("single sign-on provider discovered"),
                 Err(failure) => {
                     tracing::warn!(%failure, "single sign-on provider not discovered yet");
@@ -140,7 +147,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let jobs = vectispire_server::maintenance::spawn(&state);
     tracing::info!(jobs = jobs.len(), "background jobs started");
     tracing::info!(address = %config.listen, "listening");
-    let stopping = state.shutdown.clone();
+    let stopping = state.work.shutdown.clone();
     let server = axum::serve(
         listener,
         router(state.clone(), config.ui_dir.as_deref())
@@ -358,25 +365,27 @@ async fn antivirus(
 /// switch is off, and requests are then refused rather than queued for nobody.
 fn report_executor(
     settings: &vectispire_server::reports::ReportSettings,
+    instance: &vectispire_server::state::Instance,
 ) -> Result<vectispire_server::reports::Reports, Box<dyn std::error::Error>> {
     use vectispire_server::reports::{DockerExecutor, ReportExecutor, Reports};
     if !settings.executor {
         tracing::info!(
             "VECTISPIRE_EMBEDDED_WORKER is off: no report plugin runs on this control plane"
         );
-        return Ok(Reports::new(None, settings));
+        return Ok(Reports::of_instance(None, settings, instance));
     }
     let docker =
         DockerExecutor::from_env(&|name| std::env::var(name).ok(), settings.mirror.clone())
             .map_err(|refused| format!("the report plugins' container endpoint: {refused}"))?;
     let executor: std::sync::Arc<dyn ReportExecutor> = std::sync::Arc::new(docker);
-    Ok(Reports::new(Some(executor), settings))
+    Ok(Reports::of_instance(Some(executor), settings, instance))
 }
 
 /// The built-in worker on this control plane's container endpoint — off when its switch is, and this control
 /// plane then scans nothing itself: every scan is an agent's.
 fn built_in_worker(
     settings: &vectispire_server::worker::WorkerSettings,
+    instance: &vectispire_server::state::Instance,
 ) -> Result<vectispire_server::worker::BuiltInWorker, Box<dyn std::error::Error>> {
     use vectispire_server::worker::{BuiltInWorker, docker_executor};
     if !settings.enabled {
@@ -384,7 +393,7 @@ fn built_in_worker(
         return Ok(BuiltInWorker::off());
     }
     let executor = docker_executor(&|name| std::env::var(name).ok())?;
-    let worker = BuiltInWorker::on(executor, settings.clone());
+    let worker = BuiltInWorker::on_instance(executor, settings.clone(), instance);
     tracing::info!(
         identity = worker.identity().unwrap_or_default(),
         max_concurrent = settings.max_concurrent,

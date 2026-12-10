@@ -95,9 +95,9 @@ async fn send(state: &AppState) -> Result<bool, DigestFailure> {
     let channels = Channels {
         db: &state.db,
         keys: &state.keys,
-        http: state.http.as_ref(),
-        public_url: state.scanning.public_url.as_deref(),
-        mail: state.mail.as_deref(),
+        http: state.egress.http.as_ref(),
+        public_url: state.work.scanning.public_url.as_deref(),
+        mail: state.egress.mail.as_deref(),
     };
     if to_webhook {
         // Signed like every webhook message: a report saying "nothing is late" is the one somebody would forge.

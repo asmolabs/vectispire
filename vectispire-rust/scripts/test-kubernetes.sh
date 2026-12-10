@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs the Kubernetes executor's suite (crates/vectispire-agent/tests/kubernetes.rs, the `k8s-tests` feature)
+# Runs the Kubernetes executor's suite (crates/vectispire-scanning/tests/kubernetes.rs, the `k8s-tests` feature)
 # against a real cluster: k3s in a privileged container, started here or reused from the last run.
 #
 #   scripts/test-kubernetes.sh [extra cargo test arguments]
@@ -104,7 +104,7 @@ VECTISPIRE_TEST_K8S_API="127.0.0.1:$port" \
 VECTISPIRE_TEST_K8S_DIR="$out" \
 VECTISPIRE_TEST_K8S_CONTAINER="$name" \
 VECTISPIRE_TEST_K8S_NAMESPACE="$namespace" \
-  cargo test --locked -p vectispire-agent --features k8s-tests --test kubernetes "$@" || status=$?
+  cargo test --locked -p vectispire-scanning --features k8s-tests --test kubernetes "$@" || status=$?
 
 if [ "$status" -ne 0 ]; then
   echo "── what the cluster had to say" >&2

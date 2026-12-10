@@ -197,11 +197,12 @@ verifying nothing. The secret scalar is zeroized on drop and prints as the key's
 | Control plane | notification webhooks, Slack, Teams, Discord, trackers, forges, the SIEM webhook, model endpoints, threat feeds, the identity provider | HTTP(S) as configured (forges HTTPS only) | each destination's own (a token, a header, HMAC-signed bodies, the OIDC client's secret) | through the outbound guard and the pinned sender: every address checked at every call, the connection pinned, no redirect, 4 MiB and a deadline; the identity provider behind the CA `VECTISPIRE_OIDC_CA` names, alone, when set |
 | Control plane | the SIEM collector over syslog | UDP, TCP or TLS | — | behind the same guard; TLS against the public roots or a pinned CA |
 | Control plane | the mail relay | SMTP with STARTTLS, required by default | the relay's user and password, never sent without TLS | the operator's configuration, read at start — not behind the guard |
-| Control plane (its built-in worker, on with `VECTISPIRE_EMBEDDED_WORKER`) | the Docker daemon, the forges it clones from | the daemon's socket; HTTPS, SSH or `git://` | the deployment's | the agent's own executor, in process; the clone's URL held to the host list before the task; the deployment key opened in this process and handed to `git` alone, never sealed nor sent |
+| Control plane (its built-in worker, on with `VECTISPIRE_EMBEDDED_WORKER`) | the Docker daemon, the forges it clones from | the daemon's socket; HTTPS, SSH or `git://` | the deployment's | the scanning library's executor, the agent's, in process; the clone's URL held to the host list before the task; the deployment key opened in this process and handed to `git` alone, never sealed nor sent |
 | Agent | the Docker daemon or the Kubernetes API, the forges it clones from | the daemon's socket or TLS; HTTPS, SSH or `git://` | the deployment's | the clone's URL checked again on the agent's network |
 
-The agent has no way to the database: no database crate is in its build graph
-(`crates/vectispire-agent/tests/isolation.rs`).
+The agent has no way to the database: no database crate is in its build graph, nor in that of
+`vectispire-scanning`, the executors and scanners it links — which the control plane's built-in worker links
+too (`crates/vectispire-agent/tests/isolation.rs`, `deny.toml`).
 
 ### Sensitive data
 

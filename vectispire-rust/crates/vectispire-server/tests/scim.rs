@@ -95,16 +95,10 @@ impl App {
         vectispire_storage::settings::put(&db, "four_eyes_enabled", "false")
             .await
             .expect("setting");
-        let state = AppState::configured(
-            db.clone(),
-            Clock::fixed(now()),
-            Vec::new(),
-            Default::default(),
-            vectispire_server::outbound::Outbound::unrestricted(),
-        )
-        .expect("state")
-        .with_access(scim, ceiling)
-        .expect("not shared yet");
+        let state = AppState::builder(db.clone(), Clock::fixed(now()), Vec::new())
+            .access(scim, ceiling)
+            .build()
+            .expect("state");
         Self {
             router: router(state, None),
             db,

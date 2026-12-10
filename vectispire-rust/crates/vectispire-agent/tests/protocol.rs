@@ -16,15 +16,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use vectispire_agent::agent::Agent;
 use vectispire_agent::config::AgentConfig;
-use vectispire_agent::executor::{
-    Assignment, ExecutionError, Executor, Probe, Scripted, Supplies, SupplyError,
-};
 use vectispire_agent::protocol::ProtocolError;
 use vectispire_crypto::attestation::{self, Report};
 use vectispire_domain::agent::{AgentId, ExecutorTarget};
 use vectispire_domain::scan_artifacts::{ScanArtifacts, ScanDuration};
 use vectispire_domain::task::{
     AgentTask, ImageReference, RepositoryTarget, ScanTask, Step, Target,
+};
+use vectispire_scanning::executor::{
+    Assignment, ExecutionError, Executor, Probe, Scripted, Supplies, SupplyError,
 };
 
 const SEED: &str = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=";
@@ -895,6 +895,15 @@ async fn the_executors_are_reported_when_what_they_can_run_changes_and_only_then
 
 // ---- What an executor fetches. ----
 
+/// The protocol's own refusal of what was served, carried through the scanning library's error whole.
+fn mismatch<T>(fetched: &Result<T, SupplyError>) -> bool {
+    matches!(
+        fetched,
+        Err(SupplyError::Source(error))
+            if matches!(error.downcast_ref::<ProtocolError>(), Some(ProtocolError::Mismatch(_)))
+    )
+}
+
 #[tokio::test]
 async fn a_plugin_manifest_is_taken_only_when_it_hashes_to_the_digest_its_task_named() {
     use vectispire_domain::plugins::PluginManifest;
@@ -903,7 +912,7 @@ async fn a_plugin_manifest_is_taken_only_when_it_hashes_to_the_digest_its_task_n
     let url = start(&plane).await;
     let client =
         Arc::new(vectispire_agent::protocol::Client::new(&config(&url, None)).expect("client"));
-    let supplies = Supplies::new(client);
+    let supplies = Supplies::from_source(client);
     let served: PluginManifest = serde_json::from_value(manifest()).expect("a manifest");
     let named = |digest: &str| PluginRef {
         id: "licences".into(),
@@ -926,22 +935,10 @@ async fn a_plugin_manifest_is_taken_only_when_it_hashes_to_the_digest_its_task_n
 
     let other = "f".repeat(64);
     let refused = supplies.plugin(&named(&other)).await;
-    assert!(
-        matches!(
-            refused,
-            Err(SupplyError::Protocol(ProtocolError::Mismatch(_)))
-        ),
-        "{refused:?}"
-    );
+    assert!(mismatch(&refused), "{refused:?}");
     // And a reference a path cannot carry is never sent.
     let before = plane.seen().len();
-    assert!(matches!(
-        supplies.plugin(&named("../../hello")).await,
-        Err(SupplyError::Protocol(ProtocolError::Mismatch(_)))
-    ));
-    assert!(matches!(
-        supplies.rules("../hello").await,
-        Err(SupplyError::Protocol(ProtocolError::Mismatch(_)))
-    ));
+    assert!(mismatch(&supplies.plugin(&named("../../hello")).await));
+    assert!(mismatch(&supplies.rules("../hello").await));
     assert_eq!(plane.seen().len(), before);
 }

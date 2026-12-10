@@ -1810,3 +1810,267 @@ async fn the_statement_timeout_is_set_on_connect_and_cuts_a_runaway_query() {
     );
     assert!(started.elapsed() < std::time::Duration::from_secs(10));
 }
+
+/// The allowances of many accounts read together are each the one [`visibility::allowance`] reads alone —
+/// grants of its own, of its teams, of its projects, a global role, nothing — in both modes.
+#[tokio::test]
+async fn allowances_read_together_equal_each_read_alone() {
+    let db = migrated("allowances").await;
+    let now = Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant");
+    let mut repositories = Vec::new();
+    for i in 0..5 {
+        repositories.push(
+            fixtures::repository(
+                &db,
+                &format!("https://git.example/a{i}.git"),
+                &format!("a{i}"),
+            )
+            .await
+            .expect("repository"),
+        );
+    }
+    let image = fixtures::container(&db, "registry.example/app", "1")
+        .await
+        .expect("image");
+    let project = fixtures::project(&db, "payments", now)
+        .await
+        .expect("project");
+    fixtures::file_in_project(&db, true, repositories[3], project)
+        .await
+        .expect("filed");
+    fixtures::file_in_project(&db, false, image, project)
+        .await
+        .expect("filed");
+    let mut accounts = Vec::new();
+    for (name, role) in [
+        ("direct", Role::User),
+        ("teamed", Role::SecurityChampion),
+        ("projected", Role::User),
+        ("everything", Role::Ciso),
+        ("nothing", Role::User),
+        ("both", Role::User),
+    ] {
+        let id = users::insert(&db, name, None, role, "x", false, now)
+            .await
+            .expect("user");
+        accounts.push((id, role));
+    }
+    fixtures::grant(
+        &db,
+        Some(accounts[0].0),
+        None,
+        "repository",
+        repositories[0],
+    )
+    .await
+    .expect("grant");
+    let team = fixtures::team(&db, "t", now).await.expect("team");
+    fixtures::member(&db, team, accounts[1].0)
+        .await
+        .expect("member");
+    fixtures::member(&db, team, accounts[5].0)
+        .await
+        .expect("member");
+    fixtures::grant(&db, None, Some(team), "repository", repositories[1])
+        .await
+        .expect("team grant");
+    fixtures::grant(&db, Some(accounts[2].0), None, "project", project)
+        .await
+        .expect("project grant");
+    fixtures::grant(
+        &db,
+        Some(accounts[5].0),
+        None,
+        "repository",
+        repositories[4],
+    )
+    .await
+    .expect("grant");
+    fixtures::grant(&db, Some(accounts[5].0), None, "project", project)
+        .await
+        .expect("project grant");
+    for mode in ["everyone", "assigned"] {
+        settings::put(&db, "target_visibility", mode)
+            .await
+            .expect("mode");
+        let together = visibility::allowances(&db, &accounts)
+            .await
+            .expect("allowances");
+        assert_eq!(together.len(), accounts.len(), "{mode}");
+        for (id, role) in &accounts {
+            let alone = visibility::allowance(&db, *id, *role)
+                .await
+                .expect("allowance");
+            assert_eq!(
+                together.get(id),
+                Some(&alone),
+                "account {id} in mode {mode}"
+            );
+        }
+    }
+    let both = &visibility::allowances(&db, &accounts[5..])
+        .await
+        .expect("allowances")[&accounts[5].0];
+    for target in [
+        ScanTarget::Repository(RepositoryId(repositories[1])),
+        ScanTarget::Repository(RepositoryId(repositories[3])),
+        ScanTarget::Repository(RepositoryId(repositories[4])),
+    ] {
+        assert!(both.visibility.permits(target), "{target:?}");
+    }
+    assert!(
+        visibility::allowances(&db, &[])
+            .await
+            .expect("none")
+            .is_empty()
+    );
+}
+
+/// The history list's page is cut by the statement after the visibility, in the list's order, and its rows
+/// read together are each the row [`triage_history::repository`] reads alone.
+#[tokio::test]
+async fn the_history_page_is_a_page_of_what_the_reader_sees() {
+    use vectispire_domain::paging::ListWindow;
+    use vectispire_storage::triage_history;
+    let db = migrated("history_page").await;
+    let at = |day: u8| Instant::utc(2026, 5, day, 10, 0, 0).expect("instant");
+    let mut ids = Vec::new();
+    for i in 0..9 {
+        ids.push(
+            fixtures::repository(
+                &db,
+                &format!("https://git.example/h{i}.git"),
+                &format!("h{i}"),
+            )
+            .await
+            .expect("repository"),
+        );
+    }
+    // Scanned on days 3, 5, 5 (a tie, by id), 1, never, 7, never, 2, 4 — and a second scan on the first.
+    for (index, day) in [
+        (0, 3),
+        (1, 5),
+        (2, 5),
+        (3, 1),
+        (5, 7),
+        (7, 2),
+        (8, 4),
+        (0, 6),
+    ] {
+        fixtures::history_scan(
+            &db,
+            &fixtures::HistoryScan {
+                repository: Some(ids[index]),
+                container: None,
+                status: "completed",
+                created_at: at(day),
+                sbom: None,
+                examined_types: None,
+                plugin_steps: None,
+                version: Some("1.0"),
+                detected_languages: None,
+            },
+        )
+        .await
+        .expect("scan");
+    }
+    for (index, state, origins) in [
+        (0, "open", &["manual", "reopen"][..]),
+        (0, "resolved", &["manual"][..]),
+        (2, "open", &[][..]),
+    ] {
+        let issue = fixtures::backlog_issue(
+            &db,
+            &fixtures::BacklogIssue {
+                repository: Some(ids[index]),
+                container: None,
+                fingerprint: &format!("fp-{index}-{state}"),
+                kind: "vulnerability",
+                severity: Some("high"),
+                identifier: "CVE-2026-9",
+                package_name: Some("lib"),
+                file_path: None,
+                owasp_category: None,
+                kev: false,
+                direct: Some(true),
+                epss: None,
+                triage_status: "under_review",
+                state,
+                first_seen_at: at(1),
+                last_seen_at: at(1),
+                resolved_at: None,
+            },
+        )
+        .await
+        .expect("issue");
+        for origin in origins {
+            fixtures::triage_event(&db, issue, origin, "affected", at(2), None)
+                .await
+                .expect("event");
+        }
+    }
+    // Hidden: 1, 5 and 7 — among the newest, so that a page cut before the visibility would come back short.
+    let seen: std::collections::BTreeSet<ScanTarget> = [0, 2, 3, 4, 6, 8]
+        .iter()
+        .map(|i| ScanTarget::Repository(RepositoryId(ids[*i])))
+        .collect();
+    let visible = Visibility::Only(seen.clone());
+    let every = triage_history::visible_page(&db, &visible, None)
+        .await
+        .expect("every");
+    let mut expected = Vec::new();
+    for id in &ids {
+        if seen.contains(&ScanTarget::Repository(RepositoryId(*id))) {
+            let facts = triage_history::repository(&db, *id)
+                .await
+                .expect("facts")
+                .expect("filed");
+            expected.push((*id, facts.scans.iter().map(|s| s.created_at).max()));
+        }
+    }
+    vectispire_domain::triage_history::order(&mut expected);
+    assert_eq!(
+        every,
+        expected.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+        "the statement's order is the domain's"
+    );
+    let mut paged = Vec::new();
+    for offset in [0, 2, 4, 6] {
+        let page = triage_history::visible_page(
+            &db,
+            &visible,
+            Some(ListWindow::new(2, offset).expect("window")),
+        )
+        .await
+        .expect("page");
+        assert!(page.len() <= 2);
+        paged.extend(page);
+    }
+    assert_eq!(
+        paged, every,
+        "the pages are the whole list, cut after the visibility"
+    );
+    let together = triage_history::repositories(&db, &every)
+        .await
+        .expect("rows");
+    assert_eq!(together.len(), every.len());
+    for (row, id) in together.iter().zip(&every) {
+        let alone = triage_history::repository(&db, *id)
+            .await
+            .expect("facts")
+            .expect("filed");
+        assert_eq!(row, &alone, "repository {id}");
+    }
+    let first = together.iter().find(|r| r.id == ids[0]).expect("the first");
+    assert_eq!(
+        (first.scans.len(), first.open_issues, first.decisions),
+        (2, 1, 2),
+        "two scans, one open issue, two decisions — a reopening is none"
+    );
+    assert!(
+        triage_history::visible_page(&db, &Visibility::Only(Default::default()), None)
+            .await
+            .expect("nothing")
+            .is_empty()
+    );
+}

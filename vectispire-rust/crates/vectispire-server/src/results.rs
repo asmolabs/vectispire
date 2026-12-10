@@ -65,7 +65,7 @@ pub async fn take(
     };
     // End of life asks a public catalogue and licences read the SBOM: both before the transaction,
     // and each declared examined only when Java declares it — a failed lookup is not "nothing found".
-    let prepared = crate::prepare::prepare(state, &state.end_of_life, artifacts).await?;
+    let prepared = crate::prepare::prepare(state, &state.egress.end_of_life, artifacts).await?;
     let observed = ingest::observe_with(
         scan,
         target,
@@ -82,7 +82,7 @@ pub async fn take(
         artifacts,
         observed: &observed,
         alongside: &alongside,
-        lease_until: now + state.queue.lease,
+        lease_until: now + state.work.queue.lease,
         mail_relay: state.mail_relay(),
     };
     match results::record(&state.db, &submission, now)

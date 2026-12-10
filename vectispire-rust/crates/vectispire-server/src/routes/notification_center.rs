@@ -85,9 +85,9 @@ pub async fn test(
     let channels = Channels {
         db: &state.db,
         keys: &state.keys,
-        http: state.http.as_ref(),
-        public_url: state.scanning.public_url.as_deref(),
-        mail: state.mail.as_deref(),
+        http: state.egress.http.as_ref(),
+        public_url: state.work.scanning.public_url.as_deref(),
+        mail: state.egress.mail.as_deref(),
     };
     match crate::notify::deliver(&channels, kind.outbox_type(), &payload, None, now).await {
         Ok(()) => Ok(Json(result(

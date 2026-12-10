@@ -106,10 +106,11 @@ jobs:
       - name: formatting
         run: cargo fmt --all -- --check
       - name: clippy, every warning an error
-        run: cargo clippy --workspace --all-targets --locked --features vectispire-server/db-tests,vectispire-server/vault-tests,vectispire-server/clamav-tests -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked --features vectispire-server/db-tests,vectispire-server/vault-tests,vectispire-server/clamav-tests,vectispire-server/agent-docker-tests,vectispire-scanning/docker-tests,vectispire-scanning/k8s-tests -- -D warnings
       # The suites that need no database: the domain (with the JVM's values), crypto, the migrator's
       # parsing and checksums, the router's unit tests, the external-contract list against openapi.json,
-      # the agent (its isolation from every database crate included) and the interface's renders.
+      # the scanners' readers, the agent (its isolation and the scanning library's from every database crate
+      # included) and the interface's renders.
       - name: every target builds
         run: cargo build --workspace --all-targets --locked
       - name: tests without a database
@@ -122,8 +123,9 @@ jobs:
         working-directory: .
         run: python3 vectispire-rust/security/asvs/register.py --check
       # **The SBOM of each binary that ships** (ASVS V15.1.2): the control plane and the agent for the Linux
-      # target their images run, the interface for the browser's. cargo-cyclonedx at the version tools.txt
-      # pins, from Cargo.lock's resolution — what is linked, build-time dependencies aside, each component
+      # target their images run, the interface for the browser's — vectispire-scanning, a library, has none of its
+      # own: its components are in both binaries'. cargo-cyclonedx at the version tools.txt pins, from Cargo.lock's
+      # resolution — what is linked, build-time dependencies aside, each component
       # with its purl and licence. An SBOM listing nothing fails: a run that read no component proves nothing.
       - name: the SBOMs of the Rust binaries
         run: |
@@ -151,7 +153,7 @@ jobs:
           path: vectispire-rust/sbom/*.cdx.json
           retention-days: 30
 
-  # **Vectispire is audited with the same grype as audits its targets** (`vectispire_agent::scanning::images::GRYPE`,
+  # **Vectispire is audited with the same grype as audits its targets** (`vectispire_scanning::images::GRYPE`,
   # held to this line by `the_pipeline_audits_vectispire_with_the_targets_grype`): the SBOMs `checks` wrote for the
   # control plane, the agent and the interface, scanned for vulnerabilities that have a fix. As ci.yml's
   # `vulnerabilities`: one grype run per SBOM prints the whole table, and a fixable high or critical then fails the
@@ -380,9 +382,9 @@ jobs:
         run: ./scripts/test-kubernetes.sh
 
   # **The Docker executor against a real daemon** — the one every default installation runs, and until this job
-  # the one no pipeline ran: its suite (`--features docker-tests`) and the control plane's real-container suites
-  # (`--features agent-docker-tests`: a repository scanned end to end by the agent and by the built-in worker, a
-  # report plugin verified and run closed) were run by hand only. On the runner's own daemon, as `kubernetes`
+  # the one no pipeline ran: its suite (vectispire-scanning's `--features docker-tests`) and the control plane's
+  # real-container suites (`--features agent-docker-tests`: a repository scanned end to end by the agent and by the
+  # built-in worker, a report plugin verified and run closed) were run by hand only. On the runner's own daemon, as `kubernetes`
   # runs k3s; the pinned scanner images, by digest, and MySQL 9.4 started by test-databases.sh. Every push: the
   # closed shape, the non-root rule, the sweep of a crashed agent's containers and the removal of a dropped run's
   # are properties of the executor, and a unit test of a request body proves none of them.

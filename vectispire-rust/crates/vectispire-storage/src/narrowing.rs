@@ -54,6 +54,31 @@ pub fn targets_in(
     }
 }
 
+/// The predicate for a table of repositories itself (`t_repository`): its id among the repositories of
+/// `targets`. An image grants no repository; an empty set matches nothing.
+#[must_use]
+pub fn repositories_in(id_column: &str, targets: &BTreeSet<ScanTarget>) -> String {
+    let mut ids = String::new();
+    for (index, id) in targets
+        .iter()
+        .filter_map(|t| match t {
+            ScanTarget::Repository(id) => Some(id.0),
+            ScanTarget::Container(_) => None,
+        })
+        .enumerate()
+    {
+        if index > 0 {
+            ids.push_str(", ");
+        }
+        let _ = write!(ids, "{id}");
+    }
+    if ids.is_empty() {
+        "1 = 0".to_owned()
+    } else {
+        format!("{id_column} in ({ids})")
+    }
+}
+
 /// The same predicate for a table naming its target by kind and identifier (`target_kind`, `target_id`) —
 /// each kind by its own value, since a repository and an image may carry the same number. Empty matches
 /// nothing.
@@ -120,6 +145,15 @@ mod tests {
             "(s.repo_id in (1, 2) or (s.repo_id is null and s.container_id in (9)))"
         );
         assert_eq!(kind_and_id_in("k", "i", &BTreeSet::new()), "1 = 0");
+        assert_eq!(repositories_in("r.id", &BTreeSet::new()), "1 = 0");
+        assert_eq!(repositories_in("r.id", &targets), "r.id in (1, 2)");
+        assert_eq!(
+            repositories_in(
+                "r.id",
+                &BTreeSet::from([ScanTarget::Container(ContainerId(9))])
+            ),
+            "1 = 0"
+        );
         assert_eq!(
             kind_and_id_in("k", "i", &targets),
             "((k = 'repository' and i in (1, 2)) or (k = 'container' and i in (9)))"

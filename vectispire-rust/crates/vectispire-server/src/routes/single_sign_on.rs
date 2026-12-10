@@ -33,7 +33,7 @@ pub async fn start(
         .iter()
         .find(|(name, _)| name == "returnUrl")
         .map(|(_, value)| value.as_str());
-    let sign_on = std::sync::Arc::clone(&state.sign_on);
+    let sign_on = std::sync::Arc::clone(&state.access.sign_on);
     sign_on
         .start(&state, &client, return_url)
         .await
@@ -48,7 +48,7 @@ pub async fn callback(
     RawQuery(query): RawQuery,
 ) -> Response {
     let pairs = query_pairs(query.as_deref());
-    let sign_on = std::sync::Arc::clone(&state.sign_on);
+    let sign_on = std::sync::Arc::clone(&state.access.sign_on);
     sign_on
         .callback(&state, &headers, &pairs, &client)
         .await

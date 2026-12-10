@@ -9,7 +9,6 @@ use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::target::{RepositoryId, ScanTarget};
 use vectispire_server::AppState;
 use vectispire_server::clock::Clock;
-use vectispire_server::outbound::Outbound;
 use vectispire_server::scheduler::run_once;
 use vectispire_storage::scheduler::{Round, take_up};
 use vectispire_storage::{Database, fixtures, settings};
@@ -30,14 +29,9 @@ impl App {
         let db = fixtures::migrated_database(&url, &format!("vectispire_rust_scheduler_{name}"))
             .await
             .expect("a fresh database");
-        let state = AppState::configured(
-            db.clone(),
-            Clock::fixed(now()),
-            Vec::new(),
-            Default::default(),
-            Outbound::unrestricted(),
-        )
-        .expect("state");
+        let state = AppState::builder(db.clone(), Clock::fixed(now()), Vec::new())
+            .build()
+            .expect("state");
         Self { state, db }
     }
 

@@ -32,7 +32,6 @@ use vectispire_domain::siem::{
 };
 use vectispire_server::clock::Clock;
 use vectispire_server::notify::Undelivered;
-use vectispire_server::outbound::Outbound;
 use vectispire_server::siem::{self, Exporter, HANDLED, SyslogSender};
 use vectispire_server::{AppState, router};
 use vectispire_storage::outbox::{self, Message};
@@ -61,14 +60,9 @@ impl App {
             .await
             .expect("a fresh database");
         let clock = Clock::fixed(Instant::utc(2026, 9, 26, 10, 0, 0).expect("instant"));
-        let state = AppState::configured(
-            db.clone(),
-            clock,
-            vec![key(3)],
-            Default::default(),
-            Outbound::unrestricted(),
-        )
-        .expect("state");
+        let state = AppState::builder(db.clone(), clock, vec![key(3)])
+            .build()
+            .expect("state");
         let router = router(state.clone(), None)
             .layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
         Self { router, db, state }

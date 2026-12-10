@@ -102,7 +102,8 @@ impl FromRequestParts<AppState> for ScimClient {
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
         let client = Client::from_parts(parts);
-        let presented = auth::present(&parts.headers, state, state.scim.token.as_ref()).await?;
+        let presented =
+            auth::present(&parts.headers, state, state.access.scim.token.as_ref()).await?;
         bearer_ceiling::resolved(parts, presented.is_some());
         let who = match presented {
             None => return Err(ApiError::unauthorized(auth::UNAUTHENTICATED)),

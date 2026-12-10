@@ -835,6 +835,7 @@ impl Provider {
             .collect::<Vec<_>>()
             .join("&");
         let answer = state
+            .egress
             .calls
             .call(Call {
                 method: Method::Post,
@@ -887,6 +888,7 @@ async fn get_json(
     let mut headers = vec![("Accept".to_owned(), "application/json".to_owned())];
     headers.extend_from_slice(extra);
     let answer = state
+        .egress
         .calls
         .call(Call {
             method: Method::Get,

@@ -292,15 +292,13 @@ impl<R: Requirement, A: Admission> Caller<R, A> {
     /// **intersected** with the credential's restriction. A key narrowed to a target reveals no
     /// project through its account's grants.
     pub async fn allowance(&self, state: &AppState) -> ApiResult<visibility::Allowance> {
-        let account = visibility::allowance(&state.db, self.account.id, self.account.role).await?;
-        let restriction = self.credential.restriction();
-        if restriction == Visibility::Everything {
-            return Ok(account);
-        }
-        Ok(visibility::Allowance {
-            visibility: account.visibility.and(restriction),
-            granted_projects: std::collections::BTreeSet::new(),
-        })
+        Ok(allowance_of(
+            &state.db,
+            self.account.id,
+            self.account.role,
+            self.credential.restriction(),
+        )
+        .await?)
     }
 
     /// Who this caller's actions are recorded under: the account, with the key beside it when one was
@@ -320,6 +318,84 @@ impl<R: Requirement, A: Admission> Caller<R, A> {
     ) -> Record {
         Record::new(operation, resource_id, description)
             .by(self.actor())
+            .from_client(
+                Some(self.client.address.clone()),
+                self.client.user_agent.clone(),
+            )
+    }
+}
+
+/// An account's grants intersected with what its credential narrows them to: a key narrowed to a target
+/// reveals no project through its account's grants.
+pub async fn allowance_of(
+    db: &vectispire_storage::Database,
+    account: i64,
+    role: Role,
+    restriction: Visibility,
+) -> vectispire_storage::Result<visibility::Allowance> {
+    let granted = visibility::allowance(db, account, role).await?;
+    if restriction == Visibility::Everything {
+        return Ok(granted);
+    }
+    Ok(visibility::Allowance {
+        visibility: granted.visibility.and(restriction),
+        granted_projects: std::collections::BTreeSet::new(),
+    })
+}
+
+/// The caller as the application layer knows it: the account, what its credential narrows it to, and the
+/// name and client its acts are recorded under — no request, no extractor, so a service can be called and
+/// tested without HTTP.
+#[derive(Debug, Clone)]
+pub struct Actor {
+    pub id: i64,
+    pub username: String,
+    pub role: Role,
+    /// The credential's own narrowing: everything for a session.
+    pub restriction: Visibility,
+    /// `alice`, or `alice (API key ci)`.
+    pub recorded_as: String,
+    pub client: Client,
+}
+
+impl<R: Requirement, A: Admission> From<&Caller<R, A>> for Actor {
+    fn from(caller: &Caller<R, A>) -> Self {
+        Self {
+            id: caller.account.id,
+            username: caller.account.username.clone(),
+            role: caller.account.role,
+            restriction: caller.credential.restriction(),
+            recorded_as: caller.actor(),
+            client: caller.client.clone(),
+        }
+    }
+}
+
+impl Actor {
+    /// What this actor may see ([`allowance_of`]).
+    pub async fn allowance(
+        &self,
+        db: &vectispire_storage::Database,
+    ) -> vectispire_storage::Result<visibility::Allowance> {
+        allowance_of(db, self.id, self.role, self.restriction.clone()).await
+    }
+
+    /// Whether the credential narrows the account's grants.
+    #[must_use]
+    pub fn narrowed_by_credential(&self) -> bool {
+        self.restriction != Visibility::Everything
+    }
+
+    /// The audit record of something this actor did, from where it did it — [`Caller::record`]'s.
+    #[must_use]
+    pub fn record(
+        &self,
+        operation: AuditOperation,
+        resource_id: impl Into<String>,
+        description: impl Into<String>,
+    ) -> Record {
+        Record::new(operation, resource_id, description)
+            .by(self.recorded_as.clone())
             .from_client(
                 Some(self.client.address.clone()),
                 self.client.user_agent.clone(),
@@ -398,7 +474,7 @@ impl<R: Requirement, A: Admission> FromRequestParts<AppState> for Caller<R, A> {
                         "This API key lacks the {scope} scope."
                     )));
                 }
-                state.key_budget.spend(&key.id, state.clock.now())?;
+                state.access.key_budget.spend(&key.id, state.clock.now())?;
                 A::key(key).ok_or_else(|| not_accepted(NO_API_KEY))?
             }
         };
@@ -512,6 +588,7 @@ async fn session(state: &AppState, token: &str) -> ApiResult<Option<Presented>> 
     let now = state.clock.now();
     let lapsed = now >= session.expires_at
         || state
+            .access
             .sessions
             .state_of(session.created_at, session.last_seen_at, now)
             != SessionState::Active;
@@ -521,6 +598,7 @@ async fn session(state: &AppState, token: &str) -> ApiResult<Option<Presented>> 
         return Ok(None);
     }
     if state
+        .access
         .sessions
         .should_record_activity(session.last_seen_at, now)
     {
@@ -569,6 +647,7 @@ pub async fn resolve_key(state: &AppState, presented: &str) -> ApiResult<Option<
     for candidate in api_keys::candidates(&state.db, prefix).await? {
         let remembered =
             state
+                .access
                 .verified_keys
                 .holds(&digest, &candidate.id, &candidate.key_hash, now);
         if !remembered {
@@ -581,6 +660,7 @@ pub async fn resolve_key(state: &AppState, presented: &str) -> ApiResult<Option<
             // Trusted for the TTL after this derivation, not after each use: a key in constant use is
             // derived again once a minute.
             state
+                .access
                 .verified_keys
                 .remember(digest, &candidate.id, &candidate.key_hash, now);
         }

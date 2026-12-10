@@ -23,7 +23,6 @@ use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::role::Role;
 use vectispire_server::clock::Clock;
 use vectispire_server::migration::{self, Endpoint, MigrationError, Side, Summary};
-use vectispire_server::outbound::Outbound;
 use vectispire_server::{AppState, router};
 use vectispire_storage::fixtures::{self, BacklogIssue};
 use vectispire_storage::{Database, java_schema, mfa, migrate, owasp, users};
@@ -59,14 +58,9 @@ pub struct Reply {
 
 impl App {
     pub fn on(db: &Database) -> Self {
-        let state = AppState::configured(
-            db.clone(),
-            Clock::fixed(now()),
-            vec![key()],
-            Default::default(),
-            Outbound::unrestricted(),
-        )
-        .expect("state");
+        let state = AppState::builder(db.clone(), Clock::fixed(now()), vec![key()])
+            .build()
+            .expect("state");
         Self {
             router: router(state, None)
                 .layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242)))),

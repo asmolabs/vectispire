@@ -20,7 +20,6 @@ use vectispire_domain::role::Role;
 use vectispire_domain::target::{RepositoryId, ScanTarget};
 use vectispire_domain::visibility::Visibility;
 use vectispire_server::clock::Clock;
-use vectispire_server::outbound::Outbound;
 use vectispire_server::{AppState, router};
 use vectispire_storage::fixtures;
 use vectispire_storage::projects::{self, Filing, Unfiling};
@@ -68,14 +67,9 @@ impl App {
         let db = fixtures::migrated_database(&url, &format!("vectispire_rust_credentials_{name}"))
             .await
             .expect("a fresh database");
-        let state = AppState::configured(
-            db.clone(),
-            Clock::fixed(now()),
-            keys,
-            Default::default(),
-            Outbound::unrestricted(),
-        )
-        .expect("state");
+        let state = AppState::builder(db.clone(), Clock::fixed(now()), keys)
+            .build()
+            .expect("state");
         let router =
             router(state, None).layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
         let hash = vectispire_crypto::hash_password_with(PASSWORD, 64, 1, 1).expect("hash");

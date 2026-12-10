@@ -119,7 +119,7 @@ carry move with it:
 |---|---|
 | [`jvm-porter`](.claude/agents/jvm-porter.md) | any change to the control plane or the agent in `vectispire-java/` |
 | [`angular-frontend`](.claude/agents/angular-frontend.md) | any change to `vectispire-angular/` — screens, API clients, tests, Playwright |
-| [`rust-rewriter`](.claude/agents/rust-rewriter.md) | any change to the Rust implementation in `vectispire-rust/` — idiomatic Rust, six crates, MySQL and PostgreSQL, the Dioxus 0.7 interface, identical to Java only on external contracts (agent, CI/CD, stored data), OWASP ASVS level 2 |
+| [`rust-rewriter`](.claude/agents/rust-rewriter.md) | any change to the Rust implementation in `vectispire-rust/` — idiomatic Rust, seven crates, MySQL and PostgreSQL, the Dioxus 0.7 interface, identical to Java only on external contracts (agent, CI/CD, stored data), OWASP ASVS level 2 |
 | [`security-reviewer`](.claude/agents/security-reviewer.md) | a read-only review of one security area or of a diff |
 | [`quality-gate`](.claude/skills/quality-gate/SKILL.md) | the checks a change passes before it is committed and pushed, and the develop → CI → main flow |
 | [`security-audit`](.claude/skills/security-audit/SKILL.md) | a four-area review in parallel, verified and deduplicated into one ranked report |

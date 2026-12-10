@@ -67,16 +67,11 @@ impl App {
         } else {
             OutboundHttp::new(Arc::clone(&outbound.guard))
         };
-        let state = AppState::configured(
-            db.clone(),
-            Clock::fixed(now()),
-            vec![key()],
-            Default::default(),
-            outbound,
-        )
-        .expect("state")
-        .with_calls(calls)
-        .expect("calls");
+        let state = AppState::builder(db.clone(), Clock::fixed(now()), vec![key()])
+            .outbound(outbound)
+            .calls(calls)
+            .build()
+            .expect("state");
         let router = router(state.clone(), None)
             .layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
         let mut app = Self {

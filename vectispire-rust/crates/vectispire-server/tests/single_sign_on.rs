@@ -31,7 +31,6 @@ use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::oidc::{LinkClaim, LinkRules, SecondFactorPolicy};
 use vectispire_domain::role::Role;
 use vectispire_server::clock::Clock;
-use vectispire_server::outbound::Outbound;
 use vectispire_server::sign_in_bucket::SignInBucket;
 use vectispire_server::single_sign_on::{
     ClientSecret, ProviderSettings, PublicOrigin, SignOnSettings, client_secret_basic,
@@ -365,18 +364,11 @@ impl App {
             .await
             .expect("a fresh database");
         let clock = Clock::fixed(now());
-        let state = AppState::configured(
-            db.clone(),
-            clock.clone(),
-            Vec::new(),
-            Default::default(),
-            Outbound::unrestricted(),
-        )
-        .expect("state")
-        .with_sign_on(sign_on)
-        .expect("not shared yet")
-        .with_sign_in_bucket(bucket)
-        .expect("not shared yet");
+        let state = AppState::builder(db.clone(), clock.clone(), Vec::new())
+            .sign_on(sign_on)
+            .sign_in_bucket(bucket)
+            .build()
+            .expect("state");
         let router = router(state, None);
         Self { router, db, clock }
     }

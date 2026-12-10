@@ -44,8 +44,8 @@ pub fn spawn(state: &AppState) -> Vec<Job> {
                 name,
                 start,
                 state.clone(),
-                Arc::clone(&state.jobs),
-                state.shutdown.clone(),
+                Arc::clone(&state.work.jobs),
+                state.work.shutdown.clone(),
                 Supervision::default(),
             ),
         })

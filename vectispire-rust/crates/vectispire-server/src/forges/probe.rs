@@ -48,6 +48,7 @@ pub(crate) async fn get(
     headers: &[(String, String)],
 ) -> Result<Response, SendError> {
     state
+        .egress
         .calls
         .call(Call {
             method: Method::Get,

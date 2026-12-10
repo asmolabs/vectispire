@@ -456,7 +456,7 @@ pub async fn review_pdf(
             scan_at: scan.as_ref().map(|scan| scan.created_at),
             generated_at: stored.created_at,
             open_issues,
-            brand: &state.brand,
+            brand: &state.documents.brand,
             placed_by_rule: review::placed_by_rule(stored.inputs.as_deref()),
         },
         text,

@@ -297,7 +297,7 @@ async fn graphs(
 }
 
 /// `GET /api/v1/attack-paths/overview?limit=&offset=`: every visible repository's graph, by id; the page is
-/// cut from what the caller sees, before a graph is built.
+/// cut by the statement from what the caller sees, before a graph is built.
 pub async fn attack_paths_overview(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
@@ -308,8 +308,7 @@ pub async fn attack_paths_overview(
         query_param::long("offset", params.offset.as_deref())?,
     )?;
     let visible = visibility(&state, &caller).await?;
-    let permitted = attack_paths::repositories(&state.db, &visible).await?;
-    let page = window.map_or(permitted.clone(), |w| w.cut(&permitted));
+    let page = attack_paths::repositories_page(&state.db, &visible, window).await?;
     Ok(Json(graphs(&state, page).await?))
 }
 

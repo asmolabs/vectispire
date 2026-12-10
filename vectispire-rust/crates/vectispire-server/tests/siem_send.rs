@@ -365,6 +365,7 @@ async fn sent_over_udp(
         http: &http,
         guard,
         syslog: &syslog,
+        host: None,
     };
     let endpoint = SiemEndpoint::Syslog {
         protocol: SiemProtocol::SyslogUdp,
@@ -422,6 +423,7 @@ async fn vectispires_own_endpoints_are_refused_whatever_the_policy() {
         http: &http,
         guard: &guard,
         syslog: &syslog,
+        host: None,
     };
     let endpoint = SiemEndpoint::Syslog {
         protocol: SiemProtocol::SyslogUdp,
@@ -483,6 +485,7 @@ async fn a_webhook_receives_the_cef_line_and_the_authorization_header() {
         http: &http,
         guard: &guard,
         syslog: &syslog,
+        host: None,
     };
     let endpoint = SiemEndpoint::Webhook {
         url: format!("http://collector.test:{port}/cef"),
@@ -518,6 +521,7 @@ async fn a_webhook_on_loopback_is_refused_under_the_public_policy() {
         http: &http,
         guard: &guard,
         syslog: &syslog,
+        host: None,
     };
     let refused = transports
         .send(

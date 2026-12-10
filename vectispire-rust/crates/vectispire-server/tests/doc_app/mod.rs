@@ -111,18 +111,12 @@ impl App {
         scanning: Scanning,
         reports: Option<vectispire_server::reports::Reports>,
     ) -> Self {
-        let state = AppState::configured(
-            db.clone(),
-            Clock::fixed(now()),
-            keys,
-            scanning,
-            vectispire_server::outbound::Outbound::unrestricted(),
-        )
-        .expect("state")
-        .with_signing(signing)
-        .expect("signing")
-        .with_reports(reports.unwrap_or_default())
-        .expect("reports");
+        let state = AppState::builder(db.clone(), Clock::fixed(now()), keys)
+            .scanning(scanning)
+            .signing(signing)
+            .reports(reports.unwrap_or_default())
+            .build()
+            .expect("state");
         let router = router(state.clone(), None)
             .layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
         Self { router, db, state }

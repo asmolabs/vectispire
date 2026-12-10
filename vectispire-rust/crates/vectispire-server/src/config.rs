@@ -91,6 +91,15 @@ pub struct Config {
     /// ClamAV's clamd, which scans every upload (`VECTISPIRE_CLAMAV_ADDRESS` and its timeouts,
     /// [`crate::antivirus`]); `None`: uploads are not scanned.
     pub antivirus: Option<crate::antivirus::clamd::ClamdSettings>,
+    /// `HOSTNAME`: the host this process's claims are taken under, and the syslog header's HOSTNAME. Read here
+    /// once — four modules read it each on its own before.
+    pub instance: crate::state::Instance,
+    /// Where CISA's KEV catalogue and FIRST's EPSS file are read from (`VECTISPIRE_KEV_*`, `VECTISPIRE_EPSS_*`).
+    pub threat_feeds: crate::threat_feeds::FeedSources,
+    /// The mail relay (`VECTISPIRE_MAIL_*`); `None`: no host, no relay. `Debug` never shows its password.
+    pub mail: Option<crate::mail::Relay>,
+    /// `VECTISPIRE_VEX_AUTHOR`: the author a VEX document names when the caller names none; unset, the brand.
+    pub vex_author: Option<String>,
 }
 
 impl std::fmt::Debug for Config {
@@ -117,6 +126,10 @@ impl std::fmt::Debug for Config {
             .field("worker", &self.worker)
             .field("controls", &self.controls)
             .field("antivirus", &self.antivirus)
+            .field("instance", &self.instance)
+            .field("threat_feeds", &self.threat_feeds)
+            .field("mail", &self.mail)
+            .field("vex_author", &self.vex_author)
             .finish_non_exhaustive()
     }
 }
@@ -209,6 +222,20 @@ impl Config {
             worker: worker_settings(env)?,
             controls: crate::controls::Controls::from_lookup(env)?,
             antivirus: crate::antivirus::settings(env)?,
+            instance: crate::state::Instance::on(env("HOSTNAME").as_deref()),
+            threat_feeds: crate::threat_feeds::FeedSources::from_lookup(env).map_err(
+                |refused| ConfigError::Invalid {
+                    name: refused.0,
+                    reason: "must be true or false".to_owned(),
+                },
+            )?,
+            // The relay's pinned CA is checked current at the start: the configuration is read at the start.
+            mail: crate::mail::Relay::from_lookup(
+                env,
+                read_file,
+                vectispire_domain::instant::Instant::now(),
+            )?,
+            vex_author: env("VECTISPIRE_VEX_AUTHOR"),
         })
     }
 }
@@ -368,7 +395,7 @@ fn report_settings(
     }
     let mirror = env("VECTISPIRE_PLUGIN_REGISTRY")
         .filter(|m| !m.trim().is_empty())
-        .map(|m| vectispire_agent::scanning::plugins::require_mirror(&m))
+        .map(|m| vectispire_scanning::plugins::require_mirror(&m))
         .transpose()
         .map_err(|refused| ConfigError::Invalid {
             name: "VECTISPIRE_PLUGIN_REGISTRY",
@@ -1023,6 +1050,45 @@ mod tests {
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect();
         Config::from_lookup(&|n| vars.get(n).cloned(), &|p| files.get(p).cloned())
+    }
+
+    /// What four modules read from the environment each on its own — `HOSTNAME`, the threat feeds, the mail
+    /// relay, the VEX author — is read here, once, and refused here when it cannot be what it names.
+    #[test]
+    fn the_scattered_variables_are_read_once_by_the_configuration() {
+        let read = config(
+            &[
+                ("HOSTNAME", "  node-7 "),
+                ("VECTISPIRE_KEV_URL", "https://mirror.internal/kev.json"),
+                ("VECTISPIRE_MAIL_HOST", "smtp.internal"),
+                ("VECTISPIRE_VEX_AUTHOR", "Product Security"),
+            ],
+            &[],
+        )
+        .expect("configured");
+        assert_eq!(read.instance.host(), Some("node-7"));
+        assert!(
+            read.instance
+                .claimant("report")
+                .starts_with("node-7/report-")
+        );
+        assert_eq!(
+            read.threat_feeds.kev_url,
+            "https://mirror.internal/kev.json"
+        );
+        assert!(read.mail.is_some());
+        assert_eq!(read.vex_author.as_deref(), Some("Product Security"));
+        let unset = config(&[], &[]).expect("configured");
+        assert_eq!(unset.instance.host(), None);
+        assert!(unset.mail.is_none());
+        assert_eq!(unset.vex_author, None);
+        let refused = config(&[("VECTISPIRE_KEV_ALLOW_PRIVATE", "perhaps")], &[])
+            .map(drop)
+            .map_err(|e| e.to_string());
+        assert_eq!(
+            refused,
+            Err("VECTISPIRE_KEV_ALLOW_PRIVATE: must be true or false".to_owned())
+        );
     }
 
     /// `EncryptionServiceTest`'s Vault cases and `EncryptionPropertiesTest`'s token file, under the names the

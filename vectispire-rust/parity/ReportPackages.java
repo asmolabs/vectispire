@@ -6,7 +6,7 @@
 //
 // ECDSA is randomized on the JVM, so the signer here is a fixed one (`ReportPackage.Signer` is a functional
 // interface): the envelope carries the statement's real base64 and a fixed signature, and every byte is then
-// comparable. That the real key's signature verifies is cosign's to say (vectispire-agent/tests/docker.rs).
+// comparable. That the real key's signature verifies is cosign's to say (vectispire-scanning/tests/docker.rs).
 // The zip around the entries is not compared: zlib and miniz_oxide deflate alike-valid, different streams.
 //
 // Not JDK-only: vectispire-common's classes and Jackson 2 (the control plane's, from Gradle's distribution).

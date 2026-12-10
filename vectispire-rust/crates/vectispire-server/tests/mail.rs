@@ -31,7 +31,6 @@ use vectispire_domain::outbox::Outgoing;
 use vectispire_domain::role::Role;
 use vectispire_server::clock::Clock;
 use vectispire_server::mail::Relay;
-use vectispire_server::outbound::Outbound;
 use vectispire_server::send::{JsonPost, JsonRequest, Sent};
 use vectispire_server::state::Scanning;
 use vectispire_server::{AppState, router};
@@ -123,20 +122,15 @@ impl App {
             .expect("relay")
         });
         let http = Arc::new(Recorder::default());
-        let state = AppState::assembled(
-            db.clone(),
-            Clock::fixed(now()),
-            vec![key()],
-            Scanning {
+        let state = AppState::builder(db.clone(), Clock::fixed(now()), vec![key()])
+            .scanning(Scanning {
                 public_url: Some(PUBLIC_URL.to_owned()),
                 ..Scanning::default()
-            },
-            Outbound::unrestricted(),
-            Arc::clone(&http) as Arc<dyn JsonPost>,
-        )
-        .expect("state")
-        .with_mail(relay)
-        .expect("mail");
+            })
+            .http(Arc::clone(&http) as Arc<dyn JsonPost>)
+            .mail(relay)
+            .build()
+            .expect("state");
         let router = router(state.clone(), None)
             .layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
         Self {

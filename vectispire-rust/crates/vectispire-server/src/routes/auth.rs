@@ -59,7 +59,7 @@ pub async fn login(
 
     // **The password door closed** (`VECTISPIRE_PASSWORD_LOGIN=false` behind a provider): refused before the
     // throttle and before any account is looked up, and audited — single sign-on carries the realm's policy.
-    if !state.sign_on.methods().password_allowed() {
+    if !state.access.sign_on.methods().password_allowed() {
         state
             .audit(
                 Record::new(
@@ -94,8 +94,8 @@ pub async fn login(
 
     // Counted before anything is checked, in the table every instance counts: refused here, the attempt
     // costs no derivation — the throttle must not itself be the lever for a denial of service.
-    let ceilings = Ceilings::sign_in(&username, account_id, &who, state.throttle.limits());
-    let reservation = state.throttle.reserve(db, &ceilings, now).await?;
+    let ceilings = Ceilings::sign_in(&username, account_id, &who, state.access.throttle.limits());
+    let reservation = state.access.throttle.reserve(db, &ceilings, now).await?;
     if let Some(wait) = reservation.retry_after {
         let seconds = u64::try_from(wait.whole_seconds()).unwrap_or(0).max(1);
         state
@@ -116,6 +116,7 @@ pub async fn login(
     let over_budget = match reservation.budget {
         Some(_) => {
             !state
+                .access
                 .throttle
                 .is_known_client(db, account_id, &username, &who, now)
                 .await?
@@ -125,7 +126,7 @@ pub async fn login(
     let code = body.mfa_code.filter(|code| !is_java_blank(code.expose()));
     if over_budget && code.is_none() {
         let wait = reservation.budget.unwrap_or(WINDOW);
-        state.throttle.release(db, reservation).await?;
+        state.access.throttle.release(db, reservation).await?;
         return Err(account_throttled(&state, &username, account_id, &refused, wait).await);
     }
 
@@ -137,7 +138,7 @@ pub async fn login(
     let matches = match state.verify_password(password.clone(), hash).await {
         Ok(matches) => matches,
         Err(busy) => {
-            state.throttle.release(db, reservation).await?;
+            state.access.throttle.release(db, reservation).await?;
             return Err(busy);
         }
     };
@@ -179,8 +180,9 @@ pub async fn login(
     };
     // **A success clears what it proves, and only that**: the account and the typed name from this client.
     // The client's counter and the account's global one keep what other clients may have made.
-    state.throttle.release(db, reservation).await?;
+    state.access.throttle.release(db, reservation).await?;
     state
+        .access
         .throttle
         .clear(
             db,
@@ -278,6 +280,7 @@ async fn account_throttled(
         login_throttle::account_key,
     );
     state
+        .access
         .throttle
         .warn_budget_spent(&budget, account, wait, state.clock.now());
     let seconds = wait.whole_seconds().max(1);
@@ -307,19 +310,21 @@ async fn code_sent_with_password(
     let db = &state.db;
     let now = state.clock.now();
     let budget = Ceilings::second_factor(account.id);
-    let reserved = state.throttle.reserve(db, &budget, now).await?;
+    let reserved = state.access.throttle.reserve(db, &budget, now).await?;
     if !reserved.admitted() {
         return Ok(false);
     }
     if super::mfa::code_matches(state, account, code).await? {
-        state.throttle.release(db, reserved).await?;
+        state.access.throttle.release(db, reserved).await?;
         state
+            .access
             .throttle
             .clear(db, &[login_throttle::second_factor_key(account.id)])
             .await?;
         return Ok(true);
     }
     let locked = state
+        .access
         .throttle
         .second_factor_lockout(db, account.id, now)
         .await?
@@ -371,7 +376,7 @@ pub(super) async fn open_session(
         user_id: account,
         created_at: now,
         last_seen_at: now,
-        expires_at: now + state.sessions.absolute_lifetime,
+        expires_at: now + state.access.sessions.absolute_lifetime,
         assurance,
     };
     sessions::insert(
@@ -387,6 +392,7 @@ pub(super) async fn open_session(
     // budget across clients, it is still let through to the password.
     if let Some(address) = ip_address {
         state
+            .access
             .throttle
             .remember_client(&state.db, account, &ClientId::new(address), now)
             .await;
@@ -469,11 +475,11 @@ async fn exchanged(state: &AppState, token: &str) -> ApiResult<LoginResponse> {
 /// What this deployment accepts as a way in: the password unless it was closed behind a provider, and
 /// the provider's button with its label.
 pub async fn methods(State(state): State<AppState>) -> Json<SignInMethods> {
-    let methods = state.sign_on.methods();
+    let methods = state.access.sign_on.methods();
     Json(SignInMethods {
         password: methods.password_allowed(),
         configured: methods.single_sign_on(),
-        label: state.sign_on.label().map(str::to_owned),
+        label: state.access.sign_on.label().map(str::to_owned),
         gitlab_url: None,
         brand_name: None,
     })
@@ -508,6 +514,7 @@ pub async fn change_password(
     // A session is not a licence to guess the password behind it: a workstation left unlocked would
     // otherwise be a password oracle with no ceiling.
     let reservation = state
+        .access
         .throttle
         .reserve_password(&state.db, account.id, &who, now)
         .await?;
@@ -533,7 +540,11 @@ pub async fn change_password(
     {
         Ok(proved) => proved,
         Err(busy) => {
-            state.throttle.release(&state.db, reservation).await?;
+            state
+                .access
+                .throttle
+                .release(&state.db, reservation)
+                .await?;
             return Err(busy);
         }
     };
@@ -551,13 +562,14 @@ pub async fn change_password(
     }
     // The password was right: whatever the new one turns out to be, this was not a guess.
     state
+        .access
         .throttle
         .password_proved(&state.db, reservation, account.id, &who)
         .await?;
     let next = NewPassword::replacing(
         next,
         current.expose(),
-        &PasswordContext::new(&state.brand, &account.username),
+        &PasswordContext::new(&state.documents.brand, &account.username),
     )?;
 
     let hash = state.hash_password(next.into_secret()).await?;

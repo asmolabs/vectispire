@@ -44,7 +44,7 @@ impl App {
         settings::put(&db, "target_visibility", "assigned")
             .await
             .expect("visibility");
-        let state = AppState::configured(
+        let state = AppState::builder(
             db.clone(),
             Clock::fixed(now()),
             vec![
@@ -54,9 +54,8 @@ impl App {
                 ))
                 .expect("a key"),
             ],
-            Default::default(),
-            vectispire_server::outbound::Outbound::unrestricted(),
         )
+        .build()
         .expect("state");
         let router = router(state.clone(), None)
             .layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));

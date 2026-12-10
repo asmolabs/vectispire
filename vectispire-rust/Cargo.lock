@@ -4442,25 +4442,18 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "bytes",
- "futures-util",
- "http",
- "http-body-util",
- "hyper",
- "hyper-util",
- "regex",
  "reqwest",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
  "tokio-rustls",
- "tokio-tungstenite",
  "tracing",
  "tracing-subscriber",
  "uuid",
  "vectispire-crypto",
  "vectispire-domain",
- "zeroize",
+ "vectispire-scanning",
 ]
 
 [[package]]
@@ -4515,6 +4508,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "vectispire-scanning"
+version = "2.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "bytes",
+ "futures-util",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+ "tracing",
+ "uuid",
+ "vectispire-crypto",
+ "vectispire-domain",
+]
+
+[[package]]
 name = "vectispire-server"
 version = "2.0.0"
 dependencies = [
@@ -4546,6 +4563,7 @@ dependencies = [
  "vectispire-agent",
  "vectispire-crypto",
  "vectispire-domain",
+ "vectispire-scanning",
  "vectispire-storage",
  "webpki-roots",
  "zeroize",

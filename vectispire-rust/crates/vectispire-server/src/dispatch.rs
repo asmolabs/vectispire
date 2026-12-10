@@ -95,7 +95,7 @@ pub async fn claim(state: &AppState, caller: &AgentCaller) -> ApiResult<Option<C
     let seals = !mode.delivers_credentials() || sealing_key(agent).is_some();
     let worker = caller.worker();
     let mut kept = false;
-    for _ in 0..state.queue.claim_attempts {
+    for _ in 0..state.work.queue.claim_attempts {
         // Unlocked first: a waiting poll asks every second, and taking the agent's row each time
         // would be a write per second per idle agent for an answer this read already gives.
         let now = state.clock.now();
@@ -113,7 +113,7 @@ pub async fn claim(state: &AppState, caller: &AgentCaller) -> ApiResult<Option<C
             limit,
             &[candidate],
             now,
-            now + state.queue.lease,
+            now + state.work.queue.lease,
         )
         .await?
         {
@@ -307,7 +307,7 @@ pub(crate) async fn task(
             // own registry credentials.
             Some(reference) => Ok(ScanTask::image(
                 reference,
-                state.scanning.image_platform.clone(),
+                state.work.scanning.image_platform.clone(),
             )),
             None => Err(format!("Container {container} no longer exists.")),
         }),
@@ -338,7 +338,7 @@ async fn repository_task(
     // Checked again here, not only when the URL was entered: a list tightened later, or an endpoint
     // reserved since, stops the repositories already filed. Vectispire's own endpoints — the daemon,
     // the database, the cluster's API — are refused whatever the list says.
-    if let Some(reason) = state.git_hosts.refusal(url).await? {
+    if let Some(reason) = state.egress.git_hosts.refusal(url).await? {
         return Ok(Err(reason));
     }
 
@@ -502,9 +502,9 @@ pub(crate) async fn end_attempt(
     }
     let now = state.clock.now();
     let done = Abandoned {
-        next: state.queue.after_failure(attempt, kind, now),
+        next: state.work.queue.after_failure(attempt, kind, now),
         attempt,
-        max_attempts: state.queue.max_attempts,
+        max_attempts: state.work.queue.max_attempts,
     };
     let reason = failure::scrub(raw, secrets);
     let error = done.sentence(
@@ -565,6 +565,7 @@ pub async fn reclaim_lapsed(state: &AppState) -> ApiResult<Reclaimed> {
     for (scan, attempts) in queue::lapsed(&state.db, as_of).await? {
         let (to, error, not_before) =
             match state
+                .work
                 .queue
                 .after_failure(attempts, FailureKind::Transient, as_of)
             {

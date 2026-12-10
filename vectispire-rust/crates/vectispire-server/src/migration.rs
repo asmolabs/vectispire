@@ -27,7 +27,6 @@ use crate::clock::Clock;
 use crate::config::ConfigError;
 use crate::database_url::{Credentials, DatabaseUrl, TlsSettings};
 use crate::kms::Kms;
-use crate::outbound::Outbound;
 use crate::state::AppState;
 use std::time::Instant as Elapsed;
 use vectispire_domain::audit::{Verification, verify_chain};
@@ -523,14 +522,7 @@ async fn verification(db: &Database) -> Result<Verification, StorageError> {
 
 /// The sealed stores counted against `keys`, as `GET /actuator/encryption` counts them.
 async fn census(db: &Database, keys: &Kms) -> Result<Vec<StoreCensus>, MigrationError> {
-    let state = AppState::configured(
-        db.clone(),
-        Clock::System,
-        keys.clone(),
-        Default::default(),
-        Outbound::unrestricted(),
-    )
-    .map_err(failed)?;
+    let state = AppState::new(db.clone(), Clock::System, keys.clone()).map_err(failed)?;
     crate::encryption_census::take(&state).await.map_err(failed)
 }
 

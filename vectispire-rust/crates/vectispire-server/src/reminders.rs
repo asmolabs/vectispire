@@ -87,7 +87,7 @@ async fn send(state: &AppState, ledger: &mut Ledger) -> Result<usize, StorageErr
     }
     // Switched on with no relay: the settings screen says the relay is missing; retrying hourly would only
     // fill the log.
-    let Some(relay) = state.mail.as_deref() else {
+    let Some(relay) = state.egress.mail.as_deref() else {
         return Ok(0);
     };
     // `notification.mail` off: nothing prepared, nothing marked — the week's reminders go out once it is on.
@@ -97,7 +97,7 @@ async fn send(state: &AppState, ledger: &mut Ledger) -> Result<usize, StorageErr
     let now = state.clock.now();
     let week = Day::of(now).monday();
     let due = due(state).await?;
-    let public_url = state.scanning.public_url.as_deref();
+    let public_url = state.work.scanning.public_url.as_deref();
 
     let mut sends = Vec::new();
     for (account, theirs) in &due.by_account {

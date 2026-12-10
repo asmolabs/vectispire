@@ -76,7 +76,7 @@ pub async fn list(
         &state.db,
         caller.account.id,
         now,
-        now - state.sessions.idle_lifetime,
+        now - state.access.sessions.idle_lifetime,
     )
     .await?;
     let views: Vec<SessionView> = live

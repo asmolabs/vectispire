@@ -1,19 +1,55 @@
-//! **The agent cannot reach the database**, read from the build graph: no path from this crate to
+//! **The agent cannot reach the database**, read from the build graph: no path from this crate, nor from
+//! `vectispire-scanning` — the executors and scanners it links, which the control plane links too — to
 //! `vectispire-storage`, `sqlx`, or a driver of either engine the control plane runs on — MySQL's or
 //! PostgreSQL's (`postgres`, `tokio-postgres`, `postgres-protocol`, libpq's `pq-sys`) — nor of one it does
 //! not (SQLite, an ORM). An agent holding a database connection would also need `ENCRYPTION_KEY`, which
 //! opens every stored deployment key (decision 0003).
+//!
+//! Both graphs are read, each with every feature on: the agent's contains the scanning library's today, but
+//! the library is the half the control plane shares, the one a convenience would reach into storage from —
+//! and an agent that stopped linking it must not take the check on the library with it.
+
+#![allow(clippy::expect_used)]
 
 use std::process::Command;
 
+/// The crates that run on a scanning host, with the agent's credentials and none of the control plane's.
+const ISOLATED: [&str; 2] = ["vectispire-agent", "vectispire-scanning"];
+
 #[test]
 fn no_database_crate_is_in_the_agents_graph() {
-    let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+    for package in ISOLATED {
+        let tree = graph_of(package);
+        let names: Vec<&str> = tree
+            .lines()
+            .filter_map(|line| line.split_whitespace().next())
+            .collect();
+        let found = banned_in(&names);
+        assert!(
+            found.is_empty(),
+            "in {package}'s dependency graph: {found:?}"
+        );
+        assert!(
+            names.first() == Some(&package) && names.contains(&"vectispire-domain"),
+            "{package}'s tree was read: {tree}"
+        );
+    }
+}
+
+/// `cargo tree` of one workspace member — normal and build edges (what is linked into the binary or runs
+/// while building it), every feature on, every target platform.
+fn graph_of(package: &str) -> String {
+    let workspace = concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.toml");
     let output = Command::new(env!("CARGO"))
         .args([
             "tree",
             "--manifest-path",
-            manifest,
+            workspace,
+            "--package",
+            package,
+            "--all-features",
+            "--target",
+            "all",
             "--edges",
             "normal,build",
             "--prefix",
@@ -28,20 +64,7 @@ fn no_database_crate_is_in_the_agents_graph() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let tree = String::from_utf8_lossy(&output.stdout);
-    let names: Vec<&str> = tree
-        .lines()
-        .filter_map(|line| line.split_whitespace().next())
-        .collect();
-    let found = banned_in(&names);
-    assert!(
-        found.is_empty(),
-        "in the agent's dependency graph: {found:?}"
-    );
-    assert!(
-        tree.contains("vectispire-domain"),
-        "the tree was read: {tree}"
-    );
+    String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
 /// A part of a crate's name that only a database client carries.

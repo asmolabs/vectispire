@@ -136,7 +136,7 @@ pub async fn update(
 /// `AiReviewService.requireLocalUnlessAcknowledged`: the review's own guard, run early — the name is
 /// resolved and a public address refused, so "looks internal" is never the test.
 async fn hold_internal(state: &AppState, provider: AiProvider, url: &str) -> ApiResult<()> {
-    let guard = Arc::clone(&state.outbound);
+    let guard = Arc::clone(&state.egress.guard);
     let owned = url.to_owned();
     let checked = tokio::task::spawn_blocking(move || {
         guard.validate(&owned, Policy::InternalRequired, provider.url_label())

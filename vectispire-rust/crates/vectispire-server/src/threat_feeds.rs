@@ -128,14 +128,6 @@ impl FeedSources {
             schedule: FeedSchedule::default(),
         })
     }
-
-    /// [`Self::from_lookup`] over the process's environment.
-    ///
-    /// # Errors
-    /// As [`Self::from_lookup`].
-    pub fn from_env() -> Result<Self, UnreadableSwitch> {
-        Self::from_lookup(&|name| std::env::var(name).ok())
-    }
 }
 
 /// A failure as its reason reads in the status and the audit entry.
@@ -145,8 +137,8 @@ fn reason(error: &SendError) -> String {
 
 /// The catalogue fetched whole, or why not.
 async fn fetch_kev(state: &AppState) -> Result<KevCatalog, String> {
-    let sources = &state.threat_feeds;
-    let json = OutboundJson::new(std::sync::Arc::clone(&state.outbound));
+    let sources = &state.egress.threat_feeds;
+    let json = OutboundJson::new(std::sync::Arc::clone(&state.egress.guard));
     let document = json
         .get_bounded(
             &sources.kev_url,
@@ -170,7 +162,7 @@ async fn synchronize_kev(state: &AppState) -> ThreatIntelStatus {
     let attempted = state.clock.now();
     let outcome = match fetch_kev(state).await {
         Err(why) => {
-            tracing::warn!(url = %state.threat_feeds.kev_url, reason = %why, "KEV catalogue not synchronised");
+            tracing::warn!(url = %state.egress.threat_feeds.kev_url, reason = %why, "KEV catalogue not synchronised");
             store::kev_failed(&state.db, attempted, &truncated(&why), state.clock.now()).await
         }
         Ok(catalog) => store::kev_apply(&state.db, &catalog, attempted, state.clock.now()).await,
@@ -276,7 +268,7 @@ async fn settle_epss(
         }
         Err(why) => {
             let why = truncated(&why);
-            tracing::warn!(url = %state.threat_feeds.epss_url, reason = %why, "EPSS file not synchronised");
+            tracing::warn!(url = %state.egress.threat_feeds.epss_url, reason = %why, "EPSS file not synchronised");
             match store::epss_fail(&state.db, generation, &why).await {
                 Ok(false) => tracing::warn!(
                     "EPSS synchronisation had lost its claim; the failure is left to the one that holds it."
@@ -310,8 +302,8 @@ async fn run_epss(
     store::epss_discard_all_but(&state.db, &keep)
         .await
         .map_err(storage)?;
-    let sources = &state.threat_feeds;
-    let download = OutboundDownload::new(std::sync::Arc::clone(&state.outbound), EPSS_TIMEOUT);
+    let sources = &state.egress.threat_feeds;
+    let download = OutboundDownload::new(std::sync::Arc::clone(&state.egress.guard), EPSS_TIMEOUT);
     let bytes = download
         .get(
             &sources.epss_url,
@@ -484,7 +476,7 @@ pub async fn turn(state: &AppState) {
 /// then every [`FeedSchedule::every`].
 pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        let schedule = state.threat_feeds.schedule;
+        let schedule = state.egress.threat_feeds.schedule;
         tokio::time::sleep(schedule.first_turn_after).await;
         let mut tick = tokio::time::interval(schedule.every);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);

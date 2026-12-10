@@ -69,7 +69,7 @@ pub async fn prepare(
         read(ENABLED_SETTING).await?.as_deref(),
         read(WARN_DAYS_SETTING).await?.as_deref(),
     );
-    let http = OutboundJson::new(Arc::clone(&state.outbound));
+    let http = OutboundJson::new(Arc::clone(&state.egress.guard));
     Ok(Prepared {
         end_of_life: end_of_life_step(detection, lookup, &http, artifacts, state.clock.now()).await,
         licenses,

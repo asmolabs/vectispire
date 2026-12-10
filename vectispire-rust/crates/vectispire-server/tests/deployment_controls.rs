@@ -72,21 +72,14 @@ impl App {
     /// An instance on `db` with `controls`, its peer the balancer — and the sign-in doors' per-address bucket
     /// opened wide, so that what is tested is the throttle behind it.
     fn on(db: &Database, keys: Vec<EncryptionKey>, controls: Controls) -> Self {
-        let state = AppState::configured(
-            db.clone(),
-            Clock::fixed(now()),
-            keys,
-            Default::default(),
-            vectispire_server::outbound::Outbound::unrestricted(),
-        )
-        .expect("state")
-        .with_sign_in_bucket(vectispire_server::sign_in_bucket::SignInBucket::new(
-            10_000,
-            Duration::minutes(1),
-        ))
-        .expect("not shared yet")
-        .with_controls(controls)
-        .expect("not shared yet");
+        let state = AppState::builder(db.clone(), Clock::fixed(now()), keys)
+            .sign_in_bucket(vectispire_server::sign_in_bucket::SignInBucket::new(
+                10_000,
+                Duration::minutes(1),
+            ))
+            .controls(controls)
+            .build()
+            .expect("state");
         let router = router(state, None).layer(MockConnectInfo(SocketAddr::from((BALANCER, 4242))));
         Self {
             router,
@@ -274,16 +267,10 @@ async fn without_a_trusted_proxy_the_header_chooses_nothing() {
 #[tokio::test]
 async fn behind_a_trusted_proxy_each_client_has_its_own_bucket() {
     let db = database("bucket").await;
-    let state = AppState::configured(
-        db.clone(),
-        Clock::fixed(now()),
-        vec![key(1)],
-        Default::default(),
-        vectispire_server::outbound::Outbound::unrestricted(),
-    )
-    .expect("state")
-    .with_controls(trusting("10.0.0.0/8"))
-    .expect("not shared yet");
+    let state = AppState::builder(db.clone(), Clock::fixed(now()), vec![key(1)])
+        .controls(trusting("10.0.0.0/8"))
+        .build()
+        .expect("state");
     let app = App {
         router: router(state, None).layer(MockConnectInfo(SocketAddr::from((BALANCER, 4242)))),
         db: db.clone(),

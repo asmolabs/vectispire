@@ -54,7 +54,7 @@ pub async fn first_account(
     }
     let password = NewPassword::parse(
         password,
-        &PasswordContext::new(&state.brand, username.as_str()),
+        &PasswordContext::new(&state.documents.brand, username.as_str()),
     )
     .map_err(BootstrapRefused::Password)?;
     let hash = state

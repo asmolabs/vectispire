@@ -11,7 +11,7 @@
 // Build and run (the jars of parity/Scanners.java, and commons-compress 1.28.0 for MountArchives):
 //   A=vectispire-java/vectispire-agent/src/main/java C=vectispire-java/vectispire-common/src/main/java
 //   javac -proc:none -d $OUT -cp "$JARS/*" -sourcepath $A:$C vectispire-rust/parity/ScanPods.java
-//   java -cp "$OUT:$JARS/*" ScanPods > vectispire-rust/crates/vectispire-agent/tests/fixtures/scan-pods.jvm.txt
+//   java -cp "$OUT:$JARS/*" ScanPods > vectispire-rust/crates/vectispire-scanning/tests/fixtures/scan-pods.jvm.txt
 import com.asmolabs.vectispire.agent.kubernetes.KubernetesExecutor;
 import com.asmolabs.vectispire.common.scanning.ContainerRun;
 import com.asmolabs.vectispire.common.scanning.ScannerLimits;

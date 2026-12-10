@@ -1,0 +1,50 @@
+[package]
+name = "vectispire-scanning"
+description = "What runs a scan — the Docker and Kubernetes executors, the scanners, the clone — linked by the agent and the control plane's built-in worker. No database crate is in its graph."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+bytes.workspace = true
+futures-util.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync", "net", "fs", "io-util", "process"] }
+tokio-rustls.workspace = true
+tokio-tungstenite.workspace = true
+tracing.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+vectispire-domain.workspace = true
+
+[features]
+# The Docker executor against a real daemon and the pinned scanner images (tests/docker.rs, run by
+# scripts/test-docker.sh) — fails without a daemon, never skips.
+docker-tests = []
+
+# The Kubernetes executor against a real cluster, k3s in a container (tests/kubernetes.rs, run by
+# scripts/test-kubernetes.sh) — fails without the cluster, never skips.
+k8s-tests = []
+
+[[test]]
+name = "docker"
+required-features = ["docker-tests"]
+
+[[test]]
+name = "kubernetes"
+required-features = ["k8s-tests"]
+
+[dev-dependencies]
+vectispire-crypto.workspace = true
+
+[lints]
+workspace = true

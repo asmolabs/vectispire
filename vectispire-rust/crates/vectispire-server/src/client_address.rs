@@ -50,6 +50,7 @@ pub async fn resolve(State(state): State<AppState>, mut request: Request, next: 
         );
     let lines = forwarded_lines(&request);
     let client = state
+        .access
         .trusted_proxies
         .client_address(&peer, lines.iter().map(String::as_str));
     request.extensions_mut().insert(ResolvedClient(client));

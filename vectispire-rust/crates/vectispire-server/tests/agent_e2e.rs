@@ -13,10 +13,10 @@ use std::net::SocketAddr;
 use std::time::Duration as StdDuration;
 use vectispire_agent::agent::{Agent, Served};
 use vectispire_agent::config::AgentConfig;
-use vectispire_agent::executor::{ExecutionError, Scripted};
 use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::issue::Severity;
 use vectispire_domain::scan_artifacts::{DependencyFinding, ScanArtifacts, ScanDuration};
+use vectispire_scanning::executor::{ExecutionError, Scripted};
 use vectispire_server::clock::Clock;
 use vectispire_server::{AppState, router};
 use vectispire_storage::{Database, fixtures};
@@ -51,14 +51,9 @@ impl Plane {
             .await
             .expect("a fresh database");
         let clock = Clock::fixed(Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant"));
-        let state = AppState::configured(
-            db.clone(),
-            clock.clone(),
-            vec![test_key()],
-            Default::default(),
-            vectispire_server::outbound::Outbound::unrestricted(),
-        )
-        .expect("state");
+        let state = AppState::builder(db.clone(), clock.clone(), vec![test_key()])
+            .build()
+            .expect("state");
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("bind");

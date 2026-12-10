@@ -61,14 +61,9 @@ impl App {
         let db = fixtures::migrated_database(&url, &format!("vectispire_rust_ci_{name}"))
             .await
             .expect("a fresh database");
-        let state = AppState::configured(
-            db.clone(),
-            Clock::fixed(now()),
-            Vec::new(),
-            Default::default(),
-            vectispire_server::outbound::Outbound::unrestricted(),
-        )
-        .expect("state");
+        let state = AppState::builder(db.clone(), Clock::fixed(now()), Vec::new())
+            .build()
+            .expect("state");
         let router = router(state.clone(), None)
             .layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
         Self { router, db, state }

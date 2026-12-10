@@ -83,14 +83,13 @@ impl App {
         let key =
             EncryptionKey::derive(&base64::engine::general_purpose::STANDARD.encode([7_u8; 32]))
                 .expect("key");
-        let state = AppState::configured(
-            db.clone(),
-            Clock::fixed(at),
-            vec![key.clone()],
-            Default::default(),
-            Outbound::new(OutboundSettings::default(), Arc::new(Loopback)),
-        )
-        .expect("state");
+        let state = AppState::builder(db.clone(), Clock::fixed(at), vec![key.clone()])
+            .outbound(Outbound::new(
+                OutboundSettings::default(),
+                Arc::new(Loopback),
+            ))
+            .build()
+            .expect("state");
         let router =
             router(state, None).layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 9], 4242))));
         Self { router, db, key }

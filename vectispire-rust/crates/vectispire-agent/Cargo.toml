@@ -1,6 +1,6 @@
 [package]
 name = "vectispire-agent"
-description = "The remote agent. Holds no database connection — it has no way to: vectispire-storage is not in its graph."
+description = "The remote agent: the protocol around vectispire-scanning. Holds no database connection — it has no way to: vectispire-storage is not in its graph, nor in vectispire-scanning's."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,44 +8,17 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-base64.workspace = true
 bytes.workspace = true
-futures-util.workspace = true
-http.workspace = true
-http-body-util.workspace = true
-hyper.workspace = true
-hyper-util.workspace = true
-regex.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync", "net", "fs", "io-util", "process", "signal"] }
-tokio-rustls.workspace = true
-tokio-tungstenite.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync", "net", "signal"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
-uuid = { workspace = true, features = ["v4"] }
 vectispire-crypto.workspace = true
 vectispire-domain.workspace = true
-zeroize.workspace = true
-
-[features]
-# The Docker executor against a real daemon and the pinned scanner images (tests/docker.rs) — fails
-# without a daemon, never skips.
-docker-tests = []
-
-# The Kubernetes executor against a real cluster, k3s in a container (tests/kubernetes.rs, run by
-# scripts/test-kubernetes.sh) — fails without the cluster, never skips.
-k8s-tests = []
-
-[[test]]
-name = "docker"
-required-features = ["docker-tests"]
-
-[[test]]
-name = "kubernetes"
-required-features = ["k8s-tests"]
+vectispire-scanning.workspace = true
 
 [[bin]]
 name = "vectispire-agent"
@@ -53,6 +26,10 @@ path = "src/main.rs"
 
 [dev-dependencies]
 axum.workspace = true
+# The server crate's test TLS server (tests/tls_link.rs, through its tests/common), as it is.
+base64.workspace = true
+tokio-rustls.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true

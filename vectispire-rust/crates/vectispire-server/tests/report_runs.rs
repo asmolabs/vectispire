@@ -300,6 +300,7 @@ async fn a_report_is_queued_rendered_checked_signed_and_downloaded() {
     let envelope: DsseEnvelope = serde_json::from_slice(&entries[1].1).expect("envelope");
     let published = app
         .state
+        .documents
         .signing
         .published(vectispire_server::signing::Store::from(&app.state))
         .await

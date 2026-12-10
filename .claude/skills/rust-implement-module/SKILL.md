@@ -42,7 +42,8 @@ A route Java opens to an API key that is missing from the list is a missing cont
 | a key, a cipher, a context, a signature | `vectispire-crypto` (a new AEAD place is a new `Context` constructor) |
 | every query | `vectispire-storage::<module>`, typed functions taking domain types, bound parameters |
 | the route, its requirement, its visibility | `vectispire-server::routes::<module>` — a short chain of `?` |
-| what the agent runs or reports | `vectispire-agent`, through the protocol only |
+| how a scan runs — an executor, a scanner, the clone, its output read | `vectispire-scanning` (the agent and the built-in worker share it; never storage) |
+| what the agent claims or reports | `vectispire-agent`, through the protocol only |
 | the screen | `vectispire-ui::pages::<screen>`, its strings in both languages |
 
 - **Parse, don't validate**: a request body becomes a domain value through `TryFrom` with a `thiserror`

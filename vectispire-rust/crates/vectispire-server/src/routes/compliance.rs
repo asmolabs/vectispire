@@ -58,7 +58,7 @@ async fn platform(
     four_eyes_required: bool,
     accounts: PasswordAccounts,
 ) -> Platform {
-    let methods = state.sign_on.methods();
+    let methods = state.access.sign_on.methods();
     Platform {
         encryption_configured: state.keys.can_seal(),
         external_kms: state.keys.external_custody().await,
@@ -129,7 +129,7 @@ pub async fn export_pdf(
             passing_targets: summary.passing_gate_targets,
             overall_mttr_days: summary.mttr.overall_mttr_days,
             overdue_count: summary.overdue_count,
-            brand: &state.brand,
+            brand: &state.documents.brand,
         },
         &summary.evaluations,
     );

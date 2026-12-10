@@ -67,6 +67,7 @@ pub async fn sign_in_bucket(
     let (parts, body) = request.into_parts();
     let bucket = client_bucket(&Client::from_parts(&parts).address);
     let spent = state
+        .access
         .sign_in_bucket
         .0
         .lock()

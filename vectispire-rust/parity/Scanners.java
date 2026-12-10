@@ -1,6 +1,6 @@
 // Golden values for what the agent reports of a scan: **Java's own scanner classes**, compiled from
 // vectispire-common's sources — not copies — run on the fixtures under
-// crates/vectispire-agent/tests/fixtures/, each outcome written as the Java agent writes it in its result body.
+// crates/vectispire-scanning/tests/fixtures/, each outcome written as the Java agent writes it in its result body.
 //
 //   - scanner outputs (tests/fixtures/scanners/): the real output of the pinned syft, grype, gitleaks, checkov and
 //     semgrep on a fixture workspace (gitleaks' secret redacted), and hand-written edge cases — read through
@@ -23,8 +23,8 @@
 // imports need to compile; nothing of them runs):
 //   J=vectispire-java/vectispire-common/src/main/java
 //   javac -proc:none -d $OUT -cp "$JARS/*" -sourcepath $J vectispire-rust/parity/Scanners.java
-//   java -cp "$OUT:$JARS/*" Scanners vectispire-rust/crates/vectispire-agent/tests/fixtures \
-//       > vectispire-rust/crates/vectispire-agent/tests/fixtures/scanners.jvm.txt
+//   java -cp "$OUT:$JARS/*" Scanners vectispire-rust/crates/vectispire-scanning/tests/fixtures \
+//       > vectispire-rust/crates/vectispire-scanning/tests/fixtures/scanners.jvm.txt
 import com.asmolabs.vectispire.common.domain.apis.ApiContract;
 import com.asmolabs.vectispire.common.domain.apis.ApiEndpoint;
 import com.asmolabs.vectispire.common.scanning.ContainerRunner;

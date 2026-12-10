@@ -60,7 +60,7 @@ pub async fn request(
             "A report request names the report plugin to render it with (pluginId).",
         ));
     };
-    if !state.reports.has_executor() {
+    if !state.work.reports.has_executor() {
         return Err(RequestRefused::ExecutorUnavailable.into());
     }
     // The requester's locale as a run keeps it: nothing past a BCP 47 tag's usual length.

@@ -5,7 +5,7 @@
 
 use crate::{Database, Result, on, settings};
 use sqlx::QueryBuilder;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use vectispire_domain::role::Role;
 use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget, TargetKind};
 use vectispire_domain::text::java_trim;
@@ -33,12 +33,143 @@ struct Grant {
     target_id: i64,
 }
 
-pub async fn allowance(db: &Database, user_id: i64, role: Role) -> Result<Allowance> {
+/// Whether the installation shows every target to everyone (`target_visibility`).
+async fn everyone_sees_everything(db: &Database) -> Result<bool> {
     let mode = settings::get(db, SETTING)
         .await?
         .unwrap_or_else(|| DEFAULT_MODE.to_owned());
     // `VisibilityMode.of`: anything but `everyone` — a typo, an empty value — partitions.
-    let everyone = java_trim(&mode).to_lowercase() == "everyone";
+    Ok(java_trim(&mode).to_lowercase() == "everyone")
+}
+
+/// The allowance of each of these accounts, in a few statements whatever their number: the mode read once,
+/// every grant of every account — its own and its teams' — in one statement per thousand accounts, every
+/// granted project's targets in one per thousand projects. The same answer as [`allowance`] for each, which a
+/// list of accounts asked one by one paid two statements an account for.
+pub async fn allowances(
+    db: &Database,
+    accounts: &[(i64, Role)],
+) -> Result<BTreeMap<i64, Allowance>> {
+    let everything = || Allowance {
+        visibility: Visibility::Everything,
+        granted_projects: BTreeSet::new(),
+    };
+    let everyone = everyone_sees_everything(db).await?;
+    let (global, partitioned): (Vec<_>, Vec<_>) = accounts
+        .iter()
+        .partition(|(_, role)| everyone || role.has_global_security_scope());
+    let mut found: BTreeMap<i64, Allowance> =
+        global.iter().map(|(id, _)| (*id, everything())).collect();
+    let ids: Vec<i64> = partitioned.iter().map(|(id, _)| *id).collect();
+    let mut grants: BTreeMap<i64, Vec<Grant>> = BTreeMap::new();
+    for batch in ids.chunks(BATCH) {
+        let rows: Vec<OwnedGrant> = on!(db, |pool, _engine| {
+            let mut query = QueryBuilder::new(
+                "select user_id, target_kind, target_id from t_user_target where user_id in (",
+            );
+            let mut list = query.separated(", ");
+            for id in batch {
+                list.push_bind(*id);
+            }
+            query.push(
+                ") union all select tm.user_id, tt.target_kind, tt.target_id from t_team_target tt
+                   join t_team_member tm on tm.team_id = tt.team_id where tm.user_id in (",
+            );
+            let mut list = query.separated(", ");
+            for id in batch {
+                list.push_bind(*id);
+            }
+            query.push(")");
+            query.build_query_as::<OwnedGrant>().fetch_all(pool).await?
+        });
+        for row in rows {
+            grants.entry(row.user_id).or_default().push(Grant {
+                target_kind: row.target_kind,
+                target_id: row.target_id,
+            });
+        }
+    }
+    let projects: BTreeSet<i64> = grants
+        .values()
+        .flatten()
+        .filter(|g| g.target_kind == KIND_PROJECT)
+        .map(|g| g.target_id)
+        .collect();
+    let filed = filed_in(db, &projects).await?;
+    for id in ids {
+        let (targets, granted) = targets_of(grants.remove(&id).unwrap_or_default(), &filed);
+        found.insert(
+            id,
+            Allowance {
+                visibility: Visibility::Only(targets),
+                granted_projects: granted,
+            },
+        );
+    }
+    Ok(found)
+}
+
+#[derive(sqlx::FromRow)]
+struct OwnedGrant {
+    user_id: i64,
+    target_kind: String,
+    target_id: i64,
+}
+
+/// The targets filed in each of these projects, by project — the guard on an empty list is the caller's.
+async fn filed_in(
+    db: &Database,
+    projects: &BTreeSet<i64>,
+) -> Result<BTreeMap<i64, Vec<ScanTarget>>> {
+    let mut filed: BTreeMap<i64, Vec<ScanTarget>> = BTreeMap::new();
+    let ids: Vec<i64> = projects.iter().copied().collect();
+    for batch in ids.chunks(BATCH) {
+        for (table, repository) in [("t_repository", true), ("t_container", false)] {
+            let found: Vec<(i64, i64)> = on!(db, |pool, _engine| {
+                let mut query = QueryBuilder::new(format!(
+                    "select project_id, id from {table} where project_id in ("
+                ));
+                let mut list = query.separated(", ");
+                for id in batch {
+                    list.push_bind(*id);
+                }
+                query.push(")");
+                query.build_query_as().fetch_all(pool).await?
+            });
+            for (project, id) in found {
+                filed.entry(project).or_default().push(if repository {
+                    ScanTarget::Repository(RepositoryId(id))
+                } else {
+                    ScanTarget::Container(ContainerId(id))
+                });
+            }
+        }
+    }
+    Ok(filed)
+}
+
+/// An account's grants read as targets — the projects' through what is filed in them — and its projects.
+fn targets_of(
+    grants: Vec<Grant>,
+    filed: &BTreeMap<i64, Vec<ScanTarget>>,
+) -> (BTreeSet<ScanTarget>, BTreeSet<i64>) {
+    let mut targets = BTreeSet::new();
+    let mut projects = BTreeSet::new();
+    for grant in grants {
+        if grant.target_kind == KIND_PROJECT {
+            projects.insert(grant.target_id);
+        } else if let Some(kind) = TargetKind::from_wire(&grant.target_kind) {
+            targets.insert(ScanTarget::of(kind, grant.target_id));
+        }
+    }
+    for project in &projects {
+        targets.extend(filed.get(project).into_iter().flatten().copied());
+    }
+    (targets, projects)
+}
+
+pub async fn allowance(db: &Database, user_id: i64, role: Role) -> Result<Allowance> {
+    let everyone = everyone_sees_everything(db).await?;
     if everyone || role.has_global_security_scope() {
         return Ok(Allowance {
             visibility: Visibility::Everything,

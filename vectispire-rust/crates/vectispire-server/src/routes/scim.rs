@@ -385,7 +385,7 @@ pub async fn replace_user(
             .map(|account| account.id),
         None => None,
     };
-    let link = state.scim.link_privileged_accounts;
+    let link = state.access.scim.link_privileged_accounts;
     let written = store::change(&state.db, id, state.clock.now(), |current| {
         scim::replace(current, &attributes, holder, link).map(AccountWrite::Replace)
     })

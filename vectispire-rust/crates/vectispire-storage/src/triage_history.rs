@@ -5,9 +5,10 @@
 //! read once for the whole page, a thousand ids per statement (the PostgreSQL driver refuses a statement past
 //! 65,535 bound parameters; the ids are bound here, a thousand at a time).
 
+use crate::narrowing::repositories_in;
 use crate::{Database, Result, on};
 use vectispire_domain::instant::Instant;
-use vectispire_domain::target::ScanTarget;
+use vectispire_domain::paging::ListWindow;
 use vectispire_domain::triage::TriageOrigin;
 use vectispire_domain::triage_history::{
     EventFacts, IssueFacts, MAX_SCANS, RepositoryFacts, ScanFacts,
@@ -57,28 +58,142 @@ impl From<ScanRow> for ScanFacts {
     }
 }
 
-/// The repositories the caller may see with their newest scan's instant, in no particular order: the
-/// caller orders them (`triage_history::order`) before building any row.
-pub async fn visible_repositories(
+/// A page of the repositories the caller may see, by id, in the list's order — most recently scanned first,
+/// never-scanned last, ties by id (`triage_history::order`'s). **The visibility is in the statement, before
+/// the page is cut**: a restricted reader's page is a page of what it sees, never what is left of a page of
+/// the estate. Without a window, every visible repository.
+pub async fn visible_page(
     db: &Database,
     visible: &Visibility,
-) -> Result<Vec<(i64, Option<Instant>)>> {
-    let rows: Vec<(i64, Option<time::OffsetDateTime>)> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(
-            "select r.id, (select max(s.created_at) from t_scan s where s.repo_id = r.id) from t_repository r",
-        ))
-        .fetch_all(pool)
-        .await?
-    });
-    Ok(rows
-        .into_iter()
-        .filter(|(id, _)| {
-            visible.permits(ScanTarget::Repository(
-                vectispire_domain::target::RepositoryId(*id),
-            ))
-        })
-        .map(|(id, at)| (id, at.map(Instant::from)))
-        .collect())
+    window: Option<ListWindow>,
+) -> Result<Vec<i64>> {
+    let filter = visible.as_filter().map_or_else(
+        || "1 = 1".to_owned(),
+        |targets| repositories_in("r.id", targets),
+    );
+    let paging = if window.is_some() {
+        " limit ? offset ?"
+    } else {
+        ""
+    };
+    Ok(on!(db, |pool, engine| {
+        let text = format!(
+            "select id from (select r.id, (select max(s.created_at) from t_scan s where s.repo_id = r.id) as last_at
+                               from t_repository r where {filter}) visible
+              order by case when last_at is null then 1 else 0 end, last_at desc, id{paging}"
+        );
+        let sql = engine.sql(&text);
+        let mut query = sqlx::query_scalar::<_, i64>(&sql);
+        if let Some(window) = window {
+            query = query
+                .bind(i64::from(window.limit()))
+                .bind(i64::from(window.offset()));
+        }
+        query.fetch_all(pool).await?
+    }))
+}
+
+/// What a batch of the history's rows is read as: the repositories, their newest scans, and per repository
+/// its open issues and its decisions.
+type PageRows = (
+    Vec<RepositoryRow>,
+    Vec<RepositoryScanRow>,
+    Vec<(i64, i64)>,
+    Vec<(i64, i64)>,
+);
+
+#[derive(sqlx::FromRow)]
+struct RepositoryScanRow {
+    repo_id: i64,
+    #[sqlx(flatten)]
+    scan: ScanRow,
+}
+
+/// The rows of these repositories, in the order given — those that are filed: each with its last
+/// [`MAX_SCANS`] scans, its open issues and its decisions, as [`repository`] reads one, in a few statements per
+/// thousand repositories rather than four per repository.
+pub async fn repositories(db: &Database, ids: &[i64]) -> Result<Vec<RepositoryFacts>> {
+    let mut found: std::collections::HashMap<i64, RepositoryFacts> =
+        std::collections::HashMap::with_capacity(ids.len());
+    for batch in ids.chunks(BATCH) {
+        let list = placeholders(batch.len());
+        let repository_text =
+            format!("select id, name, url, branch from t_repository where id in ({list})");
+        let scan_text = format!(
+            "select repo_id, id, status, branch, version, project_type, created_at, duration_ms, findings_count,
+                    new_issues_count, resolved_issues_count, error
+               from (select s.repo_id, s.id, s.status, s.branch, s.version, s.project_type, s.created_at, s.duration_ms,
+                            s.findings_count, s.new_issues_count, s.resolved_issues_count, s.error,
+                            row_number() over (partition by s.repo_id order by s.created_at desc, s.id desc) as newest
+                       from t_scan s where s.repo_id in ({list})) ranked
+              where newest <= ?
+              order by repo_id, created_at desc, id desc"
+        );
+        let (rows, scans, open, decisions): PageRows = on!(db, |pool, engine| {
+            let sql = engine.sql(&repository_text);
+            let mut query = sqlx::query_as::<_, RepositoryRow>(&sql);
+            for id in batch {
+                query = query.bind(*id);
+            }
+            let rows = query.fetch_all(pool).await?;
+            let sql = engine.sql(&scan_text);
+            let mut query = sqlx::query_as::<_, RepositoryScanRow>(&sql);
+            for id in batch {
+                query = query.bind(*id);
+            }
+            let scans = query.bind(i64::from(MAX_SCANS)).fetch_all(pool).await?;
+            let open_text = format!(
+                "select repo_id, {} from t_issue where state = 'open' and repo_id in ({list}) group by repo_id",
+                engine.as_bigint("count(id)")
+            );
+            let sql = engine.sql(&open_text);
+            let mut query = sqlx::query_as::<_, (i64, i64)>(&sql);
+            for id in batch {
+                query = query.bind(*id);
+            }
+            let open = query.fetch_all(pool).await?;
+            let decisions_text = format!(
+                "select i.repo_id, {} from t_issue_triage_event e join t_issue i on i.id = e.issue_id
+                  where i.repo_id in ({list}) and e.origin <> ? group by i.repo_id",
+                engine.as_bigint("count(e.id)")
+            );
+            let sql = engine.sql(&decisions_text);
+            let mut query = sqlx::query_as::<_, (i64, i64)>(&sql);
+            for id in batch {
+                query = query.bind(*id);
+            }
+            let decisions = query
+                .bind(TriageOrigin::Reopening.wire_name())
+                .fetch_all(pool)
+                .await?;
+            (rows, scans, open, decisions)
+        });
+        let open: std::collections::HashMap<i64, i64> = open.into_iter().collect();
+        let decisions: std::collections::HashMap<i64, i64> = decisions.into_iter().collect();
+        let mut scans_of: std::collections::HashMap<i64, Vec<ScanFacts>> =
+            std::collections::HashMap::new();
+        for row in scans {
+            scans_of
+                .entry(row.repo_id)
+                .or_default()
+                .push(ScanFacts::from(row.scan));
+        }
+        for row in rows {
+            found.insert(
+                row.id,
+                RepositoryFacts {
+                    id: row.id,
+                    name: row.name,
+                    url: row.url,
+                    branch: row.branch,
+                    scans: scans_of.remove(&row.id).unwrap_or_default(),
+                    open_issues: open.get(&row.id).copied().unwrap_or(0),
+                    decisions: decisions.get(&row.id).copied().unwrap_or(0),
+                },
+            );
+        }
+    }
+    Ok(ids.iter().filter_map(|id| found.remove(id)).collect())
 }
 
 /// One repository's row of the trail, or `None` when it is not filed: its last [`MAX_SCANS`] scans, its

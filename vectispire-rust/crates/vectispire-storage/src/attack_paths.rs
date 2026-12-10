@@ -12,6 +12,7 @@ use vectispire_domain::api_inventory::{ContractView, StoredEndpoint};
 use vectispire_domain::attack_paths::OpenIssue;
 use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::TriageStatus;
+use vectispire_domain::paging::ListWindow;
 use vectispire_domain::visibility::Visibility;
 
 const BATCH: usize = 1_000;
@@ -35,8 +36,18 @@ fn literal_list(ids: &[i64]) -> String {
     out
 }
 
-/// The repositories the caller may see, by id — all of them, the page is the caller's to cut.
+/// The repositories the caller may see, by id — all of them.
 pub async fn repositories(db: &Database, visible: &Visibility) -> Result<Vec<Repository>> {
+    repositories_page(db, visible, None).await
+}
+
+/// A page of the repositories the caller may see, by id. **The visibility is in the statement, before the page
+/// is cut**: a restricted reader's page is a page of what it sees. Without a window, all of them.
+pub async fn repositories_page(
+    db: &Database,
+    visible: &Visibility,
+    window: Option<ListWindow>,
+) -> Result<Vec<Repository>> {
     let filter = match visible.as_filter() {
         None => "1 = 1".to_owned(),
         Some(targets) => {
@@ -53,12 +64,22 @@ pub async fn repositories(db: &Database, visible: &Visibility) -> Result<Vec<Rep
             format!("id in ({})", literal_list(&ids))
         }
     };
+    let paging = if window.is_some() {
+        " limit ? offset ?"
+    } else {
+        ""
+    };
     on!(db, |pool, engine| {
-        Ok(sqlx::query_as::<_, Repository>(&engine.sql(&format!(
-            "select id, name, url from t_repository where {filter} order by id"
-        )))
-        .fetch_all(pool)
-        .await?)
+        let text =
+            format!("select id, name, url from t_repository where {filter} order by id{paging}");
+        let sql = engine.sql(&text);
+        let mut query = sqlx::query_as::<_, Repository>(&sql);
+        if let Some(window) = window {
+            query = query
+                .bind(i64::from(window.limit()))
+                .bind(i64::from(window.offset()));
+        }
+        Ok(query.fetch_all(pool).await?)
     })
 }
 

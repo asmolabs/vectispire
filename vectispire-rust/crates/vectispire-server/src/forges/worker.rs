@@ -44,19 +44,6 @@ pub const TICK: std::time::Duration = std::time::Duration::from_secs(5);
 /// How many runs one instance carries out at once.
 const CONCURRENCY: usize = 2;
 
-/// What this instance calls itself in `claimed_by`: two instances on one host must not share a claim.
-fn owner() -> &'static str {
-    static OWNER: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    OWNER.get_or_init(|| {
-        let host = std::env::var("HOSTNAME").unwrap_or_else(|_| "control-plane".to_owned());
-        let host: String = host.chars().take(80).collect();
-        format!(
-            "{host}/discovery-{}",
-            &Uuid::new_v4().simple().to_string()[..8]
-        )
-    })
-}
-
 /// Why a listing stopped short of its end.
 #[derive(Debug)]
 enum Stop {
@@ -751,7 +738,15 @@ async fn claim(state: &AppState) -> vectispire_storage::Result<Option<i64>> {
     let off = suspended(state).await?;
     let now = state.clock.now();
     for id in store::waiting(&state.db, &off, CANDIDATES).await? {
-        if store::take(&state.db, id, owner(), now, now + LEASE).await? {
+        if store::take(
+            &state.db,
+            id,
+            state.work.instance.claimant("discovery").as_str(),
+            now,
+            now + LEASE,
+        )
+        .await?
+        {
             return Ok(Some(id));
         }
     }
@@ -772,7 +767,12 @@ pub async fn drain(state: &AppState) -> usize {
         if carried.contains(&id) {
             break;
         }
-        execute(state, id, owner()).await;
+        execute(
+            state,
+            id,
+            state.work.instance.claimant("discovery").as_str(),
+        )
+        .await;
         carried.push(id);
     }
     carried.len()
@@ -798,7 +798,12 @@ pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
                         let state = state.clone();
                         let in_flight = Arc::clone(&in_flight);
                         tokio::spawn(async move {
-                            execute(&state, id, owner()).await;
+                            execute(
+                                &state,
+                                id,
+                                state.work.instance.claimant("discovery").as_str(),
+                            )
+                            .await;
                             in_flight.fetch_sub(1, Ordering::SeqCst);
                         });
                     }

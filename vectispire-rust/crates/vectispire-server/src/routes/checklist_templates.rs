@@ -11,6 +11,7 @@
 
 use super::accounts::ListQuery;
 use crate::auth::{Caller, GovernanceReader, SecurityLead};
+use crate::checklists::service::{self, Context};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, OptionalBody, Params, RawBody};
 use crate::state::AppState;
@@ -22,9 +23,7 @@ use std::collections::BTreeMap;
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::checklists::answers::TemplateVersionStatus;
 use vectispire_domain::checklists::items::{ItemKey, read_items};
-use vectispire_domain::checklists::layout::{
-    Layout, Proposal, written_formulas, written_formulas_sentence,
-};
+use vectispire_domain::checklists::layout::{Layout, Proposal};
 use vectispire_domain::checklists::pairing::{Change, ManualPair, pair};
 use vectispire_domain::checklists::rule::Rule;
 use vectispire_domain::checklists::stored::{self, DraftAuthor};
@@ -184,19 +183,6 @@ async fn version_view(
     })
 }
 
-/// The ceiling on a stored workbook: the one in force at its import may have been higher.
-fn stored_ceiling(bytes: &[u8]) -> u64 {
-    (rules::WORKBOOK_LIMIT as u64).max(bytes.len() as u64)
-}
-
-async fn workbook_of(state: &AppState, version: &VersionRow) -> ApiResult<(Vec<u8>, Workbook)> {
-    let bytes = store::source(&state.db, version.id)
-        .await?
-        .ok_or_else(|| ApiError::internal(&"A template version has no workbook."))?;
-    let workbook = Workbook::read(&bytes, stored_ceiling(&bytes)).map_err(|e| corrupt(&e))?;
-    Ok((bytes, workbook))
-}
-
 /// Items as the domain reads them.
 fn domain_items(
     rows: &[ItemRow],
@@ -303,7 +289,7 @@ pub async fn preview(
 ) -> ApiResult<Json<Preview>> {
     let template = require_template(&state, &slug).await?;
     let version = require_version(&state, &template, &ordinal).await?;
-    let (_, workbook) = workbook_of(&state, &version).await?;
+    let (_, workbook) = service::workbook_of(&Context::from(&state), &version).await?;
     let proposal = Proposal::of(&workbook);
     let layout = version.read_layout().map_err(|e| corrupt(&e))?;
     let shown = match query
@@ -607,7 +593,7 @@ pub async fn confirm_layout(
         query.revision,
         "confirming its layout",
     )?;
-    let (_, workbook) = workbook_of(&state, &version).await?;
+    let (_, workbook) = service::workbook_of(&Context::from(&state), &version).await?;
     let read = read_items(&workbook, &layout)?;
     let count = read.len();
     let previous = match version.previous_version_id {
@@ -963,8 +949,8 @@ pub(super) async fn require_another_person(
     if me.wrote(&authors) {
         return Err(rules::written_by_publisher(slug, version.ordinal, &authors, act).into());
     }
-    require_independent(
-        state,
+    service::require_independent(
+        &Context::from(state),
         &authors
             .iter()
             .map(|a| (a.account_id, a.username.clone()))
@@ -974,37 +960,6 @@ pub(super) async fn require_another_person(
     )
     .await?;
     Ok(true)
-}
-
-/// `ApproverIndependence.requireIndependentOfAuthors`.
-pub(super) async fn require_independent(
-    state: &AppState,
-    authors: &[(i64, String)],
-    approver: i64,
-    four_eyes: vectispire_domain::triage::FourEyes,
-) -> ApiResult<()> {
-    let Some(window) = four_eyes.independence_window() else {
-        return Ok(());
-    };
-    let since = state.clock.now() - window;
-    if let Some((author, gesture, by_approver)) =
-        store::not_independent(&state.db, authors, approver, since).await?
-        && let Some(made) = vectispire_domain::account_admin::AccountGesture::from_wire(&gesture)
-    {
-        let sentence = vectispire_domain::report_plugins::not_independent(
-            &author,
-            made,
-            four_eyes.independence_days,
-            by_approver,
-        );
-        return Err(Conflict::new(Cause::ApproverNotIndependent, sentence)
-            .with(Members::Independence {
-                gesture,
-                window_days: four_eyes.independence_days,
-            })
-            .into());
-    }
-    Ok(())
 }
 
 /// `POST …/versions/{ordinal}/publish` `{revision}`: from now on, what projects open their checklists on.
@@ -1027,7 +982,13 @@ pub async fn publish(
     let me = editor(&caller);
     let four_eyes =
         require_another_person(&state, &template.slug, &version, &me, "published").await?;
-    require_renderable(&state, &template, &version, Cause::TemplateUnrenderable).await?;
+    service::require_renderable(
+        &Context::from(&state),
+        &template,
+        &version,
+        Cause::TemplateUnrenderable,
+    )
+    .await?;
     if !store::publish(
         &state.db,
         version.id,
@@ -1061,43 +1022,6 @@ pub async fn publish(
         ))
         .await;
     Ok(Json(version_view(&state, &template, version.id).await?))
-}
-
-/// The trial a publication runs: the cells a sign-off writes must not carry a formula other cells depend
-/// on. A version's workbook never changes once imported.
-pub(super) async fn require_renderable(
-    state: &AppState,
-    template: &TemplateRow,
-    version: &VersionRow,
-    cause: Cause,
-) -> ApiResult<()> {
-    let Some(layout) = version.read_layout().map_err(|e| corrupt(&e))? else {
-        return Ok(());
-    };
-    let (_, workbook) = workbook_of(state, version).await?;
-    let Some(sheet) = workbook.sheet(layout.sheet()) else {
-        return Ok(());
-    };
-    let rows: Vec<u32> = store::items(&state.db, version.id)
-        .await?
-        .iter()
-        .filter_map(|i| u32::try_from(i.sheet_row).ok())
-        .collect();
-    let cells = written_formulas(sheet, &layout, &rows);
-    if cells.is_empty() {
-        return Ok(());
-    }
-    let refused = written_formulas_sentence(&cells);
-    let detail = match cause {
-        Cause::TemplateUnrenderable => format!(
-            "Version {} of \"{}\" cannot be published: no sign-off could fill its workbook in. {refused} A version's workbook never changes once imported: set this draft aside first.",
-            version.ordinal, template.slug
-        ),
-        _ => refused,
-    };
-    Err(Conflict::new(cause, detail)
-        .with(Members::Cells(cells))
-        .into())
 }
 
 /// `POST …/versions/{ordinal}/retire`: a published version stops being offered — with four-eyes on, not

@@ -6,14 +6,11 @@
 //! server on a real database.
 
 use crate::config::{AgentConfig, RETRY_BACKOFF_CEILING, Timing};
-use crate::executor::{Assignment, Executor, Probe, Supplies};
 use crate::protocol::{
     Client, Description, ExecutorReport, FailureReport, FailureReported, Lease, ProtocolError,
     SealingKeyOutcome, Submitted,
 };
 use crate::recipient::Recipient;
-use crate::scanning::budget::MemoryBudget;
-use crate::secret::Secret;
 use crate::slots::{Slot, Slots};
 use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -23,7 +20,10 @@ use vectispire_domain::agent::{self, AgentId, CredentialsMode, Executors};
 use vectispire_domain::api::HelloResponse;
 use vectispire_domain::failure::{self, FailureKind};
 use vectispire_domain::scan_artifacts::MAX_RESULT_BYTES;
+use vectispire_domain::secret::Secret;
 use vectispire_domain::task::Target;
+use vectispire_scanning::budget::MemoryBudget;
+use vectispire_scanning::executor::{Assignment, Executor, Probe, Supplies};
 
 /// What became of the scans one [`Agent::serve`] ran.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -123,7 +123,7 @@ impl<E: Executor> Agent<E> {
         let client = Arc::new(Client::new(config)?);
         Ok(Self {
             inner: Arc::new(Inner {
-                supplies: Supplies::new(client.clone()),
+                supplies: Supplies::from_source(client.clone()),
                 client,
                 executor,
                 recipient: Recipient::generate(generation),
@@ -310,7 +310,7 @@ enum Executed {
         Box<
             Result<
                 vectispire_domain::scan_artifacts::ScanArtifacts,
-                crate::executor::ExecutionError,
+                vectispire_scanning::executor::ExecutionError,
             >,
         >,
     ),
@@ -387,7 +387,11 @@ impl<E: Executor> Inner<E> {
 
     /// Every secret this process holds for a scan — the scrub masks them by value, since the control
     /// plane, scrubbing again by shape, cannot know what this side was handed.
-    fn scrubbed(&self, raw: &str, credentials: Option<&crate::executor::Credentials>) -> String {
+    fn scrubbed(
+        &self,
+        raw: &str,
+        credentials: Option<&vectispire_scanning::executor::Credentials>,
+    ) -> String {
         let secrets: Vec<&str> = std::iter::once(&self.token)
             .chain(self.signing_key.iter())
             .chain(credentials.into_iter().flat_map(|c| c.secrets()))
@@ -673,7 +677,7 @@ impl<E: Executor> Inner<E> {
         attempt: i32,
         raw: &str,
         kind: FailureKind,
-        credentials: Option<&crate::executor::Credentials>,
+        credentials: Option<&vectispire_scanning::executor::Credentials>,
     ) {
         let reason = self.scrubbed(raw, credentials);
         let report = FailureReport {

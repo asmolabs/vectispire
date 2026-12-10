@@ -1,6 +1,6 @@
 ---
 name: rust-rewriter
-description: Works on the Rust implementation of Vectispire in vectispire-rust/ — six crates (domain, crypto, storage on MySQL and PostgreSQL, server, agent, and the Dioxus 0.7 interface replacing vectispire-angular/), written as idiomatic Rust, version 2.0.0 with contracts of its own (Java's routes kept unless deliberately changed and recorded; the data migrated from the Java installation converted, never lost), and held to OWASP ASVS level 2. Use for any change there.
+description: Works on the Rust implementation of Vectispire in vectispire-rust/ — seven crates (domain, crypto, storage on MySQL and PostgreSQL, server, scanning — the executors and scanners the agent and the server's built-in worker share —, agent, and the Dioxus 0.7 interface replacing vectispire-angular/), written as idiomatic Rust, version 2.0.0 with contracts of its own (Java's routes kept unless deliberately changed and recorded; the data migrated from the Java installation converted, never lost), and held to OWASP ASVS level 2. Use for any change there.
 tools: Bash, Read, Edit, Write, Grep, Glob
 model: opus
 ---
@@ -203,6 +203,26 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   `skipped_checks`). Obeyed, either one turns a commit into "ran, found nothing": the issue resolves and the
   gate passes with no triage and no name. A new scanner, or a new version of one, is checked for both — and
   the mark never moves the fingerprint, or the waived issue is recreated without its triage.
+- **A handler is extract → service → map.** It parses its path and body, builds the `Context` and the
+  `auth::Actor`, calls one function of the module's application layer (`checklists::service`) and turns the
+  `Outcome` into a response — no read, no rule, no audit entry in a route. What is decided without reading
+  anything goes to the domain (`checklists::decisions`) with its unit tests; the service holds the order of the
+  reads and writes around it and is called by a test with no request. `project_checklists::sign_off` was 250
+  lines of reads, refusals, audits and signing in a handler, testable only through HTTP and a database.
+- **A list is paged in storage, after the visibility — never `ListWindow::cut()` over a full load.** The
+  visibility predicate (`narrowing::targets_in`, `repositories_in`) and `limit ? offset ?` go into one
+  statement, then the page's rows are read together by a batched `*_for_ids`-style read (`triage_history::
+  repositories`, `visibility::allowances`) — not a query per row. The history list read every visible
+  repository, cut the page, then ran four queries per row; the checklist candidates ran two per account. A page
+  computed before the visibility comes back short, and the gap is itself a leak (404, not 403). `cut` stays
+  only for a list bounded by the organisation or one parent, or computed whole before it can be cut — say why
+  beside it.
+- **State comes from `FromRef` sub-states built once.** `AppState` is the core (database, audit, clock, keys)
+  and `Access`, `Egress`, `Work`, `Documents`; a handler that needs one extracts `State<Arc<Work>>`. It is made
+  by `state::Builder`, every setting in any order — never `Arc::get_mut` on a state that may already be shared
+  (`AlreadyShared` at run time). Every environment variable is read once by `Config` and passed down: no
+  `std::env::var` in a module, no lazy `OnceLock` reading one (`HOSTNAME` was read four ways, the VEX author
+  ignored the configured brand).
 
 ## Things that looked wrong and were Flyway's or a server's
 

@@ -76,6 +76,7 @@ pub(super) async fn challenge(
 ) -> ApiResult<Challenge> {
     let now = state.clock.now();
     if let Some(wait) = state
+        .access
         .throttle
         .second_factor_lockout(&state.db, account.id, now)
         .await?
@@ -147,6 +148,7 @@ pub async fn verify(
         return Err(ApiError::unauthorized(CHALLENGE_INVALID));
     }
     let reservation = state
+        .access
         .throttle
         .reserve(&state.db, &Ceilings::second_factor(account.id), now)
         .await?;
@@ -159,6 +161,7 @@ pub async fn verify(
         // The reservation stays: it is this failure. The challenge dies on its last try — leaving it
         // alive is what turns six digits into a five-minute exhaustive search.
         let locked = state
+            .access
             .throttle
             .second_factor_lockout(&state.db, account.id, now)
             .await?
@@ -193,10 +196,15 @@ pub async fn verify(
         // tell an attacker how many tries are left.
         return Err(ApiError::unauthorized(WRONG_CODE));
     }
-    state.throttle.release(&state.db, reservation).await?;
+    state
+        .access
+        .throttle
+        .release(&state.db, reservation)
+        .await?;
     store::discard(&state.db, &key).await?;
     // Only a right code clears the account's budget of wrong codes — never a right password.
     state
+        .access
         .throttle
         .clear(&state.db, &[login_throttle::second_factor_key(account.id)])
         .await?;
@@ -409,6 +417,7 @@ pub async fn enable(
     let who = ClientId::new(&caller.client.address);
     let resource = account.id.to_string();
     let reservation = state
+        .access
         .throttle
         .reserve_password(&state.db, account.id, &who, now)
         .await?;
@@ -433,7 +442,11 @@ pub async fn enable(
     {
         Ok(proved) => proved,
         Err(busy) => {
-            state.throttle.release(&state.db, reservation).await?;
+            state
+                .access
+                .throttle
+                .release(&state.db, reservation)
+                .await?;
             return Err(busy);
         }
     };
@@ -450,6 +463,7 @@ pub async fn enable(
         return Err(ApiError::unauthorized("Current password is incorrect."));
     }
     state
+        .access
         .throttle
         .password_proved(&state.db, reservation, account.id, &who)
         .await?;
@@ -536,6 +550,7 @@ pub async fn disable(
     let code = mfa::disabling_code(body)?;
     let now = state.clock.now();
     let reservation = state
+        .access
         .throttle
         .reserve(&state.db, &Ceilings::second_factor(account.id), now)
         .await?;
@@ -546,8 +561,13 @@ pub async fn disable(
         // The reservation stays: it is this failure.
         return Err(ApiError::bad_request(DISABLE_REFUSED));
     }
-    state.throttle.release(&state.db, reservation).await?;
     state
+        .access
+        .throttle
+        .release(&state.db, reservation)
+        .await?;
+    state
+        .access
         .throttle
         .clear(&state.db, &[login_throttle::second_factor_key(account.id)])
         .await?;
@@ -616,6 +636,7 @@ pub async fn replace(
     let resource = account.id.to_string();
 
     let reservation = state
+        .access
         .throttle
         .reserve_password(&state.db, account.id, &who, now)
         .await?;
@@ -642,7 +663,11 @@ pub async fn replace(
     {
         Ok(proved) => proved,
         Err(busy) => {
-            state.throttle.release(&state.db, reservation).await?;
+            state
+                .access
+                .throttle
+                .release(&state.db, reservation)
+                .await?;
             return Err(busy);
         }
     };
@@ -658,6 +683,7 @@ pub async fn replace(
         return Err(ApiError::unauthorized("Current password is incorrect."));
     }
     state
+        .access
         .throttle
         .password_proved(&state.db, reservation, account.id, &who)
         .await?;
@@ -670,6 +696,7 @@ pub async fn replace(
         .ok_or(ReplacementRefusal::WrongNewCode)?;
 
     let reservation = state
+        .access
         .throttle
         .reserve(&state.db, &Ceilings::second_factor(account.id), now)
         .await?;
@@ -679,6 +706,7 @@ pub async fn replace(
     let Some(proof) = prove(&state, account, replacement.current_code.expose()).await? else {
         // The reservation stays: it is this failure.
         let locked = state
+            .access
             .throttle
             .second_factor_lockout(&state.db, account.id, now)
             .await?
@@ -697,8 +725,13 @@ pub async fn replace(
             .await;
         return Err(ReplacementRefusal::CurrentFactorRefused.into());
     };
-    state.throttle.release(&state.db, reservation).await?;
     state
+        .access
+        .throttle
+        .release(&state.db, reservation)
+        .await?;
+    state
+        .access
         .throttle
         .clear(&state.db, &[login_throttle::second_factor_key(account.id)])
         .await?;
