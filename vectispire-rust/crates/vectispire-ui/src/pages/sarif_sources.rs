@@ -9,6 +9,7 @@
 use super::admin::Confirm;
 use super::failure_text;
 use super::words::day;
+use super::{Loaded, LoadedValue, use_api};
 use crate::api::{Api, ApiFailure};
 use crate::app::use_lang;
 use crate::i18n::{Lang, Text, fill};
@@ -270,45 +271,21 @@ pub fn SarifSources() -> Element {
     let api = use_context::<Api>();
     let token = move || session().map(|s| s.token).unwrap_or_default();
     let governs = session().is_some_and(|s| s.governs_platform());
-    let mut sources = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.sarif_sources(&token).await }
-        }
-    });
+    let mut sources = use_api(move |api, token| async move { api.sarif_sources(&token).await });
     // Names for the scope column; a reader who cannot list them sees ids.
-    let repositories = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move {
-                api.repositories(&token)
-                    .await
-                    .map(|rows| {
-                        rows.into_iter()
-                            .map(|r| (r.id, r.display_name))
-                            .collect::<BTreeMap<_, _>>()
-                    })
-                    .unwrap_or_default()
-            }
-        }
+    let repositories = use_api(move |api, token| async move {
+        api.repositories(&token).await.map(|rows| {
+            rows.into_iter()
+                .map(|r| (r.id, r.display_name))
+                .collect::<BTreeMap<_, _>>()
+        })
     });
     // Only the governor declares, so only the governor's page reads the keys.
-    let keys = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move {
-                if governs {
-                    api.api_keys(&token).await
-                } else {
-                    Ok(Vec::new())
-                }
-            }
+    let keys = use_api(move |api, token| async move {
+        if governs {
+            api.api_keys(&token).await
+        } else {
+            Ok(Vec::new())
         }
     });
     let mut error = use_signal(|| None::<String>);
@@ -317,7 +294,8 @@ pub fn SarifSources() -> Element {
     let refused = move |what: Text, failure: &ApiFailure| {
         format!("{} {}", what.get(l), failure_text(l, failure))
     };
-    let names = repositories.read().clone().unwrap_or_default();
+    // The table shows an id where a name could not be read; the declaration waits for them (below).
+    let names = repositories.loaded().unwrap_or_default();
 
     let declare = {
         let api = api.clone();
@@ -401,18 +379,12 @@ pub fn SarifSources() -> Element {
                     action: Text::CommonDelete.get(l).to_owned(),
                     on_confirm: confirm.clone(), on_cancel: move |()| removing.set(None) }
             }
-            match &*sources.read() {
-                None => rsx! { p { {Text::CommonLoading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {refused(Text::SarifSourcesErrorLoad, failure)} } },
-                Some(Ok(rows)) => rsx! { SourceTable { lang: l, rows: rows.clone(), repositories: names.clone(), governs, on_action: act.clone() } },
-            }
+            {Loaded::of(l, sources).worded(|failure| refused(Text::SarifSourcesErrorLoad, failure)).show(|rows| rsx! { SourceTable { lang: l, rows: rows.clone(), repositories: names.clone(), governs, on_action: act.clone() } })}
             if governs {
                 h2 { {Text::SarifSourcesHeaderDeclare.get(l)} }
-                match &*keys.read() {
-                    None => rsx! { p { {Text::CommonLoading.get(l)} } },
-                    Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {refused(Text::ApiKeysErrorLoad, failure)} } },
-                    Some(Ok(all)) => rsx! { DeclareSourceForm { lang: l, keys: all.clone(), repositories: names.clone(), on_declare: declare.clone() } },
-                }
+                {Loaded::of(l, keys).worded(|failure| refused(Text::ApiKeysErrorLoad, failure)).show(|all| {
+                    Loaded::of(l, repositories).show(|named| rsx! { DeclareSourceForm { lang: l, keys: all.clone(), repositories: named.clone(), on_declare: declare.clone() } })
+                })}
             }
         }
     }

@@ -179,6 +179,7 @@ pub async fn revoke(
     if !store::delete(&state.db, id).await? {
         return Err(not_found());
     }
+    state.verified_keys.forget(&id.to_string());
     state
         .audit(caller.record(
             AuditOperation::ApiKeyDeleted,

@@ -234,7 +234,7 @@ async fn patient_connect(url: &str, max_connections: u32) -> Result<Database> {
     let mut attempt = 0;
     loop {
         match Database::connect(url, max_connections).await {
-            Err(crate::StorageError::Database(sqlx::Error::PoolTimedOut)) if attempt < 3 => {
+            Err(crate::StorageError::Busy(crate::Busy::PoolExhausted)) if attempt < 3 => {
                 attempt += 1;
                 tokio::time::sleep(std::time::Duration::from_secs(1)).await;
             }

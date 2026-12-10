@@ -2,6 +2,7 @@
 //! of four-eyes, a team's own channel.
 
 use super::{Api, ApiResult};
+use crate::session::Credential;
 use serde::{Deserialize, Serialize};
 use vectispire_domain::account_admin::AccountSummary;
 use vectispire_domain::account_requests::{AccountRequestListing, AccountRequestView};
@@ -50,8 +51,14 @@ impl Api {
             secret: Some(secret),
             code: Some(code),
         };
-        self.post("/api/v1/auth/mfa/enable", &body, Some(token))
-            .await
+        // A wrong password is a `401` too: it answers the proof, the session stands.
+        self.send_as(
+            self.http
+                .post(self.url("/api/v1/auth/mfa/enable"))
+                .json(&body),
+            Credential::Proving(token),
+        )
+        .await
     }
 
     pub async fn mfa_disable(&self, token: &str, code: String) -> ApiResult<MfaDisabled> {

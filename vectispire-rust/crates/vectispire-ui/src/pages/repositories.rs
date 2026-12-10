@@ -8,6 +8,7 @@ use super::failure_text;
 use super::targets::{
     ProjectFiling, RepositoryDraft, RepositoryForm, RepositoryTable, TargetAction, deletion_body,
 };
+use super::{Loaded, LoadedValue, use_api};
 use crate::api::Api;
 use crate::app::{Route, use_lang};
 use crate::i18n::{Text, fill};
@@ -30,45 +31,24 @@ pub fn Repositories() -> Element {
     let api = use_context::<Api>();
     let administers = session().is_some_and(|s| s.can_administer());
     let token = move || session().map(|s| s.token).unwrap_or_default();
-    let mut list = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.repositories(&token).await }
-        }
-    });
+    let mut list = use_api(move |api, token| async move { api.repositories(&token).await });
     // Asked only of an administrator, who alone may attach one; never a secret in it.
-    let choices = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move {
-                if administers {
-                    api.credential_choices(&token).await.unwrap_or_default()
-                } else {
-                    CredentialChoices::default()
-                }
-            }
+    let choices = use_api(move |api, token| async move {
+        if administers {
+            api.credential_choices(&token).await
+        } else {
+            Ok(CredentialChoices::default())
         }
     });
     let mut editing = use_signal(|| None::<Editing>);
     let mut draft = use_signal(RepositoryDraft::default);
     let mut confirming = use_signal(|| None::<i64>);
     // The projects a target may be filed into, asked only of an administrator.
-    let projects = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move {
-                if administers {
-                    api.projects(&token).await.unwrap_or_default()
-                } else {
-                    Vec::new()
-                }
-            }
+    let projects = use_api(move |api, token| async move {
+        if administers {
+            api.projects(&token).await
+        } else {
+            Ok(Vec::new())
         }
     });
     let mut filing = use_signal(|| None::<i64>);
@@ -80,7 +60,9 @@ pub fn Repositories() -> Element {
         .and_then(|r| r.as_ref().ok())
         .cloned()
         .unwrap_or_default();
-    let choices_now = choices.read().clone().unwrap_or_default();
+    // The table names a credential by its id until the names are read; the form waits for them, or says why
+    // they could not be — an empty list would read as "no credential to attach".
+    let choices_now = choices.loaded().unwrap_or_default();
 
     let submit = {
         let api = api.clone();
@@ -177,9 +159,8 @@ pub fn Repositories() -> Element {
             filing.set(None);
             let api = api.clone();
             let project_name = projects
-                .read()
-                .as_ref()
-                .and_then(|all| all.iter().find(|p| p.id == project).map(|p| p.name.clone()))
+                .loaded()
+                .and_then(|all| all.into_iter().find(|p| p.id == project).map(|p| p.name))
                 .unwrap_or_default();
             spawn(async move {
                 let target = ScanTarget::Repository(RepositoryId(id));
@@ -244,22 +225,26 @@ pub fn Repositories() -> Element {
                 }
             }
             if let Some(mode) = editing() {
-                RepositoryForm { lang: l, draft: draft(), choices: choices_now.clone(),
+                {Loaded::of(l, choices).show(|read| rsx! {
+                RepositoryForm { lang: l, draft: draft(), choices: read.clone(),
                     editing: matches!(mode, Editing::Existing(_)),
                     on_change: move |next| draft.set(next),
                     on_submit: submit.clone(),
                     on_cancel: move |()| { editing.set(None); error.set(None); },
                 }
+                })}
             }
             if let Some(id) = filing() {
                 if let Some(row) = rows.iter().find(|r| r.id == id) {
+                    {Loaded::of(l, projects).show(|all| rsx! {
                     ProjectFiling { lang: l, name: row.display_name.clone(), current: row.project_id,
                         current_name: row.project_name.clone(),
-                        projects: projects.read().clone().unwrap_or_default(),
+                        projects: all.clone(),
                         on_file: { let mut refile = refile.clone(); let name = row.display_name.clone(); move |project| refile((id, project, true, name.clone())) },
                         on_remove: { let mut refile = refile.clone(); let name = row.display_name.clone(); move |project| refile((id, project, false, name.clone())) },
                         on_cancel: move |()| filing.set(None),
                     }
+                    })}
                 }
             }
             if let Some(id) = confirming() {
@@ -273,15 +258,9 @@ pub fn Repositories() -> Element {
                     }
                 }
             }
-            match &*list.read() {
-                None => rsx! { p { {Text::CommonLoading.get(l)} } },
-                Some(Err(failure)) => rsx! {
-                    p { class: "error", role: "alert", {Text::RepositoriesErrorLoad.get(l)} " " "{failure_text(l, failure)}" }
-                },
-                Some(Ok(rows)) => rsx! {
+            {Loaded::of(l, list).lead(Text::RepositoriesErrorLoad.get(l)).show(|rows| rsx! {
                     RepositoryTable { lang: l, rows: rows.clone(), choices: choices_now.clone(), administers, on_action: act.clone() }
-                },
-            }
+                })}
             if administers { super::Duplicates {} }
         }
     }

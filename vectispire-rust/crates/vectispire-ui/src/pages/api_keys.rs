@@ -9,6 +9,7 @@
 use super::admin::{Confirm, SecretOnce};
 use super::failure_text;
 use super::words::day;
+use super::{Loaded, use_api};
 use crate::api::{Api, ApiFailure};
 use crate::app::use_lang;
 use crate::i18n::{Lang, Text, fill};
@@ -206,22 +207,8 @@ pub fn ApiKeys() -> Element {
     let session = use_session();
     let api = use_context::<Api>();
     let token = move || session().map(|s| s.token).unwrap_or_default();
-    let mut keys = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.api_keys(&token).await }
-        }
-    });
-    let targets = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.key_targets(&token).await }
-        }
-    });
+    let mut keys = use_api(move |api, token| async move { api.api_keys(&token).await });
+    let targets = use_api(move |api, token| async move { api.key_targets(&token).await });
     let mut error = use_signal(|| None::<String>);
     // The secret, and nothing else holds it.
     let mut secret = use_signal(|| None::<String>);
@@ -280,18 +267,11 @@ pub fn ApiKeys() -> Element {
                     consequence: key.name.clone(), action: Text::CommonConfirm.get(l).to_owned(),
                     on_confirm: confirm.clone(), on_cancel: move |()| revoking.set(None) }
             }
-            match &*keys.read() {
-                None => rsx! { p { {Text::CommonLoading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {refused(Text::ApiKeysErrorLoad, failure)} } },
-                Some(Ok(rows)) => rsx! { ApiKeyTable { lang: l, rows: rows.clone(), on_revoke: move |key| revoking.set(Some(key)) } },
-            }
+            {Loaded::of(l, keys).worded(|failure| refused(Text::ApiKeysErrorLoad, failure)).show(|rows| rsx! { ApiKeyTable { lang: l, rows: rows.clone(), on_revoke: move |key| revoking.set(Some(key)) } })}
             h2 { {Text::ApiKeysModalTitle.get(l)} }
-            match &*targets.read() {
-                None => rsx! { p { {Text::CommonLoading.get(l)} } },
-                // Without the targets a key can still be issued, unrestricted.
-                Some(Err(_)) => rsx! { IssueKeyForm { lang: l, targets: KeyTargets::default(), on_issue: issue.clone() } },
-                Some(Ok(options)) => rsx! { IssueKeyForm { lang: l, targets: options.clone(), on_issue: issue.clone() } },
-            }
+            // Without the targets the form would offer no restriction, and a key meant for one repository would
+            // be issued for every one: the failure is said, and asked again, rather than the form shown bare.
+            {Loaded::of(l, targets).show(|options| rsx! { IssueKeyForm { lang: l, targets: options.clone(), on_issue: issue.clone() } })}
         }
     }
 }

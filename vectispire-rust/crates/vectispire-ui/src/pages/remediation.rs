@@ -2,12 +2,10 @@
 //! cannot close (so one line against hundreds of findings reads as the plan's admission, not a bug), and
 //! how long fixes take per severity — the share within the deadline, the median and the tail.
 
-use super::failure_text;
-use crate::api::Api;
+use super::{Loaded, use_api};
 use crate::app::use_lang;
 use crate::i18n::posture::{self as words, Words};
 use crate::i18n::{Lang, fill};
-use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_domain::posture::remediation::{
     HighImpactFix, RemediationCoverage, RemediationDistribution, SecurityDebtReport, UNPACKAGED,
@@ -129,47 +127,20 @@ pub fn DistributionTable(lang: Lang, distribution: RemediationDistribution) -> E
 #[component]
 pub fn Remediation() -> Element {
     let l = use_lang()();
-    let session = use_session();
-    let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
-    let debt = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.debt(&token).await }
-        }
-    });
-    let coverage = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.remediation_coverage(&token).await }
-        }
-    });
-    let distribution = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.remediation_distribution(&token, 90).await }
-        }
-    });
+    let debt = use_api(move |api, token| async move { api.debt(&token).await });
+    let coverage = use_api(move |api, token| async move { api.remediation_coverage(&token).await });
+    let distribution =
+        use_api(move |api, token| async move { api.remediation_distribution(&token, 90).await });
     rsx! {
         section {
             h1 { {Words::RemediationTitle.get(l)} }
             p { class: "subtitle", {Words::RemediationSubtitle.get(l)} }
-            match &*debt.read() {
-                None => rsx! { p { {Words::Loading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
-                Some(Ok(report)) => rsx! {
+            {Loaded::of(l, debt).show(|report| rsx! {
                     DebtSummary { lang: l, report: report.clone() }
                     FixesTable { lang: l, fixes: report.top_high_impact_fixes.clone() }
-                },
-            }
-            if let Some(Ok(coverage)) = &*coverage.read() { CoverageNote { lang: l, coverage: coverage.clone() } }
-            if let Some(Ok(distribution)) = &*distribution.read() { DistributionTable { lang: l, distribution: distribution.clone() } }
+                })}
+            {Loaded::of(l, coverage).pending(rsx! {}).show(|coverage| rsx! { CoverageNote { lang: l, coverage: coverage.clone() } })}
+            {Loaded::of(l, distribution).show(|distribution| rsx! { DistributionTable { lang: l, distribution: distribution.clone() } })}
         }
     }
 }

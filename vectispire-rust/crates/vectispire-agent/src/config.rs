@@ -48,7 +48,8 @@ pub struct AgentConfig {
 pub struct Timing {
     /// How long the control plane is asked to hold a claim open.
     pub claim_wait: Duration,
-    /// The wait after a claim that failed — the network, a 5xx — before the next.
+    /// The first wait after a claim that failed — the network, a 5xx — before the next; each further
+    /// failure in a row doubles it, up to [`RETRY_BACKOFF_CEILING`] (or this, when longer), with jitter.
     pub retry_delay: Duration,
     /// The interval between two signs of life of a running scan: well under the lease (twenty
     /// minutes by default), so one missed beat cannot expire a scan that progresses.
@@ -56,7 +57,16 @@ pub struct Timing {
     /// How stale the executor's answer may be before a claim asks it again — Java's fixed fifteen
     /// seconds, not a setting: the claim's own wait is longer.
     pub executor_probe: Duration,
+    /// `VECTISPIRE_AGENT_DRAIN_TIMEOUT`: how long a stop waits for the running scans before it interrupts
+    /// them and reports each a transient failure, which puts it back in the queue at once. Java waited
+    /// with no bound, a step being fifteen minutes: the orchestrator's kill came first, and the scans
+    /// lay under their leases for twenty minutes more, reported by nobody.
+    pub drain: Duration,
 }
+
+/// How far the wait after failed claims grows: an outage of an hour is retried every two minutes, not
+/// hammered every ten seconds by every agent at once, nor left unnoticed for a quarter of an hour.
+pub const RETRY_BACKOFF_CEILING: Duration = Duration::from_secs(120);
 
 impl Default for Timing {
     fn default() -> Self {
@@ -65,6 +75,9 @@ impl Default for Timing {
             retry_delay: Duration::from_secs(10),
             heartbeat: Duration::from_secs(60),
             executor_probe: Duration::from_secs(15),
+            // A minute for a scan near its end; the orchestrator's grace must exceed it and the reports'
+            // fifteen seconds (Kubernetes kills after thirty by default), or the kill comes first.
+            drain: Duration::from_secs(60),
         }
     }
 }
@@ -89,6 +102,11 @@ const RETRY_DELAY: Bounds = Bounds {
 const HEARTBEAT: Bounds = Bounds {
     floor: Duration::from_secs(5),
     ceiling: Duration::from_secs(600),
+};
+const DRAIN: Bounds = Bounds {
+    floor: Duration::from_secs(1),
+    // Two scanner timeouts: a stop is not to wait longer than a step can.
+    ceiling: Duration::from_secs(30 * 60),
 };
 
 impl AgentConfig {
@@ -197,6 +215,14 @@ impl AgentConfig {
                     &HEARTBEAT,
                 )?,
                 executor_probe: defaults.executor_probe,
+                drain: duration(
+                    [
+                        "VECTISPIRE_AGENT_DRAIN_TIMEOUT",
+                        "VECTISPIRE_AGENT_DRAIN_TIMEOUT",
+                    ],
+                    defaults.drain,
+                    &DRAIN,
+                )?,
             },
         })
     }
@@ -341,6 +367,32 @@ mod tests {
         assert!(config(&[base[0], base[1], ("VECTISPIRE_AGENT_HEARTBEAT", "4s")]).is_err());
         assert!(config(&[base[0], base[1], ("VECTISPIRE_AGENT_HEARTBEAT", "500ms")]).is_err());
         assert!(config(&[base[0], base[1], ("VECTISPIRE_AGENT_HEARTBEAT", "soon")]).is_err());
+        assert!(
+            config(&[
+                base[0],
+                base[1],
+                ("VECTISPIRE_AGENT_DRAIN_TIMEOUT", "500ms")
+            ])
+            .is_err()
+        );
+        assert_eq!(
+            config(&[base[0], base[1]]).expect("valid").timing.drain,
+            Duration::from_secs(60)
+        );
+        assert_eq!(
+            config(&[base[0], base[1], ("VECTISPIRE_AGENT_DRAIN_TIMEOUT", "2m")])
+                .expect("valid")
+                .timing
+                .drain,
+            Duration::from_secs(120)
+        );
+        assert_eq!(
+            config(&[base[0], base[1], ("VECTISPIRE_AGENT_DRAIN_TIMEOUT", "3h")])
+                .expect("valid")
+                .timing
+                .drain,
+            DRAIN.ceiling
+        );
         let c = config(&[
             base[0],
             base[1],

@@ -37,7 +37,11 @@ published keys — and a test calls every route without a credential to check it
 | Refused bearer credentials (session tokens, API keys, the SCIM token) | 60 / 5 min (`VECTISPIRE_BEARER_FAILURES_PER_WINDOW`, `_WINDOW`); only failures, only requests carrying one | per address (/64 in IPv6) | 429, `Retry-After`, `retryAfterSeconds`; one `ACCESS_DENIED` entry when the budget empties, signalled to the SIEM (`BEARER_TOKEN_THROTTLED`) |
 | Requests of an integration API key | 600 / minute unless `VECTISPIRE_API_KEY_REQUESTS_PER_MINUTE` says otherwise | per key, per process | 429 |
 | Tracker webhook deliveries | 300 / minute | per address (/64 in IPv6), before any secret is read | 429, `Retry-After`; refusals audited sparingly |
-| Concurrent Argon2 derivations | 4, 10 s wait | process | 503, `Retry-After: 5` |
+| Concurrent Argon2 derivations | 4, 10 s wait; an API key verified within the last minute is not derived again (its row is still read on every request) | process | 503, `Retry-After: 5` |
+| Requests in flight | 1,024 (`VECTISPIRE_MAX_CONCURRENT_REQUESTS`); the health probe never shed | process | 503, `Retry-After: 1`, at once |
+| A request's duration | 60 s (`VECTISPIRE_REQUEST_TIMEOUT`, above the agents' 30 s long poll); 10 min for the documents rendered and the uploads (`VECTISPIRE_LONG_REQUEST_TIMEOUT`, `pipeline::LONG_ROUTES`); a change past it carried out to its end, its answer abandoned | route | 503 problem |
+| A statement of the serving pool | 5 min (`VECTISPIRE_DB_STATEMENT_TIMEOUT`, `0` none): PostgreSQL `statement_timeout`, MySQL `max_execution_time` (read-only `select`s only); the migrations have none | connection | 503 problem |
+| A free database connection | 10 s | pool | 503, `Retry-After: 5` |
 | Request body | 1 MiB unless the route sets its own (a checklist workbook 10 MiB, a checklist proof 25 MiB, each import its own) | route | 413 |
 | Page size | 1 to 500 on a page boundary (`ListWindow`), on every list of the interface's routes — anything else refused, never cut | route | 400 |
 
@@ -215,7 +219,7 @@ The agent has no way to the database: no database crate is in its build graph
 
 | Layer | What | Where | Format |
 |---|---|---|---|
-| Control plane, process | start-up, migrations, unexpected failures (with a correlation id), a broken audit chain, the database unreachable, deliveries abandoned | standard output | JSON (`tracing`) |
+| Control plane, process | start-up, migrations, every request answered (method, matched route, request id, caller, status, latency), unexpected failures and panics (the request id as correlation id), background jobs that panicked and were restarted, a broken audit chain, the database unreachable, deliveries abandoned | standard output | JSON (`tracing`) |
 | Control plane, audit | sign-ins succeeded, failed and blocked, second-factor events, password changes, account, grant, key, agent, setting and integration changes, triage decisions, imports and their refusals, exports, sign-offs, access refused | `t_audit_log`, chained | typed columns, UTC |
 | Control plane, SIEM | the security events of `SecurityEventType`, from the audit entries that signal them and the transactions that cause them | the collector: CEF over HTTP, or syslog over UDP, TCP or TLS, through the outbox | CEF |
 | Agent | announcement, contract refusal, plain-text link, scans | standard output | JSON (`tracing`) |

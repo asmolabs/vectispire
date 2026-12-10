@@ -4,8 +4,9 @@ use super::failure_text;
 use crate::api::Api;
 use crate::app::use_lang;
 use crate::i18n::access::AccessWords;
-use crate::i18n::{Lang, Text};
-use crate::session::{Session, use_session};
+use crate::i18n::shell::Words as ShellWords;
+use crate::i18n::{KnownProblem, Lang, Text};
+use crate::session::{Session, SessionNotice, use_notice, use_session};
 use dioxus::prelude::*;
 use vectispire_domain::api::SignInMethods;
 use vectispire_domain::oidc::Refusal;
@@ -50,6 +51,7 @@ fn location() -> (String, String) {
 #[component]
 pub fn Login() -> Element {
     let mut session = use_session();
+    let notice = use_notice();
     let l = use_lang()();
     let api = use_context::<Api>();
     let mut username = use_signal(String::new);
@@ -130,7 +132,7 @@ pub fn Login() -> Element {
                     }
                     Err(failure) => {
                         code_with_password.set(String::new());
-                        budget_spent.set(failure.code.as_deref() == Some("account-throttled"));
+                        budget_spent.set(failure.known() == Some(KnownProblem::AccountThrottled));
                         error.set(Some(failure_text(l, &failure)));
                     }
                 }
@@ -189,6 +191,7 @@ pub fn Login() -> Element {
         section { class: "sign-in",
             h1 { "Vectispire" }
             p { {Text::AuthLoginSubtitle.get(l)} }
+            SessionNoticeLine { lang: l, notice: notice() }
             if !password_offered(offered.as_ref()) {
                 p { class: "notice", {AccessWords::SsoOnly.get(l)} }
                 if let Some(message) = error() {
@@ -216,6 +219,17 @@ pub fn Login() -> Element {
             }
             ProviderChoice { lang: l, methods: offered, start }
         }
+    }
+}
+
+/// Why the sign-in is in the page's place: the session the server stopped accepting. A pure component.
+#[component]
+pub fn SessionNoticeLine(lang: Lang, notice: Option<SessionNotice>) -> Element {
+    match notice {
+        Some(SessionNotice::Expired) => rsx! {
+            p { class: "notice", role: "status", {ShellWords::SessionExpired.get(lang)} }
+        },
+        None => rsx! {},
     }
 }
 

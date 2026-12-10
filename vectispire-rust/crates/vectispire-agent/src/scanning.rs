@@ -12,8 +12,10 @@
 //! | [`dependencies`], [`vulnerability_db`], [`secrets`], [`iac`], [`sast`], [`plugins`] | each analysis: its command line, and its output read into [`vectispire_domain::scan_artifacts`] |
 //! | [`api_discovery`], [`manifest`], [`census`], [`config_files`], [`source_files`] | what this process reads of the tree itself |
 //! | [`rules`], [`images`], [`paths`], [`workspace`] | what every step shares |
+//! | [`budget`] | how much output every scan together may hold in memory |
 
 pub mod api_discovery;
+pub mod budget;
 pub mod census;
 pub mod clone;
 pub mod config_files;
@@ -40,6 +42,7 @@ use crate::executor::{Assignment, ExecutionError, Executor, Probe, Supplies};
 use docker::Docker;
 use kubernetes::KubernetesExecutor;
 use runner::ContainerExecutor;
+use vectispire_domain::agent::AgentId;
 use vectispire_domain::scan_artifacts::ScanArtifacts;
 
 /// The executor the configuration chose, once at start — Java's `ExecutorChoice`.
@@ -63,7 +66,8 @@ impl Chosen {
         match &config.kind {
             ExecutorKind::Docker => {
                 let docker = Docker::from_env(env, container::Limits::default_for_host())
-                    .map_err(|refused| refused.to_string())?;
+                    .map_err(|refused| refused.to_string())?
+                    .with_budget(config.budget.clone());
                 Ok(Self::Docker(Box::new(ContainerExecutor::new(
                     "docker",
                     docker,
@@ -71,7 +75,9 @@ impl Chosen {
                 ))))
             }
             ExecutorKind::Kubernetes(settings) => {
-                let executor = KubernetesExecutor::start(settings.as_ref().clone(), env).await?;
+                let executor = KubernetesExecutor::start(settings.as_ref().clone(), env)
+                    .await?
+                    .with_budget(config.budget.clone());
                 Ok(Self::Kubernetes(Box::new(ContainerExecutor::new(
                     "kubernetes",
                     executor,
@@ -94,6 +100,14 @@ impl Executor for Chosen {
         match self {
             Self::Docker(executor) => executor.probe().await,
             Self::Kubernetes(executor) => executor.probe().await,
+        }
+    }
+
+    /// Docker labels its containers with the agent's id and sweeps what a previous run left; Kubernetes
+    /// swept at its start already, by the agent's name, which its network policy selects on.
+    async fn adopt(&self, agent: &AgentId) {
+        if let Self::Docker(executor) = self {
+            executor.containers().adopt(&agent.to_string()).await;
         }
     }
 

@@ -6,6 +6,7 @@
 
 use super::failure_text;
 use super::words::day;
+use super::{Loaded, LoadedValue, use_api, use_api_when};
 use crate::api::{Api, ApiFailure};
 use crate::app::use_lang;
 use crate::i18n::configuration::Words;
@@ -210,27 +211,9 @@ pub fn Plugins() -> Element {
     let governs = role.is_some_and(Role::governs_platform);
     let reads_governance = role.is_some_and(Role::can_read_governance);
     let approves = role.is_some_and(Role::can_write_governance);
-    let mut plugins = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.plugins(&token).await }
-        }
-    });
-    let mut reports = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move {
-                if reads_governance {
-                    api.report_plugins(&token).await.map(Some)
-                } else {
-                    Ok(None)
-                }
-            }
-        }
+    let mut plugins = use_api(move |api, token| async move { api.plugins(&token).await });
+    let mut reports = use_api_when(move |api, token| {
+        reads_governance.then_some(async move { api.report_plugins(&token).await })
     });
     let mut projects = use_signal(|| None::<(String, Vec<String>)>);
     let mut asked = use_signal(|| None::<Asked>);
@@ -352,12 +335,12 @@ pub fn Plugins() -> Element {
             let id = document["id"].as_str().map(str::to_owned);
             let which = registry();
             let known = match which {
-                Registry::Scanner => {
-                    matches!(&*plugins.read(), Some(Ok(rows)) if rows.iter().any(|p| Some(&p.id) == id.as_ref()))
-                }
-                Registry::Report => {
-                    matches!(&*reports.read(), Some(Ok(Some(rows))) if rows.iter().any(|p| Some(&p.id) == id.as_ref()))
-                }
+                Registry::Scanner => plugins
+                    .loaded()
+                    .is_some_and(|rows| rows.iter().any(|p| Some(&p.id) == id.as_ref())),
+                Registry::Report => reports
+                    .loaded()
+                    .is_some_and(|rows| rows.iter().any(|p| Some(&p.id) == id.as_ref())),
             };
             let existing = id.filter(|_| known);
             let api = api.clone();
@@ -395,11 +378,7 @@ pub fn Plugins() -> Element {
                     }
                 }
             }
-            match &*plugins.read() {
-                None => rsx! { p { {Words::CommonLoading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {refused(Words::PluginsErrorLoad, failure)} } },
-                Some(Ok(rows)) => rsx! { PluginTable { lang: l, rows: rows.clone(), governs, reads_projects: reads_governance, on_action: act.clone() } },
-            }
+            {Loaded::of(l, plugins).worded(|failure| refused(Words::PluginsErrorLoad, failure)).show(|rows| rsx! { PluginTable { lang: l, rows: rows.clone(), governs, reads_projects: reads_governance, on_action: act.clone() } })}
             if let Some((id, names)) = projects() {
                 aside { class: "detail",
                     h3 { {Words::PluginsProjects.get(l)} " — " code { "{id}" } }
@@ -410,11 +389,7 @@ pub fn Plugins() -> Element {
             if reads_governance {
                 h2 { {Words::ReportPluginsTitle.get(l)} }
                 p { class: "subtitle", {Words::ReportPluginsSubtitle.get(l)} }
-                match &*reports.read() {
-                    Some(Ok(Some(rows))) => rsx! { ReportPluginTable { lang: l, rows: rows.clone(), governs, approves, on_action: report_act.clone() } },
-                    Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {refused(Words::PluginsErrorLoad, failure)} } },
-                    _ => rsx! { p { {Words::CommonLoading.get(l)} } },
-                }
+                {Loaded::asked(l, reports).worded(|failure| refused(Words::PluginsErrorLoad, failure)).show(|rows| rsx! { ReportPluginTable { lang: l, rows: rows.clone(), governs, approves, on_action: report_act.clone() } })}
             }
             if governs {
                 h2 { {Words::PluginsRegisterTitle.get(l)} }

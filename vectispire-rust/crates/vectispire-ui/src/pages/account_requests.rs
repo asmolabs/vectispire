@@ -5,8 +5,8 @@
 //! server words it (an approver the requester administered, a request gone stale).
 
 use super::admin::role_label;
-use super::failure_text;
 use super::words::day;
+use super::{Loaded, failure_text, use_api};
 use crate::api::Api;
 use crate::i18n::access::AccessWords;
 use crate::i18n::{Lang, Text, fill};
@@ -112,14 +112,9 @@ pub fn PendingRequests(
     let session = use_session();
     let api = use_context::<Api>();
     let token = move || session().map(|s| s.token).unwrap_or_default();
-    let mut requests = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            let _ = generation;
-            async move { api.account_requests(&token).await }
-        }
+    let mut requests = use_api(move |api, token| {
+        let _ = generation;
+        async move { api.account_requests(&token).await }
     });
     let mut error = use_signal(|| None::<String>);
     let act = move |action: RequestAction| {
@@ -148,22 +143,22 @@ pub fn PendingRequests(
             on_decided.call(());
         });
     };
-    let listing = requests.read().clone();
-    match listing {
-        None => rsx! {},
-        Some(Err(failure)) => rsx! {
-            p { class: "error", role: "alert", {AccessWords::RequestsErrorLoad.get(l)} " " {failure_text(l, &failure)} }
-        },
-        Some(Ok(listing)) if listing.requests.is_empty() && error().is_none() => rsx! {},
-        Some(Ok(listing)) => rsx! {
-            section { class: "panel pending-requests",
-                h2 { {AccessWords::RequestsTitle.get(l)} " (" "{listing.total}" ")" }
-                p { class: "hint", {AccessWords::RequestsSubtitle.get(l)} }
-                if let Some(message) = error() {
-                    p { class: "error", role: "alert", "{message}" }
-                }
-                RequestTable { lang: l, rows: listing.requests, own_id, on_action: act }
+    Loaded::of(l, requests)
+        .lead(AccessWords::RequestsErrorLoad.get(l))
+        .pending(rsx! {})
+        .show(|listing| {
+            if listing.requests.is_empty() && error().is_none() {
+                return rsx! {};
             }
-        },
-    }
+            rsx! {
+                section { class: "panel pending-requests",
+                    h2 { {AccessWords::RequestsTitle.get(l)} " (" "{listing.total}" ")" }
+                    p { class: "hint", {AccessWords::RequestsSubtitle.get(l)} }
+                    if let Some(message) = error() {
+                        p { class: "error", role: "alert", "{message}" }
+                    }
+                    RequestTable { lang: l, rows: listing.requests.clone(), own_id, on_action: act }
+                }
+            }
+        })
 }

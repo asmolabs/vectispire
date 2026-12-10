@@ -368,6 +368,53 @@ jobs:
           KEEP: '0'
         run: ./scripts/test-kubernetes.sh
 
+  # **The Docker executor against a real daemon** — the one every default installation runs, and until this job
+  # the one no pipeline ran: its suite (`--features docker-tests`) and the control plane's real-container suites
+  # (`--features agent-docker-tests`: a repository scanned end to end by the agent and by the built-in worker, a
+  # report plugin verified and run closed) were run by hand only. On the runner's own daemon, as `kubernetes`
+  # runs k3s; the pinned scanner images, by digest, and MySQL 9.4 started by test-databases.sh. Every push: the
+  # closed shape, the non-root rule, the sweep of a crashed agent's containers and the removal of a dropped run's
+  # are properties of the executor, and a unit test of a request body proves none of them.
+  docker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: vectispire-rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No job pushes: the token is not left in .git/config for a build script or a test to read.
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            vectispire-rust/target
+          key: rust-docker-${{ runner.os }}-${{ hashFiles('vectispire-rust/Cargo.lock', 'vectispire-rust/rust-toolchain.toml') }}
+          restore-keys: rust-docker-${{ runner.os }}-
+      # The matcher's database, some 3 GB, downloaded at most once a week rather than on every push; the agent
+      # replaces a generation that has aged out itself, as it does on a host.
+      - name: this week
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/vectispire-vulnerability-db
+          key: rust-docker-grype-db-${{ steps.week.outputs.week }}
+          restore-keys: rust-docker-grype-db-
+      - name: the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: without the Java tree
+        run: rm -rf ../vectispire-java
+      # The same script a developer runs; without the daemon or the database the suites fail, they never skip.
+      - name: the Docker executor's suites
+        env:
+          TMPDIR: /tmp
+        run: ./scripts/test-docker.sh
+
   # **Key custody in HashiCorp Vault Transit against a real Vault** (crates/vectispire-server/tests/vault.rs):
   # Vault in dev mode as a service — by tag and digest, as every image — Transit enabled by the script, and the
   # suite sealing, opening, rotating, refusing an unreachable Vault and a revoked token, and opening a value

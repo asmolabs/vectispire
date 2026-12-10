@@ -1,5 +1,6 @@
 //! The container probe. Anonymous by design: a probe holds no session. It says up or down and
-//! nothing else — a metrics page names internal structure and is not for whoever reaches the port.
+//! nothing else — a metrics page names internal structure and is not for whoever reaches the port. Down when
+//! the database does not answer, and when a background job is crash-looping (`maintenance::JobHealth`).
 
 use crate::state::AppState;
 use axum::Json;
@@ -7,7 +8,24 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use vectispire_domain::api::Health;
 
+/// `UP` while the database answers and no background job is crash-looping; `DOWN` (503) otherwise. The shape
+/// is Java's (`{"status":…}`), the external contract's: what failed is said in the log, never to the probe.
 pub async fn health(State(state): State<AppState>) -> (StatusCode, Json<Health>) {
+    let down = || {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(Health {
+                status: "DOWN".to_owned(),
+            }),
+        )
+    };
+    let failing = state.jobs.failing();
+    if !failing.is_empty() {
+        // A relay or a lease reclaim that keeps panicking leaves the instance serving requests and doing none
+        // of what they queue: that is not an instance to route to.
+        tracing::warn!(jobs = ?failing, "health: background jobs are failing");
+        return down();
+    }
     match state.db.ping().await {
         Ok(()) => (
             StatusCode::OK,
@@ -17,12 +35,7 @@ pub async fn health(State(state): State<AppState>) -> (StatusCode, Json<Health>)
         ),
         Err(error) => {
             tracing::warn!(%error, "health: the database does not answer");
-            (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(Health {
-                    status: "DOWN".to_owned(),
-                }),
-            )
+            down()
         }
     }
 }

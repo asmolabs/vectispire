@@ -9,6 +9,7 @@
 use super::admin::Confirm;
 use super::failure_text;
 use super::words::day;
+use super::{Loaded, use_api};
 use crate::api::{Api, ApiFailure};
 use crate::app::use_lang;
 use crate::i18n::integrations::Words;
@@ -414,14 +415,7 @@ pub fn ForgeConnections() -> Element {
     let session = use_session();
     let api = use_context::<Api>();
     let token = move || session().map(|s| s.token).unwrap_or_default();
-    let mut rows = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.forge_connections(&token).await }
-        }
-    });
+    let mut rows = use_api(move |api, token| async move { api.forge_connections(&token).await });
     let mut error = use_signal(|| None::<String>);
     let mut notice = use_signal(|| None::<String>);
     let mut asking = use_signal(|| None::<Asking>);
@@ -661,11 +655,7 @@ pub fn ForgeConnections() -> Element {
                 },
                 None => rsx! {},
             }
-            match &*rows.read() {
-                None => rsx! { p { "…" } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {Words::ForgesErrorLoad.get(l)} " " "{failure_text(l, failure)}" } },
-                Some(Ok(rows)) => rsx! { ForgeConnectionTable { lang: l, rows: rows.clone(), on_action: act } },
-            }
+            {Loaded::of(l, rows).lead(Words::ForgesErrorLoad.get(l)).show(|rows| rsx! { ForgeConnectionTable { lang: l, rows: rows.clone(), on_action: act } })}
             if let Some(current) = importing() {
                 section { class: "import",
                     h2 { {fill(Words::SelectionTitle.get(l), &[("id", &current.discovery.to_string())])} }

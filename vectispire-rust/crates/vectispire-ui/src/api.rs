@@ -16,6 +16,8 @@ pub use owasp::OwaspScope;
 
 pub use access::AccountOutcome;
 
+use crate::i18n::KnownProblem;
+use crate::session::{Credential, SessionEnd};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use vectispire_domain::account_admin::{
@@ -108,6 +110,69 @@ pub struct ApiFailure {
     pub code: Option<String>,
     /// The English fallback.
     pub detail: String,
+    /// What the problem states beside its sentence, quoted by the French one.
+    pub facts: Facts,
+}
+
+impl ApiFailure {
+    /// A failure with nothing but its status and sentence: unreachable, or an answer that was no problem.
+    #[must_use]
+    pub fn plain(status: u16, detail: impl Into<String>) -> Self {
+        Self {
+            status,
+            code: None,
+            detail: detail.into(),
+            facts: Facts::default(),
+        }
+    }
+
+    /// The code, read once into what the interface knows; `None` for none, or one it does not know.
+    #[must_use]
+    pub fn known(&self) -> Option<KnownProblem> {
+        self.code.as_deref().and_then(KnownProblem::from_wire)
+    }
+}
+
+/// The members a problem carries that a French sentence quotes (`retryAfterSeconds`, `correlationId`, the
+/// `integration` an `integration-disabled` names). Read with the problem: before, they were not, and the
+/// French interface showed their placeholders.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Facts {
+    pub retry_after_seconds: Option<u64>,
+    pub correlation_id: Option<String>,
+    pub integration: Option<String>,
+}
+
+impl Facts {
+    /// The facts as `fill` takes them, each under the name the problem gives it.
+    #[must_use]
+    pub fn named(&self) -> Vec<(&'static str, String)> {
+        [
+            (
+                "retryAfterSeconds",
+                self.retry_after_seconds.map(|s| s.to_string()),
+            ),
+            ("correlationId", self.correlation_id.clone()),
+            ("integration", self.integration.clone()),
+        ]
+        .into_iter()
+        .filter_map(|(name, value)| value.map(|value| (name, value)))
+        .collect()
+    }
+}
+
+impl From<&Problem> for Facts {
+    fn from(problem: &Problem) -> Self {
+        Self {
+            retry_after_seconds: problem.retry_after_seconds,
+            correlation_id: problem.correlation_id.clone(),
+            integration: problem
+                .members
+                .get("integration")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned),
+        }
+    }
 }
 
 pub type ApiResult<T> = Result<T, ApiFailure>;
@@ -132,6 +197,8 @@ pub fn origin() -> String {
 pub struct Api {
     base: String,
     http: reqwest::Client,
+    /// Where a `401` on the session's token signs out; `None` outside the application (a test's client).
+    end: Option<SessionEnd>,
 }
 
 impl Default for Api {
@@ -139,53 +206,96 @@ impl Default for Api {
         Self {
             base: origin(),
             http: reqwest::Client::new(),
+            end: None,
         }
     }
 }
 
+/// The server could not be reached, or its answer could not be read.
+fn unreadable(status: u16, error: &reqwest::Error) -> ApiFailure {
+    ApiFailure::plain(status, error.to_string())
+}
+
 impl Api {
+    /// The client of the application, which signs out the session the server stopped accepting.
+    #[must_use]
+    pub fn ending(end: SessionEnd) -> Self {
+        Self {
+            end: Some(end),
+            ..Self::default()
+        }
+    }
+
+    /// **Every request goes through here**: the credential presented, and the session's end when the
+    /// answer says the server no longer knows it. A screen sees the `401` as any failure, but by then the
+    /// shell has already put the sign-in in its place.
+    async fn exchange(
+        &self,
+        request: reqwest::RequestBuilder,
+        credential: Credential<'_>,
+    ) -> ApiResult<reqwest::Response> {
+        let request = match credential.token() {
+            Some(token) => request.bearer_auth(token),
+            None => request,
+        };
+        let response = request.send().await.map_err(|e| unreadable(0, &e))?;
+        if let (Some(end), Some(token)) =
+            (self.end, credential.ended_by(response.status().as_u16()))
+        {
+            end.expired(token);
+        }
+        Ok(response)
+    }
+
+    /// A problem document read into a failure; anything else, its first 200 characters.
+    fn refusal(status: u16, text: &str) -> ApiFailure {
+        match serde_json::from_str::<Problem>(text) {
+            Ok(problem) => ApiFailure {
+                status,
+                facts: Facts::from(&problem),
+                code: problem.code,
+                detail: problem.detail.unwrap_or_default(),
+            },
+            Err(_) => ApiFailure::plain(status, text.chars().take(200).collect::<String>()),
+        }
+    }
+
     async fn send<T: DeserializeOwned>(
         &self,
         request: reqwest::RequestBuilder,
         token: Option<&str>,
     ) -> ApiResult<T> {
-        let request = match token {
-            Some(token) => request.bearer_auth(token),
-            None => request,
-        };
-        let response = request.send().await.map_err(|e| ApiFailure {
-            status: 0,
-            code: None,
-            detail: e.to_string(),
-        })?;
+        let credential = token.map_or(Credential::Anonymous, Credential::Session);
+        self.send_as(request, credential).await
+    }
+
+    async fn send_as<T: DeserializeOwned>(
+        &self,
+        request: reqwest::RequestBuilder,
+        credential: Credential<'_>,
+    ) -> ApiResult<T> {
+        let response = self.exchange(request, credential).await?;
         let status = response.status().as_u16();
         if (200..300).contains(&status) {
             if status == 204 {
-                return serde_json::from_str("null").map_err(|e| ApiFailure {
-                    status,
-                    code: None,
-                    detail: e.to_string(),
-                });
+                return serde_json::from_str("null")
+                    .map_err(|e| ApiFailure::plain(status, e.to_string()));
             }
-            return response.json().await.map_err(|e| ApiFailure {
-                status,
-                code: None,
-                detail: e.to_string(),
-            });
+            return response.json().await.map_err(|e| unreadable(status, &e));
         }
         let text = response.text().await.unwrap_or_default();
-        Err(match serde_json::from_str::<Problem>(&text) {
-            Ok(problem) => ApiFailure {
-                status,
-                code: problem.code,
-                detail: problem.detail.unwrap_or_default(),
-            },
-            Err(_) => ApiFailure {
-                status,
-                code: None,
-                detail: text.chars().take(200).collect(),
-            },
-        })
+        Err(Self::refusal(status, &text))
+    }
+
+    /// A text answer — a CSV, a document shown as written — or the refusal.
+    async fn text(&self, request: reqwest::RequestBuilder, token: &str) -> ApiResult<String> {
+        let response = self.exchange(request, Credential::Session(token)).await?;
+        let status = response.status().as_u16();
+        let text = response.text().await.map_err(|e| unreadable(status, &e))?;
+        if (200..300).contains(&status) {
+            return Ok(text);
+        }
+        Err(Self::refusal(status, &text))
     }
 
     fn url(&self, path: &str) -> String {
@@ -270,9 +380,9 @@ impl Api {
     }
 
     pub async fn logout(&self, token: &str) -> ApiResult<()> {
-        self.send(
+        self.send_as(
             self.http.delete(self.url("/api/v1/auth/session")),
-            Some(token),
+            Credential::Leaving(token),
         )
         .await
     }
@@ -287,8 +397,14 @@ impl Api {
             current_password: current,
             new_password: next,
         };
-        self.post("/api/v1/auth/change-password", &body, Some(token))
-            .await
+        // A wrong current password is a `401` too: it answers the proof, the session stands.
+        self.send_as(
+            self.http
+                .post(self.url("/api/v1/auth/change-password"))
+                .json(&body),
+            Credential::Proving(token),
+        )
+        .await
     }
 
     pub async fn repositories(&self, token: &str) -> ApiResult<Vec<RepositorySummary>> {
@@ -870,5 +986,166 @@ impl Api {
     pub async fn remove_source(&self, token: &str, id: i64) -> ApiResult<()> {
         self.delete(&format!("/api/v1/sarif-sources/{id}"), token)
             .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! The session's end, through the client and a server that answers: the decision is `Credential`'s,
+    //! the wiring is `exchange`'s, and only a real answer proves the second.
+
+    use super::Api;
+    use crate::session::{
+        Credential, NoticeSignal, Session, SessionEnd, SessionNotice, SessionSignal,
+    };
+    use dioxus::prelude::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::time::Duration;
+    use vectispire_domain::api::UserSummary;
+
+    #[test]
+    fn only_a_401_on_the_session_ends_it() {
+        assert_eq!(Credential::Session("t").ended_by(401), Some("t"));
+        for status in [0, 200, 204, 400, 403, 404, 409, 429, 500, 503] {
+            assert_eq!(Credential::Session("t").ended_by(status), None, "{status}");
+        }
+        // A wrong password at the sign-in, at the password change or at the enrolment; a sign-out.
+        assert_eq!(Credential::Anonymous.ended_by(401), None);
+        assert_eq!(Credential::Proving("t").ended_by(401), None);
+        assert_eq!(Credential::Leaving("t").ended_by(401), None);
+    }
+
+    /// One answer per connection, `count` times.
+    fn answering(status: u16, count: usize) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(count) {
+                let mut stream = stream.unwrap();
+                let mut request = [0_u8; 8192];
+                let _ = stream.read(&mut request);
+                let body = format!(
+                    r#"{{"type":"about:blank","title":"Refused","status":{status},"code":"authentication-required","detail":"Authentication required."}}"#
+                );
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status} Refused\r\ncontent-type: application/problem+json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        base
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Call {
+        Read,
+        ChangePassword,
+        SignOut,
+        SignIn,
+    }
+
+    #[component]
+    fn Probe(base: String, call: Call, token: String) -> Element {
+        let user = UserSummary {
+            username: "ada".to_owned(),
+            display_name: None,
+            role: "viewer".to_owned(),
+            must_change_password: false,
+            mfa_enabled: false,
+        };
+        let session: SessionSignal = use_signal(|| {
+            Some(Session {
+                token: "current".to_owned(),
+                user,
+            })
+        });
+        let notice: NoticeSignal = use_signal(|| None);
+        let mut answered = use_signal(|| false);
+        use_hook(move || {
+            let api = Api {
+                base,
+                http: reqwest::Client::new(),
+                end: Some(SessionEnd::new(session, notice)),
+            };
+            spawn(async move {
+                let _ = match call {
+                    Call::Read => api.repositories(&token).await.map(drop),
+                    Call::ChangePassword => api
+                        .change_password(&token, "old".to_owned(), "new".to_owned())
+                        .await
+                        .map(drop),
+                    Call::SignOut => api.logout(&token).await,
+                    Call::SignIn => api
+                        .login("ada".to_owned(), "wrong".to_owned(), None)
+                        .await
+                        .map(drop),
+                };
+                answered.set(true);
+            });
+        });
+        let signed_in = session.read().is_some();
+        let expired = notice() == Some(SessionNotice::Expired);
+        rsx! { p { "answered={answered()} signed_in={signed_in} expired={expired}" } }
+    }
+
+    fn after(status: u16, call: Call, token: &str) -> String {
+        let base = answering(status, 1);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let mut dom = VirtualDom::new_with_props(
+                Probe,
+                ProbeProps {
+                    base,
+                    call,
+                    token: token.to_owned(),
+                },
+            );
+            dom.rebuild_in_place();
+            for _ in 0..50 {
+                if dioxus_ssr::render(&dom).contains("answered=true") {
+                    break;
+                }
+                let _ = tokio::time::timeout(Duration::from_millis(100), dom.wait_for_work()).await;
+                dom.render_immediate(&mut dioxus::dioxus_core::NoOpMutations);
+            }
+            dioxus_ssr::render(&dom)
+        })
+    }
+
+    #[test]
+    fn a_401_on_the_session_signs_out_and_says_why() {
+        assert!(
+            after(401, Call::Read, "current")
+                .contains("answered=true signed_in=false expired=true")
+        );
+    }
+
+    #[test]
+    fn any_other_answer_keeps_the_session() {
+        for (status, call) in [
+            (403, Call::Read),
+            (500, Call::Read),
+            (401, Call::ChangePassword),
+            (401, Call::SignOut),
+            (401, Call::SignIn),
+        ] {
+            let page = after(status, call, "current");
+            assert!(
+                page.contains("answered=true signed_in=true expired=false"),
+                "{status} {call:?}: {page}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_late_401_on_an_older_token_leaves_the_new_session() {
+        assert!(
+            after(401, Call::Read, "older").contains("answered=true signed_in=true expired=false")
+        );
     }
 }

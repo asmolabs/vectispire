@@ -3,14 +3,12 @@
 //! and one the reader sees nothing of are the same 404, and the page says so in one sentence. The
 //! project's compliance, its reports and its export are their modules' sections.
 
-use super::failure_text;
 use super::solutions::open_issues_line;
 use super::words::minute;
-use crate::api::Api;
+use super::{Loaded, LoadedValue, use_api};
 use crate::app::{Route, use_lang};
 use crate::i18n::checklists::Words as ChecklistWords;
 use crate::i18n::{Lang, Text, fill};
-use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_domain::solution_tree::{
     InventoryWire, MergedComponentView, ProjectDetail, TargetInventoryView,
@@ -146,47 +144,28 @@ pub fn ProjectHeader(lang: Lang, project: ProjectDetail) -> Element {
 #[component]
 pub fn ProjectPage(id: i64) -> Element {
     let l = use_lang()();
-    let session = use_session();
-    let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
-    let detail = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.project(&token, id).await }
-        }
-    });
-    let inventory = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.project_components(&token, id).await }
-        }
-    });
+    let detail = use_api(move |api, token| async move { api.project(&token, id).await });
+    let inventory =
+        use_api(move |api, token| async move { api.project_components(&token, id).await });
     let mut filter = use_signal(String::new);
 
-    let header = match &*detail.read() {
-        None => rsx! { p { {Text::CommonLoading.get(l)} } },
+    let header = Loaded::of(l, detail)
+        .lead(Text::ProjectErrorLoad.get(l))
         // Absent and hidden are one answer by design: the page cannot tell them apart, and does not try.
-        Some(Err(failure)) if failure.status == 404 => rsx! {
-            h1 { {Text::ProjectTitle.get(l)} }
-            p { class: "empty", {Text::ProjectNotFound.get(l)} }
-        },
-        Some(Err(failure)) => rsx! {
-            p { class: "error", role: "alert", {Text::ProjectErrorLoad.get(l)} " " "{failure_text(l, failure)}" }
-        },
-        Some(Ok(project)) => rsx! { ProjectHeader { lang: l, project: project.clone() } },
-    };
-    let found = matches!(&*detail.read(), Some(Ok(_)));
-    let components = match &*inventory.read() {
-        _ if !found => rsx! {},
-        None => rsx! { p { {Text::CommonLoading.get(l)} } },
-        Some(Err(failure)) => rsx! {
-            p { class: "error", role: "alert", {Text::ProjectErrorComponents.get(l)} " " "{failure_text(l, failure)}" }
-        },
-        Some(Ok(merged)) => {
+        .refusal(|failure| {
+            (failure.status == 404).then(|| {
+                rsx! {
+                    h1 { {Text::ProjectTitle.get(l)} }
+                    p { class: "empty", {Text::ProjectNotFound.get(l)} }
+                }
+            })
+        })
+        .show(|project| rsx! { ProjectHeader { lang: l, project: project.clone() } });
+    let found = detail.loaded().is_some();
+    let components = if !found {
+        rsx! {}
+    } else {
+        Loaded::of(l, inventory).lead(Text::ProjectErrorComponents.get(l)).show(|merged| {
             let unlisted = merged
                 .targets
                 .iter()
@@ -215,7 +194,7 @@ pub fn ProjectPage(id: i64) -> Element {
                 small { {fill(Text::ProjectComponentCount.get(l), &[("shown", &shown.len().to_string()), ("total", &merged.components.len().to_string())])} }
                 ComponentTable { lang: l, components: shown }
             }
-        }
+    })
     };
 
     rsx! {

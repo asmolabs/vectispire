@@ -157,6 +157,16 @@ pub async fn clone(request: &CloneRequest<'_>) -> Result<(), CloneFailure> {
             "Repository URL refused: its host resolves to a link-local or cloud metadata address, where the instance metadata lives.",
         ));
     }
+    if url
+        .as_str()
+        .get(..6)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("git://"))
+    {
+        tracing::warn!(
+            repository = %url.redacted(),
+            "cloned over git://, unauthenticated and in clear: nothing proves the tree scanned is the forge's; prefer its https:// or ssh:// address"
+        );
+    }
     if request.has_token()
         && let Some(https) = request.https
         && (!repository_url::is_https(request.url)
@@ -393,6 +403,10 @@ fn git_command(
             "protocol.https.allow=always",
             "-c",
             "protocol.ssh.allow=always",
+            // `git://` stays: the repository URL accepts it (`repository_url`, Java's `RepositoryUrl`), so a
+            // migrated target may name it, and refusing it here would fail that target's every scan. It
+            // carries no credential — the token's header is scoped to `https://` — but nothing proves the
+            // tree is the forge's: the clone says so in the log. `file`, `ext` and the rest stay refused.
             "-c",
             "protocol.git.allow=always",
             "-c",
@@ -462,6 +476,11 @@ fn git_command(
     } else {
         command.env("HOME", &private.0);
     }
+    // **Through the environment, not a credential helper reading a pipe.** The variable is git's for its
+    // lifetime, readable by this user and root only (`/proc/<pid>/environ` is 0400 and ptrace-checked) —
+    // the same who could read a helper's pipe or a file in the 0700 key directory — and a file would
+    // outlive a SIGKILL on disk. A helper answers only after a 401, which costs a round trip and changes
+    // nothing of who may read the token; `env_clear` keeps `GIT_TRACE` from logging the header.
     if request.has_token()
         && let Some(https) = request.https
     {

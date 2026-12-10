@@ -65,6 +65,7 @@ impl FromRequestParts<AppState> for AgentCaller {
                 agent.name
             )));
         }
+        crate::pipeline::record_caller(&format_args!("agent:{}", agent.id));
         let client = Client::from_parts(parts);
         Ok(Self { agent, client })
     }

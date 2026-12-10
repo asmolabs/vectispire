@@ -59,7 +59,6 @@ mod triage;
 mod verdicts;
 
 use crate::error::ApiError;
-use crate::headers::security_headers;
 use crate::state::AppState;
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
@@ -69,6 +68,8 @@ use tower_http::services::{ServeDir, ServeFile};
 use vectispire_domain::problem::ProblemCode;
 
 pub use crate::auth::ANONYMOUS;
+/// The longest an agent's claim waits for work: every deadline must exceed it.
+pub(crate) use agent::MAX_WAIT_SECONDS as AGENT_LONG_POLL_SECONDS;
 /// The compliance summary over a scope, for the project export.
 pub(crate) use compliance::estate as compliance_estate;
 
@@ -127,19 +128,27 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
         ),
         None => api.fallback(no_such_route),
     };
-    app.layer(DefaultBodyLimit::max(DEFAULT_BODY_LIMIT))
-        // Every route, the interface's files included, as Java's chain filter sees every request.
-        .layer(axum::middleware::from_fn_with_state(
-            ceiling,
-            crate::bearer_ceiling::bearer_ceiling,
-        ))
-        // Outside every limiter and every handler: the client is resolved once, from the trusted proxies, before
-        // anything counts or records it (Java's `ClientAddressFilter`, at the head of the chain).
-        .layer(axum::middleware::from_fn_with_state(
-            resolver,
-            crate::client_address::resolve,
-        ))
-        .layer(axum::middleware::from_fn(security_headers))
+    let pipeline = resolver.pipeline.clone();
+    // The order is `crate::pipeline`'s: the request id, the trace, the security headers and the panic catcher
+    // outermost; then the client resolved once from the trusted proxies, before anything counts or records it
+    // (Java's `ClientAddressFilter`, at the head of the chain), and the bearer ceiling on every route, the
+    // interface's files included, as Java's chain filter sees every request; then the load bound, the
+    // deadline, and the detachment of a change from its client.
+    crate::pipeline::layered(
+        app.layer(DefaultBodyLimit::max(DEFAULT_BODY_LIMIT)),
+        &pipeline,
+        |router| {
+            router
+                .layer(axum::middleware::from_fn_with_state(
+                    ceiling,
+                    crate::bearer_ceiling::bearer_ceiling,
+                ))
+                .layer(axum::middleware::from_fn_with_state(
+                    resolver,
+                    crate::client_address::resolve,
+                ))
+        },
+    )
 }
 
 /// How long a browser keeps a file of the interface. dx names what it builds under `/assets/` by its content's

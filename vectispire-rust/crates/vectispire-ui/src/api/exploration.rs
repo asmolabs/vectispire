@@ -2,7 +2,7 @@
 //! the attack surface and paths, the triage history, the exceptions register, the threat feeds and the EPSS
 //! ranking, the VEX import, the notification centre, the queue's activity and the advisor.
 
-use super::{Api, ApiFailure, ApiResult};
+use super::{Api, ApiResult};
 use vectispire_domain::advisor::{Advice, AdvisorStatus};
 use vectispire_domain::agent_activity::{Activity, UnroutableLabel, UnservedCredentialedScans};
 use vectispire_domain::api_inventory::GlobalAttackSurface;
@@ -236,27 +236,12 @@ impl Api {
 
     /// The trail as CSV, as the server writes it.
     pub async fn history_csv(&self, token: &str, repository: i64) -> ApiResult<String> {
-        let failed = |status: u16, detail: String| ApiFailure {
-            status,
-            code: None,
-            detail,
-        };
-        let response = self
-            .http
-            .get(self.url(&format!(
+        self.text(
+            self.http.get(self.url(&format!(
                 "/api/v1/history/repositories/{repository}/export.csv"
-            )))
-            .bearer_auth(token)
-            .send()
-            .await
-            .map_err(|e| failed(0, e.to_string()))?;
-        let status = response.status().as_u16();
-        if !(200..300).contains(&status) {
-            return Err(failed(status, String::new()));
-        }
-        response
-            .text()
-            .await
-            .map_err(|e| failed(status, e.to_string()))
+            ))),
+            token,
+        )
+        .await
     }
 }

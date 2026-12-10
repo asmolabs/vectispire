@@ -10,7 +10,7 @@ use vectispire_domain::api::UserSummary;
 use vectispire_ui::api::Api;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{ChangePassword, Login};
-use vectispire_ui::session::{Session, SessionSignal};
+use vectispire_ui::session::{NoticeSignal, Session, SessionNotice, SessionSignal};
 
 #[derive(Props, Clone, PartialEq)]
 struct HostProps {
@@ -32,10 +32,12 @@ fn Host(props: HostProps) -> Element {
         },
     });
     use_context_provider::<SessionSignal>(|| Signal::new(session));
+    let notice = (props.screen == "expired").then_some(SessionNotice::Expired);
+    use_context_provider::<NoticeSignal>(|| Signal::new(notice));
     use_context_provider(|| Signal::new(props.lang));
     use_context_provider(Api::default);
     match props.screen {
-        "login" => rsx! { Login {} },
+        "login" | "expired" => rsx! { Login {} },
         _ => rsx! { ChangePassword {} },
     }
 }
@@ -51,6 +53,18 @@ fn render(lang: Lang, signed_in: bool, screen: &'static str) -> String {
     );
     dom.rebuild_in_place();
     dioxus_ssr::render(&dom)
+}
+
+/// The session the server stopped accepting: the sign-in says why it is there, in both languages, and only then.
+#[test]
+fn the_sign_in_says_the_session_expired_when_it_did() {
+    let en = render(Lang::En, false, "expired");
+    assert!(en.contains("Your session has expired"), "{en}");
+    assert!(en.contains(r#"type="password""#), "{en}");
+    let fr = render(Lang::Fr, false, "expired");
+    assert!(fr.contains("Votre session a expiré"), "{fr}");
+    let plain = render(Lang::En, false, "login");
+    assert!(!plain.contains("expired"), "{plain}");
 }
 
 #[test]

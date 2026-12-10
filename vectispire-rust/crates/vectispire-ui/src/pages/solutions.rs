@@ -6,6 +6,7 @@
 //! filing said to be the access change it is. The plugins of a project are the plugins screen's.
 
 use super::failure_text;
+use super::{Loaded, use_api};
 use crate::api::{Api, ApiFailure};
 use crate::app::{Route, use_lang};
 use crate::i18n::{Lang, Text, fill};
@@ -497,14 +498,7 @@ pub fn Solutions() -> Element {
     let api = use_context::<Api>();
     let administers = session().is_some_and(|s| s.can_administer());
     let token = move || session().map(|s| s.token).unwrap_or_default();
-    let tree = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.solution_tree(&token).await }
-        }
-    });
+    let tree = use_api(move |api, token| async move { api.solution_tree(&token).await });
     let error = use_signal(|| None::<String>);
     let mut panel = use_signal(|| None::<Panel>);
 
@@ -703,15 +697,9 @@ pub fn Solutions() -> Element {
                 p { class: "error", role: "alert", "{message}" }
             }
             {side}
-            match &*tree.read() {
-                None => rsx! { p { {Text::CommonLoading.get(l)} } },
-                Some(Err(failure)) => rsx! {
-                    p { class: "error", role: "alert", {Text::SolutionsErrorLoad.get(l)} " " "{failure_text(l, failure)}" }
-                },
-                Some(Ok(loaded)) => rsx! {
+            {Loaded::of(l, tree).lead(Text::SolutionsErrorLoad.get(l)).show(|loaded| rsx! {
                     SolutionTreeView { lang: l, tree: loaded.clone(), administers, on_action: act }
-                },
-            }
+                })}
         }
     }
 }

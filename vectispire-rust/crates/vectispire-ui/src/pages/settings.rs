@@ -4,6 +4,7 @@
 //! is shown and not offered. A save sends only what changed — a secret is never sent back.
 
 use super::failure_text;
+use super::{Loaded, LoadedValue, use_api};
 use crate::api::{Api, ApiFailure};
 use crate::app::use_lang;
 use crate::i18n::configuration::{Words, section};
@@ -192,38 +193,20 @@ pub fn Settings() -> Element {
     let role = session().and_then(|s| s.role());
     let administers = role.is_some_and(Role::is_administrative);
     let tests_model = role.is_some_and(Role::can_write_governance);
-    let mut catalogue = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.settings(&token).await }
-        }
-    });
-    let mut credentials = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move {
-                let mut states = BTreeMap::new();
-                for (credential, _) in CREDENTIALS {
-                    if let Ok(state) = api.credential_state(&token, credential).await {
-                        states.insert(credential, state.configured);
-                    }
-                }
-                states
+    let mut catalogue = use_api(move |api, token| async move { api.settings(&token).await });
+    let mut credentials = use_api(move |api, token| {
+        async move {
+            // A state that could not be read is a failure of the whole, never "not configured": that would
+            // invite an administrator to type over a secret that is there.
+            let mut states = BTreeMap::new();
+            for (credential, _) in CREDENTIALS {
+                let state = api.credential_state(&token, credential).await?;
+                states.insert(credential, state.configured);
             }
+            Ok::<_, ApiFailure>(states)
         }
     });
-    let mut ticket = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.ticket_token_state(&token).await.ok() }
-        }
-    });
+    let mut ticket = use_api(move |api, token| async move { api.ticket_token_state(&token).await });
     let mut draft = use_signal(Draft::new);
     let mut typed = use_signal(BTreeMap::<Credential, String>::new);
     let mut error = use_signal(|| None::<String>);
@@ -234,7 +217,7 @@ pub fn Settings() -> Element {
 
     // The draft starts from what the server answered, and is read again after a save.
     use_effect(move || {
-        if let Some(Ok(read)) = &*catalogue.read() {
+        if let Some(read) = catalogue.loaded() {
             draft.set(
                 read.settings
                     .iter()
@@ -247,7 +230,7 @@ pub fn Settings() -> Element {
     let save = {
         let api = api.clone();
         move |_| {
-            let Some(Ok(read)) = catalogue.read().clone() else {
+            let Some(read) = catalogue.loaded() else {
                 return;
             };
             let sent = changes(&read.settings, &draft());
@@ -308,36 +291,32 @@ pub fn Settings() -> Element {
         }
     };
 
-    let states = credentials.read().clone().unwrap_or_default();
     rsx! {
         section {
             h1 { {Words::SettingsTitle.get(l)} }
             p { class: "subtitle", {Words::SettingsSubtitle.get(l)} }
             if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
             if let Some(message) = notice() { p { class: "ok", role: "status", "{message}" } }
-            match &*catalogue.read() {
-                None => rsx! { p { {Words::CommonLoading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {refused(Words::SettingsErrorLoad, failure)} } },
-                Some(Ok(read)) => rsx! {
+            {Loaded::of(l, catalogue).worded(|failure| refused(Words::SettingsErrorLoad, failure)).show(|read| rsx! {
                     SettingsCatalogue { lang: l, settings: read.settings.clone(), draft: draft(), role,
                         on_edit: move |(key, value): (Setting, String)| { draft.write().insert(key, value); } }
                     button { r#type: "button", onclick: save.clone(), {Words::SettingsSave.get(l)} }
-                },
-            }
+                })}
             if tests_model {
                 button { r#type: "button", onclick: test_model, {Words::SettingsTestModel.get(l)} }
             }
             h2 { {Words::SettingsCredentialsTitle.get(l)} }
             p { class: "hint", {Words::SettingsCredentialsHint.get(l)} }
+            {Loaded::of(l, credentials).show(|states| rsx! {
             for (credential, title) in CREDENTIALS {
                 div { key: "{credential}", class: "credential",
                     strong { {title.get(l)} }
                     " — "
                     {if states.get(&credential).copied().unwrap_or(false) { Words::SettingsConfigured.get(l) } else { Words::SettingsNotConfigured.get(l) }}
                     if credential == Credential::TicketToken {
-                        if let Some(Some(state)) = &*ticket.read() {
+                        {Loaded::of(l, ticket).pending(rsx! {}).show(|state| rsx! {
                             for line in token_health(l, state) { p { class: "hint", "{line}" } }
-                        }
+                        })}
                     }
                     if administers {
                         input { r#type: "password", autocomplete: "off",
@@ -349,6 +328,7 @@ pub fn Settings() -> Element {
                     }
                 }
             }
+            })}
         }
     }
 }

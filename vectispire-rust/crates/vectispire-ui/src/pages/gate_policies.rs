@@ -1,11 +1,9 @@
 //! The gate's policies, read — governance readers. Changing one is the next step of this screen;
 //! the routes that store and remove a version are in place.
 
-use super::failure_text;
-use crate::api::Api;
+use super::{Loaded, use_api};
 use crate::app::use_lang;
 use crate::i18n::{Lang, Text, fill};
-use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_domain::api::GatePolicyView;
 
@@ -85,24 +83,13 @@ pub fn PolicyTable(lang: Lang, rows: Vec<GatePolicyView>) -> Element {
 #[component]
 pub fn GatePolicies() -> Element {
     let l = use_lang()();
-    let session = use_session();
-    let api = use_context::<Api>();
-    let policies = use_resource(move || {
-        let api = api.clone();
-        let token = session().map(|s| s.token).unwrap_or_default();
-        async move { api.gate_policies(&token).await }
-    });
+    let policies = use_api(move |api, token| async move { api.gate_policies(&token).await });
 
     rsx! {
         section {
             h1 { {Text::GatePoliciesTitle.get(l)} }
             p { {Text::GatePoliciesSubtitle.get(l)} }
-            match &*policies.read() {
-                None => rsx! { p { {Text::CommonLoading.get(l)} } },
-                Some(Err(failure)) => rsx! {
-                    p { class: "error", role: "alert", {Text::GatePoliciesErrorLoad.get(l)} " " "{failure_text(l, failure)}" }
-                },
-                Some(Ok(response)) => {
+            {Loaded::of(l, policies).lead(Text::GatePoliciesErrorLoad.get(l)).show(|response| {
                     let global: Vec<GatePolicyView> = response.policies.iter().filter(|p| p.kind == "global").cloned().collect();
                     let overrides: Vec<GatePolicyView> = response.policies.iter().filter(|p| p.kind != "global").cloned().collect();
                     let first = if global.is_empty() { vec![response.built_in.clone()] } else { global };
@@ -115,8 +102,7 @@ pub fn GatePolicies() -> Element {
                             PolicyTable { lang: l, rows: overrides }
                         }
                     }
-                }
-            }
+                })}
         }
     }
 }

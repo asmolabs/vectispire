@@ -301,12 +301,19 @@ async fn the_hello_carries_the_contract_the_key_and_the_executors_then_the_signe
     )
     .expect("agent");
 
+    assert_eq!(agent.executor().adopted(), None);
     let identity = agent
         .announce("host-1", "linux", "1.0.0")
         .await
         .expect("announced");
     assert_eq!(identity.max_concurrent, 2);
     assert_eq!(agent.concurrency(), 2, "the row's limit, from the hello");
+    // Told who it serves before any claim: Docker labels its containers with the id and sweeps what a
+    // previous run of this agent left.
+    assert_eq!(
+        agent.executor().adopted(),
+        Some(AgentId(AGENT.parse().unwrap()))
+    );
 
     let hello = &plane.calls(&Method::POST, "/hello")[0];
     assert_eq!(hello.headers["authorization"], format!("Bearer {TOKEN}"));
@@ -664,6 +671,36 @@ async fn a_failed_claim_waits_before_the_next() {
     );
 }
 
+#[tokio::test]
+async fn failed_claims_in_a_row_wait_longer_each_time() {
+    let plane = Plane::new();
+    for _ in 0..2 {
+        plane.queue(Reply {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            body: Some(json!({"detail": "down"})),
+            limit: None,
+        });
+    }
+    plane.queue(task(image_task(21, 1), None));
+    let url = start(&plane).await;
+    let agent = Agent::new(
+        &config(&url, None),
+        Scripted::answering(Ok(found_nothing())),
+        1,
+    )
+    .expect("agent");
+    let started = std::time::Instant::now();
+    serve(&agent, &plane, |p| p.count(&Method::POST, "/result") == 1)
+        .await
+        .expect("served");
+    // 200 ms after the first failure, at least 400 after the second: a fixed delay would take 400 in all.
+    assert!(
+        started.elapsed() >= Duration::from_millis(600),
+        "the second wait doubled: {:?}",
+        started.elapsed()
+    );
+}
+
 // ---- Stopping. ----
 
 #[tokio::test]
@@ -682,6 +719,88 @@ async fn a_stop_waits_for_the_running_scan_to_be_handed_back() {
         .await
         .expect("served");
     assert_eq!(served.completed, 1);
+    assert_eq!(plane.count(&Method::POST, "/result"), 1);
+}
+
+#[tokio::test]
+async fn a_scan_still_running_at_the_drain_deadline_is_interrupted_and_reported_transient() {
+    let plane = Plane::new();
+    *plane.failure.lock().unwrap() = (
+        StatusCode::OK,
+        json!({"retried": true, "attempt": 2, "maxAttempts": 3, "permanent": false, "retryAt": null}),
+    );
+    plane.queue(task(image_task(19, 2), None));
+    let url = start(&plane).await;
+    let mut config = config(&url, Some(SEED));
+    config.timing.drain = Duration::from_millis(300);
+    // A step that would run for an hour: only the deadline ends it.
+    let agent = Agent::new(
+        &config,
+        Scripted::answering(Ok(found_nothing())).after(Duration::from_secs(3600)),
+        1,
+    )
+    .expect("agent");
+    let started = std::time::Instant::now();
+    // Stopped as soon as the claim is answered; the scan is then waited for, then interrupted.
+    let served = serve(&agent, &plane, |p| p.count(&Method::GET, "/jobs") >= 1)
+        .await
+        .expect("served");
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "the stop is bounded by the deadline, not by the scan: {:?}",
+        started.elapsed()
+    );
+    assert!(
+        started.elapsed() >= Duration::from_millis(300),
+        "the deadline was waited first"
+    );
+    assert_eq!(served.failed, 1, "{served:?}");
+    assert_eq!(plane.count(&Method::POST, "/result"), 0, "no result");
+    let reports = plane.calls(&Method::POST, "/failure");
+    assert_eq!(
+        reports.len(),
+        1,
+        "reported, so the control plane requeues it now"
+    );
+    assert_eq!(reports[0].path, "/api/v1/agent/jobs/19/failure");
+    let body = reports[0].json();
+    assert_eq!(
+        (&body["attempt"], &body["kind"]),
+        (&json!(2), &json!("transient"))
+    );
+    assert!(
+        body["reason"]
+            .as_str()
+            .is_some_and(|reason| reason.contains("goes back to the queue")),
+        "{body}"
+    );
+    assert!(attestation::verify(
+        Report::Failure,
+        &pinned(),
+        19,
+        &reports[0].body,
+        reports[0].headers[attestation::HEADER].to_str().ok()
+    ));
+}
+
+#[tokio::test]
+async fn a_scan_that_ends_within_the_drain_deadline_is_handed_back_not_interrupted() {
+    let plane = Plane::new();
+    plane.queue(task(image_task(20, 1), None));
+    let url = start(&plane).await;
+    let mut config = config(&url, None);
+    config.timing.drain = Duration::from_secs(5);
+    let agent = Agent::new(
+        &config,
+        Scripted::answering(Ok(found_nothing())).after(Duration::from_millis(300)),
+        1,
+    )
+    .expect("agent");
+    let served = serve(&agent, &plane, |p| p.count(&Method::GET, "/jobs") >= 1)
+        .await
+        .expect("served");
+    assert_eq!(served.completed, 1, "{served:?}");
+    assert_eq!(plane.count(&Method::POST, "/failure"), 0);
     assert_eq!(plane.count(&Method::POST, "/result"), 1);
 }
 

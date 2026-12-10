@@ -26,10 +26,10 @@ use vectispire_ui::api::Refused;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{
     AnswerDraft, ContactsPanel, EvidenceEdit, HistoryView, ItemsTable, LayoutDraft, LayoutProblem,
-    LineCard, PairingTable, Resting, RevisionHeader, RevisionsTable, RuleReading, SheetGrid,
-    SignOffBlock, TemplateTable, VersionChoice, by_domain, changed_since_submission,
-    checklist_refusal, evidence_changes, performed_day, read_rule, rule_changes, save_href,
-    sign_off_block, skeleton, template_refusal, version_option,
+    LineCard, MeasurementsLine, PairingTable, ProofForm, Resting, RevisionHeader, RevisionsTable,
+    RuleReading, SheetGrid, SignOffBlock, TemplateTable, VersionChoice, by_domain,
+    changed_since_submission, checklist_refusal, evidence_changes, performed_day, read_rule,
+    rule_changes, save_href, sign_off_block, skeleton, template_refusal, version_option,
 };
 
 fn at() -> Instant {
@@ -313,6 +313,26 @@ fn Host(lang: Lang, screen: &'static str, writes: bool) -> Element {
                 measured: Some(measured("no_data", None)),
                 refused: vec![LineProblem::Unanswered], conflict: None,
                 on_act: move |_| {}, on_measured: move |_| {} }
+        },
+        "measured-live" | "measured-signed" | "measured-stored" => {
+            let measured = MeasurementsView {
+                project_id: 9,
+                revision: 3,
+                status: if screen == "measured-signed" {
+                    "signed_off"
+                } else {
+                    "submitted"
+                }
+                .into(),
+                live: screen == "measured-live",
+                computed_at: Some(at()),
+                lines: Vec::new(),
+                repository_names: BTreeMap::new(),
+            };
+            rsx! { MeasurementsLine { lang, measured } }
+        }
+        "proof" => rsx! {
+            ProofForm { lang, item: 5, file_asked: writes, busy: false, on_save: move |_| {}, on_cancel: move |()| {} }
         },
         "header" => {
             rsx! { RevisionHeader { lang, view: checklist(true, &["dev"]), latest: true, writes } }
@@ -893,4 +913,41 @@ fn a_proof_day_is_read_as_the_date_field_gives_it_and_lines_keep_the_sheets_grou
     assert_eq!(groups.len(), 2);
     assert_eq!(groups[0].1.len(), 2, "two objectives in the first domain");
     assert_eq!(groups[1].0, "Supply chain");
+}
+
+/// The measurements' line and the proof form left the screen as components of their own: each says the same
+/// thing on its own.
+#[test]
+fn the_measurements_say_how_they_were_read() {
+    let live = render(Lang::En, "measured-live", false);
+    assert!(
+        live.contains("Measurements computed now") && live.contains("2026"),
+        "{live}"
+    );
+    let signed = render(Lang::Fr, "measured-signed", false);
+    assert!(
+        signed.contains("Mesures figées par la validation"),
+        "{signed}"
+    );
+    let stored = render(Lang::En, "measured-stored", false);
+    assert!(stored.contains("last stored for this revision"), "{stored}");
+}
+
+#[test]
+fn the_proof_form_opens_on_a_link_and_warns_when_the_line_asks_for_a_file() {
+    let asked = render(Lang::En, "proof", true);
+    assert!(
+        asked.contains(r#"type="url""#) && asked.contains(r#"type="date""#),
+        "{asked}"
+    );
+    assert!(asked.contains("This line asks for a file"), "{asked}");
+    assert!(
+        asked.contains("Attach") && !asked.contains(r#"type="file""#),
+        "{asked}"
+    );
+    let free = render(Lang::Fr, "proof", false);
+    assert!(
+        free.contains("Un lien") && !free.contains("Cette ligne demande un fichier"),
+        "{free}"
+    );
 }

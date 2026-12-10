@@ -6,6 +6,7 @@
 //! test are offered to whom the server admits — and the server refuses the rest anyway.
 
 use super::failure_text;
+use super::{Loaded, answered, use_api, use_api_when};
 use crate::api::Api;
 use crate::app::use_lang;
 use crate::i18n::exploration::{self as words, Words};
@@ -172,6 +173,15 @@ fn lookup_line(l: Lang, record: &ThreatIntelRecord) -> String {
     )
 }
 
+/// What a CVE lookup came to.
+#[derive(Debug, Clone, PartialEq)]
+enum Lookup {
+    Found(Box<ThreatIntelRecord>),
+    /// The feeds do not know it: the server's 404.
+    Unknown,
+    Failed(String),
+}
+
 #[component]
 pub fn ThreatIntel() -> Element {
     let l = use_lang()();
@@ -182,31 +192,14 @@ pub fn ThreatIntel() -> Element {
     let reads_governance = role.is_some_and(Role::can_read_governance);
     let leads = role.is_some_and(Role::can_write_governance);
     let acts = role.is_some_and(Role::can_cause_effects);
-    let mut status = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move {
-                if reads_governance {
-                    Some(api.threat_intel(&token).await)
-                } else {
-                    None
-                }
-            }
-        }
+    let mut status = use_api_when(move |api, token| {
+        reads_governance.then_some(async move { api.threat_intel(&token).await })
     });
-    let mut priorities = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.epss_priorities(&token).await }
-        }
-    });
+    let mut priorities =
+        use_api(move |api, token| async move { api.epss_priorities(&token).await });
     let mut syncing = use_signal(|| false);
     let mut cve = use_signal(String::new);
-    let mut found = use_signal(|| None::<Result<ThreatIntelRecord, String>>);
+    let mut found = use_signal(|| None::<Lookup>);
     let mut advice = use_signal(|| None::<Result<Advice, String>>);
     let mut document = use_signal(String::new);
     let mut imported = use_signal(|| None::<String>);
@@ -230,15 +223,11 @@ pub fn ThreatIntel() -> Element {
             event.prevent_default();
             let api = api.clone();
             spawn(async move {
-                found.set(Some(api.epss_lookup(&token(), &cve()).await.map_err(
-                    |failure| {
-                        if failure.status == 404 {
-                            Words::LookupNothing.get(l).to_owned()
-                        } else {
-                            failure_text(l, &failure)
-                        }
-                    },
-                )));
+                found.set(Some(match api.epss_lookup(&token(), &cve()).await {
+                    Ok(record) => Lookup::Found(Box::new(record)),
+                    Err(failure) if failure.status == 404 => Lookup::Unknown,
+                    Err(failure) => Lookup::Failed(failure_text(l, &failure)),
+                }));
                 advice.set(None);
             });
         }
@@ -293,11 +282,7 @@ pub fn ThreatIntel() -> Element {
         section {
             h1 { {Words::ThreatTitle.get(l)} }
             p { class: "subtitle", {Words::ThreatSubtitle.get(l)} }
-            match &*status.read() {
-                Some(Some(Ok(current))) => rsx! { FeedStatusPanel { lang: l, status: current.clone() } },
-                Some(Some(Err(failure))) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
-                _ => rsx! {},
-            }
+            {Loaded::asked(l, status).show(|current| rsx! { FeedStatusPanel { lang: l, status: current.clone() } })}
             if leads {
                 button { r#type: "button", disabled: syncing(), onclick: sync,
                     {if syncing() { Words::SyncRunning.get(l) } else { Words::SyncButton.get(l) }} }
@@ -310,20 +295,14 @@ pub fn ThreatIntel() -> Element {
             }
             match found() {
                 None => rsx! {},
-                Some(Err(message)) => rsx! { p { role: "status", "{message}" } },
-                Some(Ok(record)) => rsx! { p { {lookup_line(l, &record)} } },
+                Some(Lookup::Found(record)) => rsx! { p { {lookup_line(l, &record)} } },
+                // Unknown to the feeds is an answer; a lookup that failed is not, and is not worded as one.
+                Some(Lookup::Unknown) => rsx! { p { role: "status", {Words::LookupNothing.get(l)} } },
+                Some(Lookup::Failed(message)) => rsx! { p { class: "error", role: "alert", "{message}" } },
             }
-            match advice() {
-                None => rsx! {},
-                Some(Err(message)) => rsx! { p { class: "error", role: "alert", "{message}" } },
-                Some(Ok(explained)) => rsx! { AdviceView { lang: l, advice: explained } },
-            }
+            {answered(advice().as_ref(), |explained| rsx! { AdviceView { lang: l, advice: explained.clone() } })}
             h2 { {Words::PrioritiesTitle.get(l)} }
-            match &*priorities.read() {
-                None => rsx! { p { {Words::Loading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
-                Some(Ok(summary)) => rsx! { PrioritiesTable { lang: l, summary: summary.clone() } },
-            }
+            {Loaded::of(l, priorities).show(|summary| rsx! { PrioritiesTable { lang: l, summary: summary.clone() } })}
             if leads {
                 h2 { {Words::VexTitle.get(l)} }
                 p { class: "hint", {Words::VexHint.get(l)} }
@@ -420,14 +399,8 @@ pub fn Exceptions() -> Element {
     let mut comment = use_signal(String::new);
     let mut extend_to = use_signal(String::new);
     let mut notice = use_signal(|| None::<String>);
-    let mut register = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.exceptions(&token, 200, 0).await }
-        }
-    });
+    let mut register =
+        use_api(move |api, token| async move { api.exceptions(&token, 200, 0).await });
     let review = {
         let api = api.clone();
         move |(issue, outcome): (i64, String)| {
@@ -470,11 +443,7 @@ pub fn Exceptions() -> Element {
                     label { {Words::ReviewDate.get(l)} input { value: "{extend_to}", oninput: move |e| extend_to.set(e.value()) } }
                 }
             }
-            match &*register.read() {
-                None => rsx! { p { {Words::Loading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
-                Some(Ok(found)) => rsx! { ExceptionTable { lang: l, register: found.clone(), reviews, on_review: review } },
-            }
+            {Loaded::of(l, register).show(|found| rsx! { ExceptionTable { lang: l, register: found.clone(), reviews, on_review: review } })}
         }
     }
 }
@@ -525,14 +494,8 @@ pub fn NotificationCenter() -> Element {
         .and_then(|s| s.role())
         .is_some_and(Role::can_write_governance);
     let mut result = use_signal(|| None::<String>);
-    let channels = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.notification_channels(&token).await }
-        }
-    });
+    let channels =
+        use_api(move |api, token| async move { api.notification_channels(&token).await });
     let test = {
         let api = api.clone();
         move |kind: String| {
@@ -555,11 +518,7 @@ pub fn NotificationCenter() -> Element {
             h1 { {Words::ChannelsTitle.get(l)} }
             p { class: "subtitle", {Words::ChannelsSubtitle.get(l)} }
             if let Some(message) = result() { p { role: "status", "{message}" } }
-            match &*channels.read() {
-                None => rsx! { p { {Words::Loading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
-                Some(Ok(found)) => rsx! { ChannelTable { lang: l, channels: found.clone(), tests, on_test: test } },
-            }
+            {Loaded::of(l, channels).show(|found| rsx! { ChannelTable { lang: l, channels: found.clone(), tests, on_test: test } })}
         }
     }
 }
@@ -636,33 +595,19 @@ pub fn ActivityView(
 #[component]
 pub fn ScanQueue() -> Element {
     let l = use_lang()();
-    let session = use_session();
-    let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
-    let read = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move {
-                let activity = api.agent_activity(&token).await?;
-                let unroutable = api.non_routables(&token).await?;
-                let unserved = api.credentialed_backlog(&token).await?;
-                Ok::<_, crate::api::ApiFailure>((activity, unroutable, unserved))
-            }
-        }
+    let read = use_api(move |api, token| async move {
+        let activity = api.agent_activity(&token).await?;
+        let unroutable = api.non_routables(&token).await?;
+        let unserved = api.credentialed_backlog(&token).await?;
+        Ok::<_, crate::api::ApiFailure>((activity, unroutable, unserved))
     });
     rsx! {
         section {
             h1 { {Words::QueueTitle.get(l)} }
             p { class: "subtitle", {Words::QueueSubtitle.get(l)} }
-            match &*read.read() {
-                None => rsx! { p { {Words::Loading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
-                Some(Ok((activity, unroutable, unserved))) => rsx! {
+            {Loaded::of(l, read).show(|(activity, unroutable, unserved)| rsx! {
                     ActivityView { lang: l, activity: activity.clone(), unroutable: unroutable.clone(), unserved: unserved.clone() }
-                },
-            }
+                })}
         }
     }
 }

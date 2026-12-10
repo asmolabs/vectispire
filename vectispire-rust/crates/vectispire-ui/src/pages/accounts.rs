@@ -15,6 +15,7 @@ use super::account_requests::PendingRequests;
 use super::admin::{Confirm, Grantee, GrantsPanel, role_label};
 use super::failure_text;
 use super::words::day;
+use super::{Loaded, use_api};
 use crate::api::{AccountOutcome, Api, ApiFailure};
 use crate::app::use_lang;
 use crate::i18n::access::AccessWords;
@@ -219,14 +220,9 @@ pub fn Accounts() -> Element {
     let token = move || session().map(|s| s.token).unwrap_or_default();
     let caller = session().and_then(|s| s.role());
     let mut offset = use_signal(|| 0_u32);
-    let listing = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            let at = offset();
-            async move { api.accounts(&token, PAGE, at).await }
-        }
+    let listing = use_api(move |api, token| {
+        let at = offset();
+        async move { api.accounts(&token, PAGE, at).await }
     });
     let error = use_signal(|| None::<String>);
     // Said when a gesture was filed rather than applied: nothing changed yet.
@@ -463,10 +459,7 @@ pub fn Accounts() -> Element {
             }
             {confirmation}
             {side}
-            match &*listing.read() {
-                None => rsx! { p { {Text::CommonLoading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {refused(l, Text::UsersErrorLoad, failure)} } },
-                Some(Ok(page)) => {
+            {Loaded::of(l, listing).worded(|failure| refused(l, Text::UsersErrorLoad, failure)).show(|page| {
                     let from = offset() + 1;
                     let to = offset() + page.accounts.len() as u32;
                     let more = u64::from(to) < page.total;
@@ -484,8 +477,7 @@ pub fn Accounts() -> Element {
                             }
                         }
                     }
-                }
-            }
+                })}
             h2 { {Text::UsersCreateHeader.get(l)} }
             form { onsubmit: create,
                 label { {Text::UsersUsername.get(l)}

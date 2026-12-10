@@ -339,6 +339,7 @@ impl<R: Requirement, A: Admission> FromRequestParts<AppState> for Caller<R, A> {
             Presented::Session(account, session) => (account, Admitted::Session(session), None),
             Presented::Key(account, key, scopes) => (account, Admitted::Key(key), Some(scopes)),
         };
+        crate::pipeline::record_caller(&format_args!("account:{}", account.id));
         if account.must_change_password && !R::DURING_PASSWORD_CHANGE {
             return Err(ApiError::new(
                 StatusCode::FORBIDDEN,
@@ -494,6 +495,12 @@ async fn session(state: &AppState, token: &str) -> ApiResult<Option<Presented>> 
 /// The key a presented token is, verified against its Argon2id hash under the derivation bound;
 /// `None` for anything else, an expired key included. It never says *why*: telling "unknown" from
 /// "expired" tells whoever is probing which half of a guess was right.
+///
+/// **The row is read on every request; the derivation is not.** A token this process verified against the
+/// same row's hash less than a minute ago ([`crate::key_cache`]) skips Argon2 — the cost that, paid on
+/// every CI call behind the four permits sign-ins share, capped the API's throughput and turned a burst of
+/// pipeline calls into 503s at the sign-in screen. What the row says — gone, expired — is still decided
+/// here, from the row, every time.
 pub async fn resolve_key(state: &AppState, presented: &str) -> ApiResult<Option<StoredKey>> {
     let token = vectispire_domain::text::java_trim(presented);
     let Some(prefix) = token
@@ -503,21 +510,43 @@ pub async fn resolve_key(state: &AppState, presented: &str) -> ApiResult<Option<
         return Ok(None);
     };
     let now = state.clock.now();
+    let digest = crate::key_cache::digest_of(token);
     for candidate in api_keys::candidates(&state.db, prefix).await? {
-        if !state
-            .verify_password(token.to_owned(), Some(candidate.key_hash.clone()))
-            .await?
-        {
-            continue;
+        let remembered =
+            state
+                .verified_keys
+                .holds(&digest, &candidate.id, &candidate.key_hash, now);
+        if !remembered {
+            if !state
+                .verify_password(token.to_owned(), Some(candidate.key_hash.clone()))
+                .await?
+            {
+                continue;
+            }
+            // Trusted for the TTL after this derivation, not after each use: a key in constant use is
+            // derived again once a minute.
+            state
+                .verified_keys
+                .remember(digest, &candidate.id, &candidate.key_hash, now);
         }
         if candidate.expires_at.is_some_and(|expiry| expiry <= now) {
             return Ok(None);
         }
-        api_keys::mark_used(&state.db, &candidate.id, now).await?;
+        // The trace of use, written at most once a minute a key — as a session's activity is: a write on
+        // every request would make each CI read a write.
+        if candidate
+            .last_used_at
+            .is_none_or(|last| now >= last + KEY_USE_GRAIN)
+        {
+            api_keys::mark_used(&state.db, &candidate.id, now).await?;
+        }
         return Ok(Some(candidate));
     }
     Ok(None)
 }
+
+/// How finely a key's last use is recorded.
+const KEY_USE_GRAIN: Duration = Duration::seconds(60);
 
 /// Budgets remembered at once; the least recently used is forgotten past it.
 const TRACKED_KEYS: usize = 10_000;

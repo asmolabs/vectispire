@@ -7,6 +7,7 @@
 use super::dashboard::{GradeDistribution, kind_word, rule_word};
 use super::failure_text;
 use super::{ComplianceMatrix, FrameworkControls};
+use super::{Loaded, answered, use_api, use_api_when};
 use crate::api::Api;
 use crate::app::{Route, use_lang};
 use crate::i18n::posture::{self as words, Words};
@@ -184,49 +185,20 @@ pub fn ScorecardPanel(lang: Lang, card: SecurityScorecard) -> Element {
 #[component]
 pub fn Security() -> Element {
     let l = use_lang()();
-    let session = use_session();
-    let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
-    let overview = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.security_overview(&token).await }
-        }
-    });
+    let overview = use_api(move |api, token| async move { api.security_overview(&token).await });
     let mut chosen = use_signal(|| None::<ScanTarget>);
-    let card = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            let target = chosen();
-            async move {
-                match target {
-                    Some(target) => Some(api.scorecard(&token, target).await),
-                    None => None,
-                }
-            }
-        }
+    let card = use_api_when(move |api, token| {
+        chosen().map(|target| async move { api.scorecard(&token, target).await })
     });
     rsx! {
         section {
             h1 { {Words::SecurityTitle.get(l)} }
             p { class: "subtitle", {Words::SecuritySubtitle.get(l)} }
-            match &*overview.read() {
-                None => rsx! { p { {Words::Loading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {Words::LoadFailed.get(l)} " " {failure_text(l, failure)} } },
-                Some(Ok(overview)) => rsx! {
+            {Loaded::of(l, overview).lead(Words::LoadFailed.get(l)).show(|overview| rsx! {
                     super::dashboard::PostureBanner { lang: l, posture: vectispire_domain::posture::dashboard::Posture { counts: overview.counts, overdue_count: 0 } }
                     SecurityTable { lang: l, targets: overview.targets.clone(), on_card: move |target| chosen.set(Some(target)) }
-                },
-            }
-            match &*card.read() {
-                Some(Some(Ok(card))) => rsx! { ScorecardPanel { lang: l, card: card.clone() } },
-                Some(Some(Err(failure))) => rsx! { p { class: "error", {failure_text(l, failure)} } },
-                _ => rsx! {},
-            }
+                })}
+            {Loaded::asked(l, card).show(|card| rsx! { ScorecardPanel { lang: l, card: card.clone() } })}
         }
     }
 }
@@ -259,23 +231,12 @@ pub fn QualityLists(lang: Lang, overview: QualityOverview) -> Element {
 #[component]
 pub fn Quality() -> Element {
     let l = use_lang()();
-    let session = use_session();
-    let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
-    let overview = use_resource(move || {
-        let api = api.clone();
-        let token = token();
-        async move { api.quality_overview(&token).await }
-    });
+    let overview = use_api(move |api, token| async move { api.quality_overview(&token).await });
     rsx! {
         section {
             h1 { {Words::QualityTitle.get(l)} }
             p { class: "subtitle", {Words::QualitySubtitle.get(l)} }
-            match &*overview.read() {
-                None => rsx! { p { {Words::Loading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
-                Some(Ok(overview)) => rsx! { QualityLists { lang: l, overview: overview.clone() } },
-            }
+            {Loaded::of(l, overview).show(|overview| rsx! { QualityLists { lang: l, overview: overview.clone() } })}
         }
     }
 }
@@ -318,13 +279,8 @@ pub fn Scoreboard(lang: Lang, rows: Vec<TargetMaturityScore>) -> Element {
 #[component]
 pub fn PostureAnalytics() -> Element {
     let l = use_lang()();
-    let session = use_session();
-    let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
     let mut days = use_signal(|| 30_u32);
-    let analytics = use_resource(move || {
-        let api = api.clone();
-        let token = token();
+    let analytics = use_api(move |api, token| {
         let days = days();
         async move { api.posture_analytics(&token, days).await }
     });
@@ -337,10 +293,7 @@ pub fn PostureAnalytics() -> Element {
                         {fill(Words::TrendDays.get(l), &[("days", &choice.to_string())])} }
                 }
             }
-            match &*analytics.read() {
-                None => rsx! { p { {Words::Loading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
-                Some(Ok(a)) => rsx! {
+            {Loaded::of(l, analytics).show(|a| rsx! {
                     p { {fill(Words::AnalyticsFigures.get(l), &[
                         ("opened", &a.total_opened_in_window.to_string()),
                         ("resolved", &a.total_resolved_in_window.to_string()),
@@ -350,8 +303,7 @@ pub fn PostureAnalytics() -> Element {
                     ])} }
                     h2 { {Words::ScoreboardTitle.get(l)} }
                     Scoreboard { lang: l, rows: a.target_scoreboard.clone() }
-                },
-            }
+                })}
         }
     }
 }
@@ -421,14 +373,7 @@ pub fn Scorecards() -> Element {
     let api = use_context::<Api>();
     let token = move || session().map(|s| s.token).unwrap_or_default();
     let administers = session().is_some_and(|s| s.can_administer());
-    let portfolio = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.portfolio(&token).await }
-        }
-    });
+    let portfolio = use_api(move |api, token| async move { api.portfolio(&token).await });
     let mut fields = use_signal(|| [const { String::new() }; 7]);
     let mut simulated = use_signal(|| None::<Result<ScoreSimulation, String>>);
     let run = {
@@ -452,14 +397,7 @@ pub fn Scorecards() -> Element {
             });
         }
     };
-    let tree = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.solution_tree(&token).await }
-        }
-    });
+    let tree = use_api(move |api, token| async move { api.solution_tree(&token).await });
     let names = [
         "exploited",
         "critical",
@@ -473,12 +411,8 @@ pub fn Scorecards() -> Element {
         section {
             h1 { {Words::ScorecardsTitle.get(l)} }
             p { class: "subtitle", {Words::ScorecardsSubtitle.get(l)} }
-            match &*portfolio.read() {
-                None => rsx! { p { {Words::Loading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
-                Some(Ok(portfolio)) => rsx! { GradeDistribution { lang: l, portfolio: portfolio.clone() } },
-            }
-            if let Some(Ok(tree)) = &*tree.read() {
+            {Loaded::of(l, portfolio).show(|portfolio| rsx! { GradeDistribution { lang: l, portfolio: portfolio.clone() } })}
+            {Loaded::of(l, tree).show(|tree| rsx! {
                 h2 { {Words::SimulationScopes.get(l)} }
                 ul { class: "scopes",
                     for solution in tree.solutions.iter() {
@@ -494,7 +428,7 @@ pub fn Scorecards() -> Element {
                         }
                     }
                 }
-            }
+            })}
             if administers {
                 h2 { {Words::SimulationTitle.get(l)} }
                 p { class: "hint", {Words::SimulationHint.get(l)} }
@@ -507,11 +441,7 @@ pub fn Scorecards() -> Element {
                     }
                     button { r#type: "submit", {Words::SimulationRun.get(l)} }
                 }
-                match simulated() {
-                    Some(Ok(simulation)) => rsx! { SimulationTable { lang: l, simulation } },
-                    Some(Err(message)) => rsx! { p { class: "error", role: "alert", "{message}" } },
-                    None => rsx! {},
-                }
+                {answered(simulated().as_ref(), |simulation| rsx! { SimulationTable { lang: l, simulation: simulation.clone() } })}
             }
         }
     }
@@ -538,21 +468,11 @@ pub fn ScopeCompliancePanel(lang: Lang, scope: ScopeCompliance) -> Element {
 
 fn scope_page(kind: ScopeKind, id: i64) -> Element {
     let l = use_lang()();
-    let session = use_session();
-    let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
-    let scope = use_resource(move || {
-        let api = api.clone();
-        let token = token();
-        async move { api.scope_compliance(&token, kind, id).await }
-    });
+    let scope =
+        use_api(move |api, token| async move { api.scope_compliance(&token, kind, id).await });
     rsx! {
         section {
-            match &*scope.read() {
-                None => rsx! { p { {Words::Loading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
-                Some(Ok(scope)) => rsx! { ScopeCompliancePanel { lang: l, scope: scope.clone() } },
-            }
+            {Loaded::of(l, scope).show(|scope| rsx! { ScopeCompliancePanel { lang: l, scope: scope.clone() } })}
         }
     }
 }

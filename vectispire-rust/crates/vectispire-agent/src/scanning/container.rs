@@ -109,28 +109,102 @@ pub enum Network {
     Bridge,
 }
 
-/// Who the tool runs as.
+/// Who the tool runs as — **never root, on either backend**: [`ContainerRun::scan_user`] is the one
+/// place a request becomes a user, and Docker and Kubernetes both run what it answers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunAs {
-    /// The image's own user.
-    Image,
-    /// Root inside the container, every capability still dropped — so **without** `CAP_DAC_OVERRIDE`:
-    /// it reads only what the permission bits allow. The fallback of [`RunAs::owner_of`] for a file
-    /// system that reports no owner.
-    Root,
+    /// The executor's scan user: this process's own `uid:gid` — the owner of every workspace it makes —
+    /// or, on Kubernetes, `VECTISPIRE_KUBERNETES_SCAN_USER`.
+    Default,
     /// `uid:gid` — the owner of the directory the tool reads or writes, so what it writes stays
     /// deletable by this process.
     User(String),
 }
 
 impl RunAs {
-    /// The owner of `directory` — the workspace, as a rule — and root only where the file system
-    /// reports none. **Not root, because root cannot read it**: with every capability dropped, a 0700
-    /// workspace owned by this process refuses it.
+    /// The owner of `directory` — the workspace, as a rule — and the executor's scan user where the file
+    /// system reports none. **The owner, because only the owner reads it**: with every capability
+    /// dropped, even root has no `CAP_DAC_OVERRIDE`, and a 0700 workspace refuses anyone else.
     #[must_use]
     pub fn owner_of(directory: &Path) -> Self {
-        owner_of(directory).map_or(Self::Root, Self::User)
+        owner_of(directory).map_or(Self::Default, Self::User)
     }
+}
+
+/// The `uid:gid` a scanner runs as: numeric, and **never uid 0**. Java ran a scanner as root on Docker
+/// wherever the file system reported no owner or the agent itself ran as root, and as the image's own
+/// user — root, for several — when a request named none, while its Kubernetes executor refused root
+/// outright: the same scan was confined differently by the backend that ran it. Here both run this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScanUser {
+    uid: u32,
+    gid: u32,
+}
+
+/// Why a user is not one a scanner runs as.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum NotAScanUser {
+    #[error(
+        "It would run as root, which a scanner never does on any executor: run the agent as an unprivileged user \
+         — the owner of its workspaces, 1000:1000 in its image — or name one."
+    )]
+    Root,
+    #[error("It runs as \"{0}\", and a scanner runs as a numeric uid:gid.")]
+    NotNumeric(String),
+    #[error(
+        "This file system reports no owner for the agent's files, so there is no user to run the scanner as: run the \
+         agent on a file system that does."
+    )]
+    Unknown,
+}
+
+impl ScanUser {
+    /// `uid:gid`, or a bare `uid` whose group is the same number — never the root group by omission, as
+    /// Docker would read a bare uid.
+    ///
+    /// # Errors
+    /// Root, or anything but numbers.
+    pub fn parse(text: &str) -> Result<Self, NotAScanUser> {
+        let (uid, gid) = text.split_once(':').unwrap_or((text, text));
+        let number = |part: &str| {
+            (!part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+                .then(|| part.parse::<u32>().ok())
+                .flatten()
+        };
+        match (number(uid), number(gid)) {
+            (Some(0), Some(_)) => Err(NotAScanUser::Root),
+            (Some(uid), Some(gid)) => Ok(Self { uid, gid }),
+            _ => Err(NotAScanUser::NotNumeric(text.to_owned())),
+        }
+    }
+
+    #[must_use]
+    pub const fn uid(self) -> u32 {
+        self.uid
+    }
+
+    #[must_use]
+    pub const fn gid(self) -> u32 {
+        self.gid
+    }
+}
+
+impl std::fmt::Display for ScanUser {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}:{}", self.uid, self.gid)
+    }
+}
+
+/// This process's `uid:gid`, read off a directory it creates — the owner of every workspace it will
+/// make, so the scan user a request naming none runs as.
+#[must_use]
+pub fn process_user() -> Option<String> {
+    let probe =
+        crate::scanning::workspace::private_directory(&std::env::temp_dir(), "vectispire-owner-")
+            .ok()?;
+    let owner = owner_of(&probe);
+    crate::scanning::workspace::remove_tree(&probe);
+    owner
 }
 
 /// `uid:gid` of a directory, not following a link; `None` when the file system reports no owner.
@@ -292,7 +366,7 @@ pub struct ContainerRun {
 }
 
 impl ContainerRun {
-    /// The closed shape: no network, the image's user, the default timeout.
+    /// The closed shape: no network, the executor's scan user, the default timeout.
     #[must_use]
     pub fn of(image: &str, command: Vec<String>, mounts: Vec<Mount>, label: &str) -> Self {
         Self {
@@ -301,7 +375,7 @@ impl ContainerRun {
             mounts,
             label: label.to_owned(),
             network: Network::None,
-            run_as: RunAs::Image,
+            run_as: RunAs::Default,
             timeout: None,
             output: None,
             login: None,
@@ -324,6 +398,19 @@ impl ContainerRun {
     #[must_use]
     pub fn running_as_owner_of(self, directory: &Path) -> Self {
         self.running_as(RunAs::owner_of(directory))
+    }
+
+    /// Who the tool runs as, `default` being the executor's scan user — **the rule both backends apply**,
+    /// so a run is confined the same way whichever one runs it.
+    ///
+    /// # Errors
+    /// Root, a user that is not numeric, or no user known.
+    pub fn scan_user(&self, default: Option<&str>) -> Result<ScanUser, StepFailure> {
+        match &self.run_as {
+            RunAs::User(user) => ScanUser::parse(user),
+            RunAs::Default => default.map_or(Err(NotAScanUser::Unknown), ScanUser::parse),
+        }
+        .map_err(|refused| StepFailure::of(&self.label, refused.to_string()))
     }
 
     #[must_use]
@@ -603,6 +690,56 @@ mod tests {
             16,
         )
         .expect("bounded")
+    }
+
+    #[test]
+    fn a_scanner_never_runs_as_root_whoever_asks() {
+        let run = |run_as: RunAs| {
+            ContainerRun::of("img", Vec::new(), Vec::new(), "tool").running_as(run_as)
+        };
+        let user = |run_as: RunAs, default: Option<&str>| {
+            run(run_as)
+                .scan_user(default)
+                .map(|user| user.to_string())
+                .map_err(|refused| refused.message)
+        };
+        assert_eq!(
+            user(RunAs::User("1000:1001".into()), Some("5:5")),
+            Ok("1000:1001".into())
+        );
+        assert_eq!(user(RunAs::Default, Some("501:20")), Ok("501:20".into()));
+        // A bare uid is its own group, never the root group Docker would give it.
+        assert_eq!(
+            user(RunAs::User("1000".into()), None),
+            Ok("1000:1000".into())
+        );
+        // Root refused as a request, as the owner of a directory, and as the executor's own user.
+        let root = NotAScanUser::Root.to_string();
+        assert_eq!(user(RunAs::User("0:0".into()), None), Err(root.clone()));
+        assert_eq!(user(RunAs::User("0:1000".into()), None), Err(root.clone()));
+        assert_eq!(user(RunAs::User("0".into()), None), Err(root.clone()));
+        assert_eq!(user(RunAs::Default, Some("0:0")), Err(root));
+        assert_eq!(
+            user(RunAs::User("root".into()), None),
+            Err(NotAScanUser::NotNumeric("root".into()).to_string())
+        );
+        assert_eq!(
+            user(RunAs::User("1000:".into()), None),
+            Err(NotAScanUser::NotNumeric("1000:".into()).to_string())
+        );
+        assert_eq!(
+            user(RunAs::User("-1:5".into()), None),
+            Err(NotAScanUser::NotNumeric("-1:5".into()).to_string())
+        );
+        assert_eq!(
+            user(RunAs::Default, None),
+            Err(NotAScanUser::Unknown.to_string())
+        );
+        // A directory nobody owns is run as the executor's user, never as root.
+        assert_eq!(
+            RunAs::owner_of(Path::new("/no/such/directory/anywhere")),
+            RunAs::Default
+        );
     }
 
     #[test]

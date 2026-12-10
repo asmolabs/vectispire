@@ -6,6 +6,7 @@
 //! code and values, the same words the CSV writes.
 
 use super::failure_text;
+use super::{Loaded, use_api};
 use crate::api::{Api, OwaspScope};
 use crate::app::{Route, use_lang};
 use crate::i18n::owasp::{self as words, Words};
@@ -155,42 +156,20 @@ pub fn OwaspCoverage() -> Element {
         .and_then(|s| s.role())
         .is_some_and(Role::can_write_governance);
     let mut scope = use_signal(OwaspScope::default);
-    let tree = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.solution_tree(&token).await.ok() }
-        }
+    let tree = use_api(move |api, token| async move { api.solution_tree(&token).await });
+    let mut grid = use_api(move |api, token| {
+        let scope = scope();
+        async move { api.owasp_coverage(&token, scope).await }
     });
-    let mut grid = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            let scope = scope();
-            async move { api.owasp_coverage(&token, scope).await }
-        }
-    });
-    let weekly = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            let scope = scope();
-            async move { api.owasp_weekly(&token, scope).await }
-        }
+    let weekly = use_api(move |api, token| {
+        let scope = scope();
+        async move { api.owasp_weekly(&token, scope).await }
     });
     // Fetched with the session's token, which lives in memory and never in a link, and offered as a file.
-    let csv = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            let scope = scope();
-            let code = language(l).wire_name();
-            async move { api.owasp_csv(&token, scope, code).await.ok() }
-        }
+    let csv = use_api(move |api, token| {
+        let scope = scope();
+        let code = language(l).wire_name();
+        async move { api.owasp_csv(&token, scope, code).await }
     });
     let mut category = use_signal(|| "A04".to_owned());
     let mut applicable = use_signal(|| true);
@@ -239,29 +218,22 @@ pub fn OwaspCoverage() -> Element {
         section {
             h1 { {Words::Title.get(l)} }
             p { class: "subtitle", {Words::Subtitle.get(l)} }
-            if let Some(Some(tree)) = &*tree.read() {
+            // Without the tree only the estate could be chosen — said, rather than a picker gone missing.
+            {Loaded::of(l, tree).pending(rsx! {}).show(|tree| rsx! {
                 label { {Words::ScopeLabel.get(l)} " "
                     select { onchange: move |e| scope.set(scope_of(&e.value())),
                         for (value, label) in scopes(l, tree) { option { key: "{value}", value: "{value}", "{label}" } }
                     }
                 }
-            }
-            if let Some(Some(text)) = &*csv.read() {
+            })}
+            {Loaded::of(l, csv).pending(rsx! {}).show(|text| rsx! {
                 " "
                 a { href: "data:text/csv;charset=utf-8,{crate::api::encoded(text)}", download: "{file_name}", {Words::Csv.get(l)} }
-            }
+            })}
             if let Some(message) = notice() { p { role: "status", "{message}" } }
-            match &*grid.read() {
-                None => rsx! { p { {Words::Loading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
-                Some(Ok(found)) => rsx! { OwaspGridTable { lang: l, grid: found.clone() } },
-            }
+            {Loaded::of(l, grid).show(|found| rsx! { OwaspGridTable { lang: l, grid: found.clone() } })}
             h2 { {Words::WeeklyTitle.get(l)} }
-            match &*weekly.read() {
-                None => rsx! { p { {Words::Loading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
-                Some(Ok(found)) => rsx! { WeeklyHeatmap { lang: l, weekly: found.clone() } },
-            }
+            {Loaded::of(l, weekly).show(|found| rsx! { WeeklyHeatmap { lang: l, weekly: found.clone() } })}
             if leads {
                 h2 { {Words::DeclareTitle.get(l)} }
                 p { class: "hint", {Words::DeclareHint.get(l)} }
@@ -358,14 +330,7 @@ pub fn OwaspReport(id: i64) -> Element {
     let acts = session()
         .and_then(|s| s.role())
         .is_some_and(Role::can_cause_effects);
-    let mut report = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.owasp_report(&token, id).await }
-        }
-    });
+    let mut report = use_api(move |api, token| async move { api.owasp_report(&token, id).await });
     let mut asking = use_signal(|| false);
     let mut refusal = use_signal(|| None::<String>);
     let ask = {
@@ -395,12 +360,10 @@ pub fn OwaspReport(id: i64) -> Element {
             }
             if asking() { p { role: "status", {Words::ReportAsking.get(l)} } }
             if let Some(message) = refusal() { p { class: "error", role: "alert", "{message}" } }
-            match &*report.read() {
-                None => rsx! { p { {Words::Loading.get(l)} } },
-                Some(Err(failure)) if failure.status == 404 => rsx! { p { {Words::ReportNone.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
-                Some(Ok(found)) => rsx! { ReportBlocks { lang: l, report: found.clone() } },
-            }
+            // No report yet is the server's 404, and an answer.
+            {Loaded::of(l, report)
+                .refusal(|failure| (failure.status == 404).then(|| rsx! { p { {Words::ReportNone.get(l)} } }))
+                .show(|found| rsx! { ReportBlocks { lang: l, report: found.clone() } })}
         }
     }
 }

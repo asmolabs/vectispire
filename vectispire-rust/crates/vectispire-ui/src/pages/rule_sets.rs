@@ -5,6 +5,7 @@
 
 use super::failure_text;
 use super::words::day;
+use super::{Loaded, LoadedValue, use_api};
 use crate::api::{Api, ApiFailure};
 use crate::app::use_lang;
 use crate::i18n::configuration::Words;
@@ -118,22 +119,8 @@ pub fn RuleSets() -> Element {
     let writes = session()
         .and_then(|s| s.role())
         .is_some_and(Role::can_write_governance);
-    let mut sets = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.rule_sets(&token).await }
-        }
-    });
-    let mut coverage = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.rule_coverage(&token).await.ok() }
-        }
-    });
+    let mut sets = use_api(move |api, token| async move { api.rule_sets(&token).await });
+    let mut coverage = use_api(move |api, token| async move { api.rule_coverage(&token).await });
     let mut pending = use_signal(|| None::<Pending>);
     let mut note = use_signal(String::new);
     let mut name = use_signal(String::new);
@@ -251,14 +238,17 @@ pub fn RuleSets() -> Element {
         }
     };
 
-    let any_active = matches!(&*sets.read(), Some(Ok(rows)) if rows.iter().any(|s| s.active));
+    let any_active = sets
+        .loaded()
+        .is_some_and(|rows| rows.iter().any(|s| s.active));
     rsx! {
         section {
             h1 { {Words::RuleSetsTitle.get(l)} }
             p { class: "subtitle", {Words::RuleSetsSubtitle.get(l)} }
-            if let Some(Some(read)) = &*coverage.read() {
+            // The coverage warns when rules are missing: a failure to read it must not read as "nothing to warn".
+            {Loaded::of(l, coverage).pending(rsx! {}).show(|read| rsx! {
                 if let Some(line) = coverage_line(l, read) { p { class: "warning", role: "status", "{line}" } }
-            }
+            })}
             if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
             if let Some(message) = notice() { p { class: "ok", role: "status", "{message}" } }
             if let Some(change) = pending() {
@@ -275,11 +265,7 @@ pub fn RuleSets() -> Element {
                     }
                 }
             }
-            match &*sets.read() {
-                None => rsx! { p { {Words::CommonLoading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {refused(Words::RuleSetsErrorLoad, failure)} } },
-                Some(Ok(rows)) => rsx! { RuleSetTable { lang: l, rows: rows.clone(), writes, on_preview: preview.clone() } },
-            }
+            {Loaded::of(l, sets).worded(|failure| refused(Words::RuleSetsErrorLoad, failure)).show(|rows| rsx! { RuleSetTable { lang: l, rows: rows.clone(), writes, on_preview: preview.clone() } })}
             if writes && any_active {
                 button { r#type: "button", onclick: preview_deactivation, {Words::RuleSetsDeactivate.get(l)} }
             }

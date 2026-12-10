@@ -3,6 +3,7 @@
 //! proprietary release, the compatibility matrix, and the policy — a security lead's to change.
 
 use super::failure_text;
+use super::{Loaded, LoadedValue, use_api};
 use crate::api::{Api, ApiFailure};
 use crate::app::use_lang;
 use crate::i18n::configuration::Words;
@@ -69,46 +70,14 @@ pub fn Licenses() -> Element {
     let writes = session()
         .and_then(|s| s.role())
         .is_some_and(Role::can_write_governance);
-    let mut inventory = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.license_inventory(&token).await }
-        }
-    });
-    let mut summary = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.license_summary(&token).await }
-        }
-    });
-    let conflicts = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.license_conflicts(&token).await.unwrap_or_default() }
-        }
-    });
-    let matrix = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.license_matrix(&token).await.unwrap_or_default() }
-        }
-    });
-    let policy = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.license_policy(&token).await.ok() }
-        }
-    });
+    let mut inventory =
+        use_api(move |api, token| async move { api.license_inventory(&token).await });
+    let mut summary = use_api(move |api, token| async move { api.license_summary(&token).await });
+    // A failure here once read "no conflict", an empty matrix, and a policy form left empty for a writer to
+    // save over the stored one: each is now said, and asked again.
+    let conflicts = use_api(move |api, token| async move { api.license_conflicts(&token).await });
+    let matrix = use_api(move |api, token| async move { api.license_matrix(&token).await });
+    let policy = use_api(move |api, token| async move { api.license_policy(&token).await });
     let mut page = use_signal(|| 0_usize);
     let mut categories = use_signal(Vec::<LicenseRiskCategory>::new);
     let mut allowed = use_signal(String::new);
@@ -120,7 +89,7 @@ pub fn Licenses() -> Element {
     };
 
     use_effect(move || {
-        if let Some(Some(read)) = &*policy.read() {
+        if let Some(read) = policy.loaded() {
             categories.set(read.disallowed_categories.clone());
             allowed.set(read.explicitly_allowed_licenses.join(", "));
             disallowed.set(read.explicitly_disallowed_licenses.join(", "));
@@ -157,19 +126,13 @@ pub fn Licenses() -> Element {
             p { class: "subtitle", {Words::LicensesSubtitle.get(l)} }
             if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
             if let Some(message) = notice() { p { class: "ok", role: "status", "{message}" } }
-            match &*summary.read() {
-                Some(Ok(figures)) => rsx! { p { {fill(Words::LicensesTotal.get(l), &[
+            // The estate's figures answer 404 to an account that does not see the whole estate: that is an answer.
+            {Loaded::of(l, summary).pending(rsx! {}).refusal(withheld(l)).show(|figures| rsx! { p { {fill(Words::LicensesTotal.get(l), &[
                     ("total", &figures.total_dependencies.to_string()),
                     ("unique", &figures.unique_licenses.to_string()),
                     ("refused", &figures.non_compliant_count.to_string()),
-                ])} } },
-                Some(Err(_)) => rsx! { p { class: "hint", {Words::LicensesSummaryWithheld.get(l)} } },
-                None => rsx! {},
-            }
-            match &*inventory.read() {
-                None => rsx! { p { {Words::CommonLoading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {refused(Words::LicensesErrorLoad, failure)} } },
-                Some(Ok(rows)) => {
+                ])} } })}
+            {Loaded::of(l, inventory).worded(|failure| refused(Words::LicensesErrorLoad, failure)).show(|rows| {
                     let pages = rows.len().div_ceil(PAGE).max(1);
                     let shown: Vec<LicenseEntry> = rows.iter().skip(page() * PAGE).take(PAGE).cloned().collect();
                     rsx! {
@@ -180,32 +143,31 @@ pub fn Licenses() -> Element {
                             button { r#type: "button", disabled: page() + 1 >= pages, onclick: move |_| page += 1, {Words::LicensesNext.get(l)} }
                         }
                     }
-                }
-            }
+                })}
             h2 { {Words::LicensesConflicts.get(l)} }
-            {
-                let found = conflicts.read().clone().unwrap_or_default();
-                rsx! {
+            {Loaded::of(l, conflicts).refusal(withheld(l)).show(|found| rsx! {
                     if found.is_empty() { p { {Words::LicensesNoConflict.get(l)} } }
                     ul {
-                        for (index, conflict) in found.into_iter().enumerate() {
+                        for (index, conflict) in found.iter().enumerate() {
                             li { key: "{index}",
                                 strong { {conflict.package_name.clone().unwrap_or_default()} }
                                 " {conflict.package_version} — {conflict.license_expression} — {conflict.target_name} ({conflict.verdict})" }
                         }
                     }
-                }
-            }
+            })}
             h2 { {Words::LicensesMatrix.get(l)} }
-            table {
-                tbody {
-                    for (index, cell) in matrix.read().clone().unwrap_or_default().into_iter().enumerate() {
-                        tr { key: "{index}", td { "{cell.target_license_type}" } td { "{cell.dependency_license_category}" } td { "{cell.compatibility}" } }
+            {Loaded::of(l, matrix).show(|cells| rsx! {
+                table {
+                    tbody {
+                        for (index, cell) in cells.iter().enumerate() {
+                            tr { key: "{index}", td { "{cell.target_license_type}" } td { "{cell.dependency_license_category}" } td { "{cell.compatibility}" } }
+                        }
                     }
                 }
-            }
+            })}
             h2 { {Words::LicensesPolicy.get(l)} }
-            form { onsubmit: save_policy,
+            {Loaded::of(l, policy).show(|_| rsx! {
+            form { onsubmit: save_policy.clone(),
                 fieldset { disabled: !writes,
                     legend { {Words::LicensesPolicyCategories.get(l)} }
                     for category in LicenseRiskCategory::ALL.iter().copied() {
@@ -227,6 +189,15 @@ pub fn Licenses() -> Element {
                     button { r#type: "submit", {Words::SettingsSave.get(l)} }
                 }
             }
+            })}
         }
+    }
+}
+
+/// The estate's figures, refused with a 404 to an account that does not see the whole estate.
+fn withheld(l: Lang) -> impl Fn(&ApiFailure) -> Option<Element> {
+    move |failure| {
+        (failure.status == 404)
+            .then(|| rsx! { p { class: "hint", {Words::LicensesSummaryWithheld.get(l)} } })
     }
 }

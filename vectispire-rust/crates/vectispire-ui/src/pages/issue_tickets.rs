@@ -5,6 +5,7 @@
 
 use super::failure_text;
 use super::words::{day, safe_href};
+use super::{Loaded, use_api};
 use crate::api::Api;
 use crate::app::use_lang;
 use crate::i18n::Lang;
@@ -75,14 +76,8 @@ pub fn IssueTickets(
     let api = use_context::<Api>();
     let token = move || session().map(|s| s.token).unwrap_or_default();
     let may_act = session().is_some_and(|s| s.can_triage());
-    let mut links = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.issue_tickets(&token, issue).await }
-        }
-    });
+    let mut links =
+        use_api(move |api, token| async move { api.issue_tickets(&token, issue).await });
     let mut message = use_signal(|| None::<(bool, String)>);
     let mut new_reference = use_signal(String::new);
     let mut new_url = use_signal(String::new);
@@ -168,11 +163,7 @@ pub fn IssueTickets(
                 }
             }
             h3 { {Words::TicketsLinks.get(l)} }
-            match &*links.read() {
-                None => rsx! { p { "…" } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", "{failure_text(l, failure)}" } },
-                Some(Ok(rows)) => rsx! { TicketLinkTable { lang: l, rows: rows.clone() } },
-            }
+            {Loaded::of(l, links).show(|rows| rsx! { TicketLinkTable { lang: l, rows: rows.clone() } })}
             if may_act {
                 form { class: "inline", onsubmit: link,
                     select { value: "{provider}", aria_label: Words::TicketsProvider.get(l), onchange: move |e| provider.set(e.value()),

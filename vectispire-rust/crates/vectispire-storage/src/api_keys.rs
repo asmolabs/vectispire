@@ -19,6 +19,8 @@ pub struct StoredKey {
     target_id: Option<i64>,
     /// The account it acts for; `None` for an agent's key and a key issued before keys had an owner.
     pub owner_user_id: Option<i64>,
+    /// When it was last used, as recorded — read so that the trace is written at most once a minute.
+    pub last_used_at: Option<Instant>,
 }
 
 impl std::fmt::Debug for StoredKey {
@@ -49,14 +51,16 @@ struct Row {
     target_kind: Option<String>,
     target_id: Option<i64>,
     owner_user_id: Option<i64>,
+    last_used_at: Option<time::OffsetDateTime>,
 }
 
 /// The keys whose stored prefix is `prefix`: one or two, so a presented key costs one or two
-/// verifications rather than one per key in the table.
+/// verifications rather than one per key in the table. Read on **every** request, the verification cache's
+/// hits included: the row is what says a key is still there, unexpired, and whose it is.
 pub async fn candidates(db: &Database, prefix: &str) -> Result<Vec<StoredKey>> {
     let rows: Vec<Row> = on!(db, |pool, engine| {
         sqlx::query_as::<_, Row>(&engine.sql(
-            "select id, name, key_hash, expires_at, scopes, target_kind, target_id, owner_user_id
+            "select id, name, key_hash, expires_at, scopes, target_kind, target_id, owner_user_id, last_used_at
                from t_api_key where prefix = ?",
         ))
         .bind(prefix)
@@ -75,6 +79,7 @@ pub async fn candidates(db: &Database, prefix: &str) -> Result<Vec<StoredKey>> {
             target_kind: r.target_kind,
             target_id: r.target_id,
             owner_user_id: r.owner_user_id,
+            last_used_at: r.last_used_at.map(Instant::from),
         })
         .collect())
 }

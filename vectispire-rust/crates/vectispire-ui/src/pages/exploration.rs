@@ -3,10 +3,11 @@
 //! server's answer within the reader's estate; the purge is offered to a security lead only.
 
 use super::failure_text;
+use super::{Loaded, answered, use_api};
 use crate::api::{Api, ApiFailure};
 use crate::app::{Route, use_lang};
 use crate::i18n::exploration::{self as words, Words};
-use crate::i18n::{Lang, fill};
+use crate::i18n::{KnownProblem, Lang, fill};
 use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_domain::api_inventory::{EndpointView, GlobalAttackSurface};
@@ -25,7 +26,7 @@ fn optional(value: Option<&String>) -> String {
 }
 
 fn refusal(l: Lang, failure: &ApiFailure) -> String {
-    if failure.code.as_deref() == Some("sbom-unreadable") {
+    if failure.known() == Some(KnownProblem::SbomUnreadable) {
         return Words::DiffUnreadable.get(l).to_owned();
     }
     failure_text(l, failure)
@@ -222,11 +223,7 @@ pub fn ComponentInventory() -> Element {
                 }
                 button { r#type: "submit", {Words::Search.get(l)} }
             }
-            match results() {
-                None => rsx! {},
-                Some(Err(message)) => rsx! { p { class: "error", role: "alert", "{message}" } },
-                Some(Ok(found)) => rsx! { OccurrenceTable { lang: l, results: found } },
-            }
+            {answered(results().as_ref(), |found| rsx! { OccurrenceTable { lang: l, results: found.clone() } })}
             h2 { {Words::DiffTitle.get(l)} }
             p { class: "hint", {Words::DiffHint.get(l)} }
             div { class: "row",
@@ -239,11 +236,7 @@ pub fn ComponentInventory() -> Element {
                 label { {Words::DiffTo.get(l)} input { inputmode: "numeric", value: "{to}", oninput: move |e| to.set(e.value()) } }
                 button { r#type: "button", onclick: compare, {Words::DiffCompare.get(l)} }
             }
-            match diff() {
-                None => rsx! {},
-                Some(Err(message)) => rsx! { p { class: "error", role: "alert", "{message}" } },
-                Some(Ok(found)) => rsx! { SbomDiffView { lang: l, diff: found } },
-            }
+            {answered(diff().as_ref(), |found| rsx! { SbomDiffView { lang: l, diff: found.clone() } })}
         }
     }
 }
@@ -317,14 +310,7 @@ pub fn BlastRadius() -> Element {
     let token = move || session().map(|s| s.token).unwrap_or_default();
     let mut query = use_signal(String::new);
     let mut report = use_signal(|| None::<Result<BlastRadiusReport, String>>);
-    let top = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.top_impact(&token).await }
-        }
-    });
+    let top = use_api(move |api, token| async move { api.top_impact(&token).await });
     let explore = {
         let api = api.clone();
         move |event: FormEvent| {
@@ -347,17 +333,9 @@ pub fn BlastRadius() -> Element {
                 label { {Words::BlastQuery.get(l)} input { value: "{query}", maxlength: 500, oninput: move |e| query.set(e.value()) } }
                 button { r#type: "submit", {Words::Search.get(l)} }
             }
-            match report() {
-                None => rsx! {},
-                Some(Err(message)) => rsx! { p { class: "error", role: "alert", "{message}" } },
-                Some(Ok(found)) => rsx! { BlastReportView { lang: l, report: found } },
-            }
+            {answered(report().as_ref(), |found| rsx! { BlastReportView { lang: l, report: found.clone() } })}
             h2 { {Words::TopImpactTitle.get(l)} }
-            match &*top.read() {
-                None => rsx! { p { {Words::Loading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
-                Some(Ok(rows)) => rsx! { TopImpactTable { lang: l, rows: rows.clone() } },
-            }
+            {Loaded::of(l, top).show(|rows| rsx! { TopImpactTable { lang: l, rows: rows.clone() } })}
         }
     }
 }
@@ -415,14 +393,7 @@ pub fn AttackSurface() -> Element {
         .is_some_and(Role::can_write_governance);
     let mut confirming = use_signal(|| false);
     let mut notice = use_signal(|| None::<String>);
-    let mut surface = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.attack_surface(&token).await }
-        }
-    });
+    let mut surface = use_api(move |api, token| async move { api.attack_surface(&token).await });
     let purge = {
         let api = api.clone();
         move |_| {
@@ -442,11 +413,7 @@ pub fn AttackSurface() -> Element {
             h1 { {Words::SurfaceTitle.get(l)} }
             p { class: "subtitle", {Words::SurfaceSubtitle.get(l)} }
             if let Some(message) = notice() { p { role: "status", "{message}" } }
-            match &*surface.read() {
-                None => rsx! { p { {Words::Loading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
-                Some(Ok(found)) => rsx! { SurfaceView { lang: l, surface: found.clone() } },
-            }
+            {Loaded::of(l, surface).show(|found| rsx! { SurfaceView { lang: l, surface: found.clone() } })}
             if leads {
                 if confirming() {
                     p { role: "alert", {Words::SurfacePurgeConfirm.get(l)} }
@@ -497,18 +464,10 @@ pub fn AttackPathCard(lang: Lang, graph: AttackPathGraph) -> Element {
 #[component]
 pub fn AttackPaths() -> Element {
     let l = use_lang()();
-    let session = use_session();
-    let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
     let mut page = use_signal(|| 0_u32);
-    let graphs = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            let offset = page() * PAGE;
-            async move { api.attack_paths(&token, PAGE, offset).await }
-        }
+    let graphs = use_api(move |api, token| {
+        let offset = page() * PAGE;
+        async move { api.attack_paths(&token, PAGE, offset).await }
     });
     let full = graphs
         .read()
@@ -519,14 +478,10 @@ pub fn AttackPaths() -> Element {
         section {
             h1 { {Words::PathsTitle.get(l)} }
             p { class: "subtitle", {Words::PathsSubtitle.get(l)} }
-            match &*graphs.read() {
-                None => rsx! { p { {Words::Loading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
-                Some(Ok(found)) if found.is_empty() => rsx! { p { {Words::Nothing.get(l)} } },
-                Some(Ok(found)) => rsx! {
-                    for graph in found.iter() { AttackPathCard { key: "{graph.target_id}", lang: l, graph: graph.clone() } }
-                },
-            }
+            {Loaded::of(l, graphs).show(|found| rsx! {
+                if found.is_empty() { p { {Words::Nothing.get(l)} } }
+                for graph in found.iter() { AttackPathCard { key: "{graph.target_id}", lang: l, graph: graph.clone() } }
+            })}
             nav {
                 button { r#type: "button", disabled: page() == 0, onclick: move |_| page -= 1, {Words::Previous.get(l)} }
                 button { r#type: "button", disabled: !full, onclick: move |_| page += 1, {Words::Next.get(l)} }
@@ -606,18 +561,10 @@ pub fn DossierView(lang: Lang, dossier: Dossier) -> Element {
 #[component]
 pub fn TriageHistory() -> Element {
     let l = use_lang()();
-    let session = use_session();
-    let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
     let mut page = use_signal(|| 0_u32);
-    let rows = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            let offset = page() * PAGE;
-            async move { api.history(&token, PAGE, offset).await }
-        }
+    let rows = use_api(move |api, token| {
+        let offset = page() * PAGE;
+        async move { api.history(&token, PAGE, offset).await }
     });
     let full = rows
         .read()
@@ -628,11 +575,7 @@ pub fn TriageHistory() -> Element {
         section {
             h1 { {Words::HistoryTitle.get(l)} }
             p { class: "subtitle", {Words::HistorySubtitle.get(l)} }
-            match &*rows.read() {
-                None => rsx! { p { {Words::Loading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
-                Some(Ok(found)) => rsx! { HistoryTable { lang: l, rows: found.clone() } },
-            }
+            {Loaded::of(l, rows).show(|found| rsx! { HistoryTable { lang: l, rows: found.clone() } })}
             nav {
                 button { r#type: "button", disabled: page() == 0, onclick: move |_| page -= 1, {Words::Previous.get(l)} }
                 button { r#type: "button", disabled: !full, onclick: move |_| page += 1, {Words::Next.get(l)} }
@@ -644,42 +587,21 @@ pub fn TriageHistory() -> Element {
 #[component]
 pub fn HistoryDossier(id: i64) -> Element {
     let l = use_lang()();
-    let session = use_session();
-    let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
-    let dossier = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.dossier(&token, id).await }
-        }
-    });
+    let dossier = use_api(move |api, token| async move { api.dossier(&token, id).await });
     // The CSV is fetched with the session's token (it lives in memory, never in a link) and offered as a
     // file; nothing of it is rendered as markup.
-    let csv = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.history_csv(&token, id).await.ok() }
-        }
-    });
+    let csv = use_api(move |api, token| async move { api.history_csv(&token, id).await });
     rsx! {
         section {
             Link { to: Route::TriageHistory {}, {Words::DossierBack.get(l)} }
-            match &*dossier.read() {
-                None => rsx! { p { {Words::Loading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
-                Some(Ok(found)) => rsx! {
+            {Loaded::of(l, dossier).show(|found| rsx! {
                     h1 { {fill(Words::DossierTitle.get(l), &[("name", &found.repository.name)])} }
-                    if let Some(Some(text)) = &*csv.read() {
+                    {Loaded::of(l, csv).pending(rsx! {}).show(|text| rsx! {
                         a { href: "data:text/csv;charset=utf-8,{crate::api::encoded(text)}",
                             download: "vectispire-history-{id}.csv", {Words::DossierCsv.get(l)} }
-                    }
+                    })}
                     DossierView { lang: l, dossier: found.clone() }
-                },
-            }
+                })}
         }
     }
 }

@@ -7,6 +7,7 @@
 //! as no data, never as a zero: nothing was observed for it.
 
 use super::failure_text;
+use super::{Loaded, use_api};
 use crate::api::Api;
 use crate::app::use_lang;
 use crate::i18n::{Lang, Text, fill};
@@ -163,13 +164,9 @@ fn Figures(lang: Lang, summary: ComplianceSummary) -> Element {
 #[component]
 pub fn Compliance() -> Element {
     let l = use_lang()();
-    let session = use_session();
-    let api = use_context::<Api>();
     let mut target = use_signal(|| None::<String>);
     let mut chosen = use_signal(|| Framework::Nis2);
-    let summary = use_resource(move || {
-        let api = api.clone();
-        let token = session().map(|s| s.token).unwrap_or_default();
+    let summary = use_api(move |api, token| {
         let target = target();
         async move { api.compliance_summary(&token, target.as_deref()).await }
     });
@@ -178,12 +175,7 @@ pub fn Compliance() -> Element {
         section {
             h1 { {Text::ComplianceTitle.get(l)} }
             p { {Text::ComplianceSubtitle.get(l)} }
-            match &*summary.read() {
-                None => rsx! { p { {Text::CommonLoading.get(l)} } },
-                Some(Err(failure)) => rsx! {
-                    p { class: "error", role: "alert", {Text::ComplianceErrorLoad.get(l)} " " "{failure_text(l, failure)}" }
-                },
-                Some(Ok(summary)) => {
+            {Loaded::of(l, summary).lead(Text::ComplianceErrorLoad.get(l)).show(|summary| {
                     let selected = summary.evaluations.iter().find(|e| e.framework == chosen()).cloned();
                     rsx! {
                         label { {Text::ComplianceScope.get(l)} " "
@@ -223,8 +215,7 @@ pub fn Compliance() -> Element {
                         p { {Text::ComplianceMatrixByTargetHelp.get(l)} }
                         ComplianceMatrix { lang: l, rows: summary.targets.clone(), on_inspect: move |id| target.set(Some(id)) }
                     }
-                }
-            }
+                })}
         }
     }
 }
@@ -400,15 +391,10 @@ pub fn StatementOfApplicability() -> Element {
     let mut draft = use_signal(|| None::<Draft>);
     let mut refusal = use_signal(|| None::<String>);
     let statements = {
-        let api = api.clone();
-        use_resource(move || {
-            let api = api.clone();
-            let token = session().map(|s| s.token).unwrap_or_default();
-            async move {
-                let statements = api.soa_statements(&token).await?;
-                let overdue = api.soa_reviews_overdue(&token).await?;
-                Ok::<_, crate::api::ApiFailure>((statements, overdue))
-            }
+        use_api(move |api, token| async move {
+            let statements = api.soa_statements(&token).await?;
+            let overdue = api.soa_reviews_overdue(&token).await?;
+            Ok::<_, crate::api::ApiFailure>((statements, overdue))
         })
     };
     let mut reload = statements;
@@ -440,12 +426,7 @@ pub fn StatementOfApplicability() -> Element {
         section {
             h1 { {Text::SoaTitle.get(l)} }
             p { {Text::SoaSubtitle.get(l)} }
-            match &*statements.read() {
-                None => rsx! { p { {Text::CommonLoading.get(l)} } },
-                Some(Err(failure)) => rsx! {
-                    p { class: "error", role: "alert", {Text::SoaLoadFailed.get(l)} " " "{failure_text(l, failure)}" }
-                },
-                Some(Ok((all, overdue))) => {
+            {Loaded::of(l, statements).lead(Text::SoaLoadFailed.get(l)).show(|(all, overdue)| {
                     let statement = all.iter().find(|s| s.framework == chosen()).cloned();
                     rsx! {
                         if !overdue.is_empty() {
@@ -483,8 +464,7 @@ pub fn StatementOfApplicability() -> Element {
                             }
                         }
                     }
-                }
-            }
+                })}
             if let Some(current) = draft() {
                 DeclarationForm { lang: l, draft: current, on_change: move |next| draft.set(Some(next)), on_cancel: move |()| draft.set(None), on_record: record.clone(), refusal: refusal() }
             }

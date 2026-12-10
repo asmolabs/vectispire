@@ -541,6 +541,112 @@ async fn a_run_dropped_mid_way_leaves_no_container_behind() {
     panic!("the container of a dropped run is still there");
 }
 
+/// The names of the containers carrying `dev.vectispire.scanner=<label>`, running or not.
+fn named(label: &str) -> BTreeSet<String> {
+    let listed = Command::new("docker")
+        .args(["ps", "-a", "--format", "{{.Names}}", "--filter"])
+        .arg(format!("label=dev.vectispire.scanner={label}"))
+        .output()
+        .expect("docker ps");
+    String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// A stopped container this test creates itself, labelled as `labels` say.
+fn create_labelled(name: &str, labels: &[String]) {
+    let mut command = Command::new("docker");
+    command.args(["create", "--name", name]);
+    for label in labels {
+        command.args(["--label", label]);
+    }
+    let created = command
+        .args([OUTPUT_HOLDER, "true"])
+        .output()
+        .expect("docker create");
+    assert!(
+        created.status.success(),
+        "{}",
+        String::from_utf8_lossy(&created.stderr)
+    );
+}
+
+#[tokio::test]
+async fn a_start_sweeps_what_a_crash_of_the_same_agent_left_and_nothing_else() {
+    // Every container here carries this run's own label, so nothing another test or project runs is
+    // ever listed, let alone removed; the two agents' ids are this run's too.
+    let unique = uuid::Uuid::new_v4().simple().to_string();
+    let label = format!("vectispire-rust-agent-test-sweep-{unique}");
+    let ours = uuid::Uuid::new_v4().to_string();
+    let theirs = uuid::Uuid::new_v4().to_string();
+
+    // A run of agent `ours` left as a crash leaves it: started, then its future never dropped — no guard
+    // runs, exactly as when the process is killed.
+    let crashed = docker();
+    crashed.adopt(&ours).await;
+    let run = Box::pin(
+        crashed.run(
+            ContainerRun::of(
+                OUTPUT_HOLDER,
+                vec!["sleep".to_owned(), "300".to_owned()],
+                Vec::new(),
+                &label,
+            )
+            .running_as(RunAs::Default),
+        ),
+    );
+    let mut run = Some(run);
+    let started = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            tokio::select! {
+                _ = run.as_mut().expect("the run") => panic!("a five-minute sleep ended"),
+                () = tokio::time::sleep(Duration::from_millis(200)) => {
+                    if running(&label) == 1 {
+                        return;
+                    }
+                }
+            }
+        }
+    })
+    .await;
+    assert!(started.is_ok(), "the container was started");
+    // The crash: nothing of the run's guard ever executes.
+    #[allow(clippy::mem_forget)]
+    std::mem::forget(run.take());
+
+    // Another agent's container on the same daemon, and one no agent started (the control plane's
+    // built-in worker labels none with an agent).
+    let other = format!("vectispire-rust-agent-test-sweep-other-{unique}");
+    let worker = format!("vectispire-rust-agent-test-sweep-worker-{unique}");
+    create_labelled(
+        &other,
+        &[
+            format!("dev.vectispire.scanner={label}"),
+            format!("dev.vectispire.agent={theirs}"),
+        ],
+    );
+    create_labelled(&worker, &[format!("dev.vectispire.scanner={label}")]);
+    assert_eq!(named(&label).len(), 3, "{:?}", named(&label));
+
+    // The same agent starts again: what it left goes, the rest stays.
+    let restarted = docker();
+    restarted.adopt(&ours).await;
+    let left = named(&label);
+    // Everything this test labelled goes, whatever the assertion finds — never anything else.
+    let _ = Command::new("docker")
+        .args(["rm", "-f"])
+        .args(&left)
+        .output();
+    assert_eq!(
+        left,
+        BTreeSet::from([other.clone(), worker.clone()]),
+        "only this agent's own container was swept"
+    );
+    // Nothing more to sweep, and nothing of another agent's ever.
+    assert_eq!(restarted.sweep().await.expect("swept"), 0);
+}
+
 #[tokio::test]
 async fn a_closed_container_reaches_no_network_and_cannot_write_its_root() {
     let docker = docker();
@@ -571,11 +677,32 @@ async fn a_closed_container_reaches_no_network_and_cannot_write_its_root() {
         "no new privilege: {}",
         shape.stdout
     );
-    // As root, which owns `/`: only the read-only root and the dropped capabilities stop it.
+    // Root is never asked for — as a request, or as the owner a directory reports — and a run naming no
+    // user runs as this process's, never as the image's own (busybox's is root).
+    let refused = docker
+        .run(probe("true").running_as(RunAs::User("0:0".to_owned())))
+        .await
+        .expect_err("root refused");
+    assert!(refused.message.contains("root"), "{refused}");
+    let own = vectispire_agent::scanning::container::process_user().expect("an owner");
+    let default = docker
+        .run(probe("id -u; id -g").running_as(RunAs::Default))
+        .await
+        .expect("ran");
+    assert_eq!(
+        default
+            .stdout
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(":"),
+        own,
+        "the executor's own user"
+    );
+    // Not root: only the read-only root and the dropped capabilities would stop it anyway.
     let root = docker
         .run(
             probe("touch /root-file 2>/dev/null && echo WROTE; grep -E 'CapEff|CapBnd' /proc/self/status")
-                .running_as(RunAs::Root),
+                .running_as(RunAs::Default),
         )
         .await
         .expect("ran");

@@ -4,132 +4,415 @@
 //! `IssueTriageService.expireStale` was called by nothing for as long as it existed: its javadoc named
 //! a caller that did not exist, and every test of the service passed. A task is only wired when the
 //! composition starts it, so `main` starts [`spawn`] and a test runs it against a database.
+//!
+//! **Each job runs under a supervisor** ([`supervise`]). The handles used to be logged and dropped: a panic
+//! in the outbox relay or the lease reclaim stopped it, silently, for the life of the process — no message
+//! delivered, no dead agent's scan given back, and nothing anywhere saying so. Now a panic is logged at
+//! error level with the job's name, the job is started again after a capped exponential pause, and while it
+//! is failing the health probe answers `DOWN` ([`JobHealth`]). The supervisor stops with the process: when
+//! [`crate::state::Inner::shutdown`] is cancelled, each job is aborted at its next await and the supervisor
+//! returns, so `main` can wait for them, bounded ([`stop`]). An abort cannot cut an audit entry in half —
+//! the writer runs each append in a task of its own (`vectispire_storage::audit`) — and every job's write is
+//! conditional or idempotent, so the turn cut short is done again by the next start.
 
 use crate::state::AppState;
-use tokio::task::JoinHandle;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration as StdDuration;
+use tokio::task::{JoinError, JoinHandle};
+use tokio_util::sync::CancellationToken;
 
-/// One running task, named for the log and for the test that asserts the composition.
+/// How a job is started: once at boot, and again after each panic.
+pub type Start = fn(AppState) -> JoinHandle<()>;
+
+/// One supervised task, named for the log and for the test that asserts the composition. Aborting
+/// `handle` stops the supervisor **and the job it runs**.
 #[derive(Debug)]
 pub struct Job {
     pub name: &'static str,
     pub handle: JoinHandle<()>,
 }
 
-/// Starts every task, on every instance — each one's write is conditional, so two instances do it once.
+/// Starts every job of [`JOBS`] under its supervisor, reporting to the state's [`JobHealth`] and stopped by
+/// its shutdown token.
+#[must_use]
 pub fn spawn(state: &AppState) -> Vec<Job> {
-    vec![
-        // The outbox's relay: the claim keeps two instances off one message.
-        Job {
-            name: "outbox-relay",
-            handle: crate::relay::spawn(state.clone()),
-        },
-        // A scan whose agent died goes back to the queue, or fails once its attempts are spent.
-        Job {
-            name: "lease-reclaim",
-            handle: crate::dispatch::spawn_reclaim(state.clone()),
-        },
-        // The decisions past their review date returned under review, then the remediation deadlines
-        // passed told to the SOC — after, so a lapsed acceptance's deadline is announced in the same turn.
-        // Each mark is written over the issue as read, so two instances announce a breach once.
-        Job {
-            name: "triage-expiry",
-            handle: crate::triage::spawn(state.clone()),
-        },
-        // The scans' payloads past their retention, the repository rows keyed, the authentication tables,
-        // the verdicts and build SBOMs past the evidence window, the rows of deleted targets: hourly, in
-        // Java's order. Every write is idempotent or conditional on the row as read.
-        Job {
-            name: "housekeeping",
-            handle: crate::housekeeping::spawn(state.clone()),
-        },
-        // The periodic rescan: the lease elects one instance, and each target is taken up under its row
-        // lock, so two instances queue it once.
-        Job {
-            name: "scan-scheduler",
-            handle: crate::scheduler::spawn(state.clone()),
-        },
-        // Tickets opened for what would fail a build and closed once resolved, and the tracker token's
-        // expiry read: hourly. The issue's claim keeps two instances off one ticket.
-        Job {
-            name: "ticket-sweep",
-            handle: crate::tracker::spawn(state.clone()),
-        },
-        // The forges' discoveries, on every instance whatever runs the scans: the conditional take gives each run
-        // to one of them, and a run whose instance died is resumed by the next turn of either.
-        Job {
-            name: "forge-discovery",
-            handle: crate::forges::worker::spawn(state.clone()),
-        },
-        // Each forge connection's token expiry compared with the clock, hourly, every instance: the conditional
-        // update of what was said lets one of them announce each change.
-        Job {
-            name: "forge-token-watch",
-            handle: crate::forges::token_watch::spawn(state.clone()),
-        },
-        // How changes reach the branches the checklists' change_review lines ask about, read through each
-        // repository's forge connection, hourly: each reading is claimed by a conditional update first, so one
-        // instance calls the forge.
-        Job {
-            name: "change-reviews",
-            handle: crate::forges::reviews::spawn(state.clone()),
-        },
-        // This month's compliance capture, rewritten at every pass, and the captures past the evidence
-        // window purged: hourly. The unique key on period and framework keeps two instances to one row.
-        Job {
-            name: "compliance-history",
-            handle: crate::compliance_history::spawn(state.clone()),
-        },
-        // The OWASP grid's weekly record, rewritten when six hours old (the unique key arbitrates two
-        // instances), purged past the evidence window, and the model reviews a stopped process left running
-        // settled as failed: hourly.
-        Job {
-            name: "owasp-weekly",
-            handle: crate::owasp::spawn(state.clone()),
-        },
-        // CISA's KEV catalogue every six hours and FIRST's EPSS file daily, asked hourly: the sync row's
-        // conditional claim gives each due synchronisation to one instance.
-        Job {
-            name: "threat-feeds",
-            handle: crate::threat_feeds::spawn(state.clone()),
-        },
-        // The weekly posture report, offered hourly: the audit log's entry since Monday says whether it went.
-        Job {
-            name: "posture-digest",
-            handle: crate::posture_digest::spawn(state.clone()),
-        },
-        // The weekly checklist reminders, offered hourly: one audit entry per recipient and week.
-        Job {
-            name: "checklist-reminders",
-            handle: crate::reminders::spawn(state.clone()),
-        },
-        // The built-in worker: claims and runs scans on this instance's own executor when switched on, through
-        // the queue and the result path an agent uses; idle where it is off. Its claims are conditional, so two
-        // instances take a scan once.
-        Job {
-            name: "built-in-worker",
-            handle: crate::worker::spawn(state.clone()),
-        },
-        // Scans needing a credential that no executor able to be handed it serves, said in the log once a
-        // quarter hour while it holds — each instance counting its own built-in worker.
-        Job {
-            name: "credentialed-backlog",
-            handle: crate::credentialed_backlog::spawn(state.clone()),
-        },
-        // The report plugins' worker: idle where there is no executor; the conditional take gives each run to
-        // one instance, renewed while it is carried out.
-        Job {
-            name: "report-worker",
-            handle: crate::reports::spawn(state.clone()),
-        },
-        // The runs no executor holds or will claim, failed — on every instance, executor or not, each minute.
-        Job {
-            name: "report-run-sweep",
-            handle: crate::reports::spawn_sweep(state.clone()),
-        },
-        // The exports and documents of report runs past the evidence window, purged hourly.
-        Job {
-            name: "report-evidence-retention",
-            handle: crate::reports::spawn_retention(state.clone()),
-        },
-    ]
+    JOBS.iter()
+        .map(|&(name, start)| Job {
+            name,
+            handle: supervise(
+                name,
+                start,
+                state.clone(),
+                Arc::clone(&state.jobs),
+                state.shutdown.clone(),
+                Supervision::default(),
+            ),
+        })
+        .collect()
+}
+
+/// Waits for the supervisors once the shutdown token is cancelled, at most `within`; what is still running
+/// then is aborted. Never fails: the process is ending.
+pub async fn stop(jobs: Vec<Job>, within: StdDuration) {
+    let names: Vec<&str> = jobs.iter().map(|job| job.name).collect();
+    let mut handles: Vec<JoinHandle<()>> = jobs.into_iter().map(|job| job.handle).collect();
+    let waited = tokio::time::timeout(within, async {
+        for handle in &mut handles {
+            let _ = handle.await;
+        }
+    })
+    .await;
+    if waited.is_err() {
+        tracing::warn!(jobs = ?names, "background jobs still running at the end of the shutdown's grace: aborted");
+        for handle in &handles {
+            handle.abort();
+        }
+    }
+}
+
+/// How a supervisor restarts what panicked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Supervision {
+    /// The pause after the first panic; doubled at each panic that follows, up to `max_backoff`.
+    pub first_backoff: StdDuration,
+    pub max_backoff: StdDuration,
+    /// How long a restarted job must run without panicking to be healthy again.
+    pub stable_after: StdDuration,
+}
+
+impl Default for Supervision {
+    fn default() -> Self {
+        Self {
+            first_backoff: StdDuration::from_secs(1),
+            max_backoff: StdDuration::from_secs(300),
+            stable_after: StdDuration::from_secs(120),
+        }
+    }
+}
+
+impl Supervision {
+    /// The pause after the `panics`-th panic in a row.
+    #[must_use]
+    pub fn backoff(&self, panics: u32) -> StdDuration {
+        let doublings = panics.saturating_sub(1).min(16);
+        self.first_backoff
+            .saturating_mul(1_u32 << doublings)
+            .min(self.max_backoff)
+    }
+}
+
+/// What a supervised job is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobState {
+    Running,
+    /// Returned by design — the built-in worker where it is off, the report worker without an executor.
+    Idle,
+    /// Panicked `panics` times in a row and not yet run [`Supervision::stable_after`] since.
+    Failing {
+        panics: u32,
+    },
+    /// Stopped by the shutdown.
+    Stopped,
+}
+
+/// Every supervised job's state, read by the health probe.
+#[derive(Debug, Default)]
+pub struct JobHealth {
+    states: Mutex<BTreeMap<&'static str, JobState>>,
+}
+
+impl JobHealth {
+    fn set(&self, name: &'static str, state: JobState) {
+        self.states
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(name, state);
+    }
+
+    #[must_use]
+    pub fn state_of(&self, name: &str) -> Option<JobState> {
+        self.states
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(name)
+            .copied()
+    }
+
+    /// The jobs crash-looping now: what makes the probe answer `DOWN`.
+    #[must_use]
+    pub fn failing(&self) -> Vec<&'static str> {
+        self.states
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|(_, state)| matches!(state, JobState::Failing { .. }))
+            .map(|(name, _)| *name)
+            .collect()
+    }
+}
+
+/// The running job, aborted when the supervisor is dropped or aborted itself: a test aborting a [`Job`]'s
+/// handle stops the job too, not only its supervisor.
+struct AbortOnDrop(JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// Runs `start(context)` until `shutdown`, starting it again after each panic.
+pub fn supervise<C: Clone + Send + 'static>(
+    name: &'static str,
+    start: fn(C) -> JoinHandle<()>,
+    context: C,
+    health: Arc<JobHealth>,
+    shutdown: CancellationToken,
+    policy: Supervision,
+) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut panics: u32 = 0;
+        health.set(name, JobState::Running);
+        loop {
+            let mut run = AbortOnDrop(start(context.clone()));
+            let stable = tokio::time::sleep(policy.stable_after);
+            tokio::pin!(stable);
+            let mut settled = panics == 0;
+            let outcome = loop {
+                tokio::select! {
+                    () = shutdown.cancelled() => {
+                        run.0.abort();
+                        let _ = (&mut run.0).await;
+                        health.set(name, JobState::Stopped);
+                        return;
+                    }
+                    () = &mut stable, if !settled => {
+                        settled = true;
+                        panics = 0;
+                        health.set(name, JobState::Running);
+                        tracing::info!(job = name, "background job running again");
+                    }
+                    outcome = &mut run.0 => break outcome,
+                }
+            };
+            match outcome {
+                Ok(()) => {
+                    tracing::debug!(job = name, "background job has nothing to do here");
+                    health.set(name, JobState::Idle);
+                    shutdown.cancelled().await;
+                    health.set(name, JobState::Stopped);
+                    return;
+                }
+                Err(failure) if failure.is_panic() => {
+                    panics = panics.saturating_add(1);
+                    let pause = policy.backoff(panics);
+                    tracing::error!(
+                        job = name,
+                        panics,
+                        restart_in_ms = u64::try_from(pause.as_millis()).unwrap_or(u64::MAX),
+                        panic = %panic_message(failure),
+                        "background job panicked; it is started again"
+                    );
+                    health.set(name, JobState::Failing { panics });
+                    tokio::select! {
+                        () = shutdown.cancelled() => {
+                            health.set(name, JobState::Stopped);
+                            return;
+                        }
+                        () = tokio::time::sleep(pause) => {}
+                    }
+                }
+                // Cancelled from outside: only an abort does that, and it means stop.
+                Err(_) => {
+                    health.set(name, JobState::Stopped);
+                    return;
+                }
+            }
+        }
+    })
+}
+
+fn panic_message(failure: JoinError) -> String {
+    let payload = failure.into_panic();
+    payload
+        .downcast_ref::<&str>()
+        .map(|text| (*text).to_owned())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "a panic without a message".to_owned())
+}
+
+/// Every task, started on every instance — each one's write is conditional, so two instances do it once.
+pub const JOBS: &[(&str, Start)] = &[
+    // The outbox's relay: the claim keeps two instances off one message.
+    ("outbox-relay", crate::relay::spawn),
+    // A scan whose agent died goes back to the queue, or fails once its attempts are spent.
+    ("lease-reclaim", crate::dispatch::spawn_reclaim),
+    // The decisions past their review date returned under review, then the remediation deadlines
+    // passed told to the SOC — after, so a lapsed acceptance's deadline is announced in the same turn.
+    // Each mark is written over the issue as read, so two instances announce a breach once.
+    ("triage-expiry", crate::triage::spawn),
+    // The scans' payloads past their retention, the repository rows keyed, the authentication tables,
+    // the verdicts and build SBOMs past the evidence window, the rows of deleted targets: hourly, in
+    // Java's order. Every write is idempotent or conditional on the row as read.
+    ("housekeeping", crate::housekeeping::spawn),
+    // The periodic rescan: the lease elects one instance, and each target is taken up under its row
+    // lock, so two instances queue it once.
+    ("scan-scheduler", crate::scheduler::spawn),
+    // Tickets opened for what would fail a build and closed once resolved, and the tracker token's
+    // expiry read: hourly. The issue's claim keeps two instances off one ticket.
+    ("ticket-sweep", crate::tracker::spawn),
+    // The forges' discoveries, on every instance whatever runs the scans: the conditional take gives each run
+    // to one of them, and a run whose instance died is resumed by the next turn of either.
+    ("forge-discovery", crate::forges::worker::spawn),
+    // Each forge connection's token expiry compared with the clock, hourly, every instance: the conditional
+    // update of what was said lets one of them announce each change.
+    ("forge-token-watch", crate::forges::token_watch::spawn),
+    // How changes reach the branches the checklists' change_review lines ask about, read through each
+    // repository's forge connection, hourly: each reading is claimed by a conditional update first, so one
+    // instance calls the forge.
+    ("change-reviews", crate::forges::reviews::spawn),
+    // This month's compliance capture, rewritten at every pass, and the captures past the evidence
+    // window purged: hourly. The unique key on period and framework keeps two instances to one row.
+    ("compliance-history", crate::compliance_history::spawn),
+    // The OWASP grid's weekly record, rewritten when six hours old (the unique key arbitrates two
+    // instances), purged past the evidence window, and the model reviews a stopped process left running
+    // settled as failed: hourly.
+    ("owasp-weekly", crate::owasp::spawn),
+    // CISA's KEV catalogue every six hours and FIRST's EPSS file daily, asked hourly: the sync row's
+    // conditional claim gives each due synchronisation to one instance.
+    ("threat-feeds", crate::threat_feeds::spawn),
+    // The weekly posture report, offered hourly: the audit log's entry since Monday says whether it went.
+    ("posture-digest", crate::posture_digest::spawn),
+    // The weekly checklist reminders, offered hourly: one audit entry per recipient and week.
+    ("checklist-reminders", crate::reminders::spawn),
+    // The built-in worker: claims and runs scans on this instance's own executor when switched on, through
+    // the queue and the result path an agent uses; idle where it is off. Its claims are conditional, so two
+    // instances take a scan once.
+    ("built-in-worker", crate::worker::spawn),
+    // Scans needing a credential that no executor able to be handed it serves, said in the log once a
+    // quarter hour while it holds — each instance counting its own built-in worker.
+    ("credentialed-backlog", crate::credentialed_backlog::spawn),
+    // The report plugins' worker: idle where there is no executor; the conditional take gives each run to
+    // one instance, renewed while it is carried out.
+    ("report-worker", crate::reports::spawn),
+    // The runs no executor holds or will claim, failed — on every instance, executor or not, each minute.
+    ("report-run-sweep", crate::reports::spawn_sweep),
+    // The exports and documents of report runs past the evidence window, purged hourly.
+    ("report-evidence-retention", crate::reports::spawn_retention),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    static STARTS: AtomicU32 = AtomicU32::new(0);
+
+    /// Panics at its first two starts, then runs until stopped.
+    fn flaky(_: ()) -> JoinHandle<()> {
+        tokio::spawn(async {
+            let start = STARTS.fetch_add(1, Ordering::SeqCst);
+            assert!(start >= 2, "a job's turn went wrong");
+            std::future::pending::<()>().await;
+        })
+    }
+
+    fn quick() -> Supervision {
+        Supervision {
+            first_backoff: StdDuration::from_millis(10),
+            max_backoff: StdDuration::from_millis(40),
+            stable_after: StdDuration::from_millis(200),
+        }
+    }
+
+    async fn until(health: &JobHealth, wanted: impl Fn(Option<JobState>) -> bool) -> bool {
+        for _ in 0..300 {
+            if wanted(health.state_of("flaky")) {
+                return true;
+            }
+            tokio::time::sleep(StdDuration::from_millis(5)).await;
+        }
+        false
+    }
+
+    #[tokio::test]
+    async fn a_panicking_job_is_reported_restarted_and_healthy_once_it_holds() {
+        let health = Arc::new(JobHealth::default());
+        let shutdown = CancellationToken::new();
+        let supervisor = supervise(
+            "flaky",
+            flaky,
+            (),
+            Arc::clone(&health),
+            shutdown.clone(),
+            quick(),
+        );
+        assert!(
+            until(&health, |state| state
+                == Some(JobState::Failing { panics: 2 }))
+            .await,
+            "two panics in a row are reported: {:?}",
+            health.state_of("flaky")
+        );
+        assert_eq!(health.failing(), vec!["flaky"]);
+        // Started a third time, it holds: healthy once it has run the stable window.
+        assert!(until(&health, |state| state == Some(JobState::Running)).await);
+        assert_eq!(STARTS.load(Ordering::SeqCst), 3);
+        assert!(health.failing().is_empty());
+
+        shutdown.cancel();
+        tokio::time::timeout(StdDuration::from_secs(2), supervisor)
+            .await
+            .map(drop)
+            .unwrap_or_else(|_| panic!("the supervisor did not stop with the shutdown"));
+        assert_eq!(health.state_of("flaky"), Some(JobState::Stopped));
+    }
+
+    #[tokio::test]
+    async fn aborting_the_supervisor_stops_its_job() {
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        let held = Arc::new(Mutex::new(Some(tx)));
+        let health = Arc::new(JobHealth::default());
+        fn holds(sender: Arc<Mutex<Option<tokio::sync::oneshot::Sender<()>>>>) -> JoinHandle<()> {
+            tokio::spawn(async move {
+                // Dropped — and the receiver told — only when this task ends.
+                let _kept = sender.lock().unwrap_or_else(PoisonError::into_inner).take();
+                std::future::pending::<()>().await;
+            })
+        }
+        let supervisor = supervise(
+            "holder",
+            holds,
+            held,
+            health,
+            CancellationToken::new(),
+            quick(),
+        );
+        tokio::time::sleep(StdDuration::from_millis(20)).await;
+        supervisor.abort();
+        assert!(
+            tokio::time::timeout(StdDuration::from_secs(2), rx)
+                .await
+                .is_ok(),
+            "the job outlived its supervisor"
+        );
+    }
+
+    #[test]
+    fn the_pause_doubles_up_to_its_cap() {
+        let policy = Supervision::default();
+        assert_eq!(policy.backoff(1), StdDuration::from_secs(1));
+        assert_eq!(policy.backoff(2), StdDuration::from_secs(2));
+        assert_eq!(policy.backoff(5), StdDuration::from_secs(16));
+        assert_eq!(policy.backoff(40), StdDuration::from_secs(300));
+    }
+
+    #[test]
+    fn every_job_is_composed_once() {
+        let names: Vec<&str> = JOBS.iter().map(|(name, _)| *name).collect();
+        let distinct: std::collections::BTreeSet<&str> = names.iter().copied().collect();
+        assert_eq!(names.len(), distinct.len(), "{names:?}");
+        assert_eq!(names.len(), 19, "{names:?}");
+    }
 }

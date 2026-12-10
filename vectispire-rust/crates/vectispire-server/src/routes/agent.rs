@@ -495,7 +495,7 @@ pub async fn report_failure(
 /// polls only when it has room learns a lowered limit from the answer that hands it nothing.
 const MAX_CONCURRENT_HEADER: &str = "x-vectispire-max-concurrent";
 /// Unbounded waiting would hold a connection for ever, proxies included.
-const MAX_WAIT_SECONDS: i32 = 30;
+pub(crate) const MAX_WAIT_SECONDS: i32 = 30;
 /// The queue is asked again at this rate: faster costs queries, slower makes work wait.
 const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
 

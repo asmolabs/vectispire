@@ -21,6 +21,7 @@ mod integrations;
 mod issue_tickets;
 mod issues;
 mod licenses;
+mod loaded;
 mod owasp;
 mod plugins;
 mod posture;
@@ -48,7 +49,8 @@ pub use api_keys::{ApiKeyTable, ApiKeys, IssueKeyForm};
 pub use audit_log::AuditLog;
 pub use auth::{
     Arrival, ChangePassword, Login, LoginLanding, ProviderChoice, SecondStep, SecondStepForm,
-    SignOnOutcome, password_offered, provider_start, refusal_words, second_step_refusal,
+    SessionNoticeLine, SignOnOutcome, password_offered, provider_start, refusal_words,
+    second_step_refusal,
 };
 pub use checklist_templates::{
     Act, ChecklistTemplates, EvidenceEdit, ItemsTable, LayoutDraft, LayoutProblem, PairingTable,
@@ -84,6 +86,9 @@ pub use issues::{
     IssueAction, IssueDetail, IssueSheet, IssueTable, Issues, TriageDraft, TriageForm,
 };
 pub use licenses::{LicenseTable, Licenses};
+pub use loaded::{
+    Asked, Failure, Load, LoadFailed, Loaded, LoadedValue, Pending, answered, use_api, use_api_when,
+};
 pub use owasp::{OwaspCoverage, OwaspGridTable, OwaspReport, ReportBlocks, WeeklyHeatmap};
 pub use plugins::{PluginAction, PluginTable, Plugins, ReportAction, ReportPluginTable};
 pub use posture::{
@@ -96,10 +101,10 @@ pub use project::{
 };
 pub use project_checklist::{
     AnswerDraft, AnswerForm, AsMeasuredSummary, ContactsPanel, HistoryView, LineAct, LineCard,
-    MeasurementBox, ProjectChecklist, ProofItem, Resting, RevisionHeader, RevisionsTable,
-    SignOffBlock, VersionChoice, answer_words, by_domain, changed_since_submission,
-    checklist_refusal, checklist_status_words, performed_day, problem_words, reason_words,
-    save_href, sign_off_block, version_option,
+    MeasurementBox, MeasurementsLine, ProjectChecklist, Proof, ProofForm, ProofItem, Resting,
+    RevisionHeader, RevisionsTable, SignOffBlock, VersionChoice, answer_words, by_domain,
+    changed_since_submission, checklist_refusal, checklist_status_words, performed_day,
+    problem_words, reason_words, save_href, sign_off_block, version_option,
 };
 pub use remediation::{CoverageNote, DebtSummary, DistributionTable, FixesTable, Remediation};
 pub use repositories::Repositories;
@@ -129,7 +134,9 @@ pub(crate) fn failure_text(lang: Lang, failure: &ApiFailure) -> String {
     if failure.status == 0 {
         return Text::AuthErrorServerUnreachable.get(lang).to_owned();
     }
-    problem(lang, failure.code.as_deref(), &failure.detail, &[])
+    let facts = failure.facts.named();
+    let facts: Vec<(&str, &str)> = facts.iter().map(|(n, v)| (*n, v.as_str())).collect();
+    problem(lang, failure.known(), &failure.detail, &facts)
 }
 
 #[component]

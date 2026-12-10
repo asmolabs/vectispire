@@ -6,6 +6,7 @@
 //! with the variable named. A misconfigured executor that started would claim scans and fail every one.
 
 use super::ConfigError;
+use crate::scanning::budget::{self, MemoryBudget};
 use crate::scanning::clone::{HostKeyPolicy, WithoutKey};
 use crate::scanning::images::ScannerImages;
 use crate::scanning::kubernetes::{HELPER_IMAGE, KubernetesSettings, MatcherCache};
@@ -29,6 +30,9 @@ pub enum ExecutorKind {
 pub struct ExecutorConfig {
     pub kind: ExecutorKind,
     pub scan: ScanSettings,
+    /// `VECTISPIRE_AGENT_MEMORY_BUDGET_MIB`: what every scan's output and result together may hold in
+    /// memory at once — shared by the backend and the agent's uploads, so one budget across the slots.
+    pub budget: MemoryBudget,
 }
 
 impl ExecutorConfig {
@@ -71,8 +75,25 @@ impl ExecutorConfig {
                 });
             }
         };
+        let budget_mib = positive(
+            env,
+            "VECTISPIRE_AGENT_MEMORY_BUDGET_MIB",
+            budget::DEFAULT_MIB,
+        )?;
+        if budget_mib < budget::FLOOR_MIB {
+            // Under the largest single buffer, the largest reader would be clamped to the budget and
+            // read past it: the bound would not be one.
+            return Err(ConfigError::Invalid {
+                name: "VECTISPIRE_AGENT_MEMORY_BUDGET_MIB",
+                reason: format!(
+                    "{budget_mib} is under {}, the largest single buffer (a scanner's whole output, a result at the control plane's ceiling). The agent does not start.",
+                    budget::FLOOR_MIB
+                ),
+            });
+        }
         Ok(Self {
             kind,
+            budget: MemoryBudget::of_mib(budget_mib),
             scan: ScanSettings {
                 database: VulnerabilityDatabase::new(&images.grype, &database_root),
                 images,
@@ -229,6 +250,32 @@ mod tests {
             HostKeyPolicy::AcceptNew(PathBuf::from("/home/agent/.ssh/known_hosts"))
         );
         assert_eq!(chosen.scan.without_key, WithoutKey::HostSsh);
+        assert_eq!(
+            chosen.budget.total_bytes(),
+            budget::DEFAULT_MIB * 1024 * 1024
+        );
+    }
+
+    #[test]
+    fn the_memory_budget_holds_at_least_the_largest_buffer() {
+        let mib = |value: &str| {
+            config(&[("VECTISPIRE_AGENT_MEMORY_BUDGET_MIB", value)])
+                .map(|c| c.budget.total_bytes() / (1024 * 1024))
+        };
+        assert_eq!(mib("512").expect("valid"), 512);
+        assert_eq!(mib("256").expect("the floor itself"), 256);
+        for refused in ["255", "0", "lots"] {
+            assert!(
+                matches!(
+                    mib(refused),
+                    Err(ConfigError::Invalid {
+                        name: "VECTISPIRE_AGENT_MEMORY_BUDGET_MIB",
+                        ..
+                    })
+                ),
+                "{refused}"
+            );
+        }
     }
 
     #[test]

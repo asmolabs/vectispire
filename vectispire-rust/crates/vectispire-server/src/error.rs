@@ -1,7 +1,7 @@
 //! Every refusal as an RFC 9457 problem carrying its `code` (decision 0043 §6).
 //!
 //! **Nothing internal reaches the client** (ASVS 13.4): a storage failure is a 500 that quotes a
-//! correlation id, and the cause goes to the log under that id.
+//! correlation id — the request's `x-request-id` — and the cause goes to the log under that id.
 
 use axum::Json;
 use axum::http::{HeaderValue, StatusCode, header};
@@ -76,10 +76,13 @@ impl ApiError {
         }
     }
 
-    /// An unexpected failure: logged with its cause, answered with a reference only.
+    /// An unexpected failure: logged with its cause, answered with a reference only — the request's id
+    /// (`x-request-id`, [`crate::pipeline`]), which the request's log lines carry too; a fresh one outside a
+    /// request.
     #[must_use]
     pub fn internal(cause: &dyn std::fmt::Display) -> Self {
-        let reference = uuid::Uuid::new_v4().to_string();
+        let reference = crate::pipeline::current_request_id()
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         tracing::error!(correlation_id = %reference, error = %cause, "unexpected failure");
         Self {
             correlation_id: Some(reference.clone()),
@@ -92,11 +95,39 @@ impl ApiError {
     }
 }
 
+/// A database that answered nothing in time is a 503, not a defect: no free connection asks the client to
+/// come back in a few seconds (`Retry-After`); a statement cut by its timeout says so, without a promise
+/// that the same request would fit next time. Anything else is an unexpected failure.
 impl From<vectispire_storage::StorageError> for ApiError {
     fn from(error: vectispire_storage::StorageError) -> Self {
-        Self::internal(&error)
+        use vectispire_storage::{Busy, StorageError};
+        match error {
+            StorageError::Busy(busy) => {
+                tracing::warn!(%busy, "the database could not serve a request in time");
+                let unavailable = |detail: &str| {
+                    Self::new(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        ProblemCode::Unavailable,
+                        detail,
+                    )
+                };
+                match busy {
+                    Busy::PoolExhausted => Self {
+                        retry_after_seconds: Some(POOL_RETRY_AFTER_SECONDS),
+                        ..unavailable("The service is busy. Try again in a few seconds.")
+                    },
+                    Busy::StatementTimedOut => unavailable(
+                        "The request needed longer than the database allows one statement, and was stopped.",
+                    ),
+                }
+            }
+            other => Self::internal(&other),
+        }
     }
 }
+
+/// The wait a 503 for an exhausted pool asks for.
+const POOL_RETRY_AFTER_SECONDS: u64 = 5;
 
 impl From<vectispire_domain::paging::InvalidWindow> for ApiError {
     fn from(error: vectispire_domain::paging::InvalidWindow) -> Self {
@@ -220,3 +251,32 @@ impl From<vectispire_domain::integrations::IntegrationInUse> for ApiError {
 }
 
 bad_request_from!(vectispire_domain::integrations::NoState);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vectispire_storage::{Busy, StorageError};
+
+    #[test]
+    fn an_exhausted_pool_is_a_503_asking_to_come_back() {
+        let error = ApiError::from(StorageError::Busy(Busy::PoolExhausted));
+        assert_eq!(error.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(error.code, "unavailable");
+        assert_eq!(error.retry_after_seconds, Some(5));
+        let response = error.into_response();
+        assert_eq!(
+            response.headers().get(header::RETRY_AFTER),
+            Some(&HeaderValue::from(5_u64))
+        );
+        assert_eq!(
+            response.headers().get(header::CONTENT_TYPE),
+            Some(&HeaderValue::from_static("application/problem+json"))
+        );
+
+        let timed_out = ApiError::from(StorageError::Busy(Busy::StatementTimedOut));
+        assert_eq!(timed_out.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(timed_out.retry_after_seconds, None);
+        let other = ApiError::from(StorageError::Corrupt("a row".to_owned()));
+        assert_eq!(other.status, StatusCode::INTERNAL_SERVER_ERROR);
+    }
+}

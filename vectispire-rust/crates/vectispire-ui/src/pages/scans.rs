@@ -2,12 +2,10 @@
 //! the target's backlog: an issue seen three scans ago and still open belongs to the backlog; a scan
 //! reports what it saw that day, what it examined, and what each plugin did.
 
-use super::failure_text;
 use super::words::{finding_type, minute, scan_status, severity};
-use crate::api::Api;
+use super::{Loaded, use_api};
 use crate::app::{Route, use_lang};
 use crate::i18n::{Lang, Text, fill};
-use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_domain::scan_view::{
     FindingView, PluginOutcome, ScanDetail as ScanDetailView, ScanSummary,
@@ -62,23 +60,16 @@ pub fn ScanTable(lang: Lang, rows: Vec<ScanSummary>, on_open: EventHandler<i64>)
 #[component]
 pub fn Scans() -> Element {
     let l = use_lang()();
-    let session = use_session();
-    let api = use_context::<Api>();
     let navigator = use_navigator();
     let mut offset = use_signal(|| 0_u32);
-    let history = use_resource(move || {
-        let api = api.clone();
-        let token = session().map(|s| s.token).unwrap_or_default();
+    let history = use_api(move |api, token| {
         let offset = offset();
         async move { api.scans(&token, PAGE, offset).await }
     });
     rsx! {
         section {
             h1 { {Text::HistoryScans.get(l)} }
-            match &*history.read() {
-                None => rsx! { p { {Text::CommonLoading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", "{failure_text(l, failure)}" } },
-                Some(Ok(rows)) => rsx! {
+            {Loaded::of(l, history).show(|rows| rsx! {
                     ScanTable { lang: l, rows: rows.clone(),
                         on_open: move |id| { navigator.push(Route::ScanDetail { id }); } }
                     div { class: "pager",
@@ -88,8 +79,7 @@ pub fn Scans() -> Element {
                         button { r#type: "button", disabled: rows.len() < PAGE as usize,
                             onclick: move |_| offset.set(offset() + PAGE), {Text::CommonNext.get(l)} }
                     }
-                },
-            }
+                })}
         }
     }
 }
@@ -237,24 +227,15 @@ pub fn ScanSheet(lang: Lang, detail: ScanDetailView) -> Element {
 #[component]
 pub fn ScanDetail(id: i64) -> Element {
     let l = use_lang()();
-    let session = use_session();
-    let api = use_context::<Api>();
-    let scan = use_resource(move || {
-        let api = api.clone();
-        let token = session().map(|s| s.token).unwrap_or_default();
-        async move { api.scan(&token, id).await }
-    });
+    let scan = use_api(move |api, token| async move { api.scan(&token, id).await });
     rsx! {
         section {
             Link { to: Route::Scans {}, "← " {Text::HistoryScans.get(l)} }
-            match &*scan.read() {
-                None => rsx! { p { {Text::CommonLoading.get(l)} } },
-                Some(Err(failure)) if failure.status == 404 => rsx! { p { class: "error", role: "alert", {Text::ScansErrorNotFound.get(l)} } },
-                Some(Err(failure)) => rsx! {
-                    p { class: "error", role: "alert", {Text::ScansErrorLoad.get(l)} " " "{failure_text(l, failure)}" }
-                },
-                Some(Ok(found)) => rsx! { ScanSheet { lang: l, detail: found.clone() } },
-            }
+            // Absent or hidden — one answer, and asking again will not change it: no retry.
+            {Loaded::of(l, scan)
+                .lead(Text::ScansErrorLoad.get(l))
+                .refusal(|failure| (failure.status == 404).then(|| rsx! { p { class: "error", role: "alert", {Text::ScansErrorNotFound.get(l)} } }))
+                .show(|found| rsx! { ScanSheet { lang: l, detail: found.clone() } })}
         }
     }
 }

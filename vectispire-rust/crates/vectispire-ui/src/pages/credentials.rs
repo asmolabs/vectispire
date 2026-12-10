@@ -10,6 +10,7 @@
 use super::admin::Confirm;
 use super::failure_text;
 use super::words::day;
+use super::{Loaded, use_api};
 use crate::api::{Api, ApiFailure};
 use crate::app::use_lang;
 use crate::i18n::{Lang, Text, fill};
@@ -259,22 +260,8 @@ pub fn Credentials() -> Element {
     let session = use_session();
     let api = use_context::<Api>();
     let token = move || session().map(|s| s.token).unwrap_or_default();
-    let mut keys = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.ssh_keys(&token).await }
-        }
-    });
-    let mut tokens = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.git_tokens(&token).await }
-        }
-    });
+    let mut keys = use_api(move |api, token| async move { api.ssh_keys(&token).await });
+    let mut tokens = use_api(move |api, token| async move { api.git_tokens(&token).await });
     let mut error = use_signal(|| None::<String>);
     let mut notice = use_signal(|| None::<String>);
     let mut deleting = use_signal(|| None::<Deleting>);
@@ -381,29 +368,21 @@ pub fn Credentials() -> Element {
             }
             h2 { {Text::SshKeysTitle.get(l)} }
             p { {Text::SshKeysSubtitle.get(l)} }
-            match &*keys.read() {
-                None => rsx! { p { {Text::CommonLoading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {Text::SshKeysErrorLoad.get(l)} " " "{failure_text(l, failure)}" } },
-                Some(Ok(rows)) => rsx! {
+            {Loaded::of(l, keys).lead(Text::SshKeysErrorLoad.get(l)).show(|rows| rsx! {
                     SshKeyTable { lang: l, rows: rows.clone(), on_delete: {
                         let rows = key_rows.clone();
                         move |id: Uuid| deleting.set(rows.iter().find(|k| k.id == id).map(|k| Deleting { kind: Credential::SshKey, id, name: k.name.clone() }))
                     } }
-                },
-            }
+                })}
             AddSshKeyForm { lang: l, on_add: add_key }
             h2 { {Text::GitTokensTitle.get(l)} }
             p { {Text::GitTokensSubtitle.get(l)} }
-            match &*tokens.read() {
-                None => rsx! { p { {Text::CommonLoading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {Text::GitTokensErrorLoad.get(l)} " " "{failure_text(l, failure)}" } },
-                Some(Ok(rows)) => rsx! {
+            {Loaded::of(l, tokens).lead(Text::GitTokensErrorLoad.get(l)).show(|rows| rsx! {
                     GitTokenTable { lang: l, rows: rows.clone(), on_delete: {
                         let rows = token_rows.clone();
                         move |id: Uuid| deleting.set(rows.iter().find(|t| t.id == id).map(|t| Deleting { kind: Credential::HttpsToken, id, name: t.name.clone() }))
                     } }
-                },
-            }
+                })}
             AddGitTokenForm { lang: l, on_add: add_token }
         }
     }

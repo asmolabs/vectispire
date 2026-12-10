@@ -25,7 +25,7 @@ use crate::pages::{ForgeConnections, Integrations, RepositoryApisPage};
 use crate::pages::{Licenses, Plugins, RuleSets, Settings};
 use crate::pages::{OwaspCoverage, OwaspReport};
 use crate::pages::{ProjectPage, Solutions};
-use crate::session::{Session, SessionSignal, use_session};
+use crate::session::{NoticeSignal, Session, SessionEnd, SessionSignal, use_notice, use_session};
 use crate::theme::{self, Theme};
 use dioxus::prelude::*;
 
@@ -142,9 +142,11 @@ pub enum Route {
 
 #[component]
 pub fn App() -> Element {
-    use_context_provider::<SessionSignal>(|| Signal::new(None::<Session>));
+    let session = use_context_provider::<SessionSignal>(|| Signal::new(None::<Session>));
+    let notice = use_context_provider::<NoticeSignal>(|| Signal::new(None));
     use_context_provider(|| Signal::new(Lang::default()));
-    use_context_provider(Api::default);
+    // The one client, which signs out the session the server stopped accepting — every screen's calls.
+    use_context_provider(|| Api::ending(SessionEnd::new(session, notice)));
     // The theme this browser remembers, applied once at the start; the button changes it from there.
     use_context_provider(|| {
         let remembered = theme::remembered();
@@ -197,6 +199,13 @@ fn Preferences() -> Element {
 #[component]
 fn Shell() -> Element {
     let session = use_session();
+    let mut notice = use_notice();
+    // Signed in again, the notice that explained the sign-in is spent.
+    use_effect(move || {
+        if session.read().is_some() && notice.peek().is_some() {
+            notice.set(None);
+        }
+    });
     let lang = use_lang();
     let api = use_context::<Api>();
     // The phone's menu: closed until its button opens it, closed again by the choice of a screen.

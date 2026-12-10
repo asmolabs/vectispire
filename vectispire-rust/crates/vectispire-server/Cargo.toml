@@ -218,9 +218,12 @@ lettre.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# The API keys' verification cache (`key_cache`): the presented token's digest, never the token.
+sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-rustls.workspace = true
+tokio-util.workspace = true
 tower.workspace = true
 tower-http.workspace = true
 tracing.workspace = true

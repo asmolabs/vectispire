@@ -7,99 +7,83 @@
 use super::Lang;
 use vectispire_domain::owasp::State;
 
-macro_rules! words {
-    ($( $variant:ident => $en:literal, $fr:literal; )+) => {
-        /// A word of the OWASP screens.
-        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-        pub enum Words {
-            $( $variant ),+
-        }
-
-        impl Words {
-            #[must_use]
-            pub const fn get(self, lang: Lang) -> &'static str {
-                match (self, lang) {
-                    $( (Self::$variant, Lang::En) => $en, (Self::$variant, Lang::Fr) => $fr, )+
-                }
-            }
-        }
-    };
-}
-
 words! {
-    Menu => "OWASP Top 10", "OWASP Top 10";
-    Loading => "Loading…", "Chargement…";
-    Title => "OWASP Top 10:2021 coverage", "Couverture de l'OWASP Top 10:2021";
-    Subtitle => "Each category by rule, with why it reads what it reads — and what nothing here can see.",
-        "Chaque catégorie par règle, avec la raison de son état — et ce que rien ici ne peut voir.";
-    ScopeLabel => "Computed over", "Calculée sur";
-    ScopeEstate => "Everything you see", "Tout ce que vous voyez";
-    ScopeProject => "Project {{name}}", "Projet {{name}}";
-    ScopeSolution => "Solution {{name}}", "Solution {{name}}";
-    ScopePartial => "Part of this scope is hidden from you: these figures cover the {{count}} target(s) you see.",
-        "Une partie de ce périmètre vous est masquée : ces chiffres couvrent les {{count}} cible(s) que vous voyez.";
-    Figures => "{{covered}} of 10 categories a scanner here can see · {{findings}} with open findings · {{unmeasured}} covered but unmeasured",
-        "{{covered}} catégories sur 10 qu'un scanner d'ici peut voir · {{findings}} avec des constats ouverts · {{unmeasured}} couvertes mais non mesurées";
-    Unplaced => "{{count}} open code finding(s) no category holds: their rule declares no 2021 category and no CWE the standard maps.",
-        "{{count}} constat(s) de code ouvert(s) qu'aucune catégorie ne contient : leur règle ne déclare ni catégorie 2021 ni CWE que le standard place.";
-    Csv => "Download as CSV", "Télécharger en CSV";
-    ColCategory => "Category", "Catégorie";
-    ColState => "State", "État";
-    ColWhy => "Why", "Pourquoi";
-    ColDeclaration => "Declaration", "Déclaration";
-    StateFindings => "Findings ({{count}})", "Constats ({{count}})";
-    StateNotMeasured => "Not measured", "Non mesurée";
-    StateNotCovered => "No scanner here", "Aucun scanner ici";
-    StateNoFinding => "Nothing found", "Rien trouvé";
-    StateUnknown => "Not recorded", "Non enregistré";
-    NotDeclared => "Nothing declared", "Rien de déclaré";
-    DeclaredBy => "{{applicability}}, evidenced {{source}} — {{by}}", "{{applicability}}, preuve {{source}} — {{by}}";
+    /// A word of the OWASP screens.
+    pub enum Words {
+        Menu => "OWASP Top 10", "OWASP Top 10";
+        Loading => "Loading…", "Chargement…";
+        Title => "OWASP Top 10:2021 coverage", "Couverture de l'OWASP Top 10:2021";
+        Subtitle => "Each category by rule, with why it reads what it reads — and what nothing here can see.",
+            "Chaque catégorie par règle, avec la raison de son état — et ce que rien ici ne peut voir.";
+        ScopeLabel => "Computed over", "Calculée sur";
+        ScopeEstate => "Everything you see", "Tout ce que vous voyez";
+        ScopeProject => "Project {{name}}", "Projet {{name}}";
+        ScopeSolution => "Solution {{name}}", "Solution {{name}}";
+        ScopePartial => "Part of this scope is hidden from you: these figures cover the {{count}} target(s) you see.",
+            "Une partie de ce périmètre vous est masquée : ces chiffres couvrent les {{count}} cible(s) que vous voyez.";
+        Figures => "{{covered}} of 10 categories a scanner here can see · {{findings}} with open findings · {{unmeasured}} covered but unmeasured",
+            "{{covered}} catégories sur 10 qu'un scanner d'ici peut voir · {{findings}} avec des constats ouverts · {{unmeasured}} couvertes mais non mesurées";
+        Unplaced => "{{count}} open code finding(s) no category holds: their rule declares no 2021 category and no CWE the standard maps.",
+            "{{count}} constat(s) de code ouvert(s) qu'aucune catégorie ne contient : leur règle ne déclare ni catégorie 2021 ni CWE que le standard place.";
+        Csv => "Download as CSV", "Télécharger en CSV";
+        ColCategory => "Category", "Catégorie";
+        ColState => "State", "État";
+        ColWhy => "Why", "Pourquoi";
+        ColDeclaration => "Declaration", "Déclaration";
+        StateFindings => "Findings ({{count}})", "Constats ({{count}})";
+        StateNotMeasured => "Not measured", "Non mesurée";
+        StateNotCovered => "No scanner here", "Aucun scanner ici";
+        StateNoFinding => "Nothing found", "Rien trouvé";
+        StateUnknown => "Not recorded", "Non enregistré";
+        NotDeclared => "Nothing declared", "Rien de déclaré";
+        DeclaredBy => "{{applicability}}, evidenced {{source}} — {{by}}", "{{applicability}}, preuve {{source}} — {{by}}";
 
-    WeeklyTitle => "Week by week", "Semaine par semaine";
-    WeeklyHint => "A week the record captured carries its state; an older one is reconstructed from the issues' dates and has none.",
-        "Une semaine que le relevé a capturée porte son état ; une plus ancienne est reconstituée à partir des dates des constats et n'en a pas.";
-    WeekReconstructed => "reconstructed", "reconstituée";
-    WeekOpen => "{{open}} open", "{{open}} ouverts";
-    WeekFlows => "+{{opened}} / −{{resolved}}", "+{{opened}} / −{{resolved}}";
+        WeeklyTitle => "Week by week", "Semaine par semaine";
+        WeeklyHint => "A week the record captured carries its state; an older one is reconstructed from the issues' dates and has none.",
+            "Une semaine que le relevé a capturée porte son état ; une plus ancienne est reconstituée à partir des dates des constats et n'en a pas.";
+        WeekReconstructed => "reconstructed", "reconstituée";
+        WeekOpen => "{{open}} open", "{{open}} ouverts";
+        WeekFlows => "+{{opened}} / −{{resolved}}", "+{{opened}} / −{{resolved}}";
 
-    DeclareTitle => "Declare a category", "Déclarer une catégorie";
-    DeclareHint => "What the organisation states about a category no scanner here can measure — who asserts it, on what evidence.",
-        "Ce que l'organisation affirme d'une catégorie qu'aucun scanner d'ici ne peut mesurer — qui l'affirme, sur quelle preuve.";
-    Applicable => "Applicable", "Applicable";
-    Excluded => "Excluded", "Exclue";
-    Implementation => "Implementation", "Mise en œuvre";
-    Implemented => "Implemented", "Mise en œuvre";
-    PartiallyImplemented => "Partially implemented", "Partiellement mise en œuvre";
-    Planned => "Planned", "Prévue";
-    NotImplemented => "Not implemented", "Non mise en œuvre";
-    EvidenceSource => "Evidence", "Preuve";
-    SourceVectispire => "Here", "Ici";
-    SourceExternal => "Elsewhere", "Ailleurs";
-    SourceBoth => "Both", "Les deux";
-    ExternalEvidence => "Where the evidence lives", "Où se trouve la preuve";
-    Justification => "Justification", "Justification";
-    Owner => "Owner", "Responsable";
-    Declare => "Declare", "Déclarer";
-    Declared => "Declaration recorded.", "Déclaration enregistrée.";
+        DeclareTitle => "Declare a category", "Déclarer une catégorie";
+        DeclareHint => "What the organisation states about a category no scanner here can measure — who asserts it, on what evidence.",
+            "Ce que l'organisation affirme d'une catégorie qu'aucun scanner d'ici ne peut mesurer — qui l'affirme, sur quelle preuve.";
+        Applicable => "Applicable", "Applicable";
+        Excluded => "Excluded", "Exclue";
+        Implementation => "Implementation", "Mise en œuvre";
+        Implemented => "Implemented", "Mise en œuvre";
+        PartiallyImplemented => "Partially implemented", "Partiellement mise en œuvre";
+        Planned => "Planned", "Prévue";
+        NotImplemented => "Not implemented", "Non mise en œuvre";
+        EvidenceSource => "Evidence", "Preuve";
+        SourceVectispire => "Here", "Ici";
+        SourceExternal => "Elsewhere", "Ailleurs";
+        SourceBoth => "Both", "Les deux";
+        ExternalEvidence => "Where the evidence lives", "Où se trouve la preuve";
+        Justification => "Justification", "Justification";
+        Owner => "Owner", "Responsable";
+        Declare => "Declare", "Déclarer";
+        Declared => "Declaration recorded.", "Déclaration enregistrée.";
 
-    ReportTitle => "OWASP report", "Rapport OWASP";
-    ReportHint => "Written by a model from this repository's findings — never its source code. Nothing it says becomes an issue or reaches a gate.",
-        "Rédigé par un modèle à partir des constats de ce dépôt — jamais de son code source. Rien de ce qu'il dit ne devient une issue ni n'atteint une barrière.";
-    ReportNone => "No report has been written for this repository yet.", "Aucun rapport n'a encore été rédigé pour ce dépôt.";
-    ReportAsk => "Ask the model for a report", "Demander un rapport au modèle";
-    ReportAsking => "The model is writing the report…", "Le modèle rédige le rapport…";
-    ReportRunning => "A report is being written.", "Un rapport est en cours de rédaction.";
-    ReportFailed => "The last run did not produce a report:", "La dernière exécution n'a pas produit de rapport :";
-    ReportMeta => "Model {{model}} · scan #{{scan}} · {{at}}", "Modèle {{model}} · scan #{{scan}} · {{at}}";
-    ReportCategoryFindings => "{{count}} open finding(s) of this category in the backlog", "{{count}} constat(s) ouvert(s) de cette catégorie dans le backlog";
-    ReportLinked => "{{identifier}}: {{count}} open issue(s)", "{{identifier}} : {{count}} issue(s) ouverte(s)";
-    ReportInputs => "What the model was shown", "Ce que le modèle a reçu";
-    ReportBack => "Back to the repositories", "Retour aux dépôts";
+        ReportTitle => "OWASP report", "Rapport OWASP";
+        ReportHint => "Written by a model from this repository's findings — never its source code. Nothing it says becomes an issue or reaches a gate.",
+            "Rédigé par un modèle à partir des constats de ce dépôt — jamais de son code source. Rien de ce qu'il dit ne devient une issue ni n'atteint une barrière.";
+        ReportNone => "No report has been written for this repository yet.", "Aucun rapport n'a encore été rédigé pour ce dépôt.";
+        ReportAsk => "Ask the model for a report", "Demander un rapport au modèle";
+        ReportAsking => "The model is writing the report…", "Le modèle rédige le rapport…";
+        ReportRunning => "A report is being written.", "Un rapport est en cours de rédaction.";
+        ReportFailed => "The last run did not produce a report:", "La dernière exécution n'a pas produit de rapport :";
+        ReportMeta => "Model {{model}} · scan #{{scan}} · {{at}}", "Modèle {{model}} · scan #{{scan}} · {{at}}";
+        ReportCategoryFindings => "{{count}} open finding(s) of this category in the backlog", "{{count}} constat(s) ouvert(s) de cette catégorie dans le backlog";
+        ReportLinked => "{{identifier}}: {{count}} open issue(s)", "{{identifier}} : {{count}} issue(s) ouverte(s)";
+        ReportInputs => "What the model was shown", "Ce que le modèle a reçu";
+        ReportBack => "Back to the repositories", "Retour aux dépôts";
 
-    TestReachable => "Reachable, and the model \"{{model}}\" is available.", "Joignable, et le modèle « {{model}} » est disponible.";
-    TestMissingModel => "Reachable, but the model \"{{model}}\" is not there. Offered: {{models}}.",
-        "Joignable, mais le modèle « {{model}} » n'y est pas. Proposés : {{models}}.";
-    TestUnreachable => "No answer from the endpoint.", "Aucune réponse du point d'accès.";
+        TestReachable => "Reachable, and the model \"{{model}}\" is available.", "Joignable, et le modèle « {{model}} » est disponible.";
+        TestMissingModel => "Reachable, but the model \"{{model}}\" is not there. Offered: {{models}}.",
+            "Joignable, mais le modèle « {{model}} » n'y est pas. Proposés : {{models}}.";
+        TestUnreachable => "No answer from the endpoint.", "Aucune réponse du point d'accès.";
+    }
 }
 
 /// A state, with its count where it has one.

@@ -127,6 +127,13 @@ pub trait Executor: Send + Sync + 'static {
         assignment: &Assignment,
         supplies: &Supplies,
     ) -> impl Future<Output = Result<ScanArtifacts, ExecutionError>> + Send;
+
+    /// Told once who this agent is, after the hello and before the first claim: an executor that marks
+    /// what it starts with the agent's id sweeps here what a previous run of the same agent left.
+    fn adopt(&self, agent: &vectispire_domain::agent::AgentId) -> impl Future<Output = ()> + Send {
+        let _ = agent;
+        std::future::ready(())
+    }
 }
 
 /// Where an executor's supplies come from: the control plane over the protocol on an agent
@@ -243,6 +250,7 @@ pub struct Scripted {
     /// Fetch the task's rule set before answering, as a SAST step would.
     fetch_rules: bool,
     seen: Mutex<Vec<Seen>>,
+    adopted: Mutex<Option<vectispire_domain::agent::AgentId>>,
 }
 
 /// What [`Scripted`] was handed for one scan.
@@ -263,6 +271,7 @@ impl Scripted {
             delay: std::time::Duration::ZERO,
             fetch_rules: false,
             seen: Mutex::default(),
+            adopted: Mutex::default(),
         }
     }
 
@@ -281,6 +290,12 @@ impl Scripted {
     #[must_use]
     pub fn seen(&self) -> Vec<Seen> {
         lock(&self.seen).clone()
+    }
+
+    /// The agent id it was told it serves, if any.
+    #[must_use]
+    pub fn adopted(&self) -> Option<vectispire_domain::agent::AgentId> {
+        *lock(&self.adopted)
     }
 }
 
@@ -328,5 +343,9 @@ impl Executor for Scripted {
         });
         tokio::time::sleep(self.delay).await;
         self.outcome.clone()
+    }
+
+    async fn adopt(&self, agent: &vectispire_domain::agent::AgentId) {
+        *lock(&self.adopted) = Some(*agent);
     }
 }

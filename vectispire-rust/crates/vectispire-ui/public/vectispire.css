@@ -1185,6 +1185,15 @@ div.notice {
   border-color: var(--info-line);
 }
 
+/* A load that failed: what failed, and the button that asks again. */
+div.load-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
 p.ok {
   background: var(--success-soft);
   color: var(--success-ink);

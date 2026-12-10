@@ -10,7 +10,8 @@
 //! routes' own ceilings (said on the form and checked before sending), and a proof or a document comes
 //! back as bytes the screen offers to save — never opened in the page.
 
-use super::{Api, ApiFailure, encoded};
+use super::{Api, ApiFailure, Facts, encoded};
+use crate::session::Credential;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use vectispire_domain::checklists::contacts::{Candidate, ContactsView};
@@ -52,6 +53,10 @@ pub struct Refused {
 struct Members {
     code: Option<String>,
     detail: Option<String>,
+    #[serde(rename = "retryAfterSeconds", default)]
+    retry_after_seconds: Option<u64>,
+    #[serde(rename = "correlationId", default)]
+    correlation_id: Option<String>,
     #[serde(default)]
     lines: Option<serde_json::Value>,
     #[serde(default)]
@@ -76,11 +81,10 @@ impl Refused {
     #[must_use]
     pub fn read(status: u16, text: &str) -> Self {
         let Ok(members) = serde_json::from_str::<Members>(text) else {
-            return Self::plain(ApiFailure {
+            return Self::plain(ApiFailure::plain(
                 status,
-                code: None,
-                detail: text.chars().take(200).collect(),
-            });
+                text.chars().take(200).collect::<String>(),
+            ));
         };
         let cause = members.code.as_deref().and_then(Cause::from_wire);
         let lines = members.lines.unwrap_or(serde_json::Value::Null);
@@ -100,6 +104,11 @@ impl Refused {
                 status,
                 code: members.code,
                 detail: members.detail.unwrap_or_default(),
+                facts: Facts {
+                    retry_after_seconds: members.retry_after_seconds,
+                    correlation_id: members.correlation_id,
+                    integration: None,
+                },
             },
             cause,
             incomplete,
@@ -121,11 +130,7 @@ pub struct PickedFile {
 }
 
 fn unreachable(error: &reqwest::Error) -> Box<Refused> {
-    Box::new(Refused::plain(ApiFailure {
-        status: 0,
-        code: None,
-        detail: error.to_string(),
-    }))
+    Box::new(Refused::plain(ApiFailure::plain(0, error.to_string())))
 }
 
 impl Api {
@@ -134,21 +139,15 @@ impl Api {
         request: reqwest::RequestBuilder,
         token: &str,
     ) -> Checked<T> {
-        let response = request
-            .bearer_auth(token)
-            .send()
+        let response = self
+            .exchange(request, Credential::Session(token))
             .await
-            .map_err(|e| unreachable(&e))?;
+            .map_err(|failure| Box::new(Refused::plain(failure)))?;
         let status = response.status().as_u16();
         let text = response.text().await.map_err(|e| unreachable(&e))?;
         if (200..300).contains(&status) {
-            return serde_json::from_str(&text).map_err(|e| {
-                Box::new(Refused::plain(ApiFailure {
-                    status,
-                    code: None,
-                    detail: e.to_string(),
-                }))
-            });
+            return serde_json::from_str(&text)
+                .map_err(|e| Box::new(Refused::plain(ApiFailure::plain(status, e.to_string()))));
         }
         Err(Box::new(Refused::read(status, &text)))
     }
@@ -171,12 +170,9 @@ impl Api {
     /// Bytes served as an attachment — a proof's file, a checklist's document.
     async fn bytes(&self, path: &str, token: &str) -> Checked<Vec<u8>> {
         let response = self
-            .http
-            .get(self.url(path))
-            .bearer_auth(token)
-            .send()
+            .exchange(self.http.get(self.url(path)), Credential::Session(token))
             .await
-            .map_err(|e| unreachable(&e))?;
+            .map_err(|failure| Box::new(Refused::plain(failure)))?;
         let status = response.status().as_u16();
         if (200..300).contains(&status) {
             return response

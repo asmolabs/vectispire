@@ -5,17 +5,19 @@
 //! many scans to hold — and they are tested against a fake control plane and, end to end, against the
 //! server on a real database.
 
-use crate::config::{AgentConfig, Timing};
+use crate::config::{AgentConfig, RETRY_BACKOFF_CEILING, Timing};
 use crate::executor::{Assignment, Executor, Probe, Supplies};
 use crate::protocol::{
     Client, Description, ExecutorReport, FailureReport, FailureReported, Lease, ProtocolError,
     SealingKeyOutcome, Submitted,
 };
 use crate::recipient::Recipient;
+use crate::scanning::budget::MemoryBudget;
 use crate::secret::Secret;
 use crate::slots::{Slot, Slots};
 use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 use tokio::task::JoinSet;
 use vectispire_domain::agent::{self, AgentId, CredentialsMode, Executors};
 use vectispire_domain::api::HelloResponse;
@@ -40,7 +42,13 @@ enum Ended {
     Completed,
     Failed,
     Abandoned,
+    /// Still running when the stop's drain deadline passed: reported as a transient failure.
+    Interrupted,
 }
+
+/// How long the scans interrupted at the drain deadline have to say so before they are cut off too: a
+/// report is one small signed request.
+const REPORT_GRACE: Duration = Duration::from_secs(15);
 
 /// What the agent learnt from the control plane, kept between calls.
 #[derive(Debug)]
@@ -94,6 +102,10 @@ struct Inner<E> {
     slots: Arc<Slots>,
     known: Mutex<Known>,
     watch: tokio::sync::Mutex<Watch>,
+    /// The result's bytes are held within it, shared with the executor's output reads.
+    budget: MemoryBudget,
+    /// Set once the drain deadline has passed: every scan still executing stops and reports.
+    interrupt: tokio::sync::watch::Sender<bool>,
 }
 
 impl<E> std::fmt::Debug for Agent<E> {
@@ -124,6 +136,8 @@ impl<E: Executor> Agent<E> {
                     sealing: SealingKeyOutcome::Unsignable,
                 }),
                 watch: tokio::sync::Mutex::default(),
+                budget: config.executor.budget.clone(),
+                interrupt: tokio::sync::watch::Sender::new(false),
             }),
         })
     }
@@ -169,6 +183,9 @@ impl<E: Executor> Agent<E> {
             watch.reported = Some(executors);
         }
         inner.known().agent = Some(AgentId(identity.id));
+        // Before the first claim: what a previous run of this agent left behind goes now, and what this
+        // one starts carries its id.
+        inner.executor.adopt(&AgentId(identity.id)).await;
         inner.slots.resize(identity.max_concurrent);
         tracing::info!(
             agent = %identity.name,
@@ -191,14 +208,20 @@ impl<E: Executor> Agent<E> {
     }
 
     /// Claims and runs scans until `stop` completes, at most the limit at a time, then waits for every
-    /// scan it started to be handed back.
+    /// scan it started to be handed back — for [`Timing::drain`] at most.
     ///
     /// **One claim in flight, never more**: a slot is taken before the poll and given back when the
     /// poll brings nothing, so the agent never asks for work it has no room for, and a full agent does
-    /// not poll. **A stop waits rather than abandons**: the protocol has no call to give a scan back
-    /// unrun — a failure report spends an attempt and says the scan could not run, and a stop is
-    /// neither — and an abandoned scan keeps its lease twenty minutes, then loses the work done. A
-    /// claim answered after the stop is run too: the scan is this agent's from that moment.
+    /// not poll. **A stop waits first**: the protocol has no call to give a scan back unrun, and a scan
+    /// near its end is worth finishing. A claim answered after the stop is run too: the scan is this
+    /// agent's from that moment. **Then it interrupts**: at the drain deadline every scan still executing
+    /// is stopped and reported a transient failure — it spends an attempt, and goes back to the queue at
+    /// once rather than lie under a lease nobody renews for twenty minutes, which is what an orchestrator's
+    /// kill would leave. A scan still uploading or reporting [`REPORT_GRACE`] later is cut off.
+    ///
+    /// **A failed claim backs off**: each failure in a row doubles the wait from [`Timing::retry_delay`]
+    /// up to [`RETRY_BACKOFF_CEILING`], each wait drawn up to half again longer so a fleet that lost the
+    /// control plane together does not come back on it together.
     ///
     /// Returns an error for a refused key or a contract gap, once the running scans are handed back.
     pub async fn serve(&self, stop: impl Future<Output = ()>) -> Result<Served, ProtocolError> {
@@ -207,6 +230,7 @@ impl<E: Executor> Agent<E> {
         let mut running = JoinSet::new();
         let mut served = Served::default();
         let mut fatal = None;
+        let mut failed_claims = 0_u32;
         loop {
             while let Some(ended) = running.try_join_next() {
                 served.count(ended);
@@ -219,15 +243,21 @@ impl<E: Executor> Agent<E> {
             let Some(slot) = slot else { break };
             match inner.claim().await {
                 Turn::Run(assignment) => {
+                    failed_claims = 0;
                     running.spawn(Inner::run(inner.clone(), *assignment, slot));
                 }
-                Turn::Nothing => drop(slot),
+                Turn::Nothing => {
+                    failed_claims = 0;
+                    drop(slot);
+                }
                 Turn::Failed => {
                     drop(slot);
+                    failed_claims = failed_claims.saturating_add(1);
+                    let wait = backoff(inner.timing.retry_delay, failed_claims, jitter());
                     tokio::select! {
                         biased;
                         () = &mut stop => break,
-                        () = tokio::time::sleep(inner.timing.retry_delay) => {}
+                        () = tokio::time::sleep(wait) => {}
                     }
                 }
                 Turn::Fatal(error) => {
@@ -237,17 +267,28 @@ impl<E: Executor> Agent<E> {
             }
         }
         inner.slots.close();
-        if !running.is_empty() {
-            tracing::info!(
-                running = running.len(),
-                "no new scans: waiting for the running ones to be handed back"
-            );
-        }
-        while let Some(ended) = running.join_next().await {
-            served.count(ended);
-        }
+        inner.drain(&mut running, &mut served).await;
         fatal.map_or(Ok(served), Err)
     }
+}
+
+/// The wait after the `failures`-th failed claim in a row: [`Timing::retry_delay`] doubled for each
+/// failure before it, held to [`RETRY_BACKOFF_CEILING`] (or the configured delay, when longer), then
+/// lengthened by up to half — `jitter` in `[0, 1)` — so that waits never fall under the configured one.
+fn backoff(first: Duration, failures: u32, jitter: f64) -> Duration {
+    let ceiling = RETRY_BACKOFF_CEILING.max(first);
+    let doubled = first.saturating_mul(1_u32 << failures.saturating_sub(1).min(16));
+    let held = doubled.min(ceiling);
+    held + held.mul_f64(jitter.clamp(0.0, 1.0) / 2.0)
+}
+
+/// A number in `[0, 1]`, different at each call: std's per-hasher random keys — a spread, not a secret.
+fn jitter() -> f64 {
+    use std::hash::{BuildHasher, Hasher};
+    let bits = std::collections::hash_map::RandomState::new()
+        .build_hasher()
+        .finish();
+    f64::from(u32::try_from(bits >> 32).unwrap_or(0)) / f64::from(u32::MAX)
 }
 
 impl Served {
@@ -255,10 +296,26 @@ impl Served {
         match ended {
             Ok(Ended::Completed) => self.completed += 1,
             Ok(Ended::Abandoned) => self.abandoned += 1,
-            // A scan task that panicked is a scan not handed back: its lease lapses.
-            Ok(Ended::Failed) | Err(_) => self.failed += 1,
+            // A scan task that panicked, or was cut off past the drain's grace, is a scan not handed
+            // back: its lease lapses. An interrupted one said so, and is a failure too.
+            Ok(Ended::Failed | Ended::Interrupted) | Err(_) => self.failed += 1,
         }
     }
+}
+
+/// How the executor's part of a scan ended.
+enum Executed {
+    /// Boxed: a result's artifacts weigh hundreds of bytes beside two empty variants.
+    Ran(
+        Box<
+            Result<
+                vectispire_domain::scan_artifacts::ScanArtifacts,
+                crate::executor::ExecutionError,
+            >,
+        >,
+    ),
+    LeaseLost,
+    Interrupted,
 }
 
 /// One claim's outcome, for the loop.
@@ -272,6 +329,58 @@ enum Turn {
 }
 
 impl<E: Executor> Inner<E> {
+    /// Waits for the running scans until [`Timing::drain`], then interrupts the ones still executing
+    /// and gives them [`REPORT_GRACE`] to report, then cuts off whatever is left.
+    async fn drain(&self, running: &mut JoinSet<Ended>, served: &mut Served) {
+        if running.is_empty() {
+            return;
+        }
+        let deadline = self.timing.drain;
+        tracing::info!(
+            running = running.len(),
+            deadline = ?deadline,
+            "no new scans: waiting for the running ones to be handed back"
+        );
+        let waited = tokio::time::timeout(deadline, async {
+            while let Some(ended) = running.join_next().await {
+                served.count(ended);
+            }
+        })
+        .await;
+        if waited.is_ok() {
+            return;
+        }
+        tracing::warn!(
+            running = running.len(),
+            deadline = ?deadline,
+            "the drain deadline passed: the running scans are interrupted and reported, back to the queue"
+        );
+        self.interrupt.send_replace(true);
+        let reported = tokio::time::timeout(REPORT_GRACE, async {
+            while let Some(ended) = running.join_next().await {
+                served.count(ended);
+            }
+        })
+        .await;
+        if reported.is_err() {
+            tracing::warn!(
+                running = running.len(),
+                "scans still not handed back after the interruption are cut off; their leases lapse"
+            );
+            running.abort_all();
+            while let Some(ended) = running.join_next().await {
+                served.count(ended);
+            }
+        }
+    }
+
+    /// Completes once the drain deadline has passed.
+    async fn interrupted(&self) {
+        let mut interrupt = self.interrupt.subscribe();
+        // `Err` is the sender gone, which `self` holds: never.
+        let _ = interrupt.wait_for(|&set| set).await;
+    }
+
     fn known(&self) -> std::sync::MutexGuard<'_, Known> {
         self.known.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -445,36 +554,61 @@ impl<E: Executor> Inner<E> {
         let scan = assignment.scan_id;
         tracing::info!(scan, target = %describe(&assignment.task.target), attempt = assignment.attempt, "scan claimed");
         let executed = tokio::select! {
-            executed = self.executor.run(&assignment, &self.supplies) => Some(executed),
-            () = self.lease_lost(scan) => None,
+            executed = self.executor.run(&assignment, &self.supplies) => Executed::Ran(Box::new(executed)),
+            () = self.lease_lost(scan) => Executed::LeaseLost,
+            () = self.interrupted() => Executed::Interrupted,
         };
         let artifacts = match executed {
             // The executor's future is dropped here, and the scan with it: the scan is another agent's
             // now, and its result would overwrite the successor's, which is more recent.
-            None => {
+            Executed::LeaseLost => {
                 tracing::warn!(
                     scan,
                     "the lease was taken over during execution: the scan is abandoned"
                 );
                 return Ended::Abandoned;
             }
-            // **No result is handed back.** An empty result after a failed run would resolve the whole
-            // backlog of the types nobody looked at; a failure report resolves nothing and spends the
-            // attempt the lapsing lease would have spent — now, with the reason.
-            Some(Err(failed)) => {
+            // The executor's future dropped as for a lost lease — its containers removed — and the scan
+            // said transient, so the control plane hands it to the next agent now.
+            Executed::Interrupted => {
+                let reason = format!(
+                    "The agent was stopped and its scans had {}s to finish; this one had not: it goes back to the queue.",
+                    self.timing.drain.as_secs()
+                );
                 self.report_failure(
                     scan,
                     assignment.attempt,
-                    &failed.reason,
-                    failed.kind,
+                    &reason,
+                    FailureKind::Transient,
                     Some(&assignment.credentials),
                 )
                 .await;
-                return Ended::Failed;
+                return Ended::Interrupted;
             }
-            Some(Ok(artifacts)) => artifacts,
+            Executed::Ran(ran) => match *ran {
+                // **No result is handed back.** An empty result after a failed run would resolve the
+                // whole backlog of the types nobody looked at; a failure report resolves nothing and
+                // spends the attempt the lapsing lease would have spent — now, with the reason.
+                Err(failed) => {
+                    self.report_failure(
+                        scan,
+                        assignment.attempt,
+                        &failed.reason,
+                        failed.kind,
+                        Some(&assignment.credentials),
+                    )
+                    .await;
+                    return Ended::Failed;
+                }
+                Ok(artifacts) => artifacts,
+            },
         };
+        // The result's ceiling reserved before it is written, what it weighs kept until it is sent: the
+        // body of every slot at once is the other half of what the budget bounds.
+        let mut held = self.budget.reserve(MAX_RESULT_BYTES as u64).await;
         let body = artifacts.to_body().into_bytes();
+        drop(artifacts);
+        held.keep(body.len() as u64);
         if let Some(reason) = over_the_ceiling(body.len()) {
             self.report_failure(
                 scan,
@@ -486,11 +620,12 @@ impl<E: Executor> Inner<E> {
             .await;
             return Ended::Failed;
         }
-        match self
+        let submitted = self
             .client
             .submit(scan, body, self.signing_key.as_ref())
-            .await
-        {
+            .await;
+        drop(held);
+        match submitted {
             Ok(Submitted::Accepted) => {
                 tracing::info!(scan, "result submitted");
                 Ended::Completed
@@ -614,6 +749,32 @@ fn describe(target: &Target) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_claim_backs_off_doubling_to_a_ceiling_never_under_the_configured_wait() {
+        let first = Duration::from_secs(10);
+        let no_jitter: Vec<u64> = (1..=8).map(|n| backoff(first, n, 0.0).as_secs()).collect();
+        assert_eq!(no_jitter, [10, 20, 40, 80, 120, 120, 120, 120]);
+        // Jitter lengthens by up to half, never shortens: the configured delay stays the floor.
+        assert_eq!(backoff(first, 1, 1.0), Duration::from_secs(15));
+        assert_eq!(backoff(first, 9, 1.0), Duration::from_secs(180));
+        assert_eq!(backoff(first, 1, 0.5), Duration::from_millis(12_500));
+        // A configured delay over the ceiling is kept: an operator asked for it.
+        assert_eq!(
+            backoff(Duration::from_secs(300), 3, 0.0),
+            Duration::from_secs(300)
+        );
+        // A long outage does not overflow.
+        assert_eq!(backoff(first, u32::MAX, 0.0), RETRY_BACKOFF_CEILING);
+        let spread: std::collections::BTreeSet<u64> =
+            (0..32).map(|_| (jitter() * 1e6) as u64).collect();
+        assert!(spread.len() > 16, "the jitter varies: {spread:?}");
+        assert!(
+            (0..1000)
+                .map(|_| jitter())
+                .all(|j| (0.0..=1.0).contains(&j))
+        );
+    }
 
     #[test]
     fn a_result_over_the_ceiling_is_not_sent() {

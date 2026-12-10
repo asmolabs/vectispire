@@ -37,7 +37,11 @@ unique, clés publiées — et un test appelle chaque route sans identifiant pou
 | Identifiants porteurs refusés (jetons de session, clés d'API, jeton SCIM) | 60 / 5 min (`VECTISPIRE_BEARER_FAILURES_PER_WINDOW`, `_WINDOW`) ; seuls les échecs, seules les requêtes qui en portent un | par adresse (/64 en IPv6) | 429, `Retry-After`, `retryAfterSeconds` ; une entrée `ACCESS_DENIED` quand le budget s'épuise, signalée au SIEM (`BEARER_TOKEN_THROTTLED`) |
 | Requêtes d'une clé d'API d'intégration | 600 / minute sauf si `VECTISPIRE_API_KEY_REQUESTS_PER_MINUTE` en dit autrement | par clé, par processus | 429 |
 | Livraisons du webhook des gestionnaires de tickets | 300 / minute | par adresse (/64 en IPv6), avant qu'aucun secret ne soit lu | 429, `Retry-After` ; refus audités avec parcimonie |
-| Dérivations Argon2 simultanées | 4, attente 10 s | processus | 503, `Retry-After: 5` |
+| Dérivations Argon2 simultanées | 4, attente 10 s ; une clé d'API vérifiée dans la dernière minute n'est pas dérivée à nouveau (sa ligne est toujours lue à chaque requête) | processus | 503, `Retry-After: 5` |
+| Requêtes en cours | 1 024 (`VECTISPIRE_MAX_CONCURRENT_REQUESTS`) ; la sonde de santé jamais délestée | processus | 503, `Retry-After: 1`, aussitôt |
+| Durée d'une requête | 60 s (`VECTISPIRE_REQUEST_TIMEOUT`, au-delà des 30 s de l'attente longue des agents) ; 10 min pour les documents rendus et les envois (`VECTISPIRE_LONG_REQUEST_TIMEOUT`, `pipeline::LONG_ROUTES`) ; une modification qui la dépasse menée à son terme, sa réponse abandonnée | route | problème 503 |
+| Une instruction du pool de service | 5 min (`VECTISPIRE_DB_STATEMENT_TIMEOUT`, `0` aucune) : `statement_timeout` de PostgreSQL, `max_execution_time` de MySQL (les `select` en lecture seule uniquement) ; les migrations n'en ont aucune | connexion | problème 503 |
+| Une connexion libre à la base | 10 s | pool | 503, `Retry-After: 5` |
 | Corps de requête | 1 Mio sauf si la route fixe le sien (classeur de checklist 10 Mio, preuve de checklist 25 Mio, chaque import le sien) | route | 413 |
 | Taille de page | 1 à 500 sur une frontière de page (`ListWindow`), sur chaque liste des routes de l'interface — tout autre valeur refusée, jamais tronquée | route | 400 |
 
@@ -226,7 +230,7 @@ compilation (`crates/vectispire-agent/tests/isolation.rs`).
 
 | Couche | Quoi | Où | Format |
 |---|---|---|---|
-| Plan de contrôle, processus | démarrage, migrations, échecs inattendus (avec identifiant de corrélation), chaîne d'audit rompue, base injoignable, livraisons abandonnées | sortie standard | JSON (`tracing`) |
+| Plan de contrôle, processus | démarrage, migrations, chaque requête répondue (méthode, route, identifiant de requête, appelant, statut, durée), échecs inattendus et paniques (l'identifiant de requête comme identifiant de corrélation), tâches de fond qui ont paniqué et ont été relancées, chaîne d'audit rompue, base injoignable, livraisons abandonnées | sortie standard | JSON (`tracing`) |
 | Plan de contrôle, audit | connexions réussies, échouées et bloquées, événements du second facteur, changements de mot de passe, changements de comptes, d'accès, de clés, d'agents, de paramètres et d'intégrations, décisions de triage, imports et leurs refus, exports, validations, refus d'accès | table `t_audit_log`, chaînée | colonnes typées, UTC |
 | Plan de contrôle, SIEM | les événements de sécurité de `SecurityEventType`, depuis les entrées d'audit qui les signalent et les transactions qui les causent | le collecteur : CEF en HTTP, ou syslog en UDP, TCP ou TLS, via l'outbox | CEF |
 | Agent | annonce, refus du contrat, lien en clair, scans | sortie standard | JSON (`tracing`) |

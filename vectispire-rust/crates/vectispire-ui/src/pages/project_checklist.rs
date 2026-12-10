@@ -17,14 +17,16 @@
 use super::checklist_templates::{plural, rule_kind_words};
 use super::failure_text;
 use super::words::{minute, safe_href};
-use crate::api::{Api, EVIDENCE_LIMIT, PickedFile, Refused, Step};
+use super::{Asked, Load, Loaded, LoadedValue, use_api, use_api_when};
+use crate::api::{Api, Checked, EVIDENCE_LIMIT, PickedFile, Refused, Step};
 use crate::app::{Route, use_lang};
 use crate::i18n::checklists::Words;
 use crate::i18n::{Lang, fill};
-use crate::session::use_session;
+use crate::session::{SessionSignal, use_session};
 use base64::Engine as _;
 use dioxus::prelude::*;
 use std::collections::BTreeMap;
+use std::future::Future;
 use vectispire_domain::checklists::answers::{
     ChecklistAnswer, ChecklistStatus, LineProblem, MeasurementOutcome, Reconciliation,
 };
@@ -38,7 +40,7 @@ use vectispire_domain::checklists::requests::{
 use vectispire_domain::checklists::rule::Rule;
 use vectispire_domain::checklists::views::{
     AnswerWordsView, ChecklistView, EvidenceView, LineHistory, LineView, MeasuredLineView,
-    MeasurementsView, OfferedVersion, RevisionSummary,
+    MeasurementsView, OfferedVersion, ProjectContext, RevisionSummary,
 };
 use vectispire_domain::checklists::{Cause, MeasuredLine};
 use vectispire_domain::instant::Instant;
@@ -1074,161 +1076,94 @@ struct ProofDraft {
     problem: Option<String>,
 }
 
+impl ProofDraft {
+    /// What the form sends, or the sentence it refuses with before sending. A day as the date field gives it;
+    /// whether it is in the future is the server's to judge, by its clock — the browser build has none it may
+    /// read (`SystemTime` is not on wasm32).
+    fn checked(&self, lang: Lang) -> Result<Proof, String> {
+        let refused = |words: Words| Err(words.get(lang).to_owned());
+        if !performed_day(&self.day) {
+            return refused(Words::PProblemDay);
+        }
+        if self.link {
+            if safe_href(Some(&self.address)).is_none() {
+                return refused(Words::PProblemLink);
+            }
+            return Ok(Proof::Link {
+                address: self.address.trim().to_owned(),
+                day: self.day.clone(),
+            });
+        }
+        match &self.file {
+            Some(file) => Ok(Proof::File {
+                file: file.clone(),
+                day: self.day.clone(),
+            }),
+            None => refused(Words::PProblemFile),
+        }
+    }
+}
+
+/// A proof the form checked, for the server to judge.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Proof {
+    Link { address: String, day: String },
+    File { file: PickedFile, day: String },
+}
+
 // ---------------------------------------------------------------------------------------------- the screen
 
-#[component]
-#[allow(clippy::too_many_lines)]
-pub fn ProjectChecklist(id: i64) -> Element {
-    let l = use_lang()();
-    let session = use_session();
-    let api = use_context::<Api>();
-    let me = session().map(|s| s.user.username).unwrap_or_default();
-    let writes = session().is_some_and(|s| s.can_triage());
-    let approves = session().is_some_and(|s| s.can_approve_triage());
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+/// What the screen's parts share: the project, the reads a write refreshes, and what the last write answered.
+/// Each part keeps its own drafts — the return's reason, the proof being typed, the as-measured summary —; the
+/// desk is what one part's write changes for the others.
+#[derive(Clone, Copy)]
+struct Desk {
+    id: i64,
+    session: SessionSignal,
+    chosen: Signal<Option<i64>>,
+    notice: Signal<Option<String>>,
+    refusal: Signal<Option<(Refused, Option<i64>)>>,
+    busy: Signal<bool>,
+    saved: Signal<Option<(String, String)>>,
+    open: Signal<Option<Open>>,
+    context: Load<ProjectContext, Box<Refused>>,
+    view: Asked<ChecklistView, Box<Refused>>,
+    measurements: Asked<MeasurementsView, Box<Refused>>,
+    revisions: Load<Vec<RevisionSummary>, Box<Refused>>,
+    contacts: Load<ContactsView, Box<Refused>>,
+}
 
-    let mut chosen = use_signal(|| None::<i64>);
-    let notice = use_signal(|| None::<String>);
-    let refusal = use_signal(|| None::<(Refused, Option<i64>)>);
-    let busy = use_signal(|| false);
-    let mut open = use_signal(|| None::<Open>);
-    let mut proof = use_signal(ProofDraft::default);
-    let mut returning = use_signal(|| None::<String>);
-    let mut saved = use_signal(|| None::<(String, String)>);
-    let mut as_measured = use_signal(|| None::<AsMeasuredView>);
+impl Desk {
+    fn token(self) -> String {
+        self.session
+            .peek()
+            .as_ref()
+            .map(|s| s.token.clone())
+            .unwrap_or_default()
+    }
 
-    let context = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.checklist_context(&token, id).await }
-        }
-    });
-    let latest = match &*context.read() {
-        Some(Ok(c)) => c.latest_revision,
-        _ => None,
-    };
-    let view = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            let revision = chosen().or(match &*context.read() {
-                Some(Ok(c)) => c.latest_revision,
-                _ => None,
-            });
-            async move {
-                match revision {
-                    Some(revision) => Some(api.checklist(&token, id, revision).await),
-                    None => None,
-                }
-            }
-        }
-    });
-    let measurements = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            let revision = chosen().or(match &*context.read() {
-                Some(Ok(c)) => c.latest_revision,
-                _ => None,
-            });
-            async move {
-                match revision {
-                    Some(revision) => api.checklist_measurements(&token, id, revision).await.ok(),
-                    None => None,
-                }
-            }
-        }
-    });
-    let revisions = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            let _ = context.read();
-            async move {
-                api.checklist_revisions(&token, id)
-                    .await
-                    .unwrap_or_default()
-            }
-        }
-    });
-    let offered = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.offered_versions(&token, id).await.unwrap_or_default() }
-        }
-    });
-    let contacts = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            let _ = view.read();
-            async move { api.checklist_contacts(&token, id).await.ok() }
-        }
-    });
-    let candidates = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            let writes = session().is_some_and(|s| s.can_triage());
-            async move {
-                if writes {
-                    api.contact_candidates(&token, id).await.unwrap_or_default()
-                } else {
-                    Vec::new()
-                }
-            }
-        }
-    });
-    let history = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            let revision = chosen().or(match &*context.read() {
-                Some(Ok(c)) => c.latest_revision,
-                _ => None,
-            });
-            let wanted = match open() {
-                Some(Open::History(item)) => revision.map(|r| (r, item)),
-                _ => None,
-            };
-            async move {
-                match wanted {
-                    Some((revision, item)) => {
-                        api.line_history(&token, id, revision, item).await.ok()
-                    }
-                    None => None,
-                }
-            }
-        }
-    });
+    /// The revision shown: the one chosen, or the latest. Read inside a resource, it is followed.
+    fn revision(self) -> Option<i64> {
+        (self.chosen)().or_else(|| self.context.loaded().and_then(|c| c.latest_revision))
+    }
 
-    // Everything read again: after a write, or what a refusal asks for.
-    let reread = move || {
-        let (mut context, mut open) = (context, open);
-        let (mut view, mut measurements, mut revisions, mut contacts) =
-            (view, measurements, revisions, contacts);
+    /// Everything read again: after a write, or what a refusal asks for.
+    fn reread(self) {
+        let (mut context, mut view, mut measurements) =
+            (self.context, self.view, self.measurements);
+        let (mut revisions, mut contacts, mut open) = (self.revisions, self.contacts, self.open);
         context.restart();
         view.restart();
         measurements.restart();
         revisions.restart();
         contacts.restart();
         open.set(None);
-    };
-    // A write answered with the checklist: shown, everything else read again; or explained.
-    let settle = move |result: crate::api::Checked<ChecklistView>,
-                       said: Option<String>,
-                       item: Option<i64>| {
-        let (mut busy, mut notice, mut refusal, mut chosen) = (busy, notice, refusal, chosen);
+    }
+
+    /// A write answered with the checklist: shown, everything else read again; or explained.
+    fn settle(self, result: Checked<ChecklistView>, said: Option<String>, item: Option<i64>) {
+        let (mut busy, mut notice, mut refusal, mut chosen) =
+            (self.busy, self.notice, self.refusal, self.chosen);
         busy.set(false);
         match result {
             Ok(written) => {
@@ -1236,78 +1171,559 @@ pub fn ProjectChecklist(id: i64) -> Element {
                 notice.set(said);
                 // A move or a reopen answers a new revision: it is the one shown.
                 chosen.set(Some(written.checklist.revision));
-                reread();
+                self.reread();
             }
             Err(refused) => {
                 if refused.cause == Some(Cause::MeasurementChanged) {
-                    let mut measurements = measurements;
+                    let mut measurements = self.measurements;
                     measurements.restart();
                 }
                 notice.set(None);
                 refusal.set(Some((*refused, item)));
             }
         }
-    };
+    }
 
-    let current = match &*view.read() {
-        Some(Some(Ok(v))) => Some(v.clone()),
-        _ => None,
-    };
-    let is_latest = current
-        .as_ref()
-        .is_some_and(|v| Some(v.checklist.revision) == latest);
-    let edition = current.as_ref().map_or(0, |v| v.checklist.edition);
-    let revision = current.as_ref().map_or(0, |v| v.checklist.revision);
-    let status = current
-        .as_ref()
-        .and_then(|v| ChecklistStatus::from_wire(&v.checklist.status));
-    let editable = writes && is_latest && status == Some(ChecklistStatus::Draft);
-    let measured_lines: BTreeMap<i64, MeasuredLineView> = match &*measurements.read() {
-        Some(Some(m)) => m
-            .lines
-            .iter()
-            .map(|line| (line.item_id, line.clone()))
-            .collect(),
-        _ => BTreeMap::new(),
-    };
-    let measured_view = match &*measurements.read() {
-        Some(Some(m)) => Some(m.clone()),
-        _ => None,
-    };
-    let live = measured_view.as_ref().is_some_and(|m| m.live);
+    /// A write sent: busy until `settle` hears its answer.
+    fn send(
+        self,
+        write: impl Future<Output = (Checked<ChecklistView>, Option<String>)> + 'static,
+        item: Option<i64>,
+    ) {
+        let mut busy = self.busy;
+        busy.set(true);
+        spawn(async move {
+            let (result, said) = write.await;
+            self.settle(result, said, item);
+        });
+    }
 
-    let download = {
+    /// A proof's file (`evidence`) or the revision's document, handed to the browser to save.
+    fn download(self, api: &Api, evidence: Option<i64>, revision: i64, name: String) {
         let api = api.clone();
-        move |what: Option<i64>, name: String| {
+        let token = self.token();
+        let (id, mut saved, mut refusal) = (self.id, self.saved, self.refusal);
+        spawn(async move {
+            let bytes = match evidence {
+                Some(evidence) => api.evidence_file(&token, id, revision, evidence).await,
+                None => api.checklist_document(&token, id, revision).await,
+            };
+            match bytes {
+                Ok(bytes) => saved.set(Some((name, save_href(&bytes)))),
+                Err(refused) => refusal.set(Some((*refused, None))),
+            }
+        });
+    }
+
+    /// The checklist opened on a version, or moved to another (`edition` of the revision shown).
+    fn open_on(
+        self,
+        api: &Api,
+        lang: Lang,
+        edition: Option<i64>,
+        (template, version): (String, i64),
+    ) {
+        let api = api.clone();
+        let token = self.token();
+        let id = self.id;
+        let request = OpenRequest {
+            template: Some(template),
+            version: Some(version),
+            edition,
+        };
+        self.send(
+            async move {
+                let result = api.open_checklist(&token, id, &request).await;
+                let said = result.as_ref().ok().map(|v| {
+                    let n = v.checklist.revision.to_string();
+                    if edition.is_some() {
+                        fill(
+                            Words::PMovedNotice.get(lang),
+                            &[
+                                ("revision", &n),
+                                ("ordinal", &v.checklist.version.to_string()),
+                            ],
+                        )
+                    } else {
+                        fill(Words::POpenedNotice.get(lang), &[("revision", &n)])
+                    }
+                });
+                (result, said)
+            },
+            None,
+        );
+    }
+}
+
+/// A refusal as the screen says it: its sentence, whether reading again helps, and the line it is about.
+#[derive(Clone)]
+struct Explained {
+    text: String,
+    reload: bool,
+    item: Option<i64>,
+    refused: Refused,
+}
+
+fn explain(
+    lang: Lang,
+    refusal: Option<(Refused, Option<i64>)>,
+    authors: &[String],
+) -> Option<Explained> {
+    refusal.map(|(refused, item)| {
+        let (text, reload) = checklist_refusal(lang, &refused, authors)
+            .unwrap_or_else(|| (failure_text(lang, &refused.failure), false));
+        Explained {
+            text,
+            reload,
+            item,
+            refused,
+        }
+    })
+}
+
+/// The project's checklist: its context, then the revision shown — or the opening, when there is none yet.
+#[component]
+pub fn ProjectChecklist(id: i64) -> Element {
+    let l = use_lang()();
+    let session = use_session();
+    let chosen = use_signal(|| None::<i64>);
+    let notice = use_signal(|| None::<String>);
+    let refusal = use_signal(|| None::<(Refused, Option<i64>)>);
+    let busy = use_signal(|| false);
+    let open = use_signal(|| None::<Open>);
+    let mut saved = use_signal(|| None::<(String, String)>);
+    let context = use_api(move |api, token| async move { api.checklist_context(&token, id).await });
+    // The revision chosen, or the latest: the same rule `Desk::revision` holds, before the desk exists.
+    let revision = move || chosen().or_else(|| context.loaded().and_then(|c| c.latest_revision));
+    let view = use_api_when(move |api, token| {
+        revision().map(|revision| async move { api.checklist(&token, id, revision).await })
+    });
+    let measurements = use_api_when(move |api, token| {
+        revision()
+            .map(|revision| async move { api.checklist_measurements(&token, id, revision).await })
+    });
+    let revisions = use_api(move |api, token| {
+        let _ = context.read();
+        async move { api.checklist_revisions(&token, id).await }
+    });
+    let contacts = use_api(move |api, token| {
+        let _ = view.read();
+        async move { api.checklist_contacts(&token, id).await }
+    });
+    let desk = use_context_provider(|| Desk {
+        id,
+        session,
+        chosen,
+        notice,
+        refusal,
+        busy,
+        saved,
+        open,
+        context,
+        view,
+        measurements,
+        revisions,
+        contacts,
+    });
+
+    let current = view.loaded();
+    let authors = current
+        .as_ref()
+        .map(|v| v.authors.clone())
+        .unwrap_or_default();
+    // A refusal about a line is said on the line; any other, above the page.
+    let page_refusal = explain(l, refusal(), &authors).filter(|explained| {
+        explained.item.is_none()
+            || !current.as_ref().is_some_and(|v| {
+                v.lines
+                    .iter()
+                    .any(|line| Some(line.item_id) == explained.item)
+            })
+    });
+    let body = Loaded::of(l, context)
+        .lead(Words::PErrorLoad.get(l))
+        .refusal(|refused| {
+            (refused.failure.status == 404)
+                .then(|| rsx! { p { class: "empty", {Words::PNotFound.get(l)} } })
+        })
+        .show(|_| {
+            Loaded::asked(l, view)
+                .lead(Words::PErrorLoad.get(l))
+                .unasked(rsx! { ChecklistOpening {} })
+                .show(|checklist| rsx! { ChecklistRevision { checklist: checklist.clone() } })
+        });
+
+    rsx! {
+        section { class: "project-checklist",
+            Link { to: Route::ProjectPage { id }, "← " {Words::PBack.get(l)} }
+            h1 { {Words::PTitle.get(l)}
+                if let Some(c) = context.loaded() { " — " span { class: "muted", "{c.project_name}" } } }
+            p { class: "muted", {Words::PSubtitle.get(l)} }
+            if let Some(said) = notice() { p { class: "notice", role: "status", "{said}" } }
+            if let Some(Explained { text, reload, .. }) = page_refusal {
+                div { class: "error", role: "alert", p { "{text}" }
+                    if reload { button { r#type: "button", onclick: move |_| desk.reread(), {Words::PReloadBtn.get(l)} } } }
+            }
+            if let Some((name, href)) = saved() {
+                p { class: "download", a { href: "{href}", download: "{name}", {fill(Words::SaveFile.get(l), &[("name", &name)])} }
+                    " " button { r#type: "button", onclick: move |_| saved.set(None), "×" } }
+            }
+            {body}
+        }
+    }
+}
+
+/// No checklist yet: a reader is told so; a writer opens one on a version offered.
+#[component]
+fn ChecklistOpening() -> Element {
+    let l = use_lang()();
+    let desk = use_context::<Desk>();
+    let api = use_context::<Api>();
+    let writes = use_session()().is_some_and(|s| s.can_triage());
+    let offered =
+        use_api(move |api, token| async move { api.offered_versions(&token, desk.id).await });
+    if !writes {
+        return rsx! { p { class: "empty", {Words::PNoneReader.get(l)} } };
+    }
+    Loaded::of(l, offered).show(|offered| {
+        if offered.is_empty() {
+            return rsx! { p { class: "empty", {Words::PNone.get(l)} " " {Words::PNoOffered.get(l)} } };
+        }
+        rsx! {
+            p { {Words::PNone.get(l)} }
+            p { class: "muted", {Words::POpenExplain.get(l)} }
+            VersionChoice { lang: l, offered: offered.clone(), label: Words::POpenField.get(l).to_owned(),
+                action: Words::POpenBtn.get(l).to_owned(), busy: (desk.busy)(),
+                on_choose: move |chosen| desk.open_on(&api, l, None, chosen) }
+        }
+    })
+}
+
+/// The revision shown: its header and document, the acts on it, its contacts, its lines, the revisions.
+#[component]
+fn ChecklistRevision(checklist: ChecklistView) -> Element {
+    let l = use_lang()();
+    let desk = use_context::<Desk>();
+    let api = use_context::<Api>();
+    let writes = use_session()().is_some_and(|s| s.can_triage());
+    let latest = desk.context.loaded().and_then(|c| c.latest_revision);
+    let is_latest = Some(checklist.checklist.revision) == latest;
+    let (id, revision) = (desk.id, checklist.checklist.revision);
+    let signed =
+        ChecklistStatus::from_wire(&checklist.checklist.status) == Some(ChecklistStatus::SignedOff);
+    let (mut chosen, mut open) = (desk.chosen, desk.open);
+    rsx! {
+        RevisionHeader { lang: l, view: checklist.clone(), latest: is_latest, writes }
+        button { r#type: "button", onclick: {
+                let api = api.clone();
+                let name = format!("checklist-{id}-revision-{revision}.zip");
+                move |_| desk.download(&api, None, revision, name.clone())
+            },
+            {if signed { Words::PDocumentSignedBtn } else { Words::PDocumentUnsignedBtn }.get(l)} }
+        if writes && is_latest {
+            ChecklistActs { checklist: checklist.clone() }
+        }
+        ChecklistContacts { writes: writes && is_latest }
+        ChecklistLines { checklist: checklist.clone(), is_latest }
+        {Loaded::of(l, desk.revisions).show(|revisions| rsx! {
+            RevisionsTable { lang: l, revisions: revisions.clone(), shown: revision,
+                on_show: move |n| { chosen.set(Some(n)); open.set(None); },
+                on_document: {
+                    let api = api.clone();
+                    move |n: i64| desk.download(&api, None, n, format!("checklist-{id}-revision-{n}.zip"))
+                } }
+        })}
+    }
+}
+
+/// What a writer may do with the latest revision: submit, sign off or return, reopen, move to another version.
+/// Owns the return's reason while it is typed.
+#[component]
+fn ChecklistActs(checklist: ChecklistView) -> Element {
+    let l = use_lang()();
+    let desk = use_context::<Desk>();
+    let api = use_context::<Api>();
+    let session = use_session();
+    let approves = session().is_some_and(|s| s.can_approve_triage());
+    let me = session().map(|s| s.user.username).unwrap_or_default();
+    let mut returning = use_signal(|| None::<String>);
+    let offered =
+        use_api(move |api, token| async move { api.offered_versions(&token, desk.id).await });
+    let (id, revision, edition) = (
+        desk.id,
+        checklist.checklist.revision,
+        checklist.checklist.edition,
+    );
+    let status = ChecklistStatus::from_wire(&checklist.checklist.status);
+    let busy = (desk.busy)();
+    let unready: Vec<i64> = checklist
+        .lines
+        .iter()
+        .filter(|line| !line.problems.is_empty())
+        .map(|line| line.position)
+        .collect();
+    let changed = desk
+        .measurements
+        .loaded()
+        .as_ref()
+        .map(changed_since_submission)
+        .unwrap_or_default();
+    let block = sign_off_block(&checklist, approves, &me);
+
+    let transition = {
+        let api = api.clone();
+        move |step: Step| {
             let api = api.clone();
-            let token = token();
-            let (mut saved, mut refusal) = (saved, refusal);
-            spawn(async move {
-                let bytes = match what {
-                    Some(evidence) => api.evidence_file(&token, id, revision, evidence).await,
-                    None => api.checklist_document(&token, id, revision).await,
-                };
-                match bytes {
-                    Ok(bytes) => saved.set(Some((name, save_href(&bytes)))),
-                    Err(refused) => refusal.set(Some((*refused, None))),
-                }
-            });
+            let token = desk.token();
+            desk.send(
+                async move {
+                    let result = api
+                        .move_checklist(&token, id, revision, step, edition)
+                        .await;
+                    let said = result.as_ref().ok().map(|v| {
+                        let n = v.checklist.revision.to_string();
+                        fill(
+                            match step {
+                                Step::Submit => Words::PSubmittedNotice,
+                                Step::SignOff => Words::PSignedNotice,
+                                Step::Reopen => Words::PReopenedNotice,
+                            }
+                            .get(l),
+                            &[("revision", &n)],
+                        )
+                    });
+                    (result, said)
+                },
+                None,
+            );
+        }
+    };
+    let send_return = {
+        let api = api.clone();
+        move |_| {
+            let Some(reason) = returning() else { return };
+            if reason.trim().is_empty() {
+                return;
+            }
+            let api = api.clone();
+            let token = desk.token();
+            returning.set(None);
+            let request = ReturnRequest {
+                reason: Some(reason.trim().to_owned()),
+                edition: Some(edition),
+            };
+            desk.send(
+                async move {
+                    let result = api.return_checklist(&token, id, revision, &request).await;
+                    let said = result.as_ref().ok().map(|v| {
+                        fill(
+                            Words::PReturnedNotice.get(l),
+                            &[("revision", &v.checklist.revision.to_string())],
+                        )
+                    });
+                    (result, said)
+                },
+                None,
+            );
         }
     };
 
+    rsx! {
+        section { class: "acts",
+            h3 { {Words::PActionsTitle.get(l)} }
+            match status {
+                Some(ChecklistStatus::Draft) => rsx! {
+                    button { r#type: "button", disabled: busy || !unready.is_empty() || !checklist.ready_to_submit,
+                        onclick: { let transition = transition.clone(); move |_| transition(Step::Submit) },
+                        {Words::PSubmitBtn.get(l)} }
+                    if !unready.is_empty() {
+                        {
+                            let (lines, count) = positions(unready.iter().filter_map(|p| u32::try_from(*p).ok()));
+                            rsx! { p { class: "muted", {counted(l, Words::PSubmitBlockedOne, Words::PSubmitBlockedOther, &lines, count)} } }
+                        }
+                    }
+                },
+                Some(ChecklistStatus::Submitted) => rsx! {
+                    button { r#type: "button", disabled: busy || block.is_some() || !changed.is_empty(),
+                        onclick: { let transition = transition.clone(); move |_| transition(Step::SignOff) },
+                        {Words::PSignOffBtn.get(l)} }
+                    if !changed.is_empty() {
+                        {
+                            let (lines, count) = positions(changed.iter().filter_map(|p| u32::try_from(*p).ok()));
+                            rsx! { p { class: "warning", {counted(l, Words::PSignOffBlockedMeasuredOne, Words::PSignOffBlockedMeasuredOther, &lines, count)} } }
+                        }
+                    }
+                    match block {
+                        Some(SignOffBlock::NotApprover) => rsx! { p { class: "muted", {Words::PSignOffNotApprover.get(l)} } },
+                        Some(SignOffBlock::FourEyes) => rsx! { p { class: "muted", {Words::PSignOffFourEyes.get(l)} } },
+                        None => rsx! {},
+                    }
+                    button { r#type: "button", disabled: busy, onclick: move |_| returning.set(Some(String::new())), {Words::PReturnBtn.get(l)} }
+                    if let Some(reason) = returning() {
+                        form { onsubmit: move |e: FormEvent| { e.prevent_default(); },
+                            label { {Words::PFieldReturn.get(l)}
+                                textarea { rows: "3", maxlength: "4000", value: "{reason}", oninput: move |e| returning.set(Some(e.value())) } }
+                            if reason.trim().is_empty() { small { class: "muted", {Words::PProblemReason.get(l)} } }
+                            button { r#type: "button", disabled: busy || reason.trim().is_empty(), onclick: send_return.clone(), {Words::PConfirmReturnBtn.get(l)} }
+                            button { r#type: "button", onclick: move |_| returning.set(None), {Words::CommonCancel.get(l)} }
+                        }
+                    }
+                },
+                Some(ChecklistStatus::SignedOff) => rsx! {
+                    button { r#type: "button", disabled: busy, onclick: { let transition = transition.clone(); move |_| transition(Step::Reopen) }, {Words::PReopenBtn.get(l)} }
+                    p { class: "muted", {Words::PReopenExplain.get(l)} }
+                },
+                _ => rsx! {},
+            }
+            h4 { {Words::PMoveTitle.get(l)} }
+            p { class: "muted", {Words::PMoveExplain.get(l)} }
+            {Loaded::of(l, offered).show(|offered| {
+                let move_to: Vec<OfferedVersion> = offered
+                    .iter()
+                    .filter(|v| {
+                        !(v.template_slug == checklist.checklist.template_slug
+                            && v.version == checklist.checklist.version)
+                    })
+                    .cloned()
+                    .collect();
+                if move_to.is_empty() {
+                    return rsx! { p { class: "muted", {Words::PMoveNone.get(l)} } };
+                }
+                let api = api.clone();
+                rsx! {
+                    VersionChoice { lang: l, offered: move_to, label: Words::PMoveField.get(l).to_owned(),
+                        action: Words::PMoveBtn.get(l).to_owned(), busy,
+                        on_choose: move |chosen| desk.open_on(&api, l, Some(edition), chosen) }
+                }
+            })}
+        }
+    }
+}
+
+/// The project's contacts, and — for a writer on the latest revision — the accounts that may be linked.
+#[component]
+fn ChecklistContacts(writes: bool) -> Element {
+    let l = use_lang()();
+    let desk = use_context::<Desk>();
+    let api = use_context::<Api>();
+    let candidates = use_api(move |api, token| {
+        let may_link = (desk.session)().is_some_and(|s| s.can_triage());
+        async move {
+            if may_link {
+                api.contact_candidates(&token, desk.id).await
+            } else {
+                Ok(Vec::new())
+            }
+        }
+    });
+    let link = move |(profile, account): (String, Option<i64>)| {
+        let api = api.clone();
+        let token = desk.token();
+        let (mut contacts, mut refusal) = (desk.contacts, desk.refusal);
+        spawn(async move {
+            match api.link_contact(&token, desk.id, &profile, account).await {
+                Ok(_) => contacts.restart(),
+                Err(refused) => refusal.set(Some((*refused, None))),
+            }
+        });
+    };
+    Loaded::of(l, desk.contacts).pending(rsx! {}).show(|view| {
+        Loaded::of(l, candidates).pending(rsx! {}).show(|candidates| rsx! {
+            ContactsPanel { lang: l, contacts: view.clone(), candidates: candidates.clone(), writes, on_link: link.clone() }
+        })
+    })
+}
+
+/// How the measurements were read: live, frozen at the sign-off, or as stored — a pure component.
+#[component]
+pub fn MeasurementsLine(lang: Lang, measured: MeasurementsView) -> Element {
+    let l = lang;
+    if measured.live {
+        let at = measured.computed_at.map(minute).unwrap_or_default();
+        return rsx! { p { class: "muted", {fill(Words::PMeasurementsLive.get(l), &[("at", &at)])} } };
+    }
+    if measured.status == ChecklistStatus::SignedOff.wire_name() {
+        return rsx! { p { class: "muted", {Words::PMeasurementsFrozen.get(l)} } };
+    }
+    rsx! { p { class: "muted", {Words::PMeasurementsStored.get(l)} } }
+}
+
+/// The lines, grouped as the template groups them, each with its form when one is open. Owns the as-measured
+/// summary and the line history asked.
+#[component]
+fn ChecklistLines(checklist: ChecklistView, is_latest: bool) -> Element {
+    let l = use_lang()();
+    let desk = use_context::<Desk>();
+    let api = use_context::<Api>();
+    let writes = use_session()().is_some_and(|s| s.can_triage());
+    let mut as_measured = use_signal(|| None::<AsMeasuredView>);
+    let mut open = desk.open;
+    let history = use_api_when(move |api, token| {
+        let wanted = match (desk.open)() {
+            Some(Open::History(item)) => desk.revision().map(|r| (r, item)),
+            _ => None,
+        };
+        wanted.map(|(revision, item)| async move {
+            api.line_history(&token, desk.id, revision, item).await
+        })
+    });
+    let (id, revision, edition) = (
+        desk.id,
+        checklist.checklist.revision,
+        checklist.checklist.edition,
+    );
+    let status = ChecklistStatus::from_wire(&checklist.checklist.status);
+    let editable = writes && is_latest && status == Some(ChecklistStatus::Draft);
+    let busy = (desk.busy)();
+    let measured_view = desk.measurements.loaded();
+    let measured_lines: BTreeMap<i64, MeasuredLineView> = measured_view
+        .as_ref()
+        .map(|m| {
+            m.lines
+                .iter()
+                .map(|line| (line.item_id, line.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let live = measured_view.as_ref().is_some_and(|m| m.live);
+    let unanswered_measured = measured_view.as_ref().is_some_and(|m| {
+        m.lines
+            .iter()
+            .any(|line| line.answer.is_none() && line.measurement.is_some())
+    });
+    let explained = explain(l, (desk.refusal)(), &checklist.authors);
+    let refused_lines: BTreeMap<i64, Vec<LineProblem>> = explained
+        .as_ref()
+        .map(|e| {
+            e.refused
+                .incomplete
+                .iter()
+                .map(|line| (line.item_id, line.problems.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let conflicts: BTreeMap<i64, MeasuredLine> = explained
+        .as_ref()
+        .map(|e| {
+            e.refused
+                .measured
+                .iter()
+                .map(|line| (line.item_id, line.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+
     let line_act = {
         let api = api.clone();
-        let download = download.clone();
-        let current = current.clone();
+        let lines = checklist.lines.clone();
         move |item: i64, act: LineAct| {
+            // A copy: the closure stays `Fn`, as every line's card holds one.
+            let mut open = open;
             let api = api.clone();
-            let token = token();
-            let (mut open, mut proof, mut busy) = (open, proof, busy);
+            let token = desk.token();
             match act {
                 LineAct::Answer => {
-                    let line = current
-                        .as_ref()
-                        .and_then(|v| v.lines.iter().find(|line| line.item_id == item));
+                    let line = lines.iter().find(|line| line.item_id == item);
                     open.set(Some(Open::Answer(AnswerDraft {
                         item,
                         value: line
@@ -1320,48 +1736,59 @@ pub fn ProjectChecklist(id: i64) -> Element {
                         resting: None,
                     })));
                 }
-                LineAct::AddEvidence => {
-                    proof.set(ProofDraft {
-                        link: true,
-                        ..ProofDraft::default()
-                    });
-                    open.set(Some(Open::Proof(item)));
-                }
+                LineAct::AddEvidence => open.set(Some(Open::Proof(item))),
                 LineAct::History => open.set(if open() == Some(Open::History(item)) {
                     None
                 } else {
                     Some(Open::History(item))
                 }),
-                LineAct::Download { evidence, name } => download(Some(evidence), name),
-                LineAct::Confirm => {
-                    busy.set(true);
-                    spawn(async move {
-                        settle(
+                LineAct::Download { evidence, name } => {
+                    desk.download(&api, Some(evidence), revision, name);
+                }
+                LineAct::Confirm => desk.send(
+                    async move {
+                        (
                             api.confirm_line(&token, id, revision, item, edition).await,
                             None,
-                            Some(item),
-                        );
-                    });
-                }
-                LineAct::Withdraw(evidence) => {
-                    busy.set(true);
-                    spawn(async move {
-                        settle(
-                            api.withdraw_evidence(&token, id, revision, evidence, edition)
-                                .await,
-                            None,
-                            Some(item),
-                        );
-                    });
-                }
+                        )
+                    },
+                    Some(item),
+                ),
+                LineAct::Withdraw(evidence) => desk.send(
+                    async move {
+                        let result = api
+                            .withdraw_evidence(&token, id, revision, evidence, edition)
+                            .await;
+                        (result, None)
+                    },
+                    Some(item),
+                ),
             }
+        }
+    };
+
+    let answer = {
+        let api = api.clone();
+        move |draft: AnswerDraft| {
+            let api = api.clone();
+            let token = desk.token();
+            let item = draft.item;
+            desk.send(
+                async move {
+                    let result = api
+                        .answer_line(&token, id, revision, item, &draft.request(edition))
+                        .await;
+                    (result, None)
+                },
+                Some(item),
+            );
         }
     };
 
     // The one click a measured line offers: met, a yes resting on the evidence read, sent at once; not met,
     // a "no" with its comment to write, resting on it too.
     let on_measured = {
-        let api = api.clone();
+        let answer = answer.clone();
         move |item: i64, resting: Resting| {
             let mut open = open;
             let value = resting.offered;
@@ -1372,109 +1799,175 @@ pub fn ProjectChecklist(id: i64) -> Element {
                 resting: Some(resting),
             };
             if value == ChecklistAnswer::Yes {
-                let api = api.clone();
-                let token = token();
-                let mut busy = busy;
-                busy.set(true);
-                spawn(async move {
-                    settle(
-                        api.answer_line(&token, id, revision, item, &draft.request(edition))
-                            .await,
-                        None,
-                        Some(item),
-                    );
-                });
+                answer(draft);
             } else {
                 open.set(Some(Open::Answer(draft)));
             }
         }
     };
 
-    let save_answer = {
-        let api = api.clone();
-        move |draft: AnswerDraft| {
-            let api = api.clone();
-            let token = token();
-            let mut busy = busy;
-            busy.set(true);
-            spawn(async move {
-                settle(
-                    api.answer_line(&token, id, revision, draft.item, &draft.request(edition))
-                        .await,
-                    None,
-                    Some(draft.item),
-                );
-            });
-        }
-    };
-
     let save_proof = {
         let api = api.clone();
-        move |item: i64| {
-            let draft = proof();
-            let mut proof = proof;
-            // A day as the date field gives it; whether it is in the future is the server's to judge, by its
-            // clock — the browser build has none it may read (`SystemTime` is not on wasm32).
-            if !performed_day(&draft.day) {
-                proof.set(ProofDraft {
-                    problem: Some(Words::PProblemDay.get(l).to_owned()),
-                    ..draft
-                });
-                return;
-            }
+        move |item: i64, proof: Proof| {
             let api = api.clone();
-            let token = token();
-            let mut busy = busy;
-            if draft.link {
-                if safe_href(Some(&draft.address)).is_none() {
-                    proof.set(ProofDraft {
-                        problem: Some(Words::PProblemLink.get(l).to_owned()),
-                        ..draft
-                    });
-                    return;
-                }
-                busy.set(true);
-                let request = LinkRequest {
-                    link: Some(draft.address.trim().to_owned()),
-                    performed_on: Some(draft.day.clone()),
-                    edition: Some(edition),
-                };
-                spawn(async move {
-                    settle(
-                        api.attach_link(&token, id, revision, item, &request).await,
-                        None,
-                        Some(item),
-                    );
-                });
-            } else {
-                let Some(file) = draft.file.clone() else {
-                    proof.set(ProofDraft {
-                        problem: Some(Words::PProblemFile.get(l).to_owned()),
-                        ..draft
-                    });
-                    return;
-                };
-                busy.set(true);
-                let query = FileQuery {
-                    name: Some(file.name.clone()),
-                    performed_on: Some(draft.day.clone()),
-                    edition: Some(edition),
-                };
-                spawn(async move {
-                    settle(
-                        api.attach_file(&token, id, revision, item, &query, file)
-                            .await,
-                        None,
-                        Some(item),
-                    );
-                });
-            }
+            let token = desk.token();
+            desk.send(
+                async move {
+                    let result = match proof {
+                        Proof::Link { address, day } => {
+                            let request = LinkRequest {
+                                link: Some(address),
+                                performed_on: Some(day),
+                                edition: Some(edition),
+                            };
+                            api.attach_link(&token, id, revision, item, &request).await
+                        }
+                        Proof::File { file, day } => {
+                            let query = FileQuery {
+                                name: Some(file.name.clone()),
+                                performed_on: Some(day),
+                                edition: Some(edition),
+                            };
+                            api.attach_file(&token, id, revision, item, &query, file)
+                                .await
+                        }
+                    };
+                    (result, None)
+                },
+                Some(item),
+            );
         }
     };
 
-    let read_proof_file = move |event: FormEvent| {
+    let answer_measured_all = {
+        let api = api.clone();
+        let measured = measured_view.clone();
+        move |_| {
+            let Some(measured) = measured.clone() else {
+                return;
+            };
+            let api = api.clone();
+            let token = desk.token();
+            let lines: Vec<Option<ShownMeasurement>> = measured
+                .lines
+                .iter()
+                .filter(|line| line.answer.is_none())
+                .filter_map(|line| {
+                    line.measurement.as_ref().map(|m| {
+                        Some(ShownMeasurement {
+                            item_id: Some(line.item_id),
+                            measurement_digest: Some(m.evidence_digest.clone()),
+                        })
+                    })
+                })
+                .collect();
+            let request = AsMeasuredRequest {
+                edition: Some(edition),
+                lines: Some(lines),
+            };
+            desk.send(
+                async move {
+                    match api.answer_as_measured(&token, id, revision, &request).await {
+                        Ok(done) => {
+                            let checklist = done.checklist.clone();
+                            as_measured.set(Some(done));
+                            (Ok(checklist), None)
+                        }
+                        Err(refused) => (Err(refused), None),
+                    }
+                },
+                None,
+            );
+        }
+    };
+
+    // Grouped as the template groups them: by domain, then by objective, in the lines' order.
+    let groups = by_domain(&checklist.lines);
+    let words = checklist.answer_words.clone();
+    rsx! {
+        section { class: "lines",
+            h3 { {Words::PLinesTitle.get(l)} }
+            {Loaded::asked(l, desk.measurements)
+                .pending(rsx! { p { class: "muted", {Words::PMeasurementsLoading.get(l)} } })
+                .show(|measured| rsx! { MeasurementsLine { lang: l, measured: measured.clone() } })}
+            if editable && live && unanswered_measured {
+                button { r#type: "button", disabled: busy, onclick: answer_measured_all, {Words::PAsMeasuredBtn.get(l)} }
+                p { class: "muted", {Words::PAsMeasuredHint.get(l)} }
+            }
+            if let Some(done) = as_measured() {
+                AsMeasuredSummary { lang: l, done, on_dismiss: move |()| as_measured.set(None) }
+            }
+            for (domain, objectives) in groups {
+                section { key: "{domain}",
+                    h4 { {if domain.is_empty() { Words::PNoDomain.get(l).to_owned() } else { domain.clone() }} }
+                    for (objective, lines) in objectives {
+                        h5 { {if objective.is_empty() { Words::PNoObjective.get(l).to_owned() } else { objective.clone() }} }
+                        for line in lines {
+                            {
+                                let item = line.item_id;
+                                let line_refusal = explained.as_ref().filter(|e| e.item == Some(item)).map(|e| (e.text.clone(), e.reload));
+                                let form = match open() {
+                                    Some(Open::Answer(draft)) if draft.item == item => rsx! {
+                                        AnswerForm { lang: l, draft, words: words.clone(), offers_not_applicable: checklist.offers_not_applicable,
+                                            automatic: line.answer.as_ref().is_some_and(|a| a.answered_by_kind == "system"),
+                                            busy, on_save: answer.clone(), on_cancel: move |()| open.set(None) }
+                                    },
+                                    Some(Open::Proof(at)) if at == item => {
+                                        let save_proof = save_proof.clone();
+                                        rsx! {
+                                            ProofForm { lang: l, item, file_asked: line.evidence_kind == EvidenceKind::File.wire_name(), busy,
+                                                on_save: move |proof| save_proof(item, proof), on_cancel: move |()| open.set(None) }
+                                        }
+                                    }
+                                    Some(Open::History(at)) if at == item => {
+                                        Loaded::asked(l, history).show(|found| rsx! { HistoryView { lang: l, history: found.clone(), words: words.clone() } })
+                                    }
+                                    _ => rsx! {},
+                                };
+                                let line_act = line_act.clone();
+                                let on_measured = on_measured.clone();
+                                rsx! {
+                                    div { key: "{item}",
+                                        LineCard { lang: l, line: line.clone(), words: words.clone(), measured: measured_lines.get(&item).cloned(), live, editable, busy,
+                                            refused: refused_lines.get(&item).cloned().unwrap_or_default(), conflict: conflicts.get(&item).cloned(),
+                                            on_act: move |act| line_act(item, act), on_measured: move |chosen| on_measured(item, chosen),
+                                            if let Some((text, reload)) = line_refusal {
+                                                div { class: "error", role: "alert", p { "{text}" }
+                                                    if reload { button { r#type: "button", onclick: move |_| desk.reread(), {Words::PReloadBtn.get(l)} } } }
+                                            }
+                                            {form}
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A proof for one line: a link or a file, and the day the act it proves was performed. Owns what is typed
+/// and checks it before sending; the server judges the rest.
+#[component]
+pub fn ProofForm(
+    lang: Lang,
+    item: i64,
+    /// The line asks for a file: a link is still offered, with a word.
+    file_asked: bool,
+    busy: bool,
+    on_save: EventHandler<Proof>,
+    on_cancel: EventHandler<()>,
+) -> Element {
+    let l = lang;
+    let mut proof = use_signal(|| ProofDraft {
+        link: true,
+        ..ProofDraft::default()
+    });
+    let draft = proof();
+    let read_file = move |event: FormEvent| {
         let picked = event.files().into_iter().next();
-        let mut proof = proof;
         spawn(async move {
             let Some(file) = picked else { return };
             let size = file.size();
@@ -1504,432 +1997,27 @@ pub fn ProjectChecklist(id: i64) -> Element {
             }
         });
     };
-
-    let transition = {
-        let api = api.clone();
-        move |step: Step| {
-            let api = api.clone();
-            let token = token();
-            let mut busy = busy;
-            busy.set(true);
-            spawn(async move {
-                let result = api
-                    .move_checklist(&token, id, revision, step, edition)
-                    .await;
-                let said = result.as_ref().ok().map(|v| {
-                    let n = v.checklist.revision.to_string();
-                    fill(
-                        match step {
-                            Step::Submit => Words::PSubmittedNotice,
-                            Step::SignOff => Words::PSignedNotice,
-                            Step::Reopen => Words::PReopenedNotice,
-                        }
-                        .get(l),
-                        &[("revision", &n)],
-                    )
-                });
-                settle(result, said, None);
-            });
+    let submit = move |e: FormEvent| {
+        e.prevent_default();
+        match proof().checked(l) {
+            Ok(checked) => on_save.call(checked),
+            Err(problem) => proof.with_mut(|p| p.problem = Some(problem)),
         }
     };
-
-    let moving = current.is_some();
-    let open_on = {
-        let api = api.clone();
-        move |(template, version): (String, i64)| {
-            let api = api.clone();
-            let token = token();
-            let mut busy = busy;
-            busy.set(true);
-            let request = OpenRequest {
-                template: Some(template),
-                version: Some(version),
-                edition: moving.then_some(edition),
-            };
-            spawn(async move {
-                let result = api.open_checklist(&token, id, &request).await;
-                let said = result.as_ref().ok().map(|v| {
-                    let n = v.checklist.revision.to_string();
-                    if moving {
-                        fill(
-                            Words::PMovedNotice.get(l),
-                            &[
-                                ("revision", &n),
-                                ("ordinal", &v.checklist.version.to_string()),
-                            ],
-                        )
-                    } else {
-                        fill(Words::POpenedNotice.get(l), &[("revision", &n)])
-                    }
-                });
-                settle(result, said, None);
-            });
-        }
-    };
-
-    let answer_measured_all = {
-        let api = api.clone();
-        move |_| {
-            let api = api.clone();
-            let token = token();
-            let Some(measured) = measurements.read().clone().flatten() else {
-                return;
-            };
-            let (mut busy, mut as_measured) = (busy, as_measured);
-            let lines: Vec<Option<ShownMeasurement>> = measured
-                .lines
-                .iter()
-                .filter(|line| line.answer.is_none())
-                .filter_map(|line| {
-                    line.measurement.as_ref().map(|m| {
-                        Some(ShownMeasurement {
-                            item_id: Some(line.item_id),
-                            measurement_digest: Some(m.evidence_digest.clone()),
-                        })
-                    })
-                })
-                .collect();
-            busy.set(true);
-            spawn(async move {
-                let request = AsMeasuredRequest {
-                    edition: Some(edition),
-                    lines: Some(lines),
-                };
-                match api.answer_as_measured(&token, id, revision, &request).await {
-                    Ok(done) => {
-                        let checklist = done.checklist.clone();
-                        as_measured.set(Some(done));
-                        settle(Ok(checklist), None, None);
-                    }
-                    Err(refused) => settle(Err(refused), None, None),
-                }
-            });
-        }
-    };
-
-    let send_return = {
-        let api = api.clone();
-        move |_| {
-            let Some(reason) = returning() else { return };
-            let mut returning = returning;
-            if reason.trim().is_empty() {
-                return;
-            }
-            let api = api.clone();
-            let token = token();
-            let mut busy = busy;
-            busy.set(true);
-            returning.set(None);
-            let request = ReturnRequest {
-                reason: Some(reason.trim().to_owned()),
-                edition: Some(edition),
-            };
-            spawn(async move {
-                let result = api.return_checklist(&token, id, revision, &request).await;
-                let said = result.as_ref().ok().map(|v| {
-                    fill(
-                        Words::PReturnedNotice.get(l),
-                        &[("revision", &v.checklist.revision.to_string())],
-                    )
-                });
-                settle(result, said, None);
-            });
-        }
-    };
-
-    let link_contact = {
-        let api = api.clone();
-        move |(profile, account): (String, Option<i64>)| {
-            let api = api.clone();
-            let token = token();
-            let (mut contacts, mut refusal) = (contacts, refusal);
-            spawn(async move {
-                match api.link_contact(&token, id, &profile, account).await {
-                    Ok(_) => contacts.restart(),
-                    Err(refused) => refusal.set(Some((*refused, None))),
-                }
-            });
-        }
-    };
-
-    // ------------------------------------------------------------------ what is shown
-
-    let authors = current
-        .as_ref()
-        .map(|v| v.authors.clone())
-        .unwrap_or_default();
-    let explained = refusal().map(|(refused, item)| {
-        let (text, reload) = checklist_refusal(l, &refused, &authors)
-            .unwrap_or_else(|| (failure_text(l, &refused.failure), false));
-        (text, reload, item, refused)
-    });
-    let refused_lines: BTreeMap<i64, Vec<LineProblem>> = explained
-        .as_ref()
-        .map(|(_, _, _, r)| {
-            r.incomplete
-                .iter()
-                .map(|line| (line.item_id, line.problems.clone()))
-                .collect()
-        })
-        .unwrap_or_default();
-    let conflicts: BTreeMap<i64, MeasuredLine> = explained
-        .as_ref()
-        .map(|(_, _, _, r)| {
-            r.measured
-                .iter()
-                .map(|line| (line.item_id, line.clone()))
-                .collect()
-        })
-        .unwrap_or_default();
-
-    let body = match (&*context.read(), &*view.read()) {
-        (None, _) => rsx! { p { {Words::CommonLoading.get(l)} } },
-        (Some(Err(refused)), _) if refused.failure.status == 404 => {
-            rsx! { p { class: "empty", {Words::PNotFound.get(l)} } }
-        }
-        (Some(Err(refused)), _) => {
-            rsx! { p { class: "error", role: "alert", {Words::PErrorLoad.get(l)} " " "{failure_text(l, &refused.failure)}" } }
-        }
-        (Some(Ok(_)), Some(None)) => {
-            let offered = offered.read().clone().unwrap_or_default();
-            rsx! {
-                if !writes {
-                    p { class: "empty", {Words::PNoneReader.get(l)} }
-                } else if offered.is_empty() {
-                    p { class: "empty", {Words::PNone.get(l)} " " {Words::PNoOffered.get(l)} }
-                } else {
-                    p { {Words::PNone.get(l)} }
-                    p { class: "muted", {Words::POpenExplain.get(l)} }
-                    VersionChoice { lang: l, offered, label: Words::POpenField.get(l).to_owned(), action: Words::POpenBtn.get(l).to_owned(), busy: busy(), on_choose: open_on.clone() }
-                }
-            }
-        }
-        (Some(Ok(_)), Some(Some(Err(refused)))) => {
-            rsx! { p { class: "error", role: "alert", {Words::PErrorLoad.get(l)} " " "{failure_text(l, &refused.failure)}" } }
-        }
-        (Some(Ok(_)), Some(Some(Ok(checklist)))) => {
-            let checklist = checklist.clone();
-            let unready: Vec<i64> = checklist
-                .lines
-                .iter()
-                .filter(|line| !line.problems.is_empty())
-                .map(|line| line.position)
-                .collect();
-            let changed = measured_view
-                .as_ref()
-                .map(changed_since_submission)
-                .unwrap_or_default();
-            let block = sign_off_block(&checklist, approves, &me);
-            let move_to: Vec<OfferedVersion> = offered
-                .read()
-                .clone()
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|v| {
-                    !(v.template_slug == checklist.checklist.template_slug
-                        && v.version == checklist.checklist.version)
-                })
-                .collect();
-            let unanswered_measured = measured_view.as_ref().is_some_and(|m| {
-                m.lines
-                    .iter()
-                    .any(|line| line.answer.is_none() && line.measurement.is_some())
-            });
-            // Grouped as the template groups them: by domain, then by objective, in the lines' order.
-            let groups = by_domain(&checklist.lines);
-            let words = checklist.answer_words.clone();
-            rsx! {
-                RevisionHeader { lang: l, view: checklist.clone(), latest: is_latest, writes }
-                button { r#type: "button", onclick: {
-                        let download = download.clone();
-                        let name = format!("checklist-{}-revision-{}.zip", id, checklist.checklist.revision);
-                        move |_| download(None, name.clone())
-                    },
-                    {if status == Some(ChecklistStatus::SignedOff) { Words::PDocumentSignedBtn } else { Words::PDocumentUnsignedBtn }.get(l)} }
-
-                if writes && is_latest {
-                    section { class: "acts",
-                        h3 { {Words::PActionsTitle.get(l)} }
-                        match status {
-                            Some(ChecklistStatus::Draft) => rsx! {
-                                button { r#type: "button", disabled: busy() || !unready.is_empty() || !checklist.ready_to_submit,
-                                    onclick: { let transition = transition.clone(); move |_| transition(Step::Submit) },
-                                    {Words::PSubmitBtn.get(l)} }
-                                if !unready.is_empty() {
-                                    {
-                                        let (lines, count) = positions(unready.iter().filter_map(|p| u32::try_from(*p).ok()));
-                                        rsx! { p { class: "muted", {counted(l, Words::PSubmitBlockedOne, Words::PSubmitBlockedOther, &lines, count)} } }
-                                    }
-                                }
-                            },
-                            Some(ChecklistStatus::Submitted) => rsx! {
-                                button { r#type: "button", disabled: busy() || block.is_some() || !changed.is_empty(),
-                                    onclick: { let transition = transition.clone(); move |_| transition(Step::SignOff) },
-                                    {Words::PSignOffBtn.get(l)} }
-                                if !changed.is_empty() {
-                                    {
-                                        let (lines, count) = positions(changed.iter().filter_map(|p| u32::try_from(*p).ok()));
-                                        rsx! { p { class: "warning", {counted(l, Words::PSignOffBlockedMeasuredOne, Words::PSignOffBlockedMeasuredOther, &lines, count)} } }
-                                    }
-                                }
-                                match block {
-                                    Some(SignOffBlock::NotApprover) => rsx! { p { class: "muted", {Words::PSignOffNotApprover.get(l)} } },
-                                    Some(SignOffBlock::FourEyes) => rsx! { p { class: "muted", {Words::PSignOffFourEyes.get(l)} } },
-                                    None => rsx! {},
-                                }
-                                button { r#type: "button", disabled: busy(), onclick: move |_| returning.set(Some(String::new())), {Words::PReturnBtn.get(l)} }
-                                if let Some(reason) = returning() {
-                                    form { onsubmit: move |e: FormEvent| { e.prevent_default(); },
-                                        label { {Words::PFieldReturn.get(l)}
-                                            textarea { rows: "3", maxlength: "4000", value: "{reason}", oninput: move |e| returning.set(Some(e.value())) } }
-                                        if reason.trim().is_empty() { small { class: "muted", {Words::PProblemReason.get(l)} } }
-                                        button { r#type: "button", disabled: busy() || reason.trim().is_empty(), onclick: send_return.clone(), {Words::PConfirmReturnBtn.get(l)} }
-                                        button { r#type: "button", onclick: move |_| returning.set(None), {Words::CommonCancel.get(l)} }
-                                    }
-                                }
-                            },
-                            Some(ChecklistStatus::SignedOff) => rsx! {
-                                button { r#type: "button", disabled: busy(), onclick: { let transition = transition.clone(); move |_| transition(Step::Reopen) }, {Words::PReopenBtn.get(l)} }
-                                p { class: "muted", {Words::PReopenExplain.get(l)} }
-                            },
-                            _ => rsx! {},
-                        }
-                        h4 { {Words::PMoveTitle.get(l)} }
-                        p { class: "muted", {Words::PMoveExplain.get(l)} }
-                        if move_to.is_empty() {
-                            p { class: "muted", {Words::PMoveNone.get(l)} }
-                        } else {
-                            VersionChoice { lang: l, offered: move_to, label: Words::PMoveField.get(l).to_owned(), action: Words::PMoveBtn.get(l).to_owned(), busy: busy(), on_choose: open_on.clone() }
-                        }
-                    }
-                }
-
-                if let Some(Some(view)) = contacts.read().clone() {
-                    ContactsPanel { lang: l, contacts: view, candidates: candidates.read().clone().unwrap_or_default(), writes: writes && is_latest, on_link: link_contact.clone() }
-                }
-
-                section { class: "lines",
-                    h3 { {Words::PLinesTitle.get(l)} }
-                    match &measured_view {
-                        None => rsx! { p { class: "muted", {Words::PMeasurementsLoading.get(l)} } },
-                        Some(m) if m.live => rsx! { p { class: "muted", {fill(Words::PMeasurementsLive.get(l), &[("at", &m.computed_at.map(minute).unwrap_or_default())])} } },
-                        Some(m) if m.status == ChecklistStatus::SignedOff.wire_name() => rsx! { p { class: "muted", {Words::PMeasurementsFrozen.get(l)} } },
-                        Some(_) => rsx! { p { class: "muted", {Words::PMeasurementsStored.get(l)} } },
-                    }
-                    if editable && live && unanswered_measured {
-                        button { r#type: "button", disabled: busy(), onclick: answer_measured_all.clone(), {Words::PAsMeasuredBtn.get(l)} }
-                        p { class: "muted", {Words::PAsMeasuredHint.get(l)} }
-                    }
-                    if let Some(done) = as_measured() {
-                        AsMeasuredSummary { lang: l, done, on_dismiss: move |()| as_measured.set(None) }
-                    }
-                    for (domain, objectives) in groups {
-                        section { key: "{domain}",
-                            h4 { {if domain.is_empty() { Words::PNoDomain.get(l).to_owned() } else { domain.clone() }} }
-                            for (objective, lines) in objectives {
-                                h5 { {if objective.is_empty() { Words::PNoObjective.get(l).to_owned() } else { objective.clone() }} }
-                                for line in lines {
-                                    {
-                                        let item = line.item_id;
-                                        let line_refusal = explained.as_ref().filter(|(_, _, at, _)| *at == Some(item)).map(|(text, reload, _, _)| (text.clone(), *reload));
-                                        let form = match open() {
-                                            Some(Open::Answer(draft)) if draft.item == item => rsx! {
-                                                AnswerForm { lang: l, draft, words: words.clone(), offers_not_applicable: checklist.offers_not_applicable,
-                                                    automatic: line.answer.as_ref().is_some_and(|a| a.answered_by_kind == "system"),
-                                                    busy: busy(), on_save: save_answer.clone(), on_cancel: move |()| open.set(None) }
-                                            },
-                                            Some(Open::Proof(at)) if at == item => {
-                                                let draft = proof();
-                                                let save_proof = save_proof.clone();
-                                                rsx! {
-                                                    form { class: "proof", onsubmit: move |e: FormEvent| { e.prevent_default(); save_proof(item); },
-                                                        label { input { r#type: "radio", name: "proof-{item}", checked: draft.link, onchange: move |_| proof.with_mut(|p| p.link = true) } {Words::PEvidenceLink.get(l)} }
-                                                        label { input { r#type: "radio", name: "proof-{item}", checked: !draft.link, onchange: move |_| proof.with_mut(|p| p.link = false) } {Words::PEvidenceFile.get(l)} }
-                                                        if draft.link {
-                                                            if line.evidence_kind == EvidenceKind::File.wire_name() { p { class: "warning", {Words::PFileAskedHint.get(l)} } }
-                                                            label { {Words::PFieldLink.get(l)} input { r#type: "url", value: "{draft.address}", oninput: move |e| proof.with_mut(|p| p.address = e.value()) } }
-                                                        } else {
-                                                            label { {Words::PFieldFile.get(l)} input { r#type: "file", onchange: read_proof_file } }
-                                                        }
-                                                        label { {Words::PFieldPerformedOn.get(l)} input { r#type: "date", value: "{draft.day}", oninput: move |e| proof.with_mut(|p| p.day = e.value()) } }
-                                                        if let Some(problem) = &draft.problem { p { class: "error", role: "status", "{problem}" } }
-                                                        button { r#type: "submit", disabled: busy(), {Words::PSaveEvidenceBtn.get(l)} }
-                                                        button { r#type: "button", onclick: move |_| open.set(None), {Words::CommonCancel.get(l)} }
-                                                    }
-                                                }
-                                            }
-                                            Some(Open::History(at)) if at == item => match &*history.read() {
-                                                Some(Some(found)) => rsx! { HistoryView { lang: l, history: found.clone(), words: words.clone() } },
-                                                _ => rsx! { p { class: "muted", {Words::CommonLoading.get(l)} } },
-                                            },
-                                            _ => rsx! {},
-                                        };
-                                        let line_act = line_act.clone();
-                                        let on_measured = on_measured.clone();
-                                        rsx! {
-                                            div { key: "{item}",
-                                                LineCard { lang: l, line: line.clone(), words: words.clone(), measured: measured_lines.get(&item).cloned(), live, editable, busy: busy(),
-                                                    refused: refused_lines.get(&item).cloned().unwrap_or_default(), conflict: conflicts.get(&item).cloned(),
-                                                    on_act: move |act| line_act(item, act), on_measured: move |chosen| on_measured(item, chosen),
-                                                    if let Some((text, reload)) = line_refusal {
-                                                        div { class: "error", role: "alert", p { "{text}" }
-                                                            if reload { button { r#type: "button", onclick: move |_| reread(), {Words::PReloadBtn.get(l)} } } }
-                                                    }
-                                                    {form}
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                RevisionsTable { lang: l, revisions: revisions.read().clone().unwrap_or_default(), shown: checklist.checklist.revision,
-                    on_show: move |n| { chosen.set(Some(n)); open.set(None); },
-                    on_document: {
-                        let api = api.clone();
-                        move |n: i64| {
-                            let api = api.clone();
-                            let token = token();
-                            let (mut saved, mut refusal) = (saved, refusal);
-                            spawn(async move {
-                                match api.checklist_document(&token, id, n).await {
-                                    Ok(bytes) => saved.set(Some((format!("checklist-{id}-revision-{n}.zip"), save_href(&bytes)))),
-                                    Err(refused) => refusal.set(Some((*refused, None))),
-                                }
-                            });
-                        }
-                    } }
-            }
-        }
-        _ => rsx! { p { {Words::CommonLoading.get(l)} } },
-    };
-
-    let page_refusal = explained.as_ref().filter(|(_, _, item, _)| {
-        item.is_none()
-            || !current
-                .as_ref()
-                .is_some_and(|v| v.lines.iter().any(|line| Some(line.item_id) == *item))
-    });
-
     rsx! {
-        section { class: "project-checklist",
-            Link { to: Route::ProjectPage { id }, "← " {Words::PBack.get(l)} }
-            h1 { {Words::PTitle.get(l)}
-                if let Some(Ok(c)) = &*context.read() { " — " span { class: "muted", "{c.project_name}" } } }
-            p { class: "muted", {Words::PSubtitle.get(l)} }
-            if let Some(said) = notice() { p { class: "notice", role: "status", "{said}" } }
-            if let Some((text, reload, _, _)) = page_refusal {
-                div { class: "error", role: "alert", p { "{text}" }
-                    if *reload { button { r#type: "button", onclick: move |_| reread(), {Words::PReloadBtn.get(l)} } } }
+        form { class: "proof", onsubmit: submit,
+            label { input { r#type: "radio", name: "proof-{item}", checked: draft.link, onchange: move |_| proof.with_mut(|p| p.link = true) } {Words::PEvidenceLink.get(l)} }
+            label { input { r#type: "radio", name: "proof-{item}", checked: !draft.link, onchange: move |_| proof.with_mut(|p| p.link = false) } {Words::PEvidenceFile.get(l)} }
+            if draft.link {
+                if file_asked { p { class: "warning", {Words::PFileAskedHint.get(l)} } }
+                label { {Words::PFieldLink.get(l)} input { r#type: "url", value: "{draft.address}", oninput: move |e| proof.with_mut(|p| p.address = e.value()) } }
+            } else {
+                label { {Words::PFieldFile.get(l)} input { r#type: "file", onchange: read_file } }
             }
-            if let Some((name, href)) = saved() {
-                p { class: "download", a { href: "{href}", download: "{name}", {fill(Words::SaveFile.get(l), &[("name", &name)])} }
-                    " " button { r#type: "button", onclick: move |_| saved.set(None), "×" } }
-            }
-            {body}
+            label { {Words::PFieldPerformedOn.get(l)} input { r#type: "date", value: "{draft.day}", oninput: move |e| proof.with_mut(|p| p.day = e.value()) } }
+            if let Some(problem) = &draft.problem { p { class: "error", role: "status", "{problem}" } }
+            button { r#type: "submit", disabled: busy, {Words::PSaveEvidenceBtn.get(l)} }
+            button { r#type: "button", onclick: move |_| on_cancel.call(()), {Words::CommonCancel.get(l)} }
         }
     }
 }
@@ -2038,5 +2126,61 @@ pub fn AnswerForm(
             button { r#type: "submit", disabled: busy || problem.is_some(), {Words::PSaveAnswerBtn.get(l)} }
             button { r#type: "button", onclick: move |_| on_cancel.call(()), {Words::CommonCancel.get(l)} }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Proof, ProofDraft};
+    use crate::api::PickedFile;
+    use crate::i18n::Lang;
+
+    /// The proof form refuses before sending what the server would refuse anyway, in the reader's words.
+    #[test]
+    fn a_proof_is_checked_before_it_is_sent() {
+        let link = ProofDraft {
+            link: true,
+            address: " https://wiki.example/pentest ".to_owned(),
+            day: "2026-11-02".to_owned(),
+            ..ProofDraft::default()
+        };
+        assert_eq!(
+            link.checked(Lang::En),
+            Ok(Proof::Link {
+                address: "https://wiki.example/pentest".to_owned(),
+                day: "2026-11-02".to_owned()
+            })
+        );
+        let no_day = ProofDraft {
+            day: String::new(),
+            ..link.clone()
+        };
+        assert!(no_day.checked(Lang::En).is_err());
+        let script = ProofDraft {
+            address: "javascript:alert(1)".to_owned(),
+            ..link.clone()
+        };
+        assert!(script.checked(Lang::Fr).is_err());
+        let no_file = ProofDraft {
+            link: false,
+            ..link.clone()
+        };
+        assert!(no_file.checked(Lang::En).is_err());
+        let file = PickedFile {
+            name: "report.pdf".to_owned(),
+            media_type: "application/pdf".to_owned(),
+            bytes: vec![1, 2, 3],
+        };
+        let with_file = ProofDraft {
+            file: Some(file.clone()),
+            ..no_file
+        };
+        assert_eq!(
+            with_file.checked(Lang::En),
+            Ok(Proof::File {
+                file,
+                day: "2026-11-02".to_owned()
+            })
+        );
     }
 }

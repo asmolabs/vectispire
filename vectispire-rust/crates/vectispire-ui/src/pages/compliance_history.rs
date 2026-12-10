@@ -4,12 +4,10 @@
 //! changing has a shape, not a trend. A governance reader's screen.
 
 use super::compliance::status_word;
-use super::failure_text;
-use crate::api::Api;
+use super::{Loaded, use_api};
 use crate::app::use_lang;
 use crate::i18n::posture::{self as words, Words};
 use crate::i18n::{Lang, fill};
-use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_domain::compliance::history::{Movement, Series, Step};
 
@@ -66,23 +64,12 @@ pub fn HistorySeries(lang: Lang, series: Vec<Series>) -> Element {
 #[component]
 pub fn ComplianceHistory() -> Element {
     let l = use_lang()();
-    let session = use_session();
-    let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
-    let history = use_resource(move || {
-        let api = api.clone();
-        let token = token();
-        async move { api.compliance_history(&token).await }
-    });
+    let history = use_api(move |api, token| async move { api.compliance_history(&token).await });
     rsx! {
         section {
             h1 { {Words::HistoryTitle.get(l)} }
             p { class: "subtitle", {Words::HistorySubtitle.get(l)} }
-            match &*history.read() {
-                None => rsx! { p { {Words::Loading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {failure_text(l, failure)} } },
-                Some(Ok(series)) => rsx! { HistorySeries { lang: l, series: series.clone() } },
-            }
+            {Loaded::of(l, history).show(|series| rsx! { HistorySeries { lang: l, series: series.clone() } })}
         }
     }
 }

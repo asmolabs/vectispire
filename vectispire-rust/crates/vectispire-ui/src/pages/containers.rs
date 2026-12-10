@@ -7,6 +7,7 @@ use super::failure_text;
 use super::targets::{
     ContainerTable, ImageDraft, ImageForm, ProjectFiling, TargetAction, deletion_body,
 };
+use super::{Loaded, LoadedValue, use_api};
 use crate::api::Api;
 use crate::app::use_lang;
 use crate::i18n::{Text, fill};
@@ -27,30 +28,16 @@ pub fn Containers() -> Element {
     let api = use_context::<Api>();
     let administers = session().is_some_and(|s| s.can_administer());
     let token = move || session().map(|s| s.token).unwrap_or_default();
-    let mut list = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.containers(&token).await }
-        }
-    });
+    let mut list = use_api(move |api, token| async move { api.containers(&token).await });
     let mut editing = use_signal(|| None::<Editing>);
     let mut draft = use_signal(ImageDraft::default);
     let mut confirming = use_signal(|| None::<i64>);
     // The projects a target may be filed into, asked only of an administrator.
-    let projects = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move {
-                if administers {
-                    api.projects(&token).await.unwrap_or_default()
-                } else {
-                    Vec::new()
-                }
-            }
+    let projects = use_api(move |api, token| async move {
+        if administers {
+            api.projects(&token).await
+        } else {
+            Ok(Vec::new())
         }
     });
     let mut filing = use_signal(|| None::<i64>);
@@ -154,9 +141,8 @@ pub fn Containers() -> Element {
             filing.set(None);
             let api = api.clone();
             let project_name = projects
-                .read()
-                .as_ref()
-                .and_then(|all| all.iter().find(|p| p.id == project).map(|p| p.name.clone()))
+                .loaded()
+                .and_then(|all| all.into_iter().find(|p| p.id == project).map(|p| p.name))
                 .unwrap_or_default();
             spawn(async move {
                 let target = ScanTarget::Container(ContainerId(id));
@@ -229,13 +215,15 @@ pub fn Containers() -> Element {
             }
             if let Some(id) = filing() {
                 if let Some(row) = rows.iter().find(|r| r.id == id) {
+                    {Loaded::of(l, projects).show(|all| rsx! {
                     ProjectFiling { lang: l, name: row.display_name.clone(), current: row.project_id,
                         current_name: row.project_name.clone(),
-                        projects: projects.read().clone().unwrap_or_default(),
+                        projects: all.clone(),
                         on_file: { let mut refile = refile.clone(); let name = row.display_name.clone(); move |project| refile((id, project, true, name.clone())) },
                         on_remove: { let mut refile = refile.clone(); let name = row.display_name.clone(); move |project| refile((id, project, false, name.clone())) },
                         on_cancel: move |()| filing.set(None),
                     }
+                    })}
                 }
             }
             if let Some(id) = confirming() {
@@ -249,15 +237,9 @@ pub fn Containers() -> Element {
                     }
                 }
             }
-            match &*list.read() {
-                None => rsx! { p { {Text::CommonLoading.get(l)} } },
-                Some(Err(failure)) => rsx! {
-                    p { class: "error", role: "alert", {Text::ContainersLoadFailed.get(l)} " " "{failure_text(l, failure)}" }
-                },
-                Some(Ok(rows)) => rsx! {
+            {Loaded::of(l, list).lead(Text::ContainersLoadFailed.get(l)).show(|rows| rsx! {
                     ContainerTable { lang: l, rows: rows.clone(), administers, on_action: act.clone() }
-                },
-            }
+                })}
         }
     }
 }

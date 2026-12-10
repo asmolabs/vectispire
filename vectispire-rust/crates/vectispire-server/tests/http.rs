@@ -3935,3 +3935,118 @@ async fn a_refused_gate_is_told_to_the_siem_with_its_verdict() {
         "{refused}"
     );
 }
+
+/// The pipeline is the binary's, not a test router's: every answer carries its request id, the long routes
+/// it names are routes the binary serves, and the probe says DOWN while a supervised job crash-loops, UP once
+/// it has stopped.
+#[tokio::test]
+async fn the_pipeline_wraps_the_router_the_binary_serves() {
+    let app = App::new("pipeline").await;
+    let request = Request::builder()
+        .method(Method::GET)
+        .uri("/api/v1/nothing-here")
+        .header("x-request-id", "trace-me-42")
+        .body(Body::empty())
+        .expect("request");
+    let response = app.router.clone().oneshot(request).await.expect("response");
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert_eq!(
+        response
+            .headers()
+            .get("x-request-id")
+            .and_then(|v| v.to_str().ok()),
+        Some("trace-me-42")
+    );
+    let (_, headers, _) = app.call(Method::GET, "/actuator/health", None, None).await;
+    assert!(headers.contains_key("x-request-id"));
+
+    let served = vectispire_server::routes::route_paths(&app.state);
+    for (method, path) in vectispire_server::pipeline::LONG_ROUTES {
+        assert!(
+            served.contains(path),
+            "{method} {path} is given a long deadline and not served"
+        );
+    }
+
+    fn panics_at_once(_: ()) -> tokio::task::JoinHandle<()> {
+        tokio::spawn(async { std::panic::panic_any("a turn went wrong") })
+    }
+    let stop = tokio_util::sync::CancellationToken::new();
+    let supervisor = vectispire_server::maintenance::supervise(
+        "crash-looping",
+        panics_at_once,
+        (),
+        std::sync::Arc::clone(&app.state.jobs),
+        stop.clone(),
+        vectispire_server::maintenance::Supervision {
+            first_backoff: std::time::Duration::from_millis(5),
+            max_backoff: std::time::Duration::from_millis(20),
+            stable_after: std::time::Duration::from_secs(60),
+        },
+    );
+    let mut failing = false;
+    for _ in 0..200 {
+        if app.state.jobs.failing() == vec!["crash-looping"] {
+            failing = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert!(failing, "the panicking job is reported");
+    let (status, _, body) = app.call(Method::GET, "/actuator/health", None, None).await;
+    assert_eq!(
+        (status, body),
+        (StatusCode::SERVICE_UNAVAILABLE, json!({"status": "DOWN"}))
+    );
+    stop.cancel();
+    supervisor.await.expect("the supervisor stops");
+    let (status, _, body) = app.call(Method::GET, "/actuator/health", None, None).await;
+    assert_eq!((status, body), (StatusCode::OK, json!({"status": "UP"})));
+}
+
+/// A sign-in opens its session, commits, and only then writes its audit entry. The client going away in
+/// between used to drop the handler there: a session open and no `LOGIN_SUCCESS`, nothing in the log. The
+/// request is now carried out to its end — polled once and dropped here, as a disconnect drops it.
+#[tokio::test]
+async fn a_change_whose_client_went_away_still_leaves_its_audit_entry() {
+    let app = App::new("detached").await;
+    app.account("alice", Role::User, false).await;
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/login")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({"username": "alice", "password": PASSWORD}).to_string(),
+        ))
+        .expect("request");
+    let mut answer = Box::pin(app.router.clone().oneshot(request));
+    tokio::select! {
+        biased;
+        _ = &mut answer => panic!("a sign-in cannot be answered at its first poll"),
+        () = std::future::ready(()) => {}
+    }
+    drop(answer);
+    let audited = |db: Database| async move {
+        fixtures::scalar(
+            &db,
+            "select count(*) from t_audit_log where operation_type = 'LOGIN_SUCCESS'",
+        )
+        .await
+        .expect("count")
+    };
+    let mut entries = 0;
+    for _ in 0..200 {
+        entries = audited(app.db.clone()).await;
+        if entries == 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert_eq!(entries, 1, "the sign-in was cut with its client");
+    assert_eq!(
+        fixtures::scalar(&app.db, "select count(*) from t_session")
+            .await
+            .expect("sessions"),
+        1
+    );
+}

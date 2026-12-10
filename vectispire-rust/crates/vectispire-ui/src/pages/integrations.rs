@@ -5,6 +5,7 @@
 
 use super::failure_text;
 use super::words::day;
+use super::{Loaded, use_api};
 use crate::api::Api;
 use crate::app::use_lang;
 use crate::i18n::Lang;
@@ -87,14 +88,7 @@ pub fn Integrations() -> Element {
     let api = use_context::<Api>();
     let token = move || session().map(|s| s.token).unwrap_or_default();
     let may_switch = session().is_some_and(|s| s.governs_platform());
-    let mut rows = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.integrations(&token).await }
-        }
-    });
+    let mut rows = use_api(move |api, token| async move { api.integrations(&token).await });
     let mut error = use_signal(|| None::<String>);
     let switch = move |(key, enabled): (String, bool)| {
         let api = api.clone();
@@ -117,11 +111,7 @@ pub fn Integrations() -> Element {
             h1 { {Words::IntegrationsTitle.get(l)} }
             p { {Words::IntegrationsSubtitle.get(l)} }
             if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
-            match &*rows.read() {
-                None => rsx! { p { "…" } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {Words::IntegrationsErrorLoad.get(l)} " " "{failure_text(l, failure)}" } },
-                Some(Ok(rows)) => rsx! { IntegrationTable { lang: l, rows: rows.clone(), may_switch, on_switch: switch } },
-            }
+            {Loaded::of(l, rows).lead(Words::IntegrationsErrorLoad.get(l)).show(|rows| rsx! { IntegrationTable { lang: l, rows: rows.clone(), may_switch, on_switch: switch } })}
         }
     }
 }

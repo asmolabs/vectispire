@@ -4,6 +4,7 @@
 //! their routes.
 
 use super::failure_text;
+use super::{Loaded, use_api};
 use crate::api::Api;
 use crate::app::use_lang;
 use crate::i18n::{Lang, Text, fill};
@@ -142,14 +143,7 @@ pub fn Agents() -> Element {
     let session = use_session();
     let api = use_context::<Api>();
     let token = move || session().map(|s| s.token).unwrap_or_default();
-    let mut fleet = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.agents(&token).await }
-        }
-    });
+    let mut fleet = use_api(move |api, token| async move { api.agents(&token).await });
     let mut error = use_signal(|| None::<String>);
     let mut shown = use_signal(|| None::<Shown>);
     let mut confirming = use_signal(|| None::<AgentId>);
@@ -275,11 +269,7 @@ pub fn Agents() -> Element {
             if confirming().is_some() {
                 p { class: "warning", role: "alert", {Text::AgentsDeleteConfirm.get(l)} }
             }
-            match &*fleet.read() {
-                None => rsx! { p { {Text::CommonLoading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {Text::AgentsErrorLoad.get(l)} " " "{failure_text(l, failure)}" } },
-                Some(Ok(rows)) => rsx! { AgentTable { lang: l, rows: rows.clone(), on_action: act.clone() } },
-            }
+            {Loaded::of(l, fleet).lead(Text::AgentsErrorLoad.get(l)).show(|rows| rsx! { AgentTable { lang: l, rows: rows.clone(), on_action: act.clone() } })}
             h2 { {Text::AgentsModalTitle.get(l)} }
             form { onsubmit: declare,
                 label { {Text::AgentsNameLabel.get(l)}

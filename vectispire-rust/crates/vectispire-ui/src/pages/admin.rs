@@ -2,6 +2,7 @@
 //! editor of what an account or a team is granted.
 
 use super::failure_text;
+use super::{Loaded, use_api};
 use crate::api::Api;
 use crate::focus::Trap;
 use crate::i18n::{Lang, Text};
@@ -238,30 +239,18 @@ pub fn GrantsPanel(
     let session = use_session();
     let api = use_context::<Api>();
     let token = move || session().map(|s| s.token).unwrap_or_default();
-    let loaded = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move {
-                let held = match grantee {
-                    Grantee::Account(id) => api.account_grants(&token, id).await,
-                    Grantee::Team(id) => api.team_grants(&token, id).await,
-                }?;
-                let options = api.key_targets(&token).await?;
-                Ok::<_, crate::api::ApiFailure>((held, options))
-            }
-        }
+    let loaded = use_api(move |api, token| async move {
+        let held = match grantee {
+            Grantee::Account(id) => api.account_grants(&token, id).await,
+            Grantee::Team(id) => api.team_grants(&token, id).await,
+        }?;
+        let options = api.key_targets(&token).await?;
+        Ok::<_, crate::api::ApiFailure>((held, options))
     });
     let mut draft = use_signal(|| None::<Vec<Grant>>);
     let mut error = use_signal(|| None::<String>);
 
-    let content = match &*loaded.read() {
-        None => rsx! { p { {Text::CommonLoading.get(l)} } },
-        Some(Err(failure)) => rsx! {
-            p { class: "error", role: "alert", {Text::UsersAccessReadFailed.get(l)} " " "{failure_text(l, failure)}" }
-        },
-        Some(Ok((held, options))) => {
+    let content = Loaded::of(l, loaded).lead(Text::UsersAccessReadFailed.get(l)).show(|(held, options)| {
             let base: Vec<Grant> = held.iter().map(Grant::from).collect();
             let chosen = draft().unwrap_or_else(|| base.clone());
             let toggle = move |grant: Grant| {
@@ -303,8 +292,7 @@ pub fn GrantsPanel(
                 GrantEditor { lang: l, options: options.clone(), held: held.clone(), chosen, on_toggle: toggle }
                 button { r#type: "button", onclick: save, {Text::CommonSave.get(l)} }
             }
-        }
-    };
+        });
     rsx! {
         section { class: "panel", aria_label: "{title}",
             h2 { "{title}" }

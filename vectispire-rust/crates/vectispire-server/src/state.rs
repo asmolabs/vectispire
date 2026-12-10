@@ -83,9 +83,20 @@ pub struct Inner {
     /// The built-in worker ([`crate::worker`]): off by default — the state a test starts from; `main` composes
     /// it from `VECTISPIRE_EMBEDDED_WORKER`.
     pub worker: crate::worker::BuiltInWorker,
+    /// The API keys this process verified within the last minute ([`crate::key_cache`]): what spares a key
+    /// its Argon2 derivation on every request. The key's row is still read each time.
+    pub verified_keys: crate::key_cache::VerifiedKeys,
+    /// The supervised background jobs' states ([`crate::maintenance`]), read by the health probe.
+    pub jobs: Arc<crate::maintenance::JobHealth>,
+    /// Cancelled when the process stops: the supervised jobs end with it.
+    pub shutdown: tokio_util::sync::CancellationToken,
+    /// The request pipeline's deadlines and load bound ([`crate::pipeline`]).
+    pub pipeline: crate::pipeline::Pipeline,
     /// Argon2 holds 19 MiB a derivation: a burst of sign-ins without a bound is a way to exhaust
     /// the process's memory.
     derivations: Semaphore,
+    /// Argon2 verifications run since start — what shows a cached key verified without one.
+    derivations_run: std::sync::atomic::AtomicU64,
     /// Verified for an unknown or deactivated account, so the answer takes the time a wrong
     /// password takes: no account-existence oracle in the timing.
     stand_in_hash: String,
@@ -193,7 +204,12 @@ impl AppState {
             brand: vectispire_domain::report::Brand::default(),
             reports: crate::reports::Reports::default(),
             worker: crate::worker::BuiltInWorker::off(),
+            verified_keys: crate::key_cache::VerifiedKeys::default(),
+            jobs: Arc::default(),
+            shutdown: tokio_util::sync::CancellationToken::new(),
+            pipeline: crate::pipeline::Pipeline::default(),
             derivations: Semaphore::new(CONCURRENT_DERIVATIONS),
+            derivations_run: std::sync::atomic::AtomicU64::new(0),
             stand_in_hash: vectispire_crypto::hash_password(
                 "stand-in: no account has this password",
             )?,
@@ -338,6 +354,24 @@ impl AppState {
         Ok(self)
     }
 
+    /// The request pipeline's bounds as the deployment sets them, on a state nothing else holds yet, as
+    /// [`Self::with_access`].
+    pub fn with_pipeline(
+        mut self,
+        settings: crate::pipeline::PipelineSettings,
+    ) -> Result<Self, AlreadyShared> {
+        Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?.pipeline =
+            crate::pipeline::Pipeline::new(settings);
+        Ok(self)
+    }
+
+    /// How many Argon2 verifications this process has run.
+    #[must_use]
+    pub fn derivations_run(&self) -> u64 {
+        self.derivations_run
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     pub fn with_calls(mut self, calls: crate::pinned::OutboundHttp) -> Result<Self, AlreadyShared> {
         Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?.calls = calls;
         Ok(self)
@@ -367,6 +401,8 @@ impl AppState {
             .map_err(|_| busy())?;
         let real = hash.is_some();
         let encoded = hash.unwrap_or_else(|| self.stand_in_hash.clone());
+        self.derivations_run
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let matches = tokio::task::spawn_blocking(move || {
             vectispire_crypto::verify_password(&password, Some(&encoded))
         })

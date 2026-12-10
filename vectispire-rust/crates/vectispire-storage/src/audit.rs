@@ -97,13 +97,25 @@ pub trait Mirror: std::fmt::Debug + Send + Sync {
     fn append(&self, entry: &MirroredEntry) -> bool;
 }
 
-/// The writer. One per process: it holds the last instant it issued, so two entries of one
-/// process never share a millisecond.
+/// A line to mirror, and who waits for it to be written.
+type MirrorLine = (MirroredEntry, tokio::sync::oneshot::Sender<bool>);
+
+/// The writer. One per process: it holds the last instant it issued, so two entries of one process never
+/// share a millisecond. Cheap to clone — every clone is the same writer.
+///
+/// **An append cannot be cancelled half-way.** Each one runs in a task of its own, which the caller awaits:
+/// a handler dropped because its client went away, or a background job aborted at shutdown, stops waiting
+/// and the entry is still written. Before, the entry's transaction was dropped at whatever await the
+/// cancellation reached — the action committed, its audit entry rolled back, and nothing logged.
+#[derive(Debug, Clone)]
+pub struct AuditWriter(Arc<Writer>);
+
 #[derive(Debug)]
-pub struct AuditWriter {
+struct Writer {
     last_issued_ms: AtomicI64,
-    /// Chosen once, at start: "some entries are mirrored" is not a state anybody can verify.
-    mirror: Option<Arc<dyn Mirror>>,
+    /// Chosen once, at start: "some entries are mirrored" is not a state anybody can verify. The lines go to
+    /// one thread, in the order they are sent ([`AuditWriter::mirrored`]).
+    mirror: Option<std::sync::mpsc::Sender<MirrorLine>>,
 }
 
 impl Default for AuditWriter {
@@ -121,41 +133,61 @@ struct Head {
 
 impl AuditWriter {
     #[must_use]
-    pub const fn new() -> Self {
-        Self {
+    pub fn new() -> Self {
+        Self(Arc::new(Writer {
             last_issued_ms: AtomicI64::new(i64::MIN),
             mirror: None,
-        }
+        }))
     }
 
-    /// A writer that copies every entry to `mirror` too.
+    /// A writer that copies every entry to `mirror` too — on a thread of its own, one line after the other
+    /// in the order the entries committed; the thread ends with the last clone of the writer.
     #[must_use]
     pub fn mirrored(mirror: Arc<dyn Mirror>) -> Self {
-        Self {
-            mirror: Some(mirror),
-            ..Self::new()
-        }
+        let (lines, queue) = std::sync::mpsc::channel::<MirrorLine>();
+        let spawned = std::thread::Builder::new()
+            .name("audit-mirror".to_owned())
+            .spawn(move || {
+                for (line, written) in queue {
+                    let _ = written.send(mirror.append(&line));
+                }
+            });
+        let mirror = match spawned {
+            Ok(_) => Some(lines),
+            Err(error) => {
+                // Said at start, at error level, and every entry then reported missing from the mirror by
+                // the verification — never a mirror silently skipped.
+                tracing::error!(%error, "the audit mirror's thread could not be started");
+                let (orphan, _) = std::sync::mpsc::channel();
+                Some(orphan)
+            }
+        };
+        Self(Arc::new(Writer {
+            last_issued_ms: AtomicI64::new(i64::MIN),
+            mirror,
+        }))
     }
 
     /// Whether a mirror is configured — what the verification and the compliance summary report.
     #[must_use]
-    pub const fn has_mirror(&self) -> bool {
-        self.mirror.is_some()
+    pub fn has_mirror(&self) -> bool {
+        self.0.mirror.is_some()
     }
 
-    /// **Mirrored before the entry's transaction commits**, as Java does: a rollback after the line is
-    /// written leaves a line the table never kept — noise the comparison reports as such; writing after the
-    /// commit would let an action that rolled back keep its entry out of the mirror entirely, the case the
-    /// mirror exists for. On a blocking thread: a file write must not hold a runtime worker.
-    async fn mirror(&self, id: Uuid, entry: &Entry, hash: &str) {
-        let Some(mirror) = &self.mirror else {
+    /// **Mirrored after the entry's transaction commits**, and outside `t_audit_chain_head`'s lock: a file
+    /// write held under the lock serialised every audited action of every instance behind one disk. Java
+    /// wrote the line before its commit, so a commit that failed left a line the table never kept — read
+    /// by the verification as an entry *deleted from the table*, a tampering alarm for a rollback. After
+    /// the commit, the only gap is a process killed between the two, which the verification reports for
+    /// what it is: an entry missing from the mirror. The comparison is a multiset, so the order of the
+    /// lines does not enter it; they are written in the order sent all the same.
+    async fn mirror(&self, line: MirroredEntry) {
+        let Some(lines) = &self.0.mirror else {
             return;
         };
-        let line = MirroredEntry::of(&id.to_string(), entry, hash);
-        let mirror = Arc::clone(mirror);
-        let written = tokio::task::spawn_blocking(move || mirror.append(&line))
-            .await
-            .unwrap_or(false);
+        let id = line.id.clone();
+        let (written, ack) = tokio::sync::oneshot::channel();
+        let written = lines.send((line, written)).is_ok() && ack.await.unwrap_or(false);
         if !written {
             tracing::error!(entry = %id, "an audit entry is in the table but not in the mirror");
         }
@@ -165,13 +197,26 @@ impl AuditWriter {
     /// error level, because the action it describes has already happened. A log that stops
     /// recording silently is worse than one that stops loudly.
     pub async fn record(&self, db: &Database, record: Record, now: Instant) {
+        let operation = record.operation;
         if let Err(failure) = self.append(db, &record, now).await {
-            tracing::error!(operation = %record.operation, error = %failure, "audit entry could not be written");
+            tracing::error!(%operation, error = %failure, "audit entry could not be written");
         }
     }
 
-    /// Appends, retrying on a lock timeout or a deadlock; the entry's id.
+    /// Appends, retrying on a lock timeout or a deadlock; the entry's id. Runs in a task of its own: the
+    /// caller may stop waiting, the entry is written all the same.
     pub async fn append(&self, db: &Database, record: &Record, now: Instant) -> Result<Uuid> {
+        let (writer, db, record) = (self.clone(), db.clone(), record.clone());
+        tokio::spawn(async move { writer.append_now(&db, &record, now).await })
+            .await
+            .map_err(|failure| {
+                StorageError::Corrupt(format!(
+                    "the audit entry's task ended without an answer: {failure}"
+                ))
+            })?
+    }
+
+    async fn append_now(&self, db: &Database, record: &Record, now: Instant) -> Result<Uuid> {
         match self.append_with(db, record, now, true).await {
             Ok((id, _)) => Ok(id),
             // Lock failures were retried; anything else is the event's write failing the entry's
@@ -207,7 +252,12 @@ impl AuditWriter {
                     tokio::time::sleep(Pause::from_millis(LOCK_BACKOFF_MS[attempt])).await;
                     attempt += 1;
                 }
-                outcome => return outcome,
+                Ok((id, event, line)) => {
+                    // Committed, the chain's lock released: the file is written now.
+                    self.mirror(line).await;
+                    return Ok((id, event));
+                }
+                Err(failure) => return Err(failure),
             }
         }
     }
@@ -218,7 +268,7 @@ impl AuditWriter {
         record: &Record,
         now: Instant,
         signalled: bool,
-    ) -> Result<(Uuid, Option<CefEvent>)> {
+    ) -> Result<(Uuid, Option<CefEvent>, MirroredEntry)> {
         let candidate = self.monotonic(now);
         let id = Uuid::new_v4();
         on!(db, |pool, engine| {
@@ -266,23 +316,22 @@ impl AuditWriter {
                 )
                 .await?;
             }
-            self.mirror(id, &entry, &hash).await;
             transaction.commit().await?;
-            Ok((id, event))
+            Ok((id, event, MirroredEntry::of(&id.to_string(), &entry, &hash)))
         })
     }
 
     /// Milliseconds, strictly increasing within this process.
     fn monotonic(&self, now: Instant) -> Instant {
         let candidate = now.unix_millis();
-        let mut previous = self.last_issued_ms.load(Ordering::SeqCst);
+        let mut previous = self.0.last_issued_ms.load(Ordering::SeqCst);
         let issued = loop {
             let next = if candidate > previous {
                 candidate
             } else {
                 previous.saturating_add(1)
             };
-            match self.last_issued_ms.compare_exchange_weak(
+            match self.0.last_issued_ms.compare_exchange_weak(
                 previous,
                 next,
                 Ordering::SeqCst,

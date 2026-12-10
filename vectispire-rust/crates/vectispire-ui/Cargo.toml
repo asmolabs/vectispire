@@ -10,8 +10,10 @@ publish.workspace = true
 [features]
 default = []
 # The browser build: `dx build --release --features web`. `mounted`: a dialog takes the focus as it opens
-# (`pages::Dialog`).
-web = ["dioxus/web", "dioxus/launch", "dioxus/mounted"]
+# (`pages::Dialog`). `document`: the router follows the address bar (dioxus-web's `WebHistory`) — without it the
+# router kept its routes in memory, the address stayed `/` whatever the screen, a reload or a shared link opened
+# the dashboard, and the browser's back button left the application.
+web = ["dioxus/web", "dioxus/launch", "dioxus/mounted", "dioxus/document"]
 
 [[bin]]
 name = "vectispire-ui"
@@ -31,6 +33,8 @@ vectispire-domain.workspace = true
 
 [dev-dependencies]
 dioxus-ssr = "0.7.10"
+# Drives the client against a one-answer server in `api::tests` — the session's end, on a real `401`.
+tokio.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # `Document`, `Element` and `Storage`: the theme, applied as `data-theme` on `<html>` and remembered (`theme.rs`).

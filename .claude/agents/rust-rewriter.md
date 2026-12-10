@@ -167,6 +167,12 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   a reset, the bootstrap account. The Rust start once hashed `VECTISPIRE_BOOTSTRAP_PASSWORD` with no rule at all,
   because it called `vectispire_crypto::hash_password` on the raw variable. Hash a `NewPassword`, never a `String`
   someone typed (a key or a random UUID is not a password).
+- **A handler future can be dropped at any `.await`** — a client that goes away, the request deadline. Code
+  between a commit and its audit entry is the hazard: the change stays, the entry is lost, silently. A request
+  that can change something runs detached (`pipeline::detach`) and an audit append runs in its own task; never
+  move a write back onto a cancellable path, and spawn what must outlive the caller.
+- **A background task is a supervised `maintenance::JOBS` entry**, never a bare `tokio::spawn` loop: a panic
+  in a bare loop stops the job for the life of the process with nothing in the log (the outbox relay, once).
 - **What is not implemented fails closed**: an MFA account is refused at sign-in; a gate policy asking
   for the coverage rule answers 503; the agent claims no scan it cannot run.
 - **Headers**: Java's CSP with `'wasm-unsafe-eval'` added and `base-uri 'none'`; no HSTS (an internal

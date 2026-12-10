@@ -111,7 +111,11 @@ use std::time::Duration;
 #[derive(Debug, thiserror::Error)]
 pub enum StorageError {
     #[error("database: {0}")]
-    Database(#[from] sqlx::Error),
+    Database(sqlx::Error),
+    /// The database is there and answered nothing in time — no connection free, or a statement cut by its
+    /// timeout. Not a defect of the request: the server answers 503 and asks to come back.
+    #[error("database busy: {0}")]
+    Busy(Busy),
     #[error("migration: {0}")]
     Migration(String),
     /// A row the schema says cannot be there — an unknown role, a malformed id. Reported, never
@@ -122,7 +126,74 @@ pub enum StorageError {
     UnsupportedUrl(String),
 }
 
+/// Why the database could not serve a request in time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Busy {
+    /// Every connection of the pool was in use for the whole acquire timeout.
+    #[error("no connection was free within the pool's acquire timeout")]
+    PoolExhausted,
+    /// The statement ran past the session's statement timeout ([`PoolSettings::statement_timeout`]).
+    #[error("a statement ran past its timeout")]
+    StatementTimedOut,
+}
+
+impl From<sqlx::Error> for StorageError {
+    fn from(error: sqlx::Error) -> Self {
+        // PostgreSQL's `query_canceled` (what `statement_timeout` raises); MySQL's ER_QUERY_TIMEOUT (3024,
+        // `max_execution_time`).
+        const POSTGRES_CANCELED: &str = "57014";
+        const MYSQL_QUERY_TIMEOUT: u16 = 3024;
+        if matches!(error, sqlx::Error::PoolTimedOut) {
+            return Self::Busy(Busy::PoolExhausted);
+        }
+        let timed_out = error.as_database_error().is_some_and(|database| {
+            database
+                .try_downcast_ref::<sqlx::mysql::MySqlDatabaseError>()
+                .map_or_else(
+                    || {
+                        database
+                            .code()
+                            .is_some_and(|code| code == POSTGRES_CANCELED)
+                    },
+                    |mysql| mysql.number() == MYSQL_QUERY_TIMEOUT,
+                )
+        });
+        if timed_out {
+            return Self::Busy(Busy::StatementTimedOut);
+        }
+        Self::Database(error)
+    }
+}
+
 pub type Result<T, E = StorageError> = std::result::Result<T, E>;
+
+/// How the serving pool is sized and bounded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PoolSettings {
+    pub max_connections: u32,
+    /// How long a query waits for a free connection before [`Busy::PoolExhausted`].
+    pub acquire_timeout: Duration,
+    /// The longest a statement may run, set on each connection as it opens: PostgreSQL's
+    /// `statement_timeout` (every statement), MySQL's `max_execution_time` (**read-only `select`s only** —
+    /// MySQL has no such bound on a write; `innodb_lock_wait_timeout` bounds its waits). `None`: none, as a
+    /// migration's connection has — a schema change must never be cut half-way.
+    pub statement_timeout: Option<Duration>,
+}
+
+impl PoolSettings {
+    /// The default acquire wait.
+    pub const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(10);
+
+    /// `max_connections`, the default acquire wait, no statement timeout.
+    #[must_use]
+    pub const fn unbounded(max_connections: u32) -> Self {
+        Self {
+            max_connections,
+            acquire_timeout: Self::ACQUIRE_TIMEOUT,
+            statement_timeout: None,
+        }
+    }
+}
 
 /// The engine a database runs on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -262,27 +333,49 @@ pub struct Database {
 }
 
 impl Database {
-    /// Connects to `mysql://…` or `postgres://…` (also `postgresql://…`).
+    /// Connects to `mysql://…` or `postgres://…` (also `postgresql://…`), with no statement timeout — what
+    /// the migrations, the Java conversion and the test suites use. The serving pool is [`Self::connect_with`].
     ///
     /// The session time zone is UTC on both: MySQL's `datetime(6)` holds no zone and the Java side
     /// writes UTC, so a server configured for local time must not shift what is read.
     pub async fn connect(url: &str, max_connections: u32) -> Result<Self> {
-        let acquire = Duration::from_secs(10);
+        Self::connect_with(url, PoolSettings::unbounded(max_connections)).await
+    }
+
+    /// [`Self::connect`] with the pool's acquire wait and each connection's statement timeout as `settings`
+    /// say.
+    pub async fn connect_with(url: &str, settings: PoolSettings) -> Result<Self> {
+        let timeout_ms = settings.statement_timeout.map(|timeout| {
+            u64::try_from(timeout.as_millis())
+                .unwrap_or(u64::MAX)
+                .max(1)
+        });
         let pool = if url.starts_with("mysql://") {
             let options = MySqlConnectOptions::from_str(url)?.timezone(Some("+00:00".to_owned()));
-            Pool::MySql(
-                MySqlPoolOptions::new()
-                    .max_connections(max_connections)
-                    .acquire_timeout(acquire)
-                    .connect_with(options)
-                    .await?,
-            )
+            let mut pool = MySqlPoolOptions::new()
+                .max_connections(settings.max_connections)
+                .acquire_timeout(settings.acquire_timeout);
+            if let Some(ms) = timeout_ms {
+                pool = pool.after_connect(move |connection, _| {
+                    Box::pin(async move {
+                        sqlx::query("set session max_execution_time = ?")
+                            .bind(ms)
+                            .execute(connection)
+                            .await
+                            .map(drop)
+                    })
+                });
+            }
+            Pool::MySql(pool.connect_with(options).await?)
         } else if url.starts_with("postgres://") || url.starts_with("postgresql://") {
-            let options = PgConnectOptions::from_str(url)?.options([("TimeZone", "UTC")]);
+            let mut options = PgConnectOptions::from_str(url)?.options([("TimeZone", "UTC")]);
+            if let Some(ms) = timeout_ms {
+                options = options.options([("statement_timeout", ms.to_string())]);
+            }
             Pool::Postgres(
                 PgPoolOptions::new()
-                    .max_connections(max_connections)
-                    .acquire_timeout(acquire)
+                    .max_connections(settings.max_connections)
+                    .acquire_timeout(settings.acquire_timeout)
                     .connect_with(options)
                     .await?,
             )

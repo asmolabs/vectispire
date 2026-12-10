@@ -38,6 +38,12 @@ pub struct Config {
     pub listen: SocketAddr,
     pub database_url: String,
     pub database_connections: u32,
+    /// `VECTISPIRE_DB_STATEMENT_TIMEOUT`: the longest one statement of the serving pool may run (five minutes;
+    /// `0` none). Never applied to the migrations, which run on a connection of their own before it.
+    pub database_statement_timeout: Option<std::time::Duration>,
+    /// The request pipeline's deadlines and load bound (`VECTISPIRE_REQUEST_TIMEOUT`,
+    /// `VECTISPIRE_LONG_REQUEST_TIMEOUT`, `VECTISPIRE_MAX_CONCURRENT_REQUESTS`, [`crate::pipeline`]).
+    pub pipeline: crate::pipeline::PipelineSettings,
     /// `ENCRYPTION_KEY`, the only key that seals, and the previous ones a rotation still reads. Without the
     /// current one no secret can be stored, and the routes that need one answer `encryption-key-missing`.
     pub keys: Keyring,
@@ -87,6 +93,11 @@ impl std::fmt::Debug for Config {
         f.debug_struct("Config")
             .field("listen", &self.listen)
             .field("database_connections", &self.database_connections)
+            .field(
+                "database_statement_timeout",
+                &self.database_statement_timeout,
+            )
+            .field("pipeline", &self.pipeline)
             .field("keys", &self.keys)
             .field("vault", &self.vault)
             .field("bootstrap", &self.bootstrap.as_ref().map(|(user, _)| user))
@@ -170,6 +181,8 @@ impl Config {
             listen: SocketAddr::from(([0, 0, 0, 0], port)),
             database_url,
             database_connections: 16,
+            database_statement_timeout: statement_timeout(env)?,
+            pipeline: pipeline_settings(env)?,
             keys,
             vault,
             bootstrap,
@@ -213,6 +226,90 @@ impl Config {
             controls: crate::controls::Controls::from_lookup(env)?,
         })
     }
+}
+
+/// The default bound on one statement of the serving pool: long enough for the hourly purges of a large
+/// database, short enough that a runaway query does not hold its connection for the life of the process.
+const STATEMENT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// `VECTISPIRE_DB_STATEMENT_TIMEOUT`: a duration, `0` for none; unset is five minutes.
+fn statement_timeout(
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<Option<std::time::Duration>, ConfigError> {
+    const NAME: &str = "VECTISPIRE_DB_STATEMENT_TIMEOUT";
+    match spring_duration(env, NAME)? {
+        None => Ok(Some(STATEMENT_TIMEOUT)),
+        Some(zero) if zero.whole_milliseconds() == 0 => Ok(None),
+        Some(timeout) => positive(NAME, timeout).map(Some),
+    }
+}
+
+fn positive(
+    name: &'static str,
+    duration: vectispire_domain::instant::Duration,
+) -> Result<std::time::Duration, ConfigError> {
+    u64::try_from(duration.whole_milliseconds())
+        .ok()
+        .filter(|&ms| ms > 0)
+        .map(std::time::Duration::from_millis)
+        .ok_or_else(|| ConfigError::Invalid {
+            name,
+            reason: "must be a positive duration".to_owned(),
+        })
+}
+
+/// The request pipeline's bounds: the deadline must exceed the agent's long poll, or every idle agent's claim
+/// would be answered 503; the long deadline is at least the standard one.
+fn pipeline_settings(
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<crate::pipeline::PipelineSettings, ConfigError> {
+    const DEADLINE: &str = "VECTISPIRE_REQUEST_TIMEOUT";
+    const LONG: &str = "VECTISPIRE_LONG_REQUEST_TIMEOUT";
+    const IN_FLIGHT: &str = "VECTISPIRE_MAX_CONCURRENT_REQUESTS";
+    let defaults = crate::pipeline::PipelineSettings::default();
+    let deadline = spring_duration(env, DEADLINE)?
+        .map(|d| positive(DEADLINE, d))
+        .transpose()?
+        .unwrap_or(defaults.deadline);
+    let long_poll = std::time::Duration::from_secs(
+        crate::routes::AGENT_LONG_POLL_SECONDS.unsigned_abs().into(),
+    );
+    if deadline <= long_poll {
+        return Err(ConfigError::Invalid {
+            name: DEADLINE,
+            reason: format!(
+                "must exceed the agents' {}-second long poll",
+                long_poll.as_secs()
+            ),
+        });
+    }
+    let long_deadline = spring_duration(env, LONG)?
+        .map(|d| positive(LONG, d))
+        .transpose()?
+        .unwrap_or(defaults.long_deadline);
+    if long_deadline < deadline {
+        return Err(ConfigError::Invalid {
+            name: LONG,
+            reason: format!("must be at least {DEADLINE}"),
+        });
+    }
+    let max_in_flight = match env(IN_FLIGHT).filter(|v| !v.trim().is_empty()) {
+        None => defaults.max_in_flight,
+        Some(raw) => raw
+            .trim()
+            .parse::<usize>()
+            .ok()
+            .filter(|&n| n > 0)
+            .ok_or_else(|| ConfigError::Invalid {
+                name: IN_FLIGHT,
+                reason: format!("{raw:?} is not a positive number of requests"),
+            })?,
+    };
+    Ok(crate::pipeline::PipelineSettings {
+        deadline,
+        long_deadline,
+        max_in_flight,
+    })
 }
 
 /// `vectispire.worker.enabled` and `vectispire.reports.*`: the executor under the built-in worker's switch (on
@@ -822,6 +919,52 @@ fn derive(name: &'static str, secret: &str) -> Result<EncryptionKey, ConfigError
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_pipeline_and_the_statement_timeout_are_bounded_sanely() {
+        use std::time::Duration;
+        let read = |vars: &'static [(&'static str, &'static str)]| {
+            move |name: &str| {
+                vars.iter()
+                    .find(|(n, _)| *n == name)
+                    .map(|(_, v)| (*v).to_owned())
+            }
+        };
+        let defaults = super::pipeline_settings(&read(&[])).ok();
+        assert_eq!(defaults, Some(crate::pipeline::PipelineSettings::default()));
+        assert_eq!(
+            super::statement_timeout(&read(&[])).ok(),
+            Some(Some(Duration::from_secs(300)))
+        );
+        assert_eq!(
+            super::statement_timeout(&read(&[("VECTISPIRE_DB_STATEMENT_TIMEOUT", "0")])).ok(),
+            Some(None)
+        );
+        assert_eq!(
+            super::statement_timeout(&read(&[("VECTISPIRE_DB_STATEMENT_TIMEOUT", "90s")])).ok(),
+            Some(Some(Duration::from_secs(90)))
+        );
+        // A deadline the agents' long poll would exceed stops the start.
+        assert!(super::pipeline_settings(&read(&[("VECTISPIRE_REQUEST_TIMEOUT", "30s")])).is_err());
+        assert!(super::pipeline_settings(&read(&[("VECTISPIRE_REQUEST_TIMEOUT", "31s")])).is_ok());
+        assert!(
+            super::pipeline_settings(&read(&[
+                ("VECTISPIRE_REQUEST_TIMEOUT", "2m"),
+                ("VECTISPIRE_LONG_REQUEST_TIMEOUT", "1m")
+            ]))
+            .is_err()
+        );
+        assert!(
+            super::pipeline_settings(&read(&[("VECTISPIRE_MAX_CONCURRENT_REQUESTS", "0")]))
+                .is_err()
+        );
+        assert_eq!(
+            super::pipeline_settings(&read(&[("VECTISPIRE_MAX_CONCURRENT_REQUESTS", "64")]))
+                .map(|s| s.max_in_flight)
+                .ok(),
+            Some(64)
+        );
+    }
+
     #[test]
     fn the_signing_key_is_read_where_the_shipped_compose_mounts_it() {
         let files = |path: &str| {

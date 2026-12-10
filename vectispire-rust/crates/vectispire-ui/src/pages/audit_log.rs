@@ -1,11 +1,9 @@
 //! The tamper-evident audit log — governance readers. The menu hides it from others, and the
 //! server refuses them whatever the menu shows.
 
-use super::failure_text;
-use crate::api::Api;
+use super::{Loaded, use_api};
 use crate::app::use_lang;
 use crate::i18n::{Text, fill};
-use crate::session::use_session;
 use dioxus::prelude::*;
 
 const PAGE: u32 = 50;
@@ -13,45 +11,32 @@ const PAGE: u32 = 50;
 #[component]
 pub fn AuditLog() -> Element {
     let l = use_lang()();
-    let session = use_session();
-    let api = use_context::<Api>();
     let mut offset = use_signal(|| 0_u32);
-    let page_api = api.clone();
-    let page = use_resource(move || {
-        let api = page_api.clone();
-        let token = session().map(|s| s.token).unwrap_or_default();
+    let page = use_api(move |api, token| {
         let at = offset();
         async move { api.audit_log(&token, PAGE, at).await }
     });
-    let verification = use_resource(move || {
-        let api = api.clone();
-        let token = session().map(|s| s.token).unwrap_or_default();
-        async move { api.verify_audit(&token).await }
-    });
+    let verification = use_api(|api, token| async move { api.verify_audit(&token).await });
 
     rsx! {
         section {
             h1 { {Text::AuditLogTitle.get(l)} }
-            match &*verification.read() {
-                None => rsx! { p { {Text::AuditLogVerifying.get(l)} } },
-                Some(Ok(v)) if v.intact => rsx! {
+            {Loaded::of(l, verification).pending(rsx! { p { role: "status", {Text::AuditLogVerifying.get(l)} } }).show(|v| if v.intact {
+                rsx! {
                     p { class: "ok",
                         {fill(if v.verified == 1 { Text::AuditLogChainIntactOne.get(l) } else { Text::AuditLogChainIntactOther.get(l) },
                               &[("count", &v.verified.to_string())])}
                     }
-                },
-                Some(Ok(v)) => rsx! {
+                }
+            } else {
+                rsx! {
                     p { class: "error", role: "alert", {Text::AuditLogChainBroken.get(l)} " " {v.broken.clone().unwrap_or_default()} }
-                },
-                Some(Err(failure)) => rsx! { p { class: "error", "{failure_text(l, failure)}" } },
-            }
-            match &*page.read() {
-                None => rsx! { p { {Text::CommonLoading.get(l)} } },
-                Some(Err(failure)) => rsx! {
-                    p { class: "error", role: "alert", {Text::AuditLogErrorLoad.get(l)} " " "{failure_text(l, failure)}" }
-                },
-                Some(Ok(entries)) if entries.items.is_empty() => rsx! { p { {Text::AuditLogEmpty.get(l)} } },
-                Some(Ok(entries)) => {
+                }
+            })}
+            {Loaded::of(l, page).lead(Text::AuditLogErrorLoad.get(l)).show(|entries| {
+                    if entries.items.is_empty() {
+                        return rsx! { p { {Text::AuditLogEmpty.get(l)} } };
+                    }
                     let (from, to, total) = (entries.offset + 1, entries.offset + entries.items.len() as u32, entries.total);
                     let more = u64::from(to) < total;
                     rsx! {
@@ -83,8 +68,7 @@ pub fn AuditLog() -> Element {
                                 onclick: move |_| offset.set(offset() + PAGE), {Text::CommonNext.get(l)} }
                         }
                     }
-                }
-            }
+                })}
         }
     }
 }

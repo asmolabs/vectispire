@@ -20,9 +20,10 @@ pub mod api;
 pub mod archives;
 pub mod pods;
 
+use crate::scanning::budget::MemoryBudget;
 use crate::scanning::container::{
     Access, CollectedOutput, ContainerResult, ContainerRun, Containers, Limits, Mount, OutputFile,
-    REGISTRY_LOGIN_MOUNT, RegistryAccess, RunAs, STDERR_BYTES, StepFailure,
+    REGISTRY_LOGIN_MOUNT, RegistryAccess, STDERR_BYTES, StepFailure,
 };
 use crate::scanning::docker::credentials;
 use api::{ExecResult, KubernetesApi, KubernetesError, Sink};
@@ -135,7 +136,7 @@ impl KubernetesSettings {
         }
         let default_user = match user {
             Some(user) => user,
-            None => own_user().ok_or_else(|| Refused {
+            None => crate::scanning::container::process_user().ok_or_else(|| Refused {
                 variable: "VECTISPIRE_KUBERNETES_SCAN_USER",
                 reason: "This file system reports no owner: set the scan user.".to_owned(),
             })?,
@@ -162,16 +163,6 @@ impl KubernetesSettings {
             registry_credentials,
         })
     }
-}
-
-/// This process's `uid:gid`, read off a file it creates.
-fn own_user() -> Option<String> {
-    let probe =
-        crate::scanning::workspace::private_directory(&std::env::temp_dir(), "vectispire-owner-")
-            .ok()?;
-    let owner = crate::scanning::container::owner_of(&probe);
-    crate::scanning::workspace::remove_tree(&probe);
-    owner
 }
 
 /// An IP literal (IPv6 in brackets) and a port.
@@ -201,6 +192,8 @@ pub struct KubernetesExecutor {
     settings: KubernetesSettings,
     /// One seeding at a time: two matcher pods must not both copy the same generation onto the volume.
     seeding: Arc<tokio::sync::Mutex<()>>,
+    /// What a run's output may hold in memory, shared with every other run and with the result's upload.
+    budget: MemoryBudget,
 }
 
 impl KubernetesExecutor {
@@ -258,7 +251,15 @@ impl KubernetesExecutor {
             api,
             settings,
             seeding: Arc::default(),
+            budget: MemoryBudget::default(),
         }
+    }
+
+    /// Reads every run's output within `budget` — the agent's, shared by its slots.
+    #[must_use]
+    pub fn with_budget(mut self, budget: MemoryBudget) -> Self {
+        self.budget = budget;
+        self
     }
 
     /// Deletes every pod this agent left: a crash between a pod's creation and its deletion.
@@ -467,17 +468,10 @@ impl KubernetesExecutor {
     ) -> Result<ContainerResult, StepFailure> {
         let label = request.label.clone();
         let timeout = request.timeout.unwrap_or(self.settings.limits.timeout);
-        let user = match &request.run_as {
-            RunAs::User(user) => user.clone(),
-            RunAs::Image | RunAs::Root if request.output.is_some() => {
-                return Err(StepFailure::of(
-                    &label,
-                    "A bounded output needs the user it belongs to.",
-                ));
-            }
-            RunAs::Image | RunAs::Root => self.settings.default_user.clone(),
-        };
-        let (uid, gid) = owner(&user, &label)?;
+        // The rule Docker applies too (`ContainerRun::scan_user`): never root, numeric, the executor's
+        // own user when the request names none.
+        let user = request.scan_user(Some(&self.settings.default_user))?;
+        let (uid, gid) = (i64::from(user.uid()), i64::from(user.gid()));
         let mut sources = Vec::with_capacity(request.mounts.len());
         for mount in &request.mounts {
             if std::fs::symlink_metadata(&mount.source).is_err() {
@@ -618,6 +612,14 @@ impl KubernetesExecutor {
             )));
         }
         let exit_code = i64::from(terminated.path("exitCode").as_int(0));
+        // The output's ceilings reserved whole before a byte is read, and what was not read given back
+        // after, as on Docker: sixteen pods' outputs read at once would otherwise be gigabytes here.
+        let ceilings = request.entrypoint.as_ref().map_or(STDERR_BYTES, |_| {
+            self.settings.limits.output_bytes + STDERR_BYTES
+        }) + request.output.as_ref().map_or(0, |bounded| {
+            bounded.bytes.min(self.settings.limits.output_bytes)
+        });
+        let mut held = self.budget.reserve(ceilings).await;
         let (stdout, stderr) = if request.entrypoint.is_some() {
             let out = self
                 .exec_into(
@@ -656,10 +658,13 @@ impl KubernetesExecutor {
                     ),
                 )));
             }
-            (
-                String::from_utf8_lossy(&out.stdout).into_owned(),
-                String::from_utf8_lossy(&err.stdout).into_owned(),
-            )
+            // In place where it is UTF-8 already: a copy of 256 MiB is 256 MiB more.
+            let text = |bytes: Vec<u8>| {
+                String::from_utf8(bytes).unwrap_or_else(|invalid| {
+                    String::from_utf8_lossy(invalid.as_bytes()).into_owned()
+                })
+            };
+            (text(out.stdout), text(err.stdout))
         } else {
             // No entrypoint declared, so no wrapper: the tool wrote to its log, a diagnostic only.
             let log = match self
@@ -676,6 +681,11 @@ impl KubernetesExecutor {
             Some(bounded) => Some(self.collect(pod, bounded, label).await?),
             None => None,
         };
+        let file_bytes = match output.as_ref().map(|collected| &collected.file) {
+            Some(OutputFile::Read(file)) => file.len(),
+            _ => 0,
+        };
+        held.keep((stdout.len() + stderr.len() + file_bytes) as u64);
         for (index, mount) in request.mounts.iter().enumerate() {
             if mount.access != Access::ReadOnly {
                 self.copy_back(
@@ -1309,22 +1319,6 @@ fn generation_name(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-/// `uid:gid`, numeric and not root: the namespace refuses root, and a name means nothing in a pod.
-fn owner(user: &str, label: &str) -> Result<(i64, i64), StepFailure> {
-    let (uid, gid) = user.split_once(':').unwrap_or((user, user));
-    match (uid.parse::<i64>(), gid.parse::<i64>()) {
-        (Ok(uid), Ok(gid)) if uid > 0 && gid >= 0 => Ok((uid, gid)),
-        (Ok(_), Ok(_)) => Err(StepFailure::of(
-            label,
-            "It would run as root, which a scan pod never does.",
-        )),
-        _ => Err(StepFailure::of(
-            label,
-            format!("It runs as \"{user}\", and a scan pod runs as a numeric uid:gid."),
-        )),
-    }
-}
-
 /// Tries `host:port` once a second until refused, and says `BLOCKED`, or `REACHED` when it was still
 /// answered after [`ISOLATION_SETTLES`].
 #[must_use]
@@ -1446,11 +1440,7 @@ mod tests {
     }
 
     #[test]
-    fn a_scan_pod_never_runs_as_root_nor_as_a_name() {
-        assert_eq!(owner("1000:1000", "x"), Ok((1000, 1000)));
-        assert_eq!(owner("1000", "x"), Ok((1000, 1000)));
-        assert!(owner("0:0", "x").is_err());
-        assert!(owner("scanner:scanner", "x").is_err());
+    fn a_scan_pod_s_name_says_its_tool() {
         let name = pod_name("syft (directory SBOM)");
         assert!(
             name.starts_with("vs-syft-directory-sbom-")

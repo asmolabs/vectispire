@@ -8,7 +8,10 @@
 //! **Removed whatever ends the run.** A container — and a bounded output's holder with its volume — is
 //! held by a guard: removed explicitly when the run ends, and, when the scan's future is dropped
 //! mid-run (a lost lease, a shutdown), removed from the guard's `Drop` by a task of its own. A forgotten
-//! container holds its workspace, hence the whole clone, and keeps running a hostile tree.
+//! container holds its workspace, hence the whole clone, and keeps running a hostile tree. **What no
+//! guard could remove** — the process killed, a panic, the runtime gone before the task ran — carries
+//! the agent's id ([`AGENT_LABEL`]) and is swept when that agent next starts ([`Docker::adopt`]), as the
+//! Kubernetes executor sweeps its pods: Java's Docker agent never swept, and its orphans ran on.
 //!
 //! **The two streams are kept apart**, read after the container has finished: a follow-stream attached
 //! before the start completes at once, on output that does not exist yet — read as "found nothing".
@@ -19,17 +22,25 @@ pub mod credentials;
 
 pub use api::{DockerApi, DockerError, resolve_host};
 
+use super::budget::MemoryBudget;
 use super::container::{
     BoundedOutput, CollectedOutput, ContainerResult, ContainerRun, Containers, Limits, Network,
-    OutputFile, REGISTRY_LOGIN_MOUNT, RegistryAccess, RunAs, SCANNER_ENVIRONMENT, SCANNER_LABEL,
-    SCRATCH_HOME, SCRATCH_MEGABYTES, STDERR_BYTES, StepFailure, all_but_one,
+    OutputFile, REGISTRY_LOGIN_MOUNT, RegistryAccess, SCANNER_ENVIRONMENT, SCANNER_LABEL,
+    SCRATCH_HOME, SCRATCH_MEGABYTES, STDERR_BYTES, ScanUser, StepFailure, all_but_one,
 };
 use api::{encode, expect, json};
 use http::Method;
 use http_body_util::BodyExt;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
+
+/// The agent a container was started for — its id on the control plane, unique to it: the sweep at its
+/// next start removes exactly these. **The id, not a name**: two agents sharing a daemon under the default
+/// name would sweep each other's running scans. A container started by no adopted executor (the control
+/// plane's built-in worker) carries none, and no agent's sweep touches it.
+pub const AGENT_LABEL: &str = "dev.vectispire.agent";
 
 /// How long a holder outlives its tool's timeout if nothing removes it — a crash of this process.
 const HOLDER_GRACE: Duration = Duration::from_secs(10 * 60);
@@ -44,6 +55,12 @@ pub struct Docker {
     /// The CPU quota the daemon will accept, resolved at the first run: a daemon not running at start
     /// is the first scan's failure, not the agent's.
     nano_cpus: tokio::sync::OnceCell<i64>,
+    /// This process's `uid:gid`: who a run naming no user runs as — never root ([`ContainerRun::scan_user`]).
+    default_user: Option<String>,
+    /// The agent's id once [`Self::adopt`] knows it, on every container and volume started after.
+    owner: OnceLock<String>,
+    /// What a run's output may hold in memory, shared with every other run and with the result's upload.
+    budget: MemoryBudget,
 }
 
 impl Docker {
@@ -61,7 +78,123 @@ impl Docker {
             limits,
             configuration: credentials::configuration_file(env),
             nano_cpus: tokio::sync::OnceCell::new(),
+            default_user: super::container::process_user(),
+            owner: OnceLock::new(),
+            budget: MemoryBudget::default(),
         })
+    }
+
+    /// Reads every run's output within `budget` — the agent's, shared by its slots.
+    #[must_use]
+    pub fn with_budget(mut self, budget: MemoryBudget) -> Self {
+        self.budget = budget;
+        self
+    }
+
+    /// Labels every container and volume started from now on with `agent`, then **sweeps what a previous
+    /// run of that agent left**: the containers a crash kept, running or not, and their holders' volumes.
+    /// Called once the control plane has said who this agent is, before its first claim; a second call
+    /// keeps the first agent. A sweep that fails is said, not fatal — the orphans wait for the next start.
+    pub async fn adopt(&self, agent: &str) {
+        let owner = self.owner.get_or_init(|| agent.to_owned());
+        if owner != agent {
+            tracing::warn!(
+                was = %owner,
+                now = agent,
+                "the executor already serves another agent id; its containers keep that label"
+            );
+            return;
+        }
+        match self.sweep().await {
+            Ok(0) => {}
+            Ok(swept) => tracing::info!(
+                swept,
+                "removed the scanner containers a previous run of this agent left"
+            ),
+            Err(failed) => tracing::warn!(
+                "the scanner containers a previous run left could not be swept: {failed}"
+            ),
+        }
+    }
+
+    /// Removes every container — then every volume — carrying both [`SCANNER_LABEL`] and this agent's
+    /// [`AGENT_LABEL`], and answers how many containers went. Nothing when no agent was adopted.
+    ///
+    /// # Errors
+    /// The daemon could not list or did not answer.
+    pub async fn sweep(&self) -> Result<usize, DockerError> {
+        let Some(owner) = self.owner.get() else {
+            return Ok(0);
+        };
+        let filters = encode(&sweep_filters(owner).to_string());
+        let listed = json(
+            self.api
+                .call(
+                    Method::GET,
+                    &format!("/containers/json?all=true&filters={filters}"),
+                    None,
+                    &[200],
+                )
+                .await?,
+        )
+        .await?;
+        let ids: Vec<String> = listed
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|container| container.get("Id")?.as_str().map(str::to_owned))
+            .collect();
+        for id in &ids {
+            self.api
+                .call(
+                    Method::DELETE,
+                    &format!("/containers/{id}?force=true&v=true"),
+                    None,
+                    &[204, 404],
+                )
+                .await?;
+        }
+        // A holder's volume outlives a container removed without `v`, and a crash between the two.
+        let volumes = json(
+            self.api
+                .call(
+                    Method::GET,
+                    &format!("/volumes?filters={filters}"),
+                    None,
+                    &[200],
+                )
+                .await?,
+        )
+        .await?;
+        for name in volumes
+            .get("Volumes")
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|volume| volume.get("Name")?.as_str())
+        {
+            // 409: still in use — by nothing of ours now, so by someone else's; left alone.
+            let _ = self
+                .api
+                .call(
+                    Method::DELETE,
+                    &format!("/volumes/{}", encode(name)),
+                    None,
+                    &[204, 404, 409],
+                )
+                .await;
+        }
+        Ok(ids.len())
+    }
+
+    /// Every label a container or volume of this executor carries: the scanner's mark, and the agent's id
+    /// once adopted.
+    fn labels(&self, label: &str) -> serde_json::Value {
+        let mut labels = serde_json::json!({ SCANNER_LABEL: label });
+        if let Some(owner) = self.owner.get() {
+            labels[AGENT_LABEL] = owner.as_str().into();
+        }
+        labels
     }
 
     #[must_use]
@@ -118,7 +251,7 @@ impl Docker {
         image: &str,
         command: &[String],
         label: &str,
-        user: Option<&str>,
+        user: ScanUser,
         host_config: serde_json::Value,
         environment: &[String],
     ) -> Result<String, StepFailure> {
@@ -127,16 +260,15 @@ impl Docker {
             .map(|&variable| variable.to_owned())
             .chain(environment.iter().cloned())
             .collect();
-        let mut body = serde_json::json!({
+        // Always a numeric `uid:gid`: an absent `User` is the image's own, root for several scanners.
+        let body = serde_json::json!({
             "Image": image,
             "Cmd": command,
-            "Labels": { SCANNER_LABEL: label },
+            "Labels": self.labels(label),
             "Env": env,
             "HostConfig": host_config,
+            "User": user.to_string(),
         });
-        if let Some(user) = user {
-            body["User"] = user.into();
-        }
         let created = self
             .api
             .call(Method::POST, "/containers/create", Some(body), &[200, 201])
@@ -325,25 +457,11 @@ impl Docker {
     async fn start_holder(
         &self,
         bounded: &BoundedOutput,
-        user: &str,
+        user: ScanUser,
         label: &str,
         timeout: Duration,
         guard: &mut Removal,
     ) -> Result<String, StepFailure> {
-        let owner = user
-            .split_once(':')
-            .filter(|(uid, gid)| {
-                !uid.is_empty()
-                    && !gid.is_empty()
-                    && uid.bytes().all(|b| b.is_ascii_digit())
-                    && gid.bytes().all(|b| b.is_ascii_digit())
-            })
-            .ok_or_else(|| {
-                StepFailure::of(
-                    label,
-                    format!("A bounded output belongs to a numeric uid:gid, not \"{user}\"."),
-                )
-            })?;
         let holder_label = format!("{label} (output)");
         let report = format!("df -P -k {0}; df -P -i {0}", bounded.target);
         let command = vec![
@@ -360,7 +478,7 @@ impl Docker {
             "Target": bounded.target,
             "VolumeOptions": {
                 // Labelled like the containers, so a sweep can find a volume a crash left behind.
-                "Labels": { SCANNER_LABEL: holder_label },
+                "Labels": self.labels(&holder_label),
                 "DriverConfig": {
                     "Name": "local",
                     "Options": {
@@ -368,7 +486,7 @@ impl Docker {
                         "device": "tmpfs",
                         "o": format!(
                             "size={},nr_inodes={},uid={},gid={},mode=0700,noexec,nosuid,nodev",
-                            bounded.bytes, bounded.inodes, owner.0, owner.1
+                            bounded.bytes, bounded.inodes, user.uid(), user.gid()
                         ),
                     },
                 },
@@ -379,7 +497,7 @@ impl Docker {
                 &bounded.holder_image,
                 &command,
                 &holder_label,
-                Some(user),
+                user,
                 host_config,
                 &[],
             )
@@ -461,6 +579,12 @@ impl Docker {
             )
         })
     }
+}
+
+/// What a sweep lists: Vectispire's scanner mark **and** this agent's id — both, so a container of
+/// another agent, of the built-in worker or of nobody we know is never among them.
+fn sweep_filters(owner: &str) -> serde_json::Value {
+    serde_json::json!({ "label": [SCANNER_LABEL, format!("{AGENT_LABEL}={owner}")] })
 }
 
 /// A reference's repository and its digest or tag — `name@sha256:…` or `name:tag`, a port's colon kept
@@ -555,7 +679,7 @@ impl Drop for Removal {
             Err(_) => tracing::warn!(
                 ?container,
                 ?holder,
-                "a scanner container was left behind: no runtime to remove it from; it carries the label {SCANNER_LABEL}"
+                "a scanner container was left behind: no runtime to remove it from; it carries the label {SCANNER_LABEL}, and this agent's next start sweeps it"
             ),
         }
     }
@@ -627,18 +751,9 @@ impl Containers for Docker {
     async fn run(&self, request: ContainerRun) -> Result<ContainerResult, StepFailure> {
         let label = request.label.clone();
         let timeout = request.timeout.unwrap_or(self.limits.timeout);
-        let user = match &request.run_as {
-            RunAs::User(user) => Some(user.clone()),
-            RunAs::Root => Some("0:0".to_owned()),
-            RunAs::Image => None,
-        };
-        if request.output.is_some() && !matches!(request.run_as, RunAs::User(_)) {
-            // The directory is created owned by this uid:gid, mode 0700: without one it would be root's.
-            return Err(StepFailure::of(
-                &label,
-                "A bounded output needs the user it belongs to.",
-            ));
-        }
+        // The rule Kubernetes applies too: never root, numeric, this process's own user when the request
+        // names none. A bounded output's directory is created owned by it, mode 0700.
+        let user = request.scan_user(self.default_user.as_deref())?;
         self.ensure_image_present(&request.image, &label).await?;
 
         let mut guard = Removal::new(&self.api);
@@ -667,8 +782,8 @@ impl Containers for Docker {
             sent = Some(held);
         }
         let mut host_config = self.closed_host_config(&binds, request.network).await;
-        let holder = match (&request.output, &user) {
-            (Some(bounded), Some(user)) => {
+        let holder = match &request.output {
+            Some(bounded) => {
                 self.ensure_image_present(&bounded.holder_image, &label)
                     .await?;
                 let holder = self
@@ -680,15 +795,25 @@ impl Containers for Docker {
                 host_config["Ulimits"] = serde_json::json!([{ "Name": "fsize", "Soft": bounded.bytes, "Hard": bounded.bytes }]);
                 Some(holder)
             }
-            _ => None,
+            None => None,
         };
         let outcome = async {
             let id = self
-                .create(&request.image, &request.command, &label, user.as_deref(), host_config, &environment)
+                .create(&request.image, &request.command, &label, user, host_config, &environment)
                 .await?;
             guard.container = Some(id.clone());
             self.start(&id, &label).await?;
             let exit_code = self.wait_for(&id, timeout, &label).await?;
+            // The output's ceilings reserved whole before a byte is read, and what was not read given back
+            // after: sixteen scans reading 256 MiB each would otherwise hold gigabytes at once.
+            let collected_ceiling = request
+                .output
+                .as_ref()
+                .map_or(0, |bounded| bounded.bytes.min(self.limits.output_bytes) + 1024 * 1024);
+            let mut held = self
+                .budget
+                .reserve(self.limits.output_bytes + STDERR_BYTES + collected_ceiling)
+                .await;
             let (stdout, stderr) = self
                 .logs(&id, self.limits.output_bytes, STDERR_BYTES)
                 .await
@@ -707,16 +832,29 @@ impl Containers for Docker {
                 (Some(holder), Some(bounded)) => Some(self.collect(holder, bounded, &label).await?),
                 _ => None,
             };
-            let redact = |bytes: &[u8]| {
-                let text = String::from_utf8_lossy(bytes).into_owned();
-                sent.as_ref().map_or_else(|| text.clone(), |held| held.redact(&text))
+            let file_bytes = match output.as_ref().map(|collected| &collected.file) {
+                Some(OutputFile::Read(file)) => file.len(),
+                _ => 0,
             };
-            Ok(ContainerResult {
-                stdout: redact(&stdout),
-                stderr: redact(&stderr),
+            held.keep((stdout.len() + stderr.len() + file_bytes) as u64);
+            // Converted in place where it is UTF-8 already — a copy of 256 MiB is 256 MiB more — and
+            // redacted only when there is something to redact.
+            let redact = |bytes: Vec<u8>| {
+                let text = String::from_utf8(bytes)
+                    .unwrap_or_else(|invalid| String::from_utf8_lossy(invalid.as_bytes()).into_owned());
+                match &sent {
+                    Some(held) => held.redact(&text),
+                    None => text,
+                }
+            };
+            let result = ContainerResult {
+                stdout: redact(stdout),
+                stderr: redact(stderr),
                 exit_code,
                 output,
-            })
+            };
+            drop(held);
+            Ok(result)
         }
         .await;
         guard.finish().await;
@@ -733,7 +871,22 @@ impl Containers for Docker {
 
 #[cfg(test)]
 mod tests {
-    use super::split_reference;
+    use super::{AGENT_LABEL, SCANNER_LABEL, split_reference, sweep_filters};
+
+    #[test]
+    fn a_sweep_lists_only_this_agent_s_scanner_containers() {
+        assert_eq!(
+            sweep_filters("6f1c1a52-6a0e-4a35-9a43-0d3c2b1a0001"),
+            serde_json::json!({ "label": [
+                "dev.vectispire.scanner",
+                "dev.vectispire.agent=6f1c1a52-6a0e-4a35-9a43-0d3c2b1a0001",
+            ] })
+        );
+        assert_eq!(
+            (SCANNER_LABEL, AGENT_LABEL),
+            ("dev.vectispire.scanner", "dev.vectispire.agent")
+        );
+    }
 
     #[test]
     fn a_pull_names_the_repository_and_the_digest_apart() {

@@ -34,10 +34,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
 
-    let db = Database::connect(&config.database_url, config.database_connections).await?;
-    // Flyway's rules: a changed, failed or out-of-order migration stops the start here.
-    let report = migrate::migrate(&db).await?;
-    tracing::info!(applied = report.applied.len(), "schema up to date");
+    // Flyway's rules: a changed, failed or out-of-order migration stops the start here. On a connection of
+    // its own, with no statement timeout: a schema change cut half-way is worse than a slow start. Two
+    // connections: one holds the migration lock while the other applies the scripts.
+    {
+        let schema = Database::connect(&config.database_url, 2).await?;
+        let report = migrate::migrate(&schema).await?;
+        tracing::info!(applied = report.applied.len(), "schema up to date");
+    }
+    let db = Database::connect_with(
+        &config.database_url,
+        vectispire_storage::PoolSettings {
+            statement_timeout: config.database_statement_timeout,
+            ..vectispire_storage::PoolSettings::unbounded(config.database_connections)
+        },
+    )
+    .await?;
 
     let clock = Clock::System;
     let outbound = Outbound::new(config.outbound, Arc::new(SystemResolver));
@@ -68,7 +80,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_threat_feeds(vectispire_server::threat_feeds::FeedSources::from_env()?)?
         .with_mail(vectispire_server::mail::Relay::from_env(clock.now())?)?
         .with_reports(report_executor(&config.reports)?)?
-        .with_worker(built_in_worker(&config.worker)?)?;
+        .with_worker(built_in_worker(&config.worker)?)?
+        .with_pipeline(config.pipeline)?;
     if let Some(relay) = &state.mail {
         tracing::info!(relay = ?relay, "mail relay configured");
     }
@@ -113,18 +126,37 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
-    for job in vectispire_server::maintenance::spawn(&state) {
-        tracing::debug!(job = job.name, "background task started");
-    }
+    // Supervised: a panic is logged, the job started again, and the probe says DOWN while it keeps failing.
+    let jobs = vectispire_server::maintenance::spawn(&state);
+    tracing::info!(jobs = jobs.len(), "background jobs started");
     tracing::info!(address = %config.listen, "listening");
-    axum::serve(
+    let stopping = state.shutdown.clone();
+    let server = axum::serve(
         listener,
-        router(state, config.ui_dir.as_deref()).into_make_service_with_connect_info::<SocketAddr>(),
+        router(state.clone(), config.ui_dir.as_deref())
+            .into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown())
-    .await?;
+    .with_graceful_shutdown(stopping.clone().cancelled_owned());
+    // On SIGTERM or ctrl-c: the token stops the listener and the jobs together; the requests in flight get the
+    // grace to finish — an agent's long poll is 30 s — and are dropped past it, with the process.
+    tokio::select! {
+        served = server => served?,
+        () = async {
+            shutdown().await;
+            stopping.cancel();
+            tokio::time::sleep(SHUTDOWN_GRACE).await;
+        } => tracing::warn!("requests still open at the end of the shutdown's grace: dropped"),
+    }
+    stopping.cancel();
+    vectispire_server::maintenance::stop(jobs, JOBS_GRACE).await;
+    tracing::info!("stopped");
     Ok(())
 }
+
+/// How long the requests in flight are given once the process is told to stop.
+const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(35);
+/// How long the background jobs' supervisors are waited for after that.
+const JOBS_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// `vectispire migrate`: its log on standard output, a line per step, timestamped; the libraries' own
 /// warnings on standard error. Exits 0 when the target is converted, 2 when nothing was written (a

@@ -15,6 +15,7 @@
 
 use super::failure_text;
 use super::words::minute;
+use super::{Loaded, LoadedValue, use_api, use_api_when};
 use crate::api::{Api, PickedFile, Refused, WORKBOOK_LIMIT};
 use crate::app::use_lang;
 use crate::i18n::checklists::Words;
@@ -937,14 +938,7 @@ pub fn ChecklistTemplates() -> Element {
     let me = session().map(|s| s.user.username).unwrap_or_default();
     let token = move || session().map(|s| s.token).unwrap_or_default();
 
-    let templates = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.checklist_templates(&token).await }
-        }
-    });
+    let templates = use_api(move |api, token| async move { api.checklist_templates(&token).await });
     let shown = use_signal(|| None::<Shown>);
     let mut sheet = use_signal(|| None::<String>);
     let notice = use_signal(|| None::<String>);
@@ -967,40 +961,18 @@ pub fn ChecklistTemplates() -> Element {
     let busy = use_signal(|| false);
     let mut four_eyes = use_signal(|| None::<bool>);
 
-    let version = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            let open = shown();
-            async move {
-                match open {
-                    Some(open) => Some(
-                        api.checklist_version(&token, &open.slug, open.ordinal)
-                            .await,
-                    ),
-                    None => None,
-                }
-            }
-        }
+    let version = use_api_when(move |api, token| {
+        shown().map(|open| async move {
+            api.checklist_version(&token, &open.slug, open.ordinal)
+                .await
+        })
     });
-    let preview = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            let open = shown();
-            let sheet = sheet();
-            async move {
-                match open {
-                    Some(open) => Some(
-                        api.checklist_preview(&token, &open.slug, open.ordinal, sheet.as_deref())
-                            .await,
-                    ),
-                    None => None,
-                }
-            }
-        }
+    let preview = use_api_when(move |api, token| {
+        let sheet = sheet();
+        shown().map(|open| async move {
+            api.checklist_preview(&token, &open.slug, open.ordinal, sheet.as_deref())
+                .await
+        })
     });
     // `triage_four_eyes_required` governs a template's publication too; read once, unknown read as on.
     use_effect({
@@ -1052,17 +1024,14 @@ pub fn ChecklistTemplates() -> Element {
         templates.restart();
     };
 
-    let summary: Option<VersionSummary> = match &*preview.read() {
-        Some(Some(Ok(p))) => Some(p.version.clone()),
-        _ => None,
-    };
+    let summary: Option<VersionSummary> = preview.loaded().map(|p| p.version);
     // The form starts from what the preview read, once it is read: an effect, so no signal is written
     // while the page renders.
     use_effect(move || {
-        if let Some(Some(Ok(p))) = &*preview.read()
+        if let Some(p) = preview.loaded()
             && draft.peek().is_none()
         {
-            draft.set(Some(LayoutDraft::of(p)));
+            draft.set(Some(LayoutDraft::of(&p)));
         }
     });
     let editable = writes && summary.as_ref().is_some_and(|v| v.status == "draft");
@@ -1196,12 +1165,7 @@ pub fn ChecklistTemplates() -> Element {
         }
     };
 
-    let list = match &*templates.read() {
-        None => rsx! { p { {Words::CommonLoading.get(l)} } },
-        Some(Err(refused)) => {
-            rsx! { p { class: "error", role: "alert", {Words::TErrorLoad.get(l)} " " "{failure_text(l, &refused.failure)}" } }
-        }
-        Some(Ok(list)) => {
+    let list = Loaded::of(l, templates).lead(Words::TErrorLoad.get(l)).show(|list| {
             let known = list.iter().any(|t| t.slug == slug().trim());
             rsx! {
                 if writes {
@@ -1228,15 +1192,10 @@ pub fn ChecklistTemplates() -> Element {
                     on_open: move |(slug, ordinal): (String, i64)| open_version(slug, ordinal),
                     on_new_version: move |chosen: String| { slug.set(chosen); import_error.set(None); } }
             }
-        }
-    };
+    });
 
-    let panel = match (&*version.read(), &*preview.read()) {
-        (Some(None), _) | (None, _) => rsx! {},
-        (Some(Some(Err(refused))), _) | (_, Some(Some(Err(refused)))) => rsx! {
-            p { class: "error", role: "alert", {Words::TErrorPreview.get(l)} " " "{failure_text(l, &refused.failure)}" }
-        },
-        (Some(Some(Ok(view))), Some(Some(Ok(preview)))) => {
+    let panel = Loaded::asked(l, version).lead(Words::TErrorPreview.get(l)).show(|view| {
+        Loaded::asked(l, preview).lead(Words::TErrorPreview.get(l)).show(|preview| {
             let view = view.clone();
             let preview = preview.clone();
             let layout_draft = draft().unwrap_or_else(|| LayoutDraft::of(&preview));
@@ -1468,9 +1427,8 @@ pub fn ChecklistTemplates() -> Element {
                     }
                 }
             }
-        }
-        _ => rsx! { p { {Words::CommonLoading.get(l)} } },
-    };
+        })
+    });
 
     rsx! {
         section {

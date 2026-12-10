@@ -13,6 +13,7 @@ use super::words::{
     day, deadline, finding_type, issue_state, justification, minute, safe_href, severity,
     triage_status,
 };
+use super::{Loaded, LoadedValue, use_api};
 use crate::api::{Api, ApiFailure, BacklogFilter};
 use crate::app::{Route, use_lang};
 use crate::i18n::{Lang, Text, fill};
@@ -448,22 +449,15 @@ pub fn Issues() -> Element {
     let mut selected = use_signal(Vec::<i64>::new);
     let mut deciding = use_signal(|| None::<Deciding>);
     let mut error = use_signal(|| None::<String>);
-    let mut page = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let (token, filter, offset) = (token(), filter(), offset());
-            async move { api.issues(&token, &filter, PAGE, offset).await }
-        }
+    let mut page = use_api(move |api, token| {
+        let (filter, offset) = (filter(), offset());
+        async move { api.issues(&token, &filter, PAGE, offset).await }
     });
-    let rows = match &*page.read() {
-        Some(Ok(found)) => found.items.clone(),
-        _ => Vec::new(),
-    };
-    let total = match &*page.read() {
-        Some(Ok(found)) => found.total,
-        _ => 0,
-    };
+    // What the actions look up and the pager counts: nothing to act on until the page is read. The table
+    // itself is `Loaded`'s, so a failed read is said, never shown as an empty backlog.
+    let (rows, total) = page
+        .loaded()
+        .map_or_else(|| (Vec::new(), 0), |found| (found.items, found.total));
 
     let act = {
         let rows = rows.clone();
@@ -596,10 +590,7 @@ pub fn Issues() -> Element {
                 TriageForm { key: "{form_key}", lang: l, heading, draft, can_approve, error: error(),
                     on_submit: submit, on_cancel: move |()| { deciding.set(None); error.set(None); } }
             }
-            match &*page.read() {
-                None => rsx! { p { {Text::CommonLoading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", "{failure_text(l, failure)}" } },
-                Some(Ok(_)) => rsx! {
+            {Loaded::of(l, page).show(|_| rsx! {
                     IssueTable { lang: l, rows: rows.clone(), selected: selected(), can_triage, can_approve, on_action: act.clone() }
                     div { class: "pager",
                         span { {fill(Text::CommonPageRange.get(l), &[("from", &first.to_string()), ("to", &last.to_string()), ("total", &total.to_string())])} }
@@ -610,8 +601,7 @@ pub fn Issues() -> Element {
                             onclick: move |_| { selected.set(Vec::new()); offset.set(offset() + PAGE); },
                             {Text::CommonNext.get(l)} }
                     }
-                },
-            }
+                })}
         }
     }
 }
@@ -755,14 +745,7 @@ pub fn IssueDetail(id: i64) -> Element {
     let can_approve = session().is_some_and(|s| s.can_approve_triage());
     let mut deciding = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
-    let mut detail = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.issue(&token, id).await }
-        }
-    });
+    let mut detail = use_api(move |api, token| async move { api.issue(&token, id).await });
     let submit = {
         let api = api.clone();
         move |request: TriageRequest| {
@@ -787,12 +770,7 @@ pub fn IssueDetail(id: i64) -> Element {
     rsx! {
         section {
             Link { to: Route::Issues {}, {Text::IssuesBackToIssues.get(l)} }
-            match &*detail.read() {
-                None => rsx! { p { {Text::CommonLoading.get(l)} } },
-                Some(Err(failure)) => rsx! {
-                    p { class: "error", role: "alert", {Text::IssuesDetailLoadFailed.get(l)} " " "{failure_text(l, failure)}" }
-                },
-                Some(Ok(found)) => rsx! {
+            {Loaded::of(l, detail).lead(Text::IssuesDetailLoadFailed.get(l)).show(|found| rsx! {
                     IssueSheet { lang: l, detail: found.clone() }
                     super::IssueTickets { issue: id, reference: found.issue.ticket_ref.clone(), url: found.issue.ticket_url.clone(),
                         on_changed: move |()| detail.restart() }
@@ -808,8 +786,7 @@ pub fn IssueDetail(id: i64) -> Element {
                     } else {
                         p { class: "muted", {Text::IssuesReadsOnly.get(l)} }
                     }
-                },
-            }
+                })}
         }
     }
 }

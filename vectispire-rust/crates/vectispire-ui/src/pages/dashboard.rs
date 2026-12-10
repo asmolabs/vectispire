@@ -3,12 +3,10 @@
 //! and the grades' distribution. **No figure is computed here**: each is the server's, narrowed to the
 //! reader, so the home page and the detail screens cannot disagree.
 
-use super::failure_text;
-use crate::api::Api;
+use super::{Loaded, use_api};
 use crate::app::{Route, use_lang};
 use crate::i18n::posture::{self as words, Words};
 use crate::i18n::{Lang, fill};
-use crate::session::use_session;
 use dioxus::prelude::*;
 use std::collections::BTreeMap;
 use vectispire_domain::api::ViolationView;
@@ -231,44 +229,18 @@ pub fn GradeDistribution(lang: Lang, portfolio: PortfolioScorecard) -> Element {
 #[component]
 pub fn Dashboard() -> Element {
     let l = use_lang()();
-    let session = use_session();
-    let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
     let mut days = use_signal(|| 90_u32);
-    let overview = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.dashboard(&token).await }
-        }
+    let overview = use_api(move |api, token| async move { api.dashboard(&token).await });
+    let trends = use_api(move |api, token| {
+        let days = days();
+        async move { api.trends(&token, days).await }
     });
-    let trends = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            let days = days();
-            async move { api.trends(&token, days).await }
-        }
-    });
-    let portfolio = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.portfolio(&token).await }
-        }
-    });
+    let portfolio = use_api(move |api, token| async move { api.portfolio(&token).await });
     rsx! {
         section {
             h1 { {crate::i18n::Text::MenuDashboard.get(l)} }
             p { class: "subtitle", {Words::DashboardSubtitle.get(l)} }
-            match &*overview.read() {
-                None => rsx! { p { {Words::Loading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert",
-                    {Words::LoadFailed.get(l)} " " {failure_text(l, failure)} } },
-                Some(Ok(overview)) => rsx! {
+            {Loaded::of(l, overview).lead(Words::LoadFailed.get(l)).show(|overview| rsx! {
                     PostureBanner { lang: l, posture: overview.posture }
                     div { class: "cards",
                         div { class: "card",
@@ -277,11 +249,7 @@ pub fn Dashboard() -> Element {
                         }
                         div { class: "card",
                             h2 { {Words::ScorecardsTitle.get(l)} }
-                            match &*portfolio.read() {
-                                Some(Ok(portfolio)) => rsx! { GradeDistribution { lang: l, portfolio: portfolio.clone() } },
-                                Some(Err(failure)) => rsx! { p { class: "error", {failure_text(l, failure)} } },
-                                None => rsx! { p { {Words::Loading.get(l)} } },
-                            }
+                            {Loaded::of(l, portfolio).show(|portfolio| rsx! { GradeDistribution { lang: l, portfolio: portfolio.clone() } })}
                         }
                         div { class: "card wide",
                             h2 { {Words::TrendTitle.get(l)} }
@@ -293,11 +261,7 @@ pub fn Dashboard() -> Element {
                                     }
                                 }
                             }
-                            match &*trends.read() {
-                                Some(Ok(trends)) => rsx! { TrendChart { lang: l, trends: trends.clone() } },
-                                Some(Err(failure)) => rsx! { p { class: "error", {failure_text(l, failure)} } },
-                                None => rsx! { p { {Words::Loading.get(l)} } },
-                            }
+                            {Loaded::of(l, trends).show(|trends| rsx! { TrendChart { lang: l, trends: trends.clone() } })}
                         }
                         div { class: "card",
                             FailingTargets { lang: l, rows: overview.failing.clone() }
@@ -306,8 +270,7 @@ pub fn Dashboard() -> Element {
                             RecentScans { lang: l, rows: overview.recent_scans.clone() }
                         }
                     }
-                },
-            }
+                })}
         }
     }
 }

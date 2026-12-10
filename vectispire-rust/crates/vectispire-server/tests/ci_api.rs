@@ -44,6 +44,7 @@ enum As<'a> {
 struct App {
     router: Router,
     db: Database,
+    state: AppState,
 }
 
 struct Reply {
@@ -68,9 +69,9 @@ impl App {
             vectispire_server::outbound::Outbound::unrestricted(),
         )
         .expect("state");
-        let router =
-            router(state, None).layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
-        Self { router, db }
+        let router = router(state.clone(), None)
+            .layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
+        Self { router, db, state }
     }
 
     async fn account(&self, name: &str, role: Role) -> i64 {
@@ -513,6 +514,87 @@ async fn a_key_that_is_nobody_is_refused_as_anonymous() {
         app.get("/api/v1/issues", As::Bearer(&valid)).await.status,
         StatusCode::OK
     );
+}
+
+/// The verification cache spares the derivation and nothing else: the row still decides on every request —
+/// a key expired or deleted after it was verified is refused at once, whatever the cache remembers, as it
+/// would be on another instance that never verified it. A token sharing the key's prefix is derived and
+/// refused; the trace of use is written once a minute.
+#[tokio::test]
+async fn a_verified_key_skips_its_derivation_and_its_row_still_decides() {
+    let app = App::new("key_cache").await;
+    let admin = app.account("admin", Role::Admin).await;
+    let key = app.key("cached", Some(admin), "read", None).await;
+    let unauthenticated = |reply: Reply| {
+        assert_eq!(
+            (reply.status, reply.body["code"].as_str()),
+            (StatusCode::UNAUTHORIZED, Some("authentication-required")),
+            "{}",
+            reply.text
+        );
+    };
+    let derived = || app.state.derivations_run();
+    let start = derived();
+
+    assert_eq!(
+        app.get("/api/v1/issues", As::Bearer(&key)).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(derived(), start + 1, "the first use is derived");
+    app.state.clock.advance(Duration::seconds(10));
+    assert_eq!(
+        app.get("/api/v1/issues", As::ApiKeyHeader(&key))
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(derived(), start + 1, "a cache hit derives nothing");
+    // The trace of use is not rewritten within the minute.
+    assert_eq!(
+        app.count("select count(*) from t_api_key where last_used_at > '2026-06-01 12:00:05'")
+            .await,
+        0
+    );
+
+    // Same prefix, another secret: derived, and refused.
+    let wrong = format!("{}{}", &key[..12], "y".repeat(key.len() - 12));
+    unauthenticated(app.get("/api/v1/issues", As::Bearer(&wrong)).await);
+    assert_eq!(derived(), start + 2);
+
+    // Expired after it was cached: refused on the next request.
+    fixtures::execute(
+        &app.db,
+        "update t_api_key set expires_at = '2026-06-01 12:00:01' where name = 'cached'",
+    )
+    .await
+    .expect("expire");
+    unauthenticated(app.get("/api/v1/issues", As::Bearer(&key)).await);
+    fixtures::execute(
+        &app.db,
+        "update t_api_key set expires_at = null where name = 'cached'",
+    )
+    .await
+    .expect("unexpire");
+
+    // Past the TTL, derived again — and the trace of use written again.
+    app.state.clock.advance(Duration::seconds(61));
+    assert_eq!(
+        app.get("/api/v1/issues", As::Bearer(&key)).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(derived(), start + 3, "a lapsed entry is derived again");
+    assert_eq!(
+        app.count("select count(*) from t_api_key where last_used_at > '2026-06-01 12:01:00'")
+            .await,
+        1
+    );
+
+    // Deleted behind this process's back — revoked by another instance: refused at once.
+    fixtures::execute(&app.db, "delete from t_api_key where name = 'cached'")
+        .await
+        .expect("revoke");
+    unauthenticated(app.get("/api/v1/issues", As::Bearer(&key)).await);
+    assert_eq!(derived(), start + 3, "a key with no row is not derived");
 }
 
 #[tokio::test]

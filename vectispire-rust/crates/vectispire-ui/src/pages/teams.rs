@@ -5,6 +5,7 @@
 
 use super::admin::{Confirm, Grantee, GrantsPanel};
 use super::failure_text;
+use super::{Loaded, use_api};
 use crate::api::{Api, ApiFailure};
 use crate::app::use_lang;
 use crate::i18n::access::AccessWords;
@@ -130,26 +131,14 @@ fn MembersPanel(
     let api = use_context::<Api>();
     let token = move || session().map(|s| s.token).unwrap_or_default();
     let id = team.id;
-    let loaded = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move {
-                let members = api.team_members(&token, id).await?;
-                let accounts = api.all_accounts(&token).await?.accounts;
-                Ok::<_, ApiFailure>((members, accounts))
-            }
-        }
+    let loaded = use_api(move |api, token| async move {
+        let members = api.team_members(&token, id).await?;
+        let accounts = api.all_accounts(&token).await?.accounts;
+        Ok::<_, ApiFailure>((members, accounts))
     });
     let mut draft = use_signal(|| None::<Vec<i64>>);
     let mut error = use_signal(|| None::<String>);
-    let content = match &*loaded.read() {
-        None => rsx! { p { {Text::CommonLoading.get(l)} } },
-        Some(Err(failure)) => rsx! {
-            p { class: "error", role: "alert", {Text::TeamsErrorReadMembers.get(l)} " " "{failure_text(l, failure)}" }
-        },
-        Some(Ok((members, accounts))) => {
+    let content = Loaded::of(l, loaded).lead(Text::TeamsErrorReadMembers.get(l)).show(|(members, accounts)| {
             let chosen = draft().unwrap_or_else(|| members.clone());
             let base = members.clone();
             let save = {
@@ -196,8 +185,7 @@ fn MembersPanel(
                 }
                 button { r#type: "button", onclick: save, {Text::CommonSave.get(l)} }
             }
-        }
-    };
+        });
     rsx! {
         section { class: "panel",
             h2 { {Text::TeamsColMembers.get(l)} " — " "{team.name}" }
@@ -274,14 +262,7 @@ pub fn Teams() -> Element {
     let session = use_session();
     let api = use_context::<Api>();
     let token = move || session().map(|s| s.token).unwrap_or_default();
-    let teams = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.teams(&token).await }
-        }
-    });
+    let teams = use_api(move |api, token| async move { api.teams(&token).await });
     let error = use_signal(|| None::<String>);
     let mut deleting = use_signal(|| None::<TeamSummary>);
     let mut editing = use_signal(|| None::<TeamSummary>);
@@ -388,11 +369,7 @@ pub fn Teams() -> Element {
                     on_confirm: confirm.clone(), on_cancel: move |()| deleting.set(None) }
             }
             {side}
-            match &*teams.read() {
-                None => rsx! { p { {Text::CommonLoading.get(l)} } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {refused(Text::TeamsErrorLoad, failure)} } },
-                Some(Ok(rows)) => rsx! { TeamTable { lang: l, rows: rows.clone(), on_action: act } },
-            }
+            {Loaded::of(l, teams).worded(|failure| refused(Text::TeamsErrorLoad, failure)).show(|rows| rsx! { TeamTable { lang: l, rows: rows.clone(), on_action: act } })}
             h2 { {if editing().is_some() { Text::TeamsHeaderRename.get(l) } else { Text::TeamsHeaderCreate.get(l) }} }
             form { onsubmit: save,
                 label { {Text::CommonName.get(l)}

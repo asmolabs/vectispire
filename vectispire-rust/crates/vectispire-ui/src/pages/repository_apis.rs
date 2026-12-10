@@ -5,6 +5,7 @@
 
 use super::admin::Confirm;
 use super::failure_text;
+use super::{Loaded, use_api};
 use crate::api::Api;
 use crate::app::use_lang;
 use crate::i18n::integrations::Words;
@@ -66,14 +67,8 @@ pub fn RepositoryApisPage(id: i64) -> Element {
     let may_purge = session()
         .and_then(|s| s.role())
         .is_some_and(vectispire_domain::role::Role::can_write_governance);
-    let mut overview = use_resource({
-        let api = api.clone();
-        move || {
-            let api = api.clone();
-            let token = token();
-            async move { api.repository_apis(&token, id).await }
-        }
-    });
+    let mut overview =
+        use_api(move |api, token| async move { api.repository_apis(&token, id).await });
     let mut document = use_signal(|| None::<String>);
     let mut purging = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
@@ -116,10 +111,7 @@ pub fn RepositoryApisPage(id: i64) -> Element {
                     on_cancel: move |()| purging.set(false),
                 }
             }
-            match &*overview.read() {
-                None => rsx! { p { "…" } },
-                Some(Err(failure)) => rsx! { p { class: "error", role: "alert", {Words::ApisErrorLoad.get(l)} " " "{failure_text(l, failure)}" } },
-                Some(Ok(overview)) => rsx! {
+            {Loaded::of(l, overview).lead(Words::ApisErrorLoad.get(l)).show(|overview| rsx! {
                     p { {fill(Words::ApisSummary.get(l), &[
                         ("total", &overview.summary.total_endpoints.to_string()),
                         ("public", &overview.summary.public_endpoints.to_string()),
@@ -135,8 +127,7 @@ pub fn RepositoryApisPage(id: i64) -> Element {
                             li { key: "{contract.id}", code { "{contract.contract_path}" } " " {contract.title.clone().unwrap_or_default()} " " {contract.version.clone().unwrap_or_default()} }
                         } }
                     }
-                },
-            }
+                })}
             button { r#type: "button", onclick: show, {Words::ApisShowDocument.get(l)} }
             if may_purge { button { r#type: "button", class: "danger", onclick: move |_| purging.set(true), {Words::ApisPurge.get(l)} } }
             if let Some(text) = document() { pre { code { "{text}" } } }
@@ -180,19 +171,8 @@ pub fn DuplicateGroups(lang: Lang, groups: Vec<DuplicateTarget>) -> Element {
 #[component]
 pub fn Duplicates() -> Element {
     let l = use_lang()();
-    let session = use_session();
-    let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
-    let groups = use_resource(move || {
-        let api = api.clone();
-        let token = token();
-        async move { api.duplicate_repositories(&token).await }
-    });
-    match &*groups.read() {
-        Some(Ok(groups)) => rsx! { DuplicateGroups { lang: l, groups: groups.clone() } },
-        Some(Err(failure)) => {
-            rsx! { p { class: "error", role: "alert", "{failure_text(l, failure)}" } }
-        }
-        None => rsx! {},
-    }
+    let groups = use_api(move |api, token| async move { api.duplicate_repositories(&token).await });
+    Loaded::of(l, groups)
+        .pending(rsx! {})
+        .show(|groups| rsx! { DuplicateGroups { lang: l, groups: groups.clone() } })
 }

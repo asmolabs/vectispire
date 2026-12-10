@@ -1,7 +1,7 @@
 //! The OWASP screens' calls: the grid, its CSV and its weekly record, a category's declaration, and a
 //! repository's model-written report.
 
-use super::{Api, ApiFailure, ApiResult};
+use super::{Api, ApiResult};
 use vectispire_domain::compliance::soa::{Declaration, DeclarationRequest};
 use vectispire_domain::owasp::coverage::DeclaredGrid;
 use vectispire_domain::owasp::review::Report;
@@ -52,29 +52,14 @@ impl Api {
         scope: OwaspScope,
         language: &str,
     ) -> ApiResult<String> {
-        let failed = |status: u16, detail: String| ApiFailure {
-            status,
-            code: None,
-            detail,
-        };
-        let response = self
-            .http
-            .get(self.url(&format!(
+        self.text(
+            self.http.get(self.url(&format!(
                 "/api/v1/owasp/coverage/export.csv?language={language}{}",
                 scope.query(false)
-            )))
-            .bearer_auth(token)
-            .send()
-            .await
-            .map_err(|e| failed(0, e.to_string()))?;
-        let status = response.status().as_u16();
-        if !(200..300).contains(&status) {
-            return Err(failed(status, String::new()));
-        }
-        response
-            .text()
-            .await
-            .map_err(|e| failed(status, e.to_string()))
+            ))),
+            token,
+        )
+        .await
     }
 
     pub async fn declare_owasp(

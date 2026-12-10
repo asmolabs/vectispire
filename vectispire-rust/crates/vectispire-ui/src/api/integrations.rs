@@ -1,7 +1,7 @@
 //! The integrations' calls: the registry, the forge connections with their discoveries, selection and import,
 //! the tickets on an issue, a repository's API surface and the repositories filed twice.
 
-use super::{Api, ApiFailure, ApiResult};
+use super::{Api, ApiResult};
 use serde::Serialize;
 use uuid::Uuid;
 use vectispire_domain::api_inventory::RepositoryApis;
@@ -221,38 +221,13 @@ impl Api {
 
     /// The synthesized OpenAPI document, as the server wrote it — shown, never parsed.
     pub async fn openapi_document(&self, token: &str, repository: i64) -> ApiResult<String> {
-        let response = self
-            .http
-            .get(self.url(&format!(
+        self.text(
+            self.http.get(self.url(&format!(
                 "/api/v1/repositories/{repository}/apis/export/openapi"
-            )))
-            .bearer_auth(token)
-            .send()
-            .await
-            .map_err(|e| ApiFailure {
-                status: 0,
-                code: None,
-                detail: e.to_string(),
-            })?;
-        let status = response.status().as_u16();
-        let text = response.text().await.unwrap_or_default();
-        if (200..300).contains(&status) {
-            return Ok(text);
-        }
-        Err(
-            match serde_json::from_str::<vectispire_domain::problem::Problem>(&text) {
-                Ok(problem) => ApiFailure {
-                    status,
-                    code: problem.code,
-                    detail: problem.detail.unwrap_or_default(),
-                },
-                Err(_) => ApiFailure {
-                    status,
-                    code: None,
-                    detail: text.chars().take(200).collect(),
-                },
-            },
+            ))),
+            token,
         )
+        .await
     }
 
     pub async fn duplicate_repositories(&self, token: &str) -> ApiResult<Vec<DuplicateTarget>> {

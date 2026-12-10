@@ -1506,3 +1506,118 @@ async fn two_instances_hitting_one_window_share_its_count() {
         1
     );
 }
+
+/// An append whose caller stops waiting — a handler dropped by its client's disconnect, a job aborted at
+/// shutdown — is written all the same: polled once, dropped, and the entry is there.
+#[tokio::test]
+async fn an_audit_append_dropped_by_its_caller_is_written() {
+    let db = migrated("audit_detached").await;
+    let writer = audit::AuditWriter::new();
+    let record = audit::Record::new(AuditOperation::SettingUpdated, "k", "detached").by("tester");
+    let at = Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant");
+    let mut append = Box::pin(writer.append(&db, &record, at));
+    tokio::select! {
+        biased;
+        _ = &mut append => panic!("an append cannot be done at its first poll"),
+        () = std::future::ready(()) => {}
+    }
+    drop(append);
+    let mut written = 0;
+    for _ in 0..200 {
+        written = fixtures::scalar(
+            &db,
+            "select count(*) from t_audit_log where description = 'detached'",
+        )
+        .await
+        .expect("count");
+        if written == 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(written, 1, "the entry was cut with its caller");
+}
+
+/// A pool with no free connection within its acquire timeout is `Busy::PoolExhausted` — what the server
+/// answers 503 with `Retry-After` — not an opaque database error.
+#[tokio::test]
+async fn an_exhausted_pool_is_busy() {
+    let db = migrated("pool_exhausted").await;
+    drop(db);
+    let url = sibling(&server_url(), "vectispire_rust_pool_exhausted");
+    let one = Database::connect_with(
+        &url,
+        vectispire_storage::PoolSettings {
+            max_connections: 1,
+            acquire_timeout: std::time::Duration::from_millis(200),
+            statement_timeout: None,
+        },
+    )
+    .await
+    .expect("a pool of one");
+    let held = match one.pool() {
+        vectispire_storage::Pool::MySql(pool) => {
+            Box::new(pool.acquire().await.expect("held")) as Box<dyn std::any::Any + Send>
+        }
+        vectispire_storage::Pool::Postgres(pool) => Box::new(pool.acquire().await.expect("held")),
+    };
+    let refused = one.ping().await.expect_err("no connection is free");
+    assert!(
+        matches!(
+            refused,
+            vectispire_storage::StorageError::Busy(vectispire_storage::Busy::PoolExhausted)
+        ),
+        "{refused:?}"
+    );
+    drop(held);
+    one.ping().await.expect("free again");
+}
+
+/// The serving pool's statement timeout is set on each connection it opens — PostgreSQL's
+/// `statement_timeout`, MySQL's `max_execution_time` — and a statement past it is `Busy::StatementTimedOut`.
+/// A pool opened by `connect` (the migrations') has none.
+#[tokio::test]
+async fn the_statement_timeout_is_set_on_connect_and_cuts_a_runaway_query() {
+    let db = migrated("statement_timeout").await;
+    let engine = db.engine();
+    drop(db);
+    let url = sibling(&server_url(), "vectispire_rust_statement_timeout");
+    let bounded = Database::connect_with(
+        &url,
+        vectispire_storage::PoolSettings {
+            statement_timeout: Some(std::time::Duration::from_millis(300)),
+            ..vectispire_storage::PoolSettings::unbounded(2)
+        },
+    )
+    .await
+    .expect("a bounded pool");
+    let unbounded = Database::connect(&url, 1).await.expect("an unbounded pool");
+    let setting = match engine {
+        Engine::MySql => "select cast(@@session.max_execution_time as signed)",
+        Engine::Postgres => {
+            "select cast(extract(epoch from cast(current_setting('statement_timeout') as interval)) * 1000 as bigint)"
+        }
+    };
+    assert_eq!(
+        fixtures::scalar(&bounded, setting).await.expect("read"),
+        300
+    );
+    assert_eq!(
+        fixtures::scalar(&unbounded, setting).await.expect("read"),
+        0
+    );
+    // A product of the catalogue with itself, three times: billions of rows, never finished in 300 ms.
+    let runaway = "select count(*) from information_schema.columns a cross join information_schema.columns b cross join information_schema.columns c";
+    let started = std::time::Instant::now();
+    let cut = fixtures::scalar(&bounded, runaway)
+        .await
+        .expect_err("cut by the timeout");
+    assert!(
+        matches!(
+            cut,
+            vectispire_storage::StorageError::Busy(vectispire_storage::Busy::StatementTimedOut)
+        ),
+        "{cut:?}"
+    );
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+}
