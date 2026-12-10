@@ -136,6 +136,40 @@ route répond `413`, par un document de problème dont le `detail` donne la limi
 | `VECTISPIRE_MAX_BODY_CHECKLIST_TEMPLATE_IMPORT` | `10MB` | `POST /api/v1/checklist-templates/{slug}/versions` — le classeur de checklist d'une organisation, lu en entier et borné de nouveau une fois décompressé |
 | `VECTISPIRE_MAX_BODY_SBOM_IMPORT` | `32MB` | `POST /api/v1/repositories/{id}/build-sbom-imports` — le SBOM CycloneDX d'un build, quelques mégaoctets pour un gros build multi-modules ; relu jusqu'à 50 000 composants — voir [Importer le SBOM d'un build](../administration/plugins.md#importer-le-sbom-dun-build) |
 
+## Antivirus {#antivirus}
+
+**Vectispire 2.0 (Rust).** Le `clamd` de ClamAV analyse chaque fichier téléversé avant que Vectispire ne le
+lise ou ne l'enregistre : preuves et classeurs de checklist, imports SARIF, de couverture, de rapports de
+tests et de SBOM de build, documents VEX, et chaque fichier d'un jeu de règles. Un fichier où il trouve un
+logiciel malveillant est refusé en `422` avec le code de problème `upload-infected`, qui nomme la
+signature ; rien n'est enregistré, et le refus est audité `UPLOAD_INFECTED` et transmis au
+[SIEM](../integrations/siem.fr.md#catalogue-des-evenements) comme `VECTI-SEC-041`. Les résultats de l'agent
+lui-même et les événements du webhook des gestionnaires de tickets ne sont pas des fichiers choisis par
+quelqu'un, et ne sont pas analysés.
+
+| Variable | Défaut | Notes |
+|---|---|---|
+| `VECTISPIRE_CLAMAV_ADDRESS` | *aucun* | L'adresse TCP de clamd, `hôte:port` (`clamav:3310` ; le port vaut 3310 par défaut, une adresse IPv6 entre crochets). Non définie, les téléversements sont enregistrés sans analyse et chaque démarrage l'écrit au journal. Une URL, un chemin ou un port invalide arrête le démarrage. Le fichier compose livré lance un service `clamav` et la définit ; déclarez-la vide dans `.env` pour s'en passer. |
+| `VECTISPIRE_CLAMAV_CONNECT_TIMEOUT` | `5s` | Le temps accordé à une connexion à clamd. |
+| `VECTISPIRE_CLAMAV_SCAN_TIMEOUT` | `50s` | Le temps accordé à tout l'échange d'un fichier avec clamd — sous le délai de 60 secondes d'une requête, pour qu'un clamd lent soit signalé comme l'antivirus. |
+
+**Elle échoue fermée une fois définie.** Au démarrage, Vectispire envoie `PING` à clamd, puis un flux aussi
+long que le plus grand téléversement qu'il accepte (32 Mio) : il **refuse de démarrer** quand clamd ne répond
+pas, quand son `StreamMaxLength` est inférieur, ou — avec `AlertExceedsMax yes` — quand son `MaxFileSize` ou
+son `MaxScanSize` l'est. Une instance en marche dont clamd cesse de répondre, répond une erreur ou dépasse le
+délai refuse chaque téléversement en `503` avec le code `antivirus-unavailable`, et n'enregistre rien ; la
+cause est au journal. La sonde de santé n'interroge pas clamd : tout sauf les téléversements continue de
+fonctionner.
+
+**clamd n'a ni TLS ni authentification** : chaque fichier lui parvient en clair, il appartient donc au
+réseau privé du plan de contrôle, jamais publié. Son adresse doit se résoudre en une adresse privée ou de
+bouclage — la garde sortante refuse une adresse publique, ainsi que la base de données et le démon de
+conteneurs de Vectispire, au démarrage et à chaque connexion. Configurez clamd avec `AlertExceedsMax yes`
+(`CLAMD_CONF_AlertExceedsMax` dans l'image `clamav/clamav`) pour qu'un fichier qu'il n'analyserait pas en
+entier soit refusé plutôt que laissé passer. Un document qui cite une signature en entier — le rapport SARIF
+d'un dépôt d'analyse de logiciels malveillants, par exemple — est refusé lui aussi : c'est le prix d'une
+analyse de chaque fichier.
+
 ## Clonage
 
 | Variable | Défaut | Notes |

@@ -96,6 +96,27 @@ pub async fn upload(
     Body(body): Body<UploadRequest>,
 ) -> ApiResult<(StatusCode, Json<Uploaded>)> {
     let set = AcceptedSet::try_from(&body)?;
+    // Each file's content, as Semgrep will be handed it — not the JSON that carried it, whose escapes would hide a
+    // signature — and each on its own.
+    let files: Vec<crate::antivirus::File<'_>> = set
+        .files
+        .iter()
+        .filter_map(|file| {
+            file.content
+                .as_deref()
+                .map(|content| crate::antivirus::File {
+                    name: file.original_name.as_deref(),
+                    content: content.as_bytes(),
+                })
+        })
+        .collect();
+    crate::antivirus::screen(
+        &state,
+        &caller,
+        &crate::antivirus::Upload::new(crate::antivirus::UploadKind::RuleSet, set.name.as_str()),
+        &files,
+    )
+    .await?;
     let files = set.files_json().map_err(|e| ApiError::internal(&e))?;
     let id = store::store(
         &state.db,

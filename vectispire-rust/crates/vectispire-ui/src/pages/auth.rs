@@ -229,6 +229,9 @@ pub fn SessionNoticeLine(lang: Lang, notice: Option<SessionNotice>) -> Element {
         Some(SessionNotice::Expired) => rsx! {
             p { class: "notice", role: "status", {ShellWords::SessionExpired.get(lang)} }
         },
+        Some(SessionNotice::SignInAgain) => rsx! {
+            p { class: "notice", role: "status", {AccessWords::MfaSignInAgain.get(lang)} }
+        },
         None => rsx! {},
     }
 }
@@ -479,6 +482,7 @@ pub fn ChangePassword() -> Element {
                 .await
             {
                 Ok(_) => {
+                    // An administrator's enrolment comes next, if it is owed: `second_factor_required` stays.
                     let mut user = signed_in.user.clone();
                     user.must_change_password = false;
                     session.set(Some(Session {

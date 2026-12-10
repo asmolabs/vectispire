@@ -1,5 +1,7 @@
 //! The first account, from `VECTISPIRE_BOOTSTRAP_USERNAME`/`_PASSWORD`, when there is none: a SUPERUSER
-//! that must change its password at first sign-in — Java's `BootstrapService`.
+//! that must change its password at first sign-in — Java's `BootstrapService` — and then, an administrator
+//! like any other, enrol a second factor before its session administers anything (ASVS V6.3.3,
+//! `session::Standing`).
 //!
 //! **The password is held to every rule a password set on a screen is** (`NewPassword::parse`: length,
 //! the common list, the context words). Java checks the length and, refused, logs an error and starts
@@ -59,7 +61,7 @@ pub async fn first_account(
         .await
         .map_err(|_| BootstrapRefused::Hash)?;
     if users::create_first(&state.db, &username, &hash, state.clock.now()).await? {
-        tracing::info!(%username, "SUPERUSER account created — password change required at first login");
+        tracing::info!(%username, "SUPERUSER account created — password change and second factor required at first sign-in");
         Ok(Bootstrapped::Created)
     } else {
         Ok(Bootstrapped::AccountsExist)

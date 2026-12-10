@@ -1038,6 +1038,50 @@ async fn the_operators_switches_decide_the_binding() {
     );
 }
 
+/// An administrator signs on with the provider's second factor, or not at all (ASVS V6.3.3): a sign-on never
+/// asks for the local code, so a local factor could not stand in for it. Refused before anything is bound,
+/// audited in its own words, said to the screen as `mfa_required`; stated, the session it opens administers.
+#[tokio::test]
+async fn an_administrator_signs_on_only_with_the_providers_second_factor() {
+    let provider = Provider::start().await;
+    let app = App::new(
+        "administrator",
+        SignOnSettings {
+            link: LinkRules {
+                by_claim: true,
+                claim: LinkClaim::Username,
+                privileged: true,
+            },
+            ..settings(&provider)
+        },
+    )
+    .await;
+    app.account("alice", Role::Admin).await;
+    provider.script().claims = json!({"amr": ["pwd"]});
+    refused_with(&app, &provider, "mfa_required").await;
+    assert_eq!(app.bound_subject("alice").await, ["-"], "nothing bound");
+    assert_eq!(app.sessions().await, 0, "no hand-off");
+    assert_eq!(
+        app.audited("LOGIN_FAILURE").await,
+        [
+            "subject-alice | - | 10.0.0.7 | Single sign-on refused: This account is an administrator's, and an administrator signs in with a second factor: the identity provider stated none for this sign-on."
+        ]
+    );
+
+    provider.script().claims = json!({"amr": ["pwd", "otp"]});
+    let landing = app.sign_on(&provider, None).await;
+    assert_eq!(landing.location, "/login?sso=complete");
+    let (status, exchanged) = app.exchange(&landing.handoff().expect("hand-off")).await;
+    assert_eq!(status, StatusCode::OK, "{exchanged}");
+    assert_eq!(exchanged["user"]["secondFactorRequired"], false);
+    let session = exchanged["token"].as_str().expect("a session").to_owned();
+    assert_eq!(
+        app.get("/api/v1/users", None, Some(&session)).await.0,
+        StatusCode::OK,
+        "the provider's second factor is the session's"
+    );
+}
+
 // ---- the callback is this browser's --------------------------------------------------------------
 
 /// Spring's `OAuth2LoginAuthenticationFilter`: the state, bound to the session that started the request, and

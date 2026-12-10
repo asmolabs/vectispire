@@ -1,0 +1,23 @@
+# `agent-tls` in docker-compose.yml (profile `with-agent`): TLS for the agent's link, the agent's routes
+# behind it. A file rather than the composition's inline `content:`, because Compose writes inline
+# content into the container and so refuses it to a read-only one.
+{
+	# No admin endpoint, no configuration saved, and no certificate authority of its own: the
+	# certificate is the one `agent-tls-init` issued, and nothing is asked of an ACME server.
+	admin off
+	persist_config off
+	auto_https off
+}
+
+https://agent-tls:8443 {
+	tls /etc/agent-tls/server.pem /etc/agent-tls/server.key
+
+	# Every path either agent calls, and nothing else: the agent's network position reaches no
+	# sign-in, no administration and no SCIM through this door.
+	handle /api/v1/agent/* {
+		reverse_proxy control-plane:3180
+	}
+	handle {
+		respond 404
+	}
+}

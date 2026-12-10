@@ -132,6 +132,36 @@ is never held to the default. Past its limit a route answers `413`, as a problem
 | `VECTISPIRE_MAX_BODY_CHECKLIST_TEMPLATE_IMPORT` | `10MB` | `POST /api/v1/checklist-templates/{slug}/versions` — an organisation's checklist workbook, read whole and bounded again once inflated |
 | `VECTISPIRE_MAX_BODY_SBOM_IMPORT` | `32MB` | `POST /api/v1/repositories/{id}/build-sbom-imports` — a build's CycloneDX SBOM, a few megabytes for a large multi-module build; read again up to 50,000 components — see [Importing a build's SBOM](../administration/plugins.md#importing-a-builds-sbom) |
 
+## Antivirus {#antivirus}
+
+**Vectispire 2.0 (Rust).** ClamAV's `clamd` scans every uploaded file before Vectispire reads or stores
+it: checklist proofs and workbooks, SARIF, coverage, test-report and build-SBOM imports, VEX documents, and
+each file of a rule set. A file it finds malware in is refused with `422` and the problem code
+`upload-infected`, naming the signature; nothing is stored, and the refusal is audited `UPLOAD_INFECTED`
+and sent to the [SIEM](../integrations/siem.md#event-catalogue) as `VECTI-SEC-041`. The agent's own results
+and the tracker webhook's events are not files anybody chose, and are not scanned.
+
+| Variable | Default | Notes |
+|---|---|---|
+| `VECTISPIRE_CLAMAV_ADDRESS` | *none* | clamd's TCP address, `host:port` (`clamav:3310`; the port defaults to 3310, an IPv6 address in brackets). Unset, uploads are stored unscanned and every start logs a warning. A URL, a path or a bad port stops the start. The shipped compose file runs a `clamav` service and sets it; declare it empty in `.env` to run without one. |
+| `VECTISPIRE_CLAMAV_CONNECT_TIMEOUT` | `5s` | How long one connection to clamd is waited for. |
+| `VECTISPIRE_CLAMAV_SCAN_TIMEOUT` | `50s` | How long one file's whole exchange with clamd may take — under the 60-second request deadline, so a slow clamd is reported as the antivirus. |
+
+**It fails closed once set.** At start Vectispire sends clamd `PING`, then a stream as long as the largest
+upload it accepts (32 MiB): it **refuses to start** when clamd does not answer, when clamd's
+`StreamMaxLength` is below that, or — with `AlertExceedsMax yes` — when its `MaxFileSize` or `MaxScanSize`
+is. A running instance whose clamd stops answering, answers an error, or takes longer than the timeout
+refuses each upload with `503` and the problem code `antivirus-unavailable`, and stores nothing; the cause
+is in the log. The health probe does not report clamd: everything but uploads keeps working.
+
+**clamd has no TLS and no authentication**: every file crosses to it in clear, so it belongs on the
+control plane's private network, never published. Its address must resolve to a private or loopback
+address — the outbound guard refuses a public one, and Vectispire's own database and container daemon,
+at start and at every connection. Configure clamd with `AlertExceedsMax yes` (`CLAMD_CONF_AlertExceedsMax`
+in the `clamav/clamav` image) so that a file it would not scan whole is refused rather than passed. A
+document that quotes a signature whole — a SARIF report of a malware-analysis repository, say — is
+refused too: that is the price of scanning every file.
+
 ## Cloning
 
 | Variable | Default | Notes |

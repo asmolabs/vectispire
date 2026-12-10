@@ -960,8 +960,12 @@ async fn sign_in(
     let issued = vectispire_crypto::issue_session_token().map_err(|_| Failure::Random)?;
     let handoff = NewHandoff {
         token_hash: vectispire_crypto::handoff_hash_of(&issued.token),
+        id: vectispire_crypto::issue_session_id().map_err(|_| Failure::Random)?,
         opened_at: now,
         expires_at: now + HANDOFF_LIFETIME,
+        assurance: settings
+            .second_factor
+            .assurance(identity.amr.as_deref(), identity.acr.as_deref()),
     };
     let groups = claimed_groups(identity.groups.as_deref());
     let outcome = sign_on::sign_on(

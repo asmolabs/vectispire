@@ -1,7 +1,8 @@
 # Votre compte et le second facteur
 
 Chaque compte peut ajouter un second facteur temporel (TOTP) à sa propre connexion, depuis
-**Compte** dans la barre supérieure.
+**Compte** dans la barre supérieure — et **un administrateur le doit** (voir plus bas). La même page
+liste vos sessions.
 
 C'est distinct du MFA qu'impose votre fournisseur d'identité. Si vous vous connectez par
 [authentification unique](sso.fr.md), le second facteur est l'affaire du realm et ne se configure
@@ -24,12 +25,37 @@ propre téléphone, et vous n'auriez eu aucun code pour le retirer. Un mot de pa
 compte comme une connexion fausse, et passé le même plafond la confirmation répond `429`. Un compte qui
 ne se connecte que par le fournisseur n'a pas de mot de passe qu'il connaisse, ni l'usage de ce facteur.
 
+## Les administrateurs se connectent avec un second facteur
+
+Le mot de passe seul d'un administrateur n'administre rien (ASVS V6.3.3). Un administrateur qui n'a pas
+encore de second facteur — le premier compte créé par l'installation, un compte qui vient d'être promu,
+un compte dont un administrateur a réinitialisé le facteur — est conduit de la connexion directement à
+l'enrôlement : le secret, le mot de passe et un premier code, les codes de secours. D'ici là, cette
+session ne permet rien d'autre ; le serveur lui refuse toute autre route avec `403` et le code
+`second-factor-required`, quoi que montre l'écran.
+
+**Une fois le facteur activé, vous vous reconnectez**, avec son code. La session ouverte par le mot de
+passe est terminée par l'enrôlement plutôt que promue : elle a prouvé un mot de passe, et un facteur
+enrôlé depuis elle prouve seulement que celui qui la tenait en a choisi un — la connexion suivante
+prouve les deux, et reçoit son propre jeton.
+
+- Une promotion à un rôle d'administration ferme les sessions du compte (tout changement de rôle le
+  fait) : sa connexion suivante demande le facteur.
+- Un administrateur ne retire pas son propre facteur : l'écran ne le propose pas, et le serveur le
+  refuse. Un autre administrateur le réinitialise (voir ci-dessous) ; vous en enrôlez un nouveau à votre
+  prochaine connexion. **Gardez deux administrateurs** : un administrateur seul qui change de téléphone
+  n'a personne pour réinitialiser son facteur.
+- Un administrateur qui se connecte par le fournisseur est tenu au second facteur du fournisseur (voir
+  [authentification unique](sso.fr.md#le-second-facteur-releve-du-fournisseur)).
+- Les clés d'API ne sont pas des sessions et ne sont pas concernées : aucune route d'administration
+  n'accepte de clé.
+
 ## Privé de votre propre facteur
 
 Si le téléphone est perdu et les codes de secours avec lui, ou si un facteur que vous n'avez pas enrôlé
 est sur le compte, un administrateur le réinitialise depuis l'écran des utilisateurs : le facteur est
 retiré et vos sessions se ferment, et vous vous connectez avec votre seul mot de passe jusqu'à un nouvel
-enrôlement. Si quelqu'un d'autre a pu utiliser le compte, demandez aussi une réinitialisation du mot de
+enrôlement — un administrateur enrôle à nouveau aussitôt. Si quelqu'un d'autre a pu utiliser le compte, demandez aussi une réinitialisation du mot de
 passe — c'est elle qui révoque les clés d'API.
 
 ## Les codes de secours ne sont montrés qu'une fois
@@ -49,7 +75,7 @@ copiable.
 
 ## Retirer le facteur exige un code
 
-Courant ou de secours, et c'est le serveur qui l'exige. Sans cela, un poste laissé déverrouillé une
+Courant ou de secours, et c'est le serveur qui l'exige — et jamais celui d'un administrateur. Sans cela, un poste laissé déverrouillé une
 minute suffirait à désarmer le facteur qui protège le compte, ce qui viderait la protection de son
 sens.
 
@@ -120,6 +146,24 @@ pas depuis trente jours, ou dont l'adresse du titulaire a changé — n'a pas d'
 second facteur attend comme tout le monde tant que le budget est épuisé. Une adresse connue le reste
 après un changement ou une réinitialisation du mot de passe jusqu'au terme de ses trente jours ; elle
 reste tenue à ses propres cinq échecs.
+
+## Vos sessions
+
+**Compte → Mes sessions** liste les endroits où votre compte est connecté en ce moment (ASVS V7.5.2) :
+quand chaque session a commencé et a servi pour la dernière fois, quand elle prend fin au plus tard,
+l'adresse et le navigateur d'où elle a été ouverte, et laquelle est celle-ci. Une session y est nommée
+par un identifiant propre — jamais par son jeton, ni par l'empreinte que le serveur en garde.
+
+- **Terminer** celle que vous ne reconnaissez pas : son jeton cesse de fonctionner aussitôt.
+- **Terminer toutes les autres sessions** ne garde que celle-ci — à faire après un ordinateur partagé, ou
+  quand une session inconnue apparaît.
+- Terminer celle-ci, c'est se déconnecter.
+
+Terminer une autre session demande une connexion récente : si celle-ci a commencé il y a plus de cinq
+minutes, le serveur répond `403` avec `reauthentication-required`, et l'écran propose de se reconnecter
+— un jeton volé dans ce navigateur ne peut pas exclure son titulaire des autres. Chaque fin de session
+est dans le [journal d'audit](audit-log.fr.md) sous `SESSION_ENDED`, et signalée au SIEM comme un
+changement de compte.
 
 ## À lire aussi
 

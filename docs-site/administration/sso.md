@@ -160,6 +160,11 @@ to the client, or configure an `acr` level), set `VECTISPIRE_OIDC_REQUIRE_MFA=tr
 states no second factor is then refused, with a message that says why. The values that count are
 `VECTISPIRE_OIDC_MFA_AMR` and `VECTISPIRE_OIDC_MFA_ACR` — see [Configuration](../reference/configuration.md).
 
+**An administrator is held to it whatever that setting says** (ASVS V6.3.3): a sign-on of an
+administrative account whose token states no second factor is refused before anything is bound,
+audited, and the screen says `mfa_required`. A local TOTP cannot stand in for it, since a sign-on never
+asks for the local code. The session a stated second factor opens administers at once.
+
 ## Configuration
 
 ```bash

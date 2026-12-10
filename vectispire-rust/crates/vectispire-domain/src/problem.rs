@@ -11,6 +11,11 @@ wire_enum! {
         CredentialNotAccepted => "credential-not-accepted",
         ImportRefused => "import-refused",
         PasswordChangeRequired => "password-change-required",
+        /// An administrator's session without a second factor (ASVS V6.3.3): only the enrolment and the
+        /// sign-out are open to it; and an administrator's own factor, which is not removed.
+        SecondFactorRequired => "second-factor-required",
+        /// A gesture that asks for a recent sign-in, from a session that began too long ago (ASVS V7.5.2).
+        ReauthenticationRequired => "reauthentication-required",
         NotFound => "not-found",
         NoSuchRoute => "no-such-route",
         MethodNotAllowed => "method-not-allowed",
@@ -37,6 +42,10 @@ wire_enum! {
         AccountThrottled => "account-throttled",
         UnexpectedFailure => "unexpected-failure",
         Unavailable => "unavailable",
+        /// An uploaded file the antivirus found malware in: refused, nothing stored, the signature named.
+        UploadInfected => "upload-infected",
+        /// The antivirus is configured and could not scan an upload: refused, nothing stored (fails closed).
+        AntivirusUnavailable => "antivirus-unavailable",
     }
 }
 

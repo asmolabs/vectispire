@@ -43,6 +43,9 @@ spec:
       automountServiceAccountToken: false
       {{- end }}
       enableServiceLinks: false
+      # The drain, the 15 s its failure reports may take, and a margin (`agents.shutdown` in values.yaml):
+      # Kubernetes' default thirty killed the Rust agent mid-drain, before any scan was handed back.
+      terminationGracePeriodSeconds: {{ add .Values.agents.shutdown.drainTimeoutSeconds 15 .Values.agents.shutdown.marginSeconds }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -145,6 +148,9 @@ spec:
                 -Djavax.net.ssl.trustStore=/etc/vectispire/trust/{{ .Values.agents.trustStore.key }}
                 -Djavax.net.ssl.trustStoreType=PKCS12
                 {{- end }}
+            # The Rust agent's drain, from the value the pod's grace is computed from; Java's ignores it.
+            - name: VECTISPIRE_AGENT_DRAIN_TIMEOUT
+              value: {{ printf "%ds" (int .Values.agents.shutdown.drainTimeoutSeconds) | quote }}
             - name: VECTISPIRE_PLUGIN_REGISTRY
               value: {{ .Values.agents.pluginRegistry | quote }}
             - name: VECTISPIRE_PLUGIN_SIGNATURE_REQUIRED

@@ -175,6 +175,15 @@
         "starttls": { "type": "boolean" }
       }
     },
+    "clamav": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "address": { "type": "string" },
+        "connectTimeout": { "type": "string" },
+        "scanTimeout": { "type": "string" }
+      }
+    },
     "trustedProxies": { "type": "string" },
     "trustedProxiesWithoutNetworkPolicy": { "type": "boolean" },
     "extraEnv": { "$ref": "#/definitions/env" },
@@ -224,6 +233,7 @@
         "readiness": { "$ref": "#/definitions/probe" }
       }
     },
+    "terminationGracePeriodSeconds": { "type": "integer", "minimum": 45, "maximum": 7200 },
     "nodeSelector": { "$ref": "#/definitions/stringMap" },
     "tolerations": { "$ref": "#/definitions/objectList" },
     "affinity": { "$ref": "#/definitions/freeObject" },
@@ -255,6 +265,15 @@
         "pluginSignatureRequired": { "type": "boolean" },
         "extraEnv": { "$ref": "#/definitions/env" },
         "resources": { "$ref": "#/definitions/freeObject" },
+        "shutdown": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["drainTimeoutSeconds", "marginSeconds"],
+          "properties": {
+            "drainTimeoutSeconds": { "type": "integer", "minimum": 1, "maximum": 1800 },
+            "marginSeconds": { "type": "integer", "minimum": 0, "maximum": 600 }
+          }
+        },
         "executor": { "type": "string", "enum": ["dind", "kubernetes"] },
         "kubernetes": {
           "type": "object",

@@ -9,7 +9,7 @@ use dioxus::prelude::*;
 use vectispire_domain::api::UserSummary;
 use vectispire_ui::api::Api;
 use vectispire_ui::i18n::Lang;
-use vectispire_ui::pages::{ChangePassword, Login};
+use vectispire_ui::pages::{ChangePassword, Login, RequiredSecondFactor};
 use vectispire_ui::session::{NoticeSignal, Session, SessionNotice, SessionSignal};
 
 #[derive(Props, Clone, PartialEq)]
@@ -27,17 +27,23 @@ fn Host(props: HostProps) -> Element {
             username: "admin".into(),
             display_name: None,
             role: "SUPERUSER".into(),
-            must_change_password: true,
+            must_change_password: props.screen != "enrol",
             mfa_enabled: false,
+            second_factor_required: props.screen == "enrol",
         },
     });
     use_context_provider::<SessionSignal>(|| Signal::new(session));
-    let notice = (props.screen == "expired").then_some(SessionNotice::Expired);
+    let notice = match props.screen {
+        "expired" => Some(SessionNotice::Expired),
+        "again" => Some(SessionNotice::SignInAgain),
+        _ => None,
+    };
     use_context_provider::<NoticeSignal>(|| Signal::new(notice));
     use_context_provider(|| Signal::new(props.lang));
     use_context_provider(Api::default);
     match props.screen {
-        "login" | "expired" => rsx! { Login {} },
+        "login" | "expired" | "again" => rsx! { Login {} },
+        "enrol" => rsx! { RequiredSecondFactor {} },
         _ => rsx! { ChangePassword {} },
     }
 }
@@ -65,6 +71,35 @@ fn the_sign_in_says_the_session_expired_when_it_did() {
     assert!(fr.contains("Votre session a expiré"), "{fr}");
     let plain = render(Lang::En, false, "login");
     assert!(!plain.contains("expired"), "{plain}");
+}
+
+/// An administrator signed in without a second factor sees its enrolment and the sign-out, nothing else, in
+/// both languages; once it is on, the sign-in says to come back with the code.
+#[test]
+fn an_administrator_without_a_second_factor_is_taken_to_its_enrolment() {
+    let en = render(Lang::En, true, "enrol");
+    assert!(
+        en.contains("A second factor is required")
+            && en.contains("Administrators sign in with a second factor")
+            && en.contains("Turn on the second factor")
+            && en.contains("Sign out"),
+        "{en}"
+    );
+    let fr = render(Lang::Fr, true, "enrol");
+    assert!(
+        fr.contains("Un second facteur est requis") && fr.contains("Activer le second facteur"),
+        "{fr}"
+    );
+    let again = render(Lang::En, false, "again");
+    assert!(
+        again.contains("Your second factor is on. Sign in again with its code."),
+        "{again}"
+    );
+    let encore = render(Lang::Fr, false, "again");
+    assert!(
+        encore.contains("Votre second facteur est activé"),
+        "{encore}"
+    );
 }
 
 #[test]

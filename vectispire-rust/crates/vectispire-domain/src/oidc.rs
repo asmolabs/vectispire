@@ -28,6 +28,7 @@
 pub mod id_token;
 
 use crate::role::Role;
+use crate::session::Assurance;
 use crate::text::{is_java_blank, java_trim};
 use std::collections::BTreeSet;
 
@@ -95,6 +96,10 @@ pub enum SignOnRefused {
     )]
     MfaRequired,
     #[error(
+        "This account is an administrator's, and an administrator signs in with a second factor: the identity provider stated none for this sign-on."
+    )]
+    AdministratorWithoutSecondFactor,
+    #[error(
         "The identity provider returned no email address it has verified, and an account is linked by a verified email only unless the realm controls usernames (vectispire.oidc.realm-controls-usernames)."
     )]
     NoVerifiedEmail,
@@ -113,7 +118,7 @@ impl SignOnRefused {
             Self::Deactivated => Refusal::Deactivated,
             Self::NoUsername => Refusal::NoUsername,
             Self::UnverifiedEmail => Refusal::UnverifiedEmail,
-            Self::MfaRequired => Refusal::MfaRequired,
+            Self::MfaRequired | Self::AdministratorWithoutSecondFactor => Refusal::MfaRequired,
             Self::NoVerifiedEmail => Refusal::NoVerifiedEmail,
         }
     }
@@ -275,6 +280,20 @@ pub enum Link {
 }
 
 impl Candidate<'_> {
+    /// **An administrator signs on with the provider's second factor, or not at all** (ASVS V6.3.3). A
+    /// sign-on skips the local TOTP by design — the provider authenticates —, so a local factor enrolled
+    /// later would never be asked for on this way in: the provider's statement is the only second factor
+    /// a federated session can carry. Asked before anything is bound.
+    ///
+    /// # Errors
+    /// [`SignOnRefused::AdministratorWithoutSecondFactor`].
+    pub const fn admits(&self, stated: Assurance) -> Result<(), SignOnRefused> {
+        match (self.role.is_administrative(), stated) {
+            (true, Assurance::Password) => Err(SignOnRefused::AdministratorWithoutSecondFactor),
+            _ => Ok(()),
+        }
+    }
+
     /// An account bound to the subject: it signs in while it is active. **A deactivated account stays
     /// out, whatever the realm says** — otherwise disabling an account would mean nothing for those that
     /// sign on, which is all of them once single sign-on is on.
@@ -378,6 +397,12 @@ impl SecondFactorPolicy {
         } else {
             None
         }
+    }
+
+    /// What the sign-on proved, for the session it opens: a second factor only when the token states one.
+    #[must_use]
+    pub fn assurance(&self, amr: Option<&[String]>, acr: Option<&str>) -> Assurance {
+        Assurance::from_flag(self.evidence(amr, acr).is_some())
     }
 
     /// The audit entry's words on the second factor, or the refusal when one is required and none stated.
@@ -558,6 +583,21 @@ mod tests {
             Err(SignOnRefused::Deactivated)
         );
         assert_eq!(SignOnRefused::Lowered.code(), Refusal::Privileged);
+        // An administrator signs on with the provider's second factor; nobody else needs it here.
+        for role in Role::ALL.iter().copied() {
+            let found = Candidate { role, ..plain() };
+            assert_eq!(found.admits(Assurance::SecondFactor), Ok(()), "{role}");
+            let expected = if role.is_administrative() {
+                Err(SignOnRefused::AdministratorWithoutSecondFactor)
+            } else {
+                Ok(())
+            };
+            assert_eq!(found.admits(Assurance::Password), expected, "{role}");
+        }
+        assert_eq!(
+            SignOnRefused::AdministratorWithoutSecondFactor.code(),
+            Refusal::MfaRequired
+        );
         assert_eq!(SignOnRefused::NotLinked.code().wire_name(), "no_account");
     }
 

@@ -17,6 +17,7 @@ use std::collections::BTreeSet;
 use vectispire_domain::instant::Instant;
 use vectispire_domain::oidc::{Candidate, Claimed, Link, LinkRules, SignOnRefused, Subject};
 use vectispire_domain::role::Role;
+use vectispire_domain::session::{Assurance, SessionId};
 use vectispire_domain::text::truncate_utf16;
 
 /// The channel single sign-on's memberships are marked with (`TeamMemberEntity.Origin.OIDC`): the
@@ -42,8 +43,13 @@ pub struct SignOn<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewHandoff {
     pub token_hash: String,
+    /// Every row of `t_session` has one; a hand-off's is never shown.
+    pub id: SessionId,
     pub opened_at: Instant,
     pub expires_at: Instant,
+    /// What the provider stated: an administrator is refused without a second factor, and the session the
+    /// hand-off is traded for carries it.
+    pub assurance: Assurance,
 }
 
 #[derive(FromRow)]
@@ -144,7 +150,11 @@ pub async fn sign_on(
             None => None,
         };
         let row = if let Some(row) = bound {
-            if let Err(refused) = row.candidate(row.role()?).signs_in() {
+            let candidate = row.candidate(row.role()?);
+            if let Err(refused) = candidate
+                .signs_in()
+                .and_then(|()| candidate.admits(request.handoff.assurance))
+            {
                 return Ok(Err(refused));
             }
             row
@@ -166,10 +176,13 @@ pub async fn sign_on(
             let Some(row) = found.filter(|row| name.is_name_of(&row.username)) else {
                 return Ok(Err(SignOnRefused::NoAccount));
             };
-            match row
-                .candidate(row.role()?)
+            let candidate = row.candidate(row.role()?);
+            // The binding's rules in Java's order, then the second factor — both before the binding: a
+            // refused sign-on binds nothing on its way out.
+            let link = candidate
                 .may_link(request.subject, request.rules)
-            {
+                .and_then(|link| candidate.admits(request.handoff.assurance).map(|()| link));
+            match link {
                 Err(refused) => return Ok(Err(refused)),
                 Ok(Link::Already) => {}
                 Ok(Link::New) => {
@@ -250,16 +263,18 @@ pub async fn sign_on(
 
         let handoff = request.handoff;
         sqlx::query(&engine.sql(
-            "insert into t_session (token_hash, user_id, created_at, last_seen_at, expires_at, user_agent, ip_address)
-             values (?, ?, ?, ?, ?, ?, ?)",
+            "insert into t_session (token_hash, public_id, user_id, created_at, last_seen_at, expires_at, user_agent, ip_address, second_factor)
+             values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         ))
         .bind(&handoff.token_hash)
+        .bind(handoff.id.as_str())
         .bind(row.id)
         .bind(handoff.opened_at.offset_date_time())
         .bind(handoff.opened_at.offset_date_time())
         .bind(handoff.expires_at.offset_date_time())
         .bind(request.origin.user_agent.map(|v| truncate_utf16(v, 255)))
         .bind(request.origin.ip_address.map(|v| truncate_utf16(v, 64)))
+        .bind(handoff.assurance.second_factor())
         .execute(&mut *transaction)
         .await?;
         transaction.commit().await?;

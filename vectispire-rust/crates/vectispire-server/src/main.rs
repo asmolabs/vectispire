@@ -1,5 +1,6 @@
 //! `vectispire` — the control plane; `vectispire migrate --from … --to …` converts a Java database
-//! into a Rust one (`vectispire_server::migration`).
+//! into a Rust one (`vectispire_server::migration`); `vectispire upgrade-schema` applies this version's
+//! migrations to its own database and exits, serving nothing.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -11,9 +12,16 @@ use vectispire_storage::{Database, migrate};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    if std::env::args().nth(1).as_deref() == Some("migrate") {
-        let code = migrate_command(std::env::args().skip(2)).await;
-        std::process::exit(i32::from(code));
+    match std::env::args().nth(1).as_deref() {
+        Some("migrate") => {
+            let code = migrate_command(std::env::args().skip(2)).await;
+            std::process::exit(i32::from(code));
+        }
+        Some(UPGRADE_SCHEMA) => {
+            let code = upgrade_schema_command(std::env::args().skip(2)).await;
+            std::process::exit(i32::from(code));
+        }
+        _ => {}
     }
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -59,6 +67,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "outbound guard ready"
     );
     let keys = custody(config.keys, config.vault, &outbound.guard).await?;
+    let antivirus = antivirus(config.antivirus, &outbound.guard).await?;
     let sign_on = config.sign_on;
     single_sign_on_warnings(&sign_on);
     let state = AppState::configured(db.clone(), clock.clone(), keys, config.scanning, outbound)?
@@ -81,7 +90,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_mail(vectispire_server::mail::Relay::from_env(clock.now())?)?
         .with_reports(report_executor(&config.reports)?)?
         .with_worker(built_in_worker(&config.worker)?)?
-        .with_pipeline(config.pipeline)?;
+        .with_pipeline(config.pipeline)?
+        .with_antivirus(antivirus)?;
     if let Some(relay) = &state.mail {
         tracing::info!(relay = ?relay, "mail relay configured");
     }
@@ -205,6 +215,93 @@ async fn migrate_command(arguments: impl Iterator<Item = String>) -> u8 {
     }
 }
 
+/// The subcommand that brings the database to this version's schema and exits.
+///
+/// **Not `migrate-…`**: `vectispire migrate` is the one-shot conversion of a Java database into a new one, run
+/// once in an installation's life with a reader on Java's side; this runs at every upgrade, on Vectispire 2's
+/// own database, in place. A name sharing that prefix would read as a variant of the conversion, and a
+/// mistyped one would run the other. "Upgrade" and "schema" are the words the operator's guide uses for the
+/// step, and the log line it waits for is the start's own: `schema up to date`.
+const UPGRADE_SCHEMA: &str = "upgrade-schema";
+
+/// `vectispire upgrade-schema`: the start's migration step alone, under the schema owner's account, so that
+/// the account allowed to change the schema never serves a request (`docs/en/SWITCH_TO_RUST.md`, "Database
+/// accounts and their privileges"). Reads the database settings and nothing else; its log on standard output,
+/// a line per outcome, as `vectispire migrate`'s. Exits 0 with the schema current, 1 when the migration or the
+/// connection failed, 2 when it refused before connecting (an argument, the settings).
+async fn upgrade_schema_command(mut arguments: impl Iterator<Item = String>) -> u8 {
+    use std::io::Write as _;
+    use vectispire_storage::migrate;
+
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()),
+        )
+        .with_writer(std::io::stderr)
+        .init();
+    let log = |line: &str| {
+        let at = vectispire_domain::instant::Instant::now().truncated_to_seconds();
+        let _ = writeln!(
+            std::io::stdout().lock(),
+            "{} {UPGRADE_SCHEMA}: {line}",
+            at.java_string()
+        );
+    };
+    if let Some(argument) = arguments.next() {
+        log(&format!(
+            "{argument:?} is not understood: `vectispire {UPGRADE_SCHEMA}` takes no argument, the database is VECTISPIRE_DB_URL with VECTISPIRE_DB_USER and VECTISPIRE_DB_PASSWORD (or VECTISPIRE_DB_PASSWORD_FILE)"
+        ));
+        return 2;
+    }
+    let url =
+        match vectispire_server::config::database_url(&|name| std::env::var(name).ok(), &|path| {
+            std::fs::read_to_string(path).ok()
+        }) {
+            Ok(url) => url,
+            Err(refused) => {
+                log(&format!("{refused}: nothing was done"));
+                return 2;
+            }
+        };
+    // As a start migrates: two connections, one holding the migration lock while the other applies the scripts,
+    // and no statement timeout — a schema change cut half-way is worse than a slow one.
+    let upgraded = async {
+        let db = Database::connect(&url, 2).await?;
+        let known = migrate::migrations(db.engine())?
+            .iter()
+            .map(|m| m.version)
+            .max();
+        let report = migrate::migrate(&db).await?;
+        Ok::<_, vectispire_storage::StorageError>((known, report))
+    }
+    .await;
+    match upgraded {
+        Ok((known, report)) => {
+            let applied = if report.applied.is_empty() {
+                "nothing to apply".to_owned()
+            } else {
+                format!("applied {:?}", report.applied)
+            };
+            let version = report.future.iter().copied().max().or(known);
+            let version = version.map_or_else(|| "none".to_owned(), |v| v.to_string());
+            log(&format!(
+                "schema up to date at version {version}: {applied}"
+            ));
+            if !report.future.is_empty() {
+                log(&format!(
+                    "the database also holds {:?}, newer than this build: a newer version migrated it, and this one starts on it as it is",
+                    report.future
+                ));
+            }
+            0
+        }
+        Err(failed) => {
+            log(&format!("the schema was not brought up to date: {failed}"));
+            1
+        }
+    }
+}
+
 /// The deployment's key custody: the local keys, or Vault Transit beside them — its key read now, and the start
 /// stopped when Vault does not answer: never a quiet fallback to the local key.
 async fn custody(
@@ -230,6 +327,31 @@ async fn custody(
         transit: Arc::new(transit),
         local: keys,
     })
+}
+
+/// The antivirus every upload is scanned by: clamd checked now — `PING`, then a stream as long as the largest upload —
+/// and the start stopped when it is configured and would not scan one; without `VECTISPIRE_CLAMAV_ADDRESS`, said
+/// once in the log.
+async fn antivirus(
+    settings: Option<vectispire_server::antivirus::clamd::ClamdSettings>,
+    guard: &vectispire_server::outbound::OutboundGuard,
+) -> Result<vectispire_server::antivirus::Antivirus, vectispire_server::antivirus::StartRefused> {
+    let Some(settings) = settings else {
+        tracing::warn!(
+            "No antivirus configured (VECTISPIRE_CLAMAV_ADDRESS): uploaded files — checklist proofs, workbooks, imports — are stored and read without a malware scan (ASVS V5.4.3 not active)."
+        );
+        return Ok(vectispire_server::antivirus::Antivirus::Off);
+    };
+    let address = settings.address();
+    let antivirus = vectispire_server::antivirus::start(Some(settings), Arc::clone(guard))
+        .await
+        .inspect_err(|refused| tracing::error!(%refused, "the antivirus stops the start"))?;
+    tracing::info!(
+        clamd = address,
+        verified_bytes = vectispire_server::antivirus::UploadKind::largest().ceiling(),
+        "antivirus: ClamAV scans every upload"
+    );
+    Ok(antivirus)
 }
 
 /// The report plugins' executor on this control plane's container endpoint — none when the built-in worker's

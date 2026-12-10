@@ -1,5 +1,5 @@
-//! The access screens' calls: the sign-in's second step, one's own second factor, the account requests
-//! of four-eyes, a team's own channel.
+//! The access screens' calls: the sign-in's second step, one's own second factor and sessions, the account
+//! requests of four-eyes, a team's own channel.
 
 use super::{Api, ApiResult};
 use crate::session::Credential;
@@ -10,6 +10,7 @@ use vectispire_domain::api::LoginResponse;
 use vectispire_domain::mfa::{
     MfaDisableRequest, MfaDisabled, MfaEnableRequest, MfaEnabled, MfaSetup, MfaVerifyRequest,
 };
+use vectispire_domain::session::{SessionId, SessionView, SessionsEnded};
 use vectispire_domain::team::{TeamSummary, WebhookRequest};
 
 /// What an account's creation or change came to: filed under four-eyes — the request — or applied —
@@ -65,6 +66,22 @@ impl Api {
         let body = MfaDisableRequest { code: Some(code) };
         self.post("/api/v1/auth/mfa/disable", &body, Some(token))
             .await
+    }
+
+    /// One's own live sessions, the newest first, the one asking marked.
+    pub async fn my_sessions(&self, token: &str) -> ApiResult<Vec<SessionView>> {
+        self.get("/api/v1/me/sessions", token).await
+    }
+
+    /// Ends one of one's own sessions — this one too, which is signing out.
+    pub async fn end_session(&self, token: &str, id: &SessionId) -> ApiResult<()> {
+        self.delete(&format!("/api/v1/me/sessions/{}", id.as_str()), token)
+            .await
+    }
+
+    /// Ends every session of one's own but this one.
+    pub async fn end_other_sessions(&self, token: &str) -> ApiResult<SessionsEnded> {
+        self.delete("/api/v1/me/sessions?others=true", token).await
     }
 
     /// Every request waiting, oldest first.

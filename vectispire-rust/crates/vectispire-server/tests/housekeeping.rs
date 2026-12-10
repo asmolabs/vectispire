@@ -343,10 +343,13 @@ async fn expired_authentication_rows_go_and_live_ones_stay() {
         literal(now() - Duration::minutes(1)),
         literal(now() + Duration::minutes(1)),
     );
-    for (hash, expires) in [("expired", &past), ("live", &future)] {
+    for (n, (hash, expires)) in [("expired", &past), ("live", &future)]
+        .into_iter()
+        .enumerate()
+    {
         app.run(&format!(
-            "insert into t_session (token_hash, user_id, created_at, last_seen_at, expires_at)
-             values ('{hash}', {account}, {past}, {past}, {expires})"
+            "insert into t_session (token_hash, public_id, user_id, created_at, last_seen_at, expires_at)
+             values ('{hash}', '{n:032}', {account}, {past}, {past}, {expires})"
         ))
         .await;
         app.run(&format!(
@@ -718,8 +721,9 @@ async fn the_maintenance_the_binary_starts_does_the_housekeeping() {
     .await
     .expect("account");
     app.run(&format!(
-        "insert into t_session (token_hash, user_id, created_at, last_seen_at, expires_at)
-         values ('expired', {account}, '2026-05-01 00:00:00', '2026-05-01 00:00:00', '2026-05-02 00:00:00')"
+        "insert into t_session (token_hash, public_id, user_id, created_at, last_seen_at, expires_at)
+         values ('expired', '{:032}', {account}, '2026-05-01 00:00:00', '2026-05-01 00:00:00', '2026-05-02 00:00:00')",
+        0
     ))
     .await;
     let late = app

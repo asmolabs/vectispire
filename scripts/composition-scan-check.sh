@@ -149,7 +149,7 @@ cleanup() {
   local status=$?
   if [ "$status" -ne 0 ]; then
     echo "── what the containers had to say"
-    "${compose[@]}" logs --no-color --tail 80 control-plane agent 2>/dev/null || true
+    "${compose[@]}" logs --no-color --tail 80 control-plane agent-tls agent 2>/dev/null || true
   fi
   if [ -z "${KEEP:-}" ]; then
     "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
@@ -295,12 +295,20 @@ volumes:
     name: !reset null
   vectispire_audit:
     name: !reset null
+  vectispire_agent_tls_ca:
+    name: !reset null
+  vectispire_agent_tls_server:
+    name: !reset null
+  vectispire_agent_tls_trust:
+    name: !reset null
 networks:
   vectispire-net:
     name: !reset null
   vectispire-db:
     name: !reset null
   vectispire-agent:
+    name: !reset null
+  vectispire-agent-tls:
     name: !reset null
   vectispire-docker:
     name: !reset null
@@ -371,9 +379,11 @@ if [ "$MODE" = agent ]; then
   signing="$({ bearer "$session"; body '{"public_key":"generate"}'; } \
     | curl -sf -K - -X PUT -H 'Content-Type: application/json' "$base/api/v1/admin/agents/$agent_id/signing-key" \
     | json 'd["privateKey"]')"
-  # From the environment rather than the `.env`: the process's own variables win over the file.
+  # From the environment rather than the `.env`: the process's own variables win over the file. The TLS
+  # front is named, though `agent` depends on it: the agent reaches the control plane only through
+  # `agent-tls`, over TLS with the private CA `agent-tls-init` makes, as the composition ships it.
   VECTISPIRE_AGENT_TOKEN="$(printf '%s' "$declared" | json 'd["secret"]')" VECTISPIRE_AGENT_SIGNING_KEY="$signing" \
-    "${compose[@]}" up -d --no-build --pull missing agent-docker-proxy agent-work-dir agent >/dev/null
+    "${compose[@]}" up -d --no-build --pull missing agent-tls-init agent-tls agent-docker-proxy agent-work-dir agent >/dev/null
 fi
 
 executor=control-plane; executor_dir="$daemon_dir/scans"

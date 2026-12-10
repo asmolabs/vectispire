@@ -29,6 +29,7 @@ use std::sync::Arc;
 use vectispire_domain::audit::{AuditOperation, verify_chain};
 use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::role::Role;
+use vectispire_domain::session::{Assurance, SessionId};
 use vectispire_domain::target::{RepositoryId, ScanTarget};
 use vectispire_domain::visibility::Visibility;
 use vectispire_storage::fixtures::{self, sibling};
@@ -320,7 +321,10 @@ async fn a_migration_refused_before_any_effect_is_retried() {
         .await
         .expect("unstaged");
     assert_eq!(
-        migrate::migrate(&db).await.expect("V4 retried").applied,
+        migrate::migrate_until(&db, 4)
+            .await
+            .expect("V4 retried")
+            .applied,
         vec![4]
     );
 
@@ -350,7 +354,10 @@ async fn a_migration_refused_before_any_effect_is_retried() {
                 .await
                 .expect("unstaged");
             assert_eq!(
-                migrate::migrate(&db).await.expect("V3 retried").applied,
+                migrate::migrate_until(&db, 4)
+                    .await
+                    .expect("V3 retried")
+                    .applied,
                 vec![3, 4]
             );
         }
@@ -638,6 +645,186 @@ async fn the_audit_chain_holds_under_concurrent_writers() {
     assert!(verify_chain(&after).broken.is_some());
 }
 
+/// A person's live sessions (ASVS V7.5.2): theirs only, the newest first, neither expired nor idle nor a
+/// hand-off; ended by the id the screen holds and only by their owner; the assurance read back as written.
+#[tokio::test]
+async fn an_accounts_live_sessions_are_listed_and_ended_by_their_owner() {
+    let db = migrated("live_sessions").await;
+    let now = Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant");
+    let alice = users::insert(&db, "alice", None, Role::User, "x", false, now)
+        .await
+        .expect("alice");
+    let bob = users::insert(&db, "bob", None, Role::User, "x", false, now)
+        .await
+        .expect("bob");
+    let open = |hash: &str, n: u8, user: i64, created: Instant, seen: Instant, ends: Instant| {
+        let db = db.clone();
+        let session = sessions::Session {
+            token_hash: hash.to_owned(),
+            id: SessionId::from_random([n; 16]),
+            user_id: user,
+            created_at: created,
+            last_seen_at: seen,
+            expires_at: ends,
+            assurance: if n == 1 {
+                Assurance::SecondFactor
+            } else {
+                Assurance::Password
+            },
+        };
+        async move {
+            sessions::insert(
+                &db,
+                &session,
+                sessions::Origin {
+                    user_agent: Some("Firefox"),
+                    ip_address: Some("192.0.2.1"),
+                },
+            )
+            .await
+            .expect("session");
+            session
+        }
+    };
+    let later = now + Duration::hours(1);
+    let older = open(
+        "a".repeat(64).as_str(),
+        1,
+        alice,
+        now - Duration::hours(2),
+        now,
+        later,
+    )
+    .await;
+    let newer = open(
+        "b".repeat(64).as_str(),
+        2,
+        alice,
+        now - Duration::hours(1),
+        now,
+        later,
+    )
+    .await;
+    // Expired, idle past the bound, another account's, a hand-off: none listed.
+    open(
+        "c".repeat(64).as_str(),
+        3,
+        alice,
+        now - Duration::hours(13),
+        now,
+        now,
+    )
+    .await;
+    open(
+        "d".repeat(64).as_str(),
+        4,
+        alice,
+        now - Duration::hours(3),
+        now - Duration::hours(2),
+        later,
+    )
+    .await;
+    let bobs = open("e".repeat(64).as_str(), 5, bob, now, now, later).await;
+    open("handoff:xyz", 6, alice, now, now, later).await;
+
+    let idle_since = now - Duration::minutes(60);
+    let listed = sessions::live(&db, alice, now, idle_since)
+        .await
+        .expect("listed");
+    assert_eq!(
+        listed.iter().map(|s| s.id.clone()).collect::<Vec<_>>(),
+        [newer.id.clone(), older.id.clone()],
+        "the newest first, nothing else"
+    );
+    assert_eq!(listed[0].user_agent.as_deref(), Some("Firefox"));
+    assert_eq!(listed[0].client_address.as_deref(), Some("192.0.2.1"));
+    assert_eq!(
+        sessions::find(&db, &older.token_hash).await.expect("find"),
+        Some(older.clone()),
+        "the id and the assurance read back"
+    );
+    assert_eq!(
+        sessions::find(&db, &newer.token_hash)
+            .await
+            .expect("find")
+            .map(|s| s.assurance),
+        Some(Assurance::Password)
+    );
+
+    // Another account's id ends nothing; the owner's ends exactly that one.
+    assert!(!sessions::end(&db, alice, &bobs.id).await.expect("end"));
+    assert!(
+        sessions::find(&db, &bobs.token_hash)
+            .await
+            .expect("find")
+            .is_some()
+    );
+    assert!(
+        !sessions::end(&db, alice, &SessionId::from_random([6; 16]))
+            .await
+            .expect("end"),
+        "a hand-off is no session to end"
+    );
+    assert!(sessions::end(&db, alice, &newer.id).await.expect("end"));
+    assert!(
+        !sessions::end(&db, alice, &newer.id).await.expect("end"),
+        "once"
+    );
+    assert_eq!(
+        sessions::live(&db, alice, now, idle_since)
+            .await
+            .expect("listed")
+            .len(),
+        1
+    );
+}
+
+/// V5 gives every session already open an id of its own — a Java database's, converted — and no second
+/// factor: an administrator signs in again once.
+#[tokio::test]
+async fn sessions_open_before_v5_are_given_an_id() {
+    let db = fresh("sessions_v5").await;
+    migrate::migrate_until(&db, 4).await.expect("up to V4");
+    fixtures::execute(
+        &db,
+        "insert into t_user (username, password, role, is_active, must_change_password, created_at, updated_at)
+         values ('alice', 'x', 'ADMIN', true, false, current_timestamp, current_timestamp)",
+    )
+    .await
+    .expect("account");
+    for hash in ["a", "b"] {
+        fixtures::execute(
+            &db,
+            &format!(
+                "insert into t_session (token_hash, user_id, created_at, last_seen_at, expires_at)
+                 select '{}', id, current_timestamp, current_timestamp, current_timestamp from t_user",
+                hash.repeat(64)
+            ),
+        )
+        .await
+        .expect("session");
+    }
+    assert_eq!(
+        migrate::migrate_until(&db, 5).await.expect("V5").applied,
+        vec![5]
+    );
+    let ids = fixtures::texts(&db, "select public_id from t_session order by token_hash")
+        .await
+        .expect("ids");
+    assert_eq!(ids.len(), 2);
+    assert!(ids.iter().all(|id| SessionId::parse(id).is_ok()), "{ids:?}");
+    assert_ne!(ids[0], ids[1]);
+    assert_eq!(
+        fixtures::scalar(
+            &db,
+            "select count(*) from t_session where second_factor = false"
+        )
+        .await
+        .expect("count"),
+        2
+    );
+}
+
 #[tokio::test]
 async fn users_sessions_and_settings() {
     let db = migrated("access").await;
@@ -679,10 +866,12 @@ async fn users_sessions_and_settings() {
 
     let session = sessions::Session {
         token_hash: "h".repeat(64),
+        id: SessionId::from_random([7; 16]),
         user_id: id,
         created_at: now,
         last_seen_at: now,
         expires_at: now + Duration::hours(12),
+        assurance: Assurance::SecondFactor,
     };
     sessions::insert(
         &db,

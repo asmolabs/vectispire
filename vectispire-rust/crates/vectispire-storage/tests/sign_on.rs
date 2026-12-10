@@ -8,6 +8,7 @@
 use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::oidc::{Claimed, LinkClaim, LinkRules, SignOnRefused, Subject};
 use vectispire_domain::role::Role;
+use vectispire_domain::session::{Assurance, SessionId};
 use vectispire_storage::sessions::Origin;
 use vectispire_storage::sign_on::{self, NewHandoff, SignOn};
 use vectispire_storage::{Database, fixtures, users};
@@ -35,11 +36,16 @@ fn claimed(name: &str) -> Claimed {
     }
 }
 
-fn handoff(hash: &str) -> NewHandoff {
+fn handoff(hash: &str, assurance: Assurance) -> NewHandoff {
+    let digest = vectispire_domain::digest::sha256(&[hash.as_bytes()]);
+    let mut id = [0_u8; 16];
+    id.copy_from_slice(&digest[..16]);
     NewHandoff {
         token_hash: hash.to_owned(),
+        id: SessionId::from_random(id),
         opened_at: now(),
         expires_at: now() + Duration::seconds(60),
+        assurance,
     }
 }
 
@@ -49,6 +55,17 @@ async fn attempt(
     who: &Claimed,
     groups: Option<&[String]>,
     hash: String,
+) -> vectispire_storage::Result<Result<String, SignOnRefused>> {
+    attempt_with(db, sub, who, groups, hash, Assurance::Password).await
+}
+
+async fn attempt_with(
+    db: &Database,
+    sub: &Subject,
+    who: &Claimed,
+    groups: Option<&[String]>,
+    hash: String,
+    assurance: Assurance,
 ) -> vectispire_storage::Result<Result<String, SignOnRefused>> {
     sign_on::sign_on(
         db,
@@ -61,7 +78,7 @@ async fn attempt(
                 ..LinkRules::default()
             },
             groups,
-            handoff: &handoff(&hash),
+            handoff: &handoff(&hash, assurance),
             origin: Origin {
                 user_agent: Some("browser"),
                 ip_address: Some("198.51.100.7"),
@@ -184,4 +201,88 @@ async fn concurrent_first_sign_ons_are_decided_under_the_lock() {
             "{outcomes:?}"
         );
     }
+}
+
+/// An administrator signs on with the provider's second factor or not at all (ASVS V6.3.3): without one the
+/// sign-on is refused before anything is written — no binding, no hand-off —, bound already or not; with
+/// one, the hand-off carries it to the session it is traded for.
+#[tokio::test]
+async fn an_administrator_signs_on_with_the_providers_second_factor() {
+    let db = migrated("administrator").await;
+    let root = users::insert(&db, "root", None, Role::Admin, "unused", false, now())
+        .await
+        .expect("account");
+    let trusting = |sub: &Subject, hash: &str, assurance| {
+        let db = db.clone();
+        let sub = sub.clone();
+        let hash = hash.to_owned();
+        async move {
+            sign_on::sign_on(
+                &db,
+                SignOn {
+                    subject: &sub,
+                    claimed: &claimed("root"),
+                    // Privileged accounts linked by the realm's usernames: only the second factor refuses.
+                    rules: LinkRules {
+                        claim: LinkClaim::Username,
+                        privileged: true,
+                        ..LinkRules::default()
+                    },
+                    groups: None,
+                    handoff: &handoff(&hash, assurance),
+                    origin: Origin {
+                        user_agent: None,
+                        ip_address: None,
+                    },
+                },
+            )
+            .await
+            .expect("decided")
+            .map(|account| account.username)
+        }
+    };
+    let bound = || async {
+        fixtures::texts(
+            &db,
+            &format!("select coalesce(keycloak_id, '-') from t_user where id = {root}"),
+        )
+        .await
+        .expect("row")
+    };
+    let rows = || async {
+        fixtures::scalar(&db, "select count(*) from t_session")
+            .await
+            .expect("count")
+    };
+    let sub = subject("subject-root");
+
+    assert_eq!(
+        trusting(&sub, "first", Assurance::Password).await,
+        Err(SignOnRefused::AdministratorWithoutSecondFactor)
+    );
+    assert_eq!(bound().await, ["-"], "nothing bound on the way out");
+    assert_eq!(rows().await, 0, "no hand-off");
+
+    assert_eq!(
+        trusting(&sub, "second", Assurance::SecondFactor).await,
+        Ok("root".to_owned())
+    );
+    assert_eq!(bound().await, ["subject-root"]);
+    assert_eq!(
+        fixtures::scalar(
+            &db,
+            "select count(*) from t_session where token_hash = 'second' and second_factor = true"
+        )
+        .await
+        .expect("count"),
+        1,
+        "the hand-off carries the provider's second factor"
+    );
+
+    // Bound now: still refused without it.
+    assert_eq!(
+        trusting(&sub, "third", Assurance::Password).await,
+        Err(SignOnRefused::AdministratorWithoutSecondFactor)
+    );
+    assert_eq!(rows().await, 1);
 }

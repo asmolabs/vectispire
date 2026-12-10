@@ -1496,6 +1496,17 @@ pub async fn attach_file(
             "The body is the proof's file, and it is empty.",
         ));
     }
+    // The one upload served back to whoever reads the checklist: scanned before it is stored (ASVS V5.4.3).
+    crate::antivirus::screen(
+        &state,
+        &caller,
+        &crate::antivirus::Upload::new(
+            crate::antivirus::UploadKind::ChecklistProof,
+            resource(&project, checklist.revision),
+        ),
+        &[crate::antivirus::File::named(&name, &content)],
+    )
+    .await?;
     let sha256 = sha256_hex(&content);
     let (performed_on, valid_until) = dated(performed, &item);
     let me = person(&caller);

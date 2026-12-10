@@ -495,6 +495,16 @@ pub async fn import(
             "The body is the template's .xlsx workbook, and it is empty.",
         ));
     }
+    crate::antivirus::screen(
+        &state,
+        &caller,
+        &crate::antivirus::Upload::new(
+            crate::antivirus::UploadKind::ChecklistWorkbook,
+            slug.as_str(),
+        ),
+        &[crate::antivirus::File::new(&body)],
+    )
+    .await?;
     // Read before any transaction opens: parsing is the costly part and needs no row.
     let workbook = Workbook::read(&body, rules::WORKBOOK_LIMIT as u64)?;
     let me = editor(&caller);

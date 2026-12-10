@@ -86,7 +86,10 @@ Faites pointer Vectispire 2 vers la base convertie (`VECTISPIRE_DB_URL`, `VECTIS
 ([ci-dessous](#comptes-de-base-de-données-et-leurs-privilèges)), et la **même** `ENCRYPTION_KEY`. Laissez `VECTISPIRE_AUDIT_MIRROR` pointer vers le
 même fichier miroir : les entrées de la chaîne et leurs empreintes ont été copiées inchangées. Chacun se
 connecte avec le même mot de passe ; les clés d'API continuent de fonctionner ; les sessions ouvertes au
-moment de la bascule restent valides jusqu'à leur expiration.
+moment de la bascule restent valides jusqu'à leur expiration — sauf celles d'un administrateur :
+Vectispire 2 exige qu'une session d'administrateur ait prouvé un second facteur (ASVS V6.3.3), ce
+qu'aucune session Java n'a consigné ; chaque administrateur se reconnecte donc une fois — avec son code,
+ou, sans facteur encore, directement vers son enrôlement.
 
 Démarré par erreur sur la base Java, Vectispire 2 la refuse et nomme la commande ci-dessus.
 
@@ -168,7 +171,7 @@ de bases que dans ses suites de tests.
 
 | Compte | Sert à | Autorisé à |
 |---|---|---|
-| le propriétaire du schéma (`vectispire_owner` ci-dessous) | `vectispire migrate --to`, et le premier démarrage d'une version qui apporte des migrations | lire et écrire des lignes, et modifier le schéma |
+| le propriétaire du schéma (`vectispire_owner` ci-dessous) | `vectispire migrate --to`, et `vectispire upgrade-schema` à chaque mise à jour | lire et écrire des lignes, et modifier le schéma |
 | celui de l'application (`vectispire_app`) | tout autre démarrage, et Vectispire 2 en fonctionnement | lire et écrire des lignes — rien sur le schéma |
 | le lecteur de la conversion (`vectispire_reader`) | `vectispire migrate --from` | lire la base Java |
 
@@ -239,11 +242,30 @@ grant usage on all sequences in schema public to vectispire_app;
   retire ensuite). Ce chemin n'a pas été exercé avec ces droits ; amener d'abord Java à sa version 1.0 finale
   l'évite.
 
-**Mettre à jour.** Arrêtez toutes les instances, démarrez-en une avec les identifiants du propriétaire
-(`VECTISPIRE_DB_USER`, `VECTISPIRE_DB_PASSWORD`) jusqu'à ce que son journal dise `schema up to date`,
-arrêtez-la, puis redémarrez les instances avec le compte de l'application. Démarrée par erreur avec le compte
-de l'application, une nouvelle version s'arrête à la première instruction que ce compte ne peut pas exécuter,
-sans rien écrire : le démarrage du propriétaire applique ensuite la migration.
+**Mettre à jour.** Arrêtez toutes les instances, lancez la commande de la nouvelle version
+
+```bash
+VECTISPIRE_DB_URL=jdbc:mysql://db:3306/vectispire2 \
+VECTISPIRE_DB_USER=vectispire_owner VECTISPIRE_DB_PASSWORD_FILE=/run/secrets/owner_db \
+vectispire upgrade-schema
+```
+
+avec les identifiants du propriétaire, puis démarrez les instances avec le compte de l'application.
+`upgrade-schema` applique les migrations qui manquent à la base — la même étape, sous le même verrou, qu'un
+démarrage —, affiche la version atteinte (`schema up to date at version 5: applied [5]`, ou
+`nothing to apply`) et se termine : **le compte du propriétaire ne sert jamais une requête.** Elle ne lit que
+`VECTISPIRE_DB_URL`, `VECTISPIRE_DB_USER`, `VECTISPIRE_DB_PASSWORD` (ou `_FILE`, ou
+`/run/secrets/VECTISPIRE_DB_PASSWORD`) et les réglages TLS de la base : aucune `ENCRYPTION_KEY` n'est remise
+à la tâche qui détient les droits sur le schéma. Code de sortie : `0` le schéma à jour ; `1` la connexion ou
+une migration a échoué (une base Java est refusée ici, en nommant `vectispire migrate`) ; `2` refus avant
+toute connexion — un argument, ou un réglage de la base. Le nom ne commence pas par `migrate` à dessein :
+`migrate` convertit une base Java en une nouvelle, une fois ; `upgrade-schema` amène la base de Vectispire 2
+à sa version, à chaque mise à jour. Dans Kubernetes, c'est un Job, ou un hook `pre-upgrade`
+([le README du chart](../../deploy/helm/vectispire/README.md#the-database)).
+
+Démarrée par erreur avec le compte de l'application sur une base en retard d'une version, une nouvelle
+version s'arrête à la première instruction que ce compte ne peut pas exécuter, sans rien écrire :
+`upgrade-schema` sous le propriétaire applique ensuite la migration.
 
 Ces droits ont été exercés sur MySQL 9.4 et PostgreSQL 17.6 : une installation neuve migrée par le
 propriétaire, le compte de l'application qui y démarre — premier compte créé, connexion, changement de mot de

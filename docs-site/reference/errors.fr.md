@@ -48,6 +48,8 @@ vers la 1.0 (décision 0043 §6) ; `status`, `title`, `detail` et `type` sont re
 | `forbidden` | 403 | L'identifiant n'autorise pas ceci. |
 | `credential-not-accepted` | 403 | Une clé d'API ou un identifiant d'agent sur une route qui n'en accepte pas. |
 | `password-change-required` | 403 | Le compte doit d'abord changer de mot de passe. |
+| `second-factor-required` | 403 | Une session d'administrateur ouverte sans second facteur : seuls l'enrôlement et la déconnexion lui sont ouverts. Aussi un administrateur qui retire son propre facteur. |
+| `reauthentication-required` | 403 | Terminer une autre de ses sessions depuis une session commencée il y a plus de cinq minutes : se reconnecter d'abord. |
 | `import-refused` | 403 | Un SARIF, une couverture ou un rapport de tests d'une source non déclarée pour lui. |
 | `not-found` | 404 | Ce que nomme le chemin est absent — ou vous est caché ; le code ne distingue pas les deux non plus. |
 | `no-such-route` | 404 | Rien n'est servi à ce chemin : l'URL est fausse, la cible n'a pas disparu. |

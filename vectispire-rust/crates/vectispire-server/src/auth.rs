@@ -28,7 +28,7 @@ use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::role::Role;
-use vectispire_domain::session::{SessionState, bearer_token};
+use vectispire_domain::session::{Assurance, SessionId, SessionState, Standing, bearer_token};
 use vectispire_domain::visibility::Visibility;
 use vectispire_storage::api_keys::{self, StoredKey};
 use vectispire_storage::audit::Record;
@@ -39,6 +39,7 @@ pub(crate) const UNAUTHENTICATED: &str =
     "Authentication required: sign in, or send a valid credential as a bearer token.";
 pub(crate) const FORBIDDEN: &str = "This credential is not allowed to call this route.";
 const PASSWORD_CHANGE: &str = "A password change is required before any other action.";
+const SECOND_FACTOR_ENROLMENT: &str = "An administrator signs in with a second factor: enrol one, then sign in again with its code, before any other action.";
 const NO_AGENT_KEY: &str = "This route does not accept an agent key.";
 const NO_API_KEY: &str = "This route does not accept an API key.";
 
@@ -54,16 +55,23 @@ pub trait Requirement: Send + Sync + 'static {
     /// Whether an account that owes a password change may call it — Java's `@PasswordChangeGate`:
     /// who am I, sign out, change the password. Nothing else.
     const DURING_PASSWORD_CHANGE: bool = false;
+    /// Whether an administrator's session opened without a second factor may call it
+    /// ([`Standing::EnrolmentRequired`], ASVS V6.3.3): who am I, sign out, change the password, and enrol
+    /// the factor. Nothing else.
+    const DURING_SECOND_FACTOR_ENROLMENT: bool = false;
 }
 
 macro_rules! requirement {
-    ($(#[$doc:meta])* $name:ident, |$role:ident| $admits:expr $(, during_password_change = $during:literal)?) => {
+    ($(#[$doc:meta])* $name:ident, |$role:ident| $admits:expr
+        $(, during_password_change = $during:literal)?
+        $(, during_enrolment = $enrolling:literal)?) => {
         $(#[$doc])*
         #[derive(Debug)]
         pub struct $name;
         impl Requirement for $name {
             fn admits($role: Role) -> bool { $admits }
             $(const DURING_PASSWORD_CHANGE: bool = $during;)?
+            $(const DURING_SECOND_FACTOR_ENROLMENT: bool = $enrolling;)?
         }
     };
 }
@@ -73,8 +81,14 @@ requirement!(
     AnyAccount, |_role| true
 );
 requirement!(
-    /// `@RequiresAccount @PasswordChangeGate`: any account, including one that owes a password change.
-    OwnAccount, |_role| true, during_password_change = true
+    /// `@RequiresAccount @PasswordChangeGate`: any account, including one that owes a password change or an
+    /// administrator's second factor.
+    OwnAccount, |_role| true, during_password_change = true, during_enrolment = true
+);
+requirement!(
+    /// The second factor's enrolment: any account, including an administrator's session that owes it —
+    /// the one thing that session is for. Not before a password change owed: that comes first.
+    Enrolling, |_role| true, during_enrolment = true
 );
 requirement!(
     /// `@RequiresAdministrator`.
@@ -97,10 +111,23 @@ requirement!(
     PlatformGovernor, |role| role.governs_platform()
 );
 
-/// A signed-in browser's session: the stored hash of the token it came with.
+/// A signed-in browser's session: the stored hash of the token it came with, the id its owner names it
+/// by, and what its sign-in proved.
 #[derive(Debug, Clone)]
 pub struct Session {
     pub hash: String,
+    pub id: SessionId,
+    pub assurance: Assurance,
+    /// When its sign-in happened: a recent one stands as the re-authentication some gestures ask for.
+    pub opened_at: Instant,
+}
+
+impl Session {
+    /// Where this session stands with `account`.
+    #[must_use]
+    pub const fn standing(&self, account: &Account) -> Standing {
+        Standing::of(account.role, account.mfa_enabled, self.assurance)
+    }
 }
 
 /// An integration API key, acting for its account.
@@ -347,6 +374,19 @@ impl<R: Requirement, A: Admission> FromRequestParts<AppState> for Caller<R, A> {
                 PASSWORD_CHANGE,
             ));
         }
+        // **An administrator's session that proved no second factor enrols one, and does nothing else**
+        // (ASVS V6.3.3) — here, once, for every route: a handler cannot forget it. A key is no session and is
+        // not concerned: no administrative route names a scope.
+        if let Admitted::Session(session) = &credential
+            && session.standing(&account) == Standing::EnrolmentRequired
+            && !R::DURING_SECOND_FACTOR_ENROLMENT
+        {
+            return Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                ProblemCode::SecondFactorRequired,
+                SECOND_FACTOR_ENROLMENT,
+            ));
+        }
         let credential = match credential {
             Admitted::Session(session) => A::session(session),
             Admitted::Key(key) => {
@@ -486,10 +526,25 @@ async fn session(state: &AppState, token: &str) -> ApiResult<Option<Presented>> 
     {
         sessions::touch(db, &hash, now).await?;
     }
-    Ok(users::find_by_id(db, session.user_id)
+    let Some(account) = users::find_by_id(db, session.user_id)
         .await?
         .filter(|a| a.active)
-        .map(|account| Presented::Session(account, Session { hash })))
+    else {
+        return Ok(None);
+    };
+    let session = Session {
+        hash,
+        id: session.id,
+        assurance: session.assurance,
+        opened_at: session.created_at,
+    };
+    // An administrator with a factor, on a session that never proved it, has nothing left to do with it:
+    // the session is over, as an expired one — signing in again asks for the code.
+    if session.standing(&account) == Standing::Lapsed {
+        sessions::delete(db, &session.hash).await?;
+        return Ok(None);
+    }
+    Ok(Some(Presented::Session(account, session)))
 }
 
 /// The key a presented token is, verified against its Argon2id hash under the derivation bound;

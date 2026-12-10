@@ -86,6 +86,9 @@ pub struct Config {
     /// The trusted proxies, each integration key's budget, the password throttle's ceilings and the audit
     /// mirror ([`crate::controls`]).
     pub controls: crate::controls::Controls,
+    /// ClamAV's clamd, which scans every upload (`VECTISPIRE_CLAMAV_ADDRESS` and its timeouts,
+    /// [`crate::antivirus`]); `None`: uploads are not scanned.
+    pub antivirus: Option<crate::antivirus::clamd::ClamdSettings>,
 }
 
 impl std::fmt::Debug for Config {
@@ -111,6 +114,7 @@ impl std::fmt::Debug for Config {
             .field("reports", &self.reports)
             .field("worker", &self.worker)
             .field("controls", &self.controls)
+            .field("antivirus", &self.antivirus)
             .finish_non_exhaustive()
     }
 }
@@ -139,30 +143,8 @@ impl Config {
             .transpose()?
             .unwrap_or(3180);
 
-        let configured_database = env("VECTISPIRE_DB_URL")
-            .unwrap_or_else(|| "jdbc:mysql://localhost:3306/vectispire".to_owned());
-        let user = env("VECTISPIRE_DB_USER").unwrap_or_else(|| "vectispire".to_owned());
-        let password = secret("VECTISPIRE_DB_PASSWORD").unwrap_or_default();
-        let ssl_mode = env("VECTISPIRE_DB_SSL_MODE");
-        let root_certificate = env("VECTISPIRE_DB_SSL_ROOT_CERT");
-        // A JDBC URL carries no credentials: they are the two variables, as Java's datasource read them. sqlx's
-        // own form keeps its own.
-        let database_url = DatabaseUrl {
-            setting: "VECTISPIRE_DB_URL",
-            url: &configured_database,
-            credentials: configured_database
-                .starts_with("jdbc:")
-                .then_some(Credentials {
-                    user: Some(&user),
-                    password: Some(&password),
-                }),
-            tls: TlsSettings {
-                mode: ssl_mode.as_deref(),
-                root_certificate: root_certificate.as_deref(),
-            },
-        }
-        .to_sqlx()?;
-        let outbound = outbound_settings(env, &configured_database)?;
+        let database_url = database_url(env, read_file)?;
+        let outbound = outbound_settings(env, &configured_database(env))?;
 
         let keys = encryption_keys(&secret)?;
         let vault = vault_settings(env, &secret, read_file)?;
@@ -224,8 +206,48 @@ impl Config {
             reports: report_settings(env)?,
             worker: worker_settings(env)?,
             controls: crate::controls::Controls::from_lookup(env)?,
+            antivirus: crate::antivirus::settings(env)?,
         })
     }
+}
+
+/// `VECTISPIRE_DB_URL` as written, Java's default when unset.
+fn configured_database(env: &dyn Fn(&str) -> Option<String>) -> String {
+    env("VECTISPIRE_DB_URL").unwrap_or_else(|| "jdbc:mysql://localhost:3306/vectispire".to_owned())
+}
+
+/// The URL sqlx connects with: `VECTISPIRE_DB_URL`, `VECTISPIRE_DB_USER` and `VECTISPIRE_DB_PASSWORD`, the TLS
+/// settings. **All that `vectispire upgrade-schema` reads**: the schema owner's job is handed no
+/// `ENCRYPTION_KEY`, no bootstrap password, nothing else a start needs.
+///
+/// # Errors
+/// The URL, its options or its TLS settings refused ([`crate::database_url`]).
+pub fn database_url(
+    env: &dyn Fn(&str) -> Option<String>,
+    read_file: &dyn Fn(&str) -> Option<String>,
+) -> Result<String, ConfigError> {
+    let configured_database = configured_database(env);
+    let user = env("VECTISPIRE_DB_USER").unwrap_or_else(|| "vectispire".to_owned());
+    let password = read_secret("VECTISPIRE_DB_PASSWORD", env, read_file).unwrap_or_default();
+    let ssl_mode = env("VECTISPIRE_DB_SSL_MODE");
+    let root_certificate = env("VECTISPIRE_DB_SSL_ROOT_CERT");
+    // A JDBC URL carries no credentials: they are the two variables, as Java's datasource read them. sqlx's
+    // own form keeps its own.
+    DatabaseUrl {
+        setting: "VECTISPIRE_DB_URL",
+        url: &configured_database,
+        credentials: configured_database
+            .starts_with("jdbc:")
+            .then_some(Credentials {
+                user: Some(&user),
+                password: Some(&password),
+            }),
+        tls: TlsSettings {
+            mode: ssl_mode.as_deref(),
+            root_certificate: root_certificate.as_deref(),
+        },
+    }
+    .to_sqlx()
 }
 
 /// The default bound on one statement of the serving pool: long enough for the hourly purges of a large

@@ -46,6 +46,8 @@ to 1.0 (decision 0043 §6); `status`, `title`, `detail` and `type` are as they w
 | `forbidden` | 403 | The credential may not do this. |
 | `credential-not-accepted` | 403 | An API key or an agent credential on a route that does not take one. |
 | `password-change-required` | 403 | The account owes a password change first. |
+| `second-factor-required` | 403 | An administrator's session opened without a second factor: only the enrolment and the sign-out are open to it. Also an administrator removing its own factor. |
+| `reauthentication-required` | 403 | Ending another of one's sessions from a session that began more than five minutes ago: sign in again first. |
 | `import-refused` | 403 | A SARIF, coverage or test report from a source not declared for it. |
 | `not-found` | 404 | What the path names is absent — or hidden from you; the code does not tell the two apart either. |
 | `no-such-route` | 404 | Nothing is served at this path: the URL is wrong, not the target gone. |

@@ -5,7 +5,6 @@ use crate::i18n::access::AccessWords;
 use crate::i18n::shell::Words as ShellWords;
 use crate::i18n::{Lang, Text};
 use crate::menu::menu;
-use crate::pages::MyAccount;
 use crate::pages::{
     Accounts, Agents, ApiKeys, AuditLog, ChangePassword, Containers, Credentials, Dashboard,
     GatePolicies, IssueDetail, Issues, Login, LoginLanding, NotFound, Repositories, SarifSources,
@@ -23,6 +22,7 @@ use crate::pages::{
 };
 use crate::pages::{ForgeConnections, Integrations, RepositoryApisPage};
 use crate::pages::{Licenses, Plugins, RuleSets, Settings};
+use crate::pages::{MyAccount, MySessions, RequiredSecondFactor};
 use crate::pages::{OwaspCoverage, OwaspReport};
 use crate::pages::{ProjectPage, Solutions};
 use crate::session::{NoticeSignal, Session, SessionEnd, SessionSignal, use_notice, use_session};
@@ -111,6 +111,8 @@ pub enum Route {
         SarifSources {},
         #[route("/account")]
         MyAccount {},
+        #[route("/account/sessions")]
+        MySessions {},
         #[route("/inventory")]
         ComponentInventory {},
         #[route("/blast-radius")]
@@ -219,6 +221,13 @@ fn Shell() -> Element {
     if signed_in.user.must_change_password {
         return rsx! {
             div { class: "auth-page", Preferences {} ChangePassword {} }
+        };
+    }
+    // An administrator signed in without a second factor: its enrolment, then a sign-in with it (ASVS
+    // V6.3.3). The server refuses everything else to this session.
+    if signed_in.user.second_factor_required {
+        return rsx! {
+            div { class: "auth-page", Preferences {} RequiredSecondFactor {} }
         };
     }
     let l = lang();

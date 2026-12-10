@@ -10,8 +10,8 @@ Several ASVS requirements ask not for a control but for a document: this one. Ea
 | Pathway | State | Where |
 |---|---|---|
 | Username and password → session | **in service** — the per-address bucket and the account's failure ceilings in front; refused (403, `LOGIN_BLOCKED`) when `VECTISPIRE_PASSWORD_LOGIN=false` closes the door behind a provider | `POST /api/v1/auth/login`, `crates/vectispire-server/src/routes/auth.rs` |
-| Second factor (TOTP, backup codes) | **in service** — once enrolled, the password step opens no session but answers `mfa_required` with a challenge (five minutes, three codes); `POST /api/v1/auth/mfa/verify` opens it on a current code or a backup code spent once | `crates/vectispire-server/src/routes/mfa.rs` |
-| OIDC single sign-on → hand-off → session | **in service** when `VECTISPIRE_OIDC_ISSUER` is set — authorization code with PKCE `S256`, state and nonce bound to the browser, the ID token's RS256 signature and claims checked, the account bound by `sub` under the binding rules, a provider's second factor required on demand (`VECTISPIRE_OIDC_REQUIRE_MFA`); the browser receives a 60-second `HttpOnly` hand-off cookie, traded once for a session by `POST /api/v1/auth/session/exchange` | `crates/vectispire-server/src/single_sign_on.rs`, `routes/single_sign_on.rs` |
+| Second factor (TOTP, backup codes) | **in service** — once enrolled, the password step opens no session but answers `mfa_required` with a challenge (five minutes, three codes); `POST /api/v1/auth/mfa/verify` opens it on a current code or a backup code spent once. **An administrator must have one**: its password alone opens a session that may only enrol a factor and sign out (403 `second-factor-required` everywhere else, `t_session.second_factor`), ended by the enrolment | `crates/vectispire-server/src/routes/mfa.rs`, `auth.rs` (`Standing`) |
+| OIDC single sign-on → hand-off → session | **in service** when `VECTISPIRE_OIDC_ISSUER` is set — authorization code with PKCE `S256`, state and nonce bound to the browser, the ID token's RS256 signature and claims checked, the account bound by `sub` under the binding rules, a provider's second factor required on demand (`VECTISPIRE_OIDC_REQUIRE_MFA`) and always for an administrator; the browser receives a 60-second `HttpOnly` hand-off cookie, traded once for a session by `POST /api/v1/auth/session/exchange` | `crates/vectispire-server/src/single_sign_on.rs`, `routes/single_sign_on.rs` |
 | Integration API keys | **in service** on the routes that name a scope (`read`, `scan`, `export`), as `Authorization: Bearer` or `X-API-Key` — looked up by prefix, verified by Argon2id, refused when expired or when its owner is deactivated; acts for its owner, its restriction intersected with the owner's visibility; 600 requests a minute a key | `crates/vectispire-server/src/auth.rs` (`ReadScope`, `ScanScope`, `ExportScope`) |
 | Agent keys → `/api/v1/agent/*` | **in service** — an integration key with the `agent` scope, belonging to an enabled agent, as `Authorization: Bearer` or `X-API-Key`; looked up by its 12-character prefix, verified by Argon2id, refused when expired; every refusal one 401 sentence, a disabled agent named | `crates/vectispire-server/src/agent_auth.rs` |
 | SCIM token → `/scim/v2/*` | **in service** while `VECTISPIRE_SCIM_ENABLED` is on with a token of at least 32 characters — compared in constant time, recognised on the SCIM routes and nowhere else (every other route is 401 to it); a session or a key on `/scim` is 403 and audited `ACCESS_DENIED` | `crates/vectispire-server/src/scim_auth.rs` |
@@ -93,7 +93,10 @@ to these rules at its next change.
 - **Termination**: sign-out (the row is deleted); a password change (every other session of the account is
   closed, and its API keys revoked); an administrator deactivating the account, resetting its password or its
   second factor, or changing its role (its sessions closed in the same transaction; a reset also revokes its
-  keys); SCIM deactivating it or changing its role; the account deleted (sessions deleted by cascade).
+  keys); SCIM deactivating it or changing its role; the account deleted (sessions deleted by cascade); its owner
+  ending it, or every other one, from **My sessions** (`/api/v1/me/sessions`, each named by a random
+  `public_id`, never its hash; another session ended only from a sign-in of the last five minutes); an
+  administrator's restricted session ended by the second factor's enrolment.
 - **Single sign-on** (the one federated system, the operator's OIDC provider): a sign-on opens a Vectispire
   session of its own, held to the same lifetimes; it does not end when the provider's session does, and
   signing out of Vectispire does not end the provider's (no back-channel or RP-initiated logout). Once it
@@ -359,5 +362,16 @@ downloads is a checklist proof, served only as an attachment: `Content-Type: app
 `X-Content-Type-Options: nosniff`, `Content-Disposition: attachment` with a name stripped of anything a header
 could carry, whatever type the uploader declared — so an HTML or SVG proof is never rendered on Vectispire's
 origin. The documents Vectispire produces (PDFs, exports, evidence bundles) are written by it, never copied
-from an upload. **No antivirus runs on uploads**: a proof is stored and returned byte for byte, and whoever
-downloads it opens it with their own tools and protections.
+from an upload.
+
+**An antivirus scans every upload above but the last two** (*V5.4.3*; `server/antivirus.rs`): with
+`VECTISPIRE_CLAMAV_ADDRESS` set, ClamAV's clamd receives each file — a rule set's files one by one — once the
+caller is admitted and before a byte of it is parsed or stored (`zINSTREAM` over TCP, the default port
+`server/antivirus/clamd.rs:DEFAULT_PORT = 3310`). Malware found: **422** `upload-infected` naming the signature,
+nothing stored, audited `UPLOAD_INFECTED` (`VECTI-SEC-041` to the SIEM). No verdict — clamd unreachable, past
+its timeout, erroring, or answering something else: **503** `antivirus-unavailable`, nothing stored. At start,
+clamd must answer `PING` and accept a stream as long as the largest ceiling above (32 MiB), or the start stops.
+The agent's result is the agent's own signed output and the tracker's event a JSON message, neither a file a
+person chose: neither is scanned. Without the variable, uploads are stored unscanned and every start says so;
+a proof is then stored and returned byte for byte, and whoever downloads it opens it with their own tools and
+protections.

@@ -258,6 +258,21 @@ pub async fn execute(db: &Database, sql: &str) -> Result<u64> {
         .rows_affected()))
 }
 
+/// Marks every session `username` holds as opened with a second factor — what a test's administrator,
+/// signed in with the password alone, needs to administer anything (ASVS V6.3.3, `session::Standing`). The
+/// suites that test the rule itself do not call it.
+pub async fn second_factor_proved(db: &Database, username: &str) -> Result<u64> {
+    on!(db, |pool, engine| {
+        Ok(sqlx::query(&engine.sql(
+        "update t_session set second_factor = true where user_id in (select id from t_user where username = ?)"
+    ))
+    .bind(username)
+    .execute(pool)
+    .await?
+    .rows_affected())
+    })
+}
+
 /// A statement with text values bound — for a value a literal would mangle (MySQL reads a backslash in a
 /// literal as an escape).
 pub async fn execute_bound(db: &Database, sql: &str, values: &[&str]) -> Result<u64> {

@@ -20,6 +20,7 @@ use vectispire_crypto::{Context, EncryptionKey, open};
 use vectispire_domain::account_admin;
 use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::role::Role;
+use vectispire_domain::session::Assurance;
 use vectispire_server::clock::Clock;
 use vectispire_server::{AppState, router};
 use vectispire_storage::fixtures;
@@ -161,6 +162,10 @@ impl App {
     async fn token(&self, name: &str) -> String {
         let reply = self.login(name).await;
         assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+        // An administrator administers only on a session that proved a second factor (ASVS V6.3.3).
+        vectispire_storage::fixtures::second_factor_proved(&self.db, name)
+            .await
+            .expect("the second factor proved");
         reply.body["token"].as_str().expect("token").to_owned()
     }
 
@@ -814,10 +819,12 @@ async fn a_step_advances_only_forward() {
     // A hand-off is consumed once.
     let handoff = Session {
         token_hash: "handoff:row".to_owned(),
+        id: vectispire_crypto::issue_session_id().expect("id"),
         user_id: fred,
         created_at: now(),
         last_seen_at: now(),
         expires_at: later,
+        assurance: Assurance::Password,
     };
     sessions::insert(
         &app.db,
@@ -849,10 +856,12 @@ async fn the_hand_off_is_exchanged_once() {
     let gina = app.account("gina", Role::User).await;
     let handoff = |token: &str, created_at: Instant| Session {
         token_hash: vectispire_crypto::handoff_hash_of(token),
+        id: vectispire_crypto::issue_session_id().expect("id"),
         user_id: gina,
         created_at,
         last_seen_at: created_at,
         expires_at: created_at + Duration::seconds(60),
+        assurance: Assurance::Password,
     };
     let origin = Origin {
         user_agent: Some("browser"),

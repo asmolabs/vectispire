@@ -34,6 +34,10 @@ pub struct UserSummary {
     pub role: String,
     pub must_change_password: bool,
     pub mfa_enabled: bool,
+    /// An administrator signed in without a second factor: this session may enrol one and sign out,
+    /// nothing else, until the person signs in again with it (ASVS V6.3.3).
+    #[serde(default)]
+    pub second_factor_required: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

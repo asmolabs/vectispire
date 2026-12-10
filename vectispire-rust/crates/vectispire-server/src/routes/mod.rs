@@ -36,7 +36,7 @@ mod notification_center;
 mod owasp;
 mod plugins;
 mod posture;
-mod project_checklists;
+pub(crate) mod project_checklists;
 mod project_documents;
 mod project_reports;
 mod projects;
@@ -47,6 +47,7 @@ mod sarif_sources;
 mod scan_trigger;
 mod scans;
 mod scim;
+mod sessions;
 mod settings;
 mod siem;
 mod single_sign_on;
@@ -202,6 +203,15 @@ fn api(state: &AppState) -> Routes {
         .route("/api/v1/auth/methods", get(auth::methods))
         .route("/api/v1/auth/me", get(auth::me))
         .route("/api/v1/auth/session", axum::routing::delete(auth::logout))
+        // A person's own sessions (ASVS V7.5.2): listed, one ended, or every other one.
+        .route(
+            "/api/v1/me/sessions",
+            get(sessions::list).delete(sessions::end_others),
+        )
+        .route(
+            "/api/v1/me/sessions/{id}",
+            axum::routing::delete(sessions::end),
+        )
         .route(
             "/api/v1/auth/change-password",
             post(auth::change_password).route_layer(bucket()),

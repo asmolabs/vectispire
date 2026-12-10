@@ -150,6 +150,13 @@ pub async fn ingest_vex(
     if caller.account.role.governs_platform() {
         return Err(GovernorRefused.into());
     }
+    crate::antivirus::screen(
+        &state,
+        &caller,
+        &crate::antivirus::Upload::new(crate::antivirus::UploadKind::VexDocument, "vex-ingest"),
+        &[crate::antivirus::File::new(&payload)],
+    )
+    .await?;
     let text = std::str::from_utf8(&payload)
         .map_err(|_| ApiError::bad_request(UnreadableVex::NotJson.to_string()))?;
     let Some(document) = vex_ingest::read(text)? else {

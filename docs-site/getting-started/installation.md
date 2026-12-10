@@ -66,6 +66,10 @@ dedicated remote agent:
 docker compose --profile with-agent up -d
 ```
 
+The agent reaches the control plane over TLS only, through a proxy of the profile (`agent-tls`) whose
+certificate a private CA, made at the first start, issues — see
+[Agents](../administration/agents.md#running-one).
+
 !!! info "What the composition keeps apart"
     - **Secrets arrive as files.** `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `ENCRYPTION_KEY`,
       `VECTISPIRE_BOOTSTRAP_PASSWORD`, `VECTISPIRE_SIGNING_KEY` and `VECTISPIRE_OIDC_CLIENT_SECRET`

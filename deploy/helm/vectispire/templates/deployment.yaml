@@ -29,6 +29,9 @@ spec:
       # The control plane calls no Kubernetes API; a token it does not need is one a compromise could use.
       automountServiceAccountToken: false
       enableServiceLinks: false
+      # The Rust control plane's 35 s for the requests in flight and 10 s for its jobs, with a margin
+      # (`terminationGracePeriodSeconds` in values.yaml).
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -104,6 +107,20 @@ spec:
             {{- if .username }}
             - name: VECTISPIRE_MAIL_USERNAME
               value: {{ .username | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.clamav }}
+            {{- if .address }}
+            - name: VECTISPIRE_CLAMAV_ADDRESS
+              value: {{ .address | quote }}
+            {{- with .connectTimeout }}
+            - name: VECTISPIRE_CLAMAV_CONNECT_TIMEOUT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .scanTimeout }}
+            - name: VECTISPIRE_CLAMAV_SCAN_TIMEOUT
+              value: {{ . | quote }}
             {{- end }}
             {{- end }}
             {{- end }}

@@ -20,10 +20,17 @@ cross-engine-tests = ["db-tests"]
 # `tests/vault.rs`: key custody in Vault Transit, against the Vault `VECTISPIRE_TEST_VAULT_ADDR` names
 # (`scripts/test-vault.sh`) — fails without it, never skips. No database.
 vault-tests = []
+# `tests/clamav.rs`: the antivirus on uploads against the clamd `VECTISPIRE_TEST_CLAMAV_ADDRESS` names and the database
+# `VECTISPIRE_TEST_DB_URL` names (`scripts/test-clamav.sh`) — fails without either, never skips.
+clamav-tests = ["db-tests"]
 
 [[test]]
 name = "vault"
 required-features = ["vault-tests"]
+
+[[test]]
+name = "clamav"
+required-features = ["clamav-tests"]
 
 [[test]]
 name = "http"
@@ -43,6 +50,10 @@ required-features = ["db-tests"]
 
 [[test]]
 name = "exploration"
+required-features = ["db-tests"]
+
+[[test]]
+name = "upgrade_schema"
 required-features = ["db-tests"]
 
 [[test]]
@@ -103,6 +114,10 @@ required-features = ["db-tests"]
 
 [[test]]
 name = "access"
+required-features = ["db-tests"]
+
+[[test]]
+name = "sessions"
 required-features = ["db-tests"]
 
 [[test]]

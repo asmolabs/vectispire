@@ -48,6 +48,9 @@ wire_enum! {
         IntegrationTokenExpiring => "INTEGRATION_TOKEN_EXPIRING",
         IntegrationTokenStopped => "INTEGRATION_TOKEN_STOPPED",
         IntegrationTokenRestored => "INTEGRATION_TOKEN_RESTORED",
+        /// An uploaded file refused because the antivirus found malware in it: somebody holding a credential
+        /// tried to put it where others download or read it.
+        MalwareUploadRefused => "MALWARE_UPLOAD_REFUSED",
         /// The connection test: sent whatever the severity filter says, since it tests the filter's
         /// destination.
         PingTest => "PING_TEST",
@@ -288,6 +291,12 @@ impl SecurityEventType {
                 2,
                 Success,
             ),
+            Self::MalwareUploadRefused => (
+                "VECTI-SEC-041",
+                "Uploaded file refused: the antivirus detected malware",
+                8,
+                Detected,
+            ),
             Self::PingTest => ("VECTI-SEC-999", "SIEM connector health check", 1, Success),
         }
     }
@@ -319,6 +328,8 @@ pub const fn signalled_by(operation: AuditOperation) -> Option<SecurityEventType
         | Op::UserDeleted
         | Op::UserPasswordReset
         | Op::PasswordChanged
+        // A person ending their other sessions is the gesture of one who suspects a stolen session.
+        | Op::SessionEnded
         | Op::AccountRequestFiled
         | Op::AccountRequestApproved
         | Op::AccountRequestRejected => Some(Event::AccountChanged),
@@ -355,6 +366,7 @@ pub const fn signalled_by(operation: AuditOperation) -> Option<SecurityEventType
         Op::IntegrationTokenExpiring => Some(Event::IntegrationTokenExpiring),
         Op::IntegrationTokenStopped => Some(Event::IntegrationTokenStopped),
         Op::IntegrationTokenRestored => Some(Event::IntegrationTokenRestored),
+        Op::UploadInfected => Some(Event::MalwareUploadRefused),
         Op::ReportPluginRegistered
         | Op::ReportPluginUpdated
         | Op::ReportPluginApproved

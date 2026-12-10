@@ -94,7 +94,10 @@ Point Vectispire 2 at the converted database (`VECTISPIRE_DB_URL`, `VECTISPIRE_D
 `VECTISPIRE_DB_PASSWORD`) as the **application's account**, not the schema's owner
 ([below](#database-accounts-and-their-privileges)), with the **same** `ENCRYPTION_KEY`. Keep `VECTISPIRE_AUDIT_MIRROR` pointing at the
 same mirror file: the chain's entries and hashes were copied unchanged. Everyone signs in with the same
-password; API keys keep working; sessions open at the switch remain valid until they expire.
+password; API keys keep working; sessions open at the switch remain valid until they expire — except
+an administrator's: Vectispire 2 requires an administrator's session to have proved a second factor
+(ASVS V6.3.3), which a Java session never recorded, so each administrator signs in once more — with its
+code, or, without a factor yet, straight to its enrolment.
 
 Started on the Java database by mistake, Vectispire 2 refuses it and names the command above.
 
@@ -171,7 +174,7 @@ its test suites.
 
 | Account | Used for | Allowed to |
 |---|---|---|
-| the schema's owner (`vectispire_owner` below) | `vectispire migrate --to`, and the first start of a version that brings new migrations | read and write rows, and change the schema |
+| the schema's owner (`vectispire_owner` below) | `vectispire migrate --to`, and `vectispire upgrade-schema` at each upgrade | read and write rows, and change the schema |
 | the application's (`vectispire_app`) | every other start, and Vectispire 2 while it runs | read and write rows — nothing on the schema |
 | the conversion's reader (`vectispire_reader`) | `vectispire migrate --from` | read the Java database |
 
@@ -238,10 +241,29 @@ grant usage on all sequences in schema public to vectispire_app;
   `alter routine` (V65 drops duplicated foreign keys with a procedure it removes after). This path was not
   exercised with these grants; bringing Java to 1.0 final first avoids it.
 
-**Upgrading.** Stop every instance, start one with the owner's credentials (`VECTISPIRE_DB_USER`,
-`VECTISPIRE_DB_PASSWORD`) until its log says `schema up to date`, stop it, and start the instances with the
-application's account again. Started by mistake with the application's account, a new version stops at the
-first statement its account may not run, writing nothing: the owner's start then applies the migration.
+**Upgrading.** Stop every instance, then run the new version's
+
+```bash
+VECTISPIRE_DB_URL=jdbc:mysql://db:3306/vectispire2 \
+VECTISPIRE_DB_USER=vectispire_owner VECTISPIRE_DB_PASSWORD_FILE=/run/secrets/owner_db \
+vectispire upgrade-schema
+```
+
+with the owner's credentials, and start the instances with the application's account. `upgrade-schema`
+applies the migrations the database lacks — the same step, under the same lock, as a start — prints the
+version reached (`schema up to date at version 5: applied [5]`, or `nothing to apply`) and exits: **the
+owner's account never serves a request.** It reads `VECTISPIRE_DB_URL`, `VECTISPIRE_DB_USER`,
+`VECTISPIRE_DB_PASSWORD` (or `_FILE`, or `/run/secrets/VECTISPIRE_DB_PASSWORD`) and the database's TLS
+settings, nothing else: no `ENCRYPTION_KEY` is handed to the job that holds the schema's rights. Exit
+status: `0` the schema current; `1` the connection or a migration failed (a Java database is refused here,
+naming `vectispire migrate`); `2` refused before connecting — an argument, or a database setting. The name
+is not `migrate-…` on purpose: `migrate` converts a Java database into a new one, once; `upgrade-schema` brings
+Vectispire 2's own database to its version, at every upgrade. In Kubernetes it is a Job, or a
+`pre-upgrade` hook ([the chart's README](../../deploy/helm/vectispire/README.md#the-database)).
+
+Started by mistake with the application's account on a database a version behind, a new version stops at
+the first statement its account may not run, writing nothing: `upgrade-schema` under the owner then applies
+the migration.
 
 These grants were exercised on MySQL 9.4 and PostgreSQL 17.6: a fresh installation migrated by the owner,
 the application's account starting on it — the first account created, sign-in, a password change, a

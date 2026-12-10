@@ -1054,6 +1054,7 @@ mod tests {
             role: "viewer".to_owned(),
             must_change_password: false,
             mfa_enabled: false,
+            second_factor_required: false,
         };
         let session: SessionSignal = use_signal(|| {
             Some(Session {

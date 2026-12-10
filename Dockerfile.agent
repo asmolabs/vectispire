@@ -2,10 +2,21 @@
 #
 #   docker build -f Dockerfile.agent -t vectispire-agent .
 #   docker run --rm \
-#     -e VECTISPIRE_URL=http://control-plane:3180 \
+#     -e VECTISPIRE_URL=https://vectispire.example.org \
 #     -e VECTISPIRE_AGENT_TOKEN=... \
 #     -v /var/run/docker.sock:/var/run/docker.sock \
 #     vectispire-agent
+#
+# **The control plane over HTTPS**: the agent sends its key on every call. Behind a private CA, this JVM
+# trusts what `-Djavax.net.ssl.trustStore` names — a PKCS12 store with that CA *and* the public roots, since
+# it replaces `cacerts` for the HTTPS clones too:
+#
+#     -e JDK_JAVA_OPTIONS='-Djavax.net.ssl.trustStore=/etc/vectispire-tls/truststore.p12 -Djavax.net.ssl.trustStoreType=PKCS12' \
+#     -v vectispire_agent_tls_trust:/etc/vectispire-tls:ro \
+#
+# The Vectispire 2 (Rust) agent reads `VECTISPIRE_TLS_CA_BUNDLE=/etc/vectispire-tls/ca.pem` instead, and refuses
+# `http://` to any host but its own loopback. `docker compose --profile with-agent up` sets up both, with
+# its own private CA and TLS proxy (`agent-tls-init`, `agent-tls` in docker-compose.yml).
 
 # The base images are pinned by digest, the tag kept, for the reasons `Dockerfile` gives.
 

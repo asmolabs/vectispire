@@ -42,6 +42,14 @@ pub fn issue_session_token() -> Result<IssuedToken, rand_core::Error> {
     Ok(IssuedToken { token, hash })
 }
 
+/// The id a new session is named by on the sessions screen: 128 bits from the OS, unrelated to the token —
+/// knowing it opens nothing, and nothing about the token can be learnt from it.
+pub fn issue_session_id() -> Result<vectispire_domain::session::SessionId, rand_core::Error> {
+    let mut material = [0_u8; 16];
+    fill_random(&mut material)?;
+    Ok(vectispire_domain::session::SessionId::from_random(material))
+}
+
 /// The stored form of a presented session token.
 #[must_use]
 pub fn session_hash_of(presented: &str) -> String {

@@ -68,6 +68,10 @@ un agent distant dédié :
 docker compose --profile with-agent up -d
 ```
 
+L'agent ne joint le plan de contrôle qu'en TLS, par un proxy du profil (`agent-tls`) dont le
+certificat est émis par une AC privée créée au premier démarrage — voir
+[Agents](../administration/agents.md#en-executer-un).
+
 !!! info "Ce que la composition tient à part"
     - **Les secrets arrivent en fichiers.** `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`,
       `ENCRYPTION_KEY`, `VECTISPIRE_BOOTSTRAP_PASSWORD`, `VECTISPIRE_SIGNING_KEY` et

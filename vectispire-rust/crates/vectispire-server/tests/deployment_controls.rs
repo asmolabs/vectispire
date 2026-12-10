@@ -174,6 +174,10 @@ impl App {
     async fn token(&self, name: &str, client: &str) -> String {
         let reply = self.login(name, PASSWORD, client).await;
         assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+        // An administrator administers only on a session that proved a second factor (ASVS V6.3.3).
+        vectispire_storage::fixtures::second_factor_proved(&self.db, name)
+            .await
+            .expect("the second factor proved");
         reply.body["token"].as_str().expect("token").to_owned()
     }
 

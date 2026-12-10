@@ -173,6 +173,11 @@ Une fois que votre fournisseur envoie cette information (Keycloak : ajoutez au c
 refusée, avec un message qui dit pourquoi. Les valeurs qui comptent sont `VECTISPIRE_OIDC_MFA_AMR` et
 `VECTISPIRE_OIDC_MFA_ACR` — voir [Configuration](../reference/configuration.fr.md).
 
+**Un administrateur y est tenu quel que soit ce réglage** (ASVS V6.3.3) : la connexion d'un compte
+d'administration dont le jeton n'atteste aucun second facteur est refusée avant toute liaison,
+journalisée, et l'écran dit `mfa_required`. Un TOTP local ne peut pas en tenir lieu, puisqu'une connexion
+SSO ne demande jamais le code local. La session qu'ouvre un second facteur attesté administre aussitôt.
+
 ## Configuration
 
 ```bash

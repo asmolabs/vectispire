@@ -8,10 +8,14 @@
 //! must be able to cause effects (`Writer`). The repository is resolved in the key's visibility and the
 //! source's scope; outside either it answers 404, in the words of a repository that does not exist.
 //!
+//! **Scanned by the antivirus once admitted** ([`crate::antivirus`]), before a byte is parsed or stored: a
+//! document with malware in it is refused 422 and audited, and an antivirus that gives no verdict refuses it 503.
+//!
 //! **The body is bounded before a byte is read**: a declared length past the route's ceiling is
 //! refused first — before the credential is looked at, as Java's filter does — and a body that does not
 //! declare one is counted as it is read ([`RawBody`]). The readers then bound the document again.
 
+use crate::antivirus::{self, File, Upload, UploadKind};
 use crate::auth::{
     Admission, AnyAccount, Caller, Credential, IntegrationKey, ReadScope, Session, Writer,
 };
@@ -349,6 +353,13 @@ pub async fn import_sarif(
     if document.len() > SARIF_LIMIT {
         return Err(ApiError::from(TooLarge::sarif(SARIF_LIMIT)).into());
     }
+    antivirus::screen(
+        &state,
+        &caller,
+        &Upload::new(UploadKind::SarifReport, repository.0.to_string()),
+        &[File::new(&document)],
+    )
+    .await?;
     // No absolute root: the producer's checkout is unknown here, so every location must be relative.
     let report = SarifReport::read(&document, SARIF_LIMIT, &[]).map_err(ApiError::from)?;
     let plan = match SarifImport::plan(&report, &declared) {
@@ -468,6 +479,13 @@ pub async fn import_coverage(
     )
     .await?;
     within(&document, COVERAGE_LIMIT, "coverage report")?;
+    antivirus::screen(
+        &state,
+        &caller,
+        &Upload::new(UploadKind::CoverageReport, repository.0.to_string()),
+        &[File::new(&document)],
+    )
+    .await?;
     let stated =
         Stated::parse(query.commit.as_deref(), query.branch.as_deref()).map_err(ApiError::from)?;
     let format = CoverageFormat::parse(query.format.as_deref()).map_err(ApiError::from)?;
@@ -513,6 +531,13 @@ pub async fn import_test_report(
     )
     .await?;
     within(&document, TEST_REPORT_LIMIT, "test report")?;
+    antivirus::screen(
+        &state,
+        &caller,
+        &Upload::new(UploadKind::TestReport, repository.0.to_string()),
+        &[File::new(&document)],
+    )
+    .await?;
     let stated =
         Stated::parse(query.commit.as_deref(), query.branch.as_deref()).map_err(ApiError::from)?;
     let format = TestReportFormat::of_media_type(media_type.as_deref()).map_err(ApiError::from)?;
@@ -558,6 +583,13 @@ pub async fn import_build_sbom(
     )
     .await?;
     within(&document, SBOM_LIMIT, "SBOM")?;
+    antivirus::screen(
+        &state,
+        &caller,
+        &Upload::new(UploadKind::BuildSbom, repository.0.to_string()),
+        &[File::new(&document)],
+    )
+    .await?;
     let stated =
         Stated::parse(query.commit.as_deref(), query.branch.as_deref()).map_err(ApiError::from)?;
     let sbom = BuildSbom::read(&document, SBOM_LIMIT).map_err(ApiError::from)?;

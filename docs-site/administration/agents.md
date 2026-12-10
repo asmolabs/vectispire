@@ -54,8 +54,26 @@ rewrites the other. Vectispire 2.0's (Rust) agent **refuses to start** on an `ht
 unless it names the agent's own machine (`localhost`, `127.0.0.0/8`, `[::1]`), and no setting
 lifts the refusal: put the control plane behind a TLS proxy and give the agent its `https://`
 address — with `VECTISPIRE_TLS_CA_BUNDLE` set to the CA's PEM file when the certificate comes from
-a private CA. The composition's `with-agent` profile still reaches the control plane at
-`http://control-plane:3180`: it is for evaluating the 1.x agent, and a 2.0 agent refuses it.
+a private CA.
+
+**The composition's `with-agent` profile does exactly that, on one host.** Its agent dials
+`https://agent-tls:8443`, a Caddy proxy (`agent-tls`) that terminates TLS and forwards the agent's
+routes (`/api/v1/agent/*`) to the control plane, answering 404 to every other path. The certificate
+comes from a private CA that a one-shot service (`agent-tls-init`, OpenSSL) makes at the first
+`up` and keeps in a volume nothing else mounts; the proxy's certificate is issued again when it nears
+its end. The agent mounts only what it trusts, read-only, under `/etc/vectispire-tls/`:
+
+| Agent | What it reads |
+|---|---|
+| Vectispire 2 (Rust) | `VECTISPIRE_TLS_CA_BUNDLE=/etc/vectispire-tls/ca.pem` — the private CA, in place of the public roots, for this link alone |
+| 1.x (Java) | `-Djavax.net.ssl.trustStore=/etc/vectispire-tls/truststore.p12` in `JDK_JAVA_OPTIONS` — the private CA *and* the public roots, since the JVM uses one store for this link and for its HTTPS clones |
+
+The control plane is no longer on the agent's network: plain HTTP to it stays between the proxy and
+the control plane, on an internal network of their own. The proxy is not published; an agent on another
+host dials that installation's own TLS address, with a certificate for the name it uses. To use your
+organisation's CA instead, write `server.pem`, `server.key` and `ca.pem` into the volumes (the
+composition's comment on `agent-tls-init` says which and how); a certificate the service can verify and
+that is not near its end is kept.
 
 In the shipped composition the agent reaches only the API and a daemon proxy of its own; the
 database and the control plane's proxy are on networks it is not attached to. That keeps it from

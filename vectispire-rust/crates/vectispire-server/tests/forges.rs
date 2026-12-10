@@ -103,6 +103,10 @@ impl App {
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{body}");
+        // An administrator administers only on a session that proved a second factor (ASVS V6.3.3).
+        vectispire_storage::fixtures::second_factor_proved(&self.db, name)
+            .await
+            .expect("the second factor proved");
         body["token"].as_str().expect("token").to_owned()
     }
 

@@ -25,20 +25,23 @@ use vectispire_domain::mfa::sentences as mfa_sentences;
 use vectispire_domain::oidc;
 use vectispire_domain::password_policy::PasswordContext;
 use vectispire_domain::problem::ProblemCode;
-use vectispire_domain::session::HANDOFF_LIFETIME;
+use vectispire_domain::session::{Assurance, HANDOFF_LIFETIME, Standing};
 use vectispire_domain::siem::SecurityEventType;
 use vectispire_domain::text::is_java_blank;
 use vectispire_storage::audit::Record;
 use vectispire_storage::sessions::{self, Origin, Session};
 use vectispire_storage::users::{self, Account};
 
-pub(super) fn summary(account: &Account) -> UserSummary {
+/// The account as the interface reads it, on a session whose sign-in proved `assurance`.
+pub(super) fn summary(account: &Account, assurance: Assurance) -> UserSummary {
     UserSummary {
         username: account.username.clone(),
         display_name: account.display_name.clone(),
         role: account.role.wire_name().to_owned(),
         must_change_password: account.must_change_password,
         mfa_enabled: account.mfa_enabled,
+        second_factor_required: Standing::of(account.role, account.mfa_enabled, assurance)
+            == Standing::EnrolmentRequired,
     }
 }
 
@@ -216,9 +219,16 @@ pub async fn login(
         };
     }
 
+    // Past the budget, the code sent with the password was verified: that sign-in proved the factor.
+    let assurance = if over_budget {
+        Assurance::SecondFactor
+    } else {
+        Assurance::Password
+    };
     let issued = open_session(
         &state,
         account.id,
+        assurance,
         client.user_agent.as_deref(),
         Some(&client.address),
     )
@@ -241,7 +251,7 @@ pub async fn login(
     Ok(Json(LoginResponse {
         token: Some(issued.token),
         expires_at: Some(issued.expires_at),
-        user: Some(summary(&account)),
+        user: Some(summary(&account, assurance)),
         mfa_required: false,
         mfa_token: None,
     }))
@@ -343,10 +353,12 @@ pub(super) struct Issued {
     pub expires_at: vectispire_domain::instant::Instant,
 }
 
-/// Opens a session for the account, recorded as opened from `user_agent` and `ip_address`.
+/// Opens a session for the account — its sign-in having proved `assurance` —, recorded as opened from
+/// `user_agent` and `ip_address`.
 pub(super) async fn open_session(
     state: &AppState,
     account: i64,
+    assurance: Assurance,
     user_agent: Option<&str>,
     ip_address: Option<&str>,
 ) -> ApiResult<Issued> {
@@ -354,10 +366,12 @@ pub(super) async fn open_session(
     let issued = vectispire_crypto::issue_session_token().map_err(|e| ApiError::internal(&e))?;
     let session = Session {
         token_hash: issued.hash.clone(),
+        id: vectispire_crypto::issue_session_id().map_err(|e| ApiError::internal(&e))?,
         user_id: account,
         created_at: now,
         last_seen_at: now,
         expires_at: now + state.sessions.absolute_lifetime,
+        assurance,
     };
     sessions::insert(
         &state.db,
@@ -437,6 +451,7 @@ async fn exchanged(state: &AppState, token: &str) -> ApiResult<LoginResponse> {
     let issued = open_session(
         state,
         account.id,
+        handoff.assurance,
         handoff.user_agent.as_deref(),
         handoff.ip_address.as_deref(),
     )
@@ -444,7 +459,7 @@ async fn exchanged(state: &AppState, token: &str) -> ApiResult<LoginResponse> {
     Ok(LoginResponse {
         token: Some(issued.token),
         expires_at: Some(issued.expires_at),
-        user: Some(summary(&account)),
+        user: Some(summary(&account, handoff.assurance)),
         mfa_required: false,
         mfa_token: None,
     })
@@ -464,7 +479,7 @@ pub async fn methods(State(state): State<AppState>) -> Json<SignInMethods> {
 }
 
 pub async fn me(caller: Caller<OwnAccount>) -> Json<UserSummary> {
-    Json(summary(&caller.account))
+    Json(summary(&caller.account, caller.credential.assurance))
 }
 
 /// The row disappears: signing out is real, a tab left open elsewhere included.

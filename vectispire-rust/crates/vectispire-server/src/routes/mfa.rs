@@ -13,7 +13,7 @@
 
 use super::auth::{open_session, summary};
 use super::credentials::sealed;
-use crate::auth::{AnyAccount, Caller, Client};
+use crate::auth::{AnyAccount, Caller, Client, Enrolling};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Body;
 use crate::state::AppState;
@@ -31,10 +31,12 @@ use vectispire_domain::mfa::{
     MfaEnabled, MfaInputError, MfaSetup, MfaVerifyRequest, Presented, sentences,
 };
 use vectispire_domain::problem::ProblemCode;
+use vectispire_domain::session::{Assurance, Standing};
 use vectispire_domain::siem::SecurityEventType;
 use vectispire_domain::text::java_trim;
 use vectispire_storage::audit::Record;
 use vectispire_storage::mfa::{self as store, ChallengeOrigin};
+use vectispire_storage::sessions as session_store;
 use vectispire_storage::users::{self, Account};
 
 impl From<MfaInputError> for ApiError {
@@ -198,6 +200,7 @@ pub async fn verify(
     let issued = open_session(
         &state,
         account.id,
+        Assurance::SecondFactor,
         challenge.user_agent.as_deref(),
         challenge.ip_address.as_deref(),
     )
@@ -216,7 +219,7 @@ pub async fn verify(
     Ok(Json(LoginResponse {
         token: Some(issued.token),
         expires_at: Some(issued.expires_at),
-        user: Some(summary(&account)),
+        user: Some(summary(&account, Assurance::SecondFactor)),
         mfa_required: false,
         mfa_token: None,
     }))
@@ -353,7 +356,7 @@ async fn reseal(
 
 /// `POST /api/v1/auth/mfa/setup`: a new secret and the URI an app scans. Nothing is stored: the secret
 /// comes back with `/enable`, proved by a code.
-pub async fn setup(caller: Caller<AnyAccount>) -> ApiResult<Json<MfaSetup>> {
+pub async fn setup(caller: Caller<Enrolling>) -> ApiResult<Json<MfaSetup>> {
     let secret = totp::generate_secret().map_err(|e| ApiError::internal(&e))?;
     Ok(Json(MfaSetup {
         qr_code_uri: totp::otpauth_uri(&caller.account.username, &secret, ISSUER),
@@ -365,9 +368,14 @@ pub async fn setup(caller: Caller<AnyAccount>) -> ApiResult<Json<MfaSetup>> {
 /// `POST /api/v1/auth/mfa/enable`: **the password first** — enrolling with a session alone let whoever
 /// held one put the account's factor on their own phone, and the owner, with no code to disable it, was
 /// locked out. A wrong password spends the sign-in's budget and is recorded, as at the password change.
+///
+/// **An administrator's restricted session ends with its enrolment** (ASVS V6.3.3): it was opened by the
+/// password alone, and a factor enrolled on it proves only that whoever held it chose one. Signing in
+/// again asks for the code through the challenge, and issues a token of its own — the restricted one is
+/// never promoted.
 pub async fn enable(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount>,
+    caller: Caller<Enrolling>,
     Body(body): Body<MfaEnableRequest>,
 ) -> ApiResult<Json<MfaEnabled>> {
     let enrolment = mfa::Enrolment::try_from(body)?;
@@ -451,28 +459,48 @@ pub async fn enable(
     {
         return Err(EnrolmentRefusal::AlreadyEnabled.into());
     }
+    let sign_in_again = caller.credential.standing(account) == Standing::EnrolmentRequired;
+    if sign_in_again {
+        session_store::delete(&state.db, &caller.credential.hash).await?;
+    }
     state
         .audit(caller.record(
             AuditOperation::UserUpdated,
             &resource,
-            sentences::enabled(&account.username),
+            if sign_in_again {
+                sentences::enabled_signing_in_again(&account.username)
+            } else {
+                sentences::enabled(&account.username)
+            },
         ))
         .await;
     Ok(Json(MfaEnabled {
         success: true,
         backup_codes: codes,
+        sign_in_again,
     }))
 }
 
 /// `POST /api/v1/auth/mfa/disable`: a current code or a backup code — **on the sign-in's budget of wrong
 /// codes**: a session left open could otherwise try codes here for as long as it lived.
+///
+/// **Never an administrator's own** (ASVS V6.3.3): an administrator signs in with a second factor, so it
+/// cannot take its own away — refused before any code is read. Another administrator resets it
+/// (`DELETE /api/v1/users/{id}/second-factor`), and the account enrols again at its next sign-in.
 pub async fn disable(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Body(body): Body<MfaDisableRequest>,
 ) -> ApiResult<Json<MfaDisabled>> {
-    let code = mfa::disabling_code(body)?;
     let account = &caller.account;
+    if account.role.is_administrative() {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            ProblemCode::SecondFactorRequired,
+            sentences::ADMINISTRATOR_KEEPS_IT,
+        ));
+    }
+    let code = mfa::disabling_code(body)?;
     let now = state.clock.now();
     let reservation = state
         .throttle

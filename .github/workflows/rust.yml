@@ -101,7 +101,7 @@ jobs:
       - name: formatting
         run: cargo fmt --all -- --check
       - name: clippy, every warning an error
-        run: cargo clippy --workspace --all-targets --locked --features vectispire-server/db-tests,vectispire-server/vault-tests -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked --features vectispire-server/db-tests,vectispire-server/vault-tests,vectispire-server/clamav-tests -- -D warnings
       # The suites that need no database: the domain (with the JVM's values), crypto, the migrator's
       # parsing and checksums, the router's unit tests, the external-contract list against openapi.json,
       # the agent (its isolation from every database crate included) and the interface's renders.
@@ -460,3 +460,37 @@ jobs:
           VECTISPIRE_TEST_VAULT_ADDR: http://127.0.0.1:8200
           VECTISPIRE_TEST_VAULT_TOKEN: vectispire-rust-test-root
         run: ./scripts/test-vault.sh
+
+  # **The antivirus on uploads against a real clamd** (crates/vectispire-server/tests/clamav.rs, ASVS V5.4.3): the
+  # pinned `clamav/clamav` image — by tag and digest, the one docker-compose.yml ships, with the signatures it carries
+  # and freshclam off — and MySQL 9.4, both started by the script on the runner's daemon. The start's check (PING, the
+  # largest upload streamed, a StreamMaxLength too small refused), EICAR refused 422 and audited with nothing stored
+  # on the proof, workbook, rule-set and VEX routes, a clean file stored, and clamd gone after the start refusing
+  # the upload 503 with nothing stored. Every push: a fail-closed path nobody exercised is the one that opens.
+  clamav:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: vectispire-rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No job pushes: the token is not left in .git/config for a build script or a test to read.
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            vectispire-rust/target
+          key: rust-clamav-${{ runner.os }}-${{ hashFiles('vectispire-rust/Cargo.lock', 'vectispire-rust/rust-toolchain.toml') }}
+          restore-keys: rust-clamav-${{ runner.os }}-
+      - name: the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: without the Java tree
+        run: rm -rf ../vectispire-java
+      # The same script a developer runs; without clamd or the database the suite fails, it never skips.
+      - name: the antivirus suite
+        run: ./scripts/test-clamav.sh

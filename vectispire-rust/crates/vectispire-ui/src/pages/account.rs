@@ -1,16 +1,20 @@
 //! One's own account — the second factor. What the Angular account screen let one do: see whether it is
 //! on, turn it on (a secret to add to an authenticator app, then the current password and the app's first
-//! code, then the backup codes shown once), turn it off with a current code or a backup code.
+//! code, then the backup codes shown once), turn it off with a current code or a backup code — never an
+//! administrator's, which the server refuses too. And, before anything else, an administrator's enrolment
+//! when the password opened a session without a second factor (ASVS V6.3.3): the same panel, alone.
 //!
 //! **The secret and the backup codes live in this component's memory only**, and are forgotten when it
 //! closes: nothing of them reaches `localStorage`, and the backup codes are never asked for again.
 
 use super::failure_text;
 use crate::api::Api;
+use crate::app::Route;
 use crate::app::use_lang;
 use crate::i18n::Lang;
+use crate::i18n::Text;
 use crate::i18n::access::AccessWords;
-use crate::session::{Session, use_session};
+use crate::session::{Session, SessionNotice, use_notice, use_session};
 use dioxus::prelude::*;
 use vectispire_domain::mfa::MfaSetup;
 
@@ -58,6 +62,9 @@ pub fn SecondFactorPanel(
     on_enable: EventHandler<(String, String)>,
     on_disable: EventHandler<String>,
     on_done: EventHandler<()>,
+    /// Whether its holder may turn it off: never an administrator.
+    #[props(default = true)]
+    removable: bool,
 ) -> Element {
     let l = lang;
     let mut password = use_signal(String::new);
@@ -101,6 +108,9 @@ pub fn SecondFactorPanel(
                         button { r#type: "submit", {AccessWords::MfaConfirm.get(l)} }
                     }
                 },
+                Enrolment::Idle if enabled && !removable => rsx! {
+                    p { class: "hint", {AccessWords::MfaKept.get(l)} }
+                },
                 Enrolment::Idle if enabled => rsx! {
                     form { class: "panel",
                         onsubmit: move |e: FormEvent| {
@@ -123,16 +133,27 @@ pub fn SecondFactorPanel(
     }
 }
 
+/// One's own second factor, with its gestures: on the account page, and alone for an administrator who owes
+/// one. **An enrolment that ends the session** — the server says so (`signInAgain`) for an administrator's
+/// restricted one — shows the backup codes, then signs out to the sign-in, which says why.
 #[component]
-pub fn MyAccount() -> Element {
-    let l = use_lang()();
+fn OwnSecondFactor(lang: Lang) -> Element {
+    let l = lang;
     let mut session = use_session();
+    let mut notice = use_notice();
     let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || {
+        session
+            .peek()
+            .as_ref()
+            .map(|s| s.token.clone())
+            .unwrap_or_default()
+    };
     let mut enrolment = use_signal(|| Enrolment::Idle);
     let mut error = use_signal(|| None::<String>);
+    let mut ended = use_signal(|| false);
     let enabled = session().is_some_and(|s| s.user.mfa_enabled);
-    let username = session().map(|s| s.user.username).unwrap_or_default();
+    let removable = !session().is_some_and(|s| s.can_administer());
 
     // The session's own copy of the account says whether the factor is on; kept in step with each gesture.
     let mut mark = move |on: bool| {
@@ -175,7 +196,11 @@ pub fn MyAccount() -> Element {
                 {
                     Ok(enabled) => {
                         error.set(None);
-                        mark(true);
+                        ended.set(enabled.sign_in_again);
+                        // The session is over: the codes are shown, the shell keeps it until they are noted.
+                        if !enabled.sign_in_again {
+                            mark(true);
+                        }
                         enrolment.set(Enrolment::Codes(enabled.backup_codes));
                     }
                     Err(failure) => error.set(Some(format!(
@@ -202,15 +227,64 @@ pub fn MyAccount() -> Element {
             }
         });
     };
+    let done = move |()| {
+        enrolment.set(Enrolment::Idle);
+        if ended() {
+            // Signed out here: the server already ended the session.
+            session.set(None);
+            notice.set(Some(SessionNotice::SignInAgain));
+        }
+    };
 
+    rsx! {
+        SecondFactorPanel { lang: l, enabled, enrolment: enrolment(), error: error(),
+            on_start: start, on_enable: enable, on_disable: disable, on_done: done, removable }
+    }
+}
+
+/// An administrator signed in without a second factor: its enrolment and the sign-out, nothing else — the
+/// server refuses every other route to this session anyway, and a menu of screens that all answer 403 is no
+/// use to anyone.
+#[component]
+pub fn RequiredSecondFactor() -> Element {
+    let l = use_lang()();
+    let mut session = use_session();
+    let api = use_context::<Api>();
+    let sign_out = move |_| {
+        let api = api.clone();
+        let token = session
+            .peek()
+            .as_ref()
+            .map(|s| s.token.clone())
+            .unwrap_or_default();
+        spawn(async move {
+            // Signed out locally whatever the server answers: the token is forgotten either way.
+            let _ = api.logout(&token).await;
+            session.set(None);
+        });
+    };
+    rsx! {
+        section { class: "second-factor-required",
+            h1 { {AccessWords::MfaRequiredTitle.get(l)} }
+            p { {AccessWords::MfaRequiredHelp.get(l)} }
+            OwnSecondFactor { lang: l }
+            button { r#type: "button", class: "secondary", onclick: sign_out, {Text::TopbarSignOut.get(l)} }
+        }
+    }
+}
+
+#[component]
+pub fn MyAccount() -> Element {
+    let l = use_lang()();
+    let session = use_session();
+    let username = session().map(|s| s.user.username).unwrap_or_default();
     rsx! {
         section {
             h1 { {AccessWords::AccountTitle.get(l)} }
             p { class: "subtitle", {AccessWords::AccountSubtitle.get(l)} }
             p { strong { "{username}" } }
-            SecondFactorPanel { lang: l, enabled, enrolment: enrolment(), error: error(),
-                on_start: start, on_enable: enable, on_disable: disable,
-                on_done: move |()| enrolment.set(Enrolment::Idle) }
+            p { Link { to: Route::MySessions {}, {AccessWords::SessionsLink.get(l)} } }
+            OwnSecondFactor { lang: l }
         }
     }
 }

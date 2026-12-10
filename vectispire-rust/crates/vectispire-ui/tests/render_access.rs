@@ -7,12 +7,13 @@
 use dioxus::prelude::*;
 use vectispire_domain::account_requests::AccountRequestView;
 use vectispire_domain::mfa::MfaSetup;
+use vectispire_domain::session::SessionView;
 use vectispire_domain::team::TeamSummary;
 use vectispire_ui::api::AccountOutcome;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{
-    Enrolment, RequestTable, SecondFactorPanel, SecondStep, SecondStepForm, TeamTable, described,
-    grouped, second_step_refusal,
+    Enrolment, RequestTable, SecondFactorPanel, SecondStep, SecondStepForm, SessionTable,
+    TeamTable, described, grouped, second_step_refusal,
 };
 
 #[derive(Props, Clone, PartialEq)]
@@ -31,6 +32,18 @@ fn requests() -> Vec<AccountRequestView> {
          "requestedBy": "second", "requestedAt": "2026-06-02T08:00:00Z"}
     ]))
     .expect("requests")
+}
+
+fn sessions() -> Vec<SessionView> {
+    serde_json::from_value(serde_json::json!([
+        {"id": "0123456789abcdef0123456789abcdef", "createdAt": "2026-06-01T12:00:00Z",
+         "lastSeenAt": "2026-06-01T12:30:00Z", "expiresAt": "2026-06-02T00:00:00Z",
+         "clientAddress": "192.0.2.7", "userAgent": "Firefox on the laptop", "current": true},
+        {"id": "fedcba9876543210fedcba9876543210", "createdAt": "2026-06-01T08:00:00Z",
+         "lastSeenAt": "2026-06-01T09:15:00Z", "expiresAt": "2026-06-01T20:00:00Z",
+         "clientAddress": null, "userAgent": null, "current": false}
+    ]))
+    .expect("sessions")
 }
 
 #[allow(non_snake_case)]
@@ -63,6 +76,18 @@ fn Host(props: Shown) -> Element {
             SecondFactorPanel { lang: l, enabled: true,
                 enrolment: Enrolment::Codes(vec!["a1b2-c3d4".into(), "e5f6-g7h8".into()]), error: None,
                 on_start: move |()| {}, on_enable: move |_| {}, on_disable: move |_| {}, on_done: move |()| {} }
+        },
+        "kept" => rsx! {
+            SecondFactorPanel { lang: l, enabled: true, enrolment: Enrolment::Idle, error: None,
+                on_start: move |()| {}, on_enable: move |_| {}, on_disable: move |_| {}, on_done: move |()| {},
+                removable: false }
+        },
+        "sessions" => rsx! {
+            SessionTable { lang: l, rows: sessions(), on_end: move |_| {}, on_end_others: move |()| {} }
+        },
+        "alone" => rsx! {
+            SessionTable { lang: l, rows: sessions().into_iter().filter(|s| s.current).collect::<Vec<_>>(),
+                on_end: move |_| {}, on_end_others: move |()| {} }
         },
         "requests" => rsx! {
             RequestTable { lang: l, rows: requests(), own_id: 1, on_action: move |_| {} }
@@ -183,4 +208,58 @@ fn an_account_outcome_is_read_by_its_shape() {
     }))
     .expect("applied");
     assert!(matches!(applied, AccountOutcome::Applied(_)));
+}
+
+/// An administrator's factor is not turned off from its own screen: the server refuses it, and the screen
+/// says who resets it instead of offering a form that would fail.
+#[test]
+fn an_administrator_is_not_offered_to_remove_its_second_factor() {
+    let en = render(Lang::En, "kept");
+    assert!(!en.contains("Turn off the second factor"), "{en}");
+    assert!(en.contains("another administrator resets it"), "{en}");
+    let fr = render(Lang::Fr, "kept");
+    assert!(
+        fr.contains("un autre administrateur le réinitialise"),
+        "{fr}"
+    );
+}
+
+/// ASVS V7.5.2: each live session with when it began and was last used, its end, its address and browser —
+/// or that they were not recorded —, this one marked and ended as a sign-out; every other one ended at once,
+/// offered only when there is one. In both languages.
+#[test]
+fn ones_own_sessions_are_listed_with_this_one_marked() {
+    let en = render(Lang::En, "sessions");
+    for shown in [
+        "2026-06-01 12:00",
+        "2026-06-01 12:30",
+        "2026-06-02 00:00",
+        "192.0.2.7",
+        "Firefox on the laptop",
+        "Not recorded",
+        "This session",
+        "Sign out",
+        "End every other session",
+    ] {
+        assert!(en.contains(shown), "{shown}: {en}");
+    }
+    assert_eq!(en.matches("This session").count(), 1, "one current session");
+    assert!(
+        en.contains(r#"aria-label="End — 2026-06-01 08:00""#),
+        "{en}"
+    );
+    let fr = render(Lang::Fr, "sessions");
+    for shown in [
+        "Ouverte le",
+        "Dernière activité",
+        "Cette session",
+        "Se déconnecter",
+        "Terminer toutes les autres sessions",
+        "Non enregistré",
+    ] {
+        assert!(fr.contains(shown), "{shown}: {fr}");
+    }
+    let alone = render(Lang::En, "alone");
+    assert!(alone.contains("No other session is open."), "{alone}");
+    assert!(!alone.contains("End every other session"), "{alone}");
 }

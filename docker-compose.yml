@@ -215,6 +215,9 @@ services:
       # Empty means "nothing in front of us", so X-Forwarded-For is ignored and the peer address
       # is the rate-limit key. Set it to the balancer's address or CIDR when there is one.
       VECTISPIRE_TRUSTED_PROXIES: ${VECTISPIRE_TRUSTED_PROXIES:-}
+      # The antivirus every upload is scanned by (the `clamav` service below). Declared empty in `.env`, uploads are
+      # not scanned; set, a clamd that does not answer stops the start.
+      VECTISPIRE_CLAMAV_ADDRESS: ${VECTISPIRE_CLAMAV_ADDRESS-clamav:3310}
       # **The audit mirror, on by default here and only here.** The application ships with it
       # off, because writing to a path by default fails on a read-only filesystem. A compose
       # deployment has a writable volume, so this is the one place the default can be "on".
@@ -319,13 +322,16 @@ services:
         condition: service_started
       work-dir:
         condition: service_completed_successfully
+      clamav:
+        condition: service_healthy
     restart: unless-stopped
     networks:
       - vectispire-net
       - vectispire-db
       - vectispire-docker
-      # Where the agent reaches the API, and the only thing the agent reaches.
-      - vectispire-agent
+      # Where the agent's TLS front reaches the API. Not `vectispire-agent`: the agent reaches the
+      # control plane through `agent-tls` alone, so no plain-HTTP path to it is left on its network.
+      - vectispire-agent-tls
 
   # **The scans' directory on the host, handed to the control plane's user before it starts.** The
   # daemon creates a missing bind source itself, owned by root and mode 755, and the control plane
@@ -411,7 +417,15 @@ services:
     profiles:
       - with-agent
     environment:
-      VECTISPIRE_URL: http://control-plane:3180
+      # **Over TLS, through `agent-tls` below, never `http://control-plane:3180`.** The agent sends its API
+      # key on every call and the results that resolve a target's backlog; in clear they are readable and
+      # rewritable by anything on the path. The Rust agent refuses plain HTTP to any host but this
+      # machine's loopback (ASVS V12.3.1) and would not start on the old URL.
+      VECTISPIRE_URL: https://agent-tls:8443
+      # **The private CA that issued `agent-tls`'s certificate, and nothing else, for this link.** The
+      # Rust agent reads this PEM in place of the public roots (`VECTISPIRE_TLS_CA_BUNDLE`). The Java agent
+      # ignores the variable and reads the JVM's trust store, named in `JDK_JAVA_OPTIONS` below.
+      VECTISPIRE_TLS_CA_BUNDLE: /etc/vectispire-tls/ca.pem
       # **The token and the signing key arrive as files, never as environment** — see `secrets:`
       # below and the header of this file. They were variables here, and an agent's environment is
       # one `GET /containers/{id}/json` away from every client of the daemon, both socket proxies
@@ -419,6 +433,10 @@ services:
       # control plane believe an empty result — the one that resolves a target's whole backlog. Read
       # through the configuration tree, as the Helm chart's agents and the control plane read theirs.
       SPRING_CONFIG_IMPORT: optional:configtree:/run/secrets/
+      # The Rust agent reads the same two files through their `_FILE` variables; Spring ignores them. A
+      # signing key declared empty mounts no file, and the Rust agent then runs without one, as Java's.
+      VECTISPIRE_AGENT_TOKEN_FILE: /run/secrets/VECTISPIRE_AGENT_TOKEN
+      VECTISPIRE_AGENT_SIGNING_KEY_FILE: /run/secrets/VECTISPIRE_AGENT_SIGNING_KEY
       # Blank keeps the pinned digests. Set to pull scanners from an internal registry.
       VECTISPIRE_IMAGE_SYFT: ${VECTISPIRE_IMAGE_SYFT:-}
       VECTISPIRE_IMAGE_GRYPE: ${VECTISPIRE_IMAGE_GRYPE:-}
@@ -437,9 +455,19 @@ services:
       # same reason, and in its own directory: a `delegated` agent's keyed clones record their hosts
       # there. A `local` agent clones with that home's `.ssh` — empty unless you put a dedicated
       # deployment key there, never the operator's own.
+      #
+      # **The Java agent's trust store is replaced as a whole** by `javax.net.ssl.trustStore`, and it is
+      # the one its clones over HTTPS use too: `agent-tls-init` therefore writes the private CA *and* the
+      # public roots of its image into it. Java's own `cacerts` is not read any more in this container.
       JDK_JAVA_OPTIONS: >-
         -Djava.io.tmpdir=${VECTISPIRE_AGENT_WORK_DIR:-/var/lib/vectispire/agent-work}
         -Duser.home=${VECTISPIRE_AGENT_WORK_DIR:-/var/lib/vectispire/agent-work}/home
+        -Djavax.net.ssl.trustStore=/etc/vectispire-tls/truststore.p12
+        -Djavax.net.ssl.trustStoreType=PKCS12
+      # The Rust agent's: its workspaces under the temporary directory, which must be the host's path for
+      # the same reason as above, and its home beside them. The JVM reads neither: its flags win.
+      TMPDIR: ${VECTISPIRE_AGENT_WORK_DIR:-/var/lib/vectispire/agent-work}
+      HOME: ${VECTISPIRE_AGENT_WORK_DIR:-/var/lib/vectispire/agent-work}/home
     # Compose refuses to start this service when `.env` does not declare them, naming the variable,
     # and mounts nothing for one declared empty. An empty token is not a weak secret, it is an agent
     # that fails to enrol and says so; an empty signing key means this agent's results are accepted
@@ -455,6 +483,8 @@ services:
       # **Its own directory, not the control plane's.** Sharing one would let each side read the
       # other's clones; the agent exists to be another trust domain, even on one host.
       - ${VECTISPIRE_AGENT_WORK_DIR:-/var/lib/vectispire/agent-work}:${VECTISPIRE_AGENT_WORK_DIR:-/var/lib/vectispire/agent-work}
+      # The CA's certificate and the Java trust store, read-only: never the CA's key, nor the proxy's.
+      - vectispire_agent_tls_trust:/etc/vectispire-tls:ro
     depends_on:
       control-plane:
         condition: service_healthy
@@ -462,13 +492,138 @@ services:
         condition: service_started
       agent-work-dir:
         condition: service_completed_successfully
+      agent-tls:
+        condition: service_started
+      agent-tls-init:
+        condition: service_completed_successfully
     restart: unless-stopped
     networks:
       # Not `vectispire-net`, and above all not `vectispire-db`: the agent needs the API and its own
       # daemon, and a network that also carried the database would hand back what decision 0003
-      # takes away at compile time.
+      # takes away at compile time. Nor the control plane's network namespace, nor
+      # `vectispire-agent-tls`: on either it would reach the API in clear, and on one machine the profile
+      # exists to show the agent as another host would see the control plane.
       - vectispire-agent
       - vectispire-agent-docker
+
+  # --- The agent's link, over TLS ------------------------------------------------------------
+  #
+  # **A private CA, made at the first start, in volumes of its own.** One-shot, like `work-dir`: the
+  # authority (P-256, ten years) is created once and kept in `vectispire_agent_tls_ca`, which nothing
+  # else mounts; `agent-tls`'s certificate (P-256, 397 days, `DNS:agent-tls`, serverAuth) is issued
+  # again whenever it is missing, expires within thirty days, or was not issued by the CA in place.
+  # What the agents trust is written to `vectispire_agent_tls_trust` at every run: `ca.pem` for the Rust
+  # agent, and for the Java agent `truststore.p12` — the same CA plus this image's public roots (Alpine's
+  # Mozilla bundle), each marked trusted for the JDK, since Java replaces its whole store with it and
+  # still clones over HTTPS. A CA lapsing within thirty days is replaced, and the agent is to be restarted
+  # with it: `docker compose --profile with-agent up -d` does both.
+  #
+  # Three volumes rather than one with three directories, so that each reader mounts only its own:
+  # the proxy never holds the CA's key, the agent never holds a private key at all. To bring your own
+  # certificate (an organisation's CA, a name another host reaches), write `server.pem`, `server.key`
+  # (owned by 65532, mode 0400) and `ca.pem` into those volumes, and leave this service's rules to
+  # keep them: a leaf it can verify against `ca.pem`, valid for more than thirty days, is not replaced.
+  #
+  # `alpine/openssl` — not an official Docker image, which is why it runs with no network, a read-only
+  # root, every capability dropped but `CHOWN`, and nothing mounted but the three volumes. Pinned by
+  # the multi-architecture index digest, like every third-party image here.
+  agent-tls-init:
+    image: alpine/openssl:3.5.10@sha256:397a274428e17bcddd5c4b3a9d8d7ae8c37fe478ccba90456c4e2354153f86b0
+    profiles:
+      - with-agent
+    user: "0:0"
+    entrypoint:
+      - sh
+      - -euc
+      - |
+        umask 077
+        ca=/tls/ca server=/tls/server trust=/tls/trust month=2592000
+        # Written beside, then renamed over: a run interrupted halfway leaves the previous files whole,
+        # and a key owned by the proxy's user is replaced without being opened (no DAC_OVERRIDE here).
+        if ! [ -s "$$ca/ca.key" ] || ! openssl x509 -in "$$ca/ca.pem" -noout -checkend "$$month" >/dev/null; then
+          openssl req -x509 -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 \
+            -subj "/CN=Vectispire agent link CA" \
+            -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
+            -addext "keyUsage=critical,keyCertSign,cRLSign" \
+            -keyout "$$ca/ca.key.new" -out "$$ca/ca.pem.new" 2>/dev/null
+          mv -f "$$ca/ca.key.new" "$$ca/ca.key"; mv -f "$$ca/ca.pem.new" "$$ca/ca.pem"
+          echo "agent-tls-init: a new CA, $$(openssl x509 -in "$$ca/ca.pem" -noout -fingerprint -sha256)"
+        fi
+        if ! [ -s "$$server/server.pem" ] || ! openssl x509 -in "$$server/server.pem" -noout -checkend "$$month" >/dev/null \
+           || ! openssl verify -CAfile "$$ca/ca.pem" "$$server/server.pem" >/dev/null 2>&1; then
+          openssl req -x509 -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 397 \
+            -CA "$$ca/ca.pem" -CAkey "$$ca/ca.key" -subj "/CN=agent-tls" \
+            -addext "subjectAltName=DNS:agent-tls" \
+            -addext "basicConstraints=critical,CA:FALSE" \
+            -addext "keyUsage=critical,digitalSignature" \
+            -addext "extendedKeyUsage=serverAuth" \
+            -keyout "$$server/server.key.new" -out "$$server/server.pem.new" 2>/dev/null
+          chmod 0400 "$$server/server.key.new"; chmod 0444 "$$server/server.pem.new"
+          chown 65532:65532 "$$server/server.key.new"
+          mv -f "$$server/server.key.new" "$$server/server.key"; mv -f "$$server/server.pem.new" "$$server/server.pem"
+          echo "agent-tls-init: a new certificate for agent-tls, until $$(openssl x509 -in "$$server/server.pem" -noout -enddate | cut -d= -f2)"
+        fi
+        cp "$$ca/ca.pem" "$$trust/ca.pem.new"
+        cat "$$ca/ca.pem" /etc/ssl/certs/ca-certificates.crt > /tmp/roots.pem
+        # Public data, so no password and no MAC: the JVM then opens it with no
+        # `trustStorePassword` to set, and there is no value to leak.
+        openssl pkcs12 -export -nokeys -in /tmp/roots.pem -jdktrust anyExtendedKeyUsage \
+          -certpbe NONE -nomac -passout pass: -out "$$trust/truststore.p12.new"
+        chmod 0444 "$$trust/ca.pem.new" "$$trust/truststore.p12.new"
+        mv -f "$$trust/ca.pem.new" "$$trust/ca.pem"; mv -f "$$trust/truststore.p12.new" "$$trust/truststore.p12"
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - vectispire_agent_tls_ca:/tls/ca
+      - vectispire_agent_tls_server:/tls/server
+      - vectispire_agent_tls_trust:/tls/trust
+    restart: "no"
+
+  # **The agent's door to the control plane: TLS in front, the agent's routes behind.** Caddy, with the
+  # certificate `agent-tls-init` issued and no certificate authority of its own (`auto_https off`: it
+  # never asks an ACME server for anything). It forwards `/api/v1/agent/*` — every path either agent
+  # calls — and answers 404 to the rest: an agent's network position reaches no sign-in, no
+  # administration and no SCIM through it. No body limit and no response timeout, Caddy's defaults:
+  # a claim is held open up to a minute and a result is as large as the control plane accepts.
+  #
+  # It sets `X-Forwarded-For` and `X-Forwarded-Proto: https` itself, discarding what the agent sent.
+  # The control plane, with `VECTISPIRE_TRUSTED_PROXIES` empty, believes neither: every agent is one
+  # client address (this proxy's) to its rate limits, and the link does not count as encrypted —
+  # which matters only for a `delegated` agent that does not seal, refused 412. Pin a signing key on
+  # the agent (it then seals), or trust the `vectispire-agent-tls` network's subnet there.
+  #
+  # Not published: an agent on another host terminates its link on that installation's own TLS
+  # proxy, with a certificate for the name it dials.
+  agent-tls:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    profiles:
+      - with-agent
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    configs:
+      - source: agent_tls_caddyfile
+        target: /etc/caddy/Caddyfile
+    user: "65532:65532"
+    read_only: true
+    # Caddy's state directories, its user's: it keeps nothing worth a volume (no ACME, no autosave).
+    tmpfs:
+      - /data:uid=65532,gid=65532,mode=0700
+      - /config:uid=65532,gid=65532,mode=0700
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - vectispire_agent_tls_server:/etc/agent-tls:ro
+    depends_on:
+      agent-tls-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    networks:
+      - vectispire-agent
+      - vectispire-agent-tls
 
   # The agent's directory, prepared like the control plane's by `work-dir` above.
   agent-work-dir:
@@ -530,6 +685,45 @@ services:
     networks:
       - vectispire-agent-docker
 
+  # --- Antivirus (ClamAV) ---------------------------------------------------------------
+  # **Every uploaded file is scanned by clamd before Vectispire reads or stores it** (ASVS V5.4.3, Vectispire 2.0):
+  # checklist proofs and workbooks, SARIF, coverage, test-report, SBOM and VEX imports, rule sets. The control plane
+  # reaches it at `clamav:3310` (`VECTISPIRE_CLAMAV_ADDRESS` above), checks it at start — PING, then a stream as long
+  # as the largest upload — and refuses to start when it is configured and absent; a clamd that stops answering
+  # later refuses uploads (503) rather than accepting them unscanned. Set `VECTISPIRE_CLAMAV_ADDRESS=` (empty) in
+  # `.env` to run without it — uploads are then not scanned, and the start says so.
+  #
+  # **clamd has no TLS and no authentication**: it stays on the composition's private network and is published
+  # on no port. The image ships its signature databases, and freshclam refreshes them (it needs the internet:
+  # `vectispire-net` is not internal); the volume keeps what it fetched across re-creations. Pinned by digest like
+  # every third-party image; the `-debian` tag is the multi-architecture one (amd64 and arm64).
+  # `AlertExceedsMax`: a file clamd would not scan whole (past MaxFileSize, MaxScanSize, an archive nested deeper
+  # than MaxRecursion) is reported as a detection rather than answered OK unscanned. clamd uses about 1 GiB of
+  # memory with the full signatures, twice that briefly while freshclam reloads them.
+  clamav:
+    image: clamav/clamav:1.5.5-debian@sha256:486d0e5f2f54efe773304043ea26b74b1e4d64d7d22c54b32e596ad3634c58fd
+    container_name: vectispire-clamav
+    environment:
+      CLAMD_CONF_AlertExceedsMax: "yes"
+    volumes:
+      - vectispire_clamav_db:/var/lib/clamav
+    # The image's entrypoint runs as root to prepare the database directory, then clamd and freshclam drop to the
+    # `clamav` user: these are the capabilities that takes, and nothing else.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    # The image's own probe (clamd answers PING), more often than its default so the control plane, which waits
+    # for it, starts as soon as the signatures are loaded.
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 300s
+    restart: unless-stopped
+    networks:
+      - vectispire-net
+
 secrets:
   mysql_password:
     environment: MYSQL_PASSWORD
@@ -550,11 +744,28 @@ secrets:
   agent_signing_key:
     environment: VECTISPIRE_AGENT_SIGNING_KEY
 
+# `agent-tls`'s whole configuration (profile `with-agent`), from a file: Compose refuses inline
+# `content:` to a read-only container.
+configs:
+  agent_tls_caddyfile:
+    file: ./deploy/compose/agent-tls/Caddyfile
+
 volumes:
   vectispire_mysql_data:
     name: vectispire_mysql_data
   vectispire_audit:
     name: vectispire_audit
+  # ClamAV's signature databases, as freshclam last refreshed them.
+  vectispire_clamav_db:
+    name: vectispire_clamav_db
+  # The agent link's private CA (profile `with-agent`): its key, mounted by `agent-tls-init` alone;
+  # the proxy's certificate and key; and what the agent trusts. Removing the first makes a new CA.
+  vectispire_agent_tls_ca:
+    name: vectispire_agent_tls_ca
+  vectispire_agent_tls_server:
+    name: vectispire_agent_tls_server
+  vectispire_agent_tls_trust:
+    name: vectispire_agent_tls_trust
 
 networks:
   # The front: the control plane, and Keycloak when the `sso` profile runs.
@@ -569,10 +780,18 @@ networks:
     driver: bridge
     internal: true
 
-  # The API for the agent. Not internal: the agent clones repositories.
+  # The agent and its TLS front. Not internal: the agent clones repositories. The control plane is
+  # not on it: the agent reaches the API through `agent-tls` only.
   vectispire-agent:
     name: vectispire-agent
     driver: bridge
+
+  # The TLS front and the control plane, nothing else, and no route out: plain HTTP to the API stays
+  # on this network.
+  vectispire-agent-tls:
+    name: vectispire-agent-tls
+    driver: bridge
+    internal: true
 
   # **`internal: true`, and that is half the control.** An internal network has no route out: the
   # proxy to the daemon is reachable only by the two services explicitly attached to it, and it

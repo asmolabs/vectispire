@@ -16,6 +16,8 @@ wire_enum! {
         LoginFailure => "LOGIN_FAILURE",
         LoginBlocked => "LOGIN_BLOCKED",
         PasswordChanged => "PASSWORD_CHANGED",
+        /// A person ended one of their own sessions, or every other one, from the sessions screen.
+        SessionEnded => "SESSION_ENDED",
         UserCreated => "USER_CREATED",
         UserUpdated => "USER_UPDATED",
         UserPasswordReset => "USER_PASSWORD_RESET",
@@ -119,6 +121,9 @@ wire_enum! {
         ChecklistContactChanged => "CHECKLIST_CONTACT_CHANGED",
         ChecklistReminderSent => "CHECKLIST_REMINDER_SENT",
         IntegrationEnabledChanged => "INTEGRATION_ENABLED_CHANGED",
+        /// An uploaded file the antivirus found malware in, refused with nothing stored
+        /// (`vectispire_server::antivirus`).
+        UploadInfected => "UPLOAD_INFECTED",
     }
 }
 

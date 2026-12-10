@@ -516,6 +516,7 @@ fn the_signature_identifiers_are_frozen() {
         ("INTEGRATION_TOKEN_EXPIRING", "VECTI-SEC-038"),
         ("INTEGRATION_TOKEN_STOPPED", "VECTI-SEC-039"),
         ("INTEGRATION_TOKEN_RESTORED", "VECTI-SEC-040"),
+        ("MALWARE_UPLOAD_REFUSED", "VECTI-SEC-041"),
         ("PING_TEST", "VECTI-SEC-999"),
     ];
     let actual: Vec<(&str, &str)> = SecurityEventType::ALL
@@ -631,6 +632,7 @@ fn the_unambiguous_operations_signal_their_event_on_their_own() {
             Op::IntegrationTokenRestored,
             Some(T::IntegrationTokenRestored),
         ),
+        (Op::UploadInfected, Some(T::MalwareUploadRefused)),
     ];
     for (operation, expected) in cases {
         assert_eq!(signalled_by(operation), expected, "{operation}");

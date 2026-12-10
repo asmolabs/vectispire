@@ -82,6 +82,10 @@ impl App {
             )
             .await;
         let body: Value = serde_json::from_slice(&raw.body).expect("json");
+        // An administrator administers only on a session that proved a second factor (ASVS V6.3.3).
+        vectispire_storage::fixtures::second_factor_proved(&self.db, name)
+            .await
+            .expect("the second factor proved");
         (id, body["token"].as_str().expect("token").to_owned())
     }
 

@@ -433,7 +433,8 @@ async fn a_clone_that_fails_reports_its_kind_and_scans_nothing() {
         .expect_err("no tree");
     assert_eq!(
         refused.kind,
-        vectispire_domain::failure::FailureKind::Permanent
+        vectispire_domain::failure::FailureKind::Permanent,
+        "{refused:?}"
     );
     assert!(
         refused

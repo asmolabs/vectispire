@@ -94,6 +94,47 @@ MySQL, installed and backed up by you:
 - Flyway migrates at startup under a MySQL named lock. **Back up before every upgrade**: there is no
   down migration.
 
+**Vectispire 2 (Rust): the schema owner migrates, the application's account serves.** The Rust control
+plane also migrates at startup, but it is meant to run under an account with no right on the schema
+([`docs/en/SWITCH_TO_RUST.md`](../../../docs/en/SWITCH_TO_RUST.md#database-accounts-and-their-privileges)).
+`vectispire upgrade-schema` applies the new version's migrations under the owner's account and exits —
+it never serves, and reads only the database settings (no `ENCRYPTION_KEY`). The chart deploys the Java
+images, which have no such command, so it renders nothing for it; with the Rust image, run it before the
+control plane starts, for example as a `pre-install,pre-upgrade` hook Job:
+
+```yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: vectispire-upgrade-schema
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: upgrade-schema
+          image: <the Rust control plane's image, by digest>
+          args: ["upgrade-schema"]
+          env:
+            - { name: VECTISPIRE_DB_URL, value: "jdbc:mysql://mysql.db.svc:3306/vectispire2" }
+            - { name: VECTISPIRE_DB_USER, value: vectispire_owner }
+            - { name: VECTISPIRE_DB_PASSWORD_FILE, value: /run/secrets/owner/password }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
+          volumeMounts: [{ name: owner, mountPath: /run/secrets/owner, readOnly: true }]
+      volumes: [{ name: owner, secret: { secretName: vectispire-db-owner, defaultMode: 0440 } }]
+```
+
+The Job exits 0 with the schema current (`schema up to date at version N` in its log), 1 when the
+migration or the connection failed, 2 when it refused its settings. A failed hook stops `helm upgrade`
+before the control plane is replaced, so `database.user` and `database.password` stay the application's
+account. The control plane's own migration step then finds nothing to apply, which is a read.
+
 ## Certificate authorities
 
 **The trust stores this chart renders are the JVM's**: `database.trustStore` is a PKCS12 file Connector/J
@@ -179,6 +220,25 @@ The relay says where messages leave from; who receives them is a setting in the 
 (notification recipients, the checklist contacts). The checklist reminders also need the setting
 `checklist_reminders_enabled` turned on and an e-mail address on each linked account.
 
+## The antivirus (Vectispire 2.0)
+
+`clamav.address` (`host:port`) makes ClamAV's clamd scan every uploaded file — checklist proofs and
+workbooks, the SARIF, coverage, test-report, SBOM and VEX imports, rule sets — before it is read or stored
+(ASVS V5.4.3). Empty, no variable is rendered and uploads are stored unscanned; the start logs it. The chart
+does not run clamd: deploy `clamav/clamav` (a `-debian` tag, which is multi-architecture, pinned by digest) as
+a Deployment with a Service on 3310, or as a sidecar, and give it `CLAMD_CONF_AlertExceedsMax=yes` so a file
+it would not scan whole is refused rather than passed. clamd needs about 1 GiB of memory, twice that briefly
+while freshclam reloads the signatures.
+
+- **Fail closed.** At start the control plane sends `PING` and a stream as long as the largest upload
+  (32 MiB); it refuses to start when clamd does not answer, when `StreamMaxLength` is below that, or when it
+  would not scan that much whole. Later, an upload clamd gives no verdict on is refused `503` and nothing is
+  stored; a detection is refused `422` and audited.
+- **clamd has no TLS and no authentication.** Keep its Service inside the cluster and reachable from
+  Vectispire's pods only; the name must resolve to a private address — the outbound guard refuses a public
+  one. With `networkPolicy.restrictEgress`, list clamd in `networkPolicy.egress`.
+- `clamav.connectTimeout` and `clamav.scanTimeout` (durations, `5s` and `50s` when empty).
+
 ## The control plane's NetworkPolicy
 
 `networkPolicy.enabled` keeps port 3180 to `networkPolicy.ingressFrom`, the ingress controller.
@@ -203,6 +263,22 @@ Prometheus Operator's CRD on every cluster that renders the chart, and CI's kube
 it. The user guide gives one to apply beside the release, pointing at the same secret
 (`docs-site/administration/monitoring.md`). With `networkPolicy.enabled`, add the Prometheus namespace to
 `networkPolicy.ingressFrom`, or the scrape never reaches port 3180.
+
+## Stopping: the grace periods
+
+Kubernetes kills a pod `terminationGracePeriodSeconds` after its SIGTERM — thirty seconds by default, which
+cut both Vectispire 2 processes short. The chart sets both, and a longer grace costs the Java images
+nothing:
+
+- **The control plane, `terminationGracePeriodSeconds: 60`.** The Rust control plane gives the requests
+  in flight 35 s (an agent's claim is held open up to 30), then its background jobs 10 s. The schema
+  refuses less than 45.
+- **The agents, `agents.shutdown`.** The Rust agent drains: it claims nothing more and waits up to
+  `drainTimeoutSeconds` (60) for its running scans, then interrupts them and reports each as a transient
+  failure, which puts the scan back in the queue at once — up to 15 s for those reports. The pod's grace is
+  drain + 15 + `marginSeconds` (15), 90 s by default, and the drain is rendered as
+  `VECTISPIRE_AGENT_DRAIN_TIMEOUT`: set it here, never in `agents.extraEnv`, where the grace would not
+  follow it.
 
 ## Scan agents
 

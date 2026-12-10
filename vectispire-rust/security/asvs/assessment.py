@@ -351,9 +351,25 @@ RULES = {
         "The served name follows RFC 6266: an ASCII `filename` with quotes, backslashes and controls replaced, and the exact name percent-encoded in `filename*`.",
         "Le nom servi suit la RFC 6266 : un `filename` ASCII où guillemets, barres obliques inverses et caractères de contrôle sont remplacés, et le nom exact encodé en pourcents dans `filename*`.",
         f"{SRV}/src/routes/project_checklists.rs (a_download_names_its_file_and_nothing_else)"),
-    "V5.4.3": rule("todo",
-        "No antivirus scan of an uploaded proof: it is stored opaque and served only as an attachment, which keeps it from running on this origin but not from reaching a reader's machine.",
-        "Aucune analyse antivirus d'une preuve téléversée : elle est stockée opaque et servie seulement en pièce jointe, ce qui l'empêche de s'exécuter sur cette origine mais pas d'atteindre le poste d'un lecteur."),
+    "V5.4.3": rule("done",
+        "Every uploaded file is scanned by ClamAV's clamd (`VECTISPIRE_CLAMAV_ADDRESS`, `antivirus`) once the caller is admitted and before a byte is parsed or stored: checklist proofs — "
+        "the files served back — and workbooks, the SARIF, coverage, test-report and build-SBOM imports, VEX documents, and each file of a rule set on its own. Malware: 422 "
+        "`upload-infected` naming the signature, nothing stored, audited `UPLOAD_INFECTED` and sent to the SIEM (`VECTI-SEC-041`). Fails closed: clamd unreachable, slow or "
+        "erroring refuses the upload 503 with nothing stored, and the start stops unless clamd answers `PING` and accepts a stream as long as the largest upload. clamd is reached "
+        "through the outbound guard, a private address required (it has no TLS). The shipped compose file runs it; unset, uploads are stored unscanned and every start warns that "
+        "V5.4.3 is not active. Not scanned: the agent's signed result and the tracker webhook's JSON event, no file a person chose. Proven against the pinned `clamav/clamav` "
+        "image (`scripts/test-clamav.sh`, CI job `clamav`).",
+        "Chaque fichier téléversé est analysé par le clamd de ClamAV (`VECTISPIRE_CLAMAV_ADDRESS`, `antivirus`) une fois l'appelant admis et avant qu'un octet n'en soit lu ou "
+        "enregistré : les preuves de checklist — les fichiers resservis — et les classeurs, les imports SARIF, de couverture, de rapports de tests et de SBOM de build, les "
+        "documents VEX, et chaque fichier d'un jeu de règles séparément. Logiciel malveillant : 422 `upload-infected` qui nomme la signature, rien d'enregistré, audité "
+        "`UPLOAD_INFECTED` et transmis au SIEM (`VECTI-SEC-041`). Échoue fermé : un clamd injoignable, lent ou en erreur fait refuser le téléversement en 503 sans rien "
+        "enregistrer, et le démarrage s'arrête sauf si clamd répond à `PING` et accepte un flux aussi long que le plus grand téléversement. clamd est joint par la garde "
+        "sortante, une adresse privée exigée (il n'a pas de TLS). Le fichier compose livré le lance ; sans la variable, les téléversements sont enregistrés sans analyse et "
+        "chaque démarrage avertit que V5.4.3 n'est pas active. Non analysés : le résultat signé de l'agent et l'événement JSON du webhook des outils de suivi, aucun fichier "
+        "choisi par une personne. Prouvé contre l'image épinglée `clamav/clamav` (`scripts/test-clamav.sh`, job CI `clamav`).",
+        f"{SRV}/tests/clamav.rs (the_start_pings_clamd_and_streams_the_largest_upload_to_it, an_infected_proof_is_refused_audited_and_never_stored_and_a_clean_one_is, "
+        "every_other_upload_is_scanned_before_it_is_read, an_import_is_scanned_once_its_key_is_admitted_and_before_it_is_read, clamd_gone_after_the_start_refuses_the_upload_and_stores_nothing), "
+        f"{SRV}/src/antivirus/clamd.rs (tests::a_stream_is_framed_in_big_endian_chunks_ended_by_a_zero_and_empty_parts_send_none, tests::a_signature_is_read_and_an_error_or_another_answer_is_no_verdict)"),
 
     # ------------------------------------------------------------------ V6 Authentication
     "V6.1.1": rule("done", "Documented in this register's annex, \"Limits and anti-automation\".", "Documenté dans l'annexe de ce registre, « Limites et anti-automatisation »."),
@@ -434,9 +450,26 @@ RULES = {
         "Aucun compte par défaut : le premier n'est créé qu'à partir de `VECTISPIRE_BOOTSTRAP_USERNAME`/`_PASSWORD`, choisis par l'opérateur, et doit changer son mot de passe à la première connexion.",
         f"{DB} (users_sessions_and_settings)"),
     "V6.3.3": rule("partial",
-        "A second factor (TOTP, with backup codes) is open to every account and, once enrolled, owed at every sign-in: the password step opens no session. It is the account's choice, as on the Java control plane — no setting makes it mandatory for a password; behind a provider, `VECTISPIRE_PASSWORD_LOGIN=false` leaves single sign-on as the only door, and `VECTISPIRE_OIDC_REQUIRE_MFA` refuses a sign-on whose token states no second factor (`amr`/`acr`).",
-        "Un second facteur (TOTP, avec codes de secours) est ouvert à chaque compte et, une fois enrôlé, exigé à chaque connexion : l'étape du mot de passe n'ouvre aucune session. C'est le choix du compte, comme sur le plan de contrôle Java — aucun paramètre ne le rend obligatoire pour un mot de passe ; derrière un fournisseur, `VECTISPIRE_PASSWORD_LOGIN=false` laisse l'authentification unique seule porte, et `VECTISPIRE_OIDC_REQUIRE_MFA` refuse une connexion dont le jeton n'atteste aucun second facteur (`amr`/`acr`).",
-        f"{SRV}/tests/access.rs (enrolment_then_a_sign_in_in_two_steps), {SRV}/tests/single_sign_on.rs (the_operators_switches_decide_the_binding)"),
+        "A second factor (TOTP, with backup codes) is open to every account and, once enrolled, owed at every sign-in: the password step opens no session. "
+        "**An administrator must have one**: a session its password opened without a second factor (`t_session.second_factor`) may only enrol one and sign out — "
+        "every other route answers 403 `second-factor-required`, decided once by the `Caller<R>` extractor (`session::Standing`) —; the enrolment ends that session, "
+        "and the next sign-in proves the password and the code; a promotion closes the account's sessions; an administrator does not remove its own factor; an "
+        "administrator's sign-on through the provider is refused unless the token states a second factor (`amr`/`acr`). For any other account it stays its choice: "
+        "no setting makes it mandatory for a password; behind a provider, `VECTISPIRE_PASSWORD_LOGIN=false` leaves single sign-on as the only door, and "
+        "`VECTISPIRE_OIDC_REQUIRE_MFA` refuses a sign-on whose token states no second factor.",
+        "Un second facteur (TOTP, avec codes de secours) est ouvert à chaque compte et, une fois enrôlé, exigé à chaque connexion : l'étape du mot de passe n'ouvre "
+        "aucune session. **Un administrateur doit en avoir un** : une session que son mot de passe a ouverte sans second facteur (`t_session.second_factor`) ne peut "
+        "qu'en enrôler un et se déconnecter — toute autre route répond 403 `second-factor-required`, décidé une fois par l'extracteur `Caller<R>` "
+        "(`session::Standing`) — ; l'enrôlement termine cette session, et la connexion suivante prouve le mot de passe et le code ; une promotion ferme les sessions "
+        "du compte ; un administrateur ne retire pas son propre facteur ; la connexion d'un administrateur par le fournisseur est refusée si le jeton n'atteste aucun "
+        "second facteur (`amr`/`acr`). Pour tout autre compte, cela reste son choix : aucun paramètre ne le rend obligatoire pour un mot de passe ; derrière un "
+        "fournisseur, `VECTISPIRE_PASSWORD_LOGIN=false` laisse l'authentification unique seule porte, et `VECTISPIRE_OIDC_REQUIRE_MFA` refuse une connexion dont le "
+        "jeton n'atteste aucun second facteur.",
+        f"{SRV}/tests/sessions.rs (an_administrator_without_a_second_factor_only_enrols, an_administrators_session_without_the_factor_it_holds_lapses, "
+        "the_bootstrap_account_changes_its_password_then_enrols, a_promotion_and_a_reset_lead_to_an_enrolment), "
+        f"{SRV}/tests/single_sign_on.rs (an_administrator_signs_on_only_with_the_providers_second_factor), "
+        f"{STO}/tests/sign_on.rs (an_administrator_signs_on_with_the_providers_second_factor), "
+        f"{SRV}/tests/access.rs (enrolment_then_a_sign_in_in_two_steps), {DOM}/src/session.rs (tests::an_administrator_session_without_a_second_factor_only_enrols)"),
     "V6.3.4": rule("done", "See V6.1.3: the router's anonymous routes are listed and tested.", "Voir V6.1.3 : les routes anonymes du routeur sont listées et testées.", f"{HTTP} (every_route_refuses_the_anonymous_unless_listed)"),
     "V6.4.1": rule("partial",
         "No initial password is generated: the bootstrap account's is the operator's, and one an administrator types when creating or resetting an account is held to the"
@@ -522,7 +555,12 @@ RULES = {
     "V7.3.2": rule("done", "12 hours from sign-in, whatever the activity.", "12 heures après la connexion, quelle que soit l'activité.", f"{DOM}/src/session.rs (lifetimes_are_exclusive_bounds)"),
     "V7.4.1": rule("done", "Sign-out deletes the session's row; the token answers 401 afterwards.", "La déconnexion supprime la ligne de session ; le jeton répond 401 ensuite.", f"{HTTP} (sign_in_then_the_password_change_gate)"),
     "V7.4.2": rule("done", "A deactivated account's token is refused at the next request (the account is re-read each time); deleting an account cascades to its sessions.", "Le jeton d'un compte désactivé est refusé à la requête suivante (le compte est relu à chaque fois) ; supprimer un compte supprime ses sessions en cascade.", f"{SRV}/src/auth.rs"),
-    "V7.4.3": rule("done", "A password change closes every other session of the account, without being asked.", "Un changement de mot de passe ferme toutes les autres sessions du compte, sans qu'il faille le demander.", f"{HTTP} (sign_in_then_the_password_change_gate)"),
+    "V7.4.3": rule("done",
+        "A password change closes every other session of the account, without being asked; after enrolling or removing a second factor, **My sessions** ends every "
+        "other one in a gesture (an administrator's enrolment ends the session it was made from).",
+        "Un changement de mot de passe ferme toutes les autres sessions du compte, sans qu'il faille le demander ; après l'enrôlement ou le retrait d'un second "
+        "facteur, **Mes sessions** termine toutes les autres d'un geste (l'enrôlement d'un administrateur termine la session d'où il a été fait).",
+        f"{HTTP} (sign_in_then_the_password_change_gate), {SRV}/tests/sessions.rs (a_person_lists_and_ends_their_own_sessions)"),
     "V7.4.4": rule("done", "Sign-out is in the menu of every authenticated screen.", "La déconnexion figure dans le menu de chaque écran authentifié.", f"{UI}/src/app.rs"),
     "V7.4.5": rule("done",
         "An administrator closes an individual account's sessions: deactivating it, resetting its password or its second factor, or changing its role closes every "
@@ -540,7 +578,20 @@ RULES = {
         " facteur exige le mot de passe actuel et un premier code, son retrait un code courant ou de secours — chaque tentative comptée sur les budgets de la connexion. "
         "L'adresse électronique et le rôle ne sont changés que par un administrateur.",
         f"{HTTP} (sign_in_then_the_password_change_gate), {SRV}/tests/access.rs (enrolment_then_a_sign_in_in_two_steps, disabling_is_throttled_like_sign_in)"),
-    "V7.5.2": rule("todo", "No screen lists one's sessions (none in Java either).", "Aucun écran ne liste ses sessions (aucun en Java non plus)."),
+    "V7.5.2": rule("done",
+        "**My account → My sessions** (`GET /api/v1/me/sessions`) lists one's live sessions — when each began and was last used, when it ends, the address and "
+        "browser it was opened from, which one is this — each named by a random id (`t_session.public_id`), never by its token or the token's hash. One is ended "
+        "(`DELETE /api/v1/me/sessions/{id}`), or every other one (`?others=true`); another account's id is an absence (404). Ending another session asks a sign-in "
+        "within the last five minutes — the factors authenticated again —, else 403 `reauthentication-required` and the screen signs in again; ending this one is "
+        "signing out. Each ending is audited (`SESSION_ENDED`). Beyond Java, which had no such screen.",
+        "**Mon compte → Mes sessions** (`GET /api/v1/me/sessions`) liste ses sessions actives — quand chacune a commencé et servi pour la dernière fois, quand "
+        "elle prend fin, l'adresse et le navigateur d'où elle a été ouverte, laquelle est celle-ci —, chacune nommée par un identifiant aléatoire "
+        "(`t_session.public_id`), jamais par son jeton ni l'empreinte du jeton. On en termine une (`DELETE /api/v1/me/sessions/{id}`), ou toutes les autres "
+        "(`?others=true`) ; l'identifiant d'un autre compte est une absence (404). Terminer une autre session demande une connexion dans les cinq dernières minutes — "
+        "les facteurs authentifiés de nouveau —, sinon 403 `reauthentication-required` et l'écran fait se reconnecter ; terminer celle-ci, c'est se déconnecter. "
+        "Chaque fin est journalisée (`SESSION_ENDED`). Au-delà de Java, qui n'avait pas cet écran.",
+        f"{SRV}/tests/sessions.rs (a_person_lists_and_ends_their_own_sessions), {DB} (an_accounts_live_sessions_are_listed_and_ended_by_their_owner), "
+        f"{UI}/tests/render_access.rs (ones_own_sessions_are_listed_with_this_one_marked)"),
     "V7.6.1": rule("partial",
         "Behaves as the annex \"Sessions\" documents (V7.1.3): the Vectispire session's lifetime is its own and every expiry sends the person back through the provider. "
         "Vectispire neither asks the provider for a maximum age (`max_age`) nor reads `auth_time`: how long may pass between two authentications at the provider is the "

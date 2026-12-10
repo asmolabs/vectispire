@@ -127,6 +127,10 @@ impl App {
     pub async fn token(&self, name: &str) -> String {
         let reply = self.login(name).await;
         assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        // An administrator administers only on a session that proved a second factor (ASVS V6.3.3).
+        vectispire_storage::fixtures::second_factor_proved(&self.db, name)
+            .await
+            .expect("the second factor proved");
         reply.body["token"].as_str().expect("token").to_owned()
     }
 
@@ -148,6 +152,8 @@ pub struct Installation {
     pub db: Database,
     pub url: String,
     pub api_key: String,
+    /// The administrator's session opened on the Java database, carried by the switch.
+    pub session: String,
     pub ssh_key: String,
     pub mfa_account: i64,
     pub issue: i64,
@@ -192,6 +198,15 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
             .expect("enrolled")
     );
 
+    // A session row as Rust writes it names two columns of Rust's own (V5, `public_id` and
+    // `second_factor`): lent to the Java database while the routes fill it, and taken back before anything
+    // converts it — the session rows stay, Java-shaped, for the conversion to carry.
+    fixtures::execute(
+        &db,
+        "alter table t_session add column public_id varchar(32), add column second_factor boolean not null default false",
+    )
+    .await
+    .expect("lent");
     let token = app.token("admin").await;
     let issued = app
         .as_admin(
@@ -267,6 +282,12 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
         .await
         .expect("taken back");
     assert_eq!(triaged.status, StatusCode::OK, "{}", triaged.body);
+    fixtures::execute(
+        &db,
+        "alter table t_session drop column public_id, drop column second_factor",
+    )
+    .await
+    .expect("taken back");
 
     // A checklist template with its source document (bytes), and a message waiting in the outbox.
     fixtures::execute(
@@ -305,6 +326,7 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
         url: fixtures::sibling(url, name),
         db,
         api_key,
+        session: token,
         ssh_key,
         mfa_account,
         issue,
@@ -365,6 +387,35 @@ fn credentials_apart(url: &str) -> (String, Option<String>, Option<String>) {
 /// opens, the next account takes a new number, a start applies nothing.
 pub async fn assert_converted(source: &Installation, target: &Database) {
     let app = App::on(target);
+    // The administrator's Java session is carried, given an id of its own (V5) and no second factor: it
+    // stands, but only to enrol one — a Java session never recorded what its sign-in proved.
+    let carried = app
+        .as_admin(Method::GET, "/api/v1/auth/me", &source.session, None)
+        .await;
+    assert_eq!(carried.status, StatusCode::OK, "{}", carried.body);
+    assert_eq!(
+        carried.body["secondFactorRequired"], true,
+        "{}",
+        carried.body
+    );
+    let refused = app
+        .as_admin(Method::GET, "/api/v1/users", &source.session, None)
+        .await;
+    assert_eq!(
+        (refused.status, refused.body["code"].as_str()),
+        (StatusCode::FORBIDDEN, Some("second-factor-required")),
+        "{}",
+        refused.body
+    );
+    assert_eq!(
+        fixtures::scalar(
+            target,
+            "select count(*) from t_session where public_id is null or second_factor = true"
+        )
+        .await
+        .expect("sessions"),
+        0
+    );
     let token = app.token("admin").await;
 
     let pipeline = app

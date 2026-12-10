@@ -33,6 +33,7 @@ mod repository_apis;
 mod rule_sets;
 mod sarif_sources;
 mod scans;
+mod sessions;
 mod settings;
 mod solutions;
 mod targets;
@@ -40,7 +41,7 @@ mod teams;
 mod threats;
 mod words;
 
-pub use account::{Enrolment, MyAccount, SecondFactorPanel, grouped};
+pub use account::{Enrolment, MyAccount, RequiredSecondFactor, SecondFactorPanel, grouped};
 pub use account_requests::{PendingRequests, RequestAction, RequestTable, described};
 pub use accounts::{AccountAction, AccountTable, Accounts};
 pub use admin::{Confirm, Dialog, GrantEditor, Grantee, GrantsPanel, SecretOnce};
@@ -112,6 +113,7 @@ pub use repository_apis::{DuplicateGroups, Duplicates, EndpointTable, Repository
 pub use rule_sets::{RuleSetTable, RuleSets, coverage_line, impact_line};
 pub use sarif_sources::{DeclareSourceForm, SarifSources, SourceAction, SourceTable, usable_keys};
 pub use scans::{FindingTable, ScanDetail, ScanSheet, ScanTable, Scans};
+pub use sessions::{MySessions, SessionTable};
 pub use settings::{Draft, Settings, SettingsCatalogue, changes, token_health};
 pub use solutions::{Listed, SolutionTreeView, Solutions, TreeAction, open_issues_line};
 pub use targets::{

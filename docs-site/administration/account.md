@@ -1,7 +1,7 @@
 # Your account and the second factor
 
 Every account can add a time-based second factor (TOTP) to its own sign-in, from **Account** in
-the top bar.
+the top bar — and **an administrator must** (see below). The same page lists your sessions.
 
 This is distinct from the MFA your identity provider enforces. If you sign in through
 [single sign-on](sso.md), the second factor is the realm's business and this page is not where it
@@ -24,11 +24,32 @@ no code to remove it with. A wrong password counts against the account as a wron
 past the same ceiling the confirmation answers `429`. An account that signs in only through the
 provider has no password it knows, and no use for this factor.
 
+## Administrators sign in with a second factor
+
+An administrator's password alone administers nothing (ASVS V6.3.3). An administrator who has no second
+factor yet — the first account the installation created, an account just promoted, one whose factor an
+administrator reset — is taken straight from the sign-in to the enrolment: the secret, the password and
+a first code, the recovery codes. Until then that session may do nothing else; the server refuses every
+other route to it with `403` and the code `second-factor-required`, whatever the screen shows.
+
+**Once the factor is on, you sign in again**, with its code. The session the password opened is ended
+by the enrolment rather than promoted: it proved a password, and a factor enrolled on it proves only
+that whoever held it chose one — the next sign-in proves both, and gets a token of its own.
+
+- A promotion to an administrative role closes the account's sessions (any role change does): its
+  next sign-in asks for the factor.
+- An administrator does not remove its own factor: the screen does not offer it, and the server refuses
+  it. Another administrator resets it (see below); you enrol a new one at your next sign-in. **Keep two
+  administrators**: one alone who changes phones has nobody to reset its factor.
+- An administrator who signs on through the provider is held to the provider's second factor instead
+  (see [single sign-on](sso.md#the-second-factor-belongs-to-the-provider)).
+- API keys are not sessions and are not concerned: no administrative route accepts a key.
+
 ## Locked out of your own factor
 
 If the phone is gone and the recovery codes with it, or a factor you did not enrol is on the account,
 an administrator resets it from the users screen: the factor is removed and your sessions close, and
-you sign in with your password alone until you enrol again. If somebody else may have used the
+you sign in with your password alone until you enrol again — an administrator enrols again at once. If somebody else may have used the
 account, ask for a password reset as well — that is what revokes the API keys.
 
 ## The recovery codes are shown once
@@ -47,7 +68,7 @@ authenticator application accepts — and the `otpauth://` URI stays copyable.
 
 ## Removing the factor needs a code
 
-Current or recovery, and it is the server that requires it. Without that, a workstation left
+Current or recovery, and it is the server that requires it — and never an administrator's own. Without that, a workstation left
 unlocked for a minute would be enough to disarm the factor protecting the account, which would
 empty the protection of its meaning.
 
@@ -112,6 +133,23 @@ instead. An account that has never signed in — or not in thirty days, or whose
 has no usual place, and without a second factor waits like anyone else while the budget is spent. A
 known address stays known after a password change or reset until its thirty days run out; it is still
 held to its own five.
+
+## Your sessions
+
+**Account → My sessions** lists where your account is signed in now (ASVS V7.5.2): when each session
+began and was last used, when it ends at the latest, the address and the browser it was opened from, and
+which one is this. A session is named there by an id of its own — never by its token, nor by the hash the
+server keeps of it.
+
+- **End** one you do not recognise: its token stops working at once.
+- **End every other session** keeps only this one — what to do after using a shared computer, or when a
+  session you do not know appears.
+- Ending this one is signing out.
+
+Ending another session asks for a recent sign-in: if this session began more than five minutes ago, the
+server answers `403` with `reauthentication-required`, and the screen offers to sign in again — a token
+stolen from this browser cannot shut its owner out of the others. Each ending is in the
+[audit log](audit-log.md) as `SESSION_ENDED`, and signalled to the SIEM as an account change.
 
 ## Related
 

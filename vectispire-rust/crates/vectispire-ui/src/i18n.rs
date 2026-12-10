@@ -1737,6 +1737,8 @@ problems! {
     Forbidden => "forbidden", "Votre compte n'a pas le droit de faire ceci.";
     CredentialNotAccepted => "credential-not-accepted", "Cette route n'accepte pas une clé d'API ni un identifiant d'agent.";
     PasswordChangeRequired => "password-change-required", "Changez d'abord votre mot de passe.";
+    ReauthenticationRequired => "reauthentication-required", "Cette session a commencé il y a plus de cinq minutes : reconnectez-vous, puis terminez l'autre session.";
+    SecondFactorRequired => "second-factor-required", "Un administrateur se connecte avec un second facteur : activez-le, puis reconnectez-vous avec son code. Un administrateur ne retire pas le sien.";
     PasswordRequired => "password-required", "Un mot de passe est requis.";
     PasswordTooShort => "password-too-short", "Le mot de passe doit compter au moins 12 caractères.";
     PasswordUnchanged => "password-unchanged", "Le nouveau mot de passe est identique à l'ancien.";
@@ -1766,6 +1768,8 @@ problems! {
     AccountThrottled => "account-throttled", "Ce compte reçoit trop de connexions échouées depuis d'autres endroits. Connectez-vous depuis un appareil habituel, avec votre code d'authentification, ou réessayez dans {{retryAfterSeconds}} secondes.";
     UnexpectedFailure => "unexpected-failure", "Échec inattendu. Référence à transmettre à votre administrateur : {{correlationId}}";
     Unavailable => "unavailable", "Service momentanément indisponible : réessayez dans quelques minutes.";
+    UploadInfected => "upload-infected", "Fichier refusé : l'antivirus y a détecté un logiciel malveillant, et rien n'a été enregistré. Le serveur précise : {{detail}}";
+    AntivirusUnavailable => "antivirus-unavailable", "L'antivirus n'a pas pu analyser ce fichier, qui n'a donc pas été accepté : rien n'a été enregistré. Réessayez plus tard, ou signalez-le à un opérateur.";
     OwnAccountRequest => "own-account-request", "Vous avez déposé cette demande : la double validation exige qu'un autre administrateur l'approuve.";
     PasswordKnownToAdministrator => "password-known-to-administrator", "Ce compte ne peut pas recevoir un rôle qui approuve par cette demande : un administrateur qui la dépose ou l'approuve a créé ce compte ou réinitialisé son mot de passe récemment, et peut le connaître. Le serveur précise : {{detail}}";
     IssueChangedMeanwhile => "issue-changed-meanwhile", "Le constat a changé pendant l'enregistrement de cette décision — une analyse ou une autre personne l'a modifié avant. Rien n'a été enregistré : rechargez le constat et reprenez la décision.";

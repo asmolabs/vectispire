@@ -92,6 +92,9 @@ pub struct Inner {
     pub shutdown: tokio_util::sync::CancellationToken,
     /// The request pipeline's deadlines and load bound ([`crate::pipeline`]).
     pub pipeline: crate::pipeline::Pipeline,
+    /// The antivirus every upload is scanned by before it is read or stored (`VECTISPIRE_CLAMAV_ADDRESS`,
+    /// [`crate::antivirus`]); off by default — the state a test starts from.
+    pub antivirus: crate::antivirus::Antivirus,
     /// Argon2 holds 19 MiB a derivation: a burst of sign-ins without a bound is a way to exhaust
     /// the process's memory.
     derivations: Semaphore,
@@ -208,6 +211,7 @@ impl AppState {
             jobs: Arc::default(),
             shutdown: tokio_util::sync::CancellationToken::new(),
             pipeline: crate::pipeline::Pipeline::default(),
+            antivirus: crate::antivirus::Antivirus::Off,
             derivations: Semaphore::new(CONCURRENT_DERIVATIONS),
             derivations_run: std::sync::atomic::AtomicU64::new(0),
             stand_in_hash: vectispire_crypto::hash_password(
@@ -362,6 +366,15 @@ impl AppState {
     ) -> Result<Self, AlreadyShared> {
         Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?.pipeline =
             crate::pipeline::Pipeline::new(settings);
+        Ok(self)
+    }
+
+    /// The antivirus [`crate::antivirus::start`] checked, on a state nothing else holds yet, as [`Self::with_access`].
+    pub fn with_antivirus(
+        mut self,
+        antivirus: crate::antivirus::Antivirus,
+    ) -> Result<Self, AlreadyShared> {
+        Arc::get_mut(&mut self.0).ok_or(AlreadyShared)?.antivirus = antivirus;
         Ok(self)
     }
 

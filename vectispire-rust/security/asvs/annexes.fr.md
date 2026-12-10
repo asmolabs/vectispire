@@ -10,8 +10,8 @@ décrit ce que fait **cette version** du code ; ce qui n'est pas porté est dit 
 | Parcours | État | Où |
 |---|---|---|
 | Nom et mot de passe → session | **en service** — précédé du seau par adresse et des plafonds d'échecs du compte ; refusé (403, `LOGIN_BLOCKED`) quand `VECTISPIRE_PASSWORD_LOGIN=false` ferme cette porte derrière un fournisseur | `POST /api/v1/auth/login`, `crates/vectispire-server/src/routes/auth.rs` |
-| Second facteur (TOTP, codes de secours) | **en service** — une fois enrôlé, l'étape du mot de passe n'ouvre aucune session mais répond `mfa_required` avec un défi (cinq minutes, trois codes) ; `POST /api/v1/auth/mfa/verify` l'ouvre sur un code courant ou un code de secours dépensé une fois | `crates/vectispire-server/src/routes/mfa.rs` |
-| Authentification unique OIDC → relais → session | **en service** quand `VECTISPIRE_OIDC_ISSUER` est défini — code d'autorisation avec PKCE `S256`, état et nonce liés au navigateur, signature RS256 et revendications du jeton d'identité vérifiées, le compte lié par `sub` selon les règles de liaison, un second facteur du fournisseur exigé à la demande (`VECTISPIRE_OIDC_REQUIRE_MFA`) ; le navigateur reçoit un cookie de relais `HttpOnly` de 60 secondes, échangé une fois contre une session par `POST /api/v1/auth/session/exchange` | `crates/vectispire-server/src/single_sign_on.rs`, `routes/single_sign_on.rs` |
+| Second facteur (TOTP, codes de secours) | **en service** — une fois enrôlé, l'étape du mot de passe n'ouvre aucune session mais répond `mfa_required` avec un défi (cinq minutes, trois codes) ; `POST /api/v1/auth/mfa/verify` l'ouvre sur un code courant ou un code de secours dépensé une fois. **Un administrateur doit en avoir un** : son seul mot de passe ouvre une session qui ne peut qu'enrôler un facteur et se déconnecter (403 `second-factor-required` partout ailleurs, `t_session.second_factor`), terminée par l'enrôlement | `crates/vectispire-server/src/routes/mfa.rs`, `auth.rs` (`Standing`) |
+| Authentification unique OIDC → relais → session | **en service** quand `VECTISPIRE_OIDC_ISSUER` est défini — code d'autorisation avec PKCE `S256`, état et nonce liés au navigateur, signature RS256 et revendications du jeton d'identité vérifiées, le compte lié par `sub` selon les règles de liaison, un second facteur du fournisseur exigé à la demande (`VECTISPIRE_OIDC_REQUIRE_MFA`) et toujours pour un administrateur ; le navigateur reçoit un cookie de relais `HttpOnly` de 60 secondes, échangé une fois contre une session par `POST /api/v1/auth/session/exchange` | `crates/vectispire-server/src/single_sign_on.rs`, `routes/single_sign_on.rs` |
 | Clés d'API d'intégration | **en service** sur les routes qui nomment une portée (`read`, `scan`, `export`), en `Authorization: Bearer` ou `X-API-Key` — cherchée par son préfixe, vérifiée par Argon2id, refusée une fois expirée ou quand son titulaire est désactivé ; agit pour son titulaire, sa restriction croisée avec la visibilité de celui-ci ; 600 requêtes par minute et par clé | `crates/vectispire-server/src/auth.rs` (`ReadScope`, `ScanScope`, `ExportScope`) |
 | Clés d'agent → `/api/v1/agent/*` | **en service** — une clé d'intégration de portée `agent`, appartenant à un agent actif, en `Authorization: Bearer` ou `X-API-Key` ; cherchée par son préfixe de 12 caractères, vérifiée par Argon2id, refusée une fois expirée ; tout refus est une même phrase 401, un agent désactivé est nommé | `crates/vectispire-server/src/agent_auth.rs` |
 | Jeton SCIM → `/scim/v2/*` | **en service** tant que `VECTISPIRE_SCIM_ENABLED` est actif avec un jeton d'au moins 32 caractères — comparé en temps constant, reconnu sur les routes SCIM et nulle part ailleurs (toute autre route lui répond 401) ; une session ou une clé sur `/scim` reçoit 403, audité `ACCESS_DENIED` | `crates/vectispire-server/src/scim_auth.rs` |
@@ -97,7 +97,10 @@ passe, et ces règles s'appliquent à son prochain changement.
   autres sessions du compte sont fermées, et ses clés d'API révoquées) ; un administrateur qui désactive le
   compte, réinitialise son mot de passe ou son second facteur, ou change son rôle (ses sessions fermées dans
   la même transaction ; une réinitialisation révoque aussi ses clés) ; SCIM qui le désactive ou change son
-  rôle ; le compte supprimé (sessions supprimées en cascade).
+  rôle ; le compte supprimé (sessions supprimées en cascade) ; son titulaire qui la termine, ou toutes les
+  autres, depuis **Mes sessions** (`/api/v1/me/sessions`, chacune nommée par un `public_id` aléatoire, jamais
+  son empreinte ; une autre session terminée seulement depuis une connexion des cinq dernières minutes) ; la
+  session restreinte d'un administrateur terminée par l'enrôlement du second facteur.
 - **Authentification unique** (le seul système fédéré, le fournisseur OIDC de l'opérateur) : une
   authentification unique ouvre une session Vectispire propre, tenue aux mêmes durées ; elle ne se termine
   pas quand celle du fournisseur se termine, et se déconnecter de Vectispire ne termine pas celle du
@@ -377,5 +380,17 @@ uniquement en pièce jointe : `Content-Type: application/octet-stream`, `X-Conte
 `Content-Disposition: attachment` avec un nom débarrassé de tout ce qu'un en-tête pourrait porter, quel que
 soit le type déclaré par qui l'a téléversée — une preuve HTML ou SVG n'est donc jamais rendue sur l'origine de
 Vectispire. Les documents que produit Vectispire (PDF, exports, dossiers de preuves) sont écrits par lui,
-jamais copiés d'un téléversement. **Aucun antivirus ne tourne sur les téléversements** : une preuve est stockée
-et rendue octet pour octet, et qui la télécharge l'ouvre avec ses propres outils et protections.
+jamais copiés d'un téléversement.
+
+**Un antivirus analyse chaque téléversement ci-dessus sauf les deux derniers** (*V5.4.3* ;
+`server/antivirus.rs`) : avec `VECTISPIRE_CLAMAV_ADDRESS` définie, le clamd de ClamAV reçoit chaque fichier — les
+fichiers d'un jeu de règles un par un — une fois l'appelant admis et avant qu'un octet n'en soit lu ou
+enregistré (`zINSTREAM` sur TCP, le port par défaut `server/antivirus/clamd.rs:DEFAULT_PORT = 3310`). Logiciel
+malveillant trouvé : **422** `upload-infected` qui nomme la signature, rien d'enregistré, audité
+`UPLOAD_INFECTED` (`VECTI-SEC-041` vers le SIEM). Pas de verdict — clamd injoignable, hors délai, en erreur, ou
+qui répond autre chose : **503** `antivirus-unavailable`, rien d'enregistré. Au démarrage, clamd doit répondre à
+`PING` et accepter un flux aussi long que le plus grand plafond ci-dessus (32 Mio), sinon le démarrage s'arrête.
+Le résultat de l'agent est sa propre sortie signée et l'événement d'un outil de suivi un message JSON, ni l'un
+ni l'autre un fichier choisi par une personne : aucun des deux n'est analysé. Sans la variable, les
+téléversements sont enregistrés sans analyse et chaque démarrage le dit ; une preuve est alors stockée et
+rendue octet pour octet, et qui la télécharge l'ouvre avec ses propres outils et protections.

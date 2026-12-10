@@ -55,8 +55,26 @@ l'une et réécrit les autres. L'agent de Vectispire 2.0 (Rust) **refuse de dém
 `http://` qui ne désigne pas sa propre machine (`localhost`, `127.0.0.0/8`, `[::1]`), et aucun
 réglage ne lève ce refus : placez le plan de contrôle derrière un proxy TLS et donnez à l'agent son
 adresse `https://` — avec `VECTISPIRE_TLS_CA_BUNDLE` réglé sur le fichier PEM de l'AC quand le
-certificat vient d'une AC privée. Le profil `with-agent` de la composition joint encore le plan de
-contrôle à `http://control-plane:3180` : il sert à évaluer l'agent 1.x, et un agent 2.0 le refuse.
+certificat vient d'une AC privée.
+
+**Le profil `with-agent` de la composition fait exactement cela, sur un seul hôte.** Son agent joint
+`https://agent-tls:8443`, un proxy Caddy (`agent-tls`) qui termine TLS et transmet les routes de l'agent
+(`/api/v1/agent/*`) au plan de contrôle, en répondant 404 à tout autre chemin. Le certificat vient d'une AC
+privée qu'un service ponctuel (`agent-tls-init`, OpenSSL) crée au premier `up` et garde dans un volume
+que rien d'autre ne monte ; le certificat du proxy est réémis quand il approche de son terme. L'agent ne
+monte que ce à quoi il se fie, en lecture seule, sous `/etc/vectispire-tls/` :
+
+| Agent | Ce qu'il lit |
+|---|---|
+| Vectispire 2 (Rust) | `VECTISPIRE_TLS_CA_BUNDLE=/etc/vectispire-tls/ca.pem` — l'AC privée, à la place des racines publiques, pour ce seul lien |
+| 1.x (Java) | `-Djavax.net.ssl.trustStore=/etc/vectispire-tls/truststore.p12` dans `JDK_JAVA_OPTIONS` — l'AC privée *et* les racines publiques, car la JVM n'a qu'un magasin pour ce lien et pour ses clonages HTTPS |
+
+Le plan de contrôle n'est plus sur le réseau de l'agent : le HTTP clair vers lui reste entre le proxy et
+le plan de contrôle, sur un réseau interne qui leur est propre. Le proxy n'est pas publié ; un agent sur un
+autre hôte joint l'adresse TLS de l'installation, avec un certificat pour le nom qu'il utilise. Pour
+employer l'AC de votre organisation, écrivez `server.pem`, `server.key` et `ca.pem` dans les volumes (le
+commentaire de la composition sur `agent-tls-init` dit lesquels et comment) ; un certificat que le service
+peut vérifier et qui n'approche pas de son terme est conservé.
 
 Dans la composition fournie, l'agent n'atteint que l'API et un proxy du démon qui lui est propre ;
 la base et le proxy du plan de contrôle sont sur des réseaux auxquels il n'est pas rattaché. Cela

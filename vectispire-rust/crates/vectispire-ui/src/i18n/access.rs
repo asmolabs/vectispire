@@ -34,7 +34,7 @@ words! {
         SsoRefusedDeactivated => "This account is deactivated.", "Ce compte est désactivé.";
         SsoRefusedNoIdentity => "The identity provider returned no OpenID identity.", "Le fournisseur d'identité n'a renvoyé aucune identité OpenID.";
         SsoRefusedNoVerifiedEmail => "Your identity provider returned no verified email address, and this instance links an account by a verified email only. Ask your administrator to verify your address at the provider, or to link your account.", "Votre fournisseur d'identité n'a renvoyé aucune adresse e-mail vérifiée, et cette instance ne lie un compte que par une adresse vérifiée. Demandez à votre administrateur de faire vérifier votre adresse chez le fournisseur, ou de lier votre compte.";
-        SsoRefusedMfaRequired => "Your identity provider did not confirm a second factor for this sign-in, and this instance requires one. Sign in again with your second factor, or ask your administrator.", "Votre fournisseur d'identité n'a pas confirmé de second facteur pour cette connexion, et cette instance en exige un. Reconnectez-vous avec votre second facteur, ou adressez-vous à votre administrateur.";
+        SsoRefusedMfaRequired => "Your identity provider did not confirm a second factor for this sign-in, and this instance requires one — always, for an administrator. Sign in again with your second factor, or ask your administrator.", "Votre fournisseur d'identité n'a pas confirmé de second facteur pour cette connexion, et cette instance en exige un — toujours, pour un administrateur. Reconnectez-vous avec votre second facteur, ou adressez-vous à votre administrateur.";
 
         // One's own account (`account.*`).
         MenuAccount => "My account", "Mon compte";
@@ -58,6 +58,33 @@ words! {
         MfaDisable => "Turn off the second factor", "Retirer le second facteur";
         MfaDisableHelp => "Type a current code or a backup code: without one, a workstation left unlocked for a minute would be enough to disarm this protection.", "Saisissez un code courant ou un code de secours : sans lui, un poste laissé déverrouillé une minute suffirait à désarmer cette protection.";
         MfaDisableFailed => "That code was not accepted; the second factor stays on.", "Ce code n'a pas été accepté ; le second facteur reste actif.";
+        MfaKept => "An administrator keeps its second factor. If you lose it, another administrator resets it, and you enrol a new one at your next sign-in.", "Un administrateur garde son second facteur. Si vous le perdez, un autre administrateur le réinitialise, et vous en enrôlez un nouveau à votre prochaine connexion.";
+
+        // An administrator's enrolment at sign-in (ASVS V6.3.3).
+        MfaRequiredTitle => "A second factor is required", "Un second facteur est requis";
+        MfaRequiredHelp => "Administrators sign in with a second factor. Turn yours on now: until then this session can do nothing else. Once it is on, you sign in again with its code.", "Les administrateurs se connectent avec un second facteur. Activez le vôtre maintenant : d'ici là, cette session ne permet rien d'autre. Une fois activé, vous vous reconnectez avec son code.";
+        MfaSignInAgain => "Your second factor is on. Sign in again with its code.", "Votre second facteur est activé. Reconnectez-vous avec son code.";
+
+        // One's own sessions (ASVS V7.5.2).
+        SessionsLink => "My sessions", "Mes sessions";
+        SessionsTitle => "My sessions", "Mes sessions";
+        SessionsSubtitle => "Where your account is signed in now. End a session you do not recognise, or every other one; a session ended here asks for the password again.", "Les endroits où votre compte est connecté en ce moment. Terminez une session que vous ne reconnaissez pas, ou toutes les autres ; une session terminée ici redemande le mot de passe.";
+        SessionsStarted => "Started", "Ouverte le";
+        SessionsLastUsed => "Last used", "Dernière activité";
+        SessionsEnds => "Ends at the latest", "Prend fin au plus tard";
+        SessionsAddress => "Address", "Adresse";
+        SessionsBrowser => "Browser", "Navigateur";
+        SessionsUnknown => "Not recorded", "Non enregistré";
+        SessionsCurrent => "This session", "Cette session";
+        SessionsEnd => "End", "Terminer";
+        SessionsEndCurrent => "Sign out", "Se déconnecter";
+        SessionsEndOthers => "End every other session", "Terminer toutes les autres sessions";
+        SessionsNoOther => "No other session is open.", "Aucune autre session n'est ouverte.";
+        SessionsLoadFailed => "Your sessions could not be loaded.", "Vos sessions n'ont pas pu être chargées.";
+        SessionsEndFailed => "The session was not ended.", "La session n'a pas été terminée.";
+        SessionsEnded => "Sessions ended:", "Sessions terminées :";
+        SessionsSignInAgain => "Ending another session asks for a recent sign-in: this one began more than five minutes ago.", "Terminer une autre session demande une connexion récente : celle-ci a commencé il y a plus de cinq minutes.";
+        SessionsSignInAgainBtn => "Sign in again", "Se reconnecter";
 
         // The account requests of four-eyes (`users.request*`).
         RequestFiled => "The change waits for another administrator's approval: four-eyes is on, and nothing has changed yet.", "La modification attend l'approbation d'un autre administrateur : la double validation est active, et rien n'a encore changé.";

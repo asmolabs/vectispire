@@ -79,6 +79,9 @@ pub fn use_session() -> SessionSignal {
 pub enum SessionNotice {
     /// The server stopped accepting the session's token: it expired, or was revoked.
     Expired,
+    /// An administrator's second factor was just turned on from the restricted session the password opened:
+    /// that session is over, and the next sign-in asks for the code.
+    SignInAgain,
 }
 
 /// The notice the sign-in shows, beside the session it explains.

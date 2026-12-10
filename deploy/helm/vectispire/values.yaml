@@ -118,6 +118,22 @@ mail:
   # On unless the relay refuses it: the messages name unfixed vulnerabilities.
   starttls: true
 
+# **The antivirus every uploaded file is scanned by** (Vectispire 2.0, ASVS V5.4.3): ClamAV's clamd, off while
+# `address` is empty — uploads are then stored unscanned, and the start says so. Set, it is `host:port` of a clamd
+# this chart does not run (a Deployment of `clamav/clamav` — the `-debian` tags are multi-architecture — with a
+# Service on 3310, or a sidecar): the control plane PINGs it and streams it the largest upload (32 MiB) at start,
+# and **refuses to start** when it does not answer or would not scan that much; a clamd that stops answering later
+# refuses each upload (503) rather than accepting it unscanned. **clamd has no TLS and no authentication**: keep it
+# inside the cluster, its Service reachable from Vectispire's pods only, and the name must resolve to a private
+# address (the outbound guard refuses a public one). With `networkPolicy.restrictEgress`, list it in
+# `networkPolicy.egress`. Give clamd `AlertExceedsMax yes` (`CLAMD_CONF_AlertExceedsMax`), so a file it would not
+# scan whole is refused rather than passed.
+clamav:
+  address: ""
+  # Durations (`5s`, `PT1M`); empty keeps the defaults — 5 s to connect, 50 s for one file.
+  connectTimeout: ""
+  scanTimeout: ""
+
 # **The ingress controller's addresses or CIDR — required with an Ingress.** Left empty, the rate limiter
 # and every audit entry name the controller, and `X-Forwarded-Proto` is ignored, so TLS ending at the
 # Ingress reads as plain HTTP to the pod.
@@ -191,6 +207,13 @@ probes:
   readiness:
     periodSeconds: 10
     failureThreshold: 3
+
+# **How long Kubernetes waits between SIGTERM and SIGKILL**, past its default of thirty seconds. The Rust
+# control plane stops its listener at SIGTERM and gives the requests in flight 35 s — an agent's claim is
+# held open up to 30 — then its background jobs 10 s more: 45 s, which the default cut at 30, dropping
+# the requests and the jobs half-way. Sixty leaves a margin for the process to exit. The Java control
+# plane stops sooner; a longer grace costs it nothing. Raise it with the Rust graces, never below 45.
+terminationGracePeriodSeconds: 60
 
 nodeSelector: {}
 tolerations: []
@@ -276,6 +299,18 @@ agents:
       memory: 512Mi
     limits:
       memory: 1Gi
+
+  # **The agent's stop, and the grace Kubernetes gives it.** At SIGTERM the Rust agent claims nothing more
+  # and waits up to `drainTimeoutSeconds` for its running scans; past it, it interrupts them and reports
+  # each as a transient failure — up to 15 s for those reports — which puts the scan back in the queue at
+  # once rather than under its lease for twenty minutes. The pod's `terminationGracePeriodSeconds` is
+  # therefore drain + 15 + `marginSeconds` (90 by default): Kubernetes' default thirty killed the agent
+  # mid-drain, before any report. The drain is rendered as `VECTISPIRE_AGENT_DRAIN_TIMEOUT`, so set it
+  # here and never in `extraEnv`, where the grace would not follow it. The Java agent reads neither: it
+  # stops without draining, and the longer grace costs it nothing.
+  shutdown:
+    drainTimeoutSeconds: 60
+    marginSeconds: 15
 
   # **What runs the scanners.** `dind`: a Docker daemon beside the agent, configured under `dind` below —
   # privileged, or rootless. `kubernetes`: one pod per scanner run in a namespace of its own, under Pod

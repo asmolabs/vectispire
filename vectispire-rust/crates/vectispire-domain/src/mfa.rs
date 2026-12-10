@@ -84,6 +84,10 @@ impl std::fmt::Debug for MfaSetup {
 pub struct MfaEnabled {
     pub success: bool,
     pub backup_codes: Vec<String>,
+    /// The session that enrolled was an administrator's restricted one, and is ended: the person signs in
+    /// again, with the factor, for a session of their own.
+    #[serde(default)]
+    pub sign_in_again: bool,
 }
 
 impl std::fmt::Debug for MfaEnabled {
@@ -270,6 +274,17 @@ pub mod sentences {
         format!("MFA / TOTP enabled for user: {username}")
     }
 
+    /// An administrator's enrolment from the restricted session its password opened: that session ends.
+    #[must_use]
+    pub fn enabled_signing_in_again(username: &str) -> String {
+        format!(
+            "MFA / TOTP enabled for user: {username}; the session it was enrolled from is ended, to sign in again with it"
+        )
+    }
+
+    /// The refusal of an administrator's own removal.
+    pub const ADMINISTRATOR_KEEPS_IT: &str = "An administrator keeps its second factor: another administrator resets it, and it is enrolled again at the next sign-in.";
+
     #[must_use]
     pub fn disabled(username: &str) -> String {
         format!("MFA / TOTP disabled for user: {username}")
@@ -353,6 +368,7 @@ mod tests {
         let enabled = MfaEnabled {
             success: true,
             backup_codes: vec!["a1b2-c3d4".into()],
+            sign_in_again: false,
         };
         assert!(!format!("{enabled:?}").contains("a1b2"));
     }
