@@ -190,7 +190,7 @@ pub fn Settings() -> Element {
     let session = use_session();
     let api = use_context::<Api>();
     let token = move || session().map(|s| s.token).unwrap_or_default();
-    let role = session().and_then(|s| s.role());
+    let role = session().map(|s| s.role());
     let administers = role.is_some_and(Role::is_administrative);
     let tests_model = role.is_some_and(Role::can_write_governance);
     let mut catalogue = use_api(move |api, token| async move { api.settings(&token).await });
@@ -261,7 +261,10 @@ pub fn Settings() -> Element {
             let api = api.clone();
             let value = typed().get(&credential).cloned().unwrap_or_default();
             spawn(async move {
-                match api.set_credential(&token(), credential, &value).await {
+                match api
+                    .set_credential(&token(), credential, &value.into())
+                    .await
+                {
                     Ok(_) => {
                         typed.write().remove(&credential);
                         error.set(None);

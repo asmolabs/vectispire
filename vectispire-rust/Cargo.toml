@@ -39,7 +39,10 @@ vectispire-agent = { path = "crates/vectispire-agent" }
 vectispire-ui = { path = "crates/vectispire-ui" }
 vectispire-server = { path = "crates/vectispire-server" }
 
-aes-gcm = "0.10"
+# `zeroize`: the GHASH key is wiped once derived; `aes`'s own `zeroize` (the round keys, wiped when the cipher
+# drops) is asked for beside it, since aes-gcm's feature does not carry it down.
+aes = { version = "0.8", features = ["zeroize"] }
+aes-gcm = { version = "0.10", features = ["zeroize"] }
 argon2 = "0.5"
 async-trait = "0.1"
 axum = { version = "0.8", features = ["json", "macros"] }

@@ -12,6 +12,7 @@ use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_domain::agent::AgentId;
 use vectispire_domain::agent_admin::{AgentSummary, ChangeRequest, DeclareRequest};
+use vectispire_domain::secret::Secret;
 
 /// What a row's button asks of the page.
 #[derive(Debug, Clone, PartialEq)]
@@ -133,8 +134,8 @@ pub fn AgentTable(
 /// A secret the server shows once: the agent's key, or the seed of a signing key made here.
 #[derive(Debug, Clone, PartialEq)]
 enum Shown {
-    AgentKey(String),
-    SigningSeed(String),
+    AgentKey(Secret),
+    SigningSeed(Secret),
 }
 
 #[component]
@@ -252,7 +253,7 @@ pub fn Agents() -> Element {
                     aside { class: "secret", role: "status",
                         h2 { {Text::AgentsTokenModalTitle.get(l)} }
                         p { {Text::AgentsTokenModalDesc.get(l)} }
-                        code { "{secret}" }
+                        code { {secret.expose().to_owned()} }
                         button { r#type: "button", onclick: move |_| shown.set(None), "OK" }
                     }
                 },
@@ -260,7 +261,7 @@ pub fn Agents() -> Element {
                     aside { class: "secret", role: "status",
                         h2 { {Text::AgentsSigningKeyTitle.get(l)} }
                         p { {Text::AgentsSigningKeyNoticeBefore.get(l)} " " code { "vectispire.agent.signing-key" } {Text::AgentsSigningKeyNoticeAfter.get(l)} }
-                        code { "{seed}" }
+                        code { {seed.expose().to_owned()} }
                         button { r#type: "button", onclick: move |_| shown.set(None), "OK" }
                     }
                 },

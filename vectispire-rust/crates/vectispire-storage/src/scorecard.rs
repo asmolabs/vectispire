@@ -5,6 +5,7 @@
 
 use crate::{Database, Result, on};
 use vectispire_domain::issue::TriageStatus;
+use vectispire_domain::lenient::Lenient;
 use vectispire_domain::license_policy::LicensePolicy;
 use vectispire_domain::scorecard::GradingRow;
 
@@ -89,9 +90,9 @@ pub async fn grading_rows(db: &Database, repository: i64) -> Result<Vec<GradingR
     Ok(rows
         .into_iter()
         .map(|row| GradingRow {
-            severity: row.severity,
+            severity: row.severity.map(Lenient::read),
             kev: crate::flag(row.kev),
-            state: row.state,
+            state: row.state.map(Lenient::read),
             count: u64::try_from(row.count).unwrap_or_default(),
         })
         .collect())

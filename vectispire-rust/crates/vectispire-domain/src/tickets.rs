@@ -25,6 +25,7 @@ use crate::audit::AuditOperation;
 use crate::digest::{constant_time_equals, hmac_sha256_hex};
 use crate::exports::disposition::VexJustification;
 use crate::issue::TriageStatus;
+use crate::secret::Secret;
 use crate::text::{java_equals_ignore_case, java_strip, java_trim, truncate_utf16};
 use crate::triage::{MAX_COMMENT_LENGTH, TriageRequest};
 use serde::{Deserialize, Serialize};
@@ -103,32 +104,22 @@ impl TicketProvider {
 }
 
 /// What the stored secret amounts to: three cases, because two of them refuse differently.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WebhookSecret {
     /// None set: the route accepts nothing, and says it is not configured.
     Absent,
     /// Set, and no configured key opens it: refused as a wrong signature is — never reopened.
     Unreadable,
-    Present(String),
-}
-
-impl std::fmt::Debug for WebhookSecret {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::Absent => "Absent",
-            Self::Unreadable => "Unreadable",
-            Self::Present(_) => "Present(<redacted>)",
-        })
-    }
+    Present(Secret),
 }
 
 /// What the caller presented, in whichever of the three forms its tracker uses — each header as Java
 /// reads it (ISO-8859-1, several values joined by commas).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Presented {
-    pub gitlab_token: Option<String>,
+    pub gitlab_token: Option<Secret>,
     pub github_signature: Option<String>,
-    pub shared_token: Option<String>,
+    pub shared_token: Option<Secret>,
 }
 
 /// Whether the delivery really came from the tracker — `WebhookAuthenticity.verify`, for a secret
@@ -149,14 +140,25 @@ pub fn authentic(
         return false;
     }
     let (expected, offered) = match provider {
-        TicketProvider::Gitlab => (secret.to_owned(), presented.gitlab_token.as_deref()),
+        TicketProvider::Gitlab => (
+            Secret::new(secret),
+            presented.gitlab_token.as_ref().map(Secret::expose),
+        ),
         TicketProvider::Github => (
-            format!("sha256={}", hmac_sha256_hex(secret.as_bytes(), body)),
+            Secret::new(format!(
+                "sha256={}",
+                hmac_sha256_hex(secret.as_bytes(), body)
+            )),
             presented.github_signature.as_deref(),
         ),
-        _ => (secret.to_owned(), presented.shared_token.as_deref()),
+        _ => (
+            Secret::new(secret),
+            presented.shared_token.as_ref().map(Secret::expose),
+        ),
     };
-    offered.is_some_and(|offered| constant_time_equals(expected.as_bytes(), offered.as_bytes()))
+    offered.is_some_and(|offered| {
+        constant_time_equals(expected.expose().as_bytes(), offered.as_bytes())
+    })
 }
 
 /// The body as Spring hands it to the controller, decoded by the request's charset — UTF-8 unless the

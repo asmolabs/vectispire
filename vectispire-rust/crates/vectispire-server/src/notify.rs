@@ -32,6 +32,7 @@ use vectispire_domain::notifications::{
 };
 use vectispire_domain::outbound::Policy;
 use vectispire_domain::outbox::{Outgoing, recordable_error};
+use vectispire_domain::secret::Secret;
 use vectispire_domain::target::ScanTarget;
 use vectispire_storage::backlog::Fold;
 use vectispire_storage::{Database, StorageError, notifications as store};
@@ -319,7 +320,7 @@ pub async fn deliver_alert(
         ChannelKind::Webhook => {
             let secret = signing_secret(channels.keys, &settings.signing_secret).await?;
             let body = jackson_json(&token_alert::webhook(alert, message_id));
-            let headers = signature::headers(&secret, now, &body);
+            let headers = signature::headers(secret.expose(), now, &body);
             post(
                 channels,
                 &settings.webhook_url,
@@ -408,7 +409,7 @@ pub async fn post_signed(
     now: Instant,
 ) -> Result<(), Undelivered> {
     let secret = signing_secret(channels.keys, &settings.signing_secret).await?;
-    let headers = signature::headers(&secret, now, body);
+    let headers = signature::headers(secret.expose(), now, body);
     post(channels, url, body, policy_of(settings), label, &headers).await
 }
 
@@ -428,7 +429,7 @@ async fn webhook(
         kind: "IllegalStateException",
         message: format!("Payload could not be serialized: {error}"),
     })?;
-    let headers = signature::headers(&secret, now, &body);
+    let headers = signature::headers(secret.expose(), now, &body);
     post(
         channels,
         &destination,
@@ -480,9 +481,9 @@ async fn destination(
 /// refuses the delivery** rather than sending unsigned: a receiver that checks would reject the message, and
 /// one that does not would accept a message Vectispire can no longer prove it sent — a security control
 /// switching itself off after a key rotation, silently.
-async fn signing_secret(keys: &Kms, stored: &str) -> Result<String, Undelivered> {
+async fn signing_secret(keys: &Kms, stored: &str) -> Result<Secret, Undelivered> {
     if stored.is_empty() {
-        return Ok(String::new());
+        return Ok(Secret::default());
     }
     let secret = keys
         .open(stored, &Context::notification_webhook_secret())

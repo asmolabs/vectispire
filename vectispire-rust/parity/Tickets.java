@@ -2,7 +2,8 @@
 // that keeps a typed reference from steering a request made with the integration's token) copied as they are, and
 // `String.format(Locale.ROOT, "%.1f", epss * 100)` — the ticket body's EPSS line. JDK only, no classpath.
 //
-// Prints Rust tuples. Regenerate: java vectispire-rust/parity/Tickets.java
+// Writes vectispire-domain/tests/golden/ticket_references.jsonl, github_projects.jsonl and epss_lines.jsonl
+// (parity/Jsonl.java), read by java_parity_tickets.rs. Regenerate: java vectispire-rust/parity/Tickets.java
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -43,23 +44,6 @@ public class Tickets {
         return segment.map(value -> URLEncoder.encode(value, StandardCharsets.UTF_8));
     }
 
-    static String rust(String s) {
-        if (s == null) {
-            return "None";
-        }
-        StringBuilder out = new StringBuilder("Some(\"");
-        s.codePoints().forEach(c -> {
-            if (c == '"' || c == '\\') {
-                out.append('\\').appendCodePoint(c);
-            } else if (c >= 0x20 && c < 0x7f) {
-                out.appendCodePoint(c);
-            } else {
-                out.append(String.format("\\u{%04X}", c));
-            }
-        });
-        return out.append("\")").toString();
-    }
-
     public static void main(String[] args) {
         String[][] references = {
             {"gitlab", "42", ""}, {"gitlab", " #42 ", ""}, {"github", "#0012345678", ""}, {"github", "12345678901", ""},
@@ -72,20 +56,27 @@ public class Tickets {
             {"servicenow", "INCIDENTX0012345", ""}, {"servicenow", "../../../../api/now/table/sys_user?", ""},
             {"none", "42", ""},
         };
-        for (String[] r : references) {
-            System.out.println("(\"" + r[0] + "\", " + rust(r[1]).replace("Some(", "").replaceAll("\\)$", "")
-                    + ", \"" + r[2] + "\", " + rust(referencePath(r[0], r[1], r[2]).orElse(null)) + "),");
+        Jsonl out = new Jsonl("vectispire-domain", "ticket_references.jsonl");
+        for (int i = 0; i < references.length; i++) {
+            String[] r = references[i];
+            out.add("reference-%02d".formatted(i), "provider", r[0], "reference", r[1], "project", r[2],
+                    "segment", referencePath(r[0], r[1], r[2]).orElse(null));
         }
+        out.close();
         String[] projects = {"acme/api", " acme/api.v2 ", "acme/..", "acme/.", "acme/...", "acme/api/issues/12/comments#",
                 "ac_me/api", "-/x", "acme/ap i", "acmé/api"};
-        for (String p : projects) {
-            System.out.println("GITHUB " + rust(p) + " => " + rust(githubRepositoryPath(p).orElse(null)));
+        out = new Jsonl("vectispire-domain", "github_projects.jsonl");
+        for (int i = 0; i < projects.length; i++) {
+            out.add("project-%d".formatted(i), "project", projects[i], "path", githubRepositoryPath(projects[i]).orElse(null));
         }
+        out.close();
         double[] epss = {0.0, 0.0625, 0.00043, 0.0005, 0.000449, 0.12345, 0.97531, 0.9995, 0.99949, 1.0, 0.001, 0.015,
                 0.025, 0.035, 0.045, 0.055, 0.065, 0.075, 0.085, 0.095, 0.105, 0.115, 0.125, 0.33333, 0.66666,
                 1e-9, 0.00001, 0.4445, 0.8885};
-        for (double e : epss) {
-            System.out.println("EPSS " + Double.toString(e) + " " + String.format(Locale.ROOT, "%.1f", e * 100));
+        out = new Jsonl("vectispire-domain", "epss_lines.jsonl");
+        for (int i = 0; i < epss.length; i++) {
+            out.add("epss-%02d".formatted(i), "epss", epss[i], "line", String.format(Locale.ROOT, "%.1f", epss[i] * 100));
         }
+        out.close();
     }
 }

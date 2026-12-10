@@ -386,7 +386,7 @@ pub fn StatementOfApplicability() -> Element {
     let session = use_session();
     let api = use_context::<Api>();
     // A security lead declares; the server refuses anyone else anyway.
-    let may_declare = session().is_some_and(|s| s.role().is_some_and(Role::can_write_governance));
+    let may_declare = session().is_some_and(|s| Role::can_write_governance(s.role()));
     let mut chosen = use_signal(|| Framework::Iso27001);
     let mut draft = use_signal(|| None::<Draft>);
     let mut refusal = use_signal(|| None::<String>);

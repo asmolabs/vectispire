@@ -18,9 +18,9 @@ mod token;
 pub mod totp;
 pub mod transit;
 
-pub use cipher::{Context, Decrypted, FORMAT_PREFIX, SecretState, open, open_with_any, seal};
+pub use cipher::{Context, Decrypted, FORMAT_PREFIX, SecretState, open, open_with_any};
 pub use key::{EncryptionKey, KeyError, MIN_PASSPHRASE_LENGTH};
-pub use keyring::Keyring;
+pub use keyring::{Keyring, SealFailure};
 pub use password::{
     PasswordError, hash_password, hash_password_with, needs_rehash, verify_password,
 };

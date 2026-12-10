@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Semaphore;
 use vectispire_domain::problem::ProblemCode;
+use vectispire_domain::secret::Secret;
 use vectispire_domain::session::SessionPolicy;
 use vectispire_storage::Database;
 use vectispire_storage::audit::{AuditWriter, Record};
@@ -394,7 +395,7 @@ impl AppState {
     /// stand-in, and answers `false` whatever it says.
     pub async fn verify_password(
         &self,
-        password: String,
+        password: Secret,
         hash: Option<String>,
     ) -> Result<bool, ApiError> {
         let busy = || {
@@ -417,21 +418,22 @@ impl AppState {
         self.derivations_run
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let matches = tokio::task::spawn_blocking(move || {
-            vectispire_crypto::verify_password(&password, Some(&encoded))
+            vectispire_crypto::verify_password(password.expose(), Some(&encoded))
         })
         .await
         .map_err(|e| ApiError::internal(&e))?;
         Ok(real && matches)
     }
 
-    /// Hashes on a blocking thread under the same bound.
-    pub async fn hash_password(&self, password: String) -> Result<String, ApiError> {
+    /// Hashes on a blocking thread under the same bound. A password a person chose comes as a
+    /// [`vectispire_domain::account::NewPassword`]'s secret; a key or a random stand-in as its own.
+    pub async fn hash_password(&self, password: Secret) -> Result<String, ApiError> {
         let _permit = self
             .derivations
             .acquire()
             .await
             .map_err(|e| ApiError::internal(&e))?;
-        tokio::task::spawn_blocking(move || vectispire_crypto::hash_password(&password))
+        tokio::task::spawn_blocking(move || vectispire_crypto::hash_password(password.expose()))
             .await
             .map_err(|e| ApiError::internal(&e))?
             .map_err(|e| ApiError::internal(&e))

@@ -21,6 +21,7 @@ use crate::state::AppState;
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use vectispire_domain::audit::AuditOperation;
+use vectispire_domain::secret::Secret;
 use vectispire_storage::audit::Record;
 
 /// The shortest SCIM token accepted, in UTF-16 units (`ScimProperties.MIN_TOKEN_LENGTH`): a static secret
@@ -28,15 +29,9 @@ use vectispire_storage::audit::Record;
 /// makes guessing it pointless. Thirty-two is what `openssl rand -base64 24` prints.
 pub const MIN_TOKEN_LENGTH: usize = 32;
 
-/// The SCIM token. `Debug` never shows it.
-#[derive(Clone, PartialEq, Eq)]
-pub struct ScimToken(String);
-
-impl std::fmt::Debug for ScimToken {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("ScimToken(<redacted>)")
-    }
-}
+/// The SCIM token. `Debug` never shows it (its [`Secret`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScimToken(Secret);
 
 /// A token too short to be left in a deployment: the start stops, naming the length — refused at start,
 /// not at the first request, since an installation accepting it is one nobody hears about until the
@@ -53,14 +48,14 @@ impl ScimToken {
         if length < MIN_TOKEN_LENGTH {
             Err(ShortToken(length))
         } else {
-            Ok(Self(token))
+            Ok(Self(Secret::new(token)))
         }
     }
 
     /// `SecretCipher.secretEquals`: the UTF-8 bytes, in constant time.
     #[must_use]
     pub fn matches(&self, presented: &str) -> bool {
-        vectispire_crypto::secret_equals(&self.0, presented)
+        vectispire_crypto::secret_equals(self.0.expose(), presented)
     }
 }
 

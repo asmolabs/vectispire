@@ -27,6 +27,7 @@ use vectispire_domain::checklists::views::{
     ProjectContext, RevisionSummary, TemplateView, VersionView,
 };
 use vectispire_domain::checklists::{Cause, IncompleteLine, MeasuredLine, UnrenderableCell};
+use vectispire_domain::secret::Secret;
 
 /// The ceiling on a template's workbook, as the import route holds it (10 MB).
 pub const WORKBOOK_LIMIT: usize = vectispire_domain::checklists::template::WORKBOOK_LIMIT;
@@ -137,7 +138,7 @@ impl Api {
     async fn checked<T: DeserializeOwned>(
         &self,
         request: reqwest::RequestBuilder,
-        token: &str,
+        token: &Secret,
     ) -> Checked<T> {
         let response = self
             .exchange(request, Credential::Session(token))
@@ -152,7 +153,7 @@ impl Api {
         Err(Box::new(Refused::read(status, &text)))
     }
 
-    async fn read<T: DeserializeOwned>(&self, path: &str, token: &str) -> Checked<T> {
+    async fn read<T: DeserializeOwned>(&self, path: &str, token: &Secret) -> Checked<T> {
         self.checked(self.http.get(self.url(path)), token).await
     }
 
@@ -161,14 +162,14 @@ impl Api {
         method: reqwest::Method,
         path: &str,
         body: &B,
-        token: &str,
+        token: &Secret,
     ) -> Checked<T> {
         self.checked(self.http.request(method, self.url(path)).json(body), token)
             .await
     }
 
     /// Bytes served as an attachment — a proof's file, a checklist's document.
-    async fn bytes(&self, path: &str, token: &str) -> Checked<Vec<u8>> {
+    async fn bytes(&self, path: &str, token: &Secret) -> Checked<Vec<u8>> {
         let response = self
             .exchange(self.http.get(self.url(path)), Credential::Session(token))
             .await
@@ -187,13 +188,13 @@ impl Api {
 
     // ------------------------------------------------------------------ templates
 
-    pub async fn checklist_templates(&self, token: &str) -> Checked<Vec<TemplateView>> {
+    pub async fn checklist_templates(&self, token: &Secret) -> Checked<Vec<TemplateView>> {
         self.read("/api/v1/checklist-templates", token).await
     }
 
     pub async fn checklist_version(
         &self,
-        token: &str,
+        token: &Secret,
         slug: &str,
         ordinal: i64,
     ) -> Checked<VersionView> {
@@ -203,7 +204,7 @@ impl Api {
     /// The proposal, the confirmed layout, a sheet's cells — the layout's sheet when `sheet` is `None`.
     pub async fn checklist_preview(
         &self,
-        token: &str,
+        token: &Secret,
         slug: &str,
         ordinal: i64,
         sheet: Option<&str>,
@@ -219,7 +220,7 @@ impl Api {
     /// The workbook as the raw body: the template's next version, a draft.
     pub async fn import_workbook(
         &self,
-        token: &str,
+        token: &Secret,
         slug: &str,
         name: &str,
         label: &str,
@@ -249,7 +250,7 @@ impl Api {
 
     pub async fn confirm_layout(
         &self,
-        token: &str,
+        token: &Secret,
         slug: &str,
         ordinal: i64,
         revision: i64,
@@ -261,7 +262,7 @@ impl Api {
 
     pub async fn pair_items(
         &self,
-        token: &str,
+        token: &Secret,
         slug: &str,
         ordinal: i64,
         revision: i64,
@@ -273,7 +274,7 @@ impl Api {
 
     pub async fn set_evidence(
         &self,
-        token: &str,
+        token: &Secret,
         slug: &str,
         ordinal: i64,
         revision: i64,
@@ -285,7 +286,7 @@ impl Api {
 
     pub async fn bind_rules(
         &self,
-        token: &str,
+        token: &Secret,
         slug: &str,
         ordinal: i64,
         revision: i64,
@@ -297,7 +298,7 @@ impl Api {
 
     pub async fn derive_version(
         &self,
-        token: &str,
+        token: &Secret,
         slug: &str,
         ordinal: i64,
         request: &DeriveRequest,
@@ -310,7 +311,7 @@ impl Api {
     /// Publishes the draft's `revision` — the one shown on the page.
     pub async fn publish_version(
         &self,
-        token: &str,
+        token: &Secret,
         slug: &str,
         ordinal: i64,
         revision: i64,
@@ -326,7 +327,7 @@ impl Api {
     /// Retires a published version, or sets a draft aside.
     pub async fn retire_version(
         &self,
-        token: &str,
+        token: &Secret,
         slug: &str,
         ordinal: i64,
     ) -> Checked<VersionView> {
@@ -337,7 +338,7 @@ impl Api {
 
     // ------------------------------------------------------------------ a project's checklist
 
-    pub async fn checklist_context(&self, token: &str, project: i64) -> Checked<ProjectContext> {
+    pub async fn checklist_context(&self, token: &Secret, project: i64) -> Checked<ProjectContext> {
         self.read(
             &format!("/api/v1/projects/{project}/checklists/context"),
             token,
@@ -347,7 +348,7 @@ impl Api {
 
     pub async fn checklist_revisions(
         &self,
-        token: &str,
+        token: &Secret,
         project: i64,
     ) -> Checked<Vec<RevisionSummary>> {
         self.read(&format!("/api/v1/projects/{project}/checklists"), token)
@@ -356,7 +357,7 @@ impl Api {
 
     pub async fn offered_versions(
         &self,
-        token: &str,
+        token: &Secret,
         project: i64,
     ) -> Checked<Vec<OfferedVersion>> {
         self.read(
@@ -368,7 +369,7 @@ impl Api {
 
     pub async fn checklist(
         &self,
-        token: &str,
+        token: &Secret,
         project: i64,
         revision: i64,
     ) -> Checked<ChecklistView> {
@@ -378,7 +379,7 @@ impl Api {
 
     pub async fn checklist_measurements(
         &self,
-        token: &str,
+        token: &Secret,
         project: i64,
         revision: i64,
     ) -> Checked<MeasurementsView> {
@@ -388,7 +389,7 @@ impl Api {
 
     pub async fn line_history(
         &self,
-        token: &str,
+        token: &Secret,
         project: i64,
         revision: i64,
         item: i64,
@@ -403,7 +404,7 @@ impl Api {
     /// Opens the project's checklist — or moves its latest revision — on a published version.
     pub async fn open_checklist(
         &self,
-        token: &str,
+        token: &Secret,
         project: i64,
         request: &OpenRequest,
     ) -> Checked<ChecklistView> {
@@ -418,7 +419,7 @@ impl Api {
 
     pub async fn answer_line(
         &self,
-        token: &str,
+        token: &Secret,
         project: i64,
         revision: i64,
         item: i64,
@@ -431,7 +432,7 @@ impl Api {
 
     pub async fn answer_as_measured(
         &self,
-        token: &str,
+        token: &Secret,
         project: i64,
         revision: i64,
         request: &AsMeasuredRequest,
@@ -443,7 +444,7 @@ impl Api {
 
     pub async fn confirm_line(
         &self,
-        token: &str,
+        token: &Secret,
         project: i64,
         revision: i64,
         item: i64,
@@ -459,7 +460,7 @@ impl Api {
 
     pub async fn attach_link(
         &self,
-        token: &str,
+        token: &Secret,
         project: i64,
         revision: i64,
         item: i64,
@@ -473,7 +474,7 @@ impl Api {
     /// The file as the raw body; its declared media type is stored and shown, never used to serve it.
     pub async fn attach_file(
         &self,
-        token: &str,
+        token: &Secret,
         project: i64,
         revision: i64,
         item: i64,
@@ -512,7 +513,7 @@ impl Api {
 
     pub async fn evidence_file(
         &self,
-        token: &str,
+        token: &Secret,
         project: i64,
         revision: i64,
         evidence: i64,
@@ -526,7 +527,7 @@ impl Api {
 
     pub async fn withdraw_evidence(
         &self,
-        token: &str,
+        token: &Secret,
         project: i64,
         revision: i64,
         evidence: i64,
@@ -547,7 +548,7 @@ impl Api {
     /// A transition naming only the edition read: `submission`, `sign-off` or `reopen`.
     pub async fn move_checklist(
         &self,
-        token: &str,
+        token: &Secret,
         project: i64,
         revision: i64,
         step: Step,
@@ -563,7 +564,7 @@ impl Api {
 
     pub async fn return_checklist(
         &self,
-        token: &str,
+        token: &Secret,
         project: i64,
         revision: i64,
         request: &ReturnRequest,
@@ -576,7 +577,7 @@ impl Api {
     /// The signed package of a signed-off revision as stored, or any other rendered unsigned.
     pub async fn checklist_document(
         &self,
-        token: &str,
+        token: &Secret,
         project: i64,
         revision: i64,
     ) -> Checked<Vec<u8>> {
@@ -584,7 +585,7 @@ impl Api {
             .await
     }
 
-    pub async fn checklist_contacts(&self, token: &str, project: i64) -> Checked<ContactsView> {
+    pub async fn checklist_contacts(&self, token: &Secret, project: i64) -> Checked<ContactsView> {
         self.read(
             &format!("/api/v1/projects/{project}/checklists/contacts"),
             token,
@@ -592,7 +593,11 @@ impl Api {
         .await
     }
 
-    pub async fn contact_candidates(&self, token: &str, project: i64) -> Checked<Vec<Candidate>> {
+    pub async fn contact_candidates(
+        &self,
+        token: &Secret,
+        project: i64,
+    ) -> Checked<Vec<Candidate>> {
         self.read(
             &format!("/api/v1/projects/{project}/checklists/contacts/candidates"),
             token,
@@ -603,7 +608,7 @@ impl Api {
     /// Links a profile to an account, or — `None` — unlinks it.
     pub async fn link_contact(
         &self,
-        token: &str,
+        token: &Secret,
         project: i64,
         profile: &str,
         account: Option<i64>,

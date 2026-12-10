@@ -1,0 +1,20 @@
+{"id":"match-00","setting":"MIT","licence":"mit","forbidden":true}
+{"id":"match-01","setting":"MIT","licence":"Mit ","forbidden":false}
+{"id":"match-02","setting":"GPL-3.0-ONLY","licence":"gpl-3.0-only","forbidden":true}
+{"id":"match-03","setting":"STRASSE","licence":"straße","forbidden":true}
+{"id":"match-04","setting":"STRAßE","licence":"straße","forbidden":true}
+{"id":"match-05","setting":"ʼN","licence":"ŉ","forbidden":true}
+{"id":"match-06","setting":"I","licence":"ı","forbidden":true}
+{"id":"match-07","setting":"İ","licence":"i","forbidden":false}
+{"id":"match-08","setting":"FI","licence":"ﬁ","forbidden":true}
+{"id":"match-09","setting":"Ǆ","licence":"ǆ","forbidden":true}
+{"id":"match-10","setting":"Ǆ","licence":"ǅ","forbidden":true}
+{"id":"match-11","setting":"ἈΙ","licence":"ᾀ","forbidden":true}
+{"id":"match-12","setting":"Ι","licence":"ͅ","forbidden":true}
+{"id":"match-13","setting":"𐐀","licence":"𐐨","forbidden":true}
+{"id":"match-14","setting":"ß","licence":"ß","forbidden":true}
+{"id":"match-15","setting":"ẞ","licence":"ß","forbidden":false}
+{"id":"match-16","setting":"MIT","licence":"\u00a0MIT","forbidden":false}
+{"id":"match-17","setting":"Σ","licence":"ς","forbidden":true}
+{"id":"match-18","setting":"K","licence":"K","forbidden":false}
+{"id":"match-19","setting":"K","licence":"k","forbidden":false}

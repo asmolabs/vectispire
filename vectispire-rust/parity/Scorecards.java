@@ -7,9 +7,9 @@
 // grading rows, its disallowed licences, whether it holds a completed scan; InvalidInputException is
 // IllegalArgumentException). JDK only, no classpath.
 //
-// Prints Rust constants to paste into vectispire-domain/tests/java_parity_scorecards.rs: each case's inputs and
-// the card as Jackson writes it (records' components in declaration order, enums by name, a double by
-// Double.toString).
+// Writes vectispire-domain/tests/golden/scorecards.jsonl (parity/Jsonl.java), read by java_parity_scorecards.rs:
+// one scope per line — its id, its targets and their grading rows — and `card`, the scorecard as Jackson writes it
+// (records' components in declaration order, enums by name, a double by Double.toString), embedded unchanged.
 // Regenerate: java vectispire-rust/parity/Scorecards.java
 import java.util.*;
 
@@ -23,60 +23,56 @@ public class Scorecards {
 
     record Case(String kind, long id, String name, long overdue, List<Target> targets) {}
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         Random random = new Random(20261207L);
-        List<Case> cases = new ArrayList<>(fixed());
+        List<Map.Entry<String, Case>> cases = new ArrayList<>(fixed());
         for (int i = 0; i < 400; i++) {
-            cases.add(random(random, i));
+            cases.add(Map.entry("seeded-%03d".formatted(i), random(random, i)));
         }
-        System.out.println("pub const CASES: &[Case] = &[");
-        for (Case c : cases) {
-            System.out.println("    Case {");
-            System.out.println("        kind: " + q(c.kind()) + ", id: " + c.id() + ", name: " + q(c.name())
-                    + ", overdue: " + c.overdue() + ",");
-            System.out.println("        targets: &[");
+        Jsonl out = new Jsonl("vectispire-domain", "scorecards.jsonl");
+        for (Map.Entry<String, Case> named : cases) {
+            Case c = named.getValue();
+            List<Object> targets = new ArrayList<>();
             for (Target t : c.targets()) {
-                StringBuilder rows = new StringBuilder();
+                List<Object> rows = new ArrayList<>();
                 for (Row r : t.rows()) {
-                    rows.append("(").append(opt(r.severity())).append(", ").append(r.kev()).append(", ")
-                            .append(opt(r.state())).append(", ").append(r.count()).append("), ");
+                    rows.add(Jsonl.obj("severity", r.severity(), "kev", r.kev(), "state", r.state(), "count", r.count()));
                 }
-                System.out.println("            (" + t.container() + ", " + t.id() + ", " + t.licences() + ", "
-                        + t.observed() + ", &[" + rows + "]),");
+                targets.add(Jsonl.obj("kind", t.container() ? "container" : "repository", "id", t.id(),
+                        "disallowedLicences", t.licences(), "completedScan", t.observed(), "rows", rows));
             }
-            System.out.println("        ],");
-            System.out.println("        json: " + q(json(scopeCard(c))) + ",");
-            System.out.println("    },");
+            out.add(named.getKey(), "scope", Jsonl.obj("kind", c.kind(), "id", c.id(), "name", c.name()),
+                    "overdue", c.overdue(), "targets", targets, "card", Jsonl.raw(json(scopeCard(c))));
         }
-        System.out.println("];");
+        out.close();
     }
 
-    static List<Case> fixed() {
-        List<Case> cases = new ArrayList<>();
+    static List<Map.Entry<String, Case>> fixed() {
+        List<Map.Entry<String, Case>> cases = new ArrayList<>();
         // Nothing filed, nothing observed.
-        cases.add(new Case("project", 1, "Empty", 0, List.of()));
+        cases.add(Map.entry("nothing-filed", new Case("project", 1, "Empty", 0, List.of())));
         // One target never scanned holding issues: NO_DATA, the counts kept.
-        cases.add(new Case("project", 2, "Never", 3, List.of(
-                new Target(false, 1, 2, false, List.of(new Row("critical", true, "open", 2))))));
+        cases.add(Map.entry("never-scanned-holding-issues", new Case("project", 2, "Never", 3, List.of(
+                new Target(false, 1, 2, false, List.of(new Row("critical", true, "open", 2)))))));
         // Clean and observed: 100, A+.
-        cases.add(new Case("solution", 3, "Clean", 0, List.of(new Target(false, 1, 0, true, List.of()))));
+        cases.add(Map.entry("clean-and-observed", new Case("solution", 3, "Clean", 0, List.of(new Target(false, 1, 0, true, List.of())))));
         // Two observed at one score: the more risk points is the weaker.
-        cases.add(new Case("solution", 4, "Ties", 0, List.of(
+        cases.add(Map.entry("tie-at-one-score-more-risk-is-weaker", new Case("solution", 4, "Ties", 0, List.of(
                 new Target(false, 1, 0, true, List.of(new Row("critical", true, "open", 1))),
-                new Target(false, 2, 0, true, List.of(new Row("critical", true, "open", 1), new Row("low", false, "open", 1))))));
+                new Target(false, 2, 0, true, List.of(new Row("critical", true, "open", 1), new Row("low", false, "open", 1)))))));
         // One observed of three: capped at 33.
-        cases.add(new Case("project", 5, "Capped", 1, List.of(
+        cases.add(Map.entry("capped-at-the-observed-share", new Case("project", 5, "Capped", 1, List.of(
                 new Target(false, 1, 0, true, List.of()),
                 new Target(true, 1, 1, false, List.of(new Row("high", false, "open", 1))),
-                new Target(true, 2, 0, false, List.of()))));
+                new Target(true, 2, 0, false, List.of())))));
         // Closed and resolved rows, a null state and a null severity, an odd case.
-        cases.add(new Case("project", 6, "États — «ñ»", 0, List.of(
+        cases.add(Map.entry("closed-resolved-null-state-null-severity-any-case", new Case("project", 6, "États — «ñ»", 0, List.of(
                 new Target(false, 7, 0, true, List.of(
                         new Row("CRITICAL", false, "CLOSED", 5),
                         new Row("High", false, null, 2),
                         new Row(null, false, "open", 3),
                         new Row("negligible", false, "Resolved", 4),
-                        new Row("unknown", true, "open", 1))))));
+                        new Row("unknown", true, "open", 1)))))));
         return cases;
     }
 

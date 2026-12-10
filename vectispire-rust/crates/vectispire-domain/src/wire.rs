@@ -36,6 +36,16 @@ macro_rules! wire_enum {
             }
         }
 
+        impl $crate::lenient::WireEnum for $name {
+            fn wire_name(self) -> &'static str {
+                Self::wire_name(self)
+            }
+
+            fn from_wire(value: &str) -> Option<Self> {
+                Self::from_wire(value)
+            }
+        }
+
         impl ::core::fmt::Display for $name {
             fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
                 f.write_str(self.wire_name())

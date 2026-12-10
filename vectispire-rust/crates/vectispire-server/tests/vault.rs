@@ -97,7 +97,7 @@ async fn a_value_sealed_here_opens_here_and_only_for_its_row() {
 
     let opened = kms.open(&sealed, &context).await;
     assert_eq!(
-        (opened.plain.as_str(), opened.state),
+        (opened.plain.expose(), opened.state),
         ("ghp_the-token-é", SecretState::Current)
     );
     // Copied into another row, it opens nothing: the derived key binds it to its context.
@@ -137,7 +137,7 @@ async fn a_value_java_sealed_opens_here_and_one_sealed_here_opens_for_java() {
 
     let opened = kms.open(stored_by_java, &Context::ticket_token()).await;
     assert_eq!(
-        (opened.plain.as_str(), opened.state),
+        (opened.plain.expose(), opened.state),
         ("tracker-token-from-java", SecretState::Current)
     );
 
@@ -187,7 +187,7 @@ async fn after_a_rotation_old_values_still_open_and_new_ones_use_the_new_version
     for sealed in [&before, &after] {
         let opened = kms.open(sealed, &context).await;
         assert_eq!(
-            (opened.plain.as_str(), opened.state),
+            (opened.plain.expose(), opened.state),
             ("JBSWY3DPEHPK3PXP", SecretState::Current)
         );
     }
@@ -300,7 +300,7 @@ async fn an_ordinary_key_is_read_but_seals_nothing() {
     let held = body["data"]["ciphertext"].as_str().expect("ciphertext");
     let opened = kms.open(held, &Context::ticket_token()).await;
     assert_eq!(
-        (opened.plain.as_str(), opened.state),
+        (opened.plain.expose(), opened.state),
         ("kept", SecretState::Current)
     );
 }
@@ -327,13 +327,18 @@ async fn a_value_the_local_key_sealed_still_opens_and_moves_into_vault() {
     )
     .await;
     let context = Context::forge_connection("c-1");
-    let local = vectispire_crypto::seal(&local_key(), "glpat-x", &context).expect("seal");
+    let local = vectispire_crypto::Keyring::from(local_key())
+        .seal("glpat-x", &context)
+        .expect("seal");
     let opened = kms.open(&local, &context).await;
     assert_eq!(
-        (opened.plain.as_str(), opened.state),
+        (opened.plain.expose(), opened.state),
         ("glpat-x", SecretState::PreviousKey)
     );
-    let moved = kms.seal(&opened.plain, &context).await.expect("sealed");
+    let moved = kms
+        .seal(opened.plain.expose(), &context)
+        .await
+        .expect("sealed");
     assert!(moved.starts_with("vault:"));
     assert_eq!(kms.open(&moved, &context).await.state, SecretState::Current);
 }

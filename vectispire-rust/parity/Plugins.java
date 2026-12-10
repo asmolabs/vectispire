@@ -3,9 +3,10 @@
 // PluginSignature, Language.fromWireName and Digests.sha256Fields (SHA-256 from the JDK rather than
 // BouncyCastle: the same standard) — JDK only, no classpath.
 //
-// Each case prints, as a Rust tuple: the manifest as Jackson would read it (JSON), its digest, and the
-// normalized manifest in the form Jackson writes it (record components, nulls written, languages in enum
-// order, exit codes sorted). Regenerate: java vectispire-rust/parity/Plugins.java
+// Writes vectispire-domain/tests/golden/plugin_manifests.jsonl (parity/Jsonl.java), one case per line, named by
+// what it shows: `manifest`, the manifest as Jackson would read it (JSON, embedded as written), `digest`, and
+// `written`, the normalized manifest in the form Jackson writes it (record components, nulls written, languages in
+// enum order, exit codes sorted). Regenerate: java vectispire-rust/parity/Plugins.java
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.*;
@@ -13,6 +14,7 @@ import java.util.regex.*;
 import java.util.stream.*;
 
 public class Plugins {
+    static final Jsonl OUT = new Jsonl("vectispire-domain", "plugin_manifests.jsonl");
 
     enum Language {
         APEX("apex"), BASH("bash"), C("c"), CLOJURE("clojure"), CSHARP("csharp"), DOCKERFILE("dockerfile"),
@@ -189,9 +191,7 @@ public class Plugins {
                 "exit_codes", manifest.exitCodes(), "network", manifest.network(),
                 "network_justification", manifest.networkJustification(), "timeout_seconds", manifest.timeoutSeconds(),
                 "signature", manifest.signature(), "schema_version", manifest.schemaVersion());
-        System.out.println("    // " + label);
-        System.out.println("    (\n        r#\"" + json(input) + "\"#,\n        \"" + manifest.digest() + "\",\n        r#\""
-                + json(written) + "\"#,\n    ),");
+        OUT.add(label, "manifest", Jsonl.raw(json(input)), "digest", manifest.digest(), "written", Jsonl.raw(json(written)));
     }
 
     static Map<String, Object> signature(String identity, String issuer, String key) {
@@ -200,7 +200,6 @@ public class Plugins {
 
     public static void main(String[] args) throws Exception {
         List<String> arguments = List.of("--sarif", "{output}", "{source}");
-        System.out.println("const MANIFESTS: &[(&str, &str, &str)] = &[");
         emit("PluginManifestTest.manifest(): its digest is pinned there as the 0.11 agent's",
                 "acme-lint", "ACME house rules", IMAGE, List.of("java", "kotlin"), arguments, "results.sarif",
                 List.of(0), false, null, 600, null, null);
@@ -266,6 +265,6 @@ public class Plugins {
                 null, null, false, null, null, signature(null, " ", null), null);
         emit("a signer and another major", "x1", "X", IMAGE, List.of("go"), List.of(), null, null, false, null, null,
                 signature("id", "https://issuer", null), "3.1");
-        System.out.println("];");
+        OUT.close();
     }
 }

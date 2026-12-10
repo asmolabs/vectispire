@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use std::net::SocketAddr;
 use tower::ServiceExt as _;
 use vectispire_crypto::totp::code_at;
-use vectispire_crypto::{Context, EncryptionKey, seal};
+use vectispire_crypto::{Context, EncryptionKey};
 use vectispire_domain::client_address::TrustedProxies;
 use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::login_throttle::SignInLimits;
@@ -483,8 +483,12 @@ async fn past_the_budget_the_second_factor_opens_the_way() {
     let app = App::on(&db, vec![key(1)], limits);
     let owner = app.account("owner", Role::User).await;
     let secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
-    let sealed = seal(&key(1), secret, &Context::totp_secret(owner)).expect("seal");
-    let codes = seal(&key(1), "12345678", &Context::mfa_backup_codes(owner)).expect("seal");
+    let sealed = vectispire_crypto::Keyring::from(key(1))
+        .seal(secret, &Context::totp_secret(owner))
+        .expect("seal");
+    let codes = vectispire_crypto::Keyring::from(key(1))
+        .seal("12345678", &Context::mfa_backup_codes(owner))
+        .expect("seal");
     assert!(
         vectispire_storage::mfa::enable(&db, owner, &sealed, &codes, 0, now())
             .await
@@ -637,8 +641,12 @@ async fn the_census_lists_every_store_and_a_rotation_in_progress() {
     before.account("admin", Role::Admin).await;
     before.account("reader", Role::Auditor).await;
     // Carol's second factor sealed under the key about to be rotated.
-    let sealed = seal(&key(1), "JBSWY3DPEHPK3PXP", &Context::totp_secret(carol)).expect("seal");
-    let codes = seal(&key(1), "12345678", &Context::mfa_backup_codes(carol)).expect("seal");
+    let sealed = vectispire_crypto::Keyring::from(key(1))
+        .seal("JBSWY3DPEHPK3PXP", &Context::totp_secret(carol))
+        .expect("seal");
+    let codes = vectispire_crypto::Keyring::from(key(1))
+        .seal("12345678", &Context::mfa_backup_codes(carol))
+        .expect("seal");
     vectispire_storage::mfa::enable(&db, carol, &sealed, &codes, 0, now())
         .await
         .expect("enable");

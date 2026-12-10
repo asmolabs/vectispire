@@ -188,7 +188,7 @@ pub fn ThreatIntel() -> Element {
     let session = use_session();
     let api = use_context::<Api>();
     let token = move || session().map(|s| s.token).unwrap_or_default();
-    let role = session().and_then(|s| s.role());
+    let role = session().map(|s| s.role());
     let reads_governance = role.is_some_and(Role::can_read_governance);
     let leads = role.is_some_and(Role::can_write_governance);
     let acts = role.is_some_and(Role::can_cause_effects);
@@ -393,7 +393,7 @@ pub fn Exceptions() -> Element {
     let session = use_session();
     let api = use_context::<Api>();
     let token = move || session().map(|s| s.token).unwrap_or_default();
-    let role = session().and_then(|s| s.role());
+    let role = session().map(|s| s.role());
     // A review is a triage decision: a security lead who approves.
     let reviews = role.is_some_and(|r| r.can_write_governance() && r.can_approve_triage());
     let mut comment = use_signal(String::new);
@@ -491,7 +491,7 @@ pub fn NotificationCenter() -> Element {
     let api = use_context::<Api>();
     let token = move || session().map(|s| s.token).unwrap_or_default();
     let tests = session()
-        .and_then(|s| s.role())
+        .map(|s| s.role())
         .is_some_and(Role::can_write_governance);
     let mut result = use_signal(|| None::<String>);
     let channels =

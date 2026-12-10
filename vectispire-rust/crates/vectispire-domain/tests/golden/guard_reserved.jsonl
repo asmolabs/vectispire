@@ -1,0 +1,20 @@
+{"id":"reserved-00","host":"db","port":3306,"label":"Repository URL","reason":"Repository URL: db:3306 is the database, which no setting may send requests to."}
+{"id":"reserved-01","host":"DB","port":33060,"label":"Repository URL","reason":"Repository URL: DB:33060 is the database, which no setting may send requests to."}
+{"id":"reserved-02","host":"[::1]","port":3307,"label":"Repository URL","reason":"Repository URL: ::1:3307 is the database, which no setting may send requests to."}
+{"id":"reserved-03","host":"127.0.0.1","port":3307,"label":"Repository URL","reason":"Repository URL: 127.0.0.1:3307 is the database, which no setting may send requests to."}
+{"id":"reserved-04","host":"localhost","port":3307,"label":"Repository URL","reason":"Repository URL: localhost:3307 is the database, which no setting may send requests to."}
+{"id":"reserved-05","host":"10.96.0.1","port":443,"label":"Repository URL","reason":"Repository URL: 10.96.0.1:443 is the Kubernetes API, which no setting may send requests to."}
+{"id":"reserved-06","host":"anything.example","port":6443,"label":"Repository URL","reason":"Repository URL: anything.example:6443 is refused — in a Kubernetes cluster, port 6443 is the Kubernetes API server's, which no setting may send requests to."}
+{"id":"reserved-07","host":"x","port":10250,"label":"Repository URL","reason":"Repository URL: x:10250 is refused — in a Kubernetes cluster, port 10250 is the kubelet's, which no setting may send requests to."}
+{"id":"reserved-08","host":" ","port":3306,"label":"Repository URL","reason":null}
+{"id":"reserved-09","host":"public.example","port":3306,"label":"Repository URL","reason":null}
+{"id":"reserved-10","host":"docker-proxy","port":2376,"label":"Repository URL","reason":null}
+{"id":"reserved-11","host":"172.18.0.3","port":2375,"label":"Repository URL","reason":"Repository URL: 172.18.0.3:2375 is the Docker daemon, which no setting may send requests to."}
+{"id":"reserved-12","host":"[172.18.0.4","port":3306,"label":"Repository URL","reason":"Repository URL: 172.18.0.4:3306 is the database, which no setting may send requests to."}
+{"id":"reserved-13","host":"172.18.0.4]","port":3306,"label":"Repository URL","reason":"Repository URL: 172.18.0.4:3306 is the database, which no setting may send requests to."}
+{"id":"reserved-14","host":" db ","port":3306,"label":"Repository URL","reason":"Repository URL: db:3306 is the database, which no setting may send requests to."}
+{"id":"reserved-15","host":"unknown.example","port":3307,"label":"Repository URL","reason":null}
+{"id":"reserved-16","host":"0.0.0.0","port":3307,"label":"Repository URL","reason":null}
+{"id":"reserved-17","host":"::ffff:127.0.0.1","port":3307,"label":"Repository URL","reason":"Repository URL: ::ffff:127.0.0.1:3307 is the database, which no setting may send requests to."}
+{"id":"reserved-18","host":"10.96.0.1","port":6443,"label":"Repository URL","reason":"Repository URL: 10.96.0.1:6443 is refused — in a Kubernetes cluster, port 6443 is the Kubernetes API server's, which no setting may send requests to."}
+{"id":"reserved-19","host":"db","port":99999,"label":"Repository URL","reason":null}

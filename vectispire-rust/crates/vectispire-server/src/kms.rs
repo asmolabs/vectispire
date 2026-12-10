@@ -3,7 +3,7 @@
 //! ([`Kms::Vault`], `VECTISPIRE_ENCRYPTION_KMS_TYPE=vault`).
 //!
 //! **Asynchronous at this boundary only.** With Vault, sealing and opening are a round trip to it; the local
-//! AEAD stays the synchronous [`vectispire_crypto::seal`] and [`Keyring::open`] underneath, and a `v2:` value is
+//! AEAD stays the synchronous [`Keyring::seal`] and [`Keyring::open`] underneath, and a `v2:` value is
 //! opened without a call whoever holds custody.
 //!
 //! **Fails closed.** Asked for Vault, the start reads the Transit key and stops when Vault does not answer
@@ -25,6 +25,7 @@ use vectispire_crypto::transit::{self, KeyFacts};
 use vectispire_crypto::{Context, Decrypted, EncryptionKey, Keyring, SecretState};
 use vectispire_domain::outbound::Policy;
 use vectispire_domain::pinned_ca::PinnedCa;
+use vectispire_domain::secret::Secret;
 
 /// Java's `VaultKmsProvider.TIMEOUT`: each connection and read; the whole exchange gets twice it.
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -32,22 +33,16 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 /// What the outbound door's refusals and the log call it — Java's label.
 const LABEL: &str = "Vault KMS";
 
-/// `VECTISPIRE_ENCRYPTION_VAULT_TOKEN[_FILE]`. Printed redacted, compared nowhere.
-#[derive(Clone)]
-pub struct VaultToken(String);
+/// `VECTISPIRE_ENCRYPTION_VAULT_TOKEN[_FILE]`. Printed redacted (its [`Secret`]), compared nowhere.
+#[derive(Debug, Clone)]
+pub struct VaultToken(Secret);
 
 impl VaultToken {
     /// `None` for a blank token: Java's `isConfigured` read blank as absent.
     #[must_use]
     pub fn new(token: &str) -> Option<Self> {
         let token = token.trim();
-        (!token.is_empty()).then(|| Self(token.to_owned()))
-    }
-}
-
-impl fmt::Debug for VaultToken {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("VaultToken(<redacted>)")
+        (!token.is_empty()).then(|| Self(Secret::new(token)))
     }
 }
 
@@ -225,7 +220,7 @@ impl Transit {
     ///
     /// # Errors
     /// What the exchange met: a value Vault cannot open — another context, another key — is its `400`.
-    pub async fn decrypt(&self, ciphertext: &str, context: &Context) -> Result<String, VaultError> {
+    pub async fn decrypt(&self, ciphertext: &str, context: &Context) -> Result<Secret, VaultError> {
         let body = transit::decrypt_body(ciphertext, context);
         let answer = self
             .exchange(Method::Post, "decrypt", Some(&body), Operation::Decrypt)
@@ -248,7 +243,10 @@ impl Transit {
     ) -> Result<String, VaultError> {
         let url = self.settings.url(action);
         let headers = [
-            ("X-Vault-Token".to_owned(), self.settings.token.0.clone()),
+            (
+                "X-Vault-Token".to_owned(),
+                self.settings.token.0.expose().to_owned(),
+            ),
             ("Content-Type".to_owned(), "application/json".to_owned()),
         ];
         let sent = self
@@ -291,7 +289,7 @@ impl Transit {
 
     /// `text` with the token cut out, wherever it appears.
     fn redacted(&self, text: &str) -> String {
-        text.replace(self.settings.token.0.as_str(), "<token>")
+        text.replace(self.settings.token.0.expose(), "<token>")
     }
 }
 
@@ -307,6 +305,15 @@ pub enum SealError {
     Vault(#[from] VaultError),
     #[error("the system's random source failed: {0}")]
     Random(String),
+}
+
+impl From<vectispire_crypto::SealFailure> for SealError {
+    fn from(failure: vectispire_crypto::SealFailure) -> Self {
+        match failure {
+            vectispire_crypto::SealFailure::NoCurrentKey => Self::NoKey,
+            vectispire_crypto::SealFailure::Random(random) => Self::Random(random.to_string()),
+        }
+    }
 }
 
 /// A missing key is Java's 412 `encryption-key-missing` — an operator reading it sets a variable rather than
@@ -405,11 +412,7 @@ impl Kms {
             return Ok(String::new());
         }
         match self {
-            Self::Local(keys) => {
-                let key = keys.current().ok_or(SealError::NoKey)?;
-                vectispire_crypto::seal(key, plain, context)
-                    .map_err(|failure| SealError::Random(failure.to_string()))
-            }
+            Self::Local(keys) => keys.seal(plain, context).map_err(SealError::from),
             Self::Vault { transit, .. } => Ok(transit.encrypt(plain, context).await?),
         }
     }
@@ -470,7 +473,7 @@ impl Kms {
 
 fn unreadable() -> Decrypted {
     Decrypted {
-        plain: String::new(),
+        plain: Secret::default(),
         state: SecretState::Unreadable,
     }
 }
@@ -500,7 +503,7 @@ mod tests {
         assert!(sealed.starts_with(vectispire_crypto::FORMAT_PREFIX));
         let opened = kms.open(&sealed, &context).await;
         assert_eq!(
-            (opened.plain.as_str(), opened.state),
+            (opened.plain.expose(), opened.state),
             ("t", SecretState::Current)
         );
         assert_eq!(kms.seal("", &context).await.as_deref(), Ok(""));
@@ -545,11 +548,11 @@ mod tests {
     #[tokio::test]
     async fn under_vault_a_local_value_still_opens_and_is_one_to_move() {
         let context = Context::git_token("a");
-        let sealed = vectispire_crypto::seal(&key(1), "t", &context).expect("seal");
+        let sealed = Keyring::from(key(1)).seal("t", &context).expect("seal");
         let kms = vault(true, Keyring::new(Some(key(1)), []));
         let opened = kms.open(&sealed, &context).await;
         assert_eq!(
-            (opened.plain.as_str(), opened.state),
+            (opened.plain.expose(), opened.state),
             ("t", SecretState::PreviousKey)
         );
         // A key that opens nothing is still nothing.

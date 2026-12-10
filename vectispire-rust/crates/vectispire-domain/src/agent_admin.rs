@@ -4,6 +4,7 @@
 
 use crate::agent::{CredentialsMode, concurrency, labels};
 use crate::instant::{Duration, Instant};
+use crate::secret::Secret;
 use serde::{Deserialize, Serialize};
 
 /// What the agent's key is called, in front of the agent's name, in a column of 255 — the narrower of
@@ -236,7 +237,7 @@ pub struct AgentSummary {
 pub struct DeclaredAgent {
     pub id: uuid::Uuid,
     pub name: String,
-    pub secret: String,
+    pub secret: Secret,
 }
 
 /// `PUT /api/v1/admin/agents/{id}/signing-key`: a base64 Ed25519 public key, `"generate"`, or blank
@@ -254,7 +255,7 @@ pub struct SigningKeyRequest {
 pub struct PinnedSigningKey {
     pub id: uuid::Uuid,
     pub signs_results: bool,
-    pub private_key: Option<String>,
+    pub private_key: Option<Secret>,
 }
 
 #[cfg(test)]

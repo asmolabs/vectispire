@@ -9,7 +9,9 @@
 // `DurationDeserializer` hands a trimmed string to Duration.parse, and `JsonNode.toString()` writes a
 // floating-point number with Double.toString.
 //
-// Each section prints Rust tuples to paste into tests/java_parity.rs. Regenerate: java vectispire-rust/parity/Artifacts.java
+// Each section writes a file of vectispire-domain/tests/golden/ (parity/Jsonl.java), read by tests/java_parity.rs:
+// scan_durations, sbom_numbers, detected_languages, examined_types, failure_summaries and downgrades.
+// Regenerate: java vectispire-rust/parity/Artifacts.java
 import java.time.Duration;
 import java.util.*;
 import java.util.stream.*;
@@ -25,21 +27,7 @@ public class Artifacts {
         downgrades();
     }
 
-    // Every value is printed as a Rust string literal ("…", non-ASCII escaped as Rust writes it), or None.
-    static String q(String s) {
-        if (s == null) return "None";
-        StringBuilder b = new StringBuilder("\"");
-        s.codePoints().forEach(cp -> {
-            if (cp == '"' || cp == '\\') b.append('\\').appendCodePoint(cp);
-            else if (cp >= 0x20 && cp < 0x7f) b.appendCodePoint(cp);
-            else b.append(String.format("\\u{%x}", cp));
-        });
-        return b.append('"').toString();
-    }
-
-    static String some(String s) {
-        return s == null ? "None" : "Some(" + q(s) + ")";
-    }
+    static Jsonl golden(String name) { return new Jsonl("vectispire-domain", name); }
 
     // ---- Duration.parse(text).toMillis(), each of which throws for some texts: None.
     static final String[] DURATIONS = {
@@ -56,16 +44,18 @@ public class Artifacts {
     };
 
     static void durations() {
-        System.out.println("// ScanDuration::from_iso8601");
-        for (String text : DURATIONS) {
-            String millis;
+        Jsonl out = golden("scan_durations.jsonl");
+        for (int i = 0; i < DURATIONS.length; i++) {
+            String text = DURATIONS[i];
+            Long millis;
             try {
-                millis = "Some(" + Duration.parse(text).toMillis() + ")";
+                millis = Duration.parse(text).toMillis();
             } catch (RuntimeException refused) {
-                millis = "None";
+                millis = null;
             }
-            System.out.println("    (" + q(text) + ", " + millis + "),");
+            out.add("duration-%02d".formatted(i), "text", text, "millis", millis);
         }
+        out.close();
     }
 
     // ---- Double.toString(Double.parseDouble(literal)): how a JsonNode holding a double prints it.
@@ -77,10 +67,12 @@ public class Artifacts {
     };
 
     static void doubles() {
-        System.out.println("// Sbom::column of a number");
-        for (String literal : DOUBLES) {
-            System.out.println("    (" + q(literal) + ", " + q(Double.toString(Double.parseDouble(literal))) + "),");
+        Jsonl out = golden("sbom_numbers.jsonl");
+        for (int i = 0; i < DOUBLES.length; i++) {
+            String literal = DOUBLES[i];
+            out.add("number-%02d".formatted(i), "literal", literal, "javaString", Double.toString(Double.parseDouble(literal)));
         }
+        out.close();
     }
 
     // ---- DetectedLanguages.write over Language.fromWireName.
@@ -106,25 +98,26 @@ public class Artifacts {
     };
 
     static void languages() {
-        System.out.println("// detected_languages");
-        for (String[] names : LANGUAGE_SETS) {
-            String list = Arrays.stream(names).map(Artifacts::q).collect(Collectors.joining(", "));
-            System.out.println("    (&[" + list + "], " + q(detectedLanguages(Arrays.asList(names))) + "),");
+        Jsonl out = golden("detected_languages.jsonl");
+        for (int i = 0; i < LANGUAGE_SETS.length; i++) {
+            String[] names = LANGUAGE_SETS[i];
+            out.add("languages-%d".formatted(i), "names", names, "written", detectedLanguages(Arrays.asList(names)));
         }
+        out.close();
     }
 
     // ---- ExaminedTypes.write: every subset of the built-in types the ingestor declares.
     static final List<String> BUILT_IN = List.of("vulnerability", "secret", "iac", "sast", "quality", "eol", "license");
 
     static void examinedTypes() {
-        System.out.println("// examined_types");
+        Jsonl out = golden("examined_types.jsonl");
         int[][] subsets = {{}, {0}, {1, 2, 0}, {3, 4}, {0, 1, 2, 3, 4}, {6, 5, 4, 3, 2, 1, 0}};
-        for (int[] subset : subsets) {
-            List<String> names = Arrays.stream(subset).mapToObj(BUILT_IN::get).toList();
+        for (int i = 0; i < subsets.length; i++) {
+            List<String> names = Arrays.stream(subsets[i]).mapToObj(BUILT_IN::get).toList();
             String written = names.stream().sorted().collect(Collectors.joining(","));
-            System.out.println("    (&[" + names.stream().map(Artifacts::q).collect(Collectors.joining(", ")) + "], "
-                    + q(written) + "),");
+            out.add("examined-%d".formatted(i), "types", names, "written", written);
         }
+        out.close();
     }
 
     // ---- ScanDispatcher.failureSummary.
@@ -137,7 +130,7 @@ public class Artifacts {
         return joined.length() <= 2_000 ? joined : joined.substring(0, 2_000);
     }
 
-    // A failure is printed as (step, a piece of its reason, how many times the piece is repeated); the column
+    // A failure is written as its step, a piece of its reason and how many times the piece is repeated; the column
     // as its length in UTF-16 units, its last twelve characters, and whether `substring` cut a surrogate pair in
     // half — the half is left out of the characters, since no Rust string holds one.
     record Case(String step, String piece, int repeat) {
@@ -147,7 +140,7 @@ public class Artifacts {
     }
 
     static void failureSummaries() {
-        System.out.println("// failure_summary: (step, piece, repeat) failures, then (UTF-16 length, end, half pair)");
+        Jsonl out = golden("failure_summaries.jsonl");
         List<List<Case>> cases = List.of(
                 List.of(),
                 List.of(new Case("secrets", "gitleaks exited 2", 1)),
@@ -160,20 +153,22 @@ public class Artifacts {
                 List.of(new Case("a", "\uD83D\uDE00", 999), new Case("b", "c", 1)),
                 List.of(new Case("x", "y", 1_995), new Case("step", "reason", 1)),
                 List.of(new Case("s", "\u00e9", 2_000)));
-        for (List<Case> failures : cases) {
-            String list = failures.stream()
-                    .map(c -> "(" + some(c.step()) + ", " + some(c.piece()) + ", " + c.repeat() + ")")
-                    .collect(Collectors.joining(", "));
+        for (int i = 0; i < cases.size(); i++) {
+            List<Case> failures = cases.get(i);
+            List<Object> list = failures.stream()
+                    .map(c -> (Object) Jsonl.obj("step", c.step(), "piece", c.piece(), "repeat", c.repeat()))
+                    .toList();
             String column = failureSummary(failures.stream().map(Case::failure).toList());
-            String shown = "None";
+            Map<String, Object> shown = null;
             if (column != null) {
                 boolean half = Character.isHighSurrogate(column.charAt(column.length() - 1));
                 String whole = half ? column.substring(0, column.length() - 1) : column;
                 int from = whole.offsetByCodePoints(whole.length(), -Math.min(12, whole.codePointCount(0, whole.length())));
-                shown = "Some((" + column.length() + ", " + q(whole.substring(from)) + ", " + half + "))";
+                shown = Jsonl.obj("utf16Length", column.length(), "end", whole.substring(from), "halfPair", half);
             }
-            System.out.println("    (&[" + list + "], " + shown + "),");
+            out.add("failures-%d".formatted(i), "failures", list, "column", shown);
         }
+        out.close();
     }
 
     // ---- ScanIngestor.downgradeLowConfidence, for every severity and the confidences a rule may declare.
@@ -192,13 +187,16 @@ public class Artifacts {
     }
 
     static void downgrades() {
-        System.out.println("// downgrade_low_confidence");
+        Jsonl out = golden("downgrades.jsonl");
         String[] confidences = {"LOW", "low", "MEDIUM", "HIGH", " LOW", null};
         for (Severity severity : Severity.values()) {
-            for (String confidence : confidences) {
-                System.out.println("    (" + q(severity.name().toLowerCase(Locale.ROOT)) + ", " + some(confidence) + ", "
-                        + q(downgradeLowConfidence(severity, confidence).name().toLowerCase(Locale.ROOT)) + "),");
+            for (int i = 0; i < confidences.length; i++) {
+                String confidence = confidences[i];
+                String name = severity.name().toLowerCase(Locale.ROOT);
+                out.add(name + "/confidence-" + i, "severity", name, "confidence", confidence,
+                        "downgraded", downgradeLowConfidence(severity, confidence).name().toLowerCase(Locale.ROOT));
             }
         }
+        out.close();
     }
 }

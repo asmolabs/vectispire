@@ -1,0 +1,62 @@
+//! The views whose vocabularies are typed (`IssueView`, `BacklogEntry`, `UserSummary`, the scorecard's grading)
+//! answer **the same bytes** as when they held `String`s: each document below was written by the `String` version
+//! of these types (2.0.0 before the change) and must come back unchanged from a read and a write — the known
+//! spellings through their enum, the unknown ones (`HIGH`, a hand-edited `reopened`) through `Lenient::Unknown`.
+//! The CI/CD API reads them; a byte that moves is a broken client.
+
+#![allow(clippy::expect_used)]
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+fn unchanged<T: DeserializeOwned + Serialize>(document: &str) {
+    let read: T = serde_json::from_str(document).expect("the document reads");
+    assert_eq!(
+        serde_json::to_string(&read).expect("the value writes"),
+        document,
+        "{} rewrote its document",
+        std::any::type_name::<T>()
+    );
+}
+
+const ISSUE_KNOWN: &str = r#"{"id":7,"repoId":3,"containerId":null,"fingerprint":"f00d","type":"vulnerability","identifier":"CVE-2026-1","packageName":"lodash","packageVersion":"4.17.20","purl":null,"filePath":null,"owaspCategory":null,"source":null,"tool":"grype","toolName":null,"toolVersion":null,"importSource":null,"severity":"high","epssScore":0.5,"isKev":false,"cvssScore":7.5,"cvssVector":null,"fixState":null,"fixVersions":null,"link":null,"description":null,"state":"open","firstSeenAt":"2026-12-01T10:00:00Z","lastSeenAt":"2026-12-02T10:00:00Z","resolvedAt":null,"resolutionSeconds":null,"firstSeenScanId":1,"lastSeenScanId":2,"timesSeen":2,"triageStatus":"under_review","triageJustification":null,"triageComment":null,"triagedBy":null,"triagedAt":null,"triageExpiresAt":null,"triageRequestedStatus":"not_affected","isDirectDependency":true,"line":null,"ticketRef":null,"ticketAttachedBy":null,"ticketUrl":null,"suppressedInSource":null}"#;
+
+/// What Java or a hand left in the columns: an upper-case severity, a state and a status no variant spells, a
+/// type of a later version.
+const ISSUE_UNKNOWN: &str = r#"{"id":8,"repoId":null,"containerId":4,"fingerprint":"beef","type":"malware","identifier":null,"packageName":null,"packageVersion":null,"purl":null,"filePath":null,"owaspCategory":null,"source":null,"tool":null,"toolName":null,"toolVersion":null,"importSource":null,"severity":"HIGH","epssScore":null,"isKev":true,"cvssScore":null,"cvssVector":null,"fixState":null,"fixVersions":null,"link":null,"description":null,"state":"reopened","firstSeenAt":"2026-12-01T10:00:00Z","lastSeenAt":"2026-12-01T10:00:00Z","resolvedAt":null,"resolutionSeconds":null,"firstSeenScanId":null,"lastSeenScanId":null,"timesSeen":1,"triageStatus":" Affected","triageJustification":null,"triageComment":null,"triagedBy":null,"triagedAt":null,"triageExpiresAt":null,"triageRequestedStatus":null,"isDirectDependency":null,"line":null,"ticketRef":null,"ticketAttachedBy":null,"ticketUrl":null,"suppressedInSource":null}"#;
+
+#[test]
+fn an_issue_answers_the_bytes_it_answered_as_strings() {
+    use vectispire_domain::issue_view::{BacklogEntry, IssueView};
+    unchanged::<IssueView>(ISSUE_KNOWN);
+    unchanged::<IssueView>(ISSUE_UNKNOWN);
+    let entry = format!(
+        r#"{},"targetKind":"repository","targetName":"api","slaDueAt":"2026-12-31T10:00:00Z","slaState":"on_time","slaDays":30}}"#,
+        ISSUE_KNOWN.trim_end_matches('}')
+    );
+    unchanged::<BacklogEntry>(&entry);
+}
+
+#[test]
+fn a_sighting_and_a_decision_answer_the_bytes_they_answered_as_strings() {
+    use vectispire_domain::issue_view::{Sighting, TriageDecision};
+    unchanged::<Sighting>(
+        r#"{"scanId":2,"status":"completed","branch":"main","version":null,"scannedAt":"2026-12-02T10:00:00Z","severity":"high"}"#,
+    );
+    unchanged::<Sighting>(
+        r#"{"scanId":3,"status":"COMPLETED","branch":"main","version":"1.2","scannedAt":"2026-12-02T10:00:00Z","severity":"Critical"}"#,
+    );
+    unchanged::<TriageDecision>(
+        r#"{"fromStatus":"under_review","toStatus":"not_affected","justification":null,"comment":null,"actor":"ada","origin":null,"occurredAt":null,"expiresAt":null,"scanId":null,"version":null,"previousResolvedAt":null,"requestedStatus":null}"#,
+    );
+    unchanged::<TriageDecision>(
+        r#"{"fromStatus":"OPEN","toStatus":"wontfix","justification":null,"comment":null,"actor":null,"origin":null,"occurredAt":null,"expiresAt":null,"scanId":null,"version":null,"previousResolvedAt":null,"requestedStatus":"fixed"}"#,
+    );
+}
+
+#[test]
+fn the_signed_in_account_answers_the_bytes_it_answered_as_a_string() {
+    unchanged::<vectispire_domain::api::UserSummary>(
+        r#"{"username":"ada","displayName":null,"role":"SECURITY_CHAMPION","mustChangePassword":false,"mfaEnabled":true,"secondFactorRequired":false}"#,
+    );
+}

@@ -38,6 +38,7 @@ use vectispire_domain::forges::reviews::{
 use vectispire_domain::forges::{ForgeKind, GITHUB_API_VERSION, policy_of};
 use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::repository_url;
+use vectispire_domain::secret::Secret;
 use vectispire_storage::forge_reviews::{self as store, Link, Written};
 use vectispire_storage::{forges, integrations};
 
@@ -83,11 +84,14 @@ fn body(response: &crate::pinned::Response) -> Option<Value> {
 }
 
 /// The headers that authenticate `token` to the forge's API, attached by the pager to its origin alone.
-fn credential(kind: ForgeKind, token: String) -> Vec<(String, String)> {
+fn credential(kind: ForgeKind, token: &Secret) -> Vec<(String, String)> {
     match kind {
-        ForgeKind::Gitlab => vec![("PRIVATE-TOKEN".to_owned(), token)],
+        ForgeKind::Gitlab => vec![("PRIVATE-TOKEN".to_owned(), token.expose().to_owned())],
         ForgeKind::Github => vec![
-            ("Authorization".to_owned(), format!("Bearer {token}")),
+            (
+                "Authorization".to_owned(),
+                format!("Bearer {}", token.expose()),
+            ),
             (
                 "X-GitHub-Api-Version".to_owned(),
                 GITHUB_API_VERSION.to_owned(),
@@ -429,7 +433,7 @@ pub struct Window {
 pub async fn read_project(
     state: &AppState,
     target: &Target,
-    token: String,
+    token: Secret,
     forge_id: &str,
     branch: Option<&str>,
     window: Window,
@@ -438,7 +442,7 @@ pub async fn read_project(
     let mut pager = Pager::new(
         state,
         target,
-        credential(kind, token),
+        credential(kind, &token),
         window.deadline,
         Unleased,
     )

@@ -1,0 +1,9 @@
+{"id":"failures-0","failures":[],"column":null}
+{"id":"failures-1","failures":[{"step":"secrets","piece":"gitleaks exited 2","repeat":1}],"column":{"utf16Length":26,"end":"aks exited 2","halfPair":false}}
+{"id":"failures-2","failures":[{"step":null,"piece":null,"repeat":0},{"step":"sast","piece":null,"repeat":0},{"step":null,"piece":"r","repeat":1}],"column":{"utf16Length":33,"end":"ll | null: r","halfPair":false}}
+{"id":"failures-3","failures":[{"step":"é","piece":"中文 \u0000 | x","repeat":1},{"step":"","piece":"","repeat":1}],"column":{"utf16Length":16,"end":"文 \u0000 | x | : ","halfPair":false}}
+{"id":"failures-4","failures":[{"step":"ab","piece":"😀","repeat":998}],"column":{"utf16Length":2000,"end":"😀😀😀😀😀😀😀😀😀😀😀😀","halfPair":false}}
+{"id":"failures-5","failures":[{"step":"a","piece":"😀","repeat":999}],"column":{"utf16Length":2000,"end":"😀😀😀😀😀😀😀😀😀😀😀😀","halfPair":true}}
+{"id":"failures-6","failures":[{"step":"a","piece":"😀","repeat":999},{"step":"b","piece":"c","repeat":1}],"column":{"utf16Length":2000,"end":"😀😀😀😀😀😀😀😀😀😀😀😀","halfPair":true}}
+{"id":"failures-7","failures":[{"step":"x","piece":"y","repeat":1995},{"step":"step","piece":"reason","repeat":1}],"column":{"utf16Length":2000,"end":"yyyyyyyyyy |","halfPair":false}}
+{"id":"failures-8","failures":[{"step":"s","piece":"é","repeat":2000}],"column":{"utf16Length":2000,"end":"éééééééééééé","halfPair":false}}

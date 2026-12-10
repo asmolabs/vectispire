@@ -6,6 +6,7 @@ use crate::i18n::{Lang, Text, fill};
 use vectispire_domain::exports::disposition::VexJustification;
 use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::{FindingType, Severity, TriageStatus};
+use vectispire_domain::sla::SlaState;
 
 pub(crate) fn severity(lang: Lang, value: Option<&str>) -> String {
     let text = match value.and_then(Severity::from_wire) {
@@ -95,10 +96,10 @@ pub(crate) fn scan_status(lang: Lang, value: &str) -> String {
 
 /// The deadline in words. The state is the server's; this only phrases it — a screen computing
 /// lateness would be a second implementation of the policy.
-pub(crate) fn deadline(lang: Lang, state: Option<&str>, days: Option<i64>) -> Option<String> {
+pub(crate) fn deadline(lang: Lang, state: Option<SlaState>, days: Option<i64>) -> Option<String> {
     let (state, days) = (state?, days?);
     let count = |template: Text, n: i64| fill(template.get(lang), &[("count", &n.to_string())]);
-    Some(if state == "overdue" {
+    Some(if state == SlaState::Overdue {
         match days.abs() {
             0 => Text::IssuesSlaLateToday.get(lang).to_owned(),
             1 => count(Text::IssuesSlaLateOne, 1),
@@ -161,15 +162,15 @@ mod tests {
     #[test]
     fn the_deadline_reads_the_server_s_state() {
         assert_eq!(
-            deadline(Lang::En, Some("overdue"), Some(-3)).as_deref(),
+            deadline(Lang::En, Some(SlaState::Overdue), Some(-3)).as_deref(),
             Some("3 days late")
         );
         assert_eq!(
-            deadline(Lang::En, Some("overdue"), Some(0)).as_deref(),
+            deadline(Lang::En, Some(SlaState::Overdue), Some(0)).as_deref(),
             Some("late today")
         );
         assert_eq!(
-            deadline(Lang::En, Some("due_soon"), Some(1)).as_deref(),
+            deadline(Lang::En, Some(SlaState::DueSoon), Some(1)).as_deref(),
             Some("due in 1 day")
         );
         assert_eq!(deadline(Lang::En, None, Some(1)), None);

@@ -207,7 +207,7 @@ pub fn Plugins() -> Element {
     let session = use_session();
     let api = use_context::<Api>();
     let token = move || session().map(|s| s.token).unwrap_or_default();
-    let role = session().and_then(|s| s.role());
+    let role = session().map(|s| s.role());
     let governs = role.is_some_and(Role::governs_platform);
     let reads_governance = role.is_some_and(Role::can_read_governance);
     let approves = role.is_some_and(Role::can_write_governance);

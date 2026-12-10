@@ -1,0 +1,5 @@
+{"id":"has-host-0","url":"https://GitHub.com./x","host":"github.com","hasHost":true}
+{"id":"has-host-1","url":"git@github.com:a/b","host":"GITHUB.COM.","hasHost":true}
+{"id":"has-host-2","url":"https://github.com/x","host":"gitlab.com","hasHost":false}
+{"id":"has-host-3","url":"https://[::1]/x","host":"[::1]","hasHost":false}
+{"id":"has-host-4","url":"https://allowed.example#@x/y","host":"allowed.example","hasHost":false}

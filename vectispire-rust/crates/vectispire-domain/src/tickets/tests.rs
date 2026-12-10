@@ -40,11 +40,11 @@ fn a_provider_is_read_from_the_path_as_from_wire_name_reads_it() {
 fn each_tracker_presents_its_own_header_and_no_other() {
     let body = "{\"a\":1}";
     let gitlab = Presented {
-        gitlab_token: Some("s3cret".to_owned()),
+        gitlab_token: Some("s3cret".into()),
         ..Presented::default()
     };
     let shared = Presented {
-        shared_token: Some("s3cret".to_owned()),
+        shared_token: Some("s3cret".into()),
         ..Presented::default()
     };
     assert!(authentic(TicketProvider::Gitlab, "s3cret", &gitlab, body));
@@ -93,7 +93,7 @@ fn each_tracker_presents_its_own_header_and_no_other() {
     // A prefix, a longer guess and no header at all are refused alike.
     for guess in ["s3cre", "s3crets", "", "S3CRET"] {
         let presented = Presented {
-            shared_token: Some(guess.to_owned()),
+            shared_token: Some(guess.into()),
             ..Presented::default()
         };
         assert!(
@@ -109,7 +109,7 @@ fn each_tracker_presents_its_own_header_and_no_other() {
     ));
     // A blank secret accepts nothing, even a blank token.
     let blank = Presented {
-        shared_token: Some("  ".to_owned()),
+        shared_token: Some("  ".into()),
         ..Presented::default()
     };
     assert!(!authentic(TicketProvider::Jira, "  ", &blank, body));

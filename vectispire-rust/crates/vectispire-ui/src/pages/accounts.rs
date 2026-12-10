@@ -218,7 +218,7 @@ pub fn Accounts() -> Element {
     let session = use_session();
     let api = use_context::<Api>();
     let token = move || session().map(|s| s.token).unwrap_or_default();
-    let caller = session().and_then(|s| s.role());
+    let caller = session().map(|s| s.role());
     let mut offset = use_signal(|| 0_u32);
     let listing = use_api(move |api, token| {
         let at = offset();
@@ -262,7 +262,7 @@ pub fn Accounts() -> Element {
             let api = api.clone();
             let request = CreateAccountRequest {
                 username: Some(username()),
-                password: Some(password()),
+                password: Some(password().into()),
                 role: Some(role().wire_name().to_owned()),
                 email: Some(email()).filter(|e| !e.trim().is_empty()),
                 display_name: Some(display_name()).filter(|d| !d.trim().is_empty()),
@@ -402,7 +402,7 @@ pub fn Accounts() -> Element {
                 form { class: "panel",
                     onsubmit: move |e: FormEvent| {
                         e.prevent_default();
-                        update(id, UpdateAccountRequest { password: Some(typed()), ..Default::default() }, Text::UsersErrorReset);
+                        update(id, UpdateAccountRequest { password: Some(typed().into()), ..Default::default() }, Text::UsersErrorReset);
                     },
                     h2 { {Text::UsersResetHeader.get(l)} }
                     label { {Text::UsersResetNewPasswordFor.get(l)} " " strong { "{account.username}" }

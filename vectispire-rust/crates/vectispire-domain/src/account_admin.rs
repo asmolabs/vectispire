@@ -11,6 +11,7 @@ use crate::instant::Instant;
 use crate::password_policy::PasswordContext;
 use crate::report::Brand;
 use crate::role::Role;
+use crate::secret::Secret;
 use crate::text::{java_trim, truncate_utf16};
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -191,7 +192,7 @@ pub struct CreateAccountRequest {
     #[serde(default)]
     pub username: Option<String>,
     #[serde(default)]
-    pub password: Option<String>,
+    pub password: Option<Secret>,
     /// Absent or blank: `USER`.
     #[serde(default)]
     pub role: Option<String>,
@@ -246,7 +247,7 @@ pub struct UpdateAccountRequest {
     pub active: Option<bool>,
     /// A reset: the account must change it at its next sign-in.
     #[serde(default)]
-    pub password: Option<String>,
+    pub password: Option<Secret>,
     /// Blank clears it; the address the account holds changes nothing.
     #[serde(default)]
     pub email: Option<String>,

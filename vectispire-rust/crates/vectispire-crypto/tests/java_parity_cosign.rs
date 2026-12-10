@@ -19,7 +19,7 @@
 
 use vectispire_crypto::cosign::{PublicKey, SigningKey, pre_authentication_encoding};
 use vectispire_crypto::signing_record::{Known, Record};
-use vectispire_crypto::{Context, EncryptionKey, open};
+use vectispire_crypto::{Context, EncryptionKey, Keyring, open};
 use vectispire_domain::signing::{DsseEnvelope, DsseSignature};
 
 fn key() -> EncryptionKey {
@@ -93,13 +93,13 @@ pub const JVM_PAE: &[(&str, &str, &str)] = &[
 #[test]
 fn the_key_the_jvm_stored_opens_and_reads_here() {
     let pem = open(&key(), JVM_SEALED_KEY, &Context::document_signing_key()).expect("opens");
-    assert_eq!(pem, JVM_PRIVATE_PEM);
+    assert_eq!(pem.expose(), JVM_PRIVATE_PEM);
     assert_eq!(
         open(&key(), JVM_SEALED_KEY, &Context::document_signing_keys()),
         None,
         "bound to its row"
     );
-    let signing = SigningKey::parse(&pem).expect("a P-256 key");
+    let signing = SigningKey::parse(pem.expose()).expect("a P-256 key");
     assert_eq!(signing.key_id(), JVM_KEY_ID);
     assert_eq!(signing.public().to_pem(), JVM_PUBLIC_PEM);
     assert_eq!(signing.public().der_base64(), JVM_PUBLIC_DER_BASE64);
@@ -112,8 +112,8 @@ fn the_key_the_jvm_stored_opens_and_reads_here() {
 #[test]
 fn the_record_the_jvm_sealed_opens_to_its_lines() {
     let text = open(&key(), JVM_SEALED_RECORD, &Context::document_signing_keys()).expect("opens");
-    assert_eq!(text, JVM_RECORD);
-    let record = Record::read(Some(&text));
+    assert_eq!(text.expose(), JVM_RECORD);
+    let record = Record::read(Some(text.expose()));
     assert!(record.refused.is_empty());
     assert_eq!(record.keys[0].key_id, JVM_KEY_ID);
     assert_eq!(
@@ -184,7 +184,9 @@ fn print_rust_vectors() {
     println!("PRIVATE_PEM {}", escaped(&pem));
     println!(
         "SEALED_KEY {}",
-        vectispire_crypto::seal(&key(), &pem, &Context::document_signing_key()).expect("seal")
+        Keyring::from(key())
+            .seal(&pem, &Context::document_signing_key())
+            .expect("seal")
     );
     println!("KEY_ID {}", signing.key_id());
     println!("PUBLIC_PEM {}", escaped(&signing.public().to_pem()));
@@ -192,7 +194,9 @@ fn print_rust_vectors() {
     println!("RECORD {record}");
     println!(
         "SEALED_RECORD {}",
-        vectispire_crypto::seal(&key(), &record, &Context::document_signing_keys()).expect("seal")
+        Keyring::from(key())
+            .seal(&record, &Context::document_signing_keys())
+            .expect("seal")
     );
     for payload in payloads() {
         println!(
@@ -254,12 +258,15 @@ fn the_jvm_verified_these_rust_signatures() {
     assert_eq!(envelope.signatures[0].sig, RUST_DSSE_SIGNATURE);
     assert_eq!(envelope.signatures[0].keyid, RUST_KEY_ID);
     let pem = open(&key(), RUST_SEALED_KEY, &Context::document_signing_key()).expect("opens");
-    assert_eq!(pem, signing.to_pem().expect("pem").as_str());
+    assert_eq!(pem.expose(), signing.to_pem().expect("pem").as_str());
     let record = open(
         &key(),
         RUST_SEALED_RECORD,
         &Context::document_signing_keys(),
     )
     .expect("opens");
-    assert_eq!(Record::read(Some(&record)).keys[0].key_id, RUST_KEY_ID);
+    assert_eq!(
+        Record::read(Some(record.expose())).keys[0].key_id,
+        RUST_KEY_ID
+    );
 }

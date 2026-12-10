@@ -19,6 +19,7 @@ use crate::instant::Instant;
 use crate::outbound::Policy;
 use crate::pinned_ca::{PinnedCa, Refused, Subject};
 use crate::repository_url::{self, java_uri};
+use crate::secret::Secret;
 use crate::text::java_trim;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -300,7 +301,7 @@ pub struct ForgeConnectionRequest {
     #[serde(default)]
     pub ca_pem: Option<String>,
     #[serde(default)]
-    pub token: Option<String>,
+    pub token: Option<Secret>,
 }
 
 /// `PATCH /api/v1/forge-connections/{id}`: an absent member keeps what is stored.
@@ -321,18 +322,12 @@ pub struct ForgeConnectionChange {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ForgeTokenReplacement {
     #[serde(default)]
-    pub token: Option<String>,
+    pub token: Option<Secret>,
 }
 
-/// A token, kept out of every `Debug`.
-#[derive(Clone, PartialEq, Eq)]
-pub struct ForgeToken(String);
-
-impl std::fmt::Debug for ForgeToken {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("ForgeToken(…)")
-    }
-}
+/// A token, kept out of every `Debug` by its [`Secret`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForgeToken(Secret);
 
 impl ForgeToken {
     /// Trimmed, required, bounded, and without whitespace — a pasted line break or a `Bearer ` prefix.
@@ -352,18 +347,18 @@ impl ForgeToken {
         if token.chars().any(crate::text::is_java_whitespace) {
             return refused("The token contains spaces or line breaks: paste the token alone.");
         }
-        Ok(Self(token.to_owned()))
+        Ok(Self(Secret::new(token)))
     }
 
     /// A token opened from its seal.
     #[must_use]
-    pub const fn opened(token: String) -> Self {
+    pub const fn opened(token: Secret) -> Self {
         Self(token)
     }
 
     #[must_use]
     pub fn expose(&self) -> &str {
-        &self.0
+        self.0.expose()
     }
 }
 

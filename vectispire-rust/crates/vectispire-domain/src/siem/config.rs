@@ -11,6 +11,7 @@ use super::event_type::SecurityEventType;
 use crate::audit::AuditOperation;
 use crate::instant::Instant;
 use crate::pinned_ca::{PinnedCa, Refused, Subject};
+use crate::secret::Secret;
 use crate::text::{java_strip, java_trim};
 use serde::{Deserialize, Serialize};
 
@@ -202,7 +203,7 @@ pub struct SiemConfigRequest {
     pub protocol: Option<String>,
     pub endpoint: Option<String>,
     /// Blank keeps the stored header (unless the endpoint moves).
-    pub auth_header: Option<String>,
+    pub auth_header: Option<Secret>,
     /// Blank is `HIGH`.
     pub min_severity: Option<String>,
     /// Absent keeps the stored CA, blank removes it.
@@ -227,7 +228,7 @@ pub struct CheckedConfig {
     /// Trimmed, as stored; `Some("")` for an endpoint given blank.
     pub endpoint: Option<String>,
     /// The header typed, trimmed, to be encrypted; `None` keeps the stored one.
-    pub header: Option<String>,
+    pub header: Option<Secret>,
     pub minimum: MinimumSeverity,
     pub ca: CaChange,
 }
@@ -313,7 +314,7 @@ impl SiemConfigRequest {
             _ if self.enabled => return Err(InvalidConfig::EndpointRequired),
             _ => {}
         }
-        let header = match self.auth_header.as_deref() {
+        let header = match self.auth_header.as_ref().map(Secret::expose) {
             Some(header) if non_blank(Some(header)) => {
                 if !protocol.carries_headers() {
                     return Err(InvalidConfig::HeaderForSyslog);
@@ -325,7 +326,7 @@ impl SiemConfigRequest {
                 if !header.bytes().all(|b| (0x20..0x7f).contains(&b)) {
                     return Err(InvalidConfig::HeaderNotPrintable);
                 }
-                Some(header.to_owned())
+                Some(Secret::new(header))
             }
             _ => None,
         };
@@ -525,7 +526,7 @@ impl From<&StoredConfig> for SiemConfigView {
 pub struct SiemTestRequest {
     pub protocol: Option<String>,
     pub endpoint: Option<String>,
-    pub auth_header: Option<String>,
+    pub auth_header: Option<Secret>,
     /// Absent tests the stored CA, blank the default trust store.
     pub tls_ca_pem: Option<String>,
 }

@@ -117,7 +117,7 @@ pub fn RuleSets() -> Element {
     let api = use_context::<Api>();
     let token = move || session().map(|s| s.token).unwrap_or_default();
     let writes = session()
-        .and_then(|s| s.role())
+        .map(|s| s.role())
         .is_some_and(Role::can_write_governance);
     let mut sets = use_api(move |api, token| async move { api.rule_sets(&token).await });
     let mut coverage = use_api(move |api, token| async move { api.rule_coverage(&token).await });

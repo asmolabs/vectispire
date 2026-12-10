@@ -13,10 +13,12 @@
 //
 // **The order of two uncovered ecosystems is salted.** RuleCoverage answers Set.copyOf of a TreeSet, and the
 // gate takes List.copyOf of that: its iteration order changes from one JVM start to the next. Each case
-// therefore prints the set's members sorted and, apart, the sentence as this run wrote it; the Rust test
+// therefore writes the set's members sorted and, apart, the sentence as this run wrote it; the Rust test
 // compares the sorted members and holds its own sentence to one of the orders the JVM can write.
 //
-// Prints Rust tuples. Regenerate: java -Duser.language=en -Duser.country=US vectispire-rust/parity/Maintenance.java
+// Writes vectispire-domain/tests/golden/rule_coverage.jsonl, sla_breaches.jsonl, retention_candidates.jsonl,
+// retention_policies.jsonl and evidence_cutoffs.jsonl (parity/Jsonl.java), read by java_parity_maintenance.rs.
+// Regenerate: java -Duser.language=en -Duser.country=US vectispire-rust/parity/Maintenance.java
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
@@ -147,39 +149,7 @@ public class Maintenance {
 
     // ------------------------------------------------------------------ output
 
-    static String str(String s) {
-        if (s == null) {
-            return "None";
-        }
-        StringBuilder out = new StringBuilder("Some(\"");
-        s.codePoints().forEach(c -> {
-            if (c == '"' || c == '\\') {
-                out.append('\\').appendCodePoint(c);
-            } else if (c < 0x20 || c > 0x7e) {
-                out.append(String.format("\\u{%x}", c));
-            } else {
-                out.appendCodePoint(c);
-            }
-        });
-        return out.append("\")").toString();
-    }
-
-    static String list(Collection<String> values) {
-        StringBuilder out = new StringBuilder("&[");
-        for (String v : values) {
-            out.append(str(v).substring(5, str(v).length() - 1)).append(", ");
-        }
-        return out.append("]").toString();
-    }
-
-    static String files(List<StoredFile> files) {
-        StringBuilder out = new StringBuilder("&[");
-        for (StoredFile f : files) {
-            out.append("(").append(str(f.path()).substring(5, str(f.path()).length() - 1)).append(", ")
-                    .append(str(f.originalName())).append("), ");
-        }
-        return out.append("]").toString();
-    }
+    static Jsonl golden(String name) { return new Jsonl("vectispire-domain", name); }
 
     public static void main(String[] args) {
         StoredFile java = new StoredFile("rule-0001.yaml", "java/sqli.yaml");
@@ -207,29 +177,33 @@ public class Maintenance {
                 new Case("many", List.of(java), List.of("pkg:npm/", "pkg:pypi/", "pkg:golang/", "pkg:cargo/", "pkg:nuget/",
                         "pkg:composer/", "pkg:gem/")));
 
-        System.out.println("// (case, active files (path, original name), package types, uncovered sorted, reason as this JVM run wrote it)");
+        Jsonl coverage = golden("rule_coverage.jsonl");
         for (Case c : cases) {
             List<String> uncovered = uncoveredOf(c.active(), c.purls());
-            System.out.println("(\"" + c.name() + "\", " + files(c.active()) + ", " + list(c.purls()) + ", "
-                    + list(new TreeSet<>(uncovered)) + ", " + str(reason(uncovered)) + "),");
+            List<Object> files = c.active().stream()
+                    .map(f -> (Object) Jsonl.obj("path", f.path(), "originalName", f.originalName())).toList();
+            coverage.add(c.name(), "activeFiles", files, "packageTypes", c.purls(),
+                    "uncoveredSorted", List.copyOf(new TreeSet<>(uncovered)), "reasonAsThisRunWroteIt", reason(uncovered));
         }
+        coverage.close();
 
-        System.out.println();
-        System.out.println("// (severity name, issue, identifier, window days, first seen, due at, message)");
+        // An issue with no identifier: Java concatenates the null.
         Object[][] breaches = {
                 {"CRITICAL", 7L, "CVE-2026-1", 15L, "2026-09-19T10:00:00Z"},
                 {"HIGH", 12L, "GHSA-xxxx", 30L, "2026-08-01T00:00:00.120Z"},
                 {"MEDIUM", 3L, "aws-key", 90L, "2026-05-02T03:04:05.000006Z"},
-                {"LOW", 99L, "null", 180L, "2026-01-31T23:59:59.999999999Z"},
+                {"LOW", 99L, null, 180L, "2026-01-31T23:59:59.999999999Z"},
         };
+        Jsonl sla = golden("sla_breaches.jsonl");
         for (Object[] b : breaches) {
             Instant first = Instant.parse((String) b[4]);
             Instant due = first.plus(Duration.ofDays((Long) b[3]));
-            System.out.println("(\"" + b[0] + "\", " + b[1] + ", \"" + b[2] + "\", " + b[3] + ", \"" + first + "\", \""
-                    + due + "\", " + str(slaMessage((String) b[0], (Long) b[1], (String) b[2], (Long) b[3], first)) + "),");
+            sla.add("issue-" + b[1], "severity", b[0], "issue", b[1], "identifier", b[2], "windowDays", b[3],
+                    "firstSeen", first.toString(), "dueAt", due.toString(),
+                    "message", slaMessage((String) b[0], (Long) b[1], (String) b[2], (Long) b[3], first));
         }
+        sla.close();
 
-        System.out.println();
         Instant now = Instant.parse("2026-12-08T12:00:00Z");
         List<Candidate> candidates = new ArrayList<>();
         // Newest first, target by target interleaved as the query's `order by created_at desc, id desc` gives them.
@@ -242,20 +216,25 @@ public class Maintenance {
             }
         }
         candidates.add(new Candidate(1, "repository:2", now.minus(Duration.ofDays(400))));
-        System.out.println("// candidates (id, target, created at), newest first");
+        // Newest first, as the query hands them; the policies run at `now`.
+        Jsonl scans = golden("retention_candidates.jsonl");
         for (Candidate c : candidates) {
-            System.out.println("(" + c.scanId() + ", \"" + c.target() + "\", \"" + c.createdAt() + "\"),");
+            scans.add("scan-" + c.scanId(), "scanId", c.scanId(), "target", c.target(), "createdAt", c.createdAt().toString());
         }
-        System.out.println("// (keep per target, max age days, prunable ids)");
+        scans.close();
+        Jsonl retention = golden("retention_policies.jsonl");
         int[][] policies = {{10, 90}, {0, 90}, {3, 0}, {0, 0}, {2, 30}, {100, 1}};
         for (int[] p : policies) {
-            System.out.println("(" + p[0] + ", " + p[1] + ", &" + prunable(p[0], p[1], candidates, now) + "),");
+            retention.add("keep-%d-for-%d-days".formatted(p[0], p[1]), "now", now.toString(), "keepPerTarget", p[0],
+                    "maxAgeDays", p[1], "prunable", prunable(p[0], p[1], candidates, now));
         }
+        retention.close();
 
-        System.out.println();
-        System.out.println("// (evidence_retention_days, cutoff)");
+        Jsonl evidence = golden("evidence_cutoffs.jsonl");
         for (int days : new int[] {400, 1, 0, -5}) {
-            System.out.println("(" + days + ", " + str(evidenceCutoff(days, now).map(Instant::toString).orElse(null)) + "),");
+            evidence.add("retention-%d-days".formatted(days), "now", now.toString(), "retentionDays", days,
+                    "cutoff", evidenceCutoff(days, now).map(Instant::toString).orElse(null));
         }
+        evidence.close();
     }
 }

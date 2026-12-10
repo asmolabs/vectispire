@@ -201,11 +201,17 @@ fn every_authorization_request_carries_fresh_secrets() {
     let one = vectispire_crypto::oidc::AuthorizationSecrets::generate().expect("random");
     let two = vectispire_crypto::oidc::AuthorizationSecrets::generate().expect("random");
     assert_eq!(
-        (one.state.len(), one.nonce.len(), one.code_verifier.len()),
+        (
+            one.state.expose().len(),
+            one.nonce.expose().len(),
+            one.code_verifier.expose().len()
+        ),
         (43, 128, 128)
     );
     assert_ne!(one.state, two.state);
     assert_ne!(one.nonce, two.nonce);
     assert_ne!(one.code_verifier, two.code_verifier);
-    assert_eq!(format!("{one:?}"), "AuthorizationSecrets(<redacted>)");
+    vectispire_domain::secret::assert_redacted(&one, one.state.expose());
+    vectispire_domain::secret::assert_redacted(&one, one.nonce.expose());
+    vectispire_domain::secret::assert_redacted(&one, one.code_verifier.expose());
 }

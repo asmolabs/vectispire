@@ -16,19 +16,20 @@ use vectispire_domain::forges::{
 };
 use vectispire_domain::integrations::{IntegrationEnabled, IntegrationView};
 use vectispire_domain::issue_view::IssueView;
+use vectispire_domain::secret::Secret;
 use vectispire_domain::tickets::links::{AttachTicketRequest, IssueTicketView, LinkRequest};
 
 #[derive(Serialize)]
 struct Nothing {}
 
 impl Api {
-    pub async fn integrations(&self, token: &str) -> ApiResult<Vec<IntegrationView>> {
+    pub async fn integrations(&self, token: &Secret) -> ApiResult<Vec<IntegrationView>> {
         self.get("/api/v1/integrations", token).await
     }
 
     pub async fn switch_integration(
         &self,
-        token: &str,
+        token: &Secret,
         key: &str,
         enabled: bool,
     ) -> ApiResult<IntegrationView> {
@@ -42,13 +43,13 @@ impl Api {
         .await
     }
 
-    pub async fn forge_connections(&self, token: &str) -> ApiResult<Vec<ForgeConnectionView>> {
+    pub async fn forge_connections(&self, token: &Secret) -> ApiResult<Vec<ForgeConnectionView>> {
         self.get("/api/v1/forge-connections", token).await
     }
 
     pub async fn create_forge_connection(
         &self,
-        token: &str,
+        token: &Secret,
         request: &ForgeConnectionRequest,
     ) -> ApiResult<ForgeConnectionView> {
         self.post("/api/v1/forge-connections", request, Some(token))
@@ -57,7 +58,7 @@ impl Api {
 
     pub async fn change_forge_connection(
         &self,
-        token: &str,
+        token: &Secret,
         id: Uuid,
         change: &ForgeConnectionChange,
     ) -> ApiResult<ForgeConnectionView> {
@@ -67,9 +68,9 @@ impl Api {
 
     pub async fn replace_forge_token(
         &self,
-        token: &str,
+        token: &Secret,
         id: Uuid,
-        new_token: String,
+        new_token: Secret,
     ) -> ApiResult<ForgeConnectionView> {
         self.put(
             &format!("/api/v1/forge-connections/{id}/token"),
@@ -81,12 +82,16 @@ impl Api {
         .await
     }
 
-    pub async fn delete_forge_connection(&self, token: &str, id: Uuid) -> ApiResult<()> {
+    pub async fn delete_forge_connection(&self, token: &Secret, id: Uuid) -> ApiResult<()> {
         self.delete(&format!("/api/v1/forge-connections/{id}"), token)
             .await
     }
 
-    pub async fn request_discovery(&self, token: &str, id: Uuid) -> ApiResult<ForgeDiscoveryView> {
+    pub async fn request_discovery(
+        &self,
+        token: &Secret,
+        id: Uuid,
+    ) -> ApiResult<ForgeDiscoveryView> {
         self.post(
             &format!("/api/v1/forge-connections/{id}/discoveries"),
             &Nothing {},
@@ -97,7 +102,7 @@ impl Api {
 
     pub async fn discovery(
         &self,
-        token: &str,
+        token: &Secret,
         id: Uuid,
         discovery: i64,
     ) -> ApiResult<ForgeDiscoveryView> {
@@ -110,7 +115,7 @@ impl Api {
 
     pub async fn discovered(
         &self,
-        token: &str,
+        token: &Secret,
         id: Uuid,
         discovery: i64,
         change: &str,
@@ -125,7 +130,7 @@ impl Api {
 
     pub async fn candidates(
         &self,
-        token: &str,
+        token: &Secret,
         id: Uuid,
         discovery: i64,
         offset: u32,
@@ -139,7 +144,7 @@ impl Api {
 
     pub async fn change_selection(
         &self,
-        token: &str,
+        token: &Secret,
         id: Uuid,
         discovery: i64,
         change: &SelectionChange,
@@ -154,7 +159,7 @@ impl Api {
 
     pub async fn preview_import(
         &self,
-        token: &str,
+        token: &Secret,
         id: Uuid,
         request: &ImportRequest,
     ) -> ApiResult<ForgeImportPreview> {
@@ -168,7 +173,7 @@ impl Api {
 
     pub async fn import(
         &self,
-        token: &str,
+        token: &Secret,
         id: Uuid,
         request: &ImportRequest,
     ) -> ApiResult<ForgeImportResult> {
@@ -180,14 +185,18 @@ impl Api {
         .await
     }
 
-    pub async fn issue_tickets(&self, token: &str, issue: i64) -> ApiResult<Vec<IssueTicketView>> {
+    pub async fn issue_tickets(
+        &self,
+        token: &Secret,
+        issue: i64,
+    ) -> ApiResult<Vec<IssueTicketView>> {
         self.get(&format!("/api/v1/issues/{issue}/tickets"), token)
             .await
     }
 
     pub async fn link_ticket(
         &self,
-        token: &str,
+        token: &Secret,
         issue: i64,
         request: &LinkRequest,
     ) -> ApiResult<IssueTicketView> {
@@ -201,7 +210,7 @@ impl Api {
 
     pub async fn attach_ticket(
         &self,
-        token: &str,
+        token: &Secret,
         issue: i64,
         request: &AttachTicketRequest,
     ) -> ApiResult<IssueView> {
@@ -209,18 +218,22 @@ impl Api {
             .await
     }
 
-    pub async fn repository_apis(&self, token: &str, repository: i64) -> ApiResult<RepositoryApis> {
+    pub async fn repository_apis(
+        &self,
+        token: &Secret,
+        repository: i64,
+    ) -> ApiResult<RepositoryApis> {
         self.get(&format!("/api/v1/repositories/{repository}/apis"), token)
             .await
     }
 
-    pub async fn clear_repository_apis(&self, token: &str, repository: i64) -> ApiResult<()> {
+    pub async fn clear_repository_apis(&self, token: &Secret, repository: i64) -> ApiResult<()> {
         self.delete(&format!("/api/v1/repositories/{repository}/apis"), token)
             .await
     }
 
     /// The synthesized OpenAPI document, as the server wrote it — shown, never parsed.
-    pub async fn openapi_document(&self, token: &str, repository: i64) -> ApiResult<String> {
+    pub async fn openapi_document(&self, token: &Secret, repository: i64) -> ApiResult<String> {
         self.text(
             self.http.get(self.url(&format!(
                 "/api/v1/repositories/{repository}/apis/export/openapi"
@@ -230,7 +243,7 @@ impl Api {
         .await
     }
 
-    pub async fn duplicate_repositories(&self, token: &str) -> ApiResult<Vec<DuplicateTarget>> {
+    pub async fn duplicate_repositories(&self, token: &Secret) -> ApiResult<Vec<DuplicateTarget>> {
         self.get("/api/v1/repositories/duplicates", token).await
     }
 }

@@ -1,6 +1,7 @@
 #![allow(clippy::expect_used)]
 
 use super::*;
+use crate::lenient::Lenient;
 use crate::role::Role;
 
 fn now() -> Instant {
@@ -219,8 +220,8 @@ fn an_approval_is_two_people_and_grants_what_was_asked() {
     assert_eq!(require_second_pair(Some(" "), "carol"), Ok(()));
 
     let waiting = Current {
-        status: "pending_approval".to_owned(),
-        requested_status: Some("will_not_fix".to_owned()),
+        status: Lenient::read("pending_approval"),
+        requested_status: Some(Lenient::read("will_not_fix")),
     };
     assert_eq!(
         require_as_requested(&waiting, TriageStatus::NotAffected),
@@ -252,8 +253,8 @@ fn an_approval_is_two_people_and_grants_what_was_asked() {
 #[test]
 fn the_transition_names_its_origin_and_the_status_it_left() {
     let waiting = Current {
-        status: "pending_approval".to_owned(),
-        requested_status: Some("fixed".to_owned()),
+        status: Lenient::read("pending_approval"),
+        requested_status: Some(Lenient::read("fixed")),
     };
     let fixed = decide(&request("fixed")).expect("fixed").queued(true);
     let transition = Transition::of(&waiting, &fixed);
@@ -261,7 +262,7 @@ fn the_transition_names_its_origin_and_the_status_it_left() {
     assert_eq!(transition.from_status, "pending_approval");
     assert_eq!(transition.requested, None);
     let blank = Current {
-        status: String::new(),
+        status: Lenient::read(""),
         requested_status: None,
     };
     let manual = Transition::of(&blank, &fixed);

@@ -475,14 +475,32 @@ pub struct RepositoryEvidence {
     pub repository_id: i64,
     pub scope: Option<String>,
     /// `examined`, `not_applicable`, or the reason it lacks data for.
-    pub status: String,
+    pub status: EvidenceStatus,
     pub look: Option<Look>,
     pub met: Option<bool>,
     pub detail: Option<String>,
 }
 
-const EXAMINED: &str = "examined";
-const NOT_APPLICABLE: &str = "not_applicable";
+/// What one repository's line says: examined, not applicable, or the reason it lacks data. Its spelling is
+/// the stored measurement's `status` — written once, here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EvidenceStatus {
+    Examined,
+    NotApplicable,
+    Lacking(NoDataReason),
+}
+
+impl EvidenceStatus {
+    /// The spelling the measurement's document stores.
+    #[must_use]
+    pub const fn wire_name(self) -> &'static str {
+        match self {
+            Self::Examined => "examined",
+            Self::NotApplicable => "not_applicable",
+            Self::Lacking(reason) => reason.wire_name(),
+        }
+    }
+}
 
 /// A figure over the project: issues of one severity in one scope, or under `all` the total judged.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -554,7 +572,7 @@ impl Measurement {
             out.push(',');
             put_string(&mut out, "scope", r.scope.as_deref());
             out.push(',');
-            put_string(&mut out, "status", Some(&r.status));
+            put_string(&mut out, "status", Some(r.status.wire_name()));
             out.push(',');
             match &r.look {
                 Some(look) => {
@@ -958,7 +976,7 @@ impl Collector {
                 self.evidence.push(RepositoryEvidence {
                     repository_id: repository,
                     scope: scope.map(str::to_owned),
-                    status: EXAMINED.to_owned(),
+                    status: EvidenceStatus::Examined,
                     look: Some(look),
                     met: None,
                     detail: note,
@@ -968,7 +986,7 @@ impl Collector {
             ScopeState::NotApplicable(look) => self.evidence.push(RepositoryEvidence {
                 repository_id: repository,
                 scope: scope.map(str::to_owned),
-                status: NOT_APPLICABLE.to_owned(),
+                status: EvidenceStatus::NotApplicable,
                 look: Some(look),
                 met: None,
                 detail: Some(
@@ -993,7 +1011,7 @@ impl Collector {
         self.evidence.push(RepositoryEvidence {
             repository_id: repository,
             scope: scope.map(str::to_owned),
-            status: reason.wire_name().to_owned(),
+            status: EvidenceStatus::Lacking(reason),
             look: newest,
             met: None,
             detail,
@@ -1017,7 +1035,7 @@ impl Collector {
         self.evidence.push(RepositoryEvidence {
             repository_id: repository,
             scope: None,
-            status: EXAMINED.to_owned(),
+            status: EvidenceStatus::Examined,
             look: Some(look),
             met: Some(failures.is_empty()),
             detail: (!details.is_empty()).then(|| details.join("; ")),
@@ -1035,7 +1053,7 @@ impl Collector {
         self.evidence.push(RepositoryEvidence {
             repository_id: repository,
             scope: None,
-            status: EXAMINED.to_owned(),
+            status: EvidenceStatus::Examined,
             look: Some(look),
             met: None,
             detail: Some(detail),
@@ -1053,7 +1071,7 @@ impl Collector {
         }
         self.evidence
             .iter()
-            .find(|line| line.status == headline.wire_name() && line.detail.is_some())
+            .find(|line| line.status == EvidenceStatus::Lacking(headline) && line.detail.is_some())
             .map_or_else(String::new, |line| {
                 format!(
                     "; repository {}, {}",
@@ -1085,7 +1103,7 @@ impl Collector {
                 &mut self
                     .evidence
                     .iter()
-                    .filter(|l| l.status != EXAMINED && l.status != NOT_APPLICABLE),
+                    .filter(|l| matches!(l.status, EvidenceStatus::Lacking(_))),
             );
             let summary = if headline == NoDataReason::NotApplicableAnywhere && lacking == 0 {
                 "No data (not_applicable_anywhere): the plugin applies to no repository of the project.".to_owned()

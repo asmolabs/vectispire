@@ -25,6 +25,7 @@ use vectispire_crypto::{Context, SecretState, is_ciphertext};
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::pinned_ca::{PinnedCa, Refused};
+use vectispire_domain::secret::Secret;
 use vectispire_domain::settings::{
     Setting, Snapshot, TOKEN_CHECKED_AT, TOKEN_REFUSED, TOKEN_REPORTED_EXPIRY, TicketTokenState,
 };
@@ -50,7 +51,7 @@ pub const SWEEP_INTERVAL: std::time::Duration = std::time::Duration::from_secs(3
 #[derive(Debug)]
 pub struct Tracker {
     pub config: TrackerConfig,
-    token: String,
+    token: Secret,
     /// The pinned CA as read at load, or why it cannot be used.
     trust: Result<Option<PinnedCa>, Refused>,
 }
@@ -98,7 +99,7 @@ impl Tracker {
         state: &AppState,
         request: &TrackerRequest,
     ) -> Result<Response, SendError> {
-        let headers = self.config.headers(&self.token);
+        let headers = self.config.headers(self.token.expose());
         state
             .calls
             .call(Call {
@@ -256,23 +257,23 @@ impl Tracker {
 
 /// The token as stored, opened: `""` when none is set or no configured key opens it. A value written before
 /// the setting was encrypted is still the token, as Java's tolerant read keeps it.
-async fn readable_token(state: &AppState, stored: &str) -> String {
+async fn readable_token(state: &AppState, stored: &str) -> Secret {
     let stored = stored.trim();
     if stored.is_empty() {
-        return String::new();
+        return Secret::default();
     }
     if !is_ciphertext(stored) {
         tracing::warn!(
             "The tracker access token is stored in the clear: save it again to encrypt it."
         );
-        return stored.to_owned();
+        return Secret::new(stored);
     }
     let opened = state.keys.open(stored, &Context::ticket_token()).await;
     if opened.state == SecretState::Unreadable {
         tracing::error!(
             "The tracker access token cannot be decrypted by any configured key: no ticket is opened or closed until it is set again."
         );
-        return String::new();
+        return Secret::default();
     }
     opened.plain
 }

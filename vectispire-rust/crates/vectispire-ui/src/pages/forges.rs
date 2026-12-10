@@ -217,7 +217,7 @@ pub fn NewConnectionForm(lang: Lang, on_create: EventHandler<ForgeConnectionRequ
             },
             internal_network: Some(internal()),
             ca_pem: Some(ca()).filter(|pem| !pem.trim().is_empty()),
-            token: Some(token()),
+            token: Some(token().into()),
         });
         // Forgotten at once, whatever the server answers: a refused token is pasted again.
         token.set(String::new());
@@ -529,7 +529,7 @@ pub fn ForgeConnections() -> Element {
             spawn(async move {
                 let outcome = match &asked {
                     Asking::Token(id) => api
-                        .replace_forge_token(&token(), *id, value)
+                        .replace_forge_token(&token(), *id, value.into())
                         .await
                         .map(|_| Words::ForgesTokenReplaced),
                     Asking::Name(id) => api

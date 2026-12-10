@@ -6,7 +6,10 @@
 // DefaultOAuth2TokenRequestHeadersConverter (client_secret_basic, each half form-encoded before Base64) —
 // JDK only, no classpath.
 //
-// Each section prints Rust tuples to paste into vectispire-domain/tests/java_parity_oidc.rs.
+// The name looked up, the collation's check, the second factor and the page remembered are written to
+// vectispire-domain/tests/golden/oidc_*.jsonl and return_paths.jsonl (parity/Jsonl.java), read by
+// java_parity_oidc.rs. The client_secret_basic header and the nonce are still printed as Rust tuples, pasted into
+// vectispire-server/tests/single_sign_on.rs and vectispire-crypto/tests/oidc.rs.
 // Regenerate: java vectispire-rust/parity/Oidc.java
 import java.io.ByteArrayOutputStream;
 import java.net.URLEncoder;
@@ -24,6 +27,19 @@ public class Oidc {
         returnPaths();
         basic();
         nonces();
+    }
+
+    static Jsonl golden(String name) { return new Jsonl("vectispire-domain", name); }
+
+    /** A refusal is `!code`: the code apart, or the value. */
+    static Object[] outcome(String name, String out) {
+        return out.startsWith("!") ? new Object[] {"refusal", out.substring(1)} : new Object[] {name, out};
+    }
+
+    static Object[] with(Object[] members, Object[] more) {
+        Object[] all = Arrays.copyOf(members, members.length + more.length);
+        System.arraycopy(more, 0, all, members.length, more.length);
+        return all;
     }
 
     static String q(String s) {
@@ -48,7 +64,7 @@ public class Oidc {
     }
 
     static void names() {
-        System.out.println("// (preferred_username, email, email_verified, the name looked up or !refusal)");
+        Jsonl golden = golden("oidc_names.jsonl");
         Object[][] cases = {
             {"Alice", null, false}, {"  BOB  ", null, false}, {" carl ", null, false},
             {"\u001fdave\u001f", null, false}, {"İstanbul", null, false}, {"ΟΔΟΣ", null, false},
@@ -57,24 +73,29 @@ public class Oidc {
             {null, "alice@example.com", false}, {null, null, true}, {" ", " ", true}, {null, "", false},
             {"x", "alice@example.com", false}, {" em", null, false},
         };
-        for (Object[] c : cases) {
+        for (int i = 0; i < cases.length; i++) {
+            Object[] c = cases[i];
             String out = nameToMatch((String) c[0], (String) c[1], (Boolean) c[2]);
-            System.out.println("    (" + q((String) c[0]) + ", " + q((String) c[1]) + ", " + c[2] + ", " + q(out) + "),");
+            golden.add("claims-%02d".formatted(i), with(new Object[] {"preferredUsername", c[0], "email", c[1],
+                    "emailVerified", c[2]}, outcome("name", out)));
         }
+        golden.close();
     }
 
     // The lookup's second check: the collation found an account; its name, lowered, must be the one sought.
     static void sameName() {
-        System.out.println("// (the account's name, the name sought, whether it is the same)");
+        Jsonl golden = golden("oidc_same_names.jsonl");
         String[][] cases = {
             {"alice", "alice"}, {"Alice", "alice"}, {"ALICE", "alice"}, {"álice", "alice"}, {"alice", "álice"},
             {"KELVIN", "kelvin"}, {"Kelvin", "kelvin"}, {"İstanbul", "i̇stanbul"}, {"İstanbul", "istanbul"},
             {"alice@example.com", "alice@example.com"}, {"Alice.Martin", "alice.martin"},
         };
-        for (String[] c : cases) {
+        for (int i = 0; i < cases.length; i++) {
+            String[] c = cases[i];
             boolean same = c[0].toLowerCase(Locale.ROOT).equals(c[1]);
-            System.out.println("    (" + q(c[0]) + ", " + q(c[1]) + ", " + same + "),");
+            golden.add("name-%02d".formatted(i), "found", c[0], "sought", c[1], "same", same);
         }
+        golden.close();
     }
 
     // FederatedSecondFactorPolicy
@@ -100,14 +121,8 @@ public class Oidc {
                 .orElse("no second factor stated by the provider");
     }
 
-    static String list(List<String> values) {
-        if (values == null) return "None";
-        return "Some(&[" + values.stream().map(v -> q(v).replaceFirst("^Some\\(", "").replaceFirst("\\)$", ""))
-                .collect(Collectors.joining(", ")) + "])";
-    }
-
     static void secondFactors() {
-        System.out.println("// (required, mfa-amr, mfa-acr, amr, acr, the audit's words or !refusal)");
+        Jsonl golden = golden("oidc_second_factors.jsonl");
         String defaults = "mfa,otp,hwk,fido";
         Object[][] cases = {
             {false, defaults, "", List.of("pwd", "otp"), null},
@@ -127,13 +142,15 @@ public class Oidc {
             {true, "i̇", "", List.of("İ"), null},
             {true, defaults, "", List.of(" otp"), null},
         };
-        for (Object[] c : cases) {
+        for (int i = 0; i < cases.length; i++) {
+            Object[] c = cases[i];
             @SuppressWarnings("unchecked")
             List<String> amr = (List<String>) c[3];
             String out = require((Boolean) c[0], (String) c[1], (String) c[2], amr, (String) c[4]);
-            System.out.println("    (" + c[0] + ", " + q((String) c[1]) + ", " + q((String) c[2]) + ", " + list(amr) + ", "
-                    + q((String) c[4]) + ", " + q(out) + "),");
+            golden.add("factor-%02d".formatted(i), with(new Object[] {"required", c[0], "mfaAmr", c[1], "mfaAcr", c[2],
+                    "amr", amr, "acr", c[4]}, outcome("audit", out)));
         }
+        golden.close();
     }
 
     // ReturnPath
@@ -200,7 +217,7 @@ public class Oidc {
     }
 
     static void returnPaths() {
-        System.out.println("// (the page remembered, the sign-in screen's address after a sign-on)");
+        Jsonl golden = golden("return_paths.jsonl");
         String[] cases = {
             "/projects/1/checklist?tab=open", "/issues", "/dashboard", "/a/b#frag", "/x*y-z_.~!$&'()+,;=:@",
             "/search?q=a%20b", "/%41", "/%2541", "/%252541", "/%25252541", "/a%", "/a%4", "/a%zz",
@@ -209,11 +226,14 @@ public class Oidc {
             "/%2e%2e", "/é", "/a b", "", null, "/" + "a".repeat(1023), "/" + "a".repeat(1024), "/a?x=/../", "/a#/..",
             "/%5Cevil", "/%2F", "/%0a", "/%7f",
         };
-        for (String c : cases) {
-            System.out.println("    (" + q(c) + ", " + q(loginRedirect(c, "sso=complete")) + "),");
+        for (int i = 0; i < cases.length; i++) {
+            golden.add("page-%02d".formatted(i), "remembered", cases[i], "query", "sso=complete",
+                    "redirect", loginRedirect(cases[i], "sso=complete"));
         }
-        System.out.println("// a refusal carries it beside its reason");
-        System.out.println("    " + q(loginRedirect("/issues", "sso=refused&reason=no_account")));
+        // A refusal carries it beside its reason.
+        golden.add("refused-beside-its-reason", "remembered", "/issues", "query", "sso=refused&reason=no_account",
+                "redirect", loginRedirect("/issues", "sso=refused&reason=no_account"));
+        golden.close();
     }
 
     static void basic() {

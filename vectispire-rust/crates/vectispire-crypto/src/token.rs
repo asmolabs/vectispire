@@ -6,8 +6,8 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rand_core::{OsRng, RngCore};
-use std::fmt;
 use vectispire_domain::digest::sha256_hex;
+use vectispire_domain::secret::Secret;
 
 const TOKEN_BYTES: usize = 32;
 
@@ -22,23 +22,19 @@ pub fn random_bytes(n: usize) -> Result<Vec<u8>, rand_core::Error> {
     Ok(buffer)
 }
 
-/// The token for the client and the hash for the table. `Debug` shows neither.
+/// The token for the client and the hash for the table. `Debug` never shows the token; the hash is what the
+/// table holds, and presenting it opens nothing.
+#[derive(Debug)]
 pub struct IssuedToken {
-    pub token: String,
+    pub token: Secret,
     pub hash: String,
-}
-
-impl fmt::Debug for IssuedToken {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("IssuedToken(<redacted>)")
-    }
 }
 
 pub fn issue_session_token() -> Result<IssuedToken, rand_core::Error> {
     let mut material = [0_u8; TOKEN_BYTES];
     fill_random(&mut material)?;
-    let token = URL_SAFE_NO_PAD.encode(material);
-    let hash = session_hash_of(&token);
+    let token = Secret::new(URL_SAFE_NO_PAD.encode(material));
+    let hash = session_hash_of(token.expose());
     Ok(IssuedToken { token, hash })
 }
 
@@ -75,17 +71,10 @@ pub fn handoff_hash_of(presented: &str) -> String {
 /// An integration key just issued: the full key, shown once and never stored, and its prefix, stored
 /// in the clear to narrow the lookup — Java's `ApiKeys.generate`: `zsk_` and 32 random bytes in
 /// URL-safe base64, the prefix its first twelve characters.
+#[derive(Debug)]
 pub struct IssuedApiKey {
-    pub key: String,
+    pub key: Secret,
     pub prefix: String,
-}
-
-impl fmt::Debug for IssuedApiKey {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("IssuedApiKey")
-            .field("prefix", &self.prefix)
-            .finish_non_exhaustive()
-    }
 }
 
 /// The characters an integration key is looked up by before its hash is checked.
@@ -94,8 +83,8 @@ pub const API_KEY_PREFIX_LENGTH: usize = 12;
 pub fn issue_api_key() -> Result<IssuedApiKey, rand_core::Error> {
     let mut secret = [0_u8; 32];
     OsRng.try_fill_bytes(&mut secret)?;
-    let key = format!("zsk_{}", URL_SAFE_NO_PAD.encode(secret));
-    let prefix = key[..API_KEY_PREFIX_LENGTH].to_owned();
+    let key = Secret::new(format!("zsk_{}", URL_SAFE_NO_PAD.encode(secret)));
+    let prefix = key.expose()[..API_KEY_PREFIX_LENGTH].to_owned();
     Ok(IssuedApiKey { key, prefix })
 }
 
@@ -106,15 +95,13 @@ mod tests {
     #[test]
     fn tokens_are_256_bits_and_stored_hashed() {
         let issued = issue_session_token().expect("random");
-        assert_eq!(issued.token.len(), 43);
-        assert_eq!(issued.hash, session_hash_of(&issued.token));
-        assert_ne!(issued.hash, handoff_hash_of(&issued.token));
+        let token = issued.token.expose();
+        assert_eq!(token.len(), 43);
+        assert_eq!(issued.hash, session_hash_of(token));
+        assert_ne!(issued.hash, handoff_hash_of(token));
         // Whatever a bearer presents, its hash is never a hand-off's key: not even `handoff:<code>`.
-        let handoff = handoff_hash_of(&issued.token);
-        assert_ne!(
-            session_hash_of(&format!("handoff:{}", issued.token)),
-            handoff
-        );
+        let handoff = handoff_hash_of(token);
+        assert_ne!(session_hash_of(&format!("handoff:{token}")), handoff);
         assert!(
             handoff.starts_with(HANDOFF_KEY_PREFIX) && handoff.len() <= 64,
             "{handoff}"
@@ -124,6 +111,11 @@ mod tests {
                 .bytes()
                 .all(|b| b.is_ascii_hexdigit())
         );
-        assert_eq!(format!("{issued:?}"), "IssuedToken(<redacted>)");
+        vectispire_domain::secret::assert_redacted(&issued, token);
+        let key = issue_api_key().expect("random");
+        vectispire_domain::secret::assert_redacted(
+            &key,
+            &key.key.expose()[API_KEY_PREFIX_LENGTH..],
+        );
     }
 }

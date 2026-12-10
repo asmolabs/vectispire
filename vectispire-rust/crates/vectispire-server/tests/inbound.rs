@@ -168,7 +168,8 @@ impl App {
     }
 
     async fn sealed_secret(&self, value: &str) {
-        let sealed = vectispire_crypto::seal(&key(), value, &Context::ticket_webhook_secret())
+        let sealed = vectispire_crypto::Keyring::from(key())
+            .seal(value, &Context::ticket_webhook_secret())
             .expect("seal");
         self.secret(&sealed).await;
     }

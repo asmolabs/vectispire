@@ -6,6 +6,7 @@ use vectispire_domain::compliance::soa::{Declaration, DeclarationRequest};
 use vectispire_domain::owasp::coverage::DeclaredGrid;
 use vectispire_domain::owasp::review::Report;
 use vectispire_domain::owasp::weekly::WeeklyCoverage;
+use vectispire_domain::secret::Secret;
 
 /// What a grid is computed over: the reader's estate, or one project or solution of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -29,7 +30,11 @@ impl OwaspScope {
 }
 
 impl Api {
-    pub async fn owasp_coverage(&self, token: &str, scope: OwaspScope) -> ApiResult<DeclaredGrid> {
+    pub async fn owasp_coverage(
+        &self,
+        token: &Secret,
+        scope: OwaspScope,
+    ) -> ApiResult<DeclaredGrid> {
         self.get(
             &format!("/api/v1/owasp/coverage{}", scope.query(true)),
             token,
@@ -37,7 +42,11 @@ impl Api {
         .await
     }
 
-    pub async fn owasp_weekly(&self, token: &str, scope: OwaspScope) -> ApiResult<WeeklyCoverage> {
+    pub async fn owasp_weekly(
+        &self,
+        token: &Secret,
+        scope: OwaspScope,
+    ) -> ApiResult<WeeklyCoverage> {
         self.get(
             &format!("/api/v1/owasp/coverage/weekly{}", scope.query(true)),
             token,
@@ -48,7 +57,7 @@ impl Api {
     /// The grid as the server writes its CSV, in `language` (`en` or `fr`).
     pub async fn owasp_csv(
         &self,
-        token: &str,
+        token: &Secret,
         scope: OwaspScope,
         language: &str,
     ) -> ApiResult<String> {
@@ -64,7 +73,7 @@ impl Api {
 
     pub async fn declare_owasp(
         &self,
-        token: &str,
+        token: &Secret,
         category: &str,
         request: &DeclarationRequest,
     ) -> ApiResult<Declaration> {
@@ -76,7 +85,7 @@ impl Api {
         .await
     }
 
-    pub async fn owasp_report(&self, token: &str, repository: i64) -> ApiResult<Report> {
+    pub async fn owasp_report(&self, token: &Secret, repository: i64) -> ApiResult<Report> {
         self.get(
             &format!("/api/v1/repositories/{repository}/owasp-review"),
             token,
@@ -84,7 +93,7 @@ impl Api {
         .await
     }
 
-    pub async fn request_owasp_report(&self, token: &str, repository: i64) -> ApiResult<Report> {
+    pub async fn request_owasp_report(&self, token: &Secret, repository: i64) -> ApiResult<Report> {
         self.post(
             &format!("/api/v1/repositories/{repository}/owasp-review"),
             &serde_json::json!({}),

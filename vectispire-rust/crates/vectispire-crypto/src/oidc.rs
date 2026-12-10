@@ -21,6 +21,7 @@ use ring::signature::{RSA_PKCS1_2048_8192_SHA256, RsaPublicKeyComponents};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::fmt;
+use vectispire_domain::secret::Secret;
 
 /// Why an ID token's signature is not accepted. The sentences say what failed, never what the token held.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -230,23 +231,21 @@ impl Unverified<'_> {
 /// What one authorization request carries and the callback must match, all from the OS random source:
 /// the `state` (32 bytes), the `nonce` (96 bytes, as Spring generates it — the provider is sent its
 /// hash) and the PKCE verifier (96 bytes: 128 characters, RFC 7636's longest).
+#[derive(Debug)]
 pub struct AuthorizationSecrets {
-    pub state: String,
-    pub nonce: String,
-    pub code_verifier: String,
-}
-
-impl fmt::Debug for AuthorizationSecrets {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("AuthorizationSecrets(<redacted>)")
-    }
+    pub state: Secret,
+    pub nonce: Secret,
+    pub code_verifier: Secret,
 }
 
 impl AuthorizationSecrets {
     /// # Errors
     /// The OS random source failed.
     pub fn generate() -> Result<Self, rand_core::Error> {
-        let random = |n| crate::random_bytes(n).map(|bytes| URL_SAFE_NO_PAD.encode(bytes));
+        let random = |n| {
+            crate::random_bytes(n)
+                .map(|bytes| Secret::new(URL_SAFE_NO_PAD.encode(zeroize::Zeroizing::new(bytes))))
+        };
         Ok(Self {
             state: random(32)?,
             nonce: random(96)?,

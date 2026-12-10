@@ -13,6 +13,7 @@ use crate::{Database, InTransaction, Result, StorageError, on, settings, within}
 use vectispire_domain::exports::disposition::VexJustification;
 use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::TriageStatus;
+use vectispire_domain::lenient::Lenient;
 use vectispire_domain::target::ScanTarget;
 use vectispire_domain::text::java_trim;
 use vectispire_domain::triage::{
@@ -231,8 +232,8 @@ impl From<HeldRow> for Held {
             revision: row.revision,
             target: ScanTarget::of_columns(row.repo_id, row.container_id),
             current: Current {
-                status: row.triage_status.unwrap_or_default(),
-                requested_status: row.triage_requested_status,
+                status: Lenient::read(row.triage_status.unwrap_or_default()),
+                requested_status: row.triage_requested_status.map(Lenient::read),
             },
             justification: row.triage_justification,
             expires_at: row.triage_expires_at.map(Instant::from),
@@ -294,7 +295,7 @@ async fn decide_in(
         record(tx, issue.id, issue.last_seen_scan_id, &transition).await?;
         triaged.push(Triaged {
             id: issue.id,
-            previous: issue.current.status,
+            previous: issue.current.status.as_str().to_owned(),
             status: transition.status,
             requested: transition.requested,
             justification: transition.justification,
@@ -451,7 +452,7 @@ async fn expire_in(tx: &mut InTransaction<'_, '_>, now: Instant) -> Result<Vec<i
     });
     let mut expired = Vec::new();
     for issue in rows.into_iter().map(Held::from) {
-        let status = TriageStatus::lenient(&issue.current.status);
+        let status = TriageStatus::lenient(issue.current.status.as_str());
         if !is_expired(status, issue.expires_at, now) {
             // Already under review: rewriting it would move nothing but the revision.
             continue;

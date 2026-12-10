@@ -1,7 +1,8 @@
 //! The gate's coverage rule and the hourly housekeeping against values the JVM computed — never against a
 //! re-reading of the formula.
 //!
-//! Everything below the test functions is the output of
+//! `golden/rule_coverage.jsonl`, `sla_breaches.jsonl`, `retention_candidates.jsonl`, `retention_policies.jsonl`
+//! and `evidence_cutoffs.jsonl` are written by
 //! `java -Duser.language=en -Duser.country=US vectispire-rust/parity/Maintenance.java`, which runs
 //! vectispire-common's `RuleCoverage` (with `BundledRules.expected()`), `PolicyGate`'s coverage violation,
 //! `RetentionPolicy.prunable` and `EvidenceRetention.cutoff`, and vectispire-core's `IssueSignals.slaBreach`,
@@ -13,8 +14,11 @@
 //! single ecosystem is compared byte for byte; several, as the same members in the sentence Java writes
 //! around them, Rust's being the sorted order — one of those the JVM writes.
 
-#![allow(clippy::expect_used, clippy::type_complexity)]
+#![allow(clippy::expect_used)]
 
+mod golden;
+
+use serde::Deserialize;
 use vectispire_domain::gate::{self, GatePolicy, GateRule, Observation};
 use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::issue::Severity;
@@ -49,319 +53,187 @@ fn reason(uncovered: &[String]) -> Option<String> {
         })
 }
 
+/// `RuleCoverage.assess` over the active rule files and the inventory's package types, and the gate's sentence.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Coverage {
+    active_files: Vec<RuleFile>,
+    package_types: Vec<String>,
+    uncovered_sorted: Vec<String>,
+    /// Two members or more come out in the order this JVM start salted.
+    reason_as_this_run_wrote_it: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct RuleFile {
+    path: String,
+    original_name: Option<String>,
+}
+
 #[test]
 fn the_ecosystems_a_verdict_names_are_the_jvms() {
-    for (name, active, purls, expected, java_reason) in COVERAGE {
-        let files: Vec<StoredFile> = active
-            .iter()
-            .map(|(path, original)| StoredFile {
-                path: (*path).to_owned(),
-                original_name: original.map(str::to_owned),
-                content: Some(String::new()),
-            })
-            .collect();
-        let purls: Vec<String> = purls.iter().map(|p| (*p).to_owned()).collect();
-        let uncovered = uncovered_ecosystems(&files, &purls);
-        assert_eq!(uncovered, *expected, "{name}: the uncovered ecosystems");
-
-        let ours = reason(&uncovered);
-        match (java_reason, &ours) {
-            (None, None) => {}
-            (Some(java), Some(ours)) if expected.len() < 2 => assert_eq!(ours, java, "{name}"),
-            (Some(java), Some(ours)) => {
-                let members = |sentence: &str| {
-                    let listed = sentence
+    let ran = golden::run(
+        "rule_coverage.jsonl",
+        include_str!("golden/rule_coverage.jsonl"),
+        |case: &Coverage, _, diffs| {
+            let files: Vec<StoredFile> = case
+                .active_files
+                .iter()
+                .map(|file| StoredFile {
+                    path: file.path.clone(),
+                    original_name: file.original_name.clone(),
+                    content: Some(String::new()),
+                })
+                .collect();
+            let uncovered = uncovered_ecosystems(&files, &case.package_types);
+            diffs.eq("uncoveredSorted", &uncovered, &case.uncovered_sorted);
+            let ours = reason(&uncovered);
+            match (&case.reason_as_this_run_wrote_it, &ours) {
+                (None, None) => {}
+                (Some(java), Some(ours)) if case.uncovered_sorted.len() < 2 => {
+                    diffs.text("reason", ours, java)
+                }
+                (Some(java), Some(ours)) => {
+                    let listed = java
                         .strip_prefix(PREFIX)
-                        .and_then(|rest| rest.strip_suffix(SUFFIX))
-                        .expect("Java's sentence around the list");
+                        .and_then(|rest| rest.strip_suffix(SUFFIX));
+                    let Some(listed) = listed else {
+                        return diffs.note(format!(
+                            "reason: the JVM's sentence is not around a list: {java:?}"
+                        ));
+                    };
                     let mut members: Vec<String> = listed.split(", ").map(str::to_owned).collect();
                     members.sort();
-                    members
-                };
-                assert_eq!(members(java), *expected, "{name}: the JVM's members");
-                assert_eq!(
-                    *ours,
-                    format!("{PREFIX}{}{SUFFIX}", expected.join(", ")),
-                    "{name}: in the order of their names"
-                );
+                    diffs.eq("the JVM's members", &members, &case.uncovered_sorted);
+                    let sorted = format!("{PREFIX}{}{SUFFIX}", case.uncovered_sorted.join(", "));
+                    diffs.text("reason, in the order of the names", ours, &sorted);
+                }
+                (java, ours) => diffs.note(format!("reason: rust {ours:?}, jvm {java:?}")),
             }
-            (java, ours) => panic!("{name}: Java {java:?}, Rust {ours:?}"),
-        }
-    }
+        },
+    );
+    assert_eq!(ran, 13);
+}
+
+/// `IssueSignals.slaBreach`: the instant the event is stamped with and the message a SOC reads.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Breach {
+    severity: String,
+    issue: i64,
+    identifier: Option<String>,
+    window_days: i64,
+    first_seen: String,
+    due_at: String,
+    message: String,
 }
 
 #[test]
 fn a_breach_is_stamped_and_told_as_the_jvm_tells_it() {
-    for (severity, id, identifier, days, first_seen, due_at, message) in BREACHES {
-        let severity = Severity::from_wire(&severity.to_lowercase()).expect("a severity");
-        let window = Duration::days(*days);
-        let first_seen = at(first_seen);
-        let issue = LateIssue {
-            id: *id,
-            // The case "null" is an issue with no identifier: Java concatenates the null.
-            identifier: (*identifier != "null").then(|| (*identifier).to_owned()),
-            package_name: Some("openssl".to_owned()),
-            first_seen_at: first_seen,
-            target: Some(ScanTarget::Repository(RepositoryId(12))),
-        };
-        let event = sla_breach(&issue, severity, window, first_seen + window);
-        assert_eq!(event.event_type(), SecurityEventType::SlaBreached);
-        assert_eq!(
-            event.timestamp(),
-            at(due_at),
-            "{id}: stamped when the window closed"
-        );
-        assert_eq!(event.timestamp().java_string(), *due_at);
-        assert_eq!(event.message(), *message, "{id}");
-    }
+    let ran = golden::run(
+        "sla_breaches.jsonl",
+        include_str!("golden/sla_breaches.jsonl"),
+        |case: &Breach, _, diffs| {
+            let severity = Severity::from_wire(&case.severity.to_lowercase()).expect("a severity");
+            let window = Duration::days(case.window_days);
+            let first_seen = at(&case.first_seen);
+            let issue = LateIssue {
+                id: case.issue,
+                identifier: case.identifier.clone(),
+                package_name: Some("openssl".to_owned()),
+                first_seen_at: first_seen,
+                target: Some(ScanTarget::Repository(RepositoryId(12))),
+            };
+            let event = sla_breach(&issue, severity, window, first_seen + window);
+            diffs.eq("type", event.event_type(), SecurityEventType::SlaBreached);
+            diffs.eq("dueAt", event.timestamp(), at(&case.due_at));
+            diffs.eq(
+                "dueAt as written",
+                event.timestamp().java_string(),
+                case.due_at.clone(),
+            );
+            diffs.eq("message", event.message(), Some(case.message.as_str()));
+        },
+    );
+    assert_eq!(ran, 4);
+}
+
+/// A scan whose payload the retention rule may drop, newest first as the query hands them.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Scan {
+    scan_id: i64,
+    target: String,
+    created_at: String,
+}
+
+/// `RetentionPolicy(keepPerTarget, maxAgeDays).prunable(candidates, now)`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Retention {
+    now: String,
+    keep_per_target: i64,
+    max_age_days: i64,
+    prunable: Vec<i64>,
 }
 
 #[test]
 fn the_payloads_dropped_are_the_jvms() {
-    let now = at("2026-12-08T12:00:00Z");
-    let candidates: Vec<Candidate> = CANDIDATES
-        .iter()
-        .map(|(id, target, created_at)| Candidate {
-            scan_id: *id,
-            target: match target.split_once(':') {
-                Some(("repository", id)) => {
-                    ScanTarget::Repository(RepositoryId(id.parse().expect("an id")))
-                }
-                Some(("container", id)) => {
-                    ScanTarget::Container(ContainerId(id.parse().expect("an id")))
-                }
-                _ => panic!("{target}"),
-            },
-            created_at: at(created_at),
-        })
-        .collect();
-    for (keep, days, prunable) in POLICIES {
-        assert_eq!(
-            RetentionPolicy::of(*keep, *days).prunable(&candidates, now),
-            *prunable,
-            "keep {keep}, {days} days"
-        );
-    }
+    let candidates: Vec<Candidate> = golden::cases::<Scan>(
+        "retention_candidates.jsonl",
+        include_str!("golden/retention_candidates.jsonl"),
+    )
+    .into_iter()
+    .map(|(_, scan)| Candidate {
+        scan_id: scan.scan_id,
+        target: match scan.target.split_once(':') {
+            Some(("repository", id)) => {
+                ScanTarget::Repository(RepositoryId(id.parse().expect("an id")))
+            }
+            Some(("container", id)) => {
+                ScanTarget::Container(ContainerId(id.parse().expect("an id")))
+            }
+            _ => panic!("a target: {}", scan.target),
+        },
+        created_at: at(&scan.created_at),
+    })
+    .collect();
+    assert_eq!(candidates.len(), 21);
+    let ran = golden::run(
+        "retention_policies.jsonl",
+        include_str!("golden/retention_policies.jsonl"),
+        |case: &Retention, _, diffs| {
+            let policy = RetentionPolicy::of(case.keep_per_target, case.max_age_days);
+            diffs.eq(
+                "prunable",
+                policy.prunable(&candidates, at(&case.now)),
+                case.prunable.clone(),
+            );
+        },
+    );
+    assert_eq!(ran, 6);
+}
+
+/// `EvidenceRetention.cutoff(retentionDays, now)`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Evidence {
+    now: String,
+    retention_days: i64,
+    cutoff: Option<String>,
 }
 
 #[test]
 fn the_evidence_window_is_the_jvms() {
-    let now = at("2026-12-08T12:00:00Z");
-    for (days, cutoff) in EVIDENCE {
-        assert_eq!(
-            evidence_cutoff(*days, now)
-                .map(Instant::java_string)
-                .as_deref(),
-            *cutoff,
-            "{days} days"
-        );
-    }
+    let ran = golden::run(
+        "evidence_cutoffs.jsonl",
+        include_str!("golden/evidence_cutoffs.jsonl"),
+        |case: &Evidence, _, diffs| {
+            let cutoff =
+                evidence_cutoff(case.retention_days, at(&case.now)).map(Instant::java_string);
+            diffs.eq("cutoff", cutoff, case.cutoff.clone());
+        },
+    );
+    assert_eq!(ran, 4);
 }
-
-// ---- java -Duser.language=en -Duser.country=US vectispire-rust/parity/Maintenance.java ----
-
-type CoverageCase = (
-    &'static str,
-    &'static [(&'static str, Option<&'static str>)],
-    &'static [&'static str],
-    &'static [&'static str],
-    Option<&'static str>,
-);
-
-// (case, active files (path, original name), package types, uncovered sorted, reason as this JVM run wrote it)
-const COVERAGE: &[CoverageCase] = &[
-    ("bundled_only", &[], &["pkg:npm/", "pkg:maven/"], &[], None),
-    (
-        "no_inventory",
-        &[("rule-0001.yaml", Some("java/sqli.yaml"))],
-        &[],
-        &[],
-        None,
-    ),
-    (
-        "one_gap",
-        &[("rule-0001.yaml", Some("java/sqli.yaml"))],
-        &["pkg:maven/", "pkg:npm/", "pkg:deb/", ""],
-        &["npm"],
-        Some("no installed rule covers npm \u{2014} this target's code was not examined"),
-    ),
-    (
-        "covered",
-        &[("rule-0001.yaml", Some("java/sqli.yaml"))],
-        &["pkg:gradle/", "pkg:deb/"],
-        &[],
-        None,
-    ),
-    (
-        "upper_case_type",
-        &[("rule-0001.yaml", Some("java/sqli.yaml"))],
-        &["pkg:NPM/"],
-        &["npm"],
-        Some("no installed rule covers npm \u{2014} this target's code was not examined"),
-    ),
-    (
-        "backslashes_and_case",
-        &[("rule-0002.yaml", Some("Go\\net\\ssrf.yaml"))],
-        &["pkg:golang/", "pkg:go/", "pkg:maven/"],
-        &["maven"],
-        Some("no installed rule covers maven \u{2014} this target's code was not examined"),
-    ),
-    (
-        "flat_name_is_no_language",
-        &[("rule-0003.yaml", Some("flat.yaml"))],
-        &["pkg:npm/"],
-        &[],
-        None,
-    ),
-    (
-        "nbsp_is_a_language",
-        &[("rule-0004.yaml", Some("\u{a0}/x.yaml"))],
-        &["pkg:npm/"],
-        &["npm"],
-        Some("no installed rule covers npm \u{2014} this target's code was not examined"),
-    ),
-    (
-        "em_space_segment_dropped",
-        &[("rule-0005.yaml", Some("JAVASCRIPT/\u{2003}/xss.yaml"))],
-        &["pkg:npm/", "pkg:pypi/"],
-        &[],
-        None,
-    ),
-    (
-        "two_segments_read_as_a_language",
-        &[("rule-0006.yaml", Some("ruby/x.yaml"))],
-        &["pkg:gem/", "pkg:cargo/"],
-        &["cargo"],
-        Some("no installed rule covers cargo \u{2014} this target's code was not examined"),
-    ),
-    (
-        "blank_first_segment",
-        &[("rule-0007.yaml", Some(" /php/x.yaml"))],
-        &["pkg:composer/", "pkg:nuget/"],
-        &["nuget"],
-        Some("no installed rule covers nuget \u{2014} this target's code was not examined"),
-    ),
-    (
-        "slash_first",
-        &[("rule-0001.yaml", Some("java/sqli.yaml"))],
-        &["pkg:/npm", "pkg:npm", "npm/"],
-        &[],
-        None,
-    ),
-    (
-        "many",
-        &[("rule-0001.yaml", Some("java/sqli.yaml"))],
-        &[
-            "pkg:npm/",
-            "pkg:pypi/",
-            "pkg:golang/",
-            "pkg:cargo/",
-            "pkg:nuget/",
-            "pkg:composer/",
-            "pkg:gem/",
-        ],
-        &["cargo", "composer", "gem", "golang", "npm", "nuget"],
-        Some(
-            "no installed rule covers composer, npm, nuget, cargo, golang, gem \u{2014} this target's code was not examined",
-        ),
-    ),
-];
-
-// (severity name, issue, identifier, window days, first seen, due at, message)
-const BREACHES: &[(&str, i64, &str, i64, &str, &str, Option<&str>)] = &[
-    (
-        "CRITICAL",
-        7,
-        "CVE-2026-1",
-        15,
-        "2026-09-19T10:00:00Z",
-        "2026-10-04T10:00:00Z",
-        Some(
-            "CRITICAL issue 7 (CVE-2026-1) passed its 15-day remediation deadline, open since 2026-09-19T10:00:00Z",
-        ),
-    ),
-    (
-        "HIGH",
-        12,
-        "GHSA-xxxx",
-        30,
-        "2026-08-01T00:00:00.120Z",
-        "2026-08-31T00:00:00.120Z",
-        Some(
-            "HIGH issue 12 (GHSA-xxxx) passed its 30-day remediation deadline, open since 2026-08-01T00:00:00.120Z",
-        ),
-    ),
-    (
-        "MEDIUM",
-        3,
-        "aws-key",
-        90,
-        "2026-05-02T03:04:05.000006Z",
-        "2026-07-31T03:04:05.000006Z",
-        Some(
-            "MEDIUM issue 3 (aws-key) passed its 90-day remediation deadline, open since 2026-05-02T03:04:05.000006Z",
-        ),
-    ),
-    (
-        "LOW",
-        99,
-        "null",
-        180,
-        "2026-01-31T23:59:59.999999999Z",
-        "2026-07-30T23:59:59.999999999Z",
-        Some(
-            "LOW issue 99 (null) passed its 180-day remediation deadline, open since 2026-01-31T23:59:59.999999999Z",
-        ),
-    ),
-];
-
-// candidates (id, target, created at), newest first
-const CANDIDATES: &[(i64, &str, &str)] = &[
-    (100, "repository:1", "2026-12-08T12:00:00Z"),
-    (99, "container:1", "2026-12-08T12:00:00Z"),
-    (98, "repository:1", "2026-11-28T12:00:00Z"),
-    (97, "repository:1", "2026-11-18T12:00:00Z"),
-    (96, "container:1", "2026-11-18T12:00:00Z"),
-    (95, "repository:1", "2026-11-08T12:00:00Z"),
-    (94, "repository:1", "2026-10-29T12:00:00Z"),
-    (93, "container:1", "2026-10-29T12:00:00Z"),
-    (92, "repository:1", "2026-10-19T12:00:00Z"),
-    (91, "repository:1", "2026-10-09T12:00:00Z"),
-    (90, "container:1", "2026-10-09T12:00:00Z"),
-    (89, "repository:1", "2026-09-29T12:00:00Z"),
-    (88, "repository:1", "2026-09-19T12:00:00Z"),
-    (87, "container:1", "2026-09-19T12:00:00Z"),
-    (86, "repository:1", "2026-09-09T12:00:00Z"),
-    (85, "repository:1", "2026-08-30T12:00:00Z"),
-    (84, "container:1", "2026-08-30T12:00:00Z"),
-    (83, "repository:1", "2026-08-20T12:00:00Z"),
-    (82, "repository:1", "2026-08-10T12:00:00Z"),
-    (81, "container:1", "2026-08-10T12:00:00Z"),
-    (1, "repository:2", "2025-11-03T12:00:00Z"),
-];
-
-// (keep per target, max age days, prunable ids)
-const POLICIES: &[(i64, i64, &[i64])] = &[
-    (10, 90, &[85, 83, 82]),
-    (0, 90, &[86, 85, 84, 83, 82, 81, 1]),
-    (
-        3,
-        0,
-        &[95, 94, 92, 91, 90, 89, 88, 87, 86, 85, 84, 83, 82, 81],
-    ),
-    (0, 0, &[]),
-    (
-        2,
-        30,
-        &[95, 94, 93, 92, 91, 90, 89, 88, 87, 86, 85, 84, 83, 82, 81],
-    ),
-    (100, 1, &[]),
-];
-
-// (evidence_retention_days, cutoff)
-const EVIDENCE: &[(i64, Option<&str>)] = &[
-    (400, Some("2025-11-03T12:00:00Z")),
-    (1, Some("2026-12-07T12:00:00Z")),
-    (0, None),
-    (-5, None),
-];

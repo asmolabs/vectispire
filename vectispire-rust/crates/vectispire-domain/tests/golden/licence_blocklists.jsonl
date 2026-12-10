@@ -1,0 +1,24 @@
+{"id":"blocklist-00","setting":"","forbidden":[]}
+{"id":"blocklist-01","setting":" ","forbidden":[]}
+{"id":"blocklist-02","setting":"\u2003","forbidden":[]}
+{"id":"blocklist-03","setting":"\u00a0","forbidden":["\u00a0"]}
+{"id":"blocklist-04","setting":"\u001c","forbidden":[]}
+{"id":"blocklist-05","setting":",","forbidden":[]}
+{"id":"blocklist-06","setting":" , ,","forbidden":[]}
+{"id":"blocklist-07","setting":"GPL-3.0-only","forbidden":["GPL-3.0-ONLY"]}
+{"id":"blocklist-08","setting":" gpl-3.0-only , AGPL-3.0-only ,","forbidden":["AGPL-3.0-ONLY","GPL-3.0-ONLY"]}
+{"id":"blocklist-09","setting":"mit,MIT,Mit","forbidden":["MIT"]}
+{"id":"blocklist-10","setting":"a,,b","forbidden":["A","B"]}
+{"id":"blocklist-11","setting":",a","forbidden":["A"]}
+{"id":"blocklist-12","setting":"\u00a0MIT\u00a0","forbidden":["\u00a0MIT\u00a0"]}
+{"id":"blocklist-13","setting":"\u2003MIT","forbidden":["\u2003MIT"]}
+{"id":"blocklist-14","setting":"MIT\u001f","forbidden":["MIT"]}
+{"id":"blocklist-15","setting":"straße","forbidden":["STRASSE"]}
+{"id":"blocklist-16","setting":"ŉ","forbidden":["ʼN"]}
+{"id":"blocklist-17","setting":"ᾀ","forbidden":["ἈΙ"]}
+{"id":"blocklist-18","setting":"ı","forbidden":["I"]}
+{"id":"blocklist-19","setting":"i̇","forbidden":["İ"]}
+{"id":"blocklist-20","setting":"ﬁ","forbidden":["FI"]}
+{"id":"blocklist-21","setting":"ǅ","forbidden":["Ǆ"]}
+{"id":"blocklist-22","setting":"a\tb, c\nd","forbidden":["A\tB","C\nD"]}
+{"id":"blocklist-23","setting":"𐐨","forbidden":["𐐀"]}

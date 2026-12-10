@@ -76,7 +76,7 @@ impl Recipient {
             Target::Image(_) => Credentials::default(),
             Target::Repository(repository) => {
                 let deployment_key = self.open_one(
-                    repository.private_key.take().as_deref(),
+                    repository.private_key.take().as_ref().map(Secret::expose),
                     "deployment key",
                     &Context::deployment_key(),
                 )?;
@@ -86,7 +86,7 @@ impl Recipient {
                     // to: a proxy that rewrote either gets an envelope that no longer opens.
                     Some(https) => self
                         .open_one(
-                            Some(https.token.as_str()),
+                            Some(https.token.expose()),
                             "HTTPS token",
                             &Context::https_token(&https.host, https.username.as_deref()),
                         )?
@@ -155,6 +155,7 @@ mod tests {
     use vectispire_domain::task::{HttpsCredential, RepositoryTarget, ScanTask, Step};
 
     fn repository(private_key: Option<String>, https: Option<HttpsCredential>) -> AgentTask {
+        let private_key = private_key.map(Secret::new);
         AgentTask {
             scan_id: 7,
             attempt: 2,
@@ -191,7 +192,7 @@ mod tests {
         let https = HttpsCredential {
             host: "git.example".into(),
             username: Some("oauth2".into()),
-            token,
+            token: token.into(),
         };
         let opened = me.open(repository(Some(key), Some(https))).expect("opens");
         assert_eq!(
@@ -241,7 +242,7 @@ mod tests {
         let rebound = HttpsCredential {
             host: "evil.example".into(),
             username: Some("oauth2".into()),
-            token,
+            token: token.into(),
         };
         assert!(
             refused(repository(None, Some(rebound)))

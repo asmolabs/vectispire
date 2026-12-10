@@ -292,7 +292,9 @@ async fn a_connection_is_probed_kept_sealed_and_never_answered_with_its_token() 
     .expect("row");
     assert_ne!(sealed, TOKEN);
     assert_eq!(
-        open(&key(), &sealed, &Context::forge_connection(id)).as_deref(),
+        open(&key(), &sealed, &Context::forge_connection(id))
+            .as_ref()
+            .map(vectispire_domain::secret::Secret::expose),
         Some(TOKEN)
     );
     assert_eq!(

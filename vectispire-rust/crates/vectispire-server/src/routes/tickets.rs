@@ -20,6 +20,7 @@ use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::instant::Duration;
 use vectispire_domain::json_tree::JsonNode;
 use vectispire_domain::problem::ProblemCode;
+use vectispire_domain::secret::Secret;
 use vectispire_domain::text::{java_strip, java_trim};
 use vectispire_domain::tickets::{
     self, BODY_LIMIT, PROJECT_SETTING, PROVIDER_SETTING, Presented, REPLAY_DAYS, Sync, TicketEvent,
@@ -84,16 +85,18 @@ pub async fn webhook(
         TicketProvider::lenient(&provider).ok_or(WebhookRefusal::UnsupportedProvider(provider))?;
     let body = tickets::decoded_body(header(&headers, "content-type").as_deref(), &bytes);
     let presented = Presented {
-        gitlab_token: header(&headers, "x-gitlab-token"),
+        gitlab_token: header(&headers, "x-gitlab-token").map(Secret::new),
         github_signature: header(&headers, "x-hub-signature-256"),
-        shared_token: header(&headers, "x-vectispire-token"),
+        shared_token: header(&headers, "x-vectispire-token").map(Secret::new),
     };
 
     // The only anonymous door that writes: shut until a secret is set, and a secret no key opens
     // refuses like a wrong signature rather than reopening it.
     let secret = webhook_secret(&state).await?;
     let accepted = match &secret {
-        WebhookSecret::Present(value) => tickets::authentic(provider, value, &presented, &body),
+        WebhookSecret::Present(value) => {
+            tickets::authentic(provider, value.expose(), &presented, &body)
+        }
         WebhookSecret::Absent | WebhookSecret::Unreadable => false,
     };
     if !accepted {
@@ -270,7 +273,7 @@ async fn webhook_secret(state: &AppState) -> ApiResult<WebhookSecret> {
         tracing::warn!(
             "The inbound webhook secret is stored in the clear — it predates encryption. It still works. Save it again from the settings screen to encrypt it."
         );
-        return Ok(WebhookSecret::Present(stored.to_owned()));
+        return Ok(WebhookSecret::Present(Secret::new(stored)));
     }
     let opened = state
         .keys

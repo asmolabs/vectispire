@@ -270,8 +270,11 @@ impl Candidate {
     #[must_use]
     pub fn is_left(&self) -> bool {
         let current = Current {
-            status: self.triage_status.clone().unwrap_or_default(),
-            requested_status: self.requested_status.clone(),
+            status: crate::lenient::Lenient::read(self.triage_status.clone().unwrap_or_default()),
+            requested_status: self
+                .requested_status
+                .clone()
+                .map(crate::lenient::Lenient::read),
         };
         self.triage_status
             .as_deref()

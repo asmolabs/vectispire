@@ -44,6 +44,7 @@ use vectispire_domain::checklists::views::{
 };
 use vectispire_domain::checklists::{Cause, MeasuredLine};
 use vectispire_domain::instant::Instant;
+use vectispire_domain::secret::Secret;
 
 // ---------------------------------------------------------------------------------------------- words
 
@@ -1134,7 +1135,7 @@ struct Desk {
 }
 
 impl Desk {
-    fn token(self) -> String {
+    fn token(self) -> Secret {
         self.session
             .peek()
             .as_ref()

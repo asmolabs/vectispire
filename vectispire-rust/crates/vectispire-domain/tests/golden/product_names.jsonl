@@ -1,0 +1,11 @@
+{"id":"product-00","name":"debian","encoded":"debian"}
+{"id":"product-01","name":"red hat","encoded":"red+hat"}
+{"id":"product-02","name":"../x","encoded":"..%2Fx"}
+{"id":"product-03","name":"a/b?c#d","encoded":"a%2Fb%3Fc%23d"}
+{"id":"product-04","name":"~tilde","encoded":"%7Etilde"}
+{"id":"product-05","name":"*._-","encoded":"*._-"}
+{"id":"product-06","name":"café","encoded":"caf%C3%A9"}
+{"id":"product-07","name":"😀","encoded":"%F0%9F%98%80"}
+{"id":"product-08","name":"100%","encoded":"100%25"}
+{"id":"product-09","name":"a+b","encoded":"a%2Bb"}
+{"id":"product-10","name":"","encoded":""}

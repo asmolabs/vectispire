@@ -24,7 +24,7 @@ use std::time::Duration;
 use tokio::io::AsyncReadExt as _;
 use tokio::net::{TcpListener, UdpSocket};
 use tower::ServiceExt as _;
-use vectispire_crypto::{Context, EncryptionKey, open, seal};
+use vectispire_crypto::{Context, EncryptionKey, open};
 use vectispire_domain::instant::Instant;
 use vectispire_domain::role::Role;
 use vectispire_domain::siem::{
@@ -386,7 +386,9 @@ async fn the_authorization_header_is_stored_encrypted_and_a_blank_one_keeps_it()
         "{stored}"
     );
     assert_eq!(
-        open(&key(3), &stored, &Context::siem_auth_header()).as_deref(),
+        open(&key(3), &stored, &Context::siem_auth_header())
+            .as_ref()
+            .map(vectispire_domain::secret::Secret::expose),
         Some("Bearer secret-siem-token-123"),
         "sealed for its own column"
     );
@@ -1437,12 +1439,9 @@ async fn the_header_goes_with_a_webhook_and_an_unreadable_one_holds_the_event() 
     );
 
     // Sealed under a key this installation no longer holds: neither the ciphertext nor the event leaves.
-    let foreign = seal(
-        &key(9),
-        "Bearer collector-token",
-        &Context::siem_auth_header(),
-    )
-    .expect("sealed");
+    let foreign = vectispire_crypto::Keyring::from(key(9))
+        .seal("Bearer collector-token", &Context::siem_auth_header())
+        .expect("sealed");
     fixtures::execute(
         &app.db,
         &format!("update t_siem_config set auth_header = '{foreign}'"),

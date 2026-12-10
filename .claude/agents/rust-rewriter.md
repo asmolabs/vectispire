@@ -78,6 +78,17 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   ids are newtypes (`RepositoryId`, `ContainerId`); enumerations are `wire_enum!`s, never strings.
 - **Enums over booleans, `Option` over sentinels, sum types over flags.** `Visibility::{Everything, Only}`,
   `PolicyScope::{Global, Target}`, `SeverityRequest::{Unset, Disabled, Threshold}`.
+- **A secret field is a `vectispire_domain::secret::Secret`, never a `String` with a hand-written `Debug`** —
+  a password, a code, a token, a key, a seed, an opened ciphertext, in any crate. It prints `<redacted>`, has
+  no `Display`, is wiped on drop and stays a plain string on the wire; read it with `expose()` at the one place
+  that seals, hashes or sends it. A hand-written redaction is the one somebody forgets: a login body, an
+  issued key, a generated seed and the tracker's token all printed theirs. Add the type to
+  `crates/vectispire-domain/tests/secrets_redacted.rs`. Seal through `Keyring::seal`, never with a key in hand.
+- **A stored vocabulary is its enum, or `Lenient<T>` — never a `String` compared with `wire_name()`.** A
+  column that may hold a spelling the enum lacks (Java's data, a hand's edit) is `lenient::Lenient<T>`: the
+  variant on an exact match, the text kept and written back byte for byte otherwise. A computed value is the
+  enum outright. An order `wire_enum!` derives and a verdict reads (`Severity`) is pinned in
+  `tests/declared_orders.rs`.
 - **Requirements are types**: a route takes `Caller<Writer>`; the extractor refuses before the handler
   runs. Do not check a role inside a handler.
 - **Iterators, not index loops; `match`, not `if` chains on strings; small modules.** A Java

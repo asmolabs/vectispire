@@ -15,6 +15,7 @@ use crate::i18n::shell::Words;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use std::future::Future;
+use vectispire_domain::secret::Secret;
 
 /// A read from the server, as a screen holds it: `None` while it runs.
 pub type Load<T, E = ApiFailure> = Resource<Result<T, E>>;
@@ -23,7 +24,7 @@ pub type Load<T, E = ApiFailure> = Resource<Result<T, E>>;
 ///
 /// The token is peeked, not tracked: a screen lives under one session — a new sign-in mounts it again — and
 /// a session that ends unmounts it (`Api`'s `exchange`), so there is no later token to follow.
-pub fn use_api<T, E, F>(mut fetch: impl FnMut(Api, String) -> F + 'static) -> Load<T, E>
+pub fn use_api<T, E, F>(mut fetch: impl FnMut(Api, Secret) -> F + 'static) -> Load<T, E>
 where
     T: 'static,
     E: 'static,
@@ -46,7 +47,7 @@ pub type Asked<T, E = ApiFailure> = Resource<Option<Result<T, E>>>;
 
 /// [`use_api`] for a read that waits for a choice: `fetch` answers `None` while there is nothing to ask.
 pub fn use_api_when<T, E, F>(
-    mut fetch: impl FnMut(Api, String) -> Option<F> + 'static,
+    mut fetch: impl FnMut(Api, Secret) -> Option<F> + 'static,
 ) -> Asked<T, E>
 where
     T: 'static,

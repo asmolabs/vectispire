@@ -114,7 +114,10 @@ async fn authentication(state: &AppState, model: &ModelSettings) -> Vec<(String,
         );
         return headers;
     }
-    headers.push(("Authorization".to_owned(), format!("Bearer {}", key.plain)));
+    headers.push((
+        "Authorization".to_owned(),
+        format!("Bearer {}", key.plain.expose()),
+    ));
     headers
 }
 

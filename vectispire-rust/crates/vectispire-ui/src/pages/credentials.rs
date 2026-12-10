@@ -18,8 +18,9 @@ use crate::session::use_session;
 use dioxus::prelude::*;
 use uuid::Uuid;
 use vectispire_domain::credentials::{
-    EncryptionState, GitTokenRequest, GitTokenSummary, Secret, SshKeyRequest, SshKeySummary,
+    EncryptionState, GitTokenRequest, GitTokenSummary, SshKeyRequest, SshKeySummary,
 };
+use vectispire_domain::secret::Secret;
 
 /// Which credential a row is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

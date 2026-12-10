@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Mutex;
-use vectispire_crypto::{Context, EncryptionKey, seal};
+use vectispire_crypto::{Context, EncryptionKey};
 use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::{FindingType, Severity};
 use vectispire_domain::notifications::{
@@ -565,12 +565,10 @@ async fn the_global_webhook_is_signed_with_the_stored_secret_over_the_bytes_it_s
         " https://hooks.example.com/global ",
     )
     .await;
-    let sealed = seal(
-        keys.local().current().expect("a current key"),
-        "a-shared-secret",
-        &Context::notification_webhook_secret(),
-    )
-    .unwrap();
+    let sealed =
+        vectispire_crypto::Keyring::from(keys.local().current().expect("a current key").clone())
+            .seal("a-shared-secret", &Context::notification_webhook_secret())
+            .unwrap();
     set(&db, setting::WEBHOOK_SIGNING_SECRET.key, &sealed).await;
     let stored = queued(&db, None, ChannelKind::Webhook).await;
 
@@ -676,12 +674,9 @@ async fn a_secret_no_key_opens_refuses_to_send_rather_than_sending_unsigned() {
     )
     .await;
     // Sealed under a key this installation no longer has: a rotation gone wrong.
-    let sealed = seal(
-        &key(9),
-        "a-shared-secret",
-        &Context::notification_webhook_secret(),
-    )
-    .unwrap();
+    let sealed = vectispire_crypto::Keyring::from(key(9))
+        .seal("a-shared-secret", &Context::notification_webhook_secret())
+        .unwrap();
     set(&db, setting::WEBHOOK_SIGNING_SECRET.key, &sealed).await;
     let stored = queued(&db, None, ChannelKind::Webhook).await;
 
@@ -857,12 +852,10 @@ async fn slack_teams_and_discord_are_sent_their_own_bodies_to_their_own_urls() {
     )
     .await;
     // Signed only on the webhook: a chat accepts whatever arrives, and the secret is the webhook's.
-    let sealed = seal(
-        keys.local().current().expect("a current key"),
-        "a-shared-secret",
-        &Context::notification_webhook_secret(),
-    )
-    .unwrap();
+    let sealed =
+        vectispire_crypto::Keyring::from(keys.local().current().expect("a current key").clone())
+            .seal("a-shared-secret", &Context::notification_webhook_secret())
+            .unwrap();
     set(&db, setting::WEBHOOK_SIGNING_SECRET.key, &sealed).await;
     let channels = channels(&db, &keys, &http);
 

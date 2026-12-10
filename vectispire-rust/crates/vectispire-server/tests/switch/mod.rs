@@ -18,7 +18,7 @@ use http_body_util::BodyExt as _;
 use serde_json::{Value, json};
 use std::net::SocketAddr;
 use tower::ServiceExt as _;
-use vectispire_crypto::{Context, EncryptionKey, open, seal};
+use vectispire_crypto::{Context, EncryptionKey, open};
 use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::role::Role;
 use vectispire_server::clock::Clock;
@@ -184,14 +184,12 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
     let mfa_account = users::insert(&db, "carol", None, Role::User, &hash, false, now())
         .await
         .expect("carol");
-    let sealed_secret =
-        seal(&key(), TOTP_SECRET, &Context::totp_secret(mfa_account)).expect("sealed");
-    let sealed_codes = seal(
-        &key(),
-        "[\"a\",\"b\"]",
-        &Context::mfa_backup_codes(mfa_account),
-    )
-    .expect("sealed");
+    let sealed_secret = vectispire_crypto::Keyring::from(key())
+        .seal(TOTP_SECRET, &Context::totp_secret(mfa_account))
+        .expect("sealed");
+    let sealed_codes = vectispire_crypto::Keyring::from(key())
+        .seal("[\"a\",\"b\"]", &Context::mfa_backup_codes(mfa_account))
+        .expect("sealed");
     assert!(
         mfa::enable(&db, mfa_account, &sealed_secret, &sealed_codes, 1, now())
             .await
@@ -487,7 +485,7 @@ pub async fn assert_converted(source: &Installation, target: &Database) {
         &Context::totp_secret(source.mfa_account),
     )
     .expect("the second factor's secret opens");
-    assert_eq!(opened, TOTP_SECRET);
+    assert_eq!(opened.expose(), TOTP_SECRET);
 
     assert_eq!(
         fixtures::scalar(

@@ -348,7 +348,7 @@ pub async fn create_user(
     }
     // 122 random bits, never shown: a well-formed hash nothing anybody types matches.
     let hash = state
-        .hash_password(uuid::Uuid::new_v4().to_string())
+        .hash_password(uuid::Uuid::new_v4().to_string().into())
         .await?;
     let id = store::create(&state.db, &account, &hash, state.clock.now()).await?;
     state

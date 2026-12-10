@@ -389,7 +389,7 @@ pub fn AttackSurface() -> Element {
     let api = use_context::<Api>();
     let token = move || session().map(|s| s.token).unwrap_or_default();
     let leads = session()
-        .and_then(|s| s.role())
+        .map(|s| s.role())
         .is_some_and(Role::can_write_governance);
     let mut confirming = use_signal(|| false);
     let mut notice = use_signal(|| None::<String>);

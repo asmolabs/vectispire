@@ -24,6 +24,7 @@ use vectispire_domain::ai::{EndpointCheck, Reader};
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::outbound::Policy;
 use vectispire_domain::problem::ProblemCode;
+use vectispire_domain::secret::Secret;
 use vectispire_domain::settings::{
     self, AiProvider, Catalogue, Credential, CredentialState, NewCredential, OversizedCredential,
     SaveRefusal, SecretRequest, Setting, Snapshot, TicketCaState, TicketTokenState, TokenRequest,
@@ -221,7 +222,10 @@ pub async fn set_ticket_token(
     caller: Caller<Administrator>,
     Body(body): Body<TokenRequest>,
 ) -> ApiResult<Json<TicketTokenState>> {
-    let credential = NewCredential::parse(Credential::TicketToken, body.token.as_deref())?;
+    let credential = NewCredential::parse(
+        Credential::TicketToken,
+        body.token.as_ref().map(Secret::expose),
+    )?;
     let configured = store_credential(&state, &caller, credential).await?;
     crate::tracker::check_token_now(&state).await;
     Ok(Json(token_state(&state, configured).await?))
@@ -248,7 +252,7 @@ async fn set_secret(
     credential: Credential,
     body: &SecretRequest,
 ) -> ApiResult<Json<CredentialState>> {
-    let credential = NewCredential::parse(credential, body.secret.as_deref())?;
+    let credential = NewCredential::parse(credential, body.secret.as_ref().map(Secret::expose))?;
     let configured = store_credential(state, caller, credential).await?;
     Ok(Json(CredentialState { configured }))
 }

@@ -5,9 +5,9 @@ use super::*;
 
 fn row(severity: Option<&str>, kev: bool, state: Option<&str>, count: u64) -> GradingRow {
     GradingRow {
-        severity: severity.map(str::to_owned),
+        severity: severity.map(crate::lenient::Lenient::read),
         kev,
-        state: state.map(str::to_owned),
+        state: state.map(crate::lenient::Lenient::read),
         count,
     }
 }

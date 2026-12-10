@@ -44,19 +44,37 @@ public class Golden {
             System.arraycopy(counting, 0, whole, 0, 12); System.arraycopy(body, 0, whole, 12, body.length);
             System.out.println("SEALED_CREDENTIAL " + credential[0] + " v2:" + Base64.getEncoder().encodeToString(whole));
         }
-        System.out.println("FINGERPRINT "+fields("repo:42","vulnerability","CVE-2024-1","pkg:npm/a","package-lock.json"));
-        System.out.println("FINGERPRINT_UNICODE "+fields("container:7","secret","generic-api-key",null,"src/é/中文.env"));
+        // IssueFingerprint: SHA-256 of target NUL type NUL identifier NUL package NUL path.
+        Jsonl fingerprints = new Jsonl("vectispire-domain", "fingerprints.jsonl");
+        String[][] identities = {
+            {"vulnerability-in-a-package", "repo:42", "vulnerability", "CVE-2024-1", "pkg:npm/a", "package-lock.json"},
+            {"secret-in-a-non-ascii-path", "container:7", "secret", "generic-api-key", null, "src/é/中文.env"},
+        };
+        for (String[] i : identities)
+            fingerprints.add(i[0], "target", i[1], "type", i[2], "identifier", i[3], "package", i[4], "filePath", i[5],
+                    "fingerprint", fields(i[1], i[2], i[3], i[4], i[5]));
+        fingerprints.close();
+        // AuditChain: the timestamp at milliseconds, then SHA-256 of the entry's fields.
         DateTimeFormatter f=new DateTimeFormatterBuilder().appendInstant(3).toFormatter();
-        Instant t=Instant.parse("2026-01-01T00:00:01.123456Z");
-        String ts=f.format(t);
-        System.out.println("INSTANT "+ts);
-        System.out.println("AUDIT "+fields(null,ts,"LOGIN_SUCCESS","1","alice",null,null,"a"));
+        String at="2026-01-01T00:00:01.123456Z";
+        String ts=f.format(Instant.parse(at));
+        Jsonl audit = new Jsonl("vectispire-domain", "audit_hashes.jsonl");
+        audit.add("first-entry-of-a-chain", "previousHash", null, "timestamp", at, "canonicalTimestamp", ts,
+                "operationType", "LOGIN_SUCCESS", "resourceId", "1", "userId", "alice", "ipAddress", null, "userAgent", null,
+                "description", "a", "hash", fields(null,ts,"LOGIN_SUCCESS","1","alice",null,null,"a"));
+        audit.close();
         // Instant.toString, as GatePoliciesController writes created_at: the fraction's width varies.
-        for (String i : new String[]{"2026-01-01T00:00:00Z","2026-01-01T00:00:00.100Z","2026-01-01T00:00:00.123400Z","2026-01-01T00:00:00.000001Z","2026-01-01T00:00:00.123456789Z"})
-            System.out.println("INSTANT_STRING " + i + " " + Instant.parse(i).toString());
+        Jsonl instants = new Jsonl("vectispire-domain", "instant_strings.jsonl");
+        String[][] widths = {{"whole-seconds", "2026-01-01T00:00:00Z"}, {"milliseconds", "2026-01-01T00:00:00.100Z"},
+                {"microseconds-ending-in-zero", "2026-01-01T00:00:00.123400Z"}, {"one-microsecond", "2026-01-01T00:00:00.000001Z"},
+                {"nanoseconds", "2026-01-01T00:00:00.123456789Z"}};
+        for (String[] i : widths) instants.add(i[0], "instant", i[1], "javaString", Instant.parse(i[1]).toString());
+        instants.close();
         // RepositoryUrl.displayName(null, url): redact, drop .git and trailing slashes, last two segments.
-        for (String u : new String[]{"https://github.com/org/project.git","https://token@host/project","ssh://git@host:2222/team/sub/repo.git/","git@host:team/subgroup/project","https://user:pw@gitlab.example/a/b/","plain"})
-            System.out.println("SHORT_NAME " + u + " " + shortName(u));
+        Jsonl shortNames = new Jsonl("vectispire-domain", "short_names.jsonl");
+        String[] named = {"https://github.com/org/project.git","https://token@host/project","ssh://git@host:2222/team/sub/repo.git/","git@host:team/subgroup/project","https://user:pw@gitlab.example/a/b/","plain"};
+        for (int i = 0; i < named.length; i++) shortNames.add("short-name-%d".formatted(i), "url", named[i], "shortName", shortName(named[i]));
+        shortNames.close();
         // ResultAttestation: Ed25519 (deterministic) over sha256(context NUL scanId NUL sha256(body)), seed all 7s.
         byte[] seed = new byte[32]; java.util.Arrays.fill(seed, (byte) 7);
         var priv = java.security.KeyFactory.getInstance("Ed25519").generatePrivate(
@@ -68,16 +86,19 @@ public class Golden {
             System.out.println("ATTESTATION " + ctx + " " + Base64.getEncoder().encodeToString(signer.sign()));
         }
         // FailureReason.scrub, with its own patterns.
-        String[] reasons = {
-            "clone failed: https://oauth2:ghp_abcdefghij@github.com/org/repo.git returned 401",
-            "auth Bearer eyJhbGciOi.payload.sig rejected; password=hunter2xyz; api-key: K-123456",
-            "key -----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY----- leaked",
-            "ssh://git@host/repo and ssh://user:pw@host/repo and sealed:v2:QUJD==",
-            "line1\n\tline2\u0001  end   ",
-            "the secret S3cr3tValue appears here",
-            "x".repeat(1200)
+        String[][] reasons = {
+            {"credential-in-a-clone-url", "clone failed: https://oauth2:ghp_abcdefghij@github.com/org/repo.git returned 401"},
+            {"bearer-password-api-key", "auth Bearer eyJhbGciOi.payload.sig rejected; password=hunter2xyz; api-key: K-123456"},
+            {"private-key-block", "key -----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY----- leaked"},
+            {"ssh-login-kept-sealed-value-removed", "ssh://git@host/repo and ssh://user:pw@host/repo and sealed:v2:QUJD=="},
+            {"control-characters-and-spaces", "line1\n\tline2\u0001  end   "},
+            {"a-known-secret", "the secret S3cr3tValue appears here"},
+            {"truncated-at-999-units", "x".repeat(1200)}
         };
-        for (String r : reasons) System.out.println("SCRUB " + r.length() + " " + scrub(r, java.util.List.of("S3cr3tValue")));
+        Jsonl scrubbed = new Jsonl("vectispire-domain", "scrubbed_reasons.jsonl");
+        for (String[] r : reasons)
+            scrubbed.add(r[0], "reason", r[1], "secrets", List.of("S3cr3tValue"), "scrubbed", scrub(r[1], List.of("S3cr3tValue")));
+        scrubbed.close();
         repositoryUrls();
         outbound();
     }
@@ -129,26 +150,35 @@ public class Golden {
         "git@allowed.example://other.example/repo.git", "https://user:secret#@host.example/repo.git",
         "https://token?@host.example/repo.git", "//github.com/x", "https://github.com/x\u007f",
     };
+    static Jsonl domain(String name) { return new Jsonl("vectispire-domain", name); }
+
     static void repositoryUrls() {
-        for (String u : URLS) {
-            System.out.println("URL_VALIDATE " + q(u) + " " + q(RepositoryUrl.validate(u).orElse(null)));
-            System.out.println("URL_HOST " + q(u) + " " + q(RepositoryUrl.host(u).orElse(null)));
+        Jsonl urls = domain("repository_urls.jsonl");
+        for (int i = 0; i < URLS.length; i++) {
+            String u = URLS[i];
             var port = RepositoryUrl.port(u);
-            System.out.println("URL_PORT " + q(u) + " " + (port.isPresent() ? Integer.toString(port.getAsInt()) : "-"));
-            System.out.println("URL_IDENTITY " + q(u) + " " + q(RepositoryUrl.identity(u).orElse(null)));
-            System.out.println("URL_HTTPS " + q(u) + " " + RepositoryUrl.isHttps(u));
-            System.out.println("URL_CREDENTIAL " + q(u) + " " + RepositoryUrl.carriesCredential(u));
+            urls.add("url-%02d".formatted(i), "url", u, "refusal", RepositoryUrl.validate(u).orElse(null),
+                    "host", RepositoryUrl.host(u).orElse(null), "port", port.isPresent() ? port.getAsInt() : null,
+                    "identity", RepositoryUrl.identity(u).orElse(null), "https", RepositoryUrl.isHttps(u),
+                    "carriesCredential", RepositoryUrl.carriesCredential(u));
         }
-        for (String h : new String[]{"GitLab.Example.ORG.", "  host  ", "Korg.example", "a_b", "1.2.3.4", "169.254.169.254",
+        urls.close();
+        Jsonl hosts = domain("normalized_hosts.jsonl");
+        String[] typed = {"GitLab.Example.ORG.", "  host  ", "\u212Aorg.example" /* KELVIN SIGN */, "a_b", "1.2.3.4", "169.254.169.254",
                 "2852039166", "", "a".repeat(254), "a".repeat(253), "host:443", "-a.com", "a-.com", "xn--x.com", "a..b", "[::1]",
-                "fe80::1", "https://h", "hé", "İx.com", "trailing..."}) {
-            String out;
-            try { out = q(RepositoryUrl.normalizeHost(h)); } catch (IllegalArgumentException e) { out = "ERR " + q(e.getMessage()); }
-            System.out.println("NORMALIZE_HOST " + q(h) + " " + out);
+                "fe80::1", "https://h", "hé", "İx.com", "trailing..."};
+        for (int i = 0; i < typed.length; i++) {
+            String h = typed[i];
+            try { hosts.add("host-%02d".formatted(i), "host", h, "normalized", RepositoryUrl.normalizeHost(h)); }
+            catch (IllegalArgumentException e) { hosts.add("host-%02d".formatted(i), "host", h, "error", e.getMessage()); }
         }
-        for (String[] p : new String[][]{{"https://GitHub.com./x", "github.com"}, {"git@github.com:a/b", "GITHUB.COM."},
-                {"https://github.com/x", "gitlab.com"}, {"https://[::1]/x", "[::1]"}, {"https://allowed.example#@x/y", "allowed.example"}})
-            System.out.println("HAS_HOST " + q(p[0]) + " " + q(p[1]) + " " + RepositoryUrl.hasHost(p[0], p[1]));
+        hosts.close();
+        Jsonl hasHost = domain("has_host.jsonl");
+        String[][] pairs = {{"https://GitHub.com./x", "github.com"}, {"git@github.com:a/b", "GITHUB.COM."},
+                {"https://github.com/x", "gitlab.com"}, {"https://[::1]/x", "[::1]"}, {"https://allowed.example#@x/y", "allowed.example"}};
+        for (int i = 0; i < pairs.length; i++)
+            hasHost.add("has-host-%d".formatted(i), "url", pairs[i][0], "host", pairs[i][1], "hasHost", RepositoryUrl.hasHost(pairs[i][0], pairs[i][1]));
+        hasHost.close();
         String[] lists = {"", "  ", "GitLab.Corp.Example, *.forge.example", "gitlab.corp.example", "10.0.0.5", "github.com.,GITHUB.com",
                 "*.example.org", "https://gitlab.corp.example", "*.", "*", "169.254.169.254", "a..b", "[::1]", "a,,b", "x,*.169.254.169.254"};
         String[] probes = {"https://gitlab.corp.example/team/a.git", "git@gitlab.corp.example:team/a.git",
@@ -156,23 +186,36 @@ public class Golden {
                 "https://gitlab.corp.example.evil.net/a.git", "https://evilforge.example/a.git", "https://github.com/a/b.git",
                 "https://GitHub.com./a/b.git", "https://10.0.0.5/x", "https://gitlab.corp.example#@evil.example/a.git",
                 "https://gitlab.corp.example?@evil.example/a.git", "https://a.b.example.org/x", "https://[::1]/x", "not a url", ""};
-        for (String l : lists) {
+        Jsonl allowlists = domain("allowlists.jsonl");
+        Jsonl decisions = domain("allowlist_decisions.jsonl");
+        for (int i = 0; i < lists.length; i++) {
+            String l = lists[i];
+            String id = "allowlist-%02d".formatted(i);
             GitHostAllowlist list;
             try { list = GitHostAllowlist.parse(l); } catch (IllegalArgumentException e) {
-                System.out.println("ALLOWLIST_PARSE " + q(l) + " ERR " + q(e.getMessage())); continue; }
-            System.out.println("ALLOWLIST_PARSE " + q(l) + " " + q(String.join(", ", list.entries())) + " restricts=" + list.restricts());
-            for (String u : probes) {
-                System.out.println("ALLOWLIST_PERMITS " + q(l) + " " + q(u) + " " + list.permits(u));
-                if (!list.permits(u)) System.out.println("ALLOWLIST_REFUSAL " + q(l) + " " + q(u) + " " + q(list.refusal(u)));
+                allowlists.add(id, "setting", l, "error", e.getMessage()); continue; }
+            allowlists.add(id, "setting", l, "entries", list.entries(), "restricts", list.restricts());
+            for (int j = 0; j < probes.length; j++) {
+                String u = probes[j];
+                decisions.add(id + "/probe-%02d".formatted(j), "setting", l, "url", u, "permits", list.permits(u),
+                        "refusal", list.permits(u) ? null : list.refusal(u));
             }
         }
+        allowlists.close();
+        decisions.close();
         GitHostAllowlist.Reserved database = (host, port) -> host.equals("db.internal") && port == 3306
                 ? Optional.of("db.internal:3306 is the database") : Optional.empty();
-        for (String l : new String[]{"", "db.internal"})
-            for (String u : new String[]{"http://db.internal:3306/x.git", "https://db.internal/x.git", "git@db.internal:a/b"}) {
-                GitHostAllowlist list = GitHostAllowlist.parse(l).refusing(database);
-                System.out.println("ALLOWLIST_RESERVED " + q(l) + " " + q(u) + " " + list.permits(u) + " " + q(list.refusal(u)));
+        Jsonl reservedByDatabase = domain("allowlist_reserved.jsonl");
+        String[] settings = {"", "db.internal"};
+        String[] onDatabase = {"http://db.internal:3306/x.git", "https://db.internal/x.git", "git@db.internal:a/b"};
+        for (int i = 0; i < settings.length; i++)
+            for (int j = 0; j < onDatabase.length; j++) {
+                GitHostAllowlist list = GitHostAllowlist.parse(settings[i]).refusing(database);
+                String u = onDatabase[j];
+                reservedByDatabase.add("setting-%d/url-%d".formatted(i, j), "setting", settings[i], "url", u,
+                        "permits", list.permits(u), "refusal", list.refusal(u));
             }
+        reservedByDatabase.close();
     }
 
     static final class RepositoryUrl {
@@ -514,22 +557,31 @@ public class Golden {
         for (String a : answers) out.add(java.net.InetAddress.ofLiteral(a).getAddress());
         return out;
     }
-    static String endpoints(List<OutboundUrlGuard.ReservedEndpoint> list) {
-        List<String> out = new ArrayList<>();
-        for (var e : list) out.add(e.host() + "|" + e.port() + "|" + e.what());
-        return String.join(" ", out);
-    }
     interface Reading { List<OutboundUrlGuard.ReservedEndpoint> read(); }
-    static String reading(Reading r) {
-        try { return q(endpoints(r.read())); } catch (IllegalArgumentException e) { return "ERR " + q(e.getMessage()); }
+    /** The endpoints read (`host` null: every host), or the refusal. */
+    static Object[] reading(Reading r) {
+        try {
+            List<Object> out = new ArrayList<>();
+            for (var e : r.read()) out.add(Jsonl.obj("host", e.host(), "port", e.port(), "what", e.what()));
+            return new Object[] {"endpoints", out};
+        } catch (IllegalArgumentException e) { return new Object[] {"error", e.getMessage()}; }
+    }
+    static Object[] with(Object[] members, Object... more) {
+        Object[] all = Arrays.copyOf(members, members.length + more.length);
+        System.arraycopy(more, 0, all, members.length, more.length);
+        return all;
     }
     static void outbound() {
+        Jsonl reserved = new Jsonl("vectispire-domain", "reserved_endpoints.jsonl");
+        int n = 0;
         for (String d : new String[]{"", "  ", "unix:///var/run/docker.sock", "npipe:////./pipe/docker_engine", "tcp://docker_proxy:2375",
                 "tcp://docker-proxy", "https://daemon.internal:2376/", "tcp://[fd00::5]:2375", "TCP://Docker-Proxy:2375/v1",
                 "tcp://user:pw@daemon:2376", "http://fd00::5", "tcp://daemon:0", "tcp://daemon:x", "tcp://daemon:+2375", "tcp://[fd00::5",
                 "tcp://[fd00::5]x", "ssh://admin@docker-host", "tcp://", "tcp://:2375", "docker-proxy:2375", " tcp://daemon:2375 ",
-                "tcp://dae mon:2375", "tcp://daemon:99999"})
-            System.out.println("RESERVED_DOCKER " + q(d) + " " + reading(() -> ReservedEndpoints.ofDockerHost(d)));
+                "tcp://dae mon:2375", "tcp://daemon:99999"}) {
+            reserved.add("docker-%02d".formatted(n++), with(new Object[] {"source", "docker", "dockerHost", d}, reading(() -> ReservedEndpoints.ofDockerHost(d))));
+        }
+        n = 0;
         for (String d : new String[]{"", "jdbc:sqlite:/tmp/v.db", "jdbc:h2:mem:vectispire", "jdbc:h2:tcp://h2host:9093/~/v",
                 "jdbc:h2:SSL://h2host/~/v", "jdbc:h2:tcp:h2host", "jdbc:postgresql://pg:6543/v",
                 "jdbc:postgresql://pg_primary,pg_standby:5433/v?targetServerType=primary", "jdbc:postgresql://[fd00::7]/v",
@@ -545,13 +597,19 @@ public class Golden {
                 "jdbc:oracle:thin:@db:1521/v", "jdbc:mysql:vectispire", "jdbc:postgresql://pg:notaport/v", "postgresql://pg/v",
                 "jdbc:mysql://user:secret@db:0/v", "jdbc:mysql://user:secret@[fd00::1/v", "jdbc:postgresql:/x", "jdbc:", "jdbc:mysql",
                 "jdbc:postgresql://pg:65536/v", "jdbc:postgresql://pg:-5432/v", "jdbc:mysql://(host=a,port=x)/v",
-                "jdbc:mysql://db/v?x=(a/b)", "jdbc:mysql://a(b/c)d/v"})
-            System.out.println("RESERVED_DATASOURCE " + q(d) + " " + reading(() -> ReservedEndpoints.ofDatasource(d)));
+                "jdbc:mysql://db/v?x=(a/b)", "jdbc:mysql://a(b/c)d/v"}) {
+            reserved.add("datasource-%02d".formatted(n++), with(new Object[] {"source", "datasource", "datasourceUrl", d}, reading(() -> ReservedEndpoints.ofDatasource(d))));
+        }
+        n = 0;
         for (String[] k : new String[][]{{"", ""}, {"  ", "443"}, {"10.96.0.1", "443"}, {"10.96.0.1", ""}, {"10.96.0.1", " 6443 "},
                 {"fd00::1", "443"}, {"[fd00::1]", ""}, {"kubernetes.default.svc", "8443"}, {"10.96.0.1:8443", ""}, {"10.96.0.1", "https"},
-                {"10.96.0.1", "0"}, {" 10.96.0.1 ", "443"}, {"a/b", "443"}})
-            System.out.println("RESERVED_KUBERNETES " + q(k[0]) + " " + q(k[1]) + " "
-                    + reading(() -> ReservedEndpoints.ofKubernetesService(k[0], k[1])));
+                {"10.96.0.1", "0"}, {" 10.96.0.1 ", "443"}, {"a/b", "443"}}) {
+            reserved.add("kubernetes-%02d".formatted(n++), with(new Object[] {"source", "kubernetes", "serviceHost", k[0], "servicePort", k[1]},
+                    reading(() -> ReservedEndpoints.ofKubernetesService(k[0], k[1]))));
+        }
+        reserved.close();
+        n = 0;
+        Jsonl classes = new Jsonl("vectispire-domain", "ip_classes.jsonl");
         for (String a : new String[]{"169.254.169.254", "::ffff:169.254.169.254", "fe80::1", "2002:a9fe:a9fe::1", "2001:0:1:2::5601:5601",
                 "100.100.100.200", "fd00:ec2::254", "192.0.0.192", "168.63.129.16", "0.0.0.0", "0.1.2.3", "::", "::0.1.2.3",
                 "127.0.0.1", "127.255.0.1", "::1", "::ffff:127.0.0.9", "2002:7f00:1::", "10.0.0.1", "172.16.0.1", "172.32.0.1",
@@ -561,14 +619,18 @@ public class Golden {
             byte[] b = IpAddresses.parseLiteral(a).orElseThrow();
             String text;
             try { text = java.net.InetAddress.getByAddress(b).getHostAddress(); } catch (Exception e) { text = "?"; }
-            System.out.println("IP_CLASS " + q(a) + " " + IpAddresses.isLinkLocal(b) + " " + IpAddresses.isMetadata(b) + " "
-                    + IpAddresses.isUnspecified(b) + " " + IpAddresses.isLoopback(b) + " " + IpAddresses.isGlobal(b) + " " + q(text));
+            classes.add("ip-%02d".formatted(n++), "literal", a, "linkLocal", IpAddresses.isLinkLocal(b), "metadata", IpAddresses.isMetadata(b),
+                    "unspecified", IpAddresses.isUnspecified(b), "loopback", IpAddresses.isLoopback(b), "global", IpAddresses.isGlobal(b),
+                    "text", text);
         }
-        List<OutboundUrlGuard.ReservedEndpoint> reserved = new ArrayList<>();
-        reserved.addAll(ReservedEndpoints.ofDockerHost("tcp://docker-proxy:2375"));
-        reserved.addAll(ReservedEndpoints.ofDatasource("jdbc:mysql://db,localhost:3307/vectispire"));
-        reserved.addAll(ReservedEndpoints.ofKubernetesService("10.96.0.1", "443"));
-        OutboundUrlGuard guard = new OutboundUrlGuard(Golden::outboundResolve, reserved);
+        classes.close();
+        List<OutboundUrlGuard.ReservedEndpoint> endpoints = new ArrayList<>();
+        endpoints.addAll(ReservedEndpoints.ofDockerHost("tcp://docker-proxy:2375"));
+        endpoints.addAll(ReservedEndpoints.ofDatasource("jdbc:mysql://db,localhost:3307/vectispire"));
+        endpoints.addAll(ReservedEndpoints.ofKubernetesService("10.96.0.1", "443"));
+        OutboundUrlGuard guard = new OutboundUrlGuard(Golden::outboundResolve, endpoints);
+        n = 0;
+        Jsonl validate = new Jsonl("vectispire-domain", "guard_urls.jsonl");
         for (String u : new String[]{"", "   ", "http://public.example/x", " https://public.example/x ", "https://mixed.example",
                 "http://meta.example", "http://wire.example/", "http://v6meta.example/", "http://teredo.example/", "http://zero.example/",
                 "http://169.254.169.254/latest", "http://[fe80::1]/", "http://[::ffff:169.254.169.254]/", "http://2852039166/",
@@ -580,40 +642,54 @@ public class Golden {
                 "ftp://x/", "localhost:8080", "mailto:a@b", "http:///x", "http://a b/", "http://a%2eb/", "HTTP://public.example/",
                 "https://[2001:db8::1]/", "http://rebind.example:11434/", "https://public.example:99999/", "http://public.example:0/",
                 "http://[fe80::1%25eth0]/", "http://internal.example/", "http://unknown.example/", "//public.example/x",
-                "http://[v1.x]/", "https://user:pw@[::1]:3307/"})
+                "http://[v1.x]/", "https://user:pw@[::1]:3307/"}) {
+            String id = "url-%02d".formatted(n++);
             for (OutboundPolicy p : OutboundPolicy.values()) {
-                String out;
-                try { out = q(guard.validate(u, p, "Webhook")); } catch (UnsafeUrlException e) { out = "ERR " + q(e.getMessage()); }
-                System.out.println("GUARD_VALIDATE " + q(u) + " " + p + " " + out);
+                try { validate.add(id + "/" + p, "url", u, "policy", p.name(), "label", "Webhook", "destination", guard.validate(u, p, "Webhook")); }
+                catch (UnsafeUrlException e) { validate.add(id + "/" + p, "url", u, "policy", p.name(), "label", "Webhook", "refusal", e.getMessage()); }
             }
+        }
+        validate.close();
+        n = 0;
+        Jsonl resolved = new Jsonl("vectispire-domain", "guard_endpoints.jsonl");
         for (Object[] e : new Object[][]{{"public.example", 6514}, {"[2606:4700::1111]", 6514}, {"2606:4700::1111", 514},
                 {" ", 514}, {"public.example", 0}, {"public.example", 65536}, {"docker-proxy", 2375}, {"172.18.0.4", 3306},
-                {"rebind.example", 514}, {"meta.example", 514}, {"node.example", 10250}, {"unknown.example", 514}, {"[::1", 3307}})
+                {"rebind.example", 514}, {"meta.example", 514}, {"node.example", 10250}, {"unknown.example", 514}, {"[::1", 3307}}) {
+            String id = "endpoint-%02d".formatted(n++);
             for (OutboundPolicy p : OutboundPolicy.values()) {
-                String out;
+                Object[] asked = {"host", e[0], "port", e[1], "policy", p.name(), "label", "SIEM"};
                 try {
                     var d = guard.validateAndResolveEndpoint((String) e[0], (Integer) e[1], p, "SIEM");
                     List<String> addresses = new ArrayList<>();
                     for (var a : d.addresses()) addresses.add(a.getHostAddress());
-                    out = q(d.url()) + " " + q(d.host()) + " " + q(String.join(" ", addresses));
-                } catch (UnsafeUrlException x) { out = "ERR " + q(x.getMessage()); }
-                System.out.println("GUARD_ENDPOINT " + q((String) e[0]) + " " + e[1] + " " + p + " " + out);
+                    resolved.add(id + "/" + p, with(asked, "destination", Jsonl.obj("url", d.url(), "host", d.host(), "addresses", addresses)));
+                } catch (UnsafeUrlException x) { resolved.add(id + "/" + p, with(asked, "refusal", x.getMessage())); }
             }
+        }
+        resolved.close();
+        n = 0;
+        Jsonl reasons = new Jsonl("vectispire-domain", "guard_reserved.jsonl");
         for (Object[] e : new Object[][]{{"db", 3306}, {"DB", 33060}, {"[::1]", 3307}, {"127.0.0.1", 3307}, {"localhost", 3307},
                 {"10.96.0.1", 443}, {"anything.example", 6443}, {"x", 10250}, {" ", 3306}, {"public.example", 3306},
                 {"docker-proxy", 2376}, {"172.18.0.3", 2375}, {"[172.18.0.4", 3306}, {"172.18.0.4]", 3306}, {" db ", 3306},
                 {"unknown.example", 3307}, {"0.0.0.0", 3307}, {"::ffff:127.0.0.1", 3307}, {"10.96.0.1", 6443}, {"db", 99999}})
-            System.out.println("GUARD_RESERVED " + q((String) e[0]) + " " + e[1] + " "
-                    + q(guard.reservedReason((String) e[0], (Integer) e[1], "Repository URL").orElse(null)));
-        for (String l : new String[]{"", "db,*.example"})
-            for (String u : new String[]{"http://db:3306/x.git", "ssh://git@db:33060/x.git", "git@localhost:a/b",
-                    "https://localhost:3307/x.git", "https://10.96.0.1/x.git", "https://forge.example:6443/x.git",
-                    "ssh://git@[::1]:3307/x.git", "https://db/x.git", "https://public.example/x.git", "git://docker-proxy:2375/x"}) {
+            reasons.add("reserved-%02d".formatted(n++), "host", e[0], "port", e[1], "label", "Repository URL",
+                    "reason", guard.reservedReason((String) e[0], (Integer) e[1], "Repository URL").orElse(null));
+        reasons.close();
+        Jsonl clones = new Jsonl("vectispire-domain", "allowlist_guard.jsonl");
+        String[] settings = {"", "db,*.example"};
+        String[] urls = {"http://db:3306/x.git", "ssh://git@db:33060/x.git", "git@localhost:a/b",
+                "https://localhost:3307/x.git", "https://10.96.0.1/x.git", "https://forge.example:6443/x.git",
+                "ssh://git@[::1]:3307/x.git", "https://db/x.git", "https://public.example/x.git", "git://docker-proxy:2375/x"};
+        for (int i = 0; i < settings.length; i++)
+            for (int j = 0; j < urls.length; j++) {
+                String l = settings[i], u = urls[j];
                 GitHostAllowlist list = GitHostAllowlist.parse(l)
                         .refusing((host, port) -> guard.reservedReason(host, port, "Repository URL"));
-                System.out.println("ALLOWLIST_GUARD " + q(l) + " " + q(u) + " " + list.permits(u) + " "
-                        + q(list.permits(u) ? null : list.refusal(u)));
+                clones.add("setting-%d/url-%02d".formatted(i, j), "setting", l, "url", u, "permits", list.permits(u),
+                        "refusal", list.permits(u) ? null : list.refusal(u));
             }
+        clones.close();
     }
 
     // ---- OutboundUrlGuard, OutboundPolicy, ReservedEndpoints (vectispire-common/…/domain/net), copied with their

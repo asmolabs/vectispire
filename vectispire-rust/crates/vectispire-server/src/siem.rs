@@ -28,6 +28,7 @@ use vectispire_domain::notifications::jackson_json;
 use vectispire_domain::outbound::Policy;
 use vectispire_domain::pinned_ca::PinnedCa;
 use vectispire_domain::problem::ProblemCode;
+use vectispire_domain::secret::Secret;
 use vectispire_domain::siem::{
     ALLOW_PRIVATE_DESTINATION, CefEvent, Collector, InvalidConfig, LABEL, NOT_DELIVERED,
     QueuedEvent, REFUSED_BY_POLICY, SecurityEventType, SiemConfigRequest, SiemConfigView,
@@ -297,7 +298,13 @@ pub async fn deliver(
     })?;
     let policy = exporter.policy().await.map_err(|e| storage(&e))?;
     exporter
-        .send(&endpoint, header.as_deref(), policy, &event, trust.as_ref())
+        .send(
+            &endpoint,
+            header.as_ref().map(Secret::expose),
+            policy,
+            &event,
+            trust.as_ref(),
+        )
         .await?;
     tracing::info!(
         event = event.event_type().wire_name(),
@@ -329,7 +336,7 @@ pub struct UnreadableHeader;
 pub async fn read_header(
     keys: &Kms,
     stored: Option<&str>,
-) -> Result<Option<String>, UnreadableHeader> {
+) -> Result<Option<Secret>, UnreadableHeader> {
     let Some(value) = stored
         .map(vectispire_domain::text::java_trim)
         .filter(|v| !v.is_empty())
@@ -341,7 +348,7 @@ pub async fn read_header(
             "The SIEM authorization header is stored in the clear — it predates encryption. It still works. Save it \
              again from the SIEM settings to encrypt it."
         );
-        return Ok(Some(value.to_owned()));
+        return Ok(Some(Secret::new(value)));
     }
     let opened = keys.open(value, &Context::siem_auth_header()).await;
     if opened.state == SecretState::Unreadable {
@@ -430,7 +437,7 @@ pub async fn save(
         require_enabled(exporter.db, protocol).await?;
     }
     let checked = request.check(protocol, now)?;
-    let sealed = match checked.header.as_deref() {
+    let sealed = match checked.header.as_ref().map(Secret::expose) {
         None => None,
         Some(header) => {
             let sealed = exporter
@@ -517,7 +524,7 @@ async fn announce_stop(
             exporter
                 .send(
                     &previous.endpoint,
-                    header.as_deref(),
+                    header.as_ref().map(Secret::expose),
                     policy,
                     &event,
                     previous.trust.as_ref(),
@@ -581,11 +588,17 @@ pub async fn test_connection(
         .build();
     let header = request
         .auth_header
-        .as_deref()
+        .as_ref()
         .filter(|_| protocol.carries_headers());
     let policy = exporter.policy().await?;
     match exporter
-        .send(&destination, header, policy, &ping, trust.as_ref())
+        .send(
+            &destination,
+            header.map(Secret::expose),
+            policy,
+            &ping,
+            trust.as_ref(),
+        )
         .await
     {
         Ok(()) => Ok(TestResult::delivered(protocol)),

@@ -444,17 +444,18 @@ async fn seal(
         return Err(Refusal::Withheld);
     };
     if let Some(key) = &repository.private_key {
-        let envelope = sealing::seal(recipient, key, &sealing::Context::deployment_key())
+        let envelope = sealing::seal(recipient, key.expose(), &sealing::Context::deployment_key())
             .map_err(|error| Refusal::Permanent(error.to_string()))?;
-        repository.private_key = Some(envelope);
+        repository.private_key = Some(envelope.into());
     }
     if let Some(credential) = &mut repository.https {
         credential.token = sealing::seal(
             recipient,
-            &credential.token,
+            credential.token.expose(),
             &sealing::Context::https_token(&credential.host, credential.username.as_deref()),
         )
-        .map_err(|error| Refusal::Permanent(error.to_string()))?;
+        .map_err(|error| Refusal::Permanent(error.to_string()))?
+        .into();
     }
     // Who has held this repository's key is the question an auditor asks afterwards.
     let record = Record::new(

@@ -42,7 +42,6 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::collections::HashMap;
-use std::fmt;
 use std::sync::{Arc, Mutex};
 use vectispire_crypto::oidc::{AuthorizationSecrets, JwsError, KeySet, s256};
 use vectispire_domain::audit::AuditOperation;
@@ -58,6 +57,7 @@ use vectispire_domain::oidc::{
 use vectispire_domain::outbound::Policy;
 use vectispire_domain::pinned_ca::{self, PinnedCa};
 use vectispire_domain::return_path::{ReturnPath, form_encoded};
+use vectispire_domain::secret::Secret;
 use vectispire_domain::session::HANDOFF_LIFETIME;
 use vectispire_storage::audit::Record;
 use vectispire_storage::sessions::Origin;
@@ -102,21 +102,15 @@ const KEYS_LIFETIME: Duration = Duration::minutes(5);
 /// forged `kid`s cannot make this process hammer the provider.
 const KEYS_REFETCH_FLOOR: Duration = Duration::seconds(30);
 
-/// The client's secret. `Debug` never shows it.
-#[derive(Clone, PartialEq, Eq)]
-pub struct ClientSecret(String);
+/// The client's secret. `Debug` never shows it (its [`Secret`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClientSecret(Secret);
 
 impl ClientSecret {
     /// `None` for a blank secret — a public client, as Java's registration reads one.
     #[must_use]
     pub fn new(secret: &str) -> Option<Self> {
-        (!secret.trim().is_empty()).then(|| Self(secret.to_owned()))
-    }
-}
-
-impl fmt::Debug for ClientSecret {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("ClientSecret(<redacted>)")
+        (!secret.trim().is_empty()).then(|| Self(Secret::new(secret)))
     }
 }
 
@@ -258,24 +252,18 @@ struct Provider {
     pending: Mutex<HashMap<String, Pending>>,
 }
 
-/// An authorization request waiting for its callback.
+/// An authorization request waiting for its callback. The three values the callback must match are
+/// [`Secret`]s: none of them is printed.
+#[derive(Debug)]
 struct Pending {
-    state: String,
-    nonce: String,
-    code_verifier: String,
+    state: Secret,
+    nonce: Secret,
+    code_verifier: Secret,
     redirect_uri: String,
     return_path: Option<ReturnPath>,
     /// The client address's bucket (`client_bucket`): what [`PENDING_PER_ADDRESS`] counts.
     address: String,
     started_at: Instant,
-}
-
-impl fmt::Debug for Pending {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Pending")
-            .field("started_at", &self.started_at)
-            .finish_non_exhaustive()
-    }
 }
 
 /// Why a sign-on did not complete — the provider refused the exchange, answered something unusable, or the
@@ -318,7 +306,7 @@ pub enum Failure {
 pub enum Ending {
     /// Signed in: the hand-off's token, its only copy — the row holds its hash.
     SignedIn {
-        handoff: String,
+        handoff: Secret,
         return_path: Option<ReturnPath>,
     },
     Refused {
@@ -424,7 +412,8 @@ impl SingleSignOn {
                 // The client's leg decides `Secure`: the public URL's scheme, which is what the browser used.
                 let secure = provider.secure();
                 let handoff = format!(
-                    "{HANDOFF_COOKIE}={handoff}; Path=/; Max-Age={}; HttpOnly; SameSite=Lax{}",
+                    "{HANDOFF_COOKIE}={}; Path=/; Max-Age={}; HttpOnly; SameSite=Lax{}",
+                    handoff.expose(),
                     HANDOFF_LIFETIME.whole_seconds(),
                     if secure { "; Secure" } else { "" }
                 );
@@ -648,11 +637,11 @@ impl Provider {
             .append_pair("response_type", "code")
             .append_pair("client_id", &self.settings.client_id)
             .append_pair("scope", SCOPES)
-            .append_pair("state", &secrets.state)
+            .append_pair("state", secrets.state.expose())
             .append_pair("redirect_uri", &redirect_uri)
             // The provider is sent the nonce's hash and puts it in the ID token; the nonce itself stays here.
-            .append_pair("nonce", &s256(&secrets.nonce))
-            .append_pair("code_challenge", &s256(&secrets.code_verifier))
+            .append_pair("nonce", &s256(secrets.nonce.expose()))
+            .append_pair("code_challenge", &s256(secrets.code_verifier.expose()))
             .append_pair("code_challenge_method", "S256");
 
         let now = state.clock.now();
@@ -742,7 +731,7 @@ impl Provider {
         request: &Pending,
     ) -> Result<FederatedIdentity, Failure> {
         let returned_state = first(query, "state").unwrap_or_default();
-        if !vectispire_crypto::secret_equals(returned_state, &request.state) {
+        if !vectispire_crypto::secret_equals(returned_state, request.state.expose()) {
             return Err(Failure::State);
         }
         if first(query, "error").is_some() {
@@ -782,7 +771,7 @@ impl Provider {
             Expected {
                 issuer: &metadata.issuer,
                 client_id: &self.settings.client_id,
-                nonce: &s256(&request.nonce),
+                nonce: &s256(request.nonce.expose()),
                 now: state.clock.now(),
             },
         )?;
@@ -824,7 +813,7 @@ impl Provider {
             ("grant_type", "authorization_code"),
             ("code", code),
             ("redirect_uri", request.redirect_uri.as_str()),
-            ("code_verifier", request.code_verifier.as_str()),
+            ("code_verifier", request.code_verifier.expose()),
         ];
         let mut headers = vec![
             (
@@ -874,7 +863,7 @@ pub fn client_secret_basic(client_id: &str, secret: &ClientSecret) -> String {
         STANDARD.encode(format!(
             "{}:{}",
             form_encoded(client_id),
-            form_encoded(&secret.0)
+            form_encoded(secret.0.expose())
         ))
     )
 }
@@ -929,7 +918,7 @@ async fn sign_in(
     settings: &SignOnSettings,
     identity: &FederatedIdentity,
     client: &Client,
-) -> Result<Result<String, SignOnRefused>, Failure> {
+) -> Result<Result<Secret, SignOnRefused>, Failure> {
     let issuer = identity.issuer.as_deref().unwrap_or_default();
     let subject_text = identity.subject.clone().unwrap_or_default();
     let refused = |refusal: SignOnRefused| {
@@ -959,7 +948,7 @@ async fn sign_in(
     let now = state.clock.now();
     let issued = vectispire_crypto::issue_session_token().map_err(|_| Failure::Random)?;
     let handoff = NewHandoff {
-        token_hash: vectispire_crypto::handoff_hash_of(&issued.token),
+        token_hash: vectispire_crypto::handoff_hash_of(issued.token.expose()),
         id: vectispire_crypto::issue_session_id().map_err(|_| Failure::Random)?,
         opened_at: now,
         expires_at: now + HANDOFF_LIFETIME,
@@ -1012,9 +1001,9 @@ mod tests {
 
     fn request(address: &str, started_at: Instant) -> Pending {
         Pending {
-            state: String::new(),
-            nonce: String::new(),
-            code_verifier: String::new(),
+            state: Secret::default(),
+            nonce: Secret::default(),
+            code_verifier: Secret::default(),
             redirect_uri: String::new(),
             return_path: None,
             address: address.to_owned(),

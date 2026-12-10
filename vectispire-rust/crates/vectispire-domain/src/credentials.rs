@@ -12,9 +12,9 @@
 
 use crate::instant::Instant;
 use crate::repository_url::{HostError, HostName};
+use crate::secret::Secret;
 use crate::text::{is_java_whitespace, java_trim};
 use serde::{Deserialize, Serialize};
-use std::fmt;
 use uuid::Uuid;
 
 /// The width of a credential's name and a token's username (`varchar(255)`).
@@ -27,31 +27,6 @@ pub const KEY_LENGTH: usize = 16_000;
 
 /// No forge issues a token within two orders of magnitude of this; sealed, it fits MySQL's `text`.
 pub const TOKEN_LENGTH: usize = 8_192;
-
-/// A secret as typed: never printed, never serialized back. `Debug` writes a placeholder, so a request
-/// logged by accident leaks nothing.
-#[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(transparent)]
-pub struct Secret(String);
-
-impl Secret {
-    #[must_use]
-    pub fn new(value: impl Into<String>) -> Self {
-        Self(value.into())
-    }
-
-    /// The plain text, for the one place that seals it.
-    #[must_use]
-    pub fn expose(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Debug for Secret {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Secret(<redacted>)")
-    }
-}
 
 /// `POST /api/v1/ssh-keys`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -16,7 +16,7 @@
 //! publishes the same list.
 //!
 //! **No key material in a log or a `Debug`.** A key prints as its id; the private PEM is decrypted into
-//! [`Zeroizing`] text and parsed at once.
+//! [`Secret`] text and parsed at once.
 
 use crate::error::ApiError;
 use crate::kms::{Kms, SealError, VaultError};
@@ -30,12 +30,12 @@ use vectispire_crypto::signing_record::{Instance, Known, Record, reconcile};
 use vectispire_crypto::{Context, SecretState, is_ciphertext};
 use vectispire_domain::instant::Instant;
 use vectispire_domain::problem::ProblemCode;
+use vectispire_domain::secret::Secret;
 use vectispire_domain::signing::{
     DsseEnvelope, KeyStatus, PublishedKey, Verification, key_ids, publication_order,
 };
 use vectispire_storage::Database;
 use vectispire_storage::signing::{self as rows, Row};
-use zeroize::Zeroizing;
 
 /// `MissingEncryptionKeyException`'s sentence.
 const NO_ENCRYPTION_KEY: &str = "No encryption key is configured: a new value cannot be encrypted. Generate one with `openssl rand -base64 32` and set ENCRYPTION_KEY before saving a secret.";
@@ -174,9 +174,9 @@ impl Store<'_> {
             })
     }
 
-    async fn inspect(&self, stored: &str, context: &Context) -> (Zeroizing<String>, SecretState) {
+    async fn inspect(&self, stored: &str, context: &Context) -> (Secret, SecretState) {
         let opened = self.keys.open(stored, context).await;
-        (Zeroizing::new(opened.plain), opened.state)
+        (opened.plain, opened.state)
     }
 }
 
@@ -213,7 +213,7 @@ impl SigningKeys {
         // refusal stays the first use's, with the reason it gives.
         let Ok(key) = decrypt(store, &stored)
             .await
-            .and_then(|pem| Ok(SigningKey::parse(&pem)?))
+            .and_then(|pem| Ok(SigningKey::parse(pem.expose())?))
         else {
             return Ok(());
         };
@@ -235,7 +235,7 @@ impl SigningKeys {
             return Ok(());
         }
         match store
-            .encrypt(&plain, &Context::document_signing_keys())
+            .encrypt(plain.expose(), &Context::document_signing_keys())
             .await
         {
             Ok(sealed) => {
@@ -545,7 +545,7 @@ impl SigningKeys {
         };
         match decrypt(store, &stored)
             .await
-            .and_then(|pem| Ok(SigningKey::parse(&pem)?))
+            .and_then(|pem| Ok(SigningKey::parse(pem.expose())?))
         {
             Ok(key) => Ok(Some(key.public().clone())),
             Err(unreadable) => {
@@ -576,7 +576,7 @@ impl SigningKeys {
             let (plain, state) = store
                 .inspect(stored, &Context::document_signing_keys())
                 .await;
-            (state != SecretState::Unreadable).then(|| self.read_lines(Some(&plain)))
+            (state != SecretState::Unreadable).then(|| self.read_lines(Some(plain.expose())))
         } else {
             None
         };
@@ -625,7 +625,7 @@ fn stored_text(raw: Option<String>) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-async fn decrypt(store: Store<'_>, stored: &str) -> Result<Zeroizing<String>, SigningError> {
+async fn decrypt(store: Store<'_>, stored: &str) -> Result<Secret, SigningError> {
     let (plain, state) = store
         .inspect(stored, &Context::document_signing_key())
         .await;
@@ -664,7 +664,7 @@ async fn load_or_create(store: Store<'_>) -> Result<SigningKey, SigningError> {
         }
         if state == SecretState::PreviousKey {
             let resealed = match store
-                .encrypt(&plain, &Context::document_signing_key())
+                .encrypt(plain.expose(), &Context::document_signing_key())
                 .await
             {
                 Ok(sealed) => rows::replace(
@@ -687,7 +687,7 @@ async fn load_or_create(store: Store<'_>) -> Result<SigningKey, SigningError> {
                 ),
             }
         }
-        return Ok(SigningKey::parse(&plain)?);
+        return Ok(SigningKey::parse(plain.expose())?);
     }
     let generated = SigningKey::generate()?;
     // Refused without ENCRYPTION_KEY: a key that cannot be kept is a key whose signatures die with this
@@ -699,7 +699,7 @@ async fn load_or_create(store: Store<'_>) -> Result<SigningKey, SigningError> {
     let inserted = rows::store_if_absent(store.db, Row::StoredKey, &sealed).await?;
     let kept = stored_text(rows::read(store.db, Row::StoredKey).await?)
         .ok_or(SigningError::StoredKeyUnreadable)?;
-    let key = SigningKey::parse(&decrypt(store, &kept).await?)?;
+    let key = SigningKey::parse(decrypt(store, &kept).await?.expose())?;
     if inserted {
         tracing::info!(
             "Generated the document signing key {} and stored it encrypted. Keep ENCRYPTION_KEY: without it, this key cannot be read back and nothing can be signed.",

@@ -258,8 +258,8 @@ pub struct Scripted {
 pub struct Seen {
     pub scan_id: i64,
     pub attempt: i32,
-    pub deployment_key: Option<String>,
-    pub https_token: Option<String>,
+    pub deployment_key: Option<Secret>,
+    pub https_token: Option<Secret>,
     pub rule_files: Option<usize>,
 }
 
@@ -329,16 +329,12 @@ impl Executor for Scripted {
         lock(&self.seen).push(Seen {
             scan_id: assignment.scan_id,
             attempt: assignment.attempt,
-            deployment_key: assignment
-                .credentials
-                .deployment_key
-                .as_ref()
-                .map(|k| k.expose().to_owned()),
+            deployment_key: assignment.credentials.deployment_key.clone(),
             https_token: assignment
                 .credentials
                 .https
                 .as_ref()
-                .map(|h| h.token.expose().to_owned()),
+                .map(|h| h.token.clone()),
             rule_files,
         });
         tokio::time::sleep(self.delay).await;

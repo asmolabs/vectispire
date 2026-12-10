@@ -15,6 +15,7 @@ use super::markdown::Block;
 use crate::instant::{Duration, Instant};
 use crate::issue::{FindingType, Severity};
 use crate::issue_view::IssueView;
+use crate::lenient::Lenient;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -89,12 +90,12 @@ impl From<&IssueView> for Evidence {
                 None => name.clone(),
             });
         Self {
-            kind: Some(issue.kind.clone()),
-            severity: issue.severity.clone(),
+            kind: Some(issue.kind.as_str().to_owned()),
+            severity: issue.severity.as_ref().map(|s| s.as_str().to_owned()),
             identifier: issue.identifier.clone(),
             component,
             location: issue.file_path.clone(),
-            triage: Some(issue.triage_status.clone()),
+            triage: Some(issue.triage_status.as_str().to_owned()),
             description: issue.description.clone(),
             declared_category: issue.owasp_category.clone(),
         }
@@ -122,9 +123,10 @@ pub fn by_risk(a: &IssueView, b: &IssueView) -> Ordering {
     b.is_kev
         .cmp(&a.is_kev)
         .then_with(|| {
-            Severity::lenient(a.severity.as_deref()).cmp(&Severity::lenient(b.severity.as_deref()))
+            Severity::lenient(a.severity.as_ref().map(Lenient::as_str))
+                .cmp(&Severity::lenient(b.severity.as_ref().map(Lenient::as_str)))
         })
-        .then_with(|| nulls_last(Some(&a.kind), Some(&b.kind)))
+        .then_with(|| nulls_last(Some(a.kind.as_str()), Some(b.kind.as_str())))
         .then_with(|| nulls_last(a.identifier.as_deref(), b.identifier.as_deref()))
         .then_with(|| a.id.cmp(&b.id))
 }

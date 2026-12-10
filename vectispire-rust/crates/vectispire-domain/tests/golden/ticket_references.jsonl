@@ -1,0 +1,24 @@
+{"id":"reference-00","provider":"gitlab","reference":"42","project":"","segment":"42"}
+{"id":"reference-01","provider":"gitlab","reference":" #42 ","project":"","segment":"42"}
+{"id":"reference-02","provider":"github","reference":"#0012345678","project":"","segment":"0012345678"}
+{"id":"reference-03","provider":"github","reference":"12345678901","project":"","segment":null}
+{"id":"reference-04","provider":"github","reference":"42/comments","project":"","segment":null}
+{"id":"reference-05","provider":"gitlab","reference":"4 2","project":"","segment":null}
+{"id":"reference-06","provider":"gitlab","reference":"٤٢","project":"","segment":null}
+{"id":"reference-07","provider":"jira","reference":"SEC-12","project":"SEC","segment":"SEC-12"}
+{"id":"reference-08","provider":"jira","reference":"sec-12","project":"sec","segment":"SEC-12"}
+{"id":"reference-09","provider":"jira","reference":"OPS-12","project":"SEC","segment":null}
+{"id":"reference-10","provider":"jira","reference":"SEC-12","project":"","segment":"SEC-12"}
+{"id":"reference-11","provider":"jira","reference":"S_1-9","project":"  ","segment":"S_1-9"}
+{"id":"reference-12","provider":"jira","reference":"1SEC-1","project":"","segment":null}
+{"id":"reference-13","provider":"jira","reference":"SEC-","project":"","segment":null}
+{"id":"reference-14","provider":"jira","reference":"A-B-1","project":"","segment":null}
+{"id":"reference-15","provider":"jira","reference":"SEC-12/../x","project":"SEC","segment":null}
+{"id":"reference-16","provider":"jira","reference":"ſec-1","project":"SEC","segment":null}
+{"id":"reference-17","provider":"servicenow","reference":"INC0012345","project":"","segment":"INC0012345"}
+{"id":"reference-18","provider":"servicenow","reference":"0123456789abcdef0123456789abcdef","project":"","segment":"0123456789abcdef0123456789abcdef"}
+{"id":"reference-19","provider":"servicenow","reference":"0123456789ABCDEF0123456789ABCDEF","project":"","segment":null}
+{"id":"reference-20","provider":"servicenow","reference":"I0012345","project":"","segment":null}
+{"id":"reference-21","provider":"servicenow","reference":"INCIDENTX0012345","project":"","segment":null}
+{"id":"reference-22","provider":"servicenow","reference":"../../../../api/now/table/sys_user?","project":"","segment":null}
+{"id":"reference-23","provider":"none","reference":"42","project":"","segment":null}

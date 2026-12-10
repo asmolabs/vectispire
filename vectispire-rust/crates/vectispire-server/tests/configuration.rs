@@ -590,7 +590,8 @@ mod settings_routes {
                 &sealed,
                 &vectispire_crypto::Context::ticket_webhook_secret()
             )
-            .as_deref(),
+            .as_ref()
+            .map(vectispire_domain::secret::Secret::expose),
             Some("hunter2")
         );
         assert_eq!(

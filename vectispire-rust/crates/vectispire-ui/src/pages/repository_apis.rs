@@ -65,7 +65,7 @@ pub fn RepositoryApisPage(id: i64) -> Element {
     let api = use_context::<Api>();
     let token = move || session().map(|s| s.token).unwrap_or_default();
     let may_purge = session()
-        .and_then(|s| s.role())
+        .map(|s| s.role())
         .is_some_and(vectispire_domain::role::Role::can_write_governance);
     let mut overview =
         use_api(move |api, token| async move { api.repository_apis(&token, id).await });

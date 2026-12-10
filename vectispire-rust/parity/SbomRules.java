@@ -7,7 +7,9 @@
 // What reaches a fingerprint: a licence as the SBOM spelled it (kept, compared upper-cased), a distribution's id
 // lower-cased into `EOL-<id>-<cycle>`. The rest decides which finding exists at all.
 //
-// Each section prints Rust tuples to paste into tests/java_parity.rs. Regenerate: java vectispire-rust/parity/SbomRules.java
+// Each section writes a file of vectispire-domain/tests/golden/ (parity/Jsonl.java), read by tests/java_parity.rs:
+// licence_blocklists, licence_matches, distribution_ids, purls, versions, lifecycle_dates and product_names.
+// Regenerate: java vectispire-rust/parity/SbomRules.java
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -27,17 +29,7 @@ public class SbomRules {
         encodings();
     }
 
-    // Every value is printed as a Rust string literal ("…", non-ASCII escaped as Rust writes it), or None.
-    static String q(String s) {
-        if (s == null) return "None";
-        StringBuilder b = new StringBuilder("\"");
-        s.codePoints().forEach(cp -> {
-            if (cp == '"' || cp == '\\') b.append('\\').appendCodePoint(cp);
-            else if (cp >= 0x20 && cp < 0x7f) b.appendCodePoint(cp);
-            else b.append(String.format("\\u{%x}", cp));
-        });
-        return b.append('"').toString();
-    }
+    static Jsonl golden(String name) { return new Jsonl("vectispire-domain", name); }
 
     // ---- LicenseBlocklist.parse(raw).forbidden(), sorted.
     static final String[] BLOCKLISTS = {
@@ -55,11 +47,12 @@ public class SbomRules {
     }
 
     static void blocklists() {
-        System.out.println("// Blocklist::parse(raw).forbidden()");
-        for (String raw : BLOCKLISTS) {
-            String set = parse(raw).stream().sorted().map(SbomRules::q).collect(Collectors.joining(", "));
-            System.out.println("    (" + q(raw) + ", &[" + set + "]),");
+        Jsonl out = golden("licence_blocklists.jsonl");
+        for (int i = 0; i < BLOCKLISTS.length; i++) {
+            String raw = BLOCKLISTS[i];
+            out.add("blocklist-%02d".formatted(i), "setting", raw, "forbidden", parse(raw).stream().sorted().toList());
         }
+        out.close();
     }
 
     // ---- forbidden.contains(license.toUpperCase(Locale.ROOT)), for (list, licence).
@@ -72,11 +65,13 @@ public class SbomRules {
     };
 
     static void matches() {
-        System.out.println("// Blocklist::parse(list).forbids(license)");
-        for (String[] pair : MATCHES) {
+        Jsonl out = golden("licence_matches.jsonl");
+        for (int i = 0; i < MATCHES.length; i++) {
+            String[] pair = MATCHES[i];
             boolean forbidden = parse(pair[0]).contains(pair[1].toUpperCase(Locale.ROOT));
-            System.out.println("    (" + q(pair[0]) + ", " + q(pair[1]) + ", " + forbidden + "),");
+            out.add("match-%02d".formatted(i), "setting", pair[0], "licence", pair[1], "forbidden", forbidden);
         }
+        out.close();
     }
 
     // ---- toLowerCase(Locale.ROOT) of a distribution's id.
@@ -87,10 +82,11 @@ public class SbomRules {
     };
 
     static void lowerCases() {
-        System.out.println("// Distro id: toLowerCase(Locale.ROOT)");
-        for (String id : IDS) {
-            System.out.println("    (" + q(id) + ", " + q(id.toLowerCase(Locale.ROOT)) + "),");
+        Jsonl out = golden("distribution_ids.jsonl");
+        for (int i = 0; i < IDS.length; i++) {
+            out.add("distribution-%02d".formatted(i), "distribution", IDS[i], "lowerCased", IDS[i].toLowerCase(Locale.ROOT));
         }
+        out.close();
     }
 
     // ---- Purls.normalize.
@@ -114,10 +110,11 @@ public class SbomRules {
     }
 
     static void purls() {
-        System.out.println("// normalize_purl");
-        for (String purl : PURLS) {
-            System.out.println("    (" + q(purl) + ", " + q(normalize(purl)) + "),");
+        Jsonl out = golden("purls.jsonl");
+        for (int i = 0; i < PURLS.length; i++) {
+            out.add("purl-%02d".formatted(i), "purl", PURLS[i], "normalized", normalize(PURLS[i]));
         }
+        out.close();
     }
 
     // ---- Version.parse: the components, or None where Integer.parseInt throws.
@@ -127,7 +124,8 @@ public class SbomRules {
         "1.2.3.4.5", "1-2", "1a.2", "+1.2", "-1.2", "٣.٩", "1.٩",
     };
 
-    static String version(String version) {
+    /** The parts read, or null where `Integer.parseInt` overflowed. */
+    static List<Integer> version(String version) {
         String cleaned = version == null ? "" : version.trim().split(" ")[0];
         List<Integer> parts = new ArrayList<>();
         try {
@@ -138,16 +136,17 @@ public class SbomRules {
                 parts.add(Integer.parseInt(chunk.substring(0, digits)));
             }
         } catch (NumberFormatException overflow) {
-            return "None";
+            return null;
         }
-        return "Some(&[" + parts.stream().map(String::valueOf).collect(Collectors.joining(", ")) + "])";
+        return parts;
     }
 
     static void versions() {
-        System.out.println("// Version::parse");
-        for (String v : VERSIONS) {
-            System.out.println("    (" + q(v) + ", " + version(v) + "),");
+        Jsonl out = golden("versions.jsonl");
+        for (int i = 0; i < VERSIONS.length; i++) {
+            out.add("version-%02d".formatted(i), "version", VERSIONS[i], "parts", version(VERSIONS[i]));
         }
+        out.close();
     }
 
     // ---- LifeCycle.parseDate.
@@ -159,20 +158,22 @@ public class SbomRules {
     };
 
     static void dates() {
-        System.out.println("// parse_date");
-        for (String value : DATES) {
+        Jsonl out = golden("lifecycle_dates.jsonl");
+        for (int i = 0; i < DATES.length; i++) {
+            String value = DATES[i];
             String parsed;
             if (value == null || value.length() < 10) {
-                parsed = "None";
+                parsed = null;
             } else {
                 try {
-                    parsed = "Some(" + q(LocalDate.parse(value.substring(0, 10)).toString()) + ")";
+                    parsed = LocalDate.parse(value.substring(0, 10)).toString();
                 } catch (DateTimeParseException notADate) {
-                    parsed = "None";
+                    parsed = null;
                 }
             }
-            System.out.println("    (" + q(value) + ", " + parsed + "),");
+            out.add("date-%02d".formatted(i), "value", value, "date", parsed);
         }
+        out.close();
     }
 
     // ---- URLEncoder.encode(name, UTF_8), the product's path segment.
@@ -181,9 +182,10 @@ public class SbomRules {
     };
 
     static void encodings() {
-        System.out.println("// form_urlencode");
-        for (String name : NAMES) {
-            System.out.println("    (" + q(name) + ", " + q(URLEncoder.encode(name, StandardCharsets.UTF_8)) + "),");
+        Jsonl out = golden("product_names.jsonl");
+        for (int i = 0; i < NAMES.length; i++) {
+            out.add("product-%02d".formatted(i), "name", NAMES[i], "encoded", URLEncoder.encode(NAMES[i], StandardCharsets.UTF_8));
         }
+        out.close();
     }
 }

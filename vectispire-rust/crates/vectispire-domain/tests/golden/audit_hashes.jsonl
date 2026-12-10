@@ -1,0 +1,1 @@
+{"id":"first-entry-of-a-chain","previousHash":null,"timestamp":"2026-01-01T00:00:01.123456Z","canonicalTimestamp":"2026-01-01T00:00:01.123Z","operationType":"LOGIN_SUCCESS","resourceId":"1","userId":"alice","ipAddress":null,"userAgent":null,"description":"a","hash":"8b0eebb0d87d75e5dce25a060f152243465a7448e8e2563b011ba180272559c4"}

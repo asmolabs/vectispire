@@ -6,8 +6,19 @@
 //! The two roles are separate fields here, so a caller that seals asks for [`Keyring::current`] and is
 //! answered `None` when there is none — never handed a previous key.
 
-use crate::cipher::{Decrypted, SecretState, open};
+use crate::cipher::{Decrypted, SecretState, open, seal};
 use crate::{Context, EncryptionKey};
+use vectispire_domain::secret::Secret;
+
+/// Why nothing was sealed.
+#[derive(Debug, thiserror::Error)]
+pub enum SealFailure {
+    /// No `ENCRYPTION_KEY`: previous keys only open, so there is no key to seal under.
+    #[error("no current encryption key is configured")]
+    NoCurrentKey,
+    #[error("the system's random source failed: {0}")]
+    Random(#[from] rand_core::Error),
+}
 
 /// The current key, if one is configured, and the previous ones, which only open.
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -50,6 +61,18 @@ impl Keyring {
         self.current.as_ref()
     }
 
+    /// Seals `plain` for `context` under the current key — **the only way to seal**: a previous key is one being
+    /// rotated away from, and a value sealed under it would have to be moved again. An empty value stays empty,
+    /// as in Java: a column that held `""` keeps meaning "not set".
+    ///
+    /// # Errors
+    /// [`SealFailure::NoCurrentKey`] without `ENCRYPTION_KEY` (even for an empty value: a caller that seals must
+    /// be able to), [`SealFailure::Random`] when the system's random source fails.
+    pub fn seal(&self, plain: &str, context: &Context) -> Result<String, SealFailure> {
+        let key = self.current.as_ref().ok_or(SealFailure::NoCurrentKey)?;
+        Ok(seal(key, plain, context)?)
+    }
+
     /// Whether no key is configured, current or previous.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
@@ -81,11 +104,18 @@ impl Keyring {
             })
             .map_or(
                 Decrypted {
-                    plain: String::new(),
+                    plain: Secret::default(),
                     state: SecretState::Unreadable,
                 },
                 |(plain, state)| Decrypted { plain, state },
             )
+    }
+}
+
+/// One key, current — a fixture that seals as a deployment with that `ENCRYPTION_KEY` would.
+impl From<EncryptionKey> for Keyring {
+    fn from(key: EncryptionKey) -> Self {
+        Self::new(Some(key), [])
     }
 }
 
@@ -111,7 +141,6 @@ impl std::fmt::Debug for Keyring {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::seal;
     use base64::Engine as _;
 
     fn key(seed: u8) -> EncryptionKey {
@@ -123,14 +152,18 @@ mod tests {
     #[test]
     fn a_previous_key_never_seals_nor_reads_as_current() {
         let context = Context::ticket_token();
-        let sealed = seal(&key(1), "t", &context).expect("seal");
+        let sealed = Keyring::from(key(1)).seal("t", &context).expect("seal");
 
         let previous_only = Keyring::new(None, [key(1)]);
         assert!(previous_only.current().is_none());
         assert!(!previous_only.is_empty());
+        assert!(matches!(
+            previous_only.seal("t", &context),
+            Err(SealFailure::NoCurrentKey)
+        ));
         let opened = previous_only.open(&sealed, &context);
         assert_eq!(
-            (opened.plain.as_str(), opened.state),
+            (opened.plain.expose(), opened.state),
             ("t", SecretState::PreviousKey)
         );
 
@@ -140,7 +173,7 @@ mod tests {
             rotating.open(&sealed, &context).state,
             SecretState::PreviousKey
         );
-        let resealed = seal(rotating.current().expect("current"), "t", &context).expect("seal");
+        let resealed = rotating.seal("t", &context).expect("seal");
         assert_eq!(
             rotating.open(&resealed, &context).state,
             SecretState::Current

@@ -484,20 +484,20 @@ impl Drop for LeaseKeeper {
 
 /// The task's credentials taken out into the executor's, held for this run only; the clear values kept
 /// beside them, for scrubbing a failure's reason.
-fn assignment(scan: i64, attempt: i32, mut task: ScanTask) -> (Assignment, Vec<String>) {
+fn assignment(scan: i64, attempt: i32, mut task: ScanTask) -> (Assignment, Vec<Secret>) {
     let mut credentials = Credentials::default();
     let mut secrets = Vec::new();
     if let Target::Repository(repository) = &mut task.target {
         if let Some(key) = repository.private_key.take() {
             secrets.push(key.clone());
-            credentials.deployment_key = Some(Secret::new(key));
+            credentials.deployment_key = Some(key);
         }
         if let Some(https) = repository.https.take() {
             secrets.push(https.token.clone());
             credentials.https = Some(HttpsToken {
                 host: https.host,
                 username: https.username,
-                token: Secret::new(https.token),
+                token: https.token,
             });
         }
     }
@@ -526,8 +526,8 @@ async fn execute(
         worker,
         attempt,
     };
-    let fail = |kind: FailureKind, reason: String, secrets: Vec<String>| async move {
-        let secrets: Vec<&str> = secrets.iter().map(String::as_str).collect();
+    let fail = |kind: FailureKind, reason: String, secrets: Vec<Secret>| async move {
+        let secrets: Vec<&str> = secrets.iter().map(Secret::expose).collect();
         if let Err(error) =
             dispatch::end_attempt(state, &held, kind, PLACE, &reason, &secrets).await
         {

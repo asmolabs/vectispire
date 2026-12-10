@@ -533,7 +533,10 @@ async fn a_run_dropped_mid_way_leaves_no_container_behind() {
     })
     .await;
     assert!(dropped.is_ok(), "the container was started");
-    for _ in 0..100 {
+    // The removal is the dropped run's spawned task; under a daemon busy with the suite's other
+    // scanners it has taken over ten seconds, so the bound is a minute: what is pinned is that the
+    // container goes, not how fast.
+    for _ in 0..600 {
         if running(&label) == 0 {
             return;
         }

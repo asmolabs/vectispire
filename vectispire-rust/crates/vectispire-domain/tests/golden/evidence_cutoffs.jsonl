@@ -1,0 +1,4 @@
+{"id":"retention-400-days","now":"2026-12-08T12:00:00Z","retentionDays":400,"cutoff":"2025-11-03T12:00:00Z"}
+{"id":"retention-1-days","now":"2026-12-08T12:00:00Z","retentionDays":1,"cutoff":"2026-12-07T12:00:00Z"}
+{"id":"retention-0-days","now":"2026-12-08T12:00:00Z","retentionDays":0,"cutoff":null}
+{"id":"retention--5-days","now":"2026-12-08T12:00:00Z","retentionDays":-5,"cutoff":null}

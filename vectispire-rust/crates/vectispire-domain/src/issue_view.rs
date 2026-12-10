@@ -4,8 +4,10 @@
 //! where Java writes `null`.
 
 use crate::instant::Instant;
-use crate::issue::{IssueState, Severity, TriageStatus};
-use crate::sla::RemediationSla;
+use crate::issue::{FindingType, IssueState, Severity, TriageStatus};
+use crate::lenient::Lenient;
+use crate::scan::ScanStatus;
+use crate::sla::{RemediationSla, SlaState};
 use crate::target::ScanTarget;
 use crate::target_names::TargetNames;
 use serde::{Deserialize, Serialize};
@@ -19,7 +21,7 @@ pub struct IssueView {
     pub container_id: Option<i64>,
     pub fingerprint: String,
     #[serde(rename = "type")]
-    pub kind: String,
+    pub kind: Lenient<FindingType>,
     pub identifier: Option<String>,
     pub package_name: Option<String>,
     pub package_version: Option<String>,
@@ -31,7 +33,8 @@ pub struct IssueView {
     pub tool_name: Option<String>,
     pub tool_version: Option<String>,
     pub import_source: Option<String>,
-    pub severity: Option<String>,
+    /// As stored: a spelling of another case (Java wrote some) is kept, and read leniently where it decides.
+    pub severity: Option<Lenient<Severity>>,
     pub epss_score: Option<f64>,
     pub is_kev: bool,
     pub cvss_score: Option<f64>,
@@ -40,7 +43,7 @@ pub struct IssueView {
     pub fix_versions: Option<String>,
     pub link: Option<String>,
     pub description: Option<String>,
-    pub state: String,
+    pub state: Lenient<IssueState>,
     pub first_seen_at: Instant,
     pub last_seen_at: Instant,
     pub resolved_at: Option<Instant>,
@@ -48,13 +51,13 @@ pub struct IssueView {
     pub first_seen_scan_id: Option<i64>,
     pub last_seen_scan_id: Option<i64>,
     pub times_seen: i32,
-    pub triage_status: String,
+    pub triage_status: Lenient<TriageStatus>,
     pub triage_justification: Option<String>,
     pub triage_comment: Option<String>,
     pub triaged_by: Option<String>,
     pub triaged_at: Option<Instant>,
     pub triage_expires_at: Option<Instant>,
-    pub triage_requested_status: Option<String>,
+    pub triage_requested_status: Option<Lenient<TriageStatus>>,
     pub is_direct_dependency: Option<bool>,
     pub line: Option<i32>,
     pub ticket_ref: Option<String>,
@@ -94,7 +97,7 @@ pub struct BacklogEntry {
     pub target_kind: String,
     pub target_name: String,
     pub sla_due_at: Option<Instant>,
-    pub sla_state: Option<String>,
+    pub sla_state: Option<SlaState>,
     pub sla_days: Option<i64>,
 }
 
@@ -103,17 +106,18 @@ impl BacklogEntry {
     #[must_use]
     pub fn of(issue: IssueView, names: &TargetNames, sla: &RemediationSla, now: Instant) -> Self {
         let assessment = sla.assess(
-            Severity::lenient(issue.severity.as_deref()),
+            Severity::lenient(issue.severity.as_ref().map(Lenient::as_str)),
             issue.first_seen_at,
-            issue.state == IssueState::Open.wire_name(),
-            TriageStatus::lenient(&issue.triage_status).is_some_and(TriageStatus::is_settled),
+            issue.state.is(IssueState::Open),
+            TriageStatus::lenient(issue.triage_status.as_str())
+                .is_some_and(TriageStatus::is_settled),
             now,
         );
         Self {
             target_kind: issue.kind_by_container().to_owned(),
             target_name: names.of(issue.repo_id, issue.container_id),
             sla_due_at: assessment.map(|a| a.due_at),
-            sla_state: assessment.map(|a| a.state.wire_name().to_owned()),
+            sla_state: assessment.map(|a| a.state),
             sla_days: assessment.map(|a| a.days),
             issue,
         }
@@ -135,19 +139,19 @@ pub struct IssuePage {
 #[serde(rename_all = "camelCase")]
 pub struct Sighting {
     pub scan_id: i64,
-    pub status: String,
+    pub status: Lenient<ScanStatus>,
     pub branch: String,
     pub version: Option<String>,
     pub scanned_at: Instant,
-    pub severity: Option<String>,
+    pub severity: Option<Lenient<Severity>>,
 }
 
 /// One triage transition, as the history screen and the issue's detail read it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TriageDecision {
-    pub from_status: Option<String>,
-    pub to_status: Option<String>,
+    pub from_status: Option<Lenient<TriageStatus>>,
+    pub to_status: Option<Lenient<TriageStatus>>,
     pub justification: Option<String>,
     pub comment: Option<String>,
     pub actor: Option<String>,
@@ -158,7 +162,7 @@ pub struct TriageDecision {
     /// Always `null` on an issue's detail, which does not resolve it.
     pub version: Option<String>,
     pub previous_resolved_at: Option<Instant>,
-    pub requested_status: Option<String>,
+    pub requested_status: Option<Lenient<TriageStatus>>,
 }
 
 /// One issue, with what a row cannot carry — where it was seen, and what was decided.

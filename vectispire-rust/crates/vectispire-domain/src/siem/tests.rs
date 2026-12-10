@@ -791,7 +791,7 @@ fn the_endpoint_is_bounded_once_trimmed_and_stored_trimmed() {
 #[test]
 fn the_header_is_webhook_only_printable_and_bounded() {
     let with = |protocol: &str, endpoint: &str, header: &str| SiemConfigRequest {
-        auth_header: Some(header.to_owned()),
+        auth_header: Some(header.into()),
         ..request(protocol, endpoint)
     };
     let refused = checked(&with(
@@ -818,7 +818,8 @@ fn the_header_is_webhook_only_printable_and_bounded() {
         checked(&with("WEBHOOK", webhook, "  Bearer t  "))
             .unwrap()
             .header
-            .as_deref(),
+            .as_ref()
+            .map(crate::secret::Secret::expose),
         Some("Bearer t")
     );
     // Blank: keep the stored one, so nothing is typed.

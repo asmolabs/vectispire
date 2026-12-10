@@ -10,6 +10,7 @@ use vectispire_crypto::totp::{
 };
 use vectispire_crypto::{Context, EncryptionKey, open};
 use vectispire_domain::instant::Instant;
+use vectispire_domain::secret::Secret;
 
 fn at(seconds: i64) -> Instant {
     Instant::from_unix_millis(seconds * 1000).expect("instant")
@@ -462,7 +463,7 @@ fn what_java_sealed_opens_here_and_only_for_its_account() {
             ),
         };
         assert_eq!(
-            open(&key, sealed, &own).as_deref(),
+            open(&key, sealed, &own).as_ref().map(Secret::expose),
             Some(*plain),
             "{context}"
         );

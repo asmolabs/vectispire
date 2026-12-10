@@ -44,6 +44,7 @@ use vectispire_domain::integrations::IntegrationDisabled;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::pinned_ca::{PinnedCa, Refused, Subject};
 use vectispire_domain::problem::ProblemCode;
+use vectispire_domain::secret::Secret;
 use vectispire_domain::siem::SecurityEventType;
 use vectispire_domain::target::redact_url;
 use vectispire_storage::forges::{self as store, ImportTarget, SnapshotColumn};
@@ -245,7 +246,7 @@ pub async fn create(
     let internal = body.internal_network == Some(true);
     let ca = ca_of(body.ca_pem.as_deref(), state.clock.now())?;
     refuse_for_cloud(address.edition, internal, ca.is_some())?;
-    let token = ForgeToken::parse(body.token.as_deref())?;
+    let token = ForgeToken::parse(body.token.as_ref().map(Secret::expose))?;
     if store::name_taken(&state.db, &name, None).await? {
         return Err(name_taken(&name).into());
     }
@@ -318,7 +319,7 @@ pub async fn replace_token(
     Body(body): Body<vectispire_domain::forges::ForgeTokenReplacement>,
 ) -> ApiResult<Json<ForgeConnectionView>> {
     let mut connection = require(&state, &id).await?;
-    let token = ForgeToken::parse(body.token.as_deref())?;
+    let token = ForgeToken::parse(body.token.as_ref().map(Secret::expose))?;
     let trust = connection.trust(state.clock.now())?;
     let target = stored_target(&connection, connection.internal_network, trust)?;
     let probed = probe_or_refuse(
@@ -411,7 +412,7 @@ pub async fn update(
             &state,
             &caller,
             &target,
-            &opened.plain,
+            opened.plain.expose(),
             Some(connection.id),
             &format!("Forge connection {}: change refused", connection.name),
         )
@@ -422,7 +423,7 @@ pub async fn update(
     // token as it is.
     let resealed = opened.state == SecretState::PreviousKey && state.keys.can_seal();
     if resealed {
-        connection.sealed_token = sealed(&state, &opened.plain, &context).await?;
+        connection.sealed_token = sealed(&state, opened.plain.expose(), &context).await?;
     }
     let previous = std::mem::replace(&mut connection.name, name);
     connection.internal_network = internal;

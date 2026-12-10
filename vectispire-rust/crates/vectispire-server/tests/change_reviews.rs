@@ -105,7 +105,7 @@ async fn read(
     read_project(
         &state().await,
         &target(forge, kind),
-        token.to_owned(),
+        token.into(),
         id,
         branch,
         window(max_changes),

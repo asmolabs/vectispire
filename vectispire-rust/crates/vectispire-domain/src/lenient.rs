@@ -1,0 +1,109 @@
+//! A stored vocabulary read as its enum, **without losing what the enum does not know**.
+//!
+//! A column written by Java — or by hand, or by a version that knew one more value — may hold a spelling no
+//! variant carries. Reading it as the enum alone would drop the row or rewrite the value; reading it as a
+//! `String` and comparing with `wire_name()` everywhere is how a typo compares false forever and no compiler
+//! says so. [`Lenient`] is both: the variant when the stored text is **exactly** its wire spelling, the text
+//! itself otherwise, written back byte for byte. The fingerprint and the stored data are contracts: a value is
+//! never case-folded, trimmed or replaced on its way through.
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::fmt;
+
+/// An enumeration declared by `wire_enum!`: its spelling, both ways, exact.
+pub trait WireEnum: Copy + 'static {
+    fn wire_name(self) -> &'static str;
+    fn from_wire(value: &str) -> Option<Self>;
+}
+
+/// A stored value of `T`'s vocabulary, as it was stored.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Lenient<T> {
+    /// The text was exactly `T`'s wire spelling.
+    Known(T),
+    /// A spelling `T` does not carry — kept, and written back, as it was.
+    Unknown(String),
+}
+
+impl<T: WireEnum> Lenient<T> {
+    /// The stored text read exactly: `Known` only for a wire spelling, byte for byte.
+    #[must_use]
+    pub fn read(stored: impl Into<String> + AsRef<str>) -> Self {
+        T::from_wire(stored.as_ref()).map_or_else(|| Self::Unknown(stored.into()), Self::Known)
+    }
+
+    /// The variant, when the stored text is one.
+    #[must_use]
+    pub const fn known(&self) -> Option<T> {
+        match self {
+            Self::Known(value) => Some(*value),
+            Self::Unknown(_) => None,
+        }
+    }
+
+    /// The text as stored — what a reading that folds case or trims (`Severity::lenient`) starts from.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Known(value) => value.wire_name(),
+            Self::Unknown(text) => text,
+        }
+    }
+
+    /// Whether the stored value is exactly `value`.
+    #[must_use]
+    pub fn is(&self, value: T) -> bool
+    where
+        T: PartialEq,
+    {
+        self.known() == Some(value)
+    }
+}
+
+impl<T> From<T> for Lenient<T> {
+    fn from(value: T) -> Self {
+        Self::Known(value)
+    }
+}
+
+impl<T: WireEnum> fmt::Display for Lenient<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl<T: WireEnum> Serialize for Lenient<T> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de, T: WireEnum> Deserialize<'de> for Lenient<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        String::deserialize(deserializer).map(Self::read)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::issue::Severity;
+
+    #[test]
+    fn a_known_spelling_is_its_variant_and_anything_else_comes_back_as_it_was() {
+        assert_eq!(Lenient::read("high"), Lenient::Known(Severity::High));
+        for stored in ["HIGH", " high", "severe", ""] {
+            let read: Lenient<Severity> = Lenient::read(stored);
+            assert_eq!(read, Lenient::Unknown(stored.to_owned()), "{stored:?}");
+            assert_eq!(read.as_str(), stored);
+            assert_eq!(read.known(), None);
+            let json = serde_json::to_string(&read).expect("json");
+            assert_eq!(json, serde_json::to_string(stored).expect("json"));
+            let back: Lenient<Severity> = serde_json::from_str(&json).expect("read");
+            assert_eq!(back, read, "round trip of {stored:?}");
+        }
+        let known: Lenient<Severity> = serde_json::from_str("\"critical\"").expect("read");
+        assert!(known.is(Severity::Critical));
+        assert_eq!(serde_json::to_string(&known).expect("json"), "\"critical\"");
+    }
+}

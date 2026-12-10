@@ -1,0 +1,6 @@
+{"id":"short-name-0","url":"https://github.com/org/project.git","shortName":"org/project"}
+{"id":"short-name-1","url":"https://token@host/project","shortName":"***@host/project"}
+{"id":"short-name-2","url":"ssh://git@host:2222/team/sub/repo.git/","shortName":"sub/repo.git"}
+{"id":"short-name-3","url":"git@host:team/subgroup/project","shortName":"subgroup/project"}
+{"id":"short-name-4","url":"https://user:pw@gitlab.example/a/b/","shortName":"a/b"}
+{"id":"short-name-5","url":"plain","shortName":"plain"}

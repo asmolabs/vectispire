@@ -12,6 +12,8 @@ use aes_gcm::{Aes256Gcm, Nonce};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use std::fmt;
+use vectispire_domain::secret::Secret;
+use zeroize::Zeroizing;
 
 /// The marker every ciphertext carries; public so a caller can ask "was this ever encrypted"
 /// without attempting a decryption — a lost key and a never-encrypted value both fail to open,
@@ -103,7 +105,10 @@ impl fmt::Debug for Context {
 
 /// Seals `plain` for `context`. An empty value stays empty, as in Java: there is nothing to
 /// protect, and a column that held `""` must keep meaning "not set".
-pub fn seal(
+///
+/// **Crate-private**: a caller seals through [`crate::Keyring::seal`], which uses the current key and no
+/// other — "seal only with the current key" is the type's rule, not a convention at every call site.
+pub(crate) fn seal(
     key: &EncryptionKey,
     plain: &str,
     context: &Context,
@@ -142,24 +147,29 @@ fn seal_with_nonce(
 /// `None` when this key does not open this value — **never an error**. During a rotation failing
 /// with one key is the ordinary path; and a wrong key, a wrong context and an altered value look
 /// alike on purpose, since telling them apart tells an attacker which one they got right.
+///
+/// The plain text is a [`Secret`]: wiped when dropped, and so is the buffer it was decrypted into, even
+/// when it is not UTF-8.
 #[must_use]
-pub fn open(key: &EncryptionKey, sealed: &str, context: &Context) -> Option<String> {
+pub fn open(key: &EncryptionKey, sealed: &str, context: &Context) -> Option<Secret> {
     let combined = STANDARD.decode(sealed.strip_prefix(FORMAT_PREFIX)?).ok()?;
     if combined.len() < NONCE_BYTES + TAG_BYTES {
         return None;
     }
     let (nonce, body) = combined.split_at(NONCE_BYTES);
     let cipher = Aes256Gcm::new(key.material().into());
-    let plain = cipher
-        .decrypt(
-            Nonce::from_slice(nonce),
-            Payload {
-                msg: body,
-                aad: context.0.as_bytes(),
-            },
-        )
-        .ok()?;
-    String::from_utf8(plain).ok()
+    let plain = Zeroizing::new(
+        cipher
+            .decrypt(
+                Nonce::from_slice(nonce),
+                Payload {
+                    msg: body,
+                    aad: context.0.as_bytes(),
+                },
+            )
+            .ok()?,
+    );
+    std::str::from_utf8(&plain).ok().map(Secret::new)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -181,20 +191,11 @@ impl From<SecretState> for vectispire_domain::credentials::EncryptionState {
     }
 }
 
-/// The plain text and which key opened it. `Debug` hides the text.
-#[derive(Clone, PartialEq, Eq)]
+/// The plain text and which key opened it. The text is a [`Secret`]: never printed, wiped on drop.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Decrypted {
-    pub plain: String,
+    pub plain: Secret,
     pub state: SecretState,
-}
-
-impl fmt::Debug for Decrypted {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Decrypted")
-            .field("plain", &"<redacted>")
-            .field("state", &self.state)
-            .finish()
-    }
 }
 
 /// Opens `sealed` with the keyring — [`crate::Keyring::open`]: the current key, then each previous one,
@@ -217,8 +218,8 @@ mod tests {
         let sealed = seal(&key(1), "secret", &Context::git_token("a")).expect("seal");
         assert!(sealed.starts_with(FORMAT_PREFIX));
         assert_eq!(
-            open(&key(1), &sealed, &Context::git_token("a")).as_deref(),
-            Some("secret")
+            open(&key(1), &sealed, &Context::git_token("a")),
+            Some(Secret::new("secret"))
         );
         assert_eq!(open(&key(1), &sealed, &Context::git_token("b")), None);
         assert_eq!(open(&key(2), &sealed, &Context::git_token("a")), None);
@@ -253,8 +254,8 @@ mod tests {
     fn opens_what_the_jvm_sealed() {
         let sealed = "v2:AAAAAAAAAAAAAAAAzFD7rhBPfe7xLYhuknA7swA47XC+Fw==";
         assert_eq!(
-            open(&key(1), sealed, &Context::git_token("a")).as_deref(),
-            Some("secret")
+            open(&key(1), sealed, &Context::git_token("a")),
+            Some(Secret::new("secret"))
         );
         assert_eq!(open(&key(1), sealed, &Context::git_token("b")), None);
     }
@@ -287,7 +288,7 @@ mod tests {
         ];
         for (context, plain, jvm) in cases {
             assert_eq!(seal_with_nonce(&key(1), plain, &context, nonce), jvm);
-            assert_eq!(open(&key(1), jvm, &context).as_deref(), Some(plain));
+            assert_eq!(open(&key(1), jvm, &context), Some(Secret::new(plain)));
         }
     }
 

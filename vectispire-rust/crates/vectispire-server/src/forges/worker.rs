@@ -34,6 +34,7 @@ use vectispire_domain::forges::listing::{
     withheld_organisations,
 };
 use vectispire_domain::forges::{ForgeKind, GITHUB_API_VERSION, policy_of};
+use vectispire_domain::secret::Secret;
 use vectispire_storage::audit::Record;
 use vectispire_storage::forges::{self as store, Ending};
 use vectispire_storage::integrations;
@@ -463,9 +464,12 @@ pub async fn execute(state: &AppState, id: i64, owner: &str) {
     };
     let now = state.clock.now();
     let credential = match target.address.edition.kind() {
-        ForgeKind::Gitlab => vec![("PRIVATE-TOKEN".to_owned(), token)],
+        ForgeKind::Gitlab => vec![("PRIVATE-TOKEN".to_owned(), token.expose().to_owned())],
         ForgeKind::Github => vec![
-            ("Authorization".to_owned(), format!("Bearer {token}")),
+            (
+                "Authorization".to_owned(),
+                format!("Bearer {}", token.expose()),
+            ),
             (
                 "X-GitHub-Api-Version".to_owned(),
                 GITHUB_API_VERSION.to_owned(),
@@ -523,7 +527,7 @@ pub async fn execute(state: &AppState, id: i64, owner: &str) {
 }
 
 /// The connection as stored now, its token opened for this run alone.
-async fn open(state: &AppState, connection: Uuid) -> Result<(Target, String), Stop> {
+async fn open(state: &AppState, connection: Uuid) -> Result<(Target, Secret), Stop> {
     let stored = store::connection(&state.db, connection)
         .await?
         .ok_or(Stop::Pager(PagerFailure::LeaseLost))?;

@@ -7,6 +7,7 @@
 
 use crate::api_key::ApiKeyScope;
 use crate::instant::{Duration, Instant};
+use crate::secret::Secret;
 use crate::target::{ScanTarget, TargetKind};
 use crate::text::{is_java_whitespace, java_trim};
 use serde::{Deserialize, Serialize};
@@ -202,7 +203,7 @@ pub struct ApiKeySummary {
 #[serde(rename_all = "camelCase")]
 pub struct IssuedKey {
     pub key: ApiKeySummary,
-    pub secret: String,
+    pub secret: Secret,
 }
 
 /// A target a key may be restricted to, named.

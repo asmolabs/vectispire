@@ -17,6 +17,7 @@ use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_domain::api_key::ApiKeyScope;
 use vectispire_domain::api_key_admin::{ApiKeySummary, KeyRequest, KeyTargets};
+use vectispire_domain::secret::Secret;
 use vectispire_domain::target::TargetKind;
 
 /// The scopes this screen issues: every one but the agent's.
@@ -211,7 +212,7 @@ pub fn ApiKeys() -> Element {
     let targets = use_api(move |api, token| async move { api.key_targets(&token).await });
     let mut error = use_signal(|| None::<String>);
     // The secret, and nothing else holds it.
-    let mut secret = use_signal(|| None::<String>);
+    let mut secret = use_signal(|| None::<Secret>);
     let mut revoking = use_signal(|| None::<ApiKeySummary>);
     let refused = move |what: Text, failure: &ApiFailure| {
         format!("{} {}", what.get(l), failure_text(l, failure))

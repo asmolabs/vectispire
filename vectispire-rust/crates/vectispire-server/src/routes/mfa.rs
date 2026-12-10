@@ -31,6 +31,7 @@ use vectispire_domain::mfa::{
     MfaEnabled, MfaInputError, MfaSetup, MfaVerifyRequest, Presented, sentences,
 };
 use vectispire_domain::problem::ProblemCode;
+use vectispire_domain::secret::Secret;
 use vectispire_domain::session::{Assurance, Standing};
 use vectispire_domain::siem::SecurityEventType;
 use vectispire_domain::text::java_trim;
@@ -57,7 +58,7 @@ const ACCOUNT_MISSING: &str = "Account not found.";
 
 /// What a sign-in owes once the password is right: a challenge, or the refusal that stands in its place.
 pub(super) enum Challenge {
-    Issued(String),
+    Issued(Secret),
     /// The account's second factor is locked for this long: no challenge.
     Locked(vectispire_domain::instant::Duration),
     /// Ten thousand challenges already wait: refused rather than grown. Transient by construction.
@@ -116,7 +117,7 @@ pub async fn verify(
     Body(body): Body<MfaVerifyRequest>,
 ) -> ApiResult<Json<LoginResponse>> {
     let presented = Presented::try_from(body)?;
-    let key = vectispire_crypto::session_hash_of(&presented.token);
+    let key = vectispire_crypto::session_hash_of(presented.token.expose());
     let now = state.clock.now();
     let Some(challenge) = store::challenge(&state.db, &key)
         .await?
@@ -152,7 +153,7 @@ pub async fn verify(
         store::discard(&state.db, &key).await?;
         return Err(ApiError::throttled(ProblemCode::RateLimited, wait));
     }
-    if !code_matches(&state, &account, &presented.code).await? {
+    if !code_matches(&state, &account, presented.code.expose()).await? {
         // The reservation stays: it is this failure. The challenge dies on its last try — leaving it
         // alive is what turns six digits into a five-minute exhaustive search.
         let locked = state
@@ -265,7 +266,7 @@ pub(super) async fn code_matches(
     {
         let opened = state.keys.open(secret, &secret_context).await;
         if opened.state != SecretState::Unreadable
-            && let Some(step) = totp::matching_step(&opened.plain, cleaned, now)
+            && let Some(step) = totp::matching_step(opened.plain.expose(), cleaned, now)
             // A right code already used is refused like a wrong one: it is the replay.
             && store::advance_step(&state.db, account.id, step).await?
         {
@@ -280,17 +281,22 @@ pub(super) async fn code_matches(
     if opened.state == SecretState::Unreadable {
         return Ok(false);
     }
-    let held = mfa::split_backup_codes(&opened.plain);
+    let held = mfa::split_backup_codes(opened.plain.expose());
     let Some(position) = totp::backup_code_position(&held, cleaned) else {
         return Ok(false);
     };
-    let remaining: Vec<String> = held
+    let remaining: Vec<Secret> = held
         .iter()
         .enumerate()
         .filter(|(index, _)| *index != position)
-        .map(|(_, code)| (*code).to_owned())
+        .map(|(_, code)| Secret::new(*code))
         .collect();
-    let replacement = sealed(state, &mfa::join_backup_codes(&remaining), &codes_context).await?;
+    let replacement = sealed(
+        state,
+        mfa::join_backup_codes(&remaining).expose(),
+        &codes_context,
+    )
+    .await?;
     // Spent only if the codes are still the ones read: otherwise another sign-in spent one meanwhile —
     // perhaps this one — and a second success would be one code accepted twice.
     if !store::replace_backup_codes(&state.db, account.id, &stored, &replacement, now).await? {
@@ -333,7 +339,7 @@ async fn reseal(
     }
     // A re-seal Vault does not answer leaves the value as it is — it still opens — rather than refuse the
     // sign-in it rides on; the next one tries again.
-    let resealed = match state.keys.seal(&opened.plain, context).await {
+    let resealed = match state.keys.seal(opened.plain.expose(), context).await {
         Ok(resealed) => resealed,
         Err(failure) => {
             tracing::warn!(%failure, account, "the second factor was not re-sealed; it stays as it was");
@@ -357,9 +363,13 @@ async fn reseal(
 /// `POST /api/v1/auth/mfa/setup`: a new secret and the URI an app scans. Nothing is stored: the secret
 /// comes back with `/enable`, proved by a code.
 pub async fn setup(caller: Caller<Enrolling>) -> ApiResult<Json<MfaSetup>> {
-    let secret = totp::generate_secret().map_err(|e| ApiError::internal(&e))?;
+    let secret = Secret::new(totp::generate_secret().map_err(|e| ApiError::internal(&e))?);
     Ok(Json(MfaSetup {
-        qr_code_uri: totp::otpauth_uri(&caller.account.username, &secret, ISSUER),
+        qr_code_uri: Secret::new(totp::otpauth_uri(
+            &caller.account.username,
+            secret.expose(),
+            ISSUER,
+        )),
         secret,
         issuer: ISSUER.to_owned(),
     }))
@@ -431,18 +441,26 @@ pub async fn enable(
     if account.mfa_enabled {
         return Err(EnrolmentRefusal::AlreadyEnabled.into());
     }
-    let bits = totp::key_bits(&enrolment.secret);
+    let bits = totp::key_bits(enrolment.secret.expose());
     if (1..MIN_KEY_BITS).contains(&bits) {
         return Err(EnrolmentRefusal::WeakSecret.into());
     }
-    let step = totp::matching_step(&enrolment.secret, &enrolment.code, now)
+    let step = totp::matching_step(enrolment.secret.expose(), enrolment.code.expose(), now)
         .ok_or(EnrolmentRefusal::WrongCode)?;
-    let codes = totp::backup_codes(totp::BACKUP_CODES).map_err(|e| ApiError::internal(&e))?;
-    let sealed_secret =
-        sealed(&state, &enrolment.secret, &Context::totp_secret(account.id)).await?;
+    let codes: Vec<Secret> = totp::backup_codes(totp::BACKUP_CODES)
+        .map_err(|e| ApiError::internal(&e))?
+        .into_iter()
+        .map(Secret::new)
+        .collect();
+    let sealed_secret = sealed(
+        &state,
+        enrolment.secret.expose(),
+        &Context::totp_secret(account.id),
+    )
+    .await?;
     let sealed_codes = sealed(
         &state,
-        &mfa::join_backup_codes(&codes),
+        mfa::join_backup_codes(&codes).expose(),
         &Context::mfa_backup_codes(account.id),
     )
     .await?;
@@ -509,7 +527,7 @@ pub async fn disable(
     if let Some(wait) = reservation.retry_after {
         return Err(ApiError::throttled(ProblemCode::RateLimited, wait));
     }
-    if !code_matches(&state, account, &code).await? {
+    if !code_matches(&state, account, code.expose()).await? {
         // The reservation stays: it is this failure.
         return Err(ApiError::bad_request(DISABLE_REFUSED));
     }

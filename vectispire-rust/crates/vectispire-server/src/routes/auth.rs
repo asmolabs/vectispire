@@ -25,6 +25,7 @@ use vectispire_domain::mfa::sentences as mfa_sentences;
 use vectispire_domain::oidc;
 use vectispire_domain::password_policy::PasswordContext;
 use vectispire_domain::problem::ProblemCode;
+use vectispire_domain::secret::Secret;
 use vectispire_domain::session::{Assurance, HANDOFF_LIFETIME, Standing};
 use vectispire_domain::siem::SecurityEventType;
 use vectispire_domain::text::is_java_blank;
@@ -37,7 +38,7 @@ pub(super) fn summary(account: &Account, assurance: Assurance) -> UserSummary {
     UserSummary {
         username: account.username.clone(),
         display_name: account.display_name.clone(),
-        role: account.role.wire_name().to_owned(),
+        role: account.role,
         must_change_password: account.must_change_password,
         mfa_enabled: account.mfa_enabled,
         second_factor_required: Standing::of(account.role, account.mfa_enabled, assurance)
@@ -121,7 +122,7 @@ pub async fn login(
         }
         None => false,
     };
-    let code = body.mfa_code.filter(|code| !is_java_blank(code));
+    let code = body.mfa_code.filter(|code| !is_java_blank(code.expose()));
     if over_budget && code.is_none() {
         let wait = reservation.budget.unwrap_or(WINDOW);
         state.throttle.release(db, reservation).await?;
@@ -149,7 +150,7 @@ pub async fn login(
     if over_budget {
         let opened = match (&authenticated, &code) {
             (Some(account), Some(code)) if account.mfa_enabled => {
-                code_sent_with_password(&state, account, code, &client).await?
+                code_sent_with_password(&state, account, code.expose(), &client).await?
             }
             _ => false,
         };
@@ -349,7 +350,7 @@ async fn code_sent_with_password(
 
 /// A session just opened: the token — its only copy, the row holds the hash — and when it ends.
 pub(super) struct Issued {
-    pub token: String,
+    pub token: Secret,
     pub expires_at: vectispire_domain::instant::Instant,
 }
 
@@ -527,7 +528,7 @@ pub async fn change_password(
     }
     // Proving who one is: a stolen session alone does not change the password.
     let proved = match state
-        .verify_password(current.expose().to_owned(), account.password_hash.clone())
+        .verify_password(current.clone().into_secret(), account.password_hash.clone())
         .await
     {
         Ok(proved) => proved,
@@ -559,7 +560,7 @@ pub async fn change_password(
         &PasswordContext::new(&state.brand, &account.username),
     )?;
 
-    let hash = state.hash_password(next.into_inner()).await?;
+    let hash = state.hash_password(next.into_secret()).await?;
     let revoked = users::change_own_password(
         &state.db,
         account.id,

@@ -26,7 +26,7 @@ fn Host(props: HostProps) -> Element {
         user: UserSummary {
             username: "admin".into(),
             display_name: None,
-            role: "SUPERUSER".into(),
+            role: vectispire_domain::role::Role::Superuser,
             must_change_password: props.screen != "enrol",
             mfa_enabled: false,
             second_factor_required: props.screen == "enrol",
@@ -847,7 +847,7 @@ fn a_secret_is_shown_once_behind_its_warning() {
     #[allow(non_snake_case)]
     fn Shown(props: LangProps) -> Element {
         rsx! { SecretOnce { lang: props.lang, title: "API Key Created".to_owned(),
-        warning: "Save this token now.".to_owned(), secret: "vsk_ab12.secret".to_owned(), on_dismiss: move |()| {} } }
+        warning: "Save this token now.".to_owned(), secret: "vsk_ab12.secret".into(), on_dismiss: move |()| {} } }
     }
     let en = render_with(Lang::En, Shown);
     assert!(

@@ -13,6 +13,7 @@
 use crate::state::AppState;
 use vectispire_domain::account::{InvalidPassword, InvalidUsername, NewPassword, Username};
 use vectispire_domain::password_policy::PasswordContext;
+use vectispire_domain::secret::Secret;
 use vectispire_storage::{StorageError, users};
 
 /// Why the bootstrap account was not created; the start stops on it.
@@ -45,7 +46,7 @@ pub enum Bootstrapped {
 pub async fn first_account(
     state: &AppState,
     username: &str,
-    password: String,
+    password: Secret,
 ) -> Result<Bootstrapped, BootstrapRefused> {
     let username = Username::try_from(username).map_err(BootstrapRefused::Username)?;
     if users::count(&state.db).await? > 0 {
@@ -57,7 +58,7 @@ pub async fn first_account(
     )
     .map_err(BootstrapRefused::Password)?;
     let hash = state
-        .hash_password(password.into_inner())
+        .hash_password(password.into_secret())
         .await
         .map_err(|_| BootstrapRefused::Hash)?;
     if users::create_first(&state.db, &username, &hash, state.clock.now()).await? {

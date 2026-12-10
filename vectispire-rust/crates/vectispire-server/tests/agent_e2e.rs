@@ -97,12 +97,12 @@ impl Plane {
             .await
             .expect("repository");
         let ssh_key = "5d2c1a52-6a0e-4a35-9a43-0d3c2b1a0001";
-        let sealed = vectispire_crypto::seal(
-            &test_key(),
-            DEPLOY_KEY,
-            &vectispire_crypto::Context::ssh_private_key(ssh_key),
-        )
-        .expect("seal");
+        let sealed = vectispire_crypto::Keyring::from(test_key())
+            .seal(
+                DEPLOY_KEY,
+                &vectispire_crypto::Context::ssh_private_key(ssh_key),
+            )
+            .expect("seal");
         fixtures::execute(&db, &format!("insert into t_ssh_key (id, name, private_key, created_at) values ('{ssh_key}', 'deploy', '{sealed}', '2026-06-01 12:00:00')"))
             .await
             .expect("ssh key");
@@ -311,7 +311,13 @@ async fn the_agent_claims_beats_opens_its_credential_and_its_signed_result_compl
     let seen = agent.executor().seen();
     assert_eq!(seen.len(), 1);
     assert_eq!((seen[0].scan_id, seen[0].attempt), (plane.scan, 1));
-    assert_eq!(seen[0].deployment_key.as_deref(), Some(DEPLOY_KEY));
+    assert_eq!(
+        seen[0]
+            .deployment_key
+            .as_ref()
+            .map(vectispire_domain::secret::Secret::expose),
+        Some(DEPLOY_KEY)
+    );
     assert_eq!(
         seen[0].rule_files,
         Some(1),

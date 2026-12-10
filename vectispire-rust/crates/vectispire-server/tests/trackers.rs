@@ -18,7 +18,7 @@ use http_body_util::BodyExt as _;
 use serde_json::{Value, json};
 use std::net::SocketAddr;
 use tower::ServiceExt as _;
-use vectispire_crypto::{Context, EncryptionKey, seal};
+use vectispire_crypto::{Context, EncryptionKey};
 use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::role::Role;
 use vectispire_server::clock::Clock;
@@ -192,7 +192,9 @@ impl App {
             ("ticket_project", "group/proj".to_owned()),
             (
                 "ticket_token",
-                seal(&key(), TOKEN, &Context::ticket_token()).expect("seal"),
+                vectispire_crypto::Keyring::from(key())
+                    .seal(TOKEN, &Context::ticket_token())
+                    .expect("seal"),
             ),
         ] {
             settings::put(&self.db, key, &value).await.expect("setting");
@@ -953,7 +955,9 @@ async fn tracker(app: &App, provider: &str, origin: &str, project: &str, user: O
         ("ticket_user", user.unwrap_or_default().to_owned()),
         (
             "ticket_token",
-            seal(&key(), TOKEN, &Context::ticket_token()).expect("seal"),
+            vectispire_crypto::Keyring::from(key())
+                .seal(TOKEN, &Context::ticket_token())
+                .expect("seal"),
         ),
     ] {
         settings::put(&app.db, key, &value).await.expect("setting");

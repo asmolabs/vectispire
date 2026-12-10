@@ -242,7 +242,7 @@ fn Shell() -> Element {
             session.set(None);
         });
     };
-    let groups = menu(l, signed_in.role());
+    let groups = menu(l, Some(signed_in.role()));
     let toggle = if open() {
         ShellWords::MenuClose
     } else {

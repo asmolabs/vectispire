@@ -8,6 +8,7 @@
 //! the Java records mixed them — because existing clients (pipelines, the CLI) read them.
 
 use crate::instant::Instant;
+use crate::secret::Secret;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -20,9 +21,9 @@ pub struct LoginRequest {
     #[serde(default)]
     pub username: Option<String>,
     #[serde(default)]
-    pub password: Option<String>,
+    pub password: Option<Secret>,
     #[serde(default)]
-    pub mfa_code: Option<String>,
+    pub mfa_code: Option<Secret>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,7 +32,7 @@ pub struct UserSummary {
     pub username: String,
     #[serde(default)]
     pub display_name: Option<String>,
-    pub role: String,
+    pub role: crate::role::Role,
     pub must_change_password: bool,
     pub mfa_enabled: bool,
     /// An administrator signed in without a second factor: this session may enrol one and sign out,
@@ -42,32 +43,27 @@ pub struct UserSummary {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LoginResponse {
+    /// The session's bearer token, the only time it is sent.
     #[serde(default)]
-    pub token: Option<String>,
+    pub token: Option<Secret>,
     #[serde(rename = "expiresAt", default)]
     pub expires_at: Option<Instant>,
     #[serde(default)]
     pub user: Option<UserSummary>,
     pub mfa_required: bool,
     #[serde(default)]
-    pub mfa_token: Option<String>,
+    pub mfa_token: Option<Secret>,
 }
 
 /// `POST /auth/change-password`: a screen's route, so the interface's spelling — `camelCase`, as its answer
 /// ([`PasswordChanged`]). **Both members are required**: Java read an absent one as `""` and answered a body
 /// sent without the current password "Current password is incorrect", a 401 and a try of the throttle's
-/// budget; here it is the 400 of a body that is not this route's shape. `Debug` never shows either password.
-#[derive(Clone, Serialize, Deserialize)]
+/// budget; here it is the 400 of a body that is not this route's shape.
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChangePasswordRequest {
-    pub current_password: String,
-    pub new_password: String,
-}
-
-impl std::fmt::Debug for ChangePasswordRequest {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("ChangePasswordRequest(<redacted>)")
-    }
+    pub current_password: Secret,
+    pub new_password: Secret,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

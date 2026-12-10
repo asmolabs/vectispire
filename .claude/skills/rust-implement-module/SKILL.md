@@ -57,11 +57,20 @@ A route Java opens to an API key that is missing from the list is a missing cont
 
 For every calculation whose output is stored, hashed, signed, or written in an external answer:
 
-1. add the case to `vectispire-rust/parity/Golden.java` (JDK only, no classpath: copy the few lines of
-   the Java method you need), with edge inputs — Unicode, empty versus absent, a value on the second;
-2. `java vectispire-rust/parity/Golden.java`;
-3. paste the values into the crate's `tests/java_parity.rs`, saying they came from the JVM.
+1. add the case to a driver in `vectispire-rust/parity/` (`Golden.java`, or the one of its area; JDK only, no
+   classpath: copy the few lines of the Java method you need), with edge inputs — Unicode, empty versus absent,
+   a value on the second. The driver **writes** the case through `parity/Jsonl.java` into the crate's
+   `tests/golden/<name>.jsonl`: one case per line, a stable readable `id`, every input and every expected
+   output a **named** field (`out.add("seeded-007", "posture", …, "documentSha256", …)`), a document the JVM
+   wrote embedded with `Jsonl.raw` so the test compares it byte for byte;
+2. `java vectispire-rust/parity/<Driver>.java` — it rewrites its files; `git diff` shows what moved;
+3. the test reads the file with `include_str!` into a `#[derive(Deserialize)] #[serde(deny_unknown_fields)]`
+   struct and runs every case through `golden::run` (`tests/golden/mod.rs`), recording each comparison in
+   `Diffs`, and pins the number of cases. A divergence fails once, naming each case by its `id` with the field
+   and both values.
 
+**Never paste a value into a test, and never edit a `.jsonl` by hand**: a value typed in is a value nobody can
+regenerate, and a tuple `(bool, i64, u64, bool, &[Row])` explained by a comment is a value nobody can review.
 Never derive the expected value from the Rust formula, nor from your reading of the Java one. **Run the
 generator in an English locale** (`java -Duser.language=en -Duser.country=US …`) and say so: `String.format`,
 `%.1f` and friends write the JVM's default locale — a French machine prints `2,3` where the control plane's

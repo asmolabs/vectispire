@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use vectispire_crypto::{EncryptionKey, Keyring};
 use vectispire_domain::git_hosts::GitHostAllowlist;
 use vectispire_domain::outbound::{self, Unreadable};
+use vectispire_domain::secret::Secret;
 use vectispire_domain::text::is_java_whitespace;
 
 #[derive(thiserror::Error)]
@@ -50,7 +51,8 @@ pub struct Config {
     /// `VECTISPIRE_ENCRYPTION_KMS_TYPE=vault` and its settings: Vault Transit seals, the keys above only open
     /// what they sealed before ([`crate::kms`]). `None`: the local keys hold custody.
     pub vault: Option<crate::kms::VaultSettings>,
-    pub bootstrap: Option<(String, String)>,
+    /// `VECTISPIRE_BOOTSTRAP_USERNAME` and `VECTISPIRE_BOOTSTRAP_PASSWORD`, the password a [`Secret`].
+    pub bootstrap: Option<(String, Secret)>,
     /// The built interface (`dx build`), served with the API on one origin.
     pub ui_dir: Option<PathBuf>,
     pub scanning: crate::state::Scanning,
@@ -103,7 +105,7 @@ impl std::fmt::Debug for Config {
             .field("pipeline", &self.pipeline)
             .field("keys", &self.keys)
             .field("vault", &self.vault)
-            .field("bootstrap", &self.bootstrap.as_ref().map(|(user, _)| user))
+            .field("bootstrap", &self.bootstrap)
             .field("ui_dir", &self.ui_dir)
             .field("outbound", &self.outbound)
             .field("scim", &self.scim)
@@ -154,7 +156,7 @@ impl Config {
             secret("VECTISPIRE_BOOTSTRAP_PASSWORD"),
         ) {
             (Some(user), Some(password)) if !user.is_empty() && !password.is_empty() => {
-                Some((user, password))
+                Some((user, Secret::new(password)))
             }
             _ => None,
         };

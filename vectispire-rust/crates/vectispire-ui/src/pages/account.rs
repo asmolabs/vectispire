@@ -17,26 +17,17 @@ use crate::i18n::access::AccessWords;
 use crate::session::{Session, SessionNotice, use_notice, use_session};
 use dioxus::prelude::*;
 use vectispire_domain::mfa::MfaSetup;
+use vectispire_domain::secret::Secret;
 
 /// Where the enrolment stands.
-#[derive(Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Enrolment {
     /// Nothing asked yet.
     Idle,
     /// A secret handed out, waiting for the password and the first code.
     Scanning(MfaSetup),
     /// Turned on: the backup codes, shown this once.
-    Codes(Vec<String>),
-}
-
-impl std::fmt::Debug for Enrolment {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Idle => f.write_str("Idle"),
-            Self::Scanning(_) => f.write_str("Scanning(<secret>)"),
-            Self::Codes(codes) => write!(f, "Codes({})", codes.len()),
-        }
-    }
+    Codes(Vec<Secret>),
 }
 
 /// The secret in groups of four, as an app's manual entry reads it best.
@@ -83,7 +74,7 @@ pub fn SecondFactorPanel(
                     div { class: "secret-once", role: "alert",
                         p { strong { {AccessWords::BackupWarning.get(l)} } }
                         ul { class: "backup-codes",
-                            for c in codes.iter() { li { key: "{c}", code { "{c}" } } }
+                            for (i, c) in codes.iter().enumerate() { li { key: "{i}", code { {c.expose().to_owned()} } } }
                         }
                         button { r#type: "button", onclick: move |_| on_done.call(()), {AccessWords::BackupDone.get(l)} }
                     }
@@ -97,8 +88,8 @@ pub fn SecondFactorPanel(
                             code.set(String::new());
                         },
                         p { {AccessWords::MfaScan.get(l)} }
-                        p { {AccessWords::MfaSecret.get(l)} ": " code { class: "secret", {grouped(&setup.secret)} } }
-                        p { {AccessWords::MfaLink.get(l)} ": " code { class: "secret", "{setup.qr_code_uri}" } }
+                        p { {AccessWords::MfaSecret.get(l)} ": " code { class: "secret", {grouped(setup.secret.expose())} } }
+                        p { {AccessWords::MfaLink.get(l)} ": " code { class: "secret", {setup.qr_code_uri.expose().to_owned()} } }
                         label { {AccessWords::MfaPassword.get(l)}
                             input { r#type: "password", autocomplete: "current-password", required: true,
                                 value: "{password}", oninput: move |e| password.set(e.value()) } }
@@ -191,7 +182,7 @@ fn OwnSecondFactor(lang: Lang) -> Element {
             let api = api.clone();
             spawn(async move {
                 match api
-                    .mfa_enable(&token(), password, setup.secret.clone(), code)
+                    .mfa_enable(&token(), password.into(), setup.secret.clone(), code.into())
                     .await
                 {
                     Ok(enabled) => {
@@ -215,7 +206,7 @@ fn OwnSecondFactor(lang: Lang) -> Element {
     let disable = move |code: String| {
         let api = api.clone();
         spawn(async move {
-            match api.mfa_disable(&token(), code).await {
+            match api.mfa_disable(&token(), code.into()).await {
                 Ok(_) => {
                     error.set(None);
                     mark(false);

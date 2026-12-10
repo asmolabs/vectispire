@@ -11,6 +11,7 @@ use dioxus::prelude::*;
 use vectispire_domain::api_key_admin::KeyTargets;
 use vectispire_domain::grants::{Grant, GrantKind, TargetGrant};
 use vectispire_domain::role::Role;
+use vectispire_domain::secret::Secret;
 
 #[must_use]
 pub(crate) const fn role_label(lang: Lang, role: Role) -> &'static str {
@@ -108,14 +109,14 @@ pub fn SecretOnce(
     lang: Lang,
     title: String,
     warning: String,
-    secret: String,
+    secret: Secret,
     on_dismiss: EventHandler<()>,
 ) -> Element {
     rsx! {
         aside { class: "secret", role: "alert",
             h2 { "{title}" }
             p { class: "warning", strong { "{warning}" } }
-            code { "{secret}" }
+            code { {secret.expose().to_owned()} }
             button { r#type: "button", onclick: move |_| on_dismiss.call(()), {Text::CommonClose.get(lang)} }
         }
     }

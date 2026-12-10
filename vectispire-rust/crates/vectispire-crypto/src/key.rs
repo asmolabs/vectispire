@@ -6,7 +6,8 @@ use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use std::fmt;
 use subtle::ConstantTimeEq;
 use unicode_normalization::UnicodeNormalization;
-use zeroize::{Zeroize, ZeroizeOnDrop};
+use vectispire_domain::secret::Secret;
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 pub const LENGTH_BYTES: usize = 32;
 
@@ -54,7 +55,8 @@ impl EncryptionKey {
         if let Some(material) = decode_exact_key(secret) {
             return Ok(Self { material });
         }
-        let password: String = secret.nfkc().collect();
+        // The normalised passphrase is the key's whole input: wiped as soon as scrypt has read it.
+        let password: Zeroizing<String> = Zeroizing::new(secret.nfkc().collect());
         let params = scrypt::Params::new(SCRYPT_LOG_N, SCRYPT_R, SCRYPT_P, LENGTH_BYTES)
             .map_err(|e| KeyError::Derivation(e.to_string()))?;
         let mut material = [0_u8; LENGTH_BYTES];
@@ -71,11 +73,13 @@ impl EncryptionKey {
     #[must_use]
     pub fn refusal_as_current_key(secret: &str) -> Option<String> {
         let trimmed = java_trim(secret);
-        let letters: String = trimmed
-            .nfkc()
-            .flat_map(char::to_lowercase)
-            .filter(|c| c.is_alphanumeric())
-            .collect();
+        let letters: Zeroizing<String> = Zeroizing::new(
+            trimmed
+                .nfkc()
+                .flat_map(char::to_lowercase)
+                .filter(|c| c.is_alphanumeric())
+                .collect(),
+        );
         if PLACEHOLDERS.iter().any(|p| letters.contains(p)) {
             return Some("it is a template's placeholder, published with the template".to_owned());
         }
@@ -91,11 +95,13 @@ impl EncryptionKey {
         })
     }
 
-    /// A fresh key in the recommended form, ready for `ENCRYPTION_KEY`.
-    pub fn generate() -> Result<String, rand_core::Error> {
-        let mut material = zeroize::Zeroizing::new([0_u8; LENGTH_BYTES]);
+    /// A fresh key in the recommended form, ready for `ENCRYPTION_KEY` — a [`Secret`], wiped once printed.
+    pub fn generate() -> Result<Secret, rand_core::Error> {
+        let mut material = Zeroizing::new([0_u8; LENGTH_BYTES]);
         crate::token::fill_random(material.as_mut())?;
-        Ok(base64::engine::general_purpose::STANDARD.encode(material.as_ref()))
+        Ok(Secret::new(
+            base64::engine::general_purpose::STANDARD.encode(material.as_ref()),
+        ))
     }
 
     pub(crate) const fn material(&self) -> &[u8; LENGTH_BYTES] {
@@ -152,12 +158,16 @@ mod tests {
     #[test]
     fn a_generated_key_is_used_as_is() {
         let encoded = EncryptionKey::generate().expect("random");
-        let key = EncryptionKey::derive(&encoded).expect("key");
+        let key = EncryptionKey::derive(encoded.expose()).expect("key");
         let raw = base64::engine::general_purpose::STANDARD
-            .decode(&encoded)
+            .decode(encoded.expose())
             .expect("b64");
         assert_eq!(key.material().as_slice(), raw.as_slice());
-        assert_eq!(EncryptionKey::refusal_as_current_key(&encoded), None);
+        assert_eq!(
+            EncryptionKey::refusal_as_current_key(encoded.expose()),
+            None
+        );
+        vectispire_domain::secret::assert_redacted(&encoded, encoded.expose());
         assert_eq!(format!("{key:?}"), "EncryptionKey[32 bytes]");
     }
 

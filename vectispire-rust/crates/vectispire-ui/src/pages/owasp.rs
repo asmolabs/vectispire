@@ -153,7 +153,7 @@ pub fn OwaspCoverage() -> Element {
     let api = use_context::<Api>();
     let token = move || session().map(|s| s.token).unwrap_or_default();
     let leads = session()
-        .and_then(|s| s.role())
+        .map(|s| s.role())
         .is_some_and(Role::can_write_governance);
     let mut scope = use_signal(OwaspScope::default);
     let tree = use_api(move |api, token| async move { api.solution_tree(&token).await });
@@ -328,7 +328,7 @@ pub fn OwaspReport(id: i64) -> Element {
     let api = use_context::<Api>();
     let token = move || session().map(|s| s.token).unwrap_or_default();
     let acts = session()
-        .and_then(|s| s.role())
+        .map(|s| s.role())
         .is_some_and(Role::can_cause_effects);
     let mut report = use_api(move |api, token| async move { api.owasp_report(&token, id).await });
     let mut asking = use_signal(|| false);

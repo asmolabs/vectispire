@@ -209,18 +209,18 @@ impl Plane {
 
     /// The repository's deployment key and HTTPS token, sealed at rest as the credentials screen stores them.
     async fn credentials(&self, repository: i64) {
-        let key = vectispire_crypto::seal(
-            &test_key(),
-            DEPLOY_KEY,
-            &vectispire_crypto::Context::ssh_private_key(SSH_KEY),
-        )
-        .expect("seal");
-        let token = vectispire_crypto::seal(
-            &test_key(),
-            HTTPS_TOKEN,
-            &vectispire_crypto::Context::git_token(TOKEN_ID),
-        )
-        .expect("seal");
+        let key = vectispire_crypto::Keyring::from(test_key())
+            .seal(
+                DEPLOY_KEY,
+                &vectispire_crypto::Context::ssh_private_key(SSH_KEY),
+            )
+            .expect("seal");
+        let token = vectispire_crypto::Keyring::from(test_key())
+            .seal(
+                HTTPS_TOKEN,
+                &vectispire_crypto::Context::git_token(TOKEN_ID),
+            )
+            .expect("seal");
         self.sql(&format!("insert into t_ssh_key (id, name, private_key, created_at) values ('{SSH_KEY}', 'deploy', '{key}', '2026-06-01 12:00:00')")).await;
         self.sql(&format!("insert into t_git_token (id, name, host, username, token, created_at) values ('{TOKEN_ID}', 'ci', 'gitlab.example.org', 'oauth2', '{token}', '2026-06-01 12:00:00')")).await;
         self.sql(&format!(
@@ -424,8 +424,20 @@ async fn the_worker_runs_the_whole_task_with_its_credentials_in_the_clear_and_it
     assert_eq!(seen.len(), 1);
     assert_eq!(seen[0].scan_id, scan);
     assert_eq!(seen[0].attempt, 1);
-    assert_eq!(seen[0].deployment_key.as_deref(), Some(DEPLOY_KEY));
-    assert_eq!(seen[0].https_token.as_deref(), Some(HTTPS_TOKEN));
+    assert_eq!(
+        seen[0]
+            .deployment_key
+            .as_ref()
+            .map(vectispire_domain::secret::Secret::expose),
+        Some(DEPLOY_KEY)
+    );
+    assert_eq!(
+        seen[0]
+            .https_token
+            .as_ref()
+            .map(vectispire_domain::secret::Secret::expose),
+        Some(HTTPS_TOKEN)
+    );
     assert_eq!(
         seen[0].rule_files,
         Some(2),
@@ -634,12 +646,12 @@ async fn a_task_this_control_plane_will_not_build_fails_the_scan_for_good_unrun(
     let elsewhere =
         vectispire_crypto::EncryptionKey::derive("BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=")
             .expect("key");
-    let sealed = vectispire_crypto::seal(
-        &elsewhere,
-        DEPLOY_KEY,
-        &vectispire_crypto::Context::ssh_private_key(SSH_KEY),
-    )
-    .expect("seal");
+    let sealed = vectispire_crypto::Keyring::from(elsewhere)
+        .seal(
+            DEPLOY_KEY,
+            &vectispire_crypto::Context::ssh_private_key(SSH_KEY),
+        )
+        .expect("seal");
     plane
         .sql(&format!(
             "update t_ssh_key set private_key = '{sealed}' where id = '{SSH_KEY}'"

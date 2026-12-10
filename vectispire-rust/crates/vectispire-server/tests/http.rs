@@ -2466,12 +2466,9 @@ impl App {
         id: &str,
         key: &vectispire_crypto::EncryptionKey,
     ) {
-        let sealed = vectispire_crypto::seal(
-            key,
-            DEPLOY_KEY,
-            &vectispire_crypto::Context::ssh_private_key(id),
-        )
-        .expect("seal");
+        let sealed = vectispire_crypto::Keyring::from(key.clone())
+            .seal(DEPLOY_KEY, &vectispire_crypto::Context::ssh_private_key(id))
+            .expect("seal");
         fixtures::execute(&self.db, &format!("insert into t_ssh_key (id, name, private_key, created_at) values ('{id}', 'deploy', '{sealed}', '2026-06-01 12:00:00')"))
             .await
             .expect("key");
@@ -2661,12 +2658,9 @@ async fn a_repository_task_is_refused_for_good_when_its_url_or_credential_cannot
     let (tokened, tokened_scan) = app
         .repository_scan("https://gitlab.example.org/team/api.git", 20)
         .await;
-    let token = vectispire_crypto::seal(
-        &test_key(),
-        "glpat-secret",
-        &vectispire_crypto::Context::git_token("t1"),
-    )
-    .expect("seal");
+    let token = vectispire_crypto::Keyring::from(test_key())
+        .seal("glpat-secret", &vectispire_crypto::Context::git_token("t1"))
+        .expect("seal");
     fixtures::execute(&app.db, &format!("insert into t_git_token (id, name, host, username, token, created_at) values ('t1', 'ci', 'gitlab.example.org', 'oauth2', '{token}', '2026-06-01 12:00:00')")).await.expect("token");
     fixtures::execute(
         &app.db,

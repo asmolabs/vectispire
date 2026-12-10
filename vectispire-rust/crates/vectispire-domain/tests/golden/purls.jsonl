@@ -1,0 +1,26 @@
+{"id":"purl-00","purl":"pkg:rpm/redhat/openssl@3.5.1?arch=x86_64","normalized":"pkg:rpm/redhat/openssl"}
+{"id":"purl-01","purl":"pkg:npm/lodash@4.17.21","normalized":"pkg:npm/lodash"}
+{"id":"purl-02","purl":"PKG:NPM/Lodash","normalized":"pkg:npm/lodash"}
+{"id":"purl-03","purl":"pkg:deb/debian/bash@5.2#subpath","normalized":"pkg:deb/debian/bash"}
+{"id":"purl-04","purl":"pkg:npm/%40angular/core@17","normalized":"pkg:npm/%40angular/core"}
+{"id":"purl-05","purl":"pkg:npm/@angular/core","normalized":"pkg:npm"}
+{"id":"purl-06","purl":"@scope","normalized":"@scope"}
+{"id":"purl-07","purl":"pkg:generic/python/","normalized":"pkg:generic/python"}
+{"id":"purl-08","purl":"pkg:generic/python///","normalized":"pkg:generic/python"}
+{"id":"purl-09","purl":"pkg:generic/python/@3","normalized":"pkg:generic/python"}
+{"id":"purl-10","purl":" pkg:generic/x ","normalized":"pkg:generic/x"}
+{"id":"purl-11","purl":"pkg:x/y#a?b","normalized":"pkg:x/y"}
+{"id":"purl-12","purl":"pkg:x/y?a#b","normalized":"pkg:x/y"}
+{"id":"purl-13","purl":"pkg:x/y@1@2","normalized":"pkg:x/y@1"}
+{"id":"purl-14","purl":"pkg:x/y/\n","normalized":"pkg:x/y"}
+{"id":"purl-15","purl":"pkg:x/y/\n?q","normalized":"pkg:x/y\n"}
+{"id":"purl-16","purl":"pkg:x/y//\r\n?q","normalized":"pkg:x/y\r\n"}
+{"id":"purl-17","purl":"pkg:x/y/\u2028?q","normalized":"pkg:x/y\u2028"}
+{"id":"purl-18","purl":"pkg:x/y/\u0085?q","normalized":"pkg:x/y\u0085"}
+{"id":"purl-19","purl":"pkg:x/y/\n/","normalized":"pkg:x/y/\n"}
+{"id":"purl-20","purl":"pkg:x/İ","normalized":"pkg:x/i̇"}
+{"id":"purl-21","purl":"","normalized":""}
+{"id":"purl-22","purl":"/","normalized":""}
+{"id":"purl-23","purl":"///","normalized":""}
+{"id":"purl-24","purl":"\u00a0pkg:x/y","normalized":"\u00a0pkg:x/y"}
+{"id":"purl-25","purl":"pkg:x/y\u001f","normalized":"pkg:x/y"}

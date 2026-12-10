@@ -6,7 +6,10 @@
 // top-level `public` dropped; InvalidInputException is IllegalArgumentException; Severity is the enum's
 // constants). JDK only, no classpath.
 //
-// Prints Rust constants to paste into vectispire-domain/tests/java_parity_compliance.rs.
+// Writes vectispire-domain/tests/golden/compliance_*.jsonl (parity/Jsonl.java), read by java_parity_compliance.rs:
+// identifiers (fromIdentifier), platforms (the platform postures the assessments run on), assessments (each posture
+// on a platform: the SHA-256 of evaluateAll's JSON and TargetScores.of), documents (two of those JSONs in full) and
+// mttr (MttrCalculator.calculate).
 // Regenerate: java vectispire-rust/parity/Compliance.java
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -22,15 +25,7 @@ public class Compliance {
         mttr();
     }
 
-    static String q(String s) {
-        StringBuilder b = new StringBuilder("\"");
-        s.codePoints().forEach(cp -> {
-            if (cp == '"' || cp == '\\') b.append('\\').appendCodePoint(cp);
-            else if (cp >= 0x20 && cp < 0x7f) b.appendCodePoint(cp);
-            else b.append(String.format("\\u{%x}", cp));
-        });
-        return b.append('"').toString();
-    }
+    static Jsonl golden(String name) { return new Jsonl("vectispire-domain", name); }
 
     /** JSON as Jackson writes these records: components in declaration order, enums by name. */
     static String json(String s) {
@@ -81,31 +76,30 @@ public class Compliance {
         String[] values = {"NIS2", "nis_2", "NIS-2", " iso-27001 ", "ISO_27001", "iso27001", "eu_cra", "EU-CRA", "dora",
                 "DORA", "pci_dss", "PCI-DSS", "pcidss", "soc-2", "SOC_2", "soc2", "", " ", "gdpr", "NIS 2", "n-i-s-2",
                 " dora", "dora\t", "ıso27001", "pcİ_dss", "nis\u001f2"};
-        System.out.println("const IDENTIFIERS: &[(&str, Result<&str, &str>)] = &[");
-        for (String v : values) {
-            String out;
+        Jsonl out = golden("compliance_identifiers.jsonl");
+        for (int i = 0; i < values.length; i++) {
+            String v = values[i];
             try {
-                out = "Ok(" + q(ComplianceFramework.fromIdentifier(v).name()) + ")";
+                out.add("identifier-%02d".formatted(i), "value", v, "framework", ComplianceFramework.fromIdentifier(v).name());
             } catch (IllegalArgumentException e) {
-                out = "Err(" + q(e.getMessage()) + ")";
+                out.add("identifier-%02d".formatted(i), "value", v, "error", e.getMessage());
             }
-            System.out.println("    (" + q(v) + ", " + out + "),");
         }
-        System.out.println("];");
+        out.close();
     }
 
     /** ComplianceService.TargetScores.of, copied. */
-    static String targetScores(List<ComplianceEvaluation> evaluations) {
+    static Map<String, Object> targetScores(List<ComplianceEvaluation> evaluations) {
         Map<String, Integer> scores = new LinkedHashMap<>();
         evaluations.stream()
                 .filter(evaluation -> evaluation.overallStatus().measured())
                 .forEach(evaluation -> scores.put(evaluation.framework().name(), evaluation.scorePercentage()));
         if (scores.isEmpty()) {
-            return "0, \"NO_DATA\"";
+            return Jsonl.obj("average", 0, "status", "NO_DATA");
         }
         int average = (int) Math.round(scores.values().stream().mapToInt(Integer::intValue).average().orElse(0));
         String status = average == 100 ? "COMPLIANT" : (average >= 70 ? "PARTIAL" : "NON_COMPLIANT");
-        return average + ", " + q(status);
+        return Jsonl.obj("average", average, "status", status);
     }
 
     static final ComplianceEngine.PlatformPosture[] PLATFORMS = {
@@ -117,12 +111,22 @@ public class Compliance {
             new ComplianceEngine.PlatformPosture(true, false, false, false, false, true, new ComplianceEngine.PasswordAccounts(1, 1)),
     };
 
-    static String platform(ComplianceEngine.PlatformPosture p) {
-        return "Platform { encryption_configured: " + p.encryptionConfigured() + ", external_kms: " + p.externalKms()
-                + ", audit_mirror_configured: " + p.auditMirrorConfigured() + ", four_eyes_required: " + p.fourEyesRequired()
-                + ", single_sign_on_configured: " + p.singleSignOnConfigured() + ", password_login_open: " + p.passwordLoginOpen()
-                + ", password_accounts: PasswordAccounts { accounts: " + p.passwordAccounts().accounts()
-                + ", without_second_factor: " + p.passwordAccounts().withoutSecondFactor() + " } }";
+    static final String[] PLATFORM_NAMES = {"fully-enabled", "nothing-enabled", "encrypted-four-eyes",
+            "encrypted-audit-mirror", "mirror-four-eyes-sso", "encrypted-one-account-without-mfa"};
+
+    static Object[] platform(ComplianceEngine.PlatformPosture p) {
+        return new Object[] {"encryptionConfigured", p.encryptionConfigured(), "externalKms", p.externalKms(),
+                "auditMirrorConfigured", p.auditMirrorConfigured(), "fourEyesRequired", p.fourEyesRequired(),
+                "singleSignOnConfigured", p.singleSignOnConfigured(), "passwordLoginOpen", p.passwordLoginOpen(),
+                "passwordAccounts", Jsonl.obj("accounts", p.passwordAccounts().accounts(),
+                        "withoutSecondFactor", p.passwordAccounts().withoutSecondFactor())};
+    }
+
+    static Map<String, Object> posture(long[] v) {
+        return Jsonl.obj("totalTargets", v[0], "scannedTargets", v[1], "freshlyScannedTargets", v[2],
+                "freshnessWindowDays", v[3], "gatePassingTargets", v[4], "criticalIssues", v[5], "highIssues", v[6],
+                "mediumIssues", v[7], "lowIssues", v[8], "kevIssues", v[9], "overdueIssues", v[10], "secretIssues", v[11],
+                "sastIssues", v[12], "iacIssues", v[13], "targetsWithSbom", v[14], "auditChainValid", v[15] == 1);
     }
 
     static void engine() throws Exception {
@@ -167,35 +171,36 @@ public class Compliance {
                     random.nextInt(5), random.nextInt(25), random.nextInt(9), total == 0 ? 0 : random.nextInt((int) total + 1), random.nextInt(8) == 0 ? 0 : 1};
             inputs.add(r);
         }
-        System.out.println("/// Each input with each platform: the SHA-256 of `evaluateAll`'s JSON as Jackson writes it, and");
-        System.out.println("/// `ComplianceService.TargetScores.of` over it (average, status).");
-        System.out.println("const ENGINE: &[([i64; 16], usize, &str, i32, &str)] = &[");
+        Jsonl out = golden("compliance_assessments.jsonl");
         for (int n = 0; n < inputs.size(); n++) {
             long[] v = inputs.get(n);
             ComplianceEngine.PostureInput input = new ComplianceEngine.PostureInput((int) v[0], (int) v[1], (int) v[2], (int) v[3], (int) v[4],
                     v[5], v[6], v[7], v[8], v[9], v[10], v[11], v[12], v[13], (int) v[14], v[15] == 1);
             int p = n < fixed.length ? -1 : n % PLATFORMS.length;
             int[] platforms = p < 0 ? new int[] {0, 1, 2, 3, 4, 5} : new int[] {p};
+            String name = n < fixed.length ? "fixed-%02d".formatted(n) : "sweep-%03d".formatted(n - fixed.length);
             for (int pi : platforms) {
                 List<ComplianceEvaluation> all = ComplianceEngine.evaluateAll(input, PLATFORMS[pi]);
-                StringJoiner in = new StringJoiner(", ", "[", "]");
-                for (long x : v) in.add(Long.toString(x));
-                System.out.println("    (" + in + ", " + pi + ", " + q(sha(json(all))) + ", " + targetScores(all) + "),");
+                out.add(name + "/" + PLATFORM_NAMES[pi], "posture", posture(v), "platform", PLATFORM_NAMES[pi],
+                        "documentSha256", sha(json(all)), "targetScores", targetScores(all));
             }
         }
-        System.out.println("];");
-        System.out.println("const PLATFORMS: &[Platform] = &[");
-        for (ComplianceEngine.PlatformPosture p : PLATFORMS) System.out.println("    " + platform(p) + ",");
-        System.out.println("];");
+        out.close();
+        Jsonl platforms = golden("compliance_platforms.jsonl");
+        for (int i = 0; i < PLATFORMS.length; i++) platforms.add(PLATFORM_NAMES[i], platform(PLATFORMS[i]));
+        platforms.close();
         // Two documents in full, so a divergence can be read rather than only detected.
-        long[][] shown = {fixed[6], fixed[2]};
+        int[] shown = {6, 2};
         int[] on = {1, 0};
+        Jsonl documents = golden("compliance_documents.jsonl");
         for (int i = 0; i < shown.length; i++) {
-            long[] v = shown[i];
+            long[] v = fixed[shown[i]];
             ComplianceEngine.PostureInput input = new ComplianceEngine.PostureInput((int) v[0], (int) v[1], (int) v[2], (int) v[3], (int) v[4],
                     v[5], v[6], v[7], v[8], v[9], v[10], v[11], v[12], v[13], (int) v[14], v[15] == 1);
-            System.out.println("const DOCUMENT_" + i + ": &str = r#\"" + json(ComplianceEngine.evaluateAll(input, PLATFORMS[on[i]])) + "\"#;");
+            documents.add("fixed-%02d/%s".formatted(shown[i], PLATFORM_NAMES[on[i]]), "posture", posture(v),
+                    "platform", PLATFORM_NAMES[on[i]], "document", Jsonl.raw(json(ComplianceEngine.evaluateAll(input, PLATFORMS[on[i]]))));
         }
+        documents.close();
     }
 
     static void mttr() {
@@ -210,23 +215,24 @@ public class Compliance {
                 {{Severity.HIGH, 0L, 86400L * 1}, {Severity.HIGH, 0L, 86400L * 2}, {Severity.HIGH, 0L, 86400L * 2}},
                 {{Severity.CRITICAL, 0L, 86400L * 400 + 86399}, {Severity.LOW, 5L, 5L}},
         };
-        System.out.println("/// `MttrCalculator.calculate`: (severity, first seen, resolved) in seconds after 2026-01-01, and the");
-        System.out.println("/// result — by severity in declaration order, overall, count.");
-        System.out.println("const MTTR: &[(&[(&str, i64, Option<i64>)], &[(&str, f64)], Option<f64>, i32)] = &[");
-        for (Object[][] c : cases) {
+        String[] names = {"nothing-resolved", "one-critical-in-an-hour", "two-critical-one-high-rounded",
+                "resolved-before-first-seen", "one-unresolved-one-medium", "unknown-negligible-and-three-medium",
+                "three-high", "four-hundred-days-and-a-zero"};
+        Jsonl out = golden("compliance_mttr.jsonl");
+        for (int n = 0; n < cases.length; n++) {
             List<MttrCalculator.ResolvedIssue> issues = new ArrayList<>();
-            StringJoiner in = new StringJoiner(", ", "&[", "]");
-            for (Object[] i : c) {
+            List<Object> in = new ArrayList<>();
+            for (Object[] i : cases[n]) {
                 Long r = (Long) i[2];
                 issues.add(new MttrCalculator.ResolvedIssue((Severity) i[0], t.plusSeconds((Long) i[1]), r == null ? null : t.plusSeconds(r)));
-                in.add("(" + q(((Severity) i[0]).name()) + ", " + i[1] + ", " + (r == null ? "None" : "Some(" + r + ")") + ")");
+                in.add(Jsonl.obj("severity", ((Severity) i[0]).name(), "firstSeenSeconds", i[1], "resolvedSeconds", r));
             }
             MttrCalculator.MttrResult m = MttrCalculator.calculate(issues);
-            StringJoiner by = new StringJoiner(", ", "&[", "]");
-            for (Severity s : Severity.values()) if (m.mttrBySeverityDays().containsKey(s)) by.add("(" + q(s.name()) + ", " + m.mttrBySeverityDays().get(s) + ")");
-            System.out.println("    (" + in + ", " + by + ", " + (m.overallMttrDays() == null ? "None" : "Some(" + m.overallMttrDays() + ")") + ", " + m.resolvedCount() + "),");
+            List<Object> by = new ArrayList<>();
+            for (Severity s : Severity.values()) if (m.mttrBySeverityDays().containsKey(s)) by.add(Jsonl.obj("severity", s.name(), "days", m.mttrBySeverityDays().get(s)));
+            out.add(names[n], "issues", in, "bySeverityDays", by, "overallDays", m.overallMttrDays(), "resolvedCount", m.resolvedCount());
         }
-        System.out.println("];");
+        out.close();
     }
 }
 

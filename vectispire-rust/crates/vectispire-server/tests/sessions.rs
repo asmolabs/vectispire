@@ -335,7 +335,7 @@ async fn an_administrators_session_without_the_factor_it_holds_lapses() {
 async fn the_bootstrap_account_changes_its_password_then_enrols() {
     let app = App::new("bootstrap").await;
     assert_eq!(
-        bootstrap::first_account(&app.state, "admin", PASSWORD.to_owned())
+        bootstrap::first_account(&app.state, "admin", PASSWORD.into())
             .await
             .expect("created"),
         bootstrap::Bootstrapped::Created

@@ -71,7 +71,7 @@ async fn the_generated_key_is_sealed_published_and_served_by_its_id() {
     assert!(stored.starts_with("v2:"));
     let private =
         open(&encryption_key(), &stored, &Context::document_signing_key()).expect("opens");
-    let key = SigningKey::parse(&private).expect("a P-256 key");
+    let key = SigningKey::parse(private.expose()).expect("a P-256 key");
     assert_eq!(key.public().to_pem(), pem.text);
     assert!(
         settings::get(&app.db, SEALED_RECORD)

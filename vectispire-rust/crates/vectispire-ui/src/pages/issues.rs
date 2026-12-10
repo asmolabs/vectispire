@@ -24,6 +24,8 @@ use vectispire_domain::issue::{FindingType, Severity, TriageStatus};
 use vectispire_domain::issue_view::{
     BacklogEntry, IssueDetail as IssueDetailView, IssueView, TriageDecision,
 };
+use vectispire_domain::lenient::Lenient;
+use vectispire_domain::sla::SlaState;
 use vectispire_domain::triage::{BulkTriageRequest, MAX_REVIEW_DAYS, TriageRequest};
 
 /// A page of the backlog: the server's default, well inside its ceiling.
@@ -67,11 +69,15 @@ impl TriageDraft {
     /// review delay the requester proposed — since the server grants that or refuses.
     #[must_use]
     pub fn of(issue: &IssueView) -> Self {
-        let pending = issue.triage_status == TriageStatus::PendingApproval.wire_name();
-        let requested = issue.triage_requested_status.clone().filter(|_| pending);
+        let pending = issue.triage_status.is(TriageStatus::PendingApproval);
+        let requested = issue
+            .triage_requested_status
+            .as_ref()
+            .filter(|_| pending)
+            .map(|asked| asked.as_str().to_owned());
         let status = requested
             .clone()
-            .unwrap_or_else(|| issue.triage_status.clone());
+            .unwrap_or_else(|| issue.triage_status.as_str().to_owned());
         let delay = match (pending, issue.triaged_at, issue.triage_expires_at) {
             (true, Some(at), Some(until)) => {
                 let days = (until - at).whole_days();
@@ -224,10 +230,11 @@ pub fn TriageForm(
 fn triage_cell(l: Lang, issue: &IssueView) -> Element {
     let requested = issue
         .triage_requested_status
-        .as_deref()
-        .filter(|_| issue.triage_status == TriageStatus::PendingApproval.wire_name());
+        .as_ref()
+        .map(Lenient::as_str)
+        .filter(|_| issue.triage_status.is(TriageStatus::PendingApproval));
     rsx! {
-        span { class: "tag triage-{issue.triage_status}", {triage_status(l, &issue.triage_status)} }
+        span { class: "tag triage-{issue.triage_status}", {triage_status(l, issue.triage_status.as_str())} }
         if let Some(requested) = requested {
             div { {fill(Text::IssuesRequestedStatus.get(l), &[("status", &triage_status(l, requested))])} }
         }
@@ -308,21 +315,21 @@ pub fn IssueTable(
                                         if issue.is_kev { span { class: "tag danger", "KEV" } }
                                         div { class: "muted path", {issue.file_path.clone().unwrap_or_else(|| "—".to_owned())} }
                                     }
-                                    td { {finding_type(l, &issue.kind)} }
+                                    td { {finding_type(l, issue.kind.as_str())} }
                                     td {
                                         div { "{entry.target_name}" }
                                         small { class: "muted",
                                             {if entry.target_kind == "container" { Text::IssuesKindImage.get(l) } else { Text::IssuesKindRepository.get(l) }} }
                                     }
-                                    td { span { class: "tag severity-{issue.severity.clone().unwrap_or_default()}", {severity(l, issue.severity.as_deref())} } }
+                                    td { span { class: "tag severity-{issue.severity.as_ref().map(Lenient::as_str).unwrap_or_default()}", {severity(l, issue.severity.as_ref().map(Lenient::as_str))} } }
                                     td {
                                         {issue.package_name.clone().unwrap_or_else(|| "—".to_owned())}
                                         if let Some(version) = &issue.package_version { span { class: "muted", " {version}" } }
                                     }
                                     td { class: "muted", {fill(Text::IssuesSeenTimes.get(l), &[("count", &issue.times_seen.to_string())])} }
                                     td {
-                                        if let Some(text) = deadline(l, entry.sla_state.as_deref(), entry.sla_days) {
-                                            span { class: "tag sla-{entry.sla_state.clone().unwrap_or_default()}", "{text}" }
+                                        if let Some(text) = deadline(l, entry.sla_state, entry.sla_days) {
+                                            span { class: "tag sla-{entry.sla_state.map(SlaState::wire_name).unwrap_or_default()}", "{text}" }
                                         }
                                     }
                                     td { {triage_cell(l, &issue)} }
@@ -608,10 +615,13 @@ pub fn Issues() -> Element {
 
 /// One line of an issue's history: who moved it from what to what, why, and until when.
 fn decision_line(l: Lang, decision: &TriageDecision) -> String {
-    let to = decision.to_status.as_deref().unwrap_or("—");
+    let to = decision.to_status.as_ref().map_or("—", Lenient::as_str);
     let mut line = format!(
         "{} → {}",
-        triage_status(l, decision.from_status.as_deref().unwrap_or("—")),
+        triage_status(
+            l,
+            decision.from_status.as_ref().map_or("—", Lenient::as_str)
+        ),
         triage_status(l, to)
     );
     match decision.origin.as_deref() {
@@ -653,11 +663,11 @@ pub fn IssueSheet(lang: Lang, detail: IssueDetailView) -> Element {
     };
     let link = safe_href(issue.link.as_deref());
     rsx! {
-        h1 { {issue.identifier.clone().unwrap_or_else(|| issue.kind.clone())} }
-        p { class: "muted", "{detail.target_name} · {finding_type(l, &issue.kind)} · {seen}" }
+        h1 { {issue.identifier.clone().unwrap_or_else(|| issue.kind.as_str().to_owned())} }
+        p { class: "muted", "{detail.target_name} · {finding_type(l, issue.kind.as_str())} · {seen}" }
         dl { class: "facts",
-            dt { {Text::IssuesFilterSeverity.get(l)} } dd { {severity(l, issue.severity.as_deref())} }
-            dt { {Text::IssuesFilterState.get(l)} } dd { {issue_state(l, &issue.state)} }
+            dt { {Text::IssuesFilterSeverity.get(l)} } dd { {severity(l, issue.severity.as_ref().map(Lenient::as_str))} }
+            dt { {Text::IssuesFilterState.get(l)} } dd { {issue_state(l, issue.state.as_str())} }
             dt { {Text::HistoryTriage.get(l)} } dd { {triage_cell(l, issue)} }
             dt { "Fix" } dd { {issue.fix_versions.clone().unwrap_or_else(|| Text::IssuesFixNonePublished.get(l).to_owned())} }
         }
@@ -687,9 +697,9 @@ pub fn IssueSheet(lang: Lang, detail: IssueDetailView) -> Element {
         if let Some(href) = link {
             p { a { href: "{href}", target: "_blank", rel: "noopener noreferrer", "{href}" } }
         }
-        if issue.kind == FindingType::Plugin.wire_name() || issue.kind == FindingType::Imported.wire_name() {
+        if issue.kind.is(FindingType::Plugin) || issue.kind.is(FindingType::Imported) {
             h2 { {Text::IssuesProvenance.get(l)} }
-            p { {if issue.kind == FindingType::Plugin.wire_name() { Text::IssuesProvenancePlugin.get(l) } else { Text::IssuesProvenanceImported.get(l) }} }
+            p { {if issue.kind.is(FindingType::Plugin) { Text::IssuesProvenancePlugin.get(l) } else { Text::IssuesProvenanceImported.get(l) }} }
         }
         h2 { {Text::IssuesTicket.get(l)} }
         if issue.ticket_ref.is_none() { p { class: "muted", {Text::IssuesTicketNone.get(l)} } }
@@ -712,7 +722,7 @@ pub fn IssueSheet(lang: Lang, detail: IssueDetailView) -> Element {
                             td { {minute(sighting.scanned_at)} }
                             td { "{sighting.branch}" }
                             td { {sighting.version.clone().unwrap_or_else(|| Text::HistoryUnknownVersion.get(l).to_owned())} }
-                            td { {severity(l, sighting.severity.as_deref())} }
+                            td { {severity(l, sighting.severity.as_ref().map(Lenient::as_str))} }
                         }
                     }
                 }

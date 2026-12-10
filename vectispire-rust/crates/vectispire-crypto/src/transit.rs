@@ -11,6 +11,8 @@
 use crate::Context;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use vectispire_domain::secret::Secret;
+use zeroize::Zeroizing;
 
 /// What every Transit ciphertext starts with — and so what marks a stored value as sealed by Vault,
 /// Java's `VaultKmsProvider.CIPHERTEXT_PREFIX`.
@@ -77,12 +79,16 @@ pub fn ciphertext_of(answer: &str) -> Result<String, Malformed> {
 ///
 /// # Errors
 /// [`Malformed`] when it is missing, blank, not base64 or not UTF-8.
-pub fn plaintext_of(answer: &str) -> Result<String, Malformed> {
+pub fn plaintext_of(answer: &str) -> Result<Secret, Malformed> {
     data_field(answer, "plaintext")
-        .and_then(|value| value.as_str().map(str::to_owned))
+        .and_then(|value| {
+            value
+                .as_str()
+                .map(|encoded| Zeroizing::new(encoded.to_owned()))
+        })
         .filter(|encoded| !encoded.trim().is_empty())
-        .and_then(|encoded| STANDARD.decode(encoded).ok())
-        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .and_then(|encoded| STANDARD.decode(encoded.as_bytes()).ok().map(Zeroizing::new))
+        .and_then(|bytes| std::str::from_utf8(&bytes).ok().map(Secret::new))
         .ok_or(Malformed("data.plaintext"))
 }
 
@@ -161,8 +167,8 @@ mod tests {
             Ok("vault:v1:8d7f6e5a4b3c")
         );
         assert_eq!(
-            plaintext_of(r#"{"data": {"plaintext": "ZGVjcnlwdGVkLWNvbnRlbnQ="}}"#).as_deref(),
-            Ok("decrypted-content")
+            plaintext_of(r#"{"data": {"plaintext": "ZGVjcnlwdGVkLWNvbnRlbnQ="}}"#),
+            Ok(Secret::new("decrypted-content"))
         );
         assert_eq!(
             key_facts(r#"{"data": {"derived": true, "latest_version": 2}}"#),

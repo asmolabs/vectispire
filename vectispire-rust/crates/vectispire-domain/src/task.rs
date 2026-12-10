@@ -2,6 +2,7 @@
 //! **An external contract**: the agent of the previous release reads this JSON, so the field names,
 //! the `kind` tag, the steps' upper-case spellings and every `null` are Jackson's.
 
+use crate::secret::Secret;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -54,7 +55,7 @@ pub struct RepositoryTarget {
     /// On the wire, sealed for the agent's verified key, or absent: never in the clear (decision 0031). Only the
     /// built-in worker's task holds it opened, in the control plane's own process, and moves it straight into its
     /// executor's credentials.
-    pub private_key: Option<String>,
+    pub private_key: Option<Secret>,
     pub https: Option<HttpsCredential>,
 }
 
@@ -64,27 +65,19 @@ impl std::fmt::Debug for RepositoryTarget {
             .field("url", &crate::target::redact_url(&self.url))
             .field("branch", &self.branch)
             .field("sub_path", &self.sub_path)
-            .field("private_key", &self.private_key.as_ref().map(|_| "***"))
+            .field("private_key", &self.private_key)
             .field("https", &self.https.as_ref().map(|h| &h.host))
             .finish()
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HttpsCredential {
     pub host: String,
     /// `None` when the forge wants none, which is not the empty name.
     pub username: Option<String>,
-    pub token: String,
-}
-
-impl std::fmt::Debug for HttpsCredential {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("HttpsCredential")
-            .field("host", &self.host)
-            .field("username", &self.username)
-            .finish_non_exhaustive()
-    }
+    /// Sealed for the agent on the wire; opened only in the built-in worker's own process.
+    pub token: Secret,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

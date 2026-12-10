@@ -12,6 +12,7 @@ use vectispire_domain::backlog_query::{BacklogQuery, Lifetime, OWASP_CATEGORIES,
 use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::{Severity, TriageStatus};
 use vectispire_domain::issue_view::{IssueView, Sighting, TriageDecision};
+use vectispire_domain::lenient::Lenient;
 use vectispire_domain::sla::{RemediationSla, WINDOWS};
 use vectispire_domain::visibility::Visibility;
 
@@ -358,7 +359,7 @@ impl From<IssueRow> for IssueView {
             repo_id: r.repo_id,
             container_id: r.container_id,
             fingerprint: r.fingerprint,
-            kind: r.kind,
+            kind: Lenient::read(r.kind),
             identifier: r.identifier,
             package_name: r.package_name,
             package_version: r.package_version,
@@ -370,7 +371,7 @@ impl From<IssueRow> for IssueView {
             tool_name: r.tool_name,
             tool_version: r.tool_version,
             import_source: r.import_source,
-            severity: r.severity,
+            severity: r.severity.map(Lenient::read),
             epss_score: r.epss_score,
             is_kev: flag(r.is_kev),
             cvss_score: r.cvss_score,
@@ -379,7 +380,7 @@ impl From<IssueRow> for IssueView {
             fix_versions: r.fix_versions,
             link: r.link,
             description: r.description,
-            state: r.state,
+            state: Lenient::read(r.state),
             first_seen_at: r.first_seen_at.into(),
             last_seen_at: r.last_seen_at.into(),
             resolved_at: r.resolved_at.map(Instant::from),
@@ -387,13 +388,13 @@ impl From<IssueRow> for IssueView {
             first_seen_scan_id: r.first_seen_scan_id,
             last_seen_scan_id: r.last_seen_scan_id,
             times_seen: r.times_seen,
-            triage_status: r.triage_status,
+            triage_status: Lenient::read(r.triage_status),
             triage_justification: r.triage_justification,
             triage_comment: r.triage_comment,
             triaged_by: r.triaged_by,
             triaged_at: r.triaged_at.map(Instant::from),
             triage_expires_at: r.triage_expires_at.map(Instant::from),
-            triage_requested_status: r.triage_requested_status,
+            triage_requested_status: r.triage_requested_status.map(Lenient::read),
             is_direct_dependency: r.is_direct_dependency.map(flag),
             line: r.line,
             ticket_ref: r.ticket_ref,
@@ -552,11 +553,11 @@ pub async fn sightings(db: &Database, issue_id: i64) -> Result<Vec<Sighting>> {
         .into_iter()
         .map(|r| Sighting {
             scan_id: r.scan_id,
-            status: r.status,
+            status: Lenient::read(r.status),
             branch: r.branch,
             version: r.version,
             scanned_at: r.scanned_at.into(),
-            severity: r.severity,
+            severity: r.severity.map(Lenient::read),
         })
         .collect())
 }
@@ -591,8 +592,8 @@ pub async fn decisions(db: &Database, issue_id: i64) -> Result<Vec<TriageDecisio
     Ok(rows
         .into_iter()
         .map(|r| TriageDecision {
-            from_status: r.from_status,
-            to_status: r.to_status,
+            from_status: r.from_status.map(Lenient::read),
+            to_status: r.to_status.map(Lenient::read),
             justification: r.justification,
             comment: r.comment,
             actor: r.actor,
@@ -602,7 +603,7 @@ pub async fn decisions(db: &Database, issue_id: i64) -> Result<Vec<TriageDecisio
             scan_id: r.scan_id,
             version: None,
             previous_resolved_at: r.previous_resolved_at.map(Instant::from),
-            requested_status: r.requested_status,
+            requested_status: r.requested_status.map(Lenient::read),
         })
         .collect())
 }

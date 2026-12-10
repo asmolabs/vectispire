@@ -11,17 +11,12 @@ use dioxus::prelude::*;
 use vectispire_domain::api::SignInMethods;
 use vectispire_domain::oidc::Refusal;
 use vectispire_domain::return_path::{ReturnPath, form_encoded};
+use vectispire_domain::secret::Secret;
 
 /// The second step of a sign-in: the challenge's token, held in memory only while the code is typed.
-#[derive(Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 struct Pending {
-    challenge: String,
-}
-
-impl std::fmt::Debug for Pending {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Pending(<challenge>)")
-    }
+    challenge: Secret,
 }
 
 /// The page's address, as the browser has it: its path and its query. Empty outside a browser.
@@ -108,7 +103,10 @@ pub fn Login() -> Element {
             spawn(async move {
                 let sent_code =
                     Some(code_with_password()).filter(|c| budget_spent() && !c.trim().is_empty());
-                match api.login(username(), password(), sent_code).await {
+                match api
+                    .login(username(), password().into(), sent_code.map(Secret::from))
+                    .await
+                {
                     // The password is forgotten as soon as it has been answered, whatever the answer.
                     Ok(answer) => {
                         password.set(String::new());
@@ -149,7 +147,7 @@ pub fn Login() -> Element {
         let api = api.clone();
         busy.set(true);
         spawn(async move {
-            match api.verify_mfa(challenge, code()).await {
+            match api.verify_mfa(challenge, code().into()).await {
                 Ok(answer) => {
                     code.set(String::new());
                     if let (Some(token), Some(user)) = (answer.token, answer.user) {
@@ -478,7 +476,7 @@ pub fn ChangePassword() -> Element {
         let api = api.clone();
         spawn(async move {
             match api
-                .change_password(&signed_in.token, current(), next())
+                .change_password(&signed_in.token, current().into(), next().into())
                 .await
             {
                 Ok(_) => {

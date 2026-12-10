@@ -1,0 +1,15 @@
+{"id":"allowlist-00","setting":"","entries":[],"restricts":false}
+{"id":"allowlist-01","setting":"  ","entries":[],"restricts":false}
+{"id":"allowlist-02","setting":"GitLab.Corp.Example, *.forge.example","entries":["gitlab.corp.example","*.forge.example"],"restricts":true}
+{"id":"allowlist-03","setting":"gitlab.corp.example","entries":["gitlab.corp.example"],"restricts":true}
+{"id":"allowlist-04","setting":"10.0.0.5","entries":["10.0.0.5"],"restricts":true}
+{"id":"allowlist-05","setting":"github.com.,GITHUB.com","entries":["github.com"],"restricts":true}
+{"id":"allowlist-06","setting":"*.example.org","entries":["*.example.org"],"restricts":true}
+{"id":"allowlist-07","setting":"https://gitlab.corp.example","error":"Expected a host name such as gitlab.example.com — no scheme, port or path."}
+{"id":"allowlist-08","setting":"*.","error":"Expected a host name such as gitlab.example.com — no scheme, port or path."}
+{"id":"allowlist-09","setting":"*","error":"Expected a host name such as gitlab.example.com — no scheme, port or path."}
+{"id":"allowlist-10","setting":"169.254.169.254","error":"The URL points at a link-local or cloud metadata address, where the instance metadata lives. Clone from the forge's own address."}
+{"id":"allowlist-11","setting":"a..b","error":"Expected a host name such as gitlab.example.com — no scheme, port or path."}
+{"id":"allowlist-12","setting":"[::1]","error":"Expected a host name such as gitlab.example.com — no scheme, port or path."}
+{"id":"allowlist-13","setting":"a,,b","entries":["a","b"],"restricts":true}
+{"id":"allowlist-14","setting":"x,*.169.254.169.254","error":"The URL points at a link-local or cloud metadata address, where the instance metadata lives. Clone from the forge's own address."}

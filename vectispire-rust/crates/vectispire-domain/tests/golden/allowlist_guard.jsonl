@@ -1,0 +1,20 @@
+{"id":"setting-0/url-00","setting":"","url":"http://db:3306/x.git","permits":false,"refusal":"Repository URL: db:3306 is the database, which no setting may send requests to."}
+{"id":"setting-0/url-01","setting":"","url":"ssh://git@db:33060/x.git","permits":false,"refusal":"Repository URL: db:33060 is the database, which no setting may send requests to."}
+{"id":"setting-0/url-02","setting":"","url":"git@localhost:a/b","permits":true,"refusal":null}
+{"id":"setting-0/url-03","setting":"","url":"https://localhost:3307/x.git","permits":false,"refusal":"Repository URL: localhost:3307 is the database, which no setting may send requests to."}
+{"id":"setting-0/url-04","setting":"","url":"https://10.96.0.1/x.git","permits":false,"refusal":"Repository URL: 10.96.0.1:443 is the Kubernetes API, which no setting may send requests to."}
+{"id":"setting-0/url-05","setting":"","url":"https://forge.example:6443/x.git","permits":false,"refusal":"Repository URL: forge.example:6443 is refused — in a Kubernetes cluster, port 6443 is the Kubernetes API server's, which no setting may send requests to."}
+{"id":"setting-0/url-06","setting":"","url":"ssh://git@[::1]:3307/x.git","permits":false,"refusal":"Repository URL: ::1:3307 is the database, which no setting may send requests to."}
+{"id":"setting-0/url-07","setting":"","url":"https://db/x.git","permits":true,"refusal":null}
+{"id":"setting-0/url-08","setting":"","url":"https://public.example/x.git","permits":true,"refusal":null}
+{"id":"setting-0/url-09","setting":"","url":"git://docker-proxy:2375/x","permits":false,"refusal":"Repository URL: docker-proxy:2375 is the Docker daemon, which no setting may send requests to."}
+{"id":"setting-1/url-00","setting":"db,*.example","url":"http://db:3306/x.git","permits":false,"refusal":"Repository URL: db:3306 is the database, which no setting may send requests to."}
+{"id":"setting-1/url-01","setting":"db,*.example","url":"ssh://git@db:33060/x.git","permits":false,"refusal":"Repository URL: db:33060 is the database, which no setting may send requests to."}
+{"id":"setting-1/url-02","setting":"db,*.example","url":"git@localhost:a/b","permits":false,"refusal":"Cloning from localhost is not allowed on this instance; allowed hosts: db, *.example."}
+{"id":"setting-1/url-03","setting":"db,*.example","url":"https://localhost:3307/x.git","permits":false,"refusal":"Repository URL: localhost:3307 is the database, which no setting may send requests to."}
+{"id":"setting-1/url-04","setting":"db,*.example","url":"https://10.96.0.1/x.git","permits":false,"refusal":"Repository URL: 10.96.0.1:443 is the Kubernetes API, which no setting may send requests to."}
+{"id":"setting-1/url-05","setting":"db,*.example","url":"https://forge.example:6443/x.git","permits":false,"refusal":"Repository URL: forge.example:6443 is refused — in a Kubernetes cluster, port 6443 is the Kubernetes API server's, which no setting may send requests to."}
+{"id":"setting-1/url-06","setting":"db,*.example","url":"ssh://git@[::1]:3307/x.git","permits":false,"refusal":"Repository URL: ::1:3307 is the database, which no setting may send requests to."}
+{"id":"setting-1/url-07","setting":"db,*.example","url":"https://db/x.git","permits":true,"refusal":null}
+{"id":"setting-1/url-08","setting":"db,*.example","url":"https://public.example/x.git","permits":true,"refusal":null}
+{"id":"setting-1/url-09","setting":"db,*.example","url":"git://docker-proxy:2375/x","permits":false,"refusal":"Repository URL: docker-proxy:2375 is the Docker daemon, which no setting may send requests to."}

@@ -98,12 +98,12 @@ pub fn public_key(private_key: &str) -> Option<String> {
 /// A signing pair made here, for an administrator who asked for one: the seed in base64 — what the
 /// agent is configured with, shown once — and the public half, which is pinned.
 #[must_use]
-pub fn generate() -> (String, String) {
-    let mut seed = [0_u8; 32];
-    rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut seed);
+pub fn generate() -> (vectispire_domain::secret::Secret, String) {
+    let mut seed = zeroize::Zeroizing::new([0_u8; 32]);
+    rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, seed.as_mut());
     let key = SigningKey::from_bytes(&seed);
     (
-        STANDARD.encode(seed),
+        vectispire_domain::secret::Secret::new(STANDARD.encode(seed.as_ref())),
         STANDARD.encode(key.verifying_key().to_bytes()),
     )
 }

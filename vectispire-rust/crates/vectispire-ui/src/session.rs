@@ -7,62 +7,56 @@
 use dioxus::prelude::*;
 use vectispire_domain::api::UserSummary;
 use vectispire_domain::role::Role;
+use vectispire_domain::secret::Secret;
 
-#[derive(Clone, PartialEq)]
+/// The bearer token is a [`Secret`]: never printed, wiped when the session is dropped (a sign-out, a reload).
+#[derive(Debug, Clone, PartialEq)]
 pub struct Session {
-    pub token: String,
+    pub token: Secret,
     pub user: UserSummary,
 }
 
-impl std::fmt::Debug for Session {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Session")
-            .field("user", &self.user.username)
-            .finish_non_exhaustive()
-    }
-}
-
 impl Session {
-    /// An unknown role grants nothing.
+    /// The role the server answered — typed, so a misspelt one cannot compare false and grant nothing.
     #[must_use]
-    pub fn role(&self) -> Option<Role> {
-        Role::from_wire(&self.user.role)
+    pub const fn role(&self) -> Role {
+        self.user.role
     }
 
     #[must_use]
     pub fn can_read_governance(&self) -> bool {
-        self.role().is_some_and(Role::can_read_governance)
+        Role::can_read_governance(self.role())
     }
 
     /// A security lead: changes governance — a checklist template among it.
     #[must_use]
     pub fn can_write_governance(&self) -> bool {
-        self.role().is_some_and(Role::can_write_governance)
+        Role::can_write_governance(self.role())
     }
 
     /// The administration screens: the server refuses the rest anyway.
     #[must_use]
     pub fn can_administer(&self) -> bool {
-        self.role().is_some_and(Role::is_administrative)
+        Role::is_administrative(self.role())
     }
 
     /// The platform governor: declares the sources that may deposit reports.
     #[must_use]
     pub fn governs_platform(&self) -> bool {
-        self.role().is_some_and(Role::governs_platform)
+        Role::governs_platform(self.role())
     }
 
     /// May record a triage decision — the auditor and the governor observe and do not decide.
     #[must_use]
     pub fn can_triage(&self) -> bool {
-        self.role().is_some_and(Role::can_cause_effects)
+        Role::can_cause_effects(self.role())
     }
 
     /// A settling decision settles rather than waiting for a second person — when four-eyes is on,
     /// which the server decides; the screen only words the button for what most likely happens.
     #[must_use]
     pub fn can_approve_triage(&self) -> bool {
-        self.role().is_some_and(Role::can_approve_triage)
+        Role::can_approve_triage(self.role())
     }
 }
 
@@ -101,17 +95,17 @@ pub enum Credential<'a> {
     /// Nothing: a `401` answers what was sent — a password, a code, a sign-on's hand-off.
     Anonymous,
     /// The session's token: a `401` means the server no longer knows it.
-    Session(&'a str),
+    Session(&'a Secret),
     /// The session's token beside a password it proves again (the password change, the second factor's
     /// enrolment): the server answers a wrong password `401` too, and that is no reason to sign anyone out.
-    Proving(&'a str),
+    Proving(&'a Secret),
     /// Signing out: the token is forgotten whatever the answer, and an expired one is no news.
-    Leaving(&'a str),
+    Leaving(&'a Secret),
 }
 
 impl<'a> Credential<'a> {
     #[must_use]
-    pub const fn token(self) -> Option<&'a str> {
+    pub const fn token(self) -> Option<&'a Secret> {
         match self {
             Self::Anonymous => None,
             Self::Session(token) | Self::Proving(token) | Self::Leaving(token) => Some(token),
@@ -120,7 +114,7 @@ impl<'a> Credential<'a> {
 
     /// The token this answer ended, if it ended one.
     #[must_use]
-    pub const fn ended_by(self, status: u16) -> Option<&'a str> {
+    pub const fn ended_by(self, status: u16) -> Option<&'a Secret> {
         match self {
             Self::Session(token) if status == 401 => Some(token),
             _ => None,
@@ -151,8 +145,8 @@ impl SessionEnd {
 
     /// Signs out the session whose token the server refused. A refusal of an older token — answered late,
     /// after the person signed in again — leaves the new session alone.
-    pub fn expired(mut self, token: &str) {
-        let current = self.session.peek().as_ref().map(|s| s.token == token);
+    pub fn expired(mut self, token: &Secret) {
+        let current = self.session.peek().as_ref().map(|s| s.token == *token);
         if current == Some(true) {
             self.session.set(None);
             self.notice.set(Some(SessionNotice::Expired));

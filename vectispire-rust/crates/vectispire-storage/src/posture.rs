@@ -12,6 +12,7 @@ use crate::{Database, Result, flag, on};
 use std::collections::{BTreeMap, BTreeSet};
 use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::{Severity, TriageStatus};
+use vectispire_domain::lenient::Lenient;
 use vectispire_domain::posture::Violations;
 use vectispire_domain::posture::analytics::{IssueObservation, TargetResolutions};
 use vectispire_domain::posture::quality::{Bucket, QualityOverview, TOP};
@@ -102,9 +103,9 @@ pub async fn grading_rows(db: &Database, visible: &Visibility) -> Result<Vec<Tar
         .map(|r| TargetRow {
             target: ScanTarget::of_columns(r.repo_id, r.container_id),
             row: GradingRow {
-                severity: r.severity,
+                severity: r.severity.map(Lenient::read),
                 kev: flag(r.kev),
-                state: r.state,
+                state: r.state.map(Lenient::read),
                 count: count(r.n),
             },
         })

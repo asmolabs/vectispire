@@ -6,6 +6,7 @@
 //! sealed backup codes, the last step used, the challenge's hashed token) are Java's columns.
 
 use crate::instant::Duration;
+use crate::secret::Secret;
 use crate::text::java_trim;
 use serde::{Deserialize, Serialize};
 
@@ -37,9 +38,9 @@ pub const MIN_KEY_BITS: usize = 128;
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct MfaVerifyRequest {
     #[serde(default)]
-    pub mfa_token: Option<String>,
+    pub mfa_token: Option<Secret>,
     #[serde(default)]
-    pub code: Option<String>,
+    pub code: Option<Secret>,
 }
 
 /// `POST /api/v1/auth/mfa/enable`: the current password — enrolling a factor is proving who one is, not
@@ -47,55 +48,40 @@ pub struct MfaVerifyRequest {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct MfaEnableRequest {
     #[serde(default)]
-    pub password: Option<String>,
+    pub password: Option<Secret>,
     #[serde(default)]
-    pub secret: Option<String>,
+    pub secret: Option<Secret>,
     #[serde(default)]
-    pub code: Option<String>,
+    pub code: Option<Secret>,
 }
 
 /// `POST /api/v1/auth/mfa/disable`: a current code, or a backup code.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct MfaDisableRequest {
     #[serde(default)]
-    pub code: Option<String>,
+    pub code: Option<Secret>,
 }
 
-/// `/mfa/setup`'s answer. Nothing is stored yet: the secret is the client's to hand back with a code.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// `/mfa/setup`'s answer. Nothing is stored yet: the secret is the client's to hand back with a code. The
+/// `otpauth:` URI carries the secret too, so it is one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MfaSetup {
-    pub secret: String,
-    pub qr_code_uri: String,
+    pub secret: Secret,
+    pub qr_code_uri: Secret,
     pub issuer: String,
 }
 
-impl std::fmt::Debug for MfaSetup {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MfaSetup")
-            .field("issuer", &self.issuer)
-            .finish_non_exhaustive()
-    }
-}
-
 /// `/mfa/enable`'s answer: the backup codes, shown once.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MfaEnabled {
     pub success: bool,
-    pub backup_codes: Vec<String>,
+    pub backup_codes: Vec<Secret>,
     /// The session that enrolled was an administrator's restricted one, and is ended: the person signs in
     /// again, with the factor, for a session of their own.
     #[serde(default)]
     pub sign_in_again: bool,
-}
-
-impl std::fmt::Debug for MfaEnabled {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MfaEnabled")
-            .field("backup_codes", &self.backup_codes.len())
-            .finish()
-    }
 }
 
 /// `/mfa/disable`'s answer.
@@ -121,16 +107,10 @@ pub enum MfaInputError {
 }
 
 /// A presented challenge, read.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Presented {
-    pub token: String,
-    pub code: String,
-}
-
-impl std::fmt::Debug for Presented {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Presented(<redacted>)")
-    }
+    pub token: Secret,
+    pub code: Secret,
 }
 
 impl TryFrom<MfaVerifyRequest> for Presented {
@@ -146,17 +126,11 @@ impl TryFrom<MfaVerifyRequest> for Presented {
 
 /// An enrolment, read: the password exactly as typed (never trimmed — a password is what was typed),
 /// the secret as the client sent it, which is what Java seals and stores.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Enrolment {
-    pub password: String,
-    pub secret: String,
-    pub code: String,
-}
-
-impl std::fmt::Debug for Enrolment {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Enrolment(<redacted>)")
-    }
+    pub password: Secret,
+    pub secret: Secret,
+    pub code: Secret,
 }
 
 impl TryFrom<MfaEnableRequest> for Enrolment {
@@ -171,7 +145,7 @@ impl TryFrom<MfaEnableRequest> for Enrolment {
             .password
             .filter(|p| !p.is_empty())
             .ok_or(MfaInputError::PasswordRequired)?;
-        if secret.chars().count() > MAX_SECRET_LENGTH {
+        if secret.expose().chars().count() > MAX_SECRET_LENGTH {
             return Err(MfaInputError::SecretTooLong);
         }
         Ok(Self {
@@ -183,7 +157,7 @@ impl TryFrom<MfaEnableRequest> for Enrolment {
 }
 
 /// The code of a disabling, read.
-pub fn disabling_code(body: MfaDisableRequest) -> Result<String, MfaInputError> {
+pub fn disabling_code(body: MfaDisableRequest) -> Result<Secret, MfaInputError> {
     body.code.ok_or(MfaInputError::CodeRequired)
 }
 
@@ -226,8 +200,14 @@ pub fn reads_as_time_code(presented: &str) -> bool {
 
 /// The backup codes as Java stores them, joined by commas; and back.
 #[must_use]
-pub fn join_backup_codes(codes: &[String]) -> String {
-    codes.join(",")
+pub fn join_backup_codes(codes: &[Secret]) -> Secret {
+    Secret::new(
+        codes
+            .iter()
+            .map(Secret::expose)
+            .collect::<Vec<_>>()
+            .join(","),
+    )
 }
 
 /// `String.split(",")`: the trailing empty strings removed, an empty text one empty code — which no
@@ -312,7 +292,7 @@ mod tests {
         );
         assert_eq!(
             Enrolment::try_from(MfaEnableRequest {
-                password: Some(String::new()),
+                password: Some(Secret::default()),
                 secret: Some("S".into()),
                 code: Some("1".into())
             }),
@@ -321,7 +301,7 @@ mod tests {
         assert_eq!(
             Enrolment::try_from(MfaEnableRequest {
                 password: Some(" p ".into()),
-                secret: Some("A".repeat(257)),
+                secret: Some("A".repeat(257).into()),
                 code: Some("1".into())
             }),
             Err(MfaInputError::SecretTooLong)
@@ -332,7 +312,7 @@ mod tests {
             code: Some("1".into()),
         })
         .map(|e| e.password);
-        assert_eq!(read, Ok(" p ".to_owned()), "a password is never trimmed");
+        assert_eq!(read, Ok(Secret::new(" p ")), "a password is never trimmed");
         assert_eq!(
             Presented::try_from(MfaVerifyRequest {
                 mfa_token: Some("t".into()),
@@ -352,7 +332,7 @@ mod tests {
         assert_eq!(split_backup_codes("a,b,,"), vec!["a", "b"]);
         assert_eq!(split_backup_codes(""), Vec::<&str>::new());
         assert_eq!(split_backup_codes("a"), vec!["a"]);
-        assert_eq!(join_backup_codes(&["a".to_owned(), "b".to_owned()]), "a,b");
+        assert_eq!(join_backup_codes(&["a".into(), "b".into()]).expose(), "a,b");
         assert!(reads_as_time_code(" 123456\n"));
         assert!(!reads_as_time_code("1234-5678"));
     }
@@ -364,12 +344,34 @@ mod tests {
             qr_code_uri: "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP".into(),
             issuer: "Vectispire".into(),
         };
-        assert!(!format!("{setup:?}").contains("JBSWY3DP"));
+        crate::secret::assert_redacted(&setup, "JBSWY3DP");
         let enabled = MfaEnabled {
             success: true,
             backup_codes: vec!["a1b2-c3d4".into()],
             sign_in_again: false,
         };
-        assert!(!format!("{enabled:?}").contains("a1b2"));
+        crate::secret::assert_redacted(&enabled, "a1b2");
+        let typed = "hunter2-hunter2";
+        crate::secret::assert_redacted(
+            &MfaEnableRequest {
+                password: Some(typed.into()),
+                secret: Some(typed.into()),
+                code: Some(typed.into()),
+            },
+            typed,
+        );
+        crate::secret::assert_redacted(
+            &MfaVerifyRequest {
+                mfa_token: Some(typed.into()),
+                code: Some(typed.into()),
+            },
+            typed,
+        );
+        crate::secret::assert_redacted(
+            &MfaDisableRequest {
+                code: Some(typed.into()),
+            },
+            typed,
+        );
     }
 }

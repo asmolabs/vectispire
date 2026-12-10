@@ -115,12 +115,14 @@ pub struct Counts {
     pub licences: u64,
 }
 
-/// Issues of one target counted together: severity, KEV and state as stored, and how many.
+/// Issues of one target counted together: severity, KEV and state as stored, and how many. Each vocabulary is
+/// its enum where the stored text spells one, and the text itself otherwise — the card reads both leniently
+/// (case-folded, `closed` as resolved), as Java did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GradingRow {
-    pub severity: Option<String>,
+    pub severity: Option<crate::lenient::Lenient<crate::issue::Severity>>,
     pub kev: bool,
-    pub state: Option<String>,
+    pub state: Option<crate::lenient::Lenient<crate::issue::IssueState>>,
     pub count: u64,
 }
 

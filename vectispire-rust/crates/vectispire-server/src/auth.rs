@@ -573,7 +573,7 @@ pub async fn resolve_key(state: &AppState, presented: &str) -> ApiResult<Option<
                 .holds(&digest, &candidate.id, &candidate.key_hash, now);
         if !remembered {
             if !state
-                .verify_password(token.to_owned(), Some(candidate.key_hash.clone()))
+                .verify_password(token.into(), Some(candidate.key_hash.clone()))
                 .await?
             {
                 continue;

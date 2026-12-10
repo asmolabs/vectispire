@@ -4,6 +4,7 @@
 //! check it again, and code that needs one cannot be handed a bare string by mistake.
 
 use crate::password_policy::{self, ContextWord, PasswordContext};
+use crate::secret::Secret;
 use std::fmt;
 
 /// A sign-in name: 2 to 64 of ASCII letters, digits, `.`, `_`, `-`.
@@ -58,8 +59,8 @@ impl fmt::Display for Username {
 ///
 /// **Only [`NewPassword::parse`] makes one**, and it needs the account's [`PasswordContext`]: there is no
 /// `TryFrom<String>` a caller could reach for and skip the context words with.
-#[derive(Clone, PartialEq, Eq)]
-pub struct NewPassword(String);
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewPassword(Secret);
 
 /// Why a password is refused, **in the order the rules are applied** — the first that fails is the
 /// answer: required, long enough, not common, not built on a context word, and for a change, not the
@@ -129,21 +130,23 @@ impl NewPassword {
     /// A password for the account `context` names: required, long enough, not on the common list, not
     /// built on a context word — in that order.
     pub fn parse(
-        candidate: String,
+        candidate: impl Into<Secret>,
         context: &PasswordContext<'_>,
     ) -> Result<Self, InvalidPassword> {
-        if candidate.is_empty() {
+        let candidate: Secret = candidate.into();
+        let typed = candidate.expose();
+        if typed.is_empty() {
             return Err(InvalidPassword::Empty);
         }
-        if candidate.encode_utf16().count() < Self::MIN_LENGTH {
+        if typed.encode_utf16().count() < Self::MIN_LENGTH {
             return Err(InvalidPassword::TooShort);
         }
-        match password_policy::is_common(&candidate) {
+        match password_policy::is_common(typed) {
             None => return Err(InvalidPassword::ListUnavailable),
             Some(true) => return Err(InvalidPassword::Common),
             Some(false) => {}
         }
-        if let Some(word) = context.built_on(&candidate) {
+        if let Some(word) = context.built_on(typed) {
             return Err(word.into());
         }
         Ok(Self(candidate))
@@ -151,12 +154,12 @@ impl NewPassword {
 
     /// A replacement for `current`: every rule of [`Self::parse`], then not the same.
     pub fn replacing(
-        candidate: String,
+        candidate: impl Into<Secret>,
         current: &str,
         context: &PasswordContext<'_>,
     ) -> Result<Self, InvalidPassword> {
         let password = Self::parse(candidate, context)?;
-        if password.0 == current {
+        if password.0 == Secret::new(current) {
             Err(InvalidPassword::Unchanged)
         } else {
             Ok(password)
@@ -165,18 +168,13 @@ impl NewPassword {
 
     #[must_use]
     pub fn expose(&self) -> &str {
-        &self.0
+        self.0.expose()
     }
 
+    /// The password, to be hashed.
     #[must_use]
-    pub fn into_inner(self) -> String {
+    pub fn into_secret(self) -> Secret {
         self.0
-    }
-}
-
-impl fmt::Debug for NewPassword {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("NewPassword(<redacted>)")
     }
 }
 
@@ -186,8 +184,8 @@ impl fmt::Debug for NewPassword {
 /// one is refused, and before the throttle: a form sent unfilled is not a guess, and must not be answered
 /// "the current password is incorrect" nor spend a try of the account's budget. Java read an absent member as
 /// `""` and answered exactly that.
-#[derive(Clone, PartialEq, Eq)]
-pub struct CurrentPassword(String);
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CurrentPassword(Secret);
 
 /// An empty current password.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -197,7 +195,8 @@ pub struct MissingCurrentPassword;
 impl CurrentPassword {
     /// # Errors
     /// [`MissingCurrentPassword`] when nothing was typed.
-    pub fn parse(typed: String) -> Result<Self, MissingCurrentPassword> {
+    pub fn parse(typed: impl Into<Secret>) -> Result<Self, MissingCurrentPassword> {
+        let typed: Secret = typed.into();
         if typed.is_empty() {
             Err(MissingCurrentPassword)
         } else {
@@ -207,13 +206,13 @@ impl CurrentPassword {
 
     #[must_use]
     pub fn expose(&self) -> &str {
-        &self.0
+        self.0.expose()
     }
-}
 
-impl fmt::Debug for CurrentPassword {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("CurrentPassword(<redacted>)")
+    /// The password, to be verified.
+    #[must_use]
+    pub fn into_secret(self) -> Secret {
+        self.0
     }
 }
 
@@ -232,6 +231,7 @@ mod tests {
         let typed = CurrentPassword::parse(" ab".to_owned()).expect("typed");
         assert_eq!(typed.expose(), " ab");
         assert_eq!(format!("{typed:?}"), "CurrentPassword(<redacted>)");
+        crate::secret::assert_redacted(&typed, " ab");
     }
 
     #[test]
@@ -271,16 +271,15 @@ mod tests {
             Err(InvalidPassword::BuiltOnProduct)
         );
         assert_eq!(
-            NewPassword::replacing("same passphrase".into(), "same passphrase", &context),
+            NewPassword::replacing("same passphrase", "same passphrase", &context),
             Err(InvalidPassword::Unchanged)
         );
         // A common password equal to the current one is answered as common: the list comes first.
         assert_eq!(
-            NewPassword::replacing("qwerty123456".into(), "qwerty123456", &context),
+            NewPassword::replacing("qwerty123456", "qwerty123456", &context),
             Err(InvalidPassword::Common)
         );
-        let ok =
-            NewPassword::replacing("a new passphrase".into(), "old one", &context).expect("valid");
+        let ok = NewPassword::replacing("a new passphrase", "old one", &context).expect("valid");
         assert_eq!(format!("{ok:?}"), "NewPassword(<redacted>)");
         assert!(parse("correct horse battery staple").is_ok());
         assert!(parse("my vectispire horse battery").is_ok());

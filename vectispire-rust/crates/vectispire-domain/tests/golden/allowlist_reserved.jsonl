@@ -1,0 +1,6 @@
+{"id":"setting-0/url-0","setting":"","url":"http://db.internal:3306/x.git","permits":false,"refusal":"db.internal:3306 is the database"}
+{"id":"setting-0/url-1","setting":"","url":"https://db.internal/x.git","permits":true,"refusal":"Cloning from db.internal is not allowed on this instance; allowed hosts: ."}
+{"id":"setting-0/url-2","setting":"","url":"git@db.internal:a/b","permits":true,"refusal":"Cloning from db.internal is not allowed on this instance; allowed hosts: ."}
+{"id":"setting-1/url-0","setting":"db.internal","url":"http://db.internal:3306/x.git","permits":false,"refusal":"db.internal:3306 is the database"}
+{"id":"setting-1/url-1","setting":"db.internal","url":"https://db.internal/x.git","permits":true,"refusal":"Cloning from db.internal is not allowed on this instance; allowed hosts: db.internal."}
+{"id":"setting-1/url-2","setting":"db.internal","url":"git@db.internal:a/b","permits":true,"refusal":"Cloning from db.internal is not allowed on this instance; allowed hosts: db.internal."}

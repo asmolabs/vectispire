@@ -41,6 +41,7 @@ use vectispire_domain::issue_view::{IssueDetail, IssuePage, IssueView};
 use vectispire_domain::sarif_sources::{DeclarationRequest, EnabledRequest, SarifSourceView};
 use vectispire_domain::scan_view::QueuedScan;
 use vectispire_domain::scan_view::{ScanDetail, ScanSummary};
+use vectispire_domain::secret::Secret;
 use vectispire_domain::solution_tree::{ProjectComponents, ProjectDetail, SolutionTree};
 use vectispire_domain::solutions::{NodeRequest, ProjectChangeRequest, ProjectView, SolutionView};
 use vectispire_domain::target::ScanTarget;
@@ -235,7 +236,7 @@ impl Api {
         credential: Credential<'_>,
     ) -> ApiResult<reqwest::Response> {
         let request = match credential.token() {
-            Some(token) => request.bearer_auth(token),
+            Some(token) => request.bearer_auth(token.expose()),
             None => request,
         };
         let response = request.send().await.map_err(|e| unreadable(0, &e))?;
@@ -263,7 +264,7 @@ impl Api {
     async fn send<T: DeserializeOwned>(
         &self,
         request: reqwest::RequestBuilder,
-        token: Option<&str>,
+        token: Option<&Secret>,
     ) -> ApiResult<T> {
         let credential = token.map_or(Credential::Anonymous, Credential::Session);
         self.send_as(request, credential).await
@@ -288,7 +289,7 @@ impl Api {
     }
 
     /// A text answer — a CSV, a document shown as written — or the refusal.
-    async fn text(&self, request: reqwest::RequestBuilder, token: &str) -> ApiResult<String> {
+    async fn text(&self, request: reqwest::RequestBuilder, token: &Secret) -> ApiResult<String> {
         let response = self.exchange(request, Credential::Session(token)).await?;
         let status = response.status().as_u16();
         let text = response.text().await.map_err(|e| unreadable(status, &e))?;
@@ -306,13 +307,13 @@ impl Api {
         &self,
         path: &str,
         body: &B,
-        token: Option<&str>,
+        token: Option<&Secret>,
     ) -> ApiResult<T> {
         self.send(self.http.post(self.url(path)).json(body), token)
             .await
     }
 
-    async fn get<T: DeserializeOwned>(&self, path: &str, token: &str) -> ApiResult<T> {
+    async fn get<T: DeserializeOwned>(&self, path: &str, token: &Secret) -> ApiResult<T> {
         self.send(self.http.get(self.url(path)), Some(token)).await
     }
 
@@ -320,7 +321,7 @@ impl Api {
         &self,
         path: &str,
         body: &B,
-        token: &str,
+        token: &Secret,
     ) -> ApiResult<T> {
         self.send(self.http.put(self.url(path)).json(body), Some(token))
             .await
@@ -330,14 +331,14 @@ impl Api {
         &self,
         path: &str,
         body: &B,
-        token: &str,
+        token: &Secret,
     ) -> ApiResult<T> {
         self.send(self.http.patch(self.url(path)).json(body), Some(token))
             .await
     }
 
     /// A deletion answered `204` — or, for the lifts, with the account as it now stands.
-    async fn delete<T: DeserializeOwned>(&self, path: &str, token: &str) -> ApiResult<T> {
+    async fn delete<T: DeserializeOwned>(&self, path: &str, token: &Secret) -> ApiResult<T> {
         self.send(self.http.delete(self.url(path)), Some(token))
             .await
     }
@@ -347,8 +348,8 @@ impl Api {
     pub async fn login(
         &self,
         username: String,
-        password: String,
-        mfa_code: Option<String>,
+        password: Secret,
+        mfa_code: Option<Secret>,
     ) -> ApiResult<LoginResponse> {
         let body = LoginRequest {
             username: Some(username),
@@ -375,11 +376,11 @@ impl Api {
         .await
     }
 
-    pub async fn me(&self, token: &str) -> ApiResult<UserSummary> {
+    pub async fn me(&self, token: &Secret) -> ApiResult<UserSummary> {
         self.get("/api/v1/auth/me", token).await
     }
 
-    pub async fn logout(&self, token: &str) -> ApiResult<()> {
+    pub async fn logout(&self, token: &Secret) -> ApiResult<()> {
         self.send_as(
             self.http.delete(self.url("/api/v1/auth/session")),
             Credential::Leaving(token),
@@ -389,9 +390,9 @@ impl Api {
 
     pub async fn change_password(
         &self,
-        token: &str,
-        current: String,
-        next: String,
+        token: &Secret,
+        current: Secret,
+        next: Secret,
     ) -> ApiResult<PasswordChanged> {
         let body = ChangePasswordRequest {
             current_password: current,
@@ -407,17 +408,17 @@ impl Api {
         .await
     }
 
-    pub async fn repositories(&self, token: &str) -> ApiResult<Vec<RepositorySummary>> {
+    pub async fn repositories(&self, token: &Secret) -> ApiResult<Vec<RepositorySummary>> {
         self.get("/api/v1/repositories", token).await
     }
 
-    pub async fn credential_choices(&self, token: &str) -> ApiResult<CredentialChoices> {
+    pub async fn credential_choices(&self, token: &Secret) -> ApiResult<CredentialChoices> {
         self.get("/api/v1/repositories/credentials", token).await
     }
 
     pub async fn create_repository(
         &self,
-        token: &str,
+        token: &Secret,
         request: &RepositoryRequest,
     ) -> ApiResult<RepositorySummary> {
         self.post("/api/v1/repositories", request, Some(token))
@@ -426,7 +427,7 @@ impl Api {
 
     pub async fn change_repository(
         &self,
-        token: &str,
+        token: &Secret,
         id: i64,
         request: &RepositoryRequest,
     ) -> ApiResult<RepositorySummary> {
@@ -434,23 +435,23 @@ impl Api {
             .await
     }
 
-    pub async fn delete_repository(&self, token: &str, id: i64) -> ApiResult<()> {
+    pub async fn delete_repository(&self, token: &Secret, id: i64) -> ApiResult<()> {
         self.delete(&format!("/api/v1/repositories/{id}"), token)
             .await
     }
 
-    pub async fn scan_repository(&self, token: &str, id: i64) -> ApiResult<QueuedScan> {
+    pub async fn scan_repository(&self, token: &Secret, id: i64) -> ApiResult<QueuedScan> {
         self.post(&format!("/api/v1/repositories/{id}/scan"), &(), Some(token))
             .await
     }
 
-    pub async fn containers(&self, token: &str) -> ApiResult<Vec<ContainerSummary>> {
+    pub async fn containers(&self, token: &Secret) -> ApiResult<Vec<ContainerSummary>> {
         self.get("/api/v1/containers", token).await
     }
 
     pub async fn create_container(
         &self,
-        token: &str,
+        token: &Secret,
         request: &ContainerRequest,
     ) -> ApiResult<ContainerSummary> {
         self.post("/api/v1/containers", request, Some(token)).await
@@ -458,7 +459,7 @@ impl Api {
 
     pub async fn change_container(
         &self,
-        token: &str,
+        token: &Secret,
         id: i64,
         request: &ContainerRequest,
     ) -> ApiResult<ContainerSummary> {
@@ -466,50 +467,50 @@ impl Api {
             .await
     }
 
-    pub async fn delete_container(&self, token: &str, id: i64) -> ApiResult<()> {
+    pub async fn delete_container(&self, token: &Secret, id: i64) -> ApiResult<()> {
         self.delete(&format!("/api/v1/containers/{id}"), token)
             .await
     }
 
     /// The SSH keys — never a private half.
-    pub async fn ssh_keys(&self, token: &str) -> ApiResult<Vec<SshKeySummary>> {
+    pub async fn ssh_keys(&self, token: &Secret) -> ApiResult<Vec<SshKeySummary>> {
         self.get("/api/v1/ssh-keys", token).await
     }
 
     /// Sends the private key once; the answer does not carry it.
     pub async fn add_ssh_key(
         &self,
-        token: &str,
+        token: &Secret,
         request: &SshKeyRequest,
     ) -> ApiResult<SshKeySummary> {
         self.post("/api/v1/ssh-keys", request, Some(token)).await
     }
 
-    pub async fn delete_ssh_key(&self, token: &str, id: uuid::Uuid) -> ApiResult<()> {
+    pub async fn delete_ssh_key(&self, token: &Secret, id: uuid::Uuid) -> ApiResult<()> {
         self.delete(&format!("/api/v1/ssh-keys/{id}"), token).await
     }
 
     /// The HTTPS tokens — never a token.
-    pub async fn git_tokens(&self, token: &str) -> ApiResult<Vec<GitTokenSummary>> {
+    pub async fn git_tokens(&self, token: &Secret) -> ApiResult<Vec<GitTokenSummary>> {
         self.get("/api/v1/git-tokens", token).await
     }
 
     /// Sends the token once; the answer does not carry it.
     pub async fn add_git_token(
         &self,
-        token: &str,
+        token: &Secret,
         request: &GitTokenRequest,
     ) -> ApiResult<GitTokenSummary> {
         self.post("/api/v1/git-tokens", request, Some(token)).await
     }
 
-    pub async fn delete_git_token(&self, token: &str, id: uuid::Uuid) -> ApiResult<()> {
+    pub async fn delete_git_token(&self, token: &Secret, id: uuid::Uuid) -> ApiResult<()> {
         self.delete(&format!("/api/v1/git-tokens/{id}"), token)
             .await
     }
 
     /// The projects a target may be filed into.
-    pub async fn projects(&self, token: &str) -> ApiResult<Vec<ProjectChoice>> {
+    pub async fn projects(&self, token: &Secret) -> ApiResult<Vec<ProjectChoice>> {
         self.get("/api/v1/projects", token).await
     }
 
@@ -525,7 +526,7 @@ impl Api {
     /// Files the target into the project, out of any other.
     pub async fn file_into_project(
         &self,
-        token: &str,
+        token: &Secret,
         project: i64,
         target: ScanTarget,
     ) -> ApiResult<()> {
@@ -539,7 +540,7 @@ impl Api {
     /// Takes the target out of the project, back to none.
     pub async fn remove_from_project(
         &self,
-        token: &str,
+        token: &Secret,
         project: i64,
         target: ScanTarget,
     ) -> ApiResult<()> {
@@ -548,13 +549,13 @@ impl Api {
     }
 
     /// The solutions tree, as far as the caller may see it.
-    pub async fn solution_tree(&self, token: &str) -> ApiResult<SolutionTree> {
+    pub async fn solution_tree(&self, token: &Secret) -> ApiResult<SolutionTree> {
         self.get("/api/v1/solutions", token).await
     }
 
     pub async fn create_solution(
         &self,
-        token: &str,
+        token: &Secret,
         request: &NodeRequest,
     ) -> ApiResult<SolutionView> {
         self.post("/api/v1/solutions", request, Some(token)).await
@@ -563,7 +564,7 @@ impl Api {
     /// An absent field is left alone; an empty description clears it.
     pub async fn update_solution(
         &self,
-        token: &str,
+        token: &Secret,
         id: i64,
         request: &NodeRequest,
     ) -> ApiResult<SolutionView> {
@@ -572,13 +573,13 @@ impl Api {
     }
 
     /// Refused (409) while the solution still holds a project.
-    pub async fn delete_solution(&self, token: &str, id: i64) -> ApiResult<()> {
+    pub async fn delete_solution(&self, token: &Secret, id: i64) -> ApiResult<()> {
         self.delete(&format!("/api/v1/solutions/{id}"), token).await
     }
 
     pub async fn create_project(
         &self,
-        token: &str,
+        token: &Secret,
         solution: i64,
         request: &NodeRequest,
     ) -> ApiResult<ProjectView> {
@@ -593,7 +594,7 @@ impl Api {
     /// Renames, describes, or moves the project to another solution.
     pub async fn update_project(
         &self,
-        token: &str,
+        token: &Secret,
         id: i64,
         request: &ProjectChangeRequest,
     ) -> ApiResult<ProjectView> {
@@ -602,29 +603,33 @@ impl Api {
     }
 
     /// Its targets return to no project and every grant naming it is revoked.
-    pub async fn delete_project(&self, token: &str, id: i64) -> ApiResult<()> {
+    pub async fn delete_project(&self, token: &Secret, id: i64) -> ApiResult<()> {
         self.delete(&format!("/api/v1/projects/{id}"), token).await
     }
 
     /// One project; 404 for one that does not exist and one the caller sees nothing of alike.
-    pub async fn project(&self, token: &str, id: i64) -> ApiResult<ProjectDetail> {
+    pub async fn project(&self, token: &Secret, id: i64) -> ApiResult<ProjectDetail> {
         self.get(&format!("/api/v1/projects/{id}"), token).await
     }
 
     /// The components of the project's visible targets, merged, with what was read of each target.
-    pub async fn project_components(&self, token: &str, id: i64) -> ApiResult<ProjectComponents> {
+    pub async fn project_components(
+        &self,
+        token: &Secret,
+        id: i64,
+    ) -> ApiResult<ProjectComponents> {
         self.get(&format!("/api/v1/projects/{id}/components"), token)
             .await
     }
 
-    pub async fn scan_container(&self, token: &str, id: i64) -> ApiResult<QueuedScan> {
+    pub async fn scan_container(&self, token: &Secret, id: i64) -> ApiResult<QueuedScan> {
         self.post(&format!("/api/v1/containers/{id}/scan"), &(), Some(token))
             .await
     }
 
     pub async fn audit_log(
         &self,
-        token: &str,
+        token: &Secret,
         limit: u32,
         offset: u32,
     ) -> ApiResult<Page<AuditEntryView>> {
@@ -635,14 +640,14 @@ impl Api {
         .await
     }
 
-    pub async fn verify_audit(&self, token: &str) -> ApiResult<AuditVerification> {
+    pub async fn verify_audit(&self, token: &Secret) -> ApiResult<AuditVerification> {
         self.get("/api/v1/audit-log/verify", token).await
     }
 
     /// The compliance summary of the estate, or of one target (`repo:<id>`, `container:<id>`).
     pub async fn compliance_summary(
         &self,
-        token: &str,
+        token: &Secret,
         target: Option<&str>,
     ) -> ApiResult<vectispire_domain::compliance::ComplianceSummary> {
         match target {
@@ -660,14 +665,14 @@ impl Api {
 
     pub async fn soa_statements(
         &self,
-        token: &str,
+        token: &Secret,
     ) -> ApiResult<Vec<vectispire_domain::compliance::soa::SoaStatement>> {
         self.get("/api/v1/compliance/soa", token).await
     }
 
     pub async fn soa_reviews_overdue(
         &self,
-        token: &str,
+        token: &Secret,
     ) -> ApiResult<Vec<vectispire_domain::compliance::soa::Declaration>> {
         self.get("/api/v1/compliance/soa/reviews/overdue", token)
             .await
@@ -675,7 +680,7 @@ impl Api {
 
     pub async fn declare_control(
         &self,
-        token: &str,
+        token: &Secret,
         framework: &str,
         control: &str,
         request: &vectispire_domain::compliance::soa::DeclarationRequest,
@@ -689,17 +694,17 @@ impl Api {
         .await
     }
 
-    pub async fn gate_policies(&self, token: &str) -> ApiResult<PoliciesResponse> {
+    pub async fn gate_policies(&self, token: &Secret) -> ApiResult<PoliciesResponse> {
         self.get("/api/v1/gate/policies", token).await
     }
 
-    pub async fn agents(&self, token: &str) -> ApiResult<Vec<AgentSummary>> {
+    pub async fn agents(&self, token: &Secret) -> ApiResult<Vec<AgentSummary>> {
         self.get("/api/v1/admin/agents", token).await
     }
 
     pub async fn declare_agent(
         &self,
-        token: &str,
+        token: &Secret,
         request: &DeclareRequest,
     ) -> ApiResult<DeclaredAgent> {
         self.post("/api/v1/admin/agents", request, Some(token))
@@ -708,7 +713,7 @@ impl Api {
 
     pub async fn change_agent(
         &self,
-        token: &str,
+        token: &Secret,
         id: AgentId,
         request: &ChangeRequest,
     ) -> ApiResult<AgentSummary> {
@@ -724,7 +729,7 @@ impl Api {
     /// `"generate"` has a pair made by the server, blank removes the key pinned.
     pub async fn pin_signing_key(
         &self,
-        token: &str,
+        token: &Secret,
         id: AgentId,
         public_key: &str,
     ) -> ApiResult<PinnedSigningKey> {
@@ -740,7 +745,7 @@ impl Api {
         .await
     }
 
-    pub async fn reset_sealing_key(&self, token: &str, id: AgentId) -> ApiResult<()> {
+    pub async fn reset_sealing_key(&self, token: &Secret, id: AgentId) -> ApiResult<()> {
         self.send(
             self.http
                 .delete(self.url(&format!("/api/v1/admin/agents/{id}/sealing-key"))),
@@ -749,7 +754,7 @@ impl Api {
         .await
     }
 
-    pub async fn delete_agent(&self, token: &str, id: AgentId) -> ApiResult<()> {
+    pub async fn delete_agent(&self, token: &Secret, id: AgentId) -> ApiResult<()> {
         self.send(
             self.http
                 .delete(self.url(&format!("/api/v1/admin/agents/{id}"))),
@@ -760,7 +765,7 @@ impl Api {
 
     pub async fn issues(
         &self,
-        token: &str,
+        token: &Secret,
         filter: &BacklogFilter,
         limit: u32,
         offset: u32,
@@ -774,13 +779,13 @@ impl Api {
         .await
     }
 
-    pub async fn issue(&self, token: &str, id: i64) -> ApiResult<IssueDetail> {
+    pub async fn issue(&self, token: &Secret, id: i64) -> ApiResult<IssueDetail> {
         self.get(&format!("/api/v1/issues/{id}"), token).await
     }
 
     pub async fn triage(
         &self,
-        token: &str,
+        token: &Secret,
         id: i64,
         request: &TriageRequest,
     ) -> ApiResult<IssueView> {
@@ -790,14 +795,19 @@ impl Api {
 
     pub async fn triage_many(
         &self,
-        token: &str,
+        token: &Secret,
         request: &BulkTriageRequest,
     ) -> ApiResult<Vec<IssueView>> {
         self.post("/api/v1/issues/triage", request, Some(token))
             .await
     }
 
-    pub async fn scans(&self, token: &str, limit: u32, offset: u32) -> ApiResult<Vec<ScanSummary>> {
+    pub async fn scans(
+        &self,
+        token: &Secret,
+        limit: u32,
+        offset: u32,
+    ) -> ApiResult<Vec<ScanSummary>> {
         self.get(
             &format!("/api/v1/scans?limit={limit}&offset={offset}"),
             token,
@@ -805,14 +815,14 @@ impl Api {
         .await
     }
 
-    pub async fn scan(&self, token: &str, id: i64) -> ApiResult<ScanDetail> {
+    pub async fn scan(&self, token: &Secret, id: i64) -> ApiResult<ScanDetail> {
         self.get(&format!("/api/v1/scans/{id}"), token).await
     }
 
     /// One page of the accounts, with the total and the caller's own id.
     pub async fn accounts(
         &self,
-        token: &str,
+        token: &Secret,
         limit: u32,
         offset: u32,
     ) -> ApiResult<AccountListing> {
@@ -824,14 +834,14 @@ impl Api {
     }
 
     /// Every account — for a team's members, which are picked among all of them.
-    pub async fn all_accounts(&self, token: &str) -> ApiResult<AccountListing> {
+    pub async fn all_accounts(&self, token: &Secret) -> ApiResult<AccountListing> {
         self.get("/api/v1/users", token).await
     }
 
     /// Applied (201) or, under four-eyes, filed for a second administrator (202).
     pub async fn create_account(
         &self,
-        token: &str,
+        token: &Secret,
         request: &CreateAccountRequest,
     ) -> ApiResult<AccountOutcome> {
         self.post("/api/v1/users", request, Some(token)).await
@@ -840,7 +850,7 @@ impl Api {
     /// Applied (200) or, under four-eyes, filed for a second administrator (202).
     pub async fn update_account(
         &self,
-        token: &str,
+        token: &Secret,
         id: i64,
         request: &UpdateAccountRequest,
     ) -> ApiResult<AccountOutcome> {
@@ -848,13 +858,13 @@ impl Api {
             .await
     }
 
-    pub async fn delete_account(&self, token: &str, id: i64) -> ApiResult<()> {
+    pub async fn delete_account(&self, token: &Secret, id: i64) -> ApiResult<()> {
         self.delete(&format!("/api/v1/users/{id}"), token).await
     }
 
     pub async fn lift_password_requirement(
         &self,
-        token: &str,
+        token: &Secret,
         id: i64,
     ) -> ApiResult<AccountSummary> {
         self.delete(
@@ -864,12 +874,12 @@ impl Api {
         .await
     }
 
-    pub async fn reset_second_factor(&self, token: &str, id: i64) -> ApiResult<AccountSummary> {
+    pub async fn reset_second_factor(&self, token: &Secret, id: i64) -> ApiResult<AccountSummary> {
         self.delete(&format!("/api/v1/users/{id}/second-factor"), token)
             .await
     }
 
-    pub async fn account_grants(&self, token: &str, id: i64) -> ApiResult<Vec<TargetGrant>> {
+    pub async fn account_grants(&self, token: &Secret, id: i64) -> ApiResult<Vec<TargetGrant>> {
         self.get(&format!("/api/v1/users/{id}/targets"), token)
             .await
     }
@@ -877,7 +887,7 @@ impl Api {
     /// Wholesale: every grant kept is sent again, and one left out is revoked.
     pub async fn replace_account_grants(
         &self,
-        token: &str,
+        token: &Secret,
         id: i64,
         grants: &[Grant],
     ) -> ApiResult<Vec<TargetGrant>> {
@@ -886,17 +896,21 @@ impl Api {
             .await
     }
 
-    pub async fn teams(&self, token: &str) -> ApiResult<Vec<TeamSummary>> {
+    pub async fn teams(&self, token: &Secret) -> ApiResult<Vec<TeamSummary>> {
         self.get("/api/v1/teams", token).await
     }
 
-    pub async fn create_team(&self, token: &str, request: &TeamRequest) -> ApiResult<TeamSummary> {
+    pub async fn create_team(
+        &self,
+        token: &Secret,
+        request: &TeamRequest,
+    ) -> ApiResult<TeamSummary> {
         self.post("/api/v1/teams", request, Some(token)).await
     }
 
     pub async fn change_team(
         &self,
-        token: &str,
+        token: &Secret,
         id: i64,
         request: &TeamRequest,
     ) -> ApiResult<TeamSummary> {
@@ -904,18 +918,18 @@ impl Api {
             .await
     }
 
-    pub async fn delete_team(&self, token: &str, id: i64) -> ApiResult<()> {
+    pub async fn delete_team(&self, token: &Secret, id: i64) -> ApiResult<()> {
         self.delete(&format!("/api/v1/teams/{id}"), token).await
     }
 
-    pub async fn team_members(&self, token: &str, id: i64) -> ApiResult<Vec<i64>> {
+    pub async fn team_members(&self, token: &Secret, id: i64) -> ApiResult<Vec<i64>> {
         self.get(&format!("/api/v1/teams/{id}/members"), token)
             .await
     }
 
     pub async fn replace_team_members(
         &self,
-        token: &str,
+        token: &Secret,
         id: i64,
         members: &[i64],
     ) -> ApiResult<Vec<i64>> {
@@ -923,14 +937,14 @@ impl Api {
             .await
     }
 
-    pub async fn team_grants(&self, token: &str, id: i64) -> ApiResult<Vec<TargetGrant>> {
+    pub async fn team_grants(&self, token: &Secret, id: i64) -> ApiResult<Vec<TargetGrant>> {
         self.get(&format!("/api/v1/teams/{id}/targets"), token)
             .await
     }
 
     pub async fn replace_team_grants(
         &self,
-        token: &str,
+        token: &Secret,
         id: i64,
         grants: &[Grant],
     ) -> ApiResult<Vec<TargetGrant>> {
@@ -939,31 +953,35 @@ impl Api {
             .await
     }
 
-    pub async fn api_keys(&self, token: &str) -> ApiResult<Vec<ApiKeySummary>> {
+    pub async fn api_keys(&self, token: &Secret) -> ApiResult<Vec<ApiKeySummary>> {
         self.get("/api/v1/api-keys", token).await
     }
 
     /// The only answer that carries the key's secret.
-    pub async fn issue_api_key(&self, token: &str, request: &KeyRequest) -> ApiResult<IssuedKey> {
+    pub async fn issue_api_key(
+        &self,
+        token: &Secret,
+        request: &KeyRequest,
+    ) -> ApiResult<IssuedKey> {
         self.post("/api/v1/api-keys", request, Some(token)).await
     }
 
     /// The repositories and images a key — or a grant — may name.
-    pub async fn key_targets(&self, token: &str) -> ApiResult<KeyTargets> {
+    pub async fn key_targets(&self, token: &Secret) -> ApiResult<KeyTargets> {
         self.get("/api/v1/api-keys/targets", token).await
     }
 
-    pub async fn revoke_api_key(&self, token: &str, id: uuid::Uuid) -> ApiResult<()> {
+    pub async fn revoke_api_key(&self, token: &Secret, id: uuid::Uuid) -> ApiResult<()> {
         self.delete(&format!("/api/v1/api-keys/{id}"), token).await
     }
 
-    pub async fn sarif_sources(&self, token: &str) -> ApiResult<Vec<SarifSourceView>> {
+    pub async fn sarif_sources(&self, token: &Secret) -> ApiResult<Vec<SarifSourceView>> {
         self.get("/api/v1/sarif-sources", token).await
     }
 
     pub async fn declare_source(
         &self,
-        token: &str,
+        token: &Secret,
         request: &DeclarationRequest,
     ) -> ApiResult<SarifSourceView> {
         self.post("/api/v1/sarif-sources", request, Some(token))
@@ -972,7 +990,7 @@ impl Api {
 
     pub async fn set_source_enabled(
         &self,
-        token: &str,
+        token: &Secret,
         id: i64,
         enabled: bool,
     ) -> ApiResult<SarifSourceView> {
@@ -983,7 +1001,7 @@ impl Api {
             .await
     }
 
-    pub async fn remove_source(&self, token: &str, id: i64) -> ApiResult<()> {
+    pub async fn remove_source(&self, token: &Secret, id: i64) -> ApiResult<()> {
         self.delete(&format!("/api/v1/sarif-sources/{id}"), token)
             .await
     }
@@ -1003,17 +1021,19 @@ mod tests {
     use std::net::TcpListener;
     use std::time::Duration;
     use vectispire_domain::api::UserSummary;
+    use vectispire_domain::secret::Secret;
 
     #[test]
     fn only_a_401_on_the_session_ends_it() {
-        assert_eq!(Credential::Session("t").ended_by(401), Some("t"));
+        let t = Secret::new("t");
+        assert_eq!(Credential::Session(&t).ended_by(401), Some(&t));
         for status in [0, 200, 204, 400, 403, 404, 409, 429, 500, 503] {
-            assert_eq!(Credential::Session("t").ended_by(status), None, "{status}");
+            assert_eq!(Credential::Session(&t).ended_by(status), None, "{status}");
         }
         // A wrong password at the sign-in, at the password change or at the enrolment; a sign-out.
         assert_eq!(Credential::Anonymous.ended_by(401), None);
-        assert_eq!(Credential::Proving("t").ended_by(401), None);
-        assert_eq!(Credential::Leaving("t").ended_by(401), None);
+        assert_eq!(Credential::Proving(&t).ended_by(401), None);
+        assert_eq!(Credential::Leaving(&t).ended_by(401), None);
     }
 
     /// One answer per connection, `count` times.
@@ -1047,18 +1067,18 @@ mod tests {
     }
 
     #[component]
-    fn Probe(base: String, call: Call, token: String) -> Element {
+    fn Probe(base: String, call: Call, token: Secret) -> Element {
         let user = UserSummary {
             username: "ada".to_owned(),
             display_name: None,
-            role: "viewer".to_owned(),
+            role: vectispire_domain::role::Role::Auditor,
             must_change_password: false,
             mfa_enabled: false,
             second_factor_required: false,
         };
         let session: SessionSignal = use_signal(|| {
             Some(Session {
-                token: "current".to_owned(),
+                token: "current".into(),
                 user,
             })
         });
@@ -1074,12 +1094,12 @@ mod tests {
                 let _ = match call {
                     Call::Read => api.repositories(&token).await.map(drop),
                     Call::ChangePassword => api
-                        .change_password(&token, "old".to_owned(), "new".to_owned())
+                        .change_password(&token, "old".into(), "new".into())
                         .await
                         .map(drop),
                     Call::SignOut => api.logout(&token).await,
                     Call::SignIn => api
-                        .login("ada".to_owned(), "wrong".to_owned(), None)
+                        .login("ada".to_owned(), "wrong".into(), None)
                         .await
                         .map(drop),
                 };
@@ -1103,7 +1123,7 @@ mod tests {
                 ProbeProps {
                     base,
                     call,
-                    token: token.to_owned(),
+                    token: token.into(),
                 },
             );
             dom.rebuild_in_place();

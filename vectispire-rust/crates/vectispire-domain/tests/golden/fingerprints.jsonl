@@ -1,0 +1,2 @@
+{"id":"vulnerability-in-a-package","target":"repo:42","type":"vulnerability","identifier":"CVE-2024-1","package":"pkg:npm/a","filePath":"package-lock.json","fingerprint":"b26a4f83969008b85656f58269491c660ea9497748ee62637f616755c7101ca3"}
+{"id":"secret-in-a-non-ascii-path","target":"container:7","type":"secret","identifier":"generic-api-key","package":null,"filePath":"src/é/中文.env","fingerprint":"7bd6a37da2e1185731e8b9f785aa461e1f73133b4bbf0ba33de91a9fd9c0f27f"}

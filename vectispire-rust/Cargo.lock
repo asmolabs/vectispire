@@ -27,6 +27,7 @@ dependencies = [
  "cfg-if",
  "cipher 0.4.4",
  "cpufeatures 0.2.17",
+ "zeroize",
 ]
 
 [[package]]
@@ -52,6 +53,7 @@ dependencies = [
  "ctr",
  "ghash",
  "subtle",
+ "zeroize",
 ]
 
 [[package]]
@@ -4633,6 +4635,7 @@ dependencies = [
 name = "vectispire-crypto"
 version = "2.0.0"
 dependencies = [
+ "aes 0.8.4",
  "aes-gcm",
  "argon2",
  "base64 0.22.1",
@@ -4670,11 +4673,13 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "subtle",
  "thiserror 2.0.21",
  "time",
  "unicode-normalization",
  "uuid",
  "x509-cert",
+ "zeroize",
 ]
 
 [[package]]

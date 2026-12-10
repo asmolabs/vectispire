@@ -1,0 +1,159 @@
+{"id":"url-00/PUBLIC_ONLY","url":"","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: empty value."}
+{"id":"url-00/INTERNAL_ALLOWED","url":"","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: empty value."}
+{"id":"url-00/INTERNAL_REQUIRED","url":"","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: empty value."}
+{"id":"url-01/PUBLIC_ONLY","url":"   ","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: empty value."}
+{"id":"url-01/INTERNAL_ALLOWED","url":"   ","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: empty value."}
+{"id":"url-01/INTERNAL_REQUIRED","url":"   ","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: empty value."}
+{"id":"url-02/PUBLIC_ONLY","url":"http://public.example/x","policy":"PUBLIC_ONLY","label":"Webhook","destination":"http://public.example/x"}
+{"id":"url-02/INTERNAL_ALLOWED","url":"http://public.example/x","policy":"INTERNAL_ALLOWED","label":"Webhook","destination":"http://public.example/x"}
+{"id":"url-02/INTERNAL_REQUIRED","url":"http://public.example/x","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: the host resolves to a public address (93.184.216.34). A local or internal destination is expected here — this endpoint receives source code."}
+{"id":"url-03/PUBLIC_ONLY","url":" https://public.example/x ","policy":"PUBLIC_ONLY","label":"Webhook","destination":"https://public.example/x"}
+{"id":"url-03/INTERNAL_ALLOWED","url":" https://public.example/x ","policy":"INTERNAL_ALLOWED","label":"Webhook","destination":"https://public.example/x"}
+{"id":"url-03/INTERNAL_REQUIRED","url":" https://public.example/x ","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: the host resolves to a public address (93.184.216.34). A local or internal destination is expected here — this endpoint receives source code."}
+{"id":"url-04/PUBLIC_ONLY","url":"https://mixed.example","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to a private or local address (10.0.0.1). A public destination is expected here."}
+{"id":"url-04/INTERNAL_ALLOWED","url":"https://mixed.example","policy":"INTERNAL_ALLOWED","label":"Webhook","destination":"https://mixed.example"}
+{"id":"url-04/INTERNAL_REQUIRED","url":"https://mixed.example","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: the host resolves to a public address (93.184.216.34). A local or internal destination is expected here — this endpoint receives source code."}
+{"id":"url-05/PUBLIC_ONLY","url":"http://meta.example","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to a link-local address (169.254.169.254), used by instance metadata services."}
+{"id":"url-05/INTERNAL_ALLOWED","url":"http://meta.example","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: the host resolves to a link-local address (169.254.169.254), used by instance metadata services."}
+{"id":"url-05/INTERNAL_REQUIRED","url":"http://meta.example","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: the host resolves to a link-local address (169.254.169.254), used by instance metadata services."}
+{"id":"url-06/PUBLIC_ONLY","url":"http://wire.example/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to 168.63.129.16, a cloud provider's instance metadata address."}
+{"id":"url-06/INTERNAL_ALLOWED","url":"http://wire.example/","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: the host resolves to 168.63.129.16, a cloud provider's instance metadata address."}
+{"id":"url-06/INTERNAL_REQUIRED","url":"http://wire.example/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: the host resolves to 168.63.129.16, a cloud provider's instance metadata address."}
+{"id":"url-07/PUBLIC_ONLY","url":"http://v6meta.example/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to fd00:ec2:0:0:0:0:0:254, a cloud provider's instance metadata address."}
+{"id":"url-07/INTERNAL_ALLOWED","url":"http://v6meta.example/","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: the host resolves to fd00:ec2:0:0:0:0:0:254, a cloud provider's instance metadata address."}
+{"id":"url-07/INTERNAL_REQUIRED","url":"http://v6meta.example/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: the host resolves to fd00:ec2:0:0:0:0:0:254, a cloud provider's instance metadata address."}
+{"id":"url-08/PUBLIC_ONLY","url":"http://teredo.example/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to a link-local address (2001:0:1:2:0:0:5601:5601), used by instance metadata services."}
+{"id":"url-08/INTERNAL_ALLOWED","url":"http://teredo.example/","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: the host resolves to a link-local address (2001:0:1:2:0:0:5601:5601), used by instance metadata services."}
+{"id":"url-08/INTERNAL_REQUIRED","url":"http://teredo.example/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: the host resolves to a link-local address (2001:0:1:2:0:0:5601:5601), used by instance metadata services."}
+{"id":"url-09/PUBLIC_ONLY","url":"http://zero.example/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to the unspecified address (0.0.0.0), which reaches this machine. Name the destination itself."}
+{"id":"url-09/INTERNAL_ALLOWED","url":"http://zero.example/","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: the host resolves to the unspecified address (0.0.0.0), which reaches this machine. Name the destination itself."}
+{"id":"url-09/INTERNAL_REQUIRED","url":"http://zero.example/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: the host resolves to the unspecified address (0.0.0.0), which reaches this machine. Name the destination itself."}
+{"id":"url-10/PUBLIC_ONLY","url":"http://169.254.169.254/latest","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to a link-local address (169.254.169.254), used by instance metadata services."}
+{"id":"url-10/INTERNAL_ALLOWED","url":"http://169.254.169.254/latest","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: the host resolves to a link-local address (169.254.169.254), used by instance metadata services."}
+{"id":"url-10/INTERNAL_REQUIRED","url":"http://169.254.169.254/latest","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: the host resolves to a link-local address (169.254.169.254), used by instance metadata services."}
+{"id":"url-11/PUBLIC_ONLY","url":"http://[fe80::1]/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to a link-local address (fe80:0:0:0:0:0:0:1), used by instance metadata services."}
+{"id":"url-11/INTERNAL_ALLOWED","url":"http://[fe80::1]/","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: the host resolves to a link-local address (fe80:0:0:0:0:0:0:1), used by instance metadata services."}
+{"id":"url-11/INTERNAL_REQUIRED","url":"http://[fe80::1]/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: the host resolves to a link-local address (fe80:0:0:0:0:0:0:1), used by instance metadata services."}
+{"id":"url-12/PUBLIC_ONLY","url":"http://[::ffff:169.254.169.254]/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to a link-local address (169.254.169.254), used by instance metadata services."}
+{"id":"url-12/INTERNAL_ALLOWED","url":"http://[::ffff:169.254.169.254]/","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: the host resolves to a link-local address (169.254.169.254), used by instance metadata services."}
+{"id":"url-12/INTERNAL_REQUIRED","url":"http://[::ffff:169.254.169.254]/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: the host resolves to a link-local address (169.254.169.254), used by instance metadata services."}
+{"id":"url-13/PUBLIC_ONLY","url":"http://2852039166/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to a link-local address (169.254.169.254), used by instance metadata services."}
+{"id":"url-13/INTERNAL_ALLOWED","url":"http://2852039166/","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: the host resolves to a link-local address (169.254.169.254), used by instance metadata services."}
+{"id":"url-13/INTERNAL_REQUIRED","url":"http://2852039166/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: the host resolves to a link-local address (169.254.169.254), used by instance metadata services."}
+{"id":"url-14/PUBLIC_ONLY","url":"http://0x7f.0.0.1/","policy":"PUBLIC_ONLY","label":"Webhook","destination":"http://0x7f.0.0.1/"}
+{"id":"url-14/INTERNAL_ALLOWED","url":"http://0x7f.0.0.1/","policy":"INTERNAL_ALLOWED","label":"Webhook","destination":"http://0x7f.0.0.1/"}
+{"id":"url-14/INTERNAL_REQUIRED","url":"http://0x7f.0.0.1/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: the host could not be resolved, so it cannot be verified as internal — and this endpoint receives source code."}
+{"id":"url-15/PUBLIC_ONLY","url":"http://[::]/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to the unspecified address (0:0:0:0:0:0:0:0), which reaches this machine. Name the destination itself."}
+{"id":"url-15/INTERNAL_ALLOWED","url":"http://[::]/","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: the host resolves to the unspecified address (0:0:0:0:0:0:0:0), which reaches this machine. Name the destination itself."}
+{"id":"url-15/INTERNAL_REQUIRED","url":"http://[::]/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: the host resolves to the unspecified address (0:0:0:0:0:0:0:0), which reaches this machine. Name the destination itself."}
+{"id":"url-16/PUBLIC_ONLY","url":"http://0.0.0.0:2375/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to the unspecified address (0.0.0.0), which reaches this machine. Name the destination itself."}
+{"id":"url-16/INTERNAL_ALLOWED","url":"http://0.0.0.0:2375/","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: the host resolves to the unspecified address (0.0.0.0), which reaches this machine. Name the destination itself."}
+{"id":"url-16/INTERNAL_REQUIRED","url":"http://0.0.0.0:2375/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: the host resolves to the unspecified address (0.0.0.0), which reaches this machine. Name the destination itself."}
+{"id":"url-17/PUBLIC_ONLY","url":"http://docker-proxy:2375/containers/create","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to a private or local address (172.18.0.3). A public destination is expected here."}
+{"id":"url-17/INTERNAL_ALLOWED","url":"http://docker-proxy:2375/containers/create","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: docker-proxy:2375 is the Docker daemon, which no setting may send requests to."}
+{"id":"url-17/INTERNAL_REQUIRED","url":"http://docker-proxy:2375/containers/create","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: docker-proxy:2375 is the Docker daemon, which no setting may send requests to."}
+{"id":"url-18/PUBLIC_ONLY","url":"http://DOCKER-PROXY:2375/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: DOCKER-PROXY:2375 is the Docker daemon, which no setting may send requests to."}
+{"id":"url-18/INTERNAL_ALLOWED","url":"http://DOCKER-PROXY:2375/","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: DOCKER-PROXY:2375 is the Docker daemon, which no setting may send requests to."}
+{"id":"url-18/INTERNAL_REQUIRED","url":"http://DOCKER-PROXY:2375/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: the host could not be resolved, so it cannot be verified as internal — and this endpoint receives source code."}
+{"id":"url-19/PUBLIC_ONLY","url":"http://172.18.0.3:2375/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to a private or local address (172.18.0.3). A public destination is expected here."}
+{"id":"url-19/INTERNAL_ALLOWED","url":"http://172.18.0.3:2375/","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: 172.18.0.3:2375 is the Docker daemon, which no setting may send requests to."}
+{"id":"url-19/INTERNAL_REQUIRED","url":"http://172.18.0.3:2375/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: 172.18.0.3:2375 is the Docker daemon, which no setting may send requests to."}
+{"id":"url-20/PUBLIC_ONLY","url":"http://172.18.0.3:2376/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to a private or local address (172.18.0.3). A public destination is expected here."}
+{"id":"url-20/INTERNAL_ALLOWED","url":"http://172.18.0.3:2376/","policy":"INTERNAL_ALLOWED","label":"Webhook","destination":"http://172.18.0.3:2376/"}
+{"id":"url-20/INTERNAL_REQUIRED","url":"http://172.18.0.3:2376/","policy":"INTERNAL_REQUIRED","label":"Webhook","destination":"http://172.18.0.3:2376/"}
+{"id":"url-21/PUBLIC_ONLY","url":"http://db:3306/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to a private or local address (172.18.0.4). A public destination is expected here."}
+{"id":"url-21/INTERNAL_ALLOWED","url":"http://db:3306/","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: db:3306 is the database, which no setting may send requests to."}
+{"id":"url-21/INTERNAL_REQUIRED","url":"http://db:3306/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: db:3306 is the database, which no setting may send requests to."}
+{"id":"url-22/PUBLIC_ONLY","url":"http://db:33060/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to a private or local address (172.18.0.4). A public destination is expected here."}
+{"id":"url-22/INTERNAL_ALLOWED","url":"http://db:33060/","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: db:33060 is the database, which no setting may send requests to."}
+{"id":"url-22/INTERNAL_REQUIRED","url":"http://db:33060/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: db:33060 is the database, which no setting may send requests to."}
+{"id":"url-23/PUBLIC_ONLY","url":"http://172.18.0.4:3306/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to a private or local address (172.18.0.4). A public destination is expected here."}
+{"id":"url-23/INTERNAL_ALLOWED","url":"http://172.18.0.4:3306/","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: 172.18.0.4:3306 is the database, which no setting may send requests to."}
+{"id":"url-23/INTERNAL_REQUIRED","url":"http://172.18.0.4:3306/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: 172.18.0.4:3306 is the database, which no setting may send requests to."}
+{"id":"url-24/PUBLIC_ONLY","url":"http://127.0.0.5:3307/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to a private or local address (127.0.0.5). A public destination is expected here."}
+{"id":"url-24/INTERNAL_ALLOWED","url":"http://127.0.0.5:3307/","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: 127.0.0.5:3307 is the database, which no setting may send requests to."}
+{"id":"url-24/INTERNAL_REQUIRED","url":"http://127.0.0.5:3307/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: 127.0.0.5:3307 is the database, which no setting may send requests to."}
+{"id":"url-25/PUBLIC_ONLY","url":"http://[::1]:3307/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to a private or local address (0:0:0:0:0:0:0:1). A public destination is expected here."}
+{"id":"url-25/INTERNAL_ALLOWED","url":"http://[::1]:3307/","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: ::1:3307 is the database, which no setting may send requests to."}
+{"id":"url-25/INTERNAL_REQUIRED","url":"http://[::1]:3307/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: ::1:3307 is the database, which no setting may send requests to."}
+{"id":"url-26/PUBLIC_ONLY","url":"http://localhost:3307/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to a private or local address (127.0.0.1). A public destination is expected here."}
+{"id":"url-26/INTERNAL_ALLOWED","url":"http://localhost:3307/","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: localhost:3307 is the database, which no setting may send requests to."}
+{"id":"url-26/INTERNAL_REQUIRED","url":"http://localhost:3307/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: localhost:3307 is the database, which no setting may send requests to."}
+{"id":"url-27/PUBLIC_ONLY","url":"http://localhost:3306/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to a private or local address (127.0.0.1). A public destination is expected here."}
+{"id":"url-27/INTERNAL_ALLOWED","url":"http://localhost:3306/","policy":"INTERNAL_ALLOWED","label":"Webhook","destination":"http://localhost:3306/"}
+{"id":"url-27/INTERNAL_REQUIRED","url":"http://localhost:3306/","policy":"INTERNAL_REQUIRED","label":"Webhook","destination":"http://localhost:3306/"}
+{"id":"url-28/PUBLIC_ONLY","url":"http://[::ffff:127.0.0.9]:3307/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to a private or local address (127.0.0.9). A public destination is expected here."}
+{"id":"url-28/INTERNAL_ALLOWED","url":"http://[::ffff:127.0.0.9]:3307/","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: ::ffff:127.0.0.9:3307 is the database, which no setting may send requests to."}
+{"id":"url-28/INTERNAL_REQUIRED","url":"http://[::ffff:127.0.0.9]:3307/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: ::ffff:127.0.0.9:3307 is the database, which no setting may send requests to."}
+{"id":"url-29/PUBLIC_ONLY","url":"https://10.96.0.1/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to a private or local address (10.96.0.1). A public destination is expected here."}
+{"id":"url-29/INTERNAL_ALLOWED","url":"https://10.96.0.1/","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: 10.96.0.1:443 is the Kubernetes API, which no setting may send requests to."}
+{"id":"url-29/INTERNAL_REQUIRED","url":"https://10.96.0.1/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: 10.96.0.1:443 is the Kubernetes API, which no setting may send requests to."}
+{"id":"url-30/PUBLIC_ONLY","url":"http://10.96.0.1/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to a private or local address (10.96.0.1). A public destination is expected here."}
+{"id":"url-30/INTERNAL_ALLOWED","url":"http://10.96.0.1/","policy":"INTERNAL_ALLOWED","label":"Webhook","destination":"http://10.96.0.1/"}
+{"id":"url-30/INTERNAL_REQUIRED","url":"http://10.96.0.1/","policy":"INTERNAL_REQUIRED","label":"Webhook","destination":"http://10.96.0.1/"}
+{"id":"url-31/PUBLIC_ONLY","url":"https://node.example:6443/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: node.example:6443 is refused — in a Kubernetes cluster, port 6443 is the Kubernetes API server's, which no setting may send requests to."}
+{"id":"url-31/INTERNAL_ALLOWED","url":"https://node.example:6443/","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: node.example:6443 is refused — in a Kubernetes cluster, port 6443 is the Kubernetes API server's, which no setting may send requests to."}
+{"id":"url-31/INTERNAL_REQUIRED","url":"https://node.example:6443/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: the host could not be resolved, so it cannot be verified as internal — and this endpoint receives source code."}
+{"id":"url-32/PUBLIC_ONLY","url":"http://10.0.0.7:10250/pods","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to a private or local address (10.0.0.7). A public destination is expected here."}
+{"id":"url-32/INTERNAL_ALLOWED","url":"http://10.0.0.7:10250/pods","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: 10.0.0.7:10250 is refused — in a Kubernetes cluster, port 10250 is the kubelet's, which no setting may send requests to."}
+{"id":"url-32/INTERNAL_REQUIRED","url":"http://10.0.0.7:10250/pods","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: 10.0.0.7:10250 is refused — in a Kubernetes cluster, port 10250 is the kubelet's, which no setting may send requests to."}
+{"id":"url-33/PUBLIC_ONLY","url":"https://internal.example:8443/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to a private or local address (10.1.2.3). A public destination is expected here."}
+{"id":"url-33/INTERNAL_ALLOWED","url":"https://internal.example:8443/","policy":"INTERNAL_ALLOWED","label":"Webhook","destination":"https://internal.example:8443/"}
+{"id":"url-33/INTERNAL_REQUIRED","url":"https://internal.example:8443/","policy":"INTERNAL_REQUIRED","label":"Webhook","destination":"https://internal.example:8443/"}
+{"id":"url-34/PUBLIC_ONLY","url":"http://docker_proxy:2375/","policy":"PUBLIC_ONLY","label":"Webhook","destination":"http://docker_proxy:2375/"}
+{"id":"url-34/INTERNAL_ALLOWED","url":"http://docker_proxy:2375/","policy":"INTERNAL_ALLOWED","label":"Webhook","destination":"http://docker_proxy:2375/"}
+{"id":"url-34/INTERNAL_REQUIRED","url":"http://docker_proxy:2375/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: the host could not be resolved, so it cannot be verified as internal — and this endpoint receives source code."}
+{"id":"url-35/PUBLIC_ONLY","url":"https://u@public.example:8443/","policy":"PUBLIC_ONLY","label":"Webhook","destination":"https://u@public.example:8443/"}
+{"id":"url-35/INTERNAL_ALLOWED","url":"https://u@public.example:8443/","policy":"INTERNAL_ALLOWED","label":"Webhook","destination":"https://u@public.example:8443/"}
+{"id":"url-35/INTERNAL_REQUIRED","url":"https://u@public.example:8443/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: the host resolves to a public address (93.184.216.34). A local or internal destination is expected here — this endpoint receives source code."}
+{"id":"url-36/PUBLIC_ONLY","url":"ftp://x/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: scheme \"ftp\" is not allowed (expected: https, http)."}
+{"id":"url-36/INTERNAL_ALLOWED","url":"ftp://x/","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: scheme \"ftp\" is not allowed (expected: https, http)."}
+{"id":"url-36/INTERNAL_REQUIRED","url":"ftp://x/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: scheme \"ftp\" is not allowed (expected: https, http)."}
+{"id":"url-37/PUBLIC_ONLY","url":"localhost:8080","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: scheme \"localhost\" is not allowed (expected: https, http)."}
+{"id":"url-37/INTERNAL_ALLOWED","url":"localhost:8080","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: scheme \"localhost\" is not allowed (expected: https, http)."}
+{"id":"url-37/INTERNAL_REQUIRED","url":"localhost:8080","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: scheme \"localhost\" is not allowed (expected: https, http)."}
+{"id":"url-38/PUBLIC_ONLY","url":"mailto:a@b","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: scheme \"mailto\" is not allowed (expected: https, http)."}
+{"id":"url-38/INTERNAL_ALLOWED","url":"mailto:a@b","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: scheme \"mailto\" is not allowed (expected: https, http)."}
+{"id":"url-38/INTERNAL_REQUIRED","url":"mailto:a@b","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: scheme \"mailto\" is not allowed (expected: https, http)."}
+{"id":"url-39/PUBLIC_ONLY","url":"http:///x","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: missing host."}
+{"id":"url-39/INTERNAL_ALLOWED","url":"http:///x","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: missing host."}
+{"id":"url-39/INTERNAL_REQUIRED","url":"http:///x","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: missing host."}
+{"id":"url-40/PUBLIC_ONLY","url":"http://a b/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: unreadable URL."}
+{"id":"url-40/INTERNAL_ALLOWED","url":"http://a b/","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: unreadable URL."}
+{"id":"url-40/INTERNAL_REQUIRED","url":"http://a b/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: unreadable URL."}
+{"id":"url-41/PUBLIC_ONLY","url":"http://a%2eb/","policy":"PUBLIC_ONLY","label":"Webhook","destination":"http://a%2eb/"}
+{"id":"url-41/INTERNAL_ALLOWED","url":"http://a%2eb/","policy":"INTERNAL_ALLOWED","label":"Webhook","destination":"http://a%2eb/"}
+{"id":"url-41/INTERNAL_REQUIRED","url":"http://a%2eb/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: the host could not be resolved, so it cannot be verified as internal — and this endpoint receives source code."}
+{"id":"url-42/PUBLIC_ONLY","url":"HTTP://public.example/","policy":"PUBLIC_ONLY","label":"Webhook","destination":"HTTP://public.example/"}
+{"id":"url-42/INTERNAL_ALLOWED","url":"HTTP://public.example/","policy":"INTERNAL_ALLOWED","label":"Webhook","destination":"HTTP://public.example/"}
+{"id":"url-42/INTERNAL_REQUIRED","url":"HTTP://public.example/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: the host resolves to a public address (93.184.216.34). A local or internal destination is expected here — this endpoint receives source code."}
+{"id":"url-43/PUBLIC_ONLY","url":"https://[2001:db8::1]/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to a private or local address (2001:db8:0:0:0:0:0:1). A public destination is expected here."}
+{"id":"url-43/INTERNAL_ALLOWED","url":"https://[2001:db8::1]/","policy":"INTERNAL_ALLOWED","label":"Webhook","destination":"https://[2001:db8::1]/"}
+{"id":"url-43/INTERNAL_REQUIRED","url":"https://[2001:db8::1]/","policy":"INTERNAL_REQUIRED","label":"Webhook","destination":"https://[2001:db8::1]/"}
+{"id":"url-44/PUBLIC_ONLY","url":"http://rebind.example:11434/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to a private or local address (127.0.0.1). A public destination is expected here."}
+{"id":"url-44/INTERNAL_ALLOWED","url":"http://rebind.example:11434/","policy":"INTERNAL_ALLOWED","label":"Webhook","destination":"http://rebind.example:11434/"}
+{"id":"url-44/INTERNAL_REQUIRED","url":"http://rebind.example:11434/","policy":"INTERNAL_REQUIRED","label":"Webhook","destination":"http://rebind.example:11434/"}
+{"id":"url-45/PUBLIC_ONLY","url":"https://public.example:99999/","policy":"PUBLIC_ONLY","label":"Webhook","destination":"https://public.example:99999/"}
+{"id":"url-45/INTERNAL_ALLOWED","url":"https://public.example:99999/","policy":"INTERNAL_ALLOWED","label":"Webhook","destination":"https://public.example:99999/"}
+{"id":"url-45/INTERNAL_REQUIRED","url":"https://public.example:99999/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: the host resolves to a public address (93.184.216.34). A local or internal destination is expected here — this endpoint receives source code."}
+{"id":"url-46/PUBLIC_ONLY","url":"http://public.example:0/","policy":"PUBLIC_ONLY","label":"Webhook","destination":"http://public.example:0/"}
+{"id":"url-46/INTERNAL_ALLOWED","url":"http://public.example:0/","policy":"INTERNAL_ALLOWED","label":"Webhook","destination":"http://public.example:0/"}
+{"id":"url-46/INTERNAL_REQUIRED","url":"http://public.example:0/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: the host resolves to a public address (93.184.216.34). A local or internal destination is expected here — this endpoint receives source code."}
+{"id":"url-47/PUBLIC_ONLY","url":"http://[fe80::1%25eth0]/","policy":"PUBLIC_ONLY","label":"Webhook","destination":"http://[fe80::1%25eth0]/"}
+{"id":"url-47/INTERNAL_ALLOWED","url":"http://[fe80::1%25eth0]/","policy":"INTERNAL_ALLOWED","label":"Webhook","destination":"http://[fe80::1%25eth0]/"}
+{"id":"url-47/INTERNAL_REQUIRED","url":"http://[fe80::1%25eth0]/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: the host could not be resolved, so it cannot be verified as internal — and this endpoint receives source code."}
+{"id":"url-48/PUBLIC_ONLY","url":"http://internal.example/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to a private or local address (10.1.2.3). A public destination is expected here."}
+{"id":"url-48/INTERNAL_ALLOWED","url":"http://internal.example/","policy":"INTERNAL_ALLOWED","label":"Webhook","destination":"http://internal.example/"}
+{"id":"url-48/INTERNAL_REQUIRED","url":"http://internal.example/","policy":"INTERNAL_REQUIRED","label":"Webhook","destination":"http://internal.example/"}
+{"id":"url-49/PUBLIC_ONLY","url":"http://unknown.example/","policy":"PUBLIC_ONLY","label":"Webhook","destination":"http://unknown.example/"}
+{"id":"url-49/INTERNAL_ALLOWED","url":"http://unknown.example/","policy":"INTERNAL_ALLOWED","label":"Webhook","destination":"http://unknown.example/"}
+{"id":"url-49/INTERNAL_REQUIRED","url":"http://unknown.example/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: the host could not be resolved, so it cannot be verified as internal — and this endpoint receives source code."}
+{"id":"url-50/PUBLIC_ONLY","url":"//public.example/x","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: scheme \"(none)\" is not allowed (expected: https, http)."}
+{"id":"url-50/INTERNAL_ALLOWED","url":"//public.example/x","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: scheme \"(none)\" is not allowed (expected: https, http)."}
+{"id":"url-50/INTERNAL_REQUIRED","url":"//public.example/x","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: scheme \"(none)\" is not allowed (expected: https, http)."}
+{"id":"url-51/PUBLIC_ONLY","url":"http://[v1.x]/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: unreadable URL."}
+{"id":"url-51/INTERNAL_ALLOWED","url":"http://[v1.x]/","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: unreadable URL."}
+{"id":"url-51/INTERNAL_REQUIRED","url":"http://[v1.x]/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: unreadable URL."}
+{"id":"url-52/PUBLIC_ONLY","url":"https://user:pw@[::1]:3307/","policy":"PUBLIC_ONLY","label":"Webhook","refusal":"Webhook: the host resolves to a private or local address (0:0:0:0:0:0:0:1). A public destination is expected here."}
+{"id":"url-52/INTERNAL_ALLOWED","url":"https://user:pw@[::1]:3307/","policy":"INTERNAL_ALLOWED","label":"Webhook","refusal":"Webhook: ::1:3307 is the database, which no setting may send requests to."}
+{"id":"url-52/INTERNAL_REQUIRED","url":"https://user:pw@[::1]:3307/","policy":"INTERNAL_REQUIRED","label":"Webhook","refusal":"Webhook: ::1:3307 is the database, which no setting may send requests to."}

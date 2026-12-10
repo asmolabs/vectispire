@@ -24,6 +24,7 @@ pub use catalogue::{Section, Sensitivity, Setting, SettingType};
 use crate::instant::Instant;
 use crate::notifications::ChannelKind;
 use crate::role::Role;
+use crate::secret::Secret;
 use crate::text::java_trim;
 use crate::tickets::TicketProvider;
 use serde::{Deserialize, Serialize};
@@ -686,14 +687,14 @@ impl NewCredential {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SecretRequest {
     #[serde(default)]
-    pub secret: Option<String>,
+    pub secret: Option<Secret>,
 }
 
 /// `{"token": …}`: the tracker token.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TokenRequest {
     #[serde(default)]
-    pub token: Option<String>,
+    pub token: Option<Secret>,
 }
 
 /// Whether a credential is configured — never the credential.

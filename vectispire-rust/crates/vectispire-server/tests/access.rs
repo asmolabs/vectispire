@@ -373,7 +373,9 @@ async fn enrolment_then_a_sign_in_in_two_steps() {
     let sealed_secret = stored.secret.expect("secret");
     assert!(sealed_secret.starts_with("v2:"));
     assert_eq!(
-        open(&key(), &sealed_secret, &Context::totp_secret(alice)).as_deref(),
+        open(&key(), &sealed_secret, &Context::totp_secret(alice))
+            .as_ref()
+            .map(vectispire_domain::secret::Secret::expose),
         Some(secret.as_str())
     );
     assert_eq!(
@@ -386,7 +388,7 @@ async fn enrolment_then_a_sign_in_in_two_steps() {
             &stored.backup_codes.expect("codes"),
             &Context::mfa_backup_codes(alice)
         ),
-        Some(backups.join(","))
+        Some(vectispire_domain::secret::Secret::new(backups.join(",")))
     );
     let again = app
         .post(
@@ -483,8 +485,8 @@ async fn enrolment_then_a_sign_in_in_two_steps() {
         &Context::mfa_backup_codes(alice),
     )
     .expect("open");
-    assert_eq!(left.split(',').count(), 7);
-    assert!(!left.contains(backups[3].as_str()));
+    assert_eq!(left.expose().split(',').count(), 7);
+    assert!(!left.expose().contains(backups[3].as_str()));
 
     // Disabling asks for a code.
     let refused = app

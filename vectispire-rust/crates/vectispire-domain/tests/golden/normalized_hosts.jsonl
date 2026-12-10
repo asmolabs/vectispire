@@ -1,0 +1,21 @@
+{"id":"host-00","host":"GitLab.Example.ORG.","normalized":"gitlab.example.org"}
+{"id":"host-01","host":"  host  ","normalized":"host"}
+{"id":"host-02","host":"Korg.example","normalized":"korg.example"}
+{"id":"host-03","host":"a_b","error":"Expected a host name such as gitlab.example.com — no scheme, port or path."}
+{"id":"host-04","host":"1.2.3.4","normalized":"1.2.3.4"}
+{"id":"host-05","host":"169.254.169.254","error":"The URL points at a link-local or cloud metadata address, where the instance metadata lives. Clone from the forge's own address."}
+{"id":"host-06","host":"2852039166","error":"The URL points at a link-local or cloud metadata address, where the instance metadata lives. Clone from the forge's own address."}
+{"id":"host-07","host":"","error":"Expected a host name such as gitlab.example.com — no scheme, port or path."}
+{"id":"host-08","host":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","error":"Expected a host name such as gitlab.example.com — no scheme, port or path."}
+{"id":"host-09","host":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","normalized":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+{"id":"host-10","host":"host:443","error":"Expected a host name such as gitlab.example.com — no scheme, port or path."}
+{"id":"host-11","host":"-a.com","error":"Expected a host name such as gitlab.example.com — no scheme, port or path."}
+{"id":"host-12","host":"a-.com","error":"Expected a host name such as gitlab.example.com — no scheme, port or path."}
+{"id":"host-13","host":"xn--x.com","normalized":"xn--x.com"}
+{"id":"host-14","host":"a..b","error":"Expected a host name such as gitlab.example.com — no scheme, port or path."}
+{"id":"host-15","host":"[::1]","error":"Expected a host name such as gitlab.example.com — no scheme, port or path."}
+{"id":"host-16","host":"fe80::1","error":"Expected a host name such as gitlab.example.com — no scheme, port or path."}
+{"id":"host-17","host":"https://h","error":"Expected a host name such as gitlab.example.com — no scheme, port or path."}
+{"id":"host-18","host":"hé","error":"Expected a host name such as gitlab.example.com — no scheme, port or path."}
+{"id":"host-19","host":"İx.com","error":"Expected a host name such as gitlab.example.com — no scheme, port or path."}
+{"id":"host-20","host":"trailing...","normalized":"trailing"}

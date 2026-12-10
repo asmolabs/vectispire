@@ -12,6 +12,7 @@
 
 use super::{Counts, GradingRow, SecurityGrade, WEIGHTS};
 use crate::compliance::engine::round_float;
+use crate::lenient::Lenient;
 use crate::scope::Scope;
 use crate::target::ScanTarget;
 use serde::{Deserialize, Serialize};
@@ -95,13 +96,22 @@ pub(super) enum Class {
 impl GradingRow {
     pub(super) fn is_open(&self) -> bool {
         use crate::text::java_equals_ignore_case;
-        self.state.as_deref().is_none_or(|state| {
-            !java_equals_ignore_case("closed", state) && !java_equals_ignore_case("resolved", state)
-        })
+        self.state
+            .as_ref()
+            .map(Lenient::as_str)
+            .is_none_or(|state| {
+                !java_equals_ignore_case("closed", state)
+                    && !java_equals_ignore_case("resolved", state)
+            })
     }
 
     pub(super) fn class(&self) -> Class {
-        match self.severity.as_deref().map(str::to_uppercase).as_deref() {
+        match self
+            .severity
+            .as_ref()
+            .map(|severity| severity.as_str().to_uppercase())
+            .as_deref()
+        {
             Some("CRITICAL") => Class::Critical,
             Some("HIGH") => Class::High,
             None | Some("MEDIUM") => Class::Medium,

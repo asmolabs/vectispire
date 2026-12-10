@@ -14,6 +14,7 @@ pub use crate::account_admin::AccountGesture;
 use crate::exports::disposition::VexJustification;
 use crate::instant::{Duration, Instant};
 use crate::issue::TriageStatus;
+use crate::lenient::Lenient;
 use crate::siem::SecurityEventType;
 use crate::text::{java_trim, non_blank};
 use serde::{Deserialize, Serialize};
@@ -311,16 +312,15 @@ impl FourEyes {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Current {
     /// As stored: a value this version does not know is kept, never coerced.
-    pub status: String,
-    pub requested_status: Option<String>,
+    pub status: Lenient<TriageStatus>,
+    pub requested_status: Option<Lenient<TriageStatus>>,
 }
 
 impl Current {
     /// Whether a settling decision on this issue answers a request waiting for approval.
     #[must_use]
     pub fn origin_of(&self, decision: &Decision) -> TriageOrigin {
-        if self.status == TriageStatus::PendingApproval.wire_name() && decision.status.is_settled()
-        {
+        if self.status.is(TriageStatus::PendingApproval) && decision.status.is_settled() {
             TriageOrigin::Approval
         } else {
             TriageOrigin::Manual
@@ -330,10 +330,10 @@ impl Current {
     /// The status the history says the issue left: a row that never had one behaved as under review.
     #[must_use]
     pub fn from_status(&self) -> String {
-        if non_blank(Some(&self.status)).is_none() {
+        if non_blank(Some(self.status.as_str())).is_none() {
             TriageStatus::UnderReview.wire_name().to_owned()
         } else {
-            self.status.clone()
+            self.status.as_str().to_owned()
         }
     }
 }
@@ -410,12 +410,12 @@ pub fn require_second_pair(requester: Option<&str>, approver: &str) -> Result<()
 pub fn require_as_requested(current: &Current, granted: TriageStatus) -> Result<(), Refusal> {
     match &current.requested_status {
         Some(requested)
-            if current.status == TriageStatus::PendingApproval.wire_name()
+            if current.status.is(TriageStatus::PendingApproval)
                 && granted.is_settled()
-                && requested != granted.wire_name() =>
+                && !requested.is(granted) =>
         {
             Err(Refusal::ApprovalDiffers {
-                requested: requested.clone(),
+                requested: requested.as_str().to_owned(),
                 granted,
             })
         }

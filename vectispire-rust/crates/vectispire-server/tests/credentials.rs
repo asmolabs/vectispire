@@ -14,7 +14,7 @@ use http_body_util::BodyExt as _;
 use serde_json::{Value, json};
 use std::net::SocketAddr;
 use tower::ServiceExt as _;
-use vectispire_crypto::{Context, EncryptionKey, Keyring, open, seal};
+use vectispire_crypto::{Context, EncryptionKey, Keyring, open};
 use vectispire_domain::instant::Instant;
 use vectispire_domain::role::Role;
 use vectispire_domain::target::{RepositoryId, ScanTarget};
@@ -230,7 +230,9 @@ async fn a_deployment_key_is_sealed_for_its_row_and_never_answered() {
     assert!(stored.starts_with("v2:"), "{stored}");
     assert!(!stored.contains("OPENSSH"));
     assert_eq!(
-        open(&key(1), &stored, &Context::ssh_private_key(&id)).as_deref(),
+        open(&key(1), &stored, &Context::ssh_private_key(&id))
+            .as_ref()
+            .map(vectispire_domain::secret::Secret::expose),
         Some(PEM)
     );
     assert_eq!(open(&key(1), &stored, &Context::git_token(&id)), None);
@@ -305,7 +307,9 @@ async fn an_https_token_is_bound_to_its_host_and_never_answered() {
         .await;
     assert!(stored.starts_with("v2:") && !stored.contains("glpat"));
     assert_eq!(
-        open(&key(1), &stored, &Context::git_token(&id)).as_deref(),
+        open(&key(1), &stored, &Context::git_token(&id))
+            .as_ref()
+            .map(vectispire_domain::secret::Secret::expose),
         Some("glpat-secret-token")
     );
     let listed = app.admin(Method::GET, "/api/v1/git-tokens", None).await;
@@ -531,7 +535,9 @@ async fn without_an_encryption_key_no_secret_is_stored() {
 async fn previous_keys_alone_open_but_never_seal() {
     let app = App::with_keys("previous_only", Keyring::new(None, [key(2)])).await;
     let id = "22222222-2222-4222-8222-222222222222";
-    let sealed = seal(&key(2), PEM, &Context::ssh_private_key(id)).expect("seal");
+    let sealed = vectispire_crypto::Keyring::from(key(2))
+        .seal(PEM, &Context::ssh_private_key(id))
+        .expect("seal");
     fixtures::execute(
         &app.db,
         &format!(
@@ -580,46 +586,46 @@ async fn the_list_says_which_key_opens_each_secret_and_pages() {
         (
             "11111111-1111-4111-8111-111111111111",
             "current",
-            seal(
-                &key(1),
-                PEM,
-                &Context::ssh_private_key("11111111-1111-4111-8111-111111111111"),
-            )
-            .expect("seal"),
+            vectispire_crypto::Keyring::from(key(1))
+                .seal(
+                    PEM,
+                    &Context::ssh_private_key("11111111-1111-4111-8111-111111111111"),
+                )
+                .expect("seal"),
             "2026-09-01 08:00:00",
         ),
         (
             "22222222-2222-4222-8222-222222222222",
             "rotating",
-            seal(
-                &key(2),
-                PEM,
-                &Context::ssh_private_key("22222222-2222-4222-8222-222222222222"),
-            )
-            .expect("seal"),
+            vectispire_crypto::Keyring::from(key(2))
+                .seal(
+                    PEM,
+                    &Context::ssh_private_key("22222222-2222-4222-8222-222222222222"),
+                )
+                .expect("seal"),
             "2026-09-01 09:00:00",
         ),
         (
             "33333333-3333-4333-8333-333333333333",
             "lost",
-            seal(
-                &key(3),
-                PEM,
-                &Context::ssh_private_key("33333333-3333-4333-8333-333333333333"),
-            )
-            .expect("seal"),
+            vectispire_crypto::Keyring::from(key(3))
+                .seal(
+                    PEM,
+                    &Context::ssh_private_key("33333333-3333-4333-8333-333333333333"),
+                )
+                .expect("seal"),
             "2026-09-01 07:00:00",
         ),
         (
             "44444444-4444-4444-8444-444444444444",
             "moved",
             // Another row's ciphertext, copied here: its context names the other row.
-            seal(
-                &key(1),
-                PEM,
-                &Context::ssh_private_key("11111111-1111-4111-8111-111111111111"),
-            )
-            .expect("seal"),
+            vectispire_crypto::Keyring::from(key(1))
+                .seal(
+                    PEM,
+                    &Context::ssh_private_key("11111111-1111-4111-8111-111111111111"),
+                )
+                .expect("seal"),
             "2026-09-01 06:00:00",
         ),
     ] {

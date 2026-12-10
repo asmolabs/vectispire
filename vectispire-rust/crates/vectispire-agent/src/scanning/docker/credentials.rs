@@ -10,23 +10,18 @@
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE};
 use std::path::{Path, PathBuf};
+use vectispire_domain::secret::Secret;
 
 /// Docker Hub's key in a configuration, as the pulls key it.
 pub const DOCKER_HUB: &str = "https://index.docker.io/v1/";
 
-/// One registry's credentials. `Debug` shows none of them.
-#[derive(Clone, PartialEq, Eq)]
+/// One registry's credentials. `Debug` shows none of the secrets.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Credentials {
     pub username: Option<String>,
-    pub password: Option<String>,
-    pub identity_token: Option<String>,
-    pub registry_token: Option<String>,
-}
-
-impl std::fmt::Debug for Credentials {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Credentials").finish_non_exhaustive()
-    }
+    pub password: Option<Secret>,
+    pub identity_token: Option<Secret>,
+    pub registry_token: Option<Secret>,
 }
 
 impl Credentials {
@@ -44,13 +39,13 @@ impl Credentials {
         let mut entry = serde_json::Map::new();
         if let (Some(user), Some(password)) = (&self.username, &self.password) {
             entry.insert("username".into(), user.clone().into());
-            entry.insert("password".into(), password.clone().into());
+            entry.insert("password".into(), password.expose().into());
         }
         if let Some(token) = &self.identity_token {
-            entry.insert("identitytoken".into(), token.clone().into());
+            entry.insert("identitytoken".into(), token.expose().into());
         }
         if let Some(token) = &self.registry_token {
-            entry.insert("registrytoken".into(), token.clone().into());
+            entry.insert("registrytoken".into(), token.expose().into());
         }
         entry.insert("serveraddress".into(), registry.into());
         URL_SAFE.encode(serde_json::Value::Object(entry).to_string())
@@ -63,14 +58,16 @@ impl Credentials {
         if let (Some(user), Some(password)) = (&self.username, &self.password) {
             entry.insert(
                 "auth".into(),
-                STANDARD.encode(format!("{user}:{password}")).into(),
+                STANDARD
+                    .encode(format!("{user}:{}", password.expose()))
+                    .into(),
             );
         }
         if let Some(token) = &self.identity_token {
-            entry.insert("identitytoken".into(), token.clone().into());
+            entry.insert("identitytoken".into(), token.expose().into());
         }
         if let Some(token) = &self.registry_token {
-            entry.insert("registrytoken".into(), token.clone().into());
+            entry.insert("registrytoken".into(), token.expose().into());
         }
         serde_json::json!({"auths": {registry: entry}})
             .to_string()
@@ -81,9 +78,11 @@ impl Credentials {
     /// A tool's words reach the scan's failures and the screen.
     #[must_use]
     pub fn redact(&self, text: &str) -> String {
-        let mut secrets: Vec<String> = Vec::new();
+        let mut secrets: Vec<Secret> = Vec::new();
         if let (Some(user), Some(password)) = (&self.username, &self.password) {
-            secrets.push(STANDARD.encode(format!("{user}:{password}")));
+            secrets.push(Secret::new(
+                STANDARD.encode(format!("{user}:{}", password.expose())),
+            ));
         }
         secrets.extend(self.password.iter().cloned());
         secrets.extend(self.identity_token.iter().cloned());
@@ -92,7 +91,7 @@ impl Credentials {
             .iter()
             .filter(|secret| !secret.is_empty())
             .fold(text.to_owned(), |text, secret| {
-                text.replace(secret.as_str(), "[redacted]")
+                text.replace(secret.expose(), "[redacted]")
             })
     }
 }
@@ -148,17 +147,17 @@ pub fn of(configuration: Option<&Path>, reference: &str) -> Option<Credentials> 
         Some(decoded) => {
             let decoded = String::from_utf8_lossy(&decoded).into_owned();
             match decoded.split_once(':') {
-                Some((user, password)) => (Some(user.to_owned()), Some(password.to_owned())),
+                Some((user, password)) => (Some(user.to_owned()), Some(Secret::new(password))),
                 None => (None, None),
             }
         }
-        None => (text("username"), text("password")),
+        None => (text("username"), text("password").map(Secret::new)),
     };
     let credentials = Credentials {
         username,
         password,
-        identity_token: text("identitytoken"),
-        registry_token: text("registrytoken"),
+        identity_token: text("identitytoken").map(Secret::new),
+        registry_token: text("registrytoken").map(Secret::new),
     };
     credentials.usable().then_some(credentials)
 }

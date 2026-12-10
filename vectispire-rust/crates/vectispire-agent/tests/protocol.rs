@@ -221,7 +221,7 @@ fn repository_task(scan_id: i64, private_key: Option<&str>, rules: Option<&str>)
                 url: "https://git.example/team/api.git".into(),
                 branch: "main".into(),
                 sub_path: String::new(),
-                private_key: private_key.map(str::to_owned),
+                private_key: private_key.map(Into::into),
                 https: None,
             }),
             rules_hash: rules.map(str::to_owned),

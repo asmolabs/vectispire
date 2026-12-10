@@ -1,0 +1,36 @@
+{"id":"critical/confidence-0","severity":"critical","confidence":"LOW","downgraded":"high"}
+{"id":"critical/confidence-1","severity":"critical","confidence":"low","downgraded":"critical"}
+{"id":"critical/confidence-2","severity":"critical","confidence":"MEDIUM","downgraded":"critical"}
+{"id":"critical/confidence-3","severity":"critical","confidence":"HIGH","downgraded":"critical"}
+{"id":"critical/confidence-4","severity":"critical","confidence":" LOW","downgraded":"critical"}
+{"id":"critical/confidence-5","severity":"critical","confidence":null,"downgraded":"critical"}
+{"id":"high/confidence-0","severity":"high","confidence":"LOW","downgraded":"medium"}
+{"id":"high/confidence-1","severity":"high","confidence":"low","downgraded":"high"}
+{"id":"high/confidence-2","severity":"high","confidence":"MEDIUM","downgraded":"high"}
+{"id":"high/confidence-3","severity":"high","confidence":"HIGH","downgraded":"high"}
+{"id":"high/confidence-4","severity":"high","confidence":" LOW","downgraded":"high"}
+{"id":"high/confidence-5","severity":"high","confidence":null,"downgraded":"high"}
+{"id":"medium/confidence-0","severity":"medium","confidence":"LOW","downgraded":"low"}
+{"id":"medium/confidence-1","severity":"medium","confidence":"low","downgraded":"medium"}
+{"id":"medium/confidence-2","severity":"medium","confidence":"MEDIUM","downgraded":"medium"}
+{"id":"medium/confidence-3","severity":"medium","confidence":"HIGH","downgraded":"medium"}
+{"id":"medium/confidence-4","severity":"medium","confidence":" LOW","downgraded":"medium"}
+{"id":"medium/confidence-5","severity":"medium","confidence":null,"downgraded":"medium"}
+{"id":"low/confidence-0","severity":"low","confidence":"LOW","downgraded":"low"}
+{"id":"low/confidence-1","severity":"low","confidence":"low","downgraded":"low"}
+{"id":"low/confidence-2","severity":"low","confidence":"MEDIUM","downgraded":"low"}
+{"id":"low/confidence-3","severity":"low","confidence":"HIGH","downgraded":"low"}
+{"id":"low/confidence-4","severity":"low","confidence":" LOW","downgraded":"low"}
+{"id":"low/confidence-5","severity":"low","confidence":null,"downgraded":"low"}
+{"id":"negligible/confidence-0","severity":"negligible","confidence":"LOW","downgraded":"negligible"}
+{"id":"negligible/confidence-1","severity":"negligible","confidence":"low","downgraded":"negligible"}
+{"id":"negligible/confidence-2","severity":"negligible","confidence":"MEDIUM","downgraded":"negligible"}
+{"id":"negligible/confidence-3","severity":"negligible","confidence":"HIGH","downgraded":"negligible"}
+{"id":"negligible/confidence-4","severity":"negligible","confidence":" LOW","downgraded":"negligible"}
+{"id":"negligible/confidence-5","severity":"negligible","confidence":null,"downgraded":"negligible"}
+{"id":"unknown/confidence-0","severity":"unknown","confidence":"LOW","downgraded":"unknown"}
+{"id":"unknown/confidence-1","severity":"unknown","confidence":"low","downgraded":"unknown"}
+{"id":"unknown/confidence-2","severity":"unknown","confidence":"MEDIUM","downgraded":"unknown"}
+{"id":"unknown/confidence-3","severity":"unknown","confidence":"HIGH","downgraded":"unknown"}
+{"id":"unknown/confidence-4","severity":"unknown","confidence":" LOW","downgraded":"unknown"}
+{"id":"unknown/confidence-5","severity":"unknown","confidence":null,"downgraded":"unknown"}

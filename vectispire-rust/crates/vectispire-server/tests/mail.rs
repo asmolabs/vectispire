@@ -24,7 +24,7 @@ use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use tower::ServiceExt as _;
-use vectispire_crypto::{Context, EncryptionKey, seal};
+use vectispire_crypto::{Context, EncryptionKey};
 use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::notifications::{Detail, Payload, mail};
 use vectispire_domain::outbox::Outgoing;
@@ -495,7 +495,9 @@ async fn a_tokens_change_of_state_is_queued_for_each_configured_channel_and_deli
         ("ticket_project", "group/proj".to_owned()),
         (
             "ticket_token",
-            seal(&key(), "glpat-x", &Context::ticket_token()).expect("seal"),
+            vectispire_crypto::Keyring::from(key())
+                .seal("glpat-x", &Context::ticket_token())
+                .expect("seal"),
         ),
         (
             "notification_webhook_url",
@@ -617,12 +619,9 @@ async fn the_weekly_report_goes_once_a_week_signed_to_the_webhook_and_by_mail() 
         .await;
     app.set(
         "notification_webhook_secret",
-        &seal(
-            &key(),
-            "signing-secret",
-            &Context::notification_webhook_secret(),
-        )
-        .expect("seal"),
+        &vectispire_crypto::Keyring::from(key())
+            .seal("signing-secret", &Context::notification_webhook_secret())
+            .expect("seal"),
     )
     .await;
     app.set("notification_mail_to", "soc@example.org").await;

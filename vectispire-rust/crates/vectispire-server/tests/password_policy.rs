@@ -309,7 +309,7 @@ async fn the_bootstrap_account_is_held_to_the_same_rules() {
         ("acme-security-1", InvalidPassword::BuiltOnBrand),
         ("Vectispire2026!", InvalidPassword::BuiltOnProduct),
     ] {
-        let error = bootstrap::first_account(&app.state, "admin", typed.to_owned())
+        let error = bootstrap::first_account(&app.state, "admin", typed.into())
             .await
             .expect_err(typed);
         assert!(
@@ -329,14 +329,14 @@ async fn the_bootstrap_account_is_held_to_the_same_rules() {
         "nothing created"
     );
     assert_eq!(
-        bootstrap::first_account(&app.state, "admin", STRONG.to_owned())
+        bootstrap::first_account(&app.state, "admin", STRONG.into())
             .await
             .expect("created"),
         Bootstrapped::Created
     );
     // Once an account exists the variables are not read: a password refused today stops nothing.
     assert_eq!(
-        bootstrap::first_account(&app.state, "admin", "Qwerty123456".to_owned())
+        bootstrap::first_account(&app.state, "admin", "Qwerty123456".into())
             .await
             .expect("ignored"),
         Bootstrapped::AccountsExist
