@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 10/12/2026, `9f4bba4ad` sur `rust-2` + 1 fichier(s) non commités.
+État au 10/12/2026, `ee61b073a` sur `rust-2` + 132 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -20,8 +20,8 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | Contrats externes (agent, CI/CD, entrants) | 70 / 70 | ████████████████████ 100 % |
 | Exigences ASVS niveau 2 implémentées | 177 / 201 applicables | ██████████████████░░ 88 % |
 | Exigences ASVS partielles / à faire | 16 / 1 | |
-| Tests (déclarés) | 2080 | |
-| Lignes de Rust (`src/`) | 222294 | |
+| Tests (déclarés) | 2092 | |
+| Lignes de Rust (`src/`) | 222664 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -61,7 +61,7 @@ _Fait et commité (`e68a10bd2`), campagne verte sur les quatre serveurs (58 suit
 
 _Fait et commité (`718066721`), campagne verte sur les quatre serveurs (58 suites chacun), en mode `cross`, contre un vrai Vault et sur k3s : **Vault Transit** (format `vault:v1:` de Java dans les deux sens, clé vérifiée au démarrage, refus sans repli local, jeton jamais cité) ; **le plafond des webhooks réglable** (noms de Java, bornes au démarrage) ; **l'exécuteur Kubernetes vérifié sur k3s** (34 cas, un défaut corrigé) ; **l'agent refuse le HTTP simple** hors de la machine locale (V12.3.1) ; **annexes ASVS** (règles d'entrée, règles combinées, dépôts, droits de base vérifiés sur de vrais serveurs : V2.1.1, V2.1.2, V5.1.1, V13.2.2, V13.3.1 faits) ; une migration refusée avant tout effet est retentée au lieu d'être marquée en échec._
 
-_**Revue d'architecture Rust** (09/12, trois volets) : base saine ; à corriger en trois vagues — (1) robustesse : tâches de fond non supervisées, audit hors transaction, Argon2 à chaque requête par clé d'API, pas de délai ni d'identifiant de requête, conteneurs Docker orphelins, 401 non centralisée dans l'interface ; (2) type `Secret` (des `Debug` impriment des mots de passe), enums dans les vues, ClamAV, second facteur des administrateurs, « mes sessions », proxy TLS du compose, `sqlx` (avis `rsa` corrigé en amont), profil et dépendances ; (3) découpage : cycle de 17 modules du domaine, `vectispire-kernel`, `vectispire-scanning`, couche application, `AppState`. **Vague 1 faite** (`27187b955`, campagne verte sur les quatre serveurs, `cross`, Vault, k3s et Docker) : cache de vérification des clés d'API, tâches de fond supervisées (santé DOWN si l'une plante en boucle), changements et audit non annulables, identifiant de requête, traces, délais, rattrapage des paniques, délestage, délai SQL, 503 sur pool épuisé ; agent : balayage de ses conteneurs orphelins, arrêt borné, règle non-root unique, budget mémoire, attente avec gigue, job CI Docker ; interface : session expirée gérée en un point, une lecture échouée n'est jamais une liste vide (une clé d'API pouvait être émise sans restriction, une politique de licences écrasée), écran checklist découpé, i18n unifiée et vérifiée, barre d'adresse suivie. **Vague 2, première moitié faite** (`4f803ef86`, campagne verte sur les quatre serveurs — 60 suites chacun —, `cross`, Vault, k3s, Docker et ClamAV) : **ClamAV sur chaque envoi** (V5.4.3), **second facteur exigé des sessions d'administrateur** (V6.3.3 pour les administrateurs), **mes sessions** (V7.5.2), TLS entre l'agent et le plan de contrôle dans le compose, `vectispire upgrade-schema`, délais d'arrêt Helm. Reste de la vague 2 : type `Secret` et enums dans les vues, `sqlx` (avis `rsa`), profil et dépendances, conteneur `dind` arrêté avant l'agent, remplacement de son propre second facteur par un administrateur seul. Question ouverte : refuser `git://` (en clair) comme le HTTP de l'agent ?_
+_**Revue d'architecture Rust** (09/12, trois volets) : base saine ; à corriger en trois vagues — (1) robustesse : tâches de fond non supervisées, audit hors transaction, Argon2 à chaque requête par clé d'API, pas de délai ni d'identifiant de requête, conteneurs Docker orphelins, 401 non centralisée dans l'interface ; (2) type `Secret` (des `Debug` impriment des mots de passe), enums dans les vues, ClamAV, second facteur des administrateurs, « mes sessions », proxy TLS du compose, `sqlx` (avis `rsa` corrigé en amont), profil et dépendances ; (3) découpage : cycle de 17 modules du domaine, `vectispire-kernel`, `vectispire-scanning`, couche application, `AppState`. **Vague 1 faite** (`27187b955`, campagne verte sur les quatre serveurs, `cross`, Vault, k3s et Docker) : cache de vérification des clés d'API, tâches de fond supervisées (santé DOWN si l'une plante en boucle), changements et audit non annulables, identifiant de requête, traces, délais, rattrapage des paniques, délestage, délai SQL, 503 sur pool épuisé ; agent : balayage de ses conteneurs orphelins, arrêt borné, règle non-root unique, budget mémoire, attente avec gigue, job CI Docker ; interface : session expirée gérée en un point, une lecture échouée n'est jamais une liste vide (une clé d'API pouvait être émise sans restriction, une politique de licences écrasée), écran checklist découpé, i18n unifiée et vérifiée, barre d'adresse suivie. **Vague 2, première moitié faite** (`4f803ef86`, campagne verte sur les quatre serveurs — 60 suites chacun —, `cross`, Vault, k3s, Docker et ClamAV) : **ClamAV sur chaque envoi** (V5.4.3), **second facteur exigé des sessions d'administrateur** (V6.3.3 pour les administrateurs), **mes sessions** (V7.5.2), TLS entre l'agent et le plan de contrôle dans le compose, `vectispire upgrade-schema`, délais d'arrêt Helm. Fait ensuite (`ee61b073a`) : le démon `dind` du chart est un conteneur annexe natif, arrêté après l'attente de l'agent (vérifié sur k3s ; Kubernetes 1.29 minimum). **En cours** : type `Secret` et enums dans les vues. Reste de la vague 2 : `sqlx` (avis `rsa`), profil et dépendances, remplacement de son propre second facteur par un administrateur seul. Question ouverte : refuser `git://` (en clair) comme le HTTP de l'agent ?_
 
 1. **Ce qui reste pour la bascule** : rien de connu côté code ; la bascule réelle d'une installation Java (guide `docs/*/SWITCH_TO_RUST*`).
 2. **Les manques de second rang** : AppRole et espaces de noms Vault non portés ; le profil `with-agent` du compose et le test d'image de `ci.yml` joignent l'agent en `http://` (un agent Rust les refusera : proxy TLS prévu).
@@ -257,12 +257,12 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 <!-- generated:tests -->
 | Crate | Tests | Lignes (`src/`) |
 |---|---|---|
-| `agent` | 166 | 15981 |
-| `crypto` | 56 | 3279 |
-| `domain` | 966 | 98274 |
-| `server` | 645 | 44453 |
-| `storage` | 114 | 34464 |
-| `ui` | 133 | 25843 |
+| `agent` | 165 | 15936 |
+| `crypto` | 56 | 3320 |
+| `domain` | 979 | 98531 |
+| `server` | 645 | 44499 |
+| `storage` | 114 | 34468 |
+| `ui` | 133 | 25910 |
 
 _Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
 <!-- /generated:tests -->
@@ -314,6 +314,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-10 | `c4f9382f5` | docs(rust): dashboard — the 09/12 decisions done |
 | 2026-12-10 | `9f4bba4ad` | docs(rust): dashboard — wave 2, first half |
 | 2026-12-10 | `4f803ef86` | feat(rust): ClamAV on every upload, a second factor for administrators, my sessions, TLS to the agent in compose |
 | 2026-12-10 | `56ef77eb9` | docs(rust): dashboard — wave 1 of the architecture review done |
@@ -343,5 +344,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-07 | `239b97c6a` | feat(rust): projects and solutions, compliance in part, and the configuration modules |
 | 2026-12-07 | `2c7b6e585` | feat(rust): repository credentials, filing into projects, the scheduler and SCIM |
 | 2026-12-06 | `431279080` | feat(rust): targets' administration, the tracker webhook and the published badge |
-| 2026-12-06 | `3bcdf0197` | feat(rust): the administration screens — accounts, teams, API keys, SARIF sources |
 <!-- /generated:commits -->
