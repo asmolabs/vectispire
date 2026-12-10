@@ -512,6 +512,11 @@ Voir [Agents](../administration/agents.fr.md) pour :
 
 Le répertoire de travail est un second `emptyDir`, monté au même chemin dans les deux conteneurs.
 
+Le démon est un **sidecar natif** (un conteneur d'initialisation avec `restartPolicy: Always`), ce qui
+explique que la chart demande **Kubernetes 1.29 ou plus**. L'agent ne démarre qu'une fois que le démon
+répond sur son socket, et à l'arrêt du pod le démon n'est arrêté qu'après la sortie de l'agent : les scans
+que l'agent draine continuent jusqu'à ce qu'il les rende (`agents.shutdown`, [README de la chart](https://github.com/asmolabs/vectispire/blob/main/deploy/helm/vectispire/README.md#stopping-the-grace-periods)).
+
 **Le démon tourne dans un conteneur privilégié, qui est root sur son nœud.** Un scanner qui s'échappe
 de son propre conteneur atteint ce démon, et par lui le nœud. Donnez à ces pods :
 

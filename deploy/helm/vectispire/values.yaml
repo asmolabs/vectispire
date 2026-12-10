@@ -307,7 +307,10 @@ agents:
   # therefore drain + 15 + `marginSeconds` (90 by default): Kubernetes' default thirty killed the agent
   # mid-drain, before any report. The drain is rendered as `VECTISPIRE_AGENT_DRAIN_TIMEOUT`, so set it
   # here and never in `extraEnv`, where the grace would not follow it. The Java agent reads neither: it
-  # stops without draining, and the longer grace costs it nothing.
+  # stops without draining, and the longer grace costs it nothing. With `executor: dind` the Docker daemon, a
+  # native sidecar, is stopped only after the agent has exited, from what remains of the grace — at least
+  # `marginSeconds` when the agent stops in time; dockerd waits 10 s for a container still running before it
+  # kills it, so the schema holds the margin at 15 s at least.
   shutdown:
     drainTimeoutSeconds: 60
     marginSeconds: 15

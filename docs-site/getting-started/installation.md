@@ -489,6 +489,11 @@ See [Agents](../administration/agents.md) for:
 
 The work directory is a second `emptyDir`, mounted at the same path in both containers.
 
+The daemon is a **native sidecar** (an init container with `restartPolicy: Always`), which is why the chart
+needs **Kubernetes 1.29 or later**. The agent starts only once the daemon answers on its socket, and when
+the pod stops the daemon is stopped only after the agent has exited: the scans the agent drains keep
+running until it hands them back (`agents.shutdown`, [chart README](https://github.com/asmolabs/vectispire/blob/main/deploy/helm/vectispire/README.md#stopping-the-grace-periods)).
+
 **The daemon runs in a privileged container, which is root on its node.** A scanner that escapes its
 own container reaches that daemon, and through it the node. Give these pods:
 

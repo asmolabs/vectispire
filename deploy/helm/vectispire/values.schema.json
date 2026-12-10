@@ -271,7 +271,7 @@
           "required": ["drainTimeoutSeconds", "marginSeconds"],
           "properties": {
             "drainTimeoutSeconds": { "type": "integer", "minimum": 1, "maximum": 1800 },
-            "marginSeconds": { "type": "integer", "minimum": 0, "maximum": 600 }
+            "marginSeconds": { "type": "integer", "minimum": 15, "maximum": 600 }
           }
         },
         "executor": { "type": "string", "enum": ["dind", "kubernetes"] },

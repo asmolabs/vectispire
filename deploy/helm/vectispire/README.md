@@ -11,6 +11,9 @@ is the walkthrough. This file is the chart's reference.
 - **The audit mirror's volume**, one file per pod, kept by an uninstall (`helm.sh/resource-policy: keep`).
 - **Optional:** NetworkPolicies, and scan agents in pods with a Docker-in-Docker sidecar (`agents.enabled`).
 
+**Kubernetes 1.29 or later** (`kubeVersion`): the agents' Docker daemon is a native sidecar, on by default
+from 1.29 and GA in 1.33 — see [Scan agents](#scan-agents).
+
 What it does not deploy:
 
 - **The database**: point `database.url` at your MySQL.
@@ -278,7 +281,9 @@ nothing:
   failure, which puts the scan back in the queue at once — up to 15 s for those reports. The pod's grace is
   drain + 15 + `marginSeconds` (15), 90 s by default, and the drain is rendered as
   `VECTISPIRE_AGENT_DRAIN_TIMEOUT`: set it here, never in `agents.extraEnv`, where the grace would not
-  follow it.
+  follow it. With `agents.executor: dind`, the Docker daemon is stopped only once the agent has exited, and
+  gets what remains of the grace — at least `marginSeconds` when the agent stops in time. dockerd gives a
+  container still running 10 s after its SIGTERM before killing it: keep the margin above that.
 
 ## Scan agents
 
@@ -289,7 +294,17 @@ host, as the installation guide shows, with `VECTISPIRE_URL` set to the Ingress'
 Docker daemon of its own:
 
 - the daemon listens on a Unix socket in a shared `emptyDir`, never on TCP;
-- the work directory is a second `emptyDir`, mounted at the same path in both containers.
+- the work directory is a second `emptyDir`, mounted at the same path in both containers;
+- **the daemon is a native sidecar** — an init container with `restartPolicy: Always`. Kubernetes starts
+  the agent only once the daemon's `startupProbe` (`docker version` on the socket) has succeeded, and at the
+  pod's end stops the daemon only after the agent has exited. As an ordinary container beside the agent it
+  took SIGTERM at the same instant and stopped the running scanners at once, so the agent's drain had
+  nothing left to wait for. A `preStop` hook on the daemon, waiting for the agent, was the alternative: it
+  cannot see the agent's process without a shared process namespace — which would put the agent within
+  reach of the privileged daemon's container — and the daemon is signalled as soon as the hook returns,
+  right or wrong. Native sidecars need Kubernetes 1.29 (on by default; GA in 1.33): the chart's
+  `kubeVersion` refuses an older cluster, whose API server would drop the field and leave the pod waiting
+  on an init container that never exits.
 
 - `agents.dind.variant: privileged` — `docker:dind` in a **privileged container, which is root on its
   node**. Give these pods:

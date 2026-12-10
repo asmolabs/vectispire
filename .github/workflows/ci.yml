@@ -479,7 +479,7 @@ jobs:
             # The floor the chart declares (`kubeVersion`), not the newest schema: a field that exists
             # only in a later release must not pass here. The Kubernetes executor's shape has its own, 1.30,
             # for its ValidatingAdmissionPolicy — the chart refuses an older cluster for it.
-            floor=1.27.0; [ "$values" = ci/kubernetes-executor-values.yaml ] && floor=1.30.0
+            floor=1.29.0; [ "$values" = ci/kubernetes-executor-values.yaml ] && floor=1.30.0
             kubeconform -strict -summary -kubernetes-version "$floor" rendered.yaml
             echo "::endgroup::"
           done
