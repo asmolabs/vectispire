@@ -117,7 +117,7 @@ async fn sweep_once(db: &Database) -> Result<Swept> {
         .chain(BY_SCAN.iter().map(|step| (*step, &scans)));
         for ((table, column), ids) in steps {
             for sql in statements(table, column, ids) {
-                sqlx::Executor::execute(&mut *tx, sqlx::raw_sql(&sql)).await?;
+                sqlx::Executor::execute(&mut *tx, sqlx::raw_sql(sqlx::AssertSqlSafe(sql))).await?;
             }
         }
         tx.commit().await?;

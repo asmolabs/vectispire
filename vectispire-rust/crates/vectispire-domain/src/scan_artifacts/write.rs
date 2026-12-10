@@ -3,110 +3,19 @@
 //! ISO-8601 text. The agent signs these bytes, and a Java control plane reads them with Jackson, so
 //! they are a protocol contract: proven byte for byte against Jackson 2.22.4 (`parity/AgentWire.java`).
 //!
-//! Absent and empty stay apart on the wire (decision 0007): `None` is written `null`, "did not look";
-//! `Some(vec![])` is `[]`, "looked, found nothing".
+//! Each record is a private struct below, its fields in the record's component order, written through
+//! [`crate::jackson_json`]. Absent and empty stay apart on the wire (decision 0007): `None` is written
+//! `null`, "did not look"; `Some(vec![])` is `[]`, "looked, found nothing".
 
-use super::jackson::{write_string, write_value};
 use super::{
     ApiContract, ApiEndpoint, DependencyFinding, Failure, IacFinding, PluginStep, Project,
-    SUPPRESSED_IN_SOURCE, SarifFinding, SastFinding, ScanArtifacts, SecretFinding,
+    SarifFinding, SastFinding, ScanArtifacts, SecretFinding,
 };
 use crate::issue::Severity;
-
-/// One JSON object being written: members separated as they come.
-struct Object<'a> {
-    out: &'a mut String,
-    empty: bool,
-}
-
-impl<'a> Object<'a> {
-    fn open(out: &'a mut String) -> Self {
-        out.push('{');
-        Self { out, empty: true }
-    }
-
-    fn name(&mut self, name: &str) -> &mut String {
-        if !self.empty {
-            self.out.push(',');
-        }
-        self.empty = false;
-        write_string(self.out, name);
-        self.out.push(':');
-        self.out
-    }
-
-    fn text(&mut self, name: &str, value: Option<&str>) -> &mut Self {
-        let out = self.name(name);
-        match value {
-            Some(text) => write_string(out, text),
-            None => out.push_str("null"),
-        }
-        self
-    }
-
-    /// A member written only when present. For Rust's own members, which the Java agent never wrote: a
-    /// finding without one is the same bytes as before they existed.
-    fn text_if_present(&mut self, name: &str, value: Option<&str>) -> &mut Self {
-        if let Some(text) = value {
-            write_string(self.name(name), text);
-        }
-        self
-    }
-
-    fn int(&mut self, name: &str, value: i32) -> &mut Self {
-        self.name(name).push_str(&value.to_string());
-        self
-    }
-
-    fn integer(&mut self, name: &str, value: Option<i32>) -> &mut Self {
-        let text = value.map_or_else(|| "null".to_owned(), |v| v.to_string());
-        self.name(name).push_str(&text);
-        self
-    }
-
-    fn flag(&mut self, name: &str, value: bool) -> &mut Self {
-        self.name(name)
-            .push_str(if value { "true" } else { "false" });
-        self
-    }
-
-    /// A list, or `null` when absent.
-    fn list<T>(
-        &mut self,
-        name: &str,
-        values: Option<&[T]>,
-        write: impl Fn(&mut String, &T),
-    ) -> &mut Self {
-        let out = self.name(name);
-        match values {
-            None => out.push_str("null"),
-            Some(values) => array(out, values, write),
-        }
-        self
-    }
-
-    fn close(&mut self) {
-        self.out.push('}');
-    }
-}
-
-fn array<T>(out: &mut String, values: &[T], write: impl Fn(&mut String, &T)) {
-    out.push('[');
-    for (index, value) in values.iter().enumerate() {
-        if index > 0 {
-            out.push(',');
-        }
-        write(out, value);
-    }
-    out.push(']');
-}
-
-fn text_element(out: &mut String, value: &Option<String>) {
-    match value {
-        Some(text) => write_string(out, text),
-        None => out.push_str("null"),
-    }
-}
+use crate::jackson_json::to_jackson_string;
+use serde::Serialize;
+use serde_json::Value;
+use std::collections::BTreeSet;
 
 /// `Severity` has no `@JsonValue`: Jackson writes the constant's name.
 const fn java_name(severity: Severity) -> &'static str {
@@ -120,6 +29,10 @@ const fn java_name(severity: Severity) -> &'static str {
     }
 }
 
+fn each<'a, T, W: From<&'a T>>(values: &'a [T]) -> Vec<W> {
+    values.iter().map(W::from).collect()
+}
+
 impl ScanArtifacts {
     /// The body of `POST /api/v1/agent/jobs/{scanId}/result`, as the Java agent writes it. Reading it
     /// back with [`Self::read`] gives this value again.
@@ -127,243 +40,351 @@ impl ScanArtifacts {
     /// `languages` is a `Set` in Java, written in whatever order its hash set iterates; here, sorted.
     #[must_use]
     pub fn to_body(&self) -> String {
-        let mut out = String::new();
-        let mut object = Object::open(&mut out);
-        {
-            let slot = object.name("sbom");
-            match &self.sbom {
-                Some(sbom) => write_value(slot, sbom.document()),
-                None => slot.push_str("null"),
-            }
+        to_jackson_string(&Body::from(self))
+    }
+}
+
+/// `ScanArtifacts`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Body<'a> {
+    sbom: Option<&'a Value>,
+    project: Option<ProjectRecord<'a>>,
+    languages: Option<&'a BTreeSet<String>>,
+    dependencies: Option<Vec<DependencyRecord<'a>>>,
+    secrets: Option<Vec<SecretRecord<'a>>>,
+    iac: Option<Vec<IacRecord<'a>>>,
+    sast: Option<Vec<SastRecord<'a>>>,
+    api_endpoints: Option<Vec<EndpointRecord<'a>>>,
+    api_contracts: Option<Vec<ContractRecord<'a>>>,
+    plugins: Vec<PluginRecord<'a>>,
+    failures: Vec<FailureRecord<'a>>,
+    duration: Option<String>,
+}
+
+impl<'a> From<&'a ScanArtifacts> for Body<'a> {
+    fn from(artifacts: &'a ScanArtifacts) -> Self {
+        Self {
+            sbom: artifacts.sbom.as_ref().map(super::Sbom::document),
+            project: artifacts.project.as_ref().map(Into::into),
+            languages: artifacts.languages.as_ref(),
+            dependencies: artifacts.dependencies.as_deref().map(each),
+            secrets: artifacts.secrets.as_deref().map(each),
+            iac: artifacts.iac.as_deref().map(each),
+            sast: artifacts.sast.as_deref().map(each),
+            api_endpoints: artifacts.api_endpoints.as_deref().map(each),
+            api_contracts: artifacts.api_contracts.as_deref().map(each),
+            plugins: each(&artifacts.plugins),
+            failures: each(&artifacts.failures),
+            duration: artifacts.duration.map(super::ScanDuration::to_iso8601),
         }
-        {
-            let slot = object.name("project");
-            match &self.project {
-                Some(project) => project.write(slot),
-                None => slot.push_str("null"),
-            }
+    }
+}
+
+/// `ProjectManifest.Project`.
+#[derive(Serialize)]
+struct ProjectRecord<'a> {
+    #[serde(rename = "type")]
+    kind: Option<&'a str>,
+    version: Option<&'a str>,
+}
+
+impl<'a> From<&'a Project> for ProjectRecord<'a> {
+    fn from(project: &'a Project) -> Self {
+        Self {
+            kind: project.kind.as_deref(),
+            version: project.version.as_deref(),
         }
-        {
-            let slot = object.name("languages");
-            match &self.languages {
-                Some(names) => {
-                    let names: Vec<&String> = names.iter().collect();
-                    array(slot, &names, |out, name| write_string(out, name));
-                }
-                None => slot.push_str("null"),
-            }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DependencyRecord<'a> {
+    identifier: Option<&'a str>,
+    severity: &'static str,
+    package_name: Option<&'a str>,
+    installed_version: Option<&'a str>,
+    fix_versions: Option<&'a str>,
+    description: Option<&'a str>,
+    reference_url: Option<&'a str>,
+    purl: Option<&'a str>,
+}
+
+impl<'a> From<&'a DependencyFinding> for DependencyRecord<'a> {
+    fn from(f: &'a DependencyFinding) -> Self {
+        Self {
+            identifier: f.identifier.as_deref(),
+            severity: java_name(f.severity),
+            package_name: f.package_name.as_deref(),
+            installed_version: f.installed_version.as_deref(),
+            fix_versions: f.fix_versions.as_deref(),
+            description: f.description.as_deref(),
+            reference_url: f.reference_url.as_deref(),
+            purl: f.purl.as_deref(),
         }
-        object
-            .list("dependencies", self.dependencies.as_deref(), |out, f| {
-                f.write(out);
-            })
-            .list("secrets", self.secrets.as_deref(), |out, f| f.write(out))
-            .list("iac", self.iac.as_deref(), |out, f| f.write(out))
-            .list("sast", self.sast.as_deref(), |out, f| f.write(out))
-            .list("apiEndpoints", self.api_endpoints.as_deref(), |out, e| {
-                e.write(out);
-            })
-            .list("apiContracts", self.api_contracts.as_deref(), |out, c| {
-                c.write(out);
-            })
-            .list("plugins", Some(&self.plugins[..]), |out, p| p.write(out))
-            .list("failures", Some(&self.failures[..]), |out, f| f.write(out))
-            .text(
-                "duration",
-                self.duration
-                    .map(super::ScanDuration::to_iso8601)
-                    .as_deref(),
-            )
-            .close();
-        out
     }
 }
 
-impl Project {
-    fn write(&self, out: &mut String) {
-        Object::open(out)
-            .text("type", self.kind.as_deref())
-            .text("version", self.version.as_deref())
-            .close();
+/// `suppressedInSource` is Rust's own member, which the Java agent never wrote: written only when
+/// present, so a finding without one is the same bytes as before it existed.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SecretRecord<'a> {
+    rule: Option<&'a str>,
+    description: Option<&'a str>,
+    file: Option<&'a str>,
+    line: i32,
+    fingerprint: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    suppressed_in_source: Option<&'a str>,
+}
+
+impl<'a> From<&'a SecretFinding> for SecretRecord<'a> {
+    fn from(f: &'a SecretFinding) -> Self {
+        Self {
+            rule: f.rule.as_deref(),
+            description: f.description.as_deref(),
+            file: f.file.as_deref(),
+            line: f.line,
+            fingerprint: f.fingerprint.as_deref(),
+            suppressed_in_source: f.suppressed_in_source.as_deref(),
+        }
     }
 }
 
-impl DependencyFinding {
-    fn write(&self, out: &mut String) {
-        Object::open(out)
-            .text("identifier", self.identifier.as_deref())
-            .text("severity", Some(java_name(self.severity)))
-            .text("packageName", self.package_name.as_deref())
-            .text("installedVersion", self.installed_version.as_deref())
-            .text("fixVersions", self.fix_versions.as_deref())
-            .text("description", self.description.as_deref())
-            .text("referenceUrl", self.reference_url.as_deref())
-            .text("purl", self.purl.as_deref())
-            .close();
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct IacRecord<'a> {
+    check_id: Option<&'a str>,
+    check_name: Option<&'a str>,
+    file: Option<&'a str>,
+    line: i32,
+    guideline: Option<&'a str>,
+    resource: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    suppressed_in_source: Option<&'a str>,
+}
+
+impl<'a> From<&'a IacFinding> for IacRecord<'a> {
+    fn from(f: &'a IacFinding) -> Self {
+        Self {
+            check_id: f.check_id.as_deref(),
+            check_name: f.check_name.as_deref(),
+            file: f.file.as_deref(),
+            line: f.line,
+            guideline: f.guideline.as_deref(),
+            resource: f.resource.as_deref(),
+            suppressed_in_source: f.suppressed_in_source.as_deref(),
+        }
     }
 }
 
-impl SecretFinding {
-    fn write(&self, out: &mut String) {
-        Object::open(out)
-            .text("rule", self.rule.as_deref())
-            .text("description", self.description.as_deref())
-            .text("file", self.file.as_deref())
-            .int("line", self.line)
-            .text("fingerprint", self.fingerprint.as_deref())
-            .text_if_present(SUPPRESSED_IN_SOURCE, self.suppressed_in_source.as_deref())
-            .close();
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SastRecord<'a> {
+    rule_id: Option<&'a str>,
+    category: Option<&'a str>,
+    severity: &'static str,
+    confidence: Option<&'a str>,
+    file: Option<&'a str>,
+    line: i32,
+    message: Option<&'a str>,
+    owasp_category: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    suppressed_in_source: Option<&'a str>,
+}
+
+impl<'a> From<&'a SastFinding> for SastRecord<'a> {
+    fn from(f: &'a SastFinding) -> Self {
+        Self {
+            rule_id: f.rule_id.as_deref(),
+            category: f.category.as_deref(),
+            severity: java_name(f.severity),
+            confidence: f.confidence.as_deref(),
+            file: f.file.as_deref(),
+            line: f.line,
+            message: f.message.as_deref(),
+            owasp_category: f.owasp_category.as_deref(),
+            suppressed_in_source: f.suppressed_in_source.as_deref(),
+        }
     }
 }
 
-impl IacFinding {
-    fn write(&self, out: &mut String) {
-        Object::open(out)
-            .text("checkId", self.check_id.as_deref())
-            .text("checkName", self.check_name.as_deref())
-            .text("file", self.file.as_deref())
-            .int("line", self.line)
-            .text("guideline", self.guideline.as_deref())
-            .text("resource", self.resource.as_deref())
-            .text_if_present(SUPPRESSED_IN_SOURCE, self.suppressed_in_source.as_deref())
-            .close();
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SarifRecord<'a> {
+    rule_id: Option<&'a str>,
+    severity: Option<&'static str>,
+    file: Option<&'a str>,
+    line: Option<i32>,
+    message: Option<&'a str>,
+}
+
+impl<'a> From<&'a SarifFinding> for SarifRecord<'a> {
+    fn from(f: &'a SarifFinding) -> Self {
+        Self {
+            rule_id: f.rule_id.as_deref(),
+            severity: f.severity.map(java_name),
+            file: f.file.as_deref(),
+            line: f.line,
+            message: f.message.as_deref(),
+        }
     }
 }
 
-impl SastFinding {
-    fn write(&self, out: &mut String) {
-        Object::open(out)
-            .text("ruleId", self.rule_id.as_deref())
-            .text("category", self.category.as_deref())
-            .text("severity", Some(java_name(self.severity)))
-            .text("confidence", self.confidence.as_deref())
-            .text("file", self.file.as_deref())
-            .int("line", self.line)
-            .text("message", self.message.as_deref())
-            .text("owaspCategory", self.owasp_category.as_deref())
-            .text_if_present(SUPPRESSED_IN_SOURCE, self.suppressed_in_source.as_deref())
-            .close();
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EndpointRecord<'a> {
+    method: Option<&'a str>,
+    path: &'a str,
+    auth_required: bool,
+    auth_type: Option<&'a str>,
+    visibility: &'static str,
+    file_path: Option<&'a str>,
+    line_number: Option<i32>,
+    framework: Option<&'a str>,
+    operation_id: Option<&'a str>,
+    summary: Option<&'a str>,
+    tags: Option<&'a str>,
+    /// Not a component: Java's record has `isSensitivePath()`, which Jackson writes as a property after
+    /// the components. A Java control plane ignores it on reading; the agent writes it.
+    sensitive_path: bool,
+}
+
+impl<'a> From<&'a ApiEndpoint> for EndpointRecord<'a> {
+    fn from(e: &'a ApiEndpoint) -> Self {
+        Self {
+            method: e.method.as_deref(),
+            path: &e.path,
+            auth_required: e.auth_required,
+            auth_type: e.auth_type.as_deref(),
+            visibility: e.visibility.wire_name(),
+            file_path: e.file_path.as_deref(),
+            line_number: e.line_number,
+            framework: e.framework.as_deref(),
+            operation_id: e.operation_id.as_deref(),
+            summary: e.summary.as_deref(),
+            tags: e.tags.as_deref(),
+            sensitive_path: e.is_sensitive_path(),
+        }
     }
 }
 
-impl SarifFinding {
-    fn write(&self, out: &mut String) {
-        Object::open(out)
-            .text("ruleId", self.rule_id.as_deref())
-            .text("severity", self.severity.map(java_name))
-            .text("file", self.file.as_deref())
-            .integer("line", self.line)
-            .text("message", self.message.as_deref())
-            .close();
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ContractRecord<'a> {
+    contract_path: Option<&'a str>,
+    format: Option<&'a str>,
+    title: Option<&'a str>,
+    version: Option<&'a str>,
+    endpoints_count: i32,
+    declared_paths: &'a [Option<String>],
+}
+
+impl<'a> From<&'a ApiContract> for ContractRecord<'a> {
+    fn from(c: &'a ApiContract) -> Self {
+        Self {
+            contract_path: c.contract_path.as_deref(),
+            format: c.format.as_deref(),
+            title: c.title.as_deref(),
+            version: c.version.as_deref(),
+            endpoints_count: c.endpoints_count,
+            declared_paths: &c.declared_paths,
+        }
     }
 }
 
-impl ApiEndpoint {
-    fn write(&self, out: &mut String) {
-        Object::open(out)
-            .text("method", self.method.as_deref())
-            .text("path", Some(&self.path))
-            .flag("authRequired", self.auth_required)
-            .text("authType", self.auth_type.as_deref())
-            .text("visibility", Some(self.visibility.wire_name()))
-            .text("filePath", self.file_path.as_deref())
-            .integer("lineNumber", self.line_number)
-            .text("framework", self.framework.as_deref())
-            .text("operationId", self.operation_id.as_deref())
-            .text("summary", self.summary.as_deref())
-            .text("tags", self.tags.as_deref())
-            // Not a component: Java's record has `isSensitivePath()`, which Jackson writes as a property
-            // after the components. A Java control plane ignores it on reading; the agent writes it.
-            .flag("sensitivePath", self.is_sensitive_path())
-            .close();
+#[derive(Serialize)]
+struct FailureRecord<'a> {
+    step: Option<&'a str>,
+    reason: Option<&'a str>,
+}
+
+impl<'a> From<&'a Failure> for FailureRecord<'a> {
+    fn from(f: &'a Failure) -> Self {
+        Self {
+            step: f.step.as_deref(),
+            reason: f.reason.as_deref(),
+        }
     }
 }
 
-impl ApiContract {
-    fn write(&self, out: &mut String) {
-        Object::open(out)
-            .text("contractPath", self.contract_path.as_deref())
-            .text("format", self.format.as_deref())
-            .text("title", self.title.as_deref())
-            .text("version", self.version.as_deref())
-            .int("endpointsCount", self.endpoints_count)
-            .list(
-                "declaredPaths",
-                Some(&self.declared_paths[..]),
-                text_element,
-            )
-            .close();
-    }
+/// `@JsonTypeInfo(property = "state")`: the discriminator first, then the record's components — what
+/// serde's internally tagged enum writes.
+#[derive(Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+enum PluginRecord<'a> {
+    #[serde(rename_all = "camelCase")]
+    Produced {
+        plugin_id: &'a str,
+        manifest_digest: Option<&'a str>,
+        tool_name: Option<&'a str>,
+        tool_version: Option<&'a str>,
+        findings: Vec<SarifRecord<'a>>,
+        signature: Option<&'static str>,
+    },
+    #[serde(rename_all = "camelCase")]
+    NotApplicable {
+        plugin_id: Option<&'a str>,
+        manifest_digest: Option<&'a str>,
+        languages: Vec<&'static str>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Absent {
+        plugin_id: Option<&'a str>,
+        manifest_digest: Option<&'a str>,
+        reason: Option<&'a str>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Refused {
+        plugin_id: Option<&'a str>,
+        manifest_digest: Option<&'a str>,
+        refusal: Option<&'static str>,
+        reason: Option<&'a str>,
+    },
 }
 
-impl Failure {
-    fn write(&self, out: &mut String) {
-        Object::open(out)
-            .text("step", self.step.as_deref())
-            .text("reason", self.reason.as_deref())
-            .close();
-    }
-}
-
-impl PluginStep {
-    /// `@JsonTypeInfo(property = "state")`: the discriminator first, then the record's components.
-    fn write(&self, out: &mut String) {
-        let mut object = Object::open(out);
-        match self {
-            Self::Produced(produced) => {
-                object
-                    .text("state", Some("produced"))
-                    .text("pluginId", Some(&produced.plugin_id))
-                    .text("manifestDigest", produced.manifest_digest.as_deref())
-                    .text("toolName", produced.tool_name.as_deref())
-                    .text("toolVersion", produced.tool_version.as_deref())
-                    .list("findings", Some(&produced.findings[..]), |out, f| {
-                        f.write(out);
-                    })
-                    .text(
-                        "signature",
-                        produced.signature.map(super::Signature::wire_name),
-                    );
-            }
-            Self::NotApplicable {
+impl<'a> From<&'a PluginStep> for PluginRecord<'a> {
+    fn from(step: &'a PluginStep) -> Self {
+        match step {
+            PluginStep::Produced(produced) => Self::Produced {
+                plugin_id: &produced.plugin_id,
+                manifest_digest: produced.manifest_digest.as_deref(),
+                tool_name: produced.tool_name.as_deref(),
+                tool_version: produced.tool_version.as_deref(),
+                findings: each(&produced.findings),
+                signature: produced.signature.map(super::Signature::wire_name),
+            },
+            PluginStep::NotApplicable {
                 plugin_id,
                 manifest_digest,
                 languages,
-            } => {
-                let names: Vec<&str> = languages.iter().map(|l| l.wire_name()).collect();
-                object
-                    .text("state", Some("not_applicable"))
-                    .text("pluginId", plugin_id.as_deref())
-                    .text("manifestDigest", manifest_digest.as_deref())
-                    .list("languages", Some(&names[..]), |out, name| {
-                        write_string(out, name);
-                    });
-            }
-            Self::Absent {
+            } => Self::NotApplicable {
+                plugin_id: plugin_id.as_deref(),
+                manifest_digest: manifest_digest.as_deref(),
+                languages: languages.iter().map(|l| l.wire_name()).collect(),
+            },
+            PluginStep::Absent {
                 plugin_id,
                 manifest_digest,
                 reason,
-            } => {
-                object
-                    .text("state", Some("absent"))
-                    .text("pluginId", plugin_id.as_deref())
-                    .text("manifestDigest", manifest_digest.as_deref())
-                    .text("reason", reason.as_deref());
-            }
-            Self::Refused {
+            } => Self::Absent {
+                plugin_id: plugin_id.as_deref(),
+                manifest_digest: manifest_digest.as_deref(),
+                reason: reason.as_deref(),
+            },
+            PluginStep::Refused {
                 plugin_id,
                 manifest_digest,
                 refusal,
                 reason,
-            } => {
-                object
-                    .text("state", Some("refused"))
-                    .text("pluginId", plugin_id.as_deref())
-                    .text("manifestDigest", manifest_digest.as_deref())
-                    .text("refusal", refusal.map(super::Refusal::wire_name))
-                    .text("reason", reason.as_deref());
-            }
+            } => Self::Refused {
+                plugin_id: plugin_id.as_deref(),
+                manifest_digest: manifest_digest.as_deref(),
+                refusal: refusal.map(super::Refusal::wire_name),
+                reason: reason.as_deref(),
+            },
         }
-        object.close();
     }
 }

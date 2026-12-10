@@ -13,11 +13,11 @@
 
 use super::csaf::{CsafDocument, CsafOptions};
 use super::exportable::{Directness, ExportableIssue, FixState};
-use super::java::to_jackson_vec;
 use super::openvex::{OpenVexDocument, OpenVexOptions};
 use super::sarif::{SarifLog, SarifOptions};
 use crate::instant::Instant;
 use crate::issue::{FindingType, Severity, TriageStatus};
+use crate::jackson_json::to_jackson_vec;
 
 fn at(text: &str) -> Option<Instant> {
     Some(Instant::parse(text).unwrap())

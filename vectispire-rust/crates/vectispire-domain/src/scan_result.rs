@@ -3,15 +3,14 @@
 //! checklists, the scan screen and the exports read them back, and Java reads what Rust wrote.
 
 use crate::issue::FindingType;
+use crate::jackson_json::to_jackson_string;
 use crate::observation::Reconciliation;
 use crate::rules::Language;
 use crate::scan::ScanStatus;
-use crate::scan_artifacts::{
-    PluginStep, Project, ScanArtifacts, jackson::write_string, language_named,
-};
+use crate::scan_artifacts::{PluginStep, Project, ScanArtifacts, language_named};
 use crate::text::truncate_utf16;
+use serde::Serialize;
 use std::collections::BTreeSet;
-use std::fmt::Write as _;
 
 /// `t_scan`'s result columns for one accepted result.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -142,18 +141,14 @@ pub fn plugin_steps(steps: &[PluginStep]) -> Option<String> {
     if steps.is_empty() {
         return None;
     }
-    let mut out = String::from("[");
-    for (index, step) in steps.iter().enumerate() {
-        if index > 0 {
-            out.push(',');
-        }
-        PluginOutcome::of(step).write(&mut out);
-    }
-    out.push(']');
-    Some(out)
+    let outcomes: Vec<PluginOutcome<'_>> = steps.iter().map(PluginOutcome::of).collect();
+    Some(to_jackson_string(&outcomes))
 }
 
-/// One element of `plugin_steps`.
+/// One element of `plugin_steps` — Java's `PluginOutcome` record, its components in order, every one
+/// written (`null` included): a newer state's member is `null` on an older one's line.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct PluginOutcome<'a> {
     plugin_id: Option<&'a str>,
     manifest_digest: Option<&'a str>,
@@ -218,40 +213,6 @@ impl<'a> PluginOutcome<'a> {
                 ..empty
             },
         }
-    }
-
-    fn write(&self, out: &mut String) {
-        let text = |out: &mut String, value: Option<&str>| match value {
-            Some(value) => write_string(out, value),
-            None => out.push_str("null"),
-        };
-        out.push_str("{\"pluginId\":");
-        text(out, self.plugin_id);
-        out.push_str(",\"manifestDigest\":");
-        text(out, self.manifest_digest);
-        out.push_str(",\"state\":");
-        write_string(out, self.state);
-        out.push_str(",\"findings\":");
-        match self.findings {
-            Some(count) => {
-                let _ = write!(out, "{count}");
-            }
-            None => out.push_str("null"),
-        }
-        out.push_str(",\"languages\":[");
-        for (index, language) in self.languages.iter().enumerate() {
-            if index > 0 {
-                out.push(',');
-            }
-            write_string(out, language);
-        }
-        out.push_str("],\"reason\":");
-        text(out, self.reason);
-        out.push_str(",\"refusal\":");
-        text(out, self.refusal);
-        out.push_str(",\"signature\":");
-        text(out, self.signature);
-        out.push('}');
     }
 }
 

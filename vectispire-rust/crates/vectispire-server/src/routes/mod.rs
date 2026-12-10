@@ -222,6 +222,11 @@ fn api(state: &AppState) -> Routes {
             "/api/v1/auth/mfa/disable",
             post(mfa::disable).route_layer(bucket()),
         )
+        // One's own factor replaced on proof of the current one: a code is checked here, so bucketed.
+        .route(
+            "/api/v1/auth/mfa/replace",
+            post(mfa::replace).route_layer(bucket()),
+        )
         .route(
             "/api/v1/auth/mfa/verify",
             post(mfa::verify).route_layer(bucket()),

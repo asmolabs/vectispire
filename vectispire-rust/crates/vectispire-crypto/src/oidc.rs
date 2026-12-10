@@ -241,7 +241,7 @@ pub struct AuthorizationSecrets {
 impl AuthorizationSecrets {
     /// # Errors
     /// The OS random source failed.
-    pub fn generate() -> Result<Self, rand_core::Error> {
+    pub fn generate() -> Result<Self, crate::RandomFailure> {
         let random = |n| {
             crate::random_bytes(n)
                 .map(|bytes| Secret::new(URL_SAFE_NO_PAD.encode(zeroize::Zeroizing::new(bytes))))

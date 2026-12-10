@@ -236,7 +236,7 @@ serde_json.workspace = true
 # The API keys' verification cache (`key_cache`): the presented token's digest, never the token.
 sha2.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync", "net", "io-util", "signal"] }
 tokio-rustls.workspace = true
 tokio-util.workspace = true
 tower.workspace = true

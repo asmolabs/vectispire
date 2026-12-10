@@ -17,7 +17,7 @@ pub enum SealFailure {
     #[error("no current encryption key is configured")]
     NoCurrentKey,
     #[error("the system's random source failed: {0}")]
-    Random(#[from] rand_core::Error),
+    Random(#[from] crate::RandomFailure),
 }
 
 /// The current key, if one is configured, and the previous ones, which only open.

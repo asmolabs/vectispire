@@ -1,0 +1,274 @@
+//! JSON **as Jackson 2 writes it** — the one writer for every document whose bytes Java hashed, signed or
+//! stored: the agent's result body, a measurement's evidence, a forge reading, a plugin outcome, the
+//! synthesized OpenAPI document, the exports, the evidence bundle, a webhook's body.
+//!
+//! A document is a private `#[derive(Serialize)]` struct beside the domain type, its fields in the order
+//! Java declared the record's components (Jackson's key order), `null` written where Java writes `null`;
+//! it goes through [`to_jackson_string`] or [`to_jackson_pretty_vec`]. **Never concatenated by hand**: five
+//! hand-written copies of the string escaper had grown here, and one hand-built document is one forgotten
+//! comma or `null` away from a digest that matches nothing Java stored.
+//!
+//! Where Jackson parts with `serde_json`'s default, as measured on Jackson 2.22.4 (`json_tree`'s cases,
+//! `exports::java_parity`, `parity/AgentWire.java`, `parity/ApiInventory.java`):
+//! - a control character other than the five short escapes is `\u00XX` **in upper-case hexadecimal**
+//!   (`\u001F`, where `serde_json` writes `\u001f`);
+//! - `"` and `\` are escaped, `\b \t \n \f \r` short; everything else — `/`, DEL, U+2028, U+2029, every
+//!   non-ASCII character — is written as it is;
+//! - a floating-point number is `Double.toString`'s spelling (`4.3E-4`, `1.0E7`, `2.5`); an integer is its
+//!   digits.
+//!
+//! **Not reproduced**: a non-finite double, which `serde_json` writes `null` and Jackson `"NaN"`; no
+//! document written here holds one.
+
+use serde::Serialize;
+use serde_json::ser::{CharEscape, Formatter};
+use std::io;
+
+/// The document as Jackson's `writeValueAsBytes` writes it, compact.
+///
+/// # Errors
+/// What the value's `Serialize` refuses — a map keyed by something `serde_json` cannot write as a name.
+pub fn to_jackson_vec<T: Serialize + ?Sized>(value: &T) -> serde_json::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    value.serialize(&mut serde_json::Serializer::with_formatter(
+        &mut out,
+        JacksonFormatter,
+    ))?;
+    Ok(out)
+}
+
+/// The document as `writerWithDefaultPrettyPrinter()` (or `INDENT_OUTPUT`) writes it — Jackson 2's
+/// `DefaultPrettyPrinter`: an object's members each on a line indented two spaces per object level,
+/// `" : "` between a name and its value, `{ }` when empty; an array inline, `[ 1, 2 ]`, `[ ]` when empty,
+/// an object inside it opening on the same line; `\n` between lines and none at the end. Numbers and
+/// escapes as [`to_jackson_vec`] writes them.
+///
+/// # Errors
+/// What the value's `Serialize` refuses.
+pub fn to_jackson_pretty_vec<T: Serialize + ?Sized>(value: &T) -> serde_json::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    value.serialize(&mut serde_json::Serializer::with_formatter(
+        &mut out,
+        JacksonPretty::default(),
+    ))?;
+    Ok(out)
+}
+
+/// [`to_jackson_vec`] as text, for a document whose `Serialize` cannot fail: derived structs of strings,
+/// integers, booleans, options and sequences, and `serde_json::Value`. The writer is a `Vec` (no I/O
+/// error) and every name is a string; the one failure `serde_json` has left — a map keyed by something
+/// other than a string or an integer — is a defect of the document's type, never of its data.
+pub(crate) fn to_jackson_string<T: Serialize + ?Sized>(value: &T) -> String {
+    written(to_jackson_vec(value))
+}
+
+/// [`to_jackson_pretty_vec`] as text, for a document whose `Serialize` cannot fail (see
+/// [`to_jackson_string`]).
+pub(crate) fn to_jackson_pretty_string<T: Serialize + ?Sized>(value: &T) -> String {
+    written(to_jackson_pretty_vec(value))
+}
+
+fn written(bytes: serde_json::Result<Vec<u8>>) -> String {
+    match bytes.map(String::from_utf8) {
+        Ok(Ok(text)) => text,
+        // serde_json writes a `str` as it is, and every escape and number in ASCII.
+        Ok(Err(e)) => unreachable!("serde_json writes UTF-8: {e}"),
+        Err(e) => unreachable!("a document of strings, numbers and names cannot be refused: {e}"),
+    }
+}
+
+/// Jackson's compact generator: its escapes and its number spelling, `serde_json`'s layout.
+#[derive(Debug, Clone, Copy)]
+struct JacksonFormatter;
+
+impl Formatter for JacksonFormatter {
+    fn write_f64<W: ?Sized + io::Write>(&mut self, writer: &mut W, value: f64) -> io::Result<()> {
+        writer.write_all(crate::scan_artifacts::jackson::java_double_text(value).as_bytes())
+    }
+
+    fn write_f32<W: ?Sized + io::Write>(&mut self, writer: &mut W, value: f32) -> io::Result<()> {
+        self.write_f64(writer, f64::from(value))
+    }
+
+    /// `serde_json` asks for an escape for `"`, `\` and the C0 controls only — never for DEL, U+2028 or
+    /// U+2029, which Jackson does not escape either.
+    fn write_char_escape<W: ?Sized + io::Write>(
+        &mut self,
+        writer: &mut W,
+        escape: CharEscape,
+    ) -> io::Result<()> {
+        const HEX: &[u8; 16] = b"0123456789ABCDEF";
+        let text: &[u8] = match escape {
+            CharEscape::Quote => b"\\\"",
+            CharEscape::ReverseSolidus => b"\\\\",
+            // Jackson leaves `/` alone; `serde_json` never asks, but the answer is Jackson's.
+            CharEscape::Solidus => b"/",
+            CharEscape::Backspace => b"\\b",
+            CharEscape::FormFeed => b"\\f",
+            CharEscape::LineFeed => b"\\n",
+            CharEscape::CarriageReturn => b"\\r",
+            CharEscape::Tab => b"\\t",
+            CharEscape::AsciiControl(byte) => {
+                return writer.write_all(&[
+                    b'\\',
+                    b'u',
+                    b'0',
+                    b'0',
+                    HEX[usize::from(byte >> 4)],
+                    HEX[usize::from(byte & 0xF)],
+                ]);
+            }
+        };
+        writer.write_all(text)
+    }
+}
+
+/// `DefaultPrettyPrinter`'s state: per open object, whether a member has been written. An array is inline
+/// (`FixedSpaceIndenter`), so it neither indents nor needs a state.
+#[derive(Debug, Default)]
+struct JacksonPretty {
+    objects: Vec<bool>,
+}
+
+impl JacksonPretty {
+    fn newline<W: ?Sized + io::Write>(&self, writer: &mut W) -> io::Result<()> {
+        writer.write_all(b"\n")?;
+        for _ in 0..self.objects.len() {
+            writer.write_all(b"  ")?;
+        }
+        Ok(())
+    }
+}
+
+impl Formatter for JacksonPretty {
+    fn write_f64<W: ?Sized + io::Write>(&mut self, writer: &mut W, value: f64) -> io::Result<()> {
+        JacksonFormatter.write_f64(writer, value)
+    }
+
+    fn write_f32<W: ?Sized + io::Write>(&mut self, writer: &mut W, value: f32) -> io::Result<()> {
+        JacksonFormatter.write_f32(writer, value)
+    }
+
+    fn write_char_escape<W: ?Sized + io::Write>(
+        &mut self,
+        writer: &mut W,
+        escape: CharEscape,
+    ) -> io::Result<()> {
+        JacksonFormatter.write_char_escape(writer, escape)
+    }
+
+    fn begin_array<W: ?Sized + io::Write>(&mut self, writer: &mut W) -> io::Result<()> {
+        writer.write_all(b"[")
+    }
+
+    fn end_array<W: ?Sized + io::Write>(&mut self, writer: &mut W) -> io::Result<()> {
+        writer.write_all(b" ]")
+    }
+
+    fn begin_array_value<W: ?Sized + io::Write>(
+        &mut self,
+        writer: &mut W,
+        first: bool,
+    ) -> io::Result<()> {
+        writer.write_all(if first { b" " } else { b", " })
+    }
+
+    fn end_array_value<W: ?Sized + io::Write>(&mut self, _writer: &mut W) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn begin_object<W: ?Sized + io::Write>(&mut self, writer: &mut W) -> io::Result<()> {
+        self.objects.push(false);
+        writer.write_all(b"{")
+    }
+
+    fn end_object<W: ?Sized + io::Write>(&mut self, writer: &mut W) -> io::Result<()> {
+        if self.objects.pop().unwrap_or(false) {
+            self.newline(writer)?;
+        } else {
+            writer.write_all(b" ")?;
+        }
+        writer.write_all(b"}")
+    }
+
+    fn begin_object_key<W: ?Sized + io::Write>(
+        &mut self,
+        writer: &mut W,
+        first: bool,
+    ) -> io::Result<()> {
+        if let Some(has_member) = self.objects.last_mut() {
+            *has_member = true;
+        }
+        if !first {
+            writer.write_all(b",")?;
+        }
+        self.newline(writer)
+    }
+
+    fn begin_object_value<W: ?Sized + io::Write>(&mut self, writer: &mut W) -> io::Result<()> {
+        writer.write_all(b" : ")
+    }
+
+    fn end_object_value<W: ?Sized + io::Write>(&mut self, _writer: &mut W) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Each expectation was measured on Jackson 2.22.4 and is recorded where it was measured: the
+    /// escapes in `scan_artifacts::jackson`'s former writer test and `exports::java`'s, the numbers in
+    /// `tests/java_parity.rs` (`Double.toString`), the pretty layout in `compliance::bundle`'s test.
+    #[test]
+    fn a_string_is_escaped_as_jackson_escapes_it() {
+        assert_eq!(
+            to_jackson_string("q\"\\\u{1}\u{1f}\u{8}\u{c}\n\r\t\u{7f}é\u{2028}/😀<>'"),
+            "\"q\\\"\\\\\\u0001\\u001F\\b\\f\\n\\r\\t\u{7f}é\u{2028}/😀<>'\""
+        );
+        assert_eq!(to_jackson_string("a\u{1f}\n\""), "\"a\\u001F\\n\\\"\"");
+    }
+
+    /// Every C0 control: the five short escapes, the rest `\u00XX` in upper case — `\u000B`, `\u001A`,
+    /// where `serde_json` writes `\u000b`, `\u001a`. U+2029 is written as it is. The measured rule above
+    /// applied to the whole range (Jackson's `CharTypes` escapes all 32 so, with its upper-case digits).
+    #[test]
+    fn every_control_character_has_jackson_s_spelling() {
+        let all: String = (0_u8..0x20).map(char::from).collect();
+        assert_eq!(
+            to_jackson_string(&format!("{all}\u{2029}")),
+            "\"\\u0000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007\\b\\t\\n\\u000B\\f\\r\\u000E\\u000F\
+             \\u0010\\u0011\\u0012\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001A\\u001B\\u001C\\u001D\
+             \\u001E\\u001F\u{2029}\""
+        );
+    }
+
+    #[test]
+    fn a_number_is_spelled_as_double_to_string_spells_it() {
+        assert_eq!(to_jackson_string(&0.00043_f64), "4.3E-4");
+        assert_eq!(to_jackson_string(&1.0e7_f64), "1.0E7");
+        assert_eq!(to_jackson_string(&2.5_f64), "2.5");
+        assert_eq!(to_jackson_string(&1.0_f64), "1.0");
+        assert_eq!(to_jackson_string(&-12_i64), "-12");
+        assert_eq!(to_jackson_string(&u64::MAX), "18446744073709551615");
+    }
+
+    #[test]
+    fn the_pretty_printer_is_jackson_s_default_one() {
+        let value = json!({
+            "a": [],
+            "b": {},
+            "c": [1, {"d": null, "e": [2.5, "x\u{1f}"]}],
+            "f": 1.0e7
+        });
+        assert_eq!(
+            to_jackson_pretty_string(&value),
+            "{\n  \"a\" : [ ],\n  \"b\" : { },\n  \"c\" : [ 1, {\n    \"d\" : null,\n    \"e\" : [ 2.5, \"x\\u001F\" ]\n  } ],\n  \"f\" : 1.0E7\n}"
+        );
+        assert_eq!(to_jackson_pretty_string(&json!({})), "{ }");
+        assert_eq!(to_jackson_pretty_string(&json!([])), "[ ]");
+    }
+}

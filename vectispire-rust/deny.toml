@@ -12,16 +12,8 @@ targets = [
 [advisories]
 yanked = "deny"
 unmaintained = "all"
-ignore = [
-    # The Marvin attack is a timing side channel against whoever holds an RSA *private* key, in the
-    # `rsa` crate. sqlx-mysql only *encrypts* the password to the server's public key, on a connection
-    # without TLS: no private-key operation runs here. That connection is the exception, not an
-    # assumption: a database that is not on loopback or a one-label (container) name requires TLS
-    # unless the operator says otherwise (`vectispire_server::database_url`, `VECTISPIRE_DB_SSL_MODE`).
-    # Single sign-on's RS256 ID tokens are *verified* — a public-key operation — and on `ring`
-    # (`vectispire_crypto::oidc`), not on `rsa`: this process holds no RSA private key at all.
-    { id = "RUSTSEC-2023-0071", reason = "rsa: sqlx-mysql encrypts to a public key only; OIDC verifies RS256 on ring; no RSA private-key operation runs" },
-]
+# No advisory is ignored. RUSTSEC-2023-0071 (the Marvin attack on `rsa`) was, from 2026-12-05, while sqlx-mysql 0.8
+# held rsa 0.9; sqlx 0.9's `mysql-rsa` is on rsa 0.10, which carries the fix, and the ignore went on 2026-12-10.
 
 [licenses]
 confidence-threshold = 0.9
@@ -29,7 +21,6 @@ unused-allowed-license = "deny"
 allow = [
     "0BSD",                # quoted_printable (lettre's body encoding): BSD without even the notice to keep
     "Apache-2.0",
-    "BSD-2-Clause",
     "BSD-3-Clause",
     "BSL-1.0",
     "CC0-1.0",
@@ -42,7 +33,31 @@ allow = [
 ]
 
 [bans]
-multiple-versions = "warn"
+# Two versions of one crate are refused: each is twice the code to audit, and with the RustCrypto crates a second
+# generation is a second implementation of the primitives our data contracts rest on. An exception names the
+# version it lets in and the dependency that holds it there; it goes once that dependency moves.
+multiple-versions = "deny"
+skip = [
+    # The previous RustCrypto generation (digest 0.10 and what it is built on), held by dioxus-router-macro 0.7's
+    # sha2 0.10 — a proc-macro, run by the compiler while building the interface, linked into nothing. Dioxus 0.8
+    # is an alpha. Everything of ours is on the current generation (sha2 0.11, hmac 0.13, aes-gcm 0.11, argon2 0.6).
+    { crate = "sha2@0.10", reason = "dioxus-router-macro 0.7 (a proc-macro, build time only)" },
+    { crate = "digest@0.10", reason = "sha2 0.10, through dioxus-router-macro 0.7" },
+    { crate = "block-buffer@0.10", reason = "digest 0.10, through dioxus-router-macro 0.7" },
+    { crate = "crypto-common@0.1", reason = "digest 0.10, through dioxus-router-macro 0.7" },
+    { crate = "cpufeatures@0.2", reason = "sha2 0.10, through dioxus-router-macro 0.7" },
+    # ring 0.17 — rustls's provider, the latest ring — reads the OS through getrandom 0.2; the RustCrypto crates
+    # and our own `vectispire_crypto::token` through 0.4.
+    { crate = "getrandom@0.2", reason = "ring 0.17 (rustls's crypto provider)" },
+    # base64 0.22 is sqlx-core 0.9's and reqwest 0.12's (and ours, which matches them); lettre's email-encoding
+    # and hyper-util ask for 0.23.
+    { crate = "base64@0.23", reason = "lettre's email-encoding 0.4 and hyper-util 0.1; sqlx-core 0.9 and reqwest 0.12 require 0.22" },
+    # hashlink 0.11, sqlx-core 0.9's statement cache, is built on hashbrown 0.16; indexmap 2 on 0.17.
+    { crate = "hashbrown@0.16", reason = "hashlink 0.11 and sqlx-core 0.9; indexmap 2 is on 0.17" },
+    # Procedural macros only, split between syn 2 and syn 3 as their authors move:
+    # compiler-side code, never in a binary.
+    { crate = "syn@3", reason = "proc-macros split between syn 2 (axum-macros, sqlx-macros, dioxus's, zeroize_derive…) and syn 3 (async-trait, bytemuck_derive, displaydoc…); build time only" },
+]
 wildcards = "deny"
 allow-wildcard-paths = true
 deny = [

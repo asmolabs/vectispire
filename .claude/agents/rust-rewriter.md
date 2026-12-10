@@ -114,6 +114,14 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
 - **Java's string rules, where a value is stored or hashed.** `str::trim` is not `String.strip` (Rust
   strips U+00A0, Java does not; Java strips U+001C–U+001F, Rust does not), and neither is `String.trim`.
   Use `vectispire_domain::text::{java_strip, java_trim, non_blank}` there, and only there.
+- **A document whose bytes Java hashed, signed or stored is written through `vectispire_domain::jackson_json`,
+  from private `#[derive(Serialize)]` structs whose field order is Java's key order — never concatenated by
+  hand, never `serde_json::to_string`.** Jackson writes a control character as `\u001F` (upper-case hex, where
+  serde writes `\u001f`), `/`, DEL and U+2028 as they are, a double as `Double.toString` (`1.0E7`): a digest
+  over serde's spelling matches nothing Java stored, for one control character in one finding. Five
+  hand-written escapers and three formatters had grown before they became one; a hand-built document is one
+  comma or one forgotten `null` from the same failure. Pin each document's bytes on a hostile input
+  (`tests/jackson_documents.rs`) and mutation-check against the formatter.
 - **Wire spellings are declared beside the variant** (`wire_enum!`): renaming a variant must not rename a
   stored value.
 - **Absent is not empty** (decision 0007): `Option<Vec<_>>` for an analyzer's result.

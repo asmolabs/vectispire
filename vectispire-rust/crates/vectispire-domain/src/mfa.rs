@@ -62,6 +62,22 @@ pub struct MfaDisableRequest {
     pub code: Option<Secret>,
 }
 
+/// `POST /api/v1/auth/mfa/replace`: one's own factor replaced on proof of the current one — the password, the
+/// new secret `/mfa/setup` handed out, a code from it, and a code of the current factor or a backup code.
+/// **A route of the interface's**, so `camelCase`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MfaReplaceRequest {
+    #[serde(default)]
+    pub password: Option<Secret>,
+    #[serde(default)]
+    pub secret: Option<Secret>,
+    #[serde(default)]
+    pub code: Option<Secret>,
+    #[serde(default)]
+    pub current_code: Option<Secret>,
+}
+
 /// `/mfa/setup`'s answer. Nothing is stored yet: the secret is the client's to hand back with a code. The
 /// `otpauth:` URI carries the secret too, so it is one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,6 +100,15 @@ pub struct MfaEnabled {
     pub sign_in_again: bool,
 }
 
+/// `/mfa/replace`'s answer: the new backup codes, shown once — the old ones are void — and how many of the
+/// account's other sessions were ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MfaReplaced {
+    pub backup_codes: Vec<Secret>,
+    pub sessions_ended: u64,
+}
+
 /// `/mfa/disable`'s answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -104,6 +129,12 @@ pub enum MfaInputError {
     CodeRequired,
     #[error("The secret is longer than {MAX_SECRET_LENGTH} characters.")]
     SecretTooLong,
+    #[error(
+        "The new secret, a code from it, and a code of the current second factor or a backup code are required."
+    )]
+    ReplacementIncomplete,
+    #[error("The current password is required to replace the second factor.")]
+    ReplacementPasswordRequired,
 }
 
 /// A presented challenge, read.
@@ -156,6 +187,44 @@ impl TryFrom<MfaEnableRequest> for Enrolment {
     }
 }
 
+/// A replacement, read: [`Enrolment`]'s rules for the password and the new secret, and the proof of the
+/// current factor beside them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Replacement {
+    pub password: Secret,
+    pub secret: Secret,
+    pub code: Secret,
+    pub current_code: Secret,
+}
+
+impl TryFrom<MfaReplaceRequest> for Replacement {
+    type Error = MfaInputError;
+
+    fn try_from(body: MfaReplaceRequest) -> Result<Self, Self::Error> {
+        let (Some(secret), Some(code), Some(current_code)) =
+            (body.secret, body.code, body.current_code)
+        else {
+            return Err(MfaInputError::ReplacementIncomplete);
+        };
+        if secret.is_empty() || code.is_empty() || current_code.is_empty() {
+            return Err(MfaInputError::ReplacementIncomplete);
+        }
+        let password = body
+            .password
+            .filter(|p| !p.is_empty())
+            .ok_or(MfaInputError::ReplacementPasswordRequired)?;
+        if secret.expose().chars().count() > MAX_SECRET_LENGTH {
+            return Err(MfaInputError::SecretTooLong);
+        }
+        Ok(Self {
+            password,
+            secret,
+            code,
+            current_code,
+        })
+    }
+}
+
 /// The code of a disabling, read.
 pub fn disabling_code(body: MfaDisableRequest) -> Result<Secret, MfaInputError> {
     body.code.ok_or(MfaInputError::CodeRequired)
@@ -177,6 +246,35 @@ pub enum EnrolmentRefusal {
         "The secret is shorter than {MIN_KEY_BITS} bits: enrol with the one /mfa/setup handed out."
     )]
     WeakSecret,
+}
+
+/// What a replacement can be refused for once the body is read — not Java's: Java had no replacement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ReplacementRefusal {
+    /// Nothing to replace: enrolling is `/mfa/enable`'s.
+    #[error("There is no second factor to replace: turn one on instead.")]
+    NotEnrolled,
+    /// The session was opened by the password alone (or before the factor existed): replacing the factor is
+    /// done from a session that proved it.
+    #[error(
+        "Replacing the second factor is done from a session that proved it: sign in again with its code, then replace it."
+    )]
+    SessionWithoutSecondFactor,
+    /// The new secret's code: nothing is spent, the current factor stays.
+    #[error("Invalid code for the new secret: nothing was replaced.")]
+    WrongNewCode,
+    #[error(
+        "The secret is shorter than {MIN_KEY_BITS} bits: replace with the one /mfa/setup handed out."
+    )]
+    WeakSecret,
+    /// The proof of the current factor: counted against the account's budget of wrong codes.
+    #[error(
+        "Invalid code or backup code for the current second factor: nothing was replaced, it stays as it was."
+    )]
+    CurrentFactorRefused,
+    /// The factor changed between the proof and the write — removed, reset or replaced meanwhile.
+    #[error("The second factor changed while it was being replaced: nothing was replaced.")]
+    Changed,
 }
 
 /// `/mfa/disable`'s refusal of a wrong code — a 400, and a failure counted against the account.
@@ -270,6 +368,32 @@ pub mod sentences {
         format!("MFA / TOTP disabled for user: {username}")
     }
 
+    /// One's own factor replaced on proof of the current one.
+    #[must_use]
+    pub fn replaced(username: &str, sessions_ended: u64) -> String {
+        let sessions = match sessions_ended {
+            0 => String::new(),
+            1 => "; 1 other session ended".to_owned(),
+            n => format!("; {n} other sessions ended"),
+        };
+        format!(
+            "MFA / TOTP second factor replaced by user: {username}; new backup codes issued, the old ones void{sessions}"
+        )
+    }
+
+    /// A replacement refused on the proof of the current factor.
+    pub const REPLACEMENT_WRONG_CURRENT_CODE: &str =
+        "MFA replacement refused: the current code or backup code was wrong";
+
+    /// A replacement refused on the password.
+    pub const REPLACEMENT_WRONG_PASSWORD: &str =
+        "MFA replacement refused: the current password was wrong";
+
+    #[must_use]
+    pub fn replacement_throttled(seconds: i64) -> String {
+        format!("MFA replacement refused by the throttle ({seconds}s to wait)")
+    }
+
     #[must_use]
     pub fn backup_code_used(username: &str) -> String {
         format!("Emergency backup recovery code used by: {username}")
@@ -320,6 +444,45 @@ mod tests {
             }),
             Err(MfaInputError::VerificationIncomplete)
         );
+        let full = MfaReplaceRequest {
+            password: Some(" p ".into()),
+            secret: Some("s".into()),
+            code: Some("1".into()),
+            current_code: Some("2".into()),
+        };
+        assert_eq!(
+            Replacement::try_from(MfaReplaceRequest {
+                current_code: None,
+                ..full.clone()
+            }),
+            Err(MfaInputError::ReplacementIncomplete)
+        );
+        assert_eq!(
+            Replacement::try_from(MfaReplaceRequest {
+                code: Some(Secret::default()),
+                ..full.clone()
+            }),
+            Err(MfaInputError::ReplacementIncomplete)
+        );
+        assert_eq!(
+            Replacement::try_from(MfaReplaceRequest {
+                password: None,
+                ..full.clone()
+            }),
+            Err(MfaInputError::ReplacementPasswordRequired)
+        );
+        assert_eq!(
+            Replacement::try_from(MfaReplaceRequest {
+                secret: Some("A".repeat(257).into()),
+                ..full.clone()
+            }),
+            Err(MfaInputError::SecretTooLong)
+        );
+        assert_eq!(
+            Replacement::try_from(full).map(|r| r.password),
+            Ok(Secret::new(" p ")),
+            "a password is never trimmed"
+        );
         assert_eq!(
             disabling_code(MfaDisableRequest { code: None }),
             Err(MfaInputError::CodeRequired)
@@ -366,6 +529,22 @@ mod tests {
                 code: Some(typed.into()),
             },
             typed,
+        );
+        crate::secret::assert_redacted(
+            &MfaReplaceRequest {
+                password: Some(typed.into()),
+                secret: Some(typed.into()),
+                code: Some(typed.into()),
+                current_code: Some(typed.into()),
+            },
+            typed,
+        );
+        crate::secret::assert_redacted(
+            &MfaReplaced {
+                backup_codes: vec!["a1b2-c3d4".into()],
+                sessions_ended: 1,
+            },
+            "a1b2",
         );
         crate::secret::assert_redacted(
             &MfaDisableRequest {

@@ -41,13 +41,13 @@ struct SnapshotRow {
 /// `valueOf` throws on it.
 pub async fn snapshots(db: &Database) -> Result<Vec<ComplianceSnapshot>> {
     let rows: Vec<SnapshotRow> = on!(db, |pool, engine| {
-        sqlx::query_as(&format!(
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "select period, framework, score, status, targets, observed_targets, fresh_targets, freshness_days,
                     {} as eol, {} as reaches, controls_total, controls_declared, soa_findings, captured_at
                from t_compliance_snapshot order by period asc, framework asc",
             engine.flag("eol_enabled"),
             engine.flag("code_analysis_reaches"),
-        ))
+        )))
         .fetch_all(pool)
         .await?
     });

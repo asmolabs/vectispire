@@ -372,7 +372,9 @@ async fn create_history(db: &Database) -> Result<()> {
     };
     on!(db, |pool, _engine| {
         for statement in statements {
-            sqlx::raw_sql(statement).execute(pool).await?;
+            sqlx::raw_sql(sqlx::AssertSqlSafe(&**statement))
+                .execute(pool)
+                .await?;
         }
         Ok(())
     })
@@ -384,7 +386,9 @@ async fn read_history(db: &Database) -> Result<Vec<Applied>> {
             "select installed_rank, version, script, checksum, {} as success from flyway_schema_history order by installed_rank",
             engine.flag("success")
         );
-        Ok(sqlx::query_as::<_, Applied>(&sql).fetch_all(pool).await?)
+        Ok(sqlx::query_as::<_, Applied>(sqlx::AssertSqlSafe(sql))
+            .fetch_all(pool)
+            .await?)
     })
 }
 
@@ -435,7 +439,9 @@ async fn run_script(
         let mut transaction = pool.begin().await?;
         for statement in statements {
             // The text protocol: a `create procedure` cannot be prepared.
-            sqlx::raw_sql(statement).execute(&mut *transaction).await?;
+            sqlx::raw_sql(sqlx::AssertSqlSafe(&**statement))
+                .execute(&mut *transaction)
+                .await?;
         }
         if let Some(record) = record {
             sqlx::query(&engine.sql(RECORD))

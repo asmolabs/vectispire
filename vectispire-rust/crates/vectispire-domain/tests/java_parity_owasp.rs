@@ -10,13 +10,13 @@ use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use vectispire_domain::advisor::AdviceLanguage;
 use vectispire_domain::ai::{AdviceFacts, advice_messages};
-use vectispire_domain::compliance::bundle::jackson_pretty;
 use vectispire_domain::compliance::soa::{
     Applicability, Declaration, EvidenceSource, Implementation,
 };
 use vectispire_domain::gate::Observation;
 use vectispire_domain::instant::Instant;
 use vectispire_domain::issue::FindingType;
+use vectispire_domain::jackson_json::to_jackson_pretty_vec as jackson_pretty;
 use vectispire_domain::owasp::coverage::{
     self, DeclaredGrid, Evidence, Measurement, OwaspScope, Split, State, across_targets,
 };

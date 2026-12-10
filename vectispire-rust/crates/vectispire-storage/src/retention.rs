@@ -66,12 +66,12 @@ pub async fn drop_payloads(db: &Database, policy: &RetentionPolicy, now: Instant
         return Ok(0);
     }
     on!(db, |pool, engine| {
-        let candidates: Vec<PayloadRow> = sqlx::query_as(&format!(
+        let candidates: Vec<PayloadRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "select id, repo_id, container_id, created_at from t_scan
               where {} = 1 or cves is not null
               order by created_at desc, id desc",
             engine.flag("has_sbom")
-        ))
+        )))
         .fetch_all(pool)
         .await?;
         let candidates: Vec<Candidate> = candidates.into_iter().map(Candidate::from).collect();

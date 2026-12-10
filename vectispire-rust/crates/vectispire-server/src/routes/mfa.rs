@@ -1,6 +1,7 @@
 //! `/api/v1/auth/mfa/*` — the second factor: enrolment (`setup`, then `enable` with the current password
 //! and a first code), its removal with a current code (`disable`), and the second step of a sign-in
-//! (`verify`) — Java's `TotpService` and `AuthenticationFlowService.verify`.
+//! (`verify`) — Java's `TotpService` and `AuthenticationFlowService.verify` — and, beyond Java, its replacement
+//! on proof of the current one (`replace`).
 //!
 //! **Screen routes**, kept in Java's shapes since the sign-in already is (`mfa_token`, `mfa_required`).
 //! The values behind them are a contract: the secret and the backup codes are sealed under Java's
@@ -28,7 +29,8 @@ use vectispire_domain::login_throttle::{self, Ceilings, ClientId};
 use vectispire_domain::mfa::{
     self, CHALLENGE_LIFETIME, DISABLE_REFUSED, EnrolmentRefusal, MAX_CHALLENGE_ATTEMPTS,
     MAX_LIVE_CHALLENGES, MIN_KEY_BITS, MfaDisableRequest, MfaDisabled, MfaEnableRequest,
-    MfaEnabled, MfaInputError, MfaSetup, MfaVerifyRequest, Presented, sentences,
+    MfaEnabled, MfaInputError, MfaReplaceRequest, MfaReplaced, MfaSetup, MfaVerifyRequest,
+    Presented, ReplacementRefusal, sentences,
 };
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::secret::Secret;
@@ -235,15 +237,26 @@ pub(super) async fn code_matches(
     account: &Account,
     presented: &str,
 ) -> ApiResult<bool> {
+    Ok(prove(state, account, presented).await?.is_some())
+}
+
+/// A current code or a backup code accepted: the sealed secret as the row held it when the code was checked —
+/// what a replacement writes over, and nothing else.
+pub(super) struct Proof {
+    secret: Option<String>,
+}
+
+/// [`code_matches`], answering what was proved.
+async fn prove(state: &AppState, account: &Account, presented: &str) -> ApiResult<Option<Proof>> {
     let cleaned = java_trim(presented);
     let Some(factor) = store::factor(&state.db, account.id)
         .await?
         .filter(|f| f.enabled)
     else {
-        return Ok(false);
+        return Ok(None);
     };
     if cleaned.is_empty() {
-        return Ok(false);
+        return Ok(None);
     }
     let now = state.clock.now();
     let secret_context = Context::totp_secret(account.id);
@@ -270,20 +283,22 @@ pub(super) async fn code_matches(
             // A right code already used is refused like a wrong one: it is the replay.
             && store::advance_step(&state.db, account.id, step).await?
         {
-            return Ok(true);
+            return Ok(Some(Proof {
+                secret: Some(secret.clone()),
+            }));
         }
     }
 
     let Some(stored) = codes else {
-        return Ok(false);
+        return Ok(None);
     };
     let opened = state.keys.open(&stored, &codes_context).await;
     if opened.state == SecretState::Unreadable {
-        return Ok(false);
+        return Ok(None);
     }
     let held = mfa::split_backup_codes(opened.plain.expose());
     let Some(position) = totp::backup_code_position(&held, cleaned) else {
-        return Ok(false);
+        return Ok(None);
     };
     let remaining: Vec<Secret> = held
         .iter()
@@ -300,7 +315,7 @@ pub(super) async fn code_matches(
     // Spent only if the codes are still the ones read: otherwise another sign-in spent one meanwhile —
     // perhaps this one — and a second success would be one code accepted twice.
     if !store::replace_backup_codes(&state.db, account.id, &stored, &replacement, now).await? {
-        return Ok(false);
+        return Ok(None);
     }
     state
         .audit(
@@ -313,7 +328,7 @@ pub(super) async fn code_matches(
             .signalling(SecurityEventType::MfaBackupCodeUsed),
         )
         .await;
-    Ok(true)
+    Ok(Some(Proof { secret }))
 }
 
 #[derive(Clone, Copy)]
@@ -361,7 +376,7 @@ async fn reseal(
 }
 
 /// `POST /api/v1/auth/mfa/setup`: a new secret and the URI an app scans. Nothing is stored: the secret
-/// comes back with `/enable`, proved by a code.
+/// comes back with `/enable` — or `/replace`, over a factor already on — proved by a code.
 pub async fn setup(caller: Caller<Enrolling>) -> ApiResult<Json<MfaSetup>> {
     let secret = Secret::new(totp::generate_secret().map_err(|e| ApiError::internal(&e))?);
     Ok(Json(MfaSetup {
@@ -545,4 +560,190 @@ pub async fn disable(
         ))
         .await;
     Ok(Json(MfaDisabled { mfa_enabled: false }))
+}
+
+impl From<ReplacementRefusal> for ApiError {
+    fn from(refusal: ReplacementRefusal) -> Self {
+        match refusal {
+            ReplacementRefusal::SessionWithoutSecondFactor => Self::new(
+                StatusCode::FORBIDDEN,
+                ProblemCode::SecondFactorRequired,
+                refusal.to_string(),
+            ),
+            ReplacementRefusal::Changed => Self::new(
+                StatusCode::CONFLICT,
+                ProblemCode::Conflict,
+                refusal.to_string(),
+            ),
+            ReplacementRefusal::NotEnrolled
+            | ReplacementRefusal::WrongNewCode
+            | ReplacementRefusal::WeakSecret
+            | ReplacementRefusal::CurrentFactorRefused => Self::bad_request(refusal.to_string()),
+        }
+    }
+}
+
+/// `POST /api/v1/auth/mfa/replace`: one's own second factor moved to a new secret **on proof of the current
+/// one** — not Java's, which had only removal then enrolment. Every account may; it is how an administrator,
+/// who never removes its own factor, changes phones without another administrator.
+///
+/// - **From a session that proved the factor** (`t_session.second_factor`): one opened by the password alone
+///   is refused, whatever the body holds.
+/// - **The password**, as at the enrolment, on the sign-in's budget.
+/// - **A code of the new secret, checked first**: it costs nothing to get wrong — the client holds that
+///   secret — and checking it before the current factor means a typo never spends a backup code.
+/// - **A code of the current factor or a backup code**, on the account's budget of wrong codes as at the
+///   sign-in and the removal: a backup code is spent, a time code's step used. That is how a person who lost
+///   the phone but kept the backup codes replaces the factor alone.
+/// - Then, in one transaction and only over the factor that was proved: the new secret, new backup codes
+///   (the old ones void), the new code's step used, **every other session ended** and every challenge
+///   waiting for a code of the old factor dropped. This session stays: it proved the old factor and the new.
+pub async fn replace(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount>,
+    Body(body): Body<MfaReplaceRequest>,
+) -> ApiResult<Json<MfaReplaced>> {
+    let replacement = mfa::Replacement::try_from(body)?;
+    let account = &caller.account;
+    if !account.mfa_enabled {
+        return Err(ReplacementRefusal::NotEnrolled.into());
+    }
+    if caller.credential.assurance != Assurance::SecondFactor {
+        return Err(ReplacementRefusal::SessionWithoutSecondFactor.into());
+    }
+    let now = state.clock.now();
+    let who = ClientId::new(&caller.client.address);
+    let resource = account.id.to_string();
+
+    let reservation = state
+        .throttle
+        .reserve_password(&state.db, account.id, &who, now)
+        .await?;
+    if let Some(wait) = reservation.retry_after {
+        let seconds = u64::try_from(wait.whole_seconds()).unwrap_or(0).max(1);
+        state
+            .audit(
+                caller
+                    .record(
+                        AuditOperation::LoginBlocked,
+                        &resource,
+                        sentences::replacement_throttled(
+                            i64::try_from(seconds).unwrap_or(i64::MAX),
+                        ),
+                    )
+                    .signalling(SecurityEventType::SignInThrottled),
+            )
+            .await;
+        return Err(ApiError::throttled(ProblemCode::RateLimited, wait));
+    }
+    let proved = match state
+        .verify_password(replacement.password.clone(), account.password_hash.clone())
+        .await
+    {
+        Ok(proved) => proved,
+        Err(busy) => {
+            state.throttle.release(&state.db, reservation).await?;
+            return Err(busy);
+        }
+    };
+    if !proved {
+        // The reservation stays: it is this failure.
+        state
+            .audit(caller.record(
+                AuditOperation::LoginFailure,
+                &resource,
+                sentences::REPLACEMENT_WRONG_PASSWORD,
+            ))
+            .await;
+        return Err(ApiError::unauthorized("Current password is incorrect."));
+    }
+    state
+        .throttle
+        .password_proved(&state.db, reservation, account.id, &who)
+        .await?;
+
+    let bits = totp::key_bits(replacement.secret.expose());
+    if (1..MIN_KEY_BITS).contains(&bits) {
+        return Err(ReplacementRefusal::WeakSecret.into());
+    }
+    let new_step = totp::matching_step(replacement.secret.expose(), replacement.code.expose(), now)
+        .ok_or(ReplacementRefusal::WrongNewCode)?;
+
+    let reservation = state
+        .throttle
+        .reserve(&state.db, &Ceilings::second_factor(account.id), now)
+        .await?;
+    if let Some(wait) = reservation.retry_after {
+        return Err(ApiError::throttled(ProblemCode::RateLimited, wait));
+    }
+    let Some(proof) = prove(&state, account, replacement.current_code.expose()).await? else {
+        // The reservation stays: it is this failure.
+        let locked = state
+            .throttle
+            .second_factor_lockout(&state.db, account.id, now)
+            .await?
+            .is_some();
+        let mut sentence = sentences::REPLACEMENT_WRONG_CURRENT_CODE.to_owned();
+        if locked {
+            sentence.push_str(sentences::LOCKED_SUFFIX);
+        }
+        let entry = caller.record(AuditOperation::LoginFailure, &resource, sentence);
+        state
+            .audit(if locked {
+                entry.signalling(SecurityEventType::MfaFailureCeiling)
+            } else {
+                entry
+            })
+            .await;
+        return Err(ReplacementRefusal::CurrentFactorRefused.into());
+    };
+    state.throttle.release(&state.db, reservation).await?;
+    state
+        .throttle
+        .clear(&state.db, &[login_throttle::second_factor_key(account.id)])
+        .await?;
+
+    let codes: Vec<Secret> = totp::backup_codes(totp::BACKUP_CODES)
+        .map_err(|e| ApiError::internal(&e))?
+        .into_iter()
+        .map(Secret::new)
+        .collect();
+    let sealed_secret = sealed(
+        &state,
+        replacement.secret.expose(),
+        &Context::totp_secret(account.id),
+    )
+    .await?;
+    let sealed_codes = sealed(
+        &state,
+        mfa::join_backup_codes(&codes).expose(),
+        &Context::mfa_backup_codes(account.id),
+    )
+    .await?;
+    let ended = store::replace(
+        &state.db,
+        account.id,
+        store::Replace {
+            proved_secret: proof.secret.as_deref(),
+            sealed_secret: &sealed_secret,
+            sealed_codes: &sealed_codes,
+            proved_step: new_step,
+            keep_session: &caller.credential.hash,
+        },
+        now,
+    )
+    .await?
+    .ok_or(ReplacementRefusal::Changed)?;
+    // `USER_UPDATED`, as the enrolment and the removal: forwarded to the SIEM as `ACCOUNT_CHANGED`.
+    state
+        .audit(caller.record(
+            AuditOperation::UserUpdated,
+            &resource,
+            sentences::replaced(&account.username, ended),
+        ))
+        .await;
+    Ok(Json(MfaReplaced {
+        backup_codes: codes,
+        sessions_ended: ended,
+    }))
 }

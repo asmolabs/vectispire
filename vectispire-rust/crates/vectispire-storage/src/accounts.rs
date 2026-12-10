@@ -67,7 +67,7 @@ impl TryFrom<Row> for AdministeredAccount {
     }
 }
 
-fn select(engine: Engine, tail: &str) -> String {
+fn select(engine: Engine, tail: &str) -> crate::Sql<'static> {
     let sql = format!(
         "select id, username, email, display_name, role, {} as is_active, {} as must_change_password,
                 {} as mfa_enabled, {} as scim_managed,
@@ -308,7 +308,7 @@ pub(crate) async fn create_in(
         }
         Engine::Postgres => {
             let text = format!("{} returning id", engine.sql(INSERT));
-            bound!(sqlx::query_scalar(&text))
+            bound!(sqlx::query_scalar(sqlx::AssertSqlSafe(text)))
                 .fetch_one(&mut *connection)
                 .await?
         }

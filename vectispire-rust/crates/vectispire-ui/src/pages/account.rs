@@ -1,7 +1,8 @@
 //! One's own account — the second factor. What the Angular account screen let one do: see whether it is
 //! on, turn it on (a secret to add to an authenticator app, then the current password and the app's first
 //! code, then the backup codes shown once), turn it off with a current code or a backup code — never an
-//! administrator's, which the server refuses too. And, before anything else, an administrator's enrolment
+//! administrator's, which the server refuses too —, and, beyond it, replace it on proof of the current one (a
+//! new secret, its first code, a current code or a backup code, the password; new backup codes shown once). And, before anything else, an administrator's enrolment
 //! when the password opened a session without a second factor (ASVS V6.3.3): the same panel, alone.
 //!
 //! **The secret and the backup codes live in this component's memory only**, and are forgotten when it
@@ -28,6 +29,19 @@ pub enum Enrolment {
     Scanning(MfaSetup),
     /// Turned on: the backup codes, shown this once.
     Codes(Vec<Secret>),
+    /// A new secret handed out to replace the current factor, waiting for its code, a current one and the
+    /// password. The current factor works until then.
+    Replacing(MfaSetup),
+    /// Replaced: the new backup codes, shown this once — the old ones are void, the other sessions ended.
+    Replaced(Vec<Secret>),
+}
+
+/// What a replacement's form sends: the password, the new secret's code, and a current code or a backup code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplacementForm {
+    pub password: String,
+    pub code: String,
+    pub current_code: String,
 }
 
 /// The secret in groups of four, as an app's manual entry reads it best.
@@ -56,11 +70,33 @@ pub fn SecondFactorPanel(
     /// Whether its holder may turn it off: never an administrator.
     #[props(default = true)]
     removable: bool,
+    /// A new secret asked for, to replace the factor.
+    #[props(default)]
+    on_replace_start: EventHandler<()>,
+    #[props(default)] on_replace: EventHandler<ReplacementForm>,
 ) -> Element {
     let l = lang;
     let mut password = use_signal(String::new);
     let mut code = use_signal(String::new);
+    let mut current = use_signal(String::new);
     let mut disabling = use_signal(String::new);
+    let codes_once = |codes: Vec<Secret>| {
+        rsx! {
+            div { class: "secret-once", role: "alert",
+                p { strong { {AccessWords::BackupWarning.get(l)} } }
+                ul { class: "backup-codes",
+                    for (i, c) in codes.iter().enumerate() { li { key: "{i}", code { {c.expose().to_owned()} } } }
+                }
+                button { r#type: "button", onclick: move |_| on_done.call(()), {AccessWords::BackupDone.get(l)} }
+            }
+        }
+    };
+    let replace_offer = rsx! {
+        div { class: "panel",
+            p { class: "hint", {AccessWords::MfaReplaceHelp.get(l)} }
+            button { r#type: "button", onclick: move |_| on_replace_start.call(()), {AccessWords::MfaReplace.get(l)} }
+        }
+    };
     rsx! {
         section { class: "second-factor",
             h2 { {AccessWords::MfaSection.get(l)} " — "
@@ -70,13 +106,38 @@ pub fn SecondFactorPanel(
                 p { class: "error", role: "alert", "{message}" }
             }
             match enrolment {
-                Enrolment::Codes(codes) => rsx! {
-                    div { class: "secret-once", role: "alert",
-                        p { strong { {AccessWords::BackupWarning.get(l)} } }
-                        ul { class: "backup-codes",
-                            for (i, c) in codes.iter().enumerate() { li { key: "{i}", code { {c.expose().to_owned()} } } }
-                        }
-                        button { r#type: "button", onclick: move |_| on_done.call(()), {AccessWords::BackupDone.get(l)} }
+                Enrolment::Codes(codes) => codes_once(codes),
+                Enrolment::Replaced(codes) => rsx! {
+                    p { class: "notice", role: "status", {AccessWords::MfaReplaced.get(l)} }
+                    {codes_once(codes)}
+                },
+                Enrolment::Replacing(setup) => rsx! {
+                    form { class: "panel",
+                        onsubmit: move |e: FormEvent| {
+                            e.prevent_default();
+                            on_replace.call(ReplacementForm {
+                                password: password(),
+                                code: code(),
+                                current_code: current(),
+                            });
+                            password.set(String::new());
+                            code.set(String::new());
+                            current.set(String::new());
+                        },
+                        p { {AccessWords::MfaReplaceScan.get(l)} }
+                        p { {AccessWords::MfaSecret.get(l)} ": " code { class: "secret", {grouped(setup.secret.expose())} } }
+                        p { {AccessWords::MfaLink.get(l)} ": " code { class: "secret", {setup.qr_code_uri.expose().to_owned()} } }
+                        label { {AccessWords::MfaNewCode.get(l)}
+                            input { name: "new-code", autocomplete: "one-time-code", inputmode: "numeric", required: true, maxlength: "6",
+                                value: "{code}", oninput: move |e| code.set(e.value()) } }
+                        label { {AccessWords::MfaCurrentCode.get(l)}
+                            input { name: "current-code", autocomplete: "one-time-code", required: true, maxlength: "16",
+                                value: "{current}", oninput: move |e| current.set(e.value()) } }
+                        label { {AccessWords::MfaPassword.get(l)}
+                            input { r#type: "password", autocomplete: "current-password", required: true,
+                                value: "{password}", oninput: move |e| password.set(e.value()) } }
+                        button { r#type: "submit", {AccessWords::MfaReplaceConfirm.get(l)} }
+                        button { r#type: "button", class: "secondary", onclick: move |_| on_done.call(()), {Text::CommonCancel.get(l)} }
                     }
                 },
                 Enrolment::Scanning(setup) => rsx! {
@@ -100,9 +161,11 @@ pub fn SecondFactorPanel(
                     }
                 },
                 Enrolment::Idle if enabled && !removable => rsx! {
+                    {replace_offer}
                     p { class: "hint", {AccessWords::MfaKept.get(l)} }
                 },
                 Enrolment::Idle if enabled => rsx! {
+                    {replace_offer}
                     form { class: "panel",
                         onsubmit: move |e: FormEvent| {
                             e.prevent_default();
@@ -203,6 +266,57 @@ fn OwnSecondFactor(lang: Lang) -> Element {
             });
         }
     };
+    let replace_start = {
+        let api = api.clone();
+        move |()| {
+            let api = api.clone();
+            spawn(async move {
+                match api.mfa_setup(&token()).await {
+                    Ok(setup) => {
+                        error.set(None);
+                        enrolment.set(Enrolment::Replacing(setup));
+                    }
+                    Err(failure) => error.set(Some(format!(
+                        "{} {}",
+                        AccessWords::MfaSetupFailed.get(l),
+                        failure_text(l, &failure)
+                    ))),
+                }
+            });
+        }
+    };
+    // A refusal keeps the new secret on screen: a typo should not mean scanning another one.
+    let replace = {
+        let api = api.clone();
+        move |form: ReplacementForm| {
+            let Enrolment::Replacing(setup) = enrolment() else {
+                return;
+            };
+            let api = api.clone();
+            spawn(async move {
+                match api
+                    .mfa_replace(
+                        &token(),
+                        form.password.into(),
+                        setup.secret.clone(),
+                        form.code.into(),
+                        form.current_code.into(),
+                    )
+                    .await
+                {
+                    Ok(replaced) => {
+                        error.set(None);
+                        enrolment.set(Enrolment::Replaced(replaced.backup_codes));
+                    }
+                    Err(failure) => error.set(Some(format!(
+                        "{} {}",
+                        AccessWords::MfaReplaceFailed.get(l),
+                        failure_text(l, &failure)
+                    ))),
+                }
+            });
+        }
+    };
     let disable = move |code: String| {
         let api = api.clone();
         spawn(async move {
@@ -219,6 +333,7 @@ fn OwnSecondFactor(lang: Lang) -> Element {
         });
     };
     let done = move |()| {
+        error.set(None);
         enrolment.set(Enrolment::Idle);
         if ended() {
             // Signed out here: the server already ended the session.
@@ -229,7 +344,8 @@ fn OwnSecondFactor(lang: Lang) -> Element {
 
     rsx! {
         SecondFactorPanel { lang: l, enabled, enrolment: enrolment(), error: error(),
-            on_start: start, on_enable: enable, on_disable: disable, on_done: done, removable }
+            on_start: start, on_enable: enable, on_disable: disable, on_done: done, removable,
+            on_replace_start: replace_start, on_replace: replace }
     }
 }
 

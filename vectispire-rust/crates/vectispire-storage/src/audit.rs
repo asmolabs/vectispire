@@ -433,10 +433,10 @@ pub struct Filter {
     pub search: Option<String>,
 }
 
-fn conditions<'a, DB: sqlx::Database>(query: &mut QueryBuilder<'a, DB>, filter: &'a Filter)
+fn conditions<DB: sqlx::Database>(query: &mut QueryBuilder<DB>, filter: &Filter)
 where
-    String: sqlx::Encode<'a, DB> + sqlx::Type<DB>,
-    &'a String: sqlx::Encode<'a, DB> + sqlx::Type<DB>,
+    for<'a> &'a String: sqlx::Encode<'a, DB> + sqlx::Type<DB>,
+    String: for<'a> sqlx::Encode<'a, DB> + sqlx::Type<DB>,
 {
     query.push(" where 1 = 1");
     if let Some(operation) = &filter.operation_type {

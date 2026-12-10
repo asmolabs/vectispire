@@ -40,9 +40,14 @@ quand il en a un, sinon la catégorie RustSec lue avec les mêmes mots.
 | Non maintenue (RustSec `unmaintained`) | — | remplacée sous **180 jours** | la même entrée écrite, relue tous les 90 jours |
 | Version retirée (*yanked*) | — | quittée au prochain build qui touche `Cargo.lock`, au plus **30 jours** | |
 
-Un avis accepté est une décision consignée à côté du code, jamais une vérification réduite au silence :
-`RUSTSEC-2023-0071` (`rsa`, via `sqlx-mysql`) est aujourd'hui la seule entrée, avec sa raison — aucune
-opération sur une clé privée RSA ne tourne dans Vectispire.
+Un avis accepté est une décision consignée à côté du code, jamais une vérification réduite au silence.
+`deny.toml` n'en ignore aucun aujourd'hui : le dernier, `RUSTSEC-2023-0071` (`rsa`, via `sqlx-mysql`), vu
+pour la première fois le 2026-12-05, a été clos le 2026-12-10 par le passage à sqlx 0.9, dont le pilote
+MySQL utilise rsa 0.10, la version corrigée.
+
+**Les versions en double sont refusées aussi** (`multiple-versions = "deny"`) : une deuxième version d'une
+crate, c'est un deuxième code à auditer. Une exception est une entrée `skip` de `deny.toml` qui nomme la
+version et la dépendance qui l'y retient, retirée dès que cette dépendance bouge.
 
 **Hors avis**, les dépendances bougent au moins **une fois par trimestre** (`cargo update` dans les
 intervalles semver que déclare `Cargo.toml`, toute la suite et les quatre serveurs de base de données verts

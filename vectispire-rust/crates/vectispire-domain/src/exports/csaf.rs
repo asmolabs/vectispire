@@ -570,8 +570,8 @@ fn in_hash_map_order(products: Vec<FullProductName>) -> Vec<FullProductName> {
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests {
     use super::*;
-    use crate::exports::java::to_jackson_vec;
     use crate::issue::{FindingType, Severity, TriageStatus};
+    use crate::jackson_json::to_jackson_vec;
 
     fn at(text: &str) -> Instant {
         Instant::parse(text).unwrap()

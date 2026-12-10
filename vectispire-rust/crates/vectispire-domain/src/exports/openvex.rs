@@ -272,8 +272,8 @@ impl OpenVexDocument {
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests {
     use super::*;
-    use crate::exports::java::to_jackson_vec;
     use crate::issue::TriageStatus;
+    use crate::jackson_json::to_jackson_vec;
 
     fn options() -> OpenVexOptions<'static> {
         OpenVexOptions {

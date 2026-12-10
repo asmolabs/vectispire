@@ -81,9 +81,11 @@ pub(crate) async fn locked<T>(
                 answer == Some(1)
             }
             Engine::Postgres => {
-                sqlx::raw_sql(&format!("set lock_timeout = '{LOCK_WAIT_SECONDS}s'"))
-                    .execute(&mut *lock)
-                    .await?;
+                sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+                    "set lock_timeout = '{LOCK_WAIT_SECONDS}s'"
+                )))
+                .execute(&mut *lock)
+                .await?;
                 sqlx::query(&engine.sql("select pg_advisory_lock(?)"))
                     .bind(advisory_key(name))
                     .execute(&mut *lock)
@@ -148,7 +150,9 @@ pub async fn count_tables(db: &Database) -> Result<i64> {
             "select count(*) from information_schema.tables where table_schema = {}",
             current_schema(engine)
         );
-        Ok(sqlx::query_scalar(&sql).fetch_one(pool).await?)
+        Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+            .fetch_one(pool)
+            .await?)
     })
 }
 

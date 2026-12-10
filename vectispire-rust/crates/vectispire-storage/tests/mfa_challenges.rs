@@ -1,13 +1,16 @@
 //! The challenges waiting between a password and its code, against a real server (`VECTISPIRE_TEST_DB_URL`):
 //! one account keeps at most `CHALLENGES_PER_ACCOUNT` of them, so it cannot fill the ceiling every account
-//! shares. Fails without the URL: a suite that skips itself reports green having checked nothing.
+//! shares; and a factor's replacement, written only over the factor that was proved. Fails without the URL: a
+//! suite that skips itself reports green having checked nothing.
 
 #![allow(clippy::expect_used)]
 
 use vectispire_domain::instant::{Duration, Instant};
 use vectispire_domain::mfa::CHALLENGES_PER_ACCOUNT;
 use vectispire_domain::role::Role;
-use vectispire_storage::mfa::{self, ChallengeOrigin};
+use vectispire_domain::session::{Assurance, SessionId};
+use vectispire_storage::mfa::{self, ChallengeOrigin, Replace};
+use vectispire_storage::sessions::{self, Origin, Session};
 use vectispire_storage::{Database, fixtures, users};
 
 fn now() -> Instant {
@@ -100,5 +103,182 @@ async fn one_account_cannot_fill_the_ceiling() {
             .await
             .expect("read")
             .is_none()
+    );
+}
+
+async fn session(db: &Database, user: i64, hash: &str, n: u8) {
+    sessions::insert(
+        db,
+        &Session {
+            token_hash: hash.to_owned(),
+            id: SessionId::from_random([n; 16]),
+            user_id: user,
+            created_at: now(),
+            last_seen_at: now(),
+            expires_at: now() + Duration::hours(1),
+            assurance: Assurance::SecondFactor,
+        },
+        Origin {
+            user_agent: None,
+            ip_address: None,
+        },
+    )
+    .await
+    .expect("session");
+}
+
+async fn hashes(db: &Database) -> Vec<String> {
+    fixtures::texts(db, "select token_hash from t_session order by token_hash")
+        .await
+        .expect("sessions")
+}
+
+/// A replacement writes over the factor that was proved and nothing else: a factor changed since — another
+/// replacement, a removal — is left as it stands, with its sessions and challenges; written, it replaces the
+/// secret, the codes and the step at once, ends the account's other sessions and drops its challenges, and
+/// touches no other account.
+#[tokio::test]
+async fn a_replacement_writes_only_over_the_proved_factor() {
+    let db = migrated("replace").await;
+    let ada = users::insert(&db, "ada", None, Role::User, "x", false, now())
+        .await
+        .expect("account");
+    let bea = users::insert(&db, "bea", None, Role::User, "x", false, now())
+        .await
+        .expect("account");
+    for (user, secret) in [(ada, "sealed-old"), (bea, "sealed-bea")] {
+        assert!(
+            mfa::enable(&db, user, secret, "codes-old", 10, now())
+                .await
+                .expect("enabled")
+        );
+    }
+    for (n, (user, hash)) in [(ada, "ada-this"), (ada, "ada-other"), (bea, "bea-one")]
+        .into_iter()
+        .enumerate()
+    {
+        session(&db, user, hash, u8::try_from(n).expect("small")).await;
+    }
+    for (user, hash) in [(ada, "ada-challenge"), (bea, "bea-challenge")] {
+        assert!(
+            mfa::remember_challenge(
+                &db,
+                hash,
+                user,
+                now() + Duration::minutes(5),
+                ORIGIN,
+                100,
+                now(),
+            )
+            .await
+            .expect("stored")
+        );
+    }
+    let change = |proved: Option<&'static str>| Replace {
+        proved_secret: proved,
+        sealed_secret: "sealed-new",
+        sealed_codes: "codes-new",
+        proved_step: 42,
+        keep_session: "ada-this",
+    };
+
+    // Proved against a secret the row no longer holds, or against none while it holds one: nothing moves.
+    for stale in [Some("sealed-elsewhere"), None] {
+        assert_eq!(
+            mfa::replace(&db, ada, change(stale), now())
+                .await
+                .expect("ran"),
+            None
+        );
+    }
+    let untouched = mfa::factor(&db, ada).await.expect("read").expect("row");
+    assert_eq!(
+        (
+            untouched.secret.as_deref(),
+            untouched.backup_codes.as_deref()
+        ),
+        (Some("sealed-old"), Some("codes-old"))
+    );
+    assert_eq!(hashes(&db).await, ["ada-other", "ada-this", "bea-one"]);
+
+    let at = now() + Duration::seconds(5);
+    assert_eq!(
+        mfa::replace(&db, ada, change(Some("sealed-old")), at)
+            .await
+            .expect("ran"),
+        Some(1)
+    );
+    let replaced = mfa::factor(&db, ada).await.expect("read").expect("row");
+    assert!(replaced.enabled);
+    assert_eq!(
+        (replaced.secret.as_deref(), replaced.backup_codes.as_deref()),
+        (Some("sealed-new"), Some("codes-new"))
+    );
+    assert_eq!(
+        fixtures::scalar(
+            &db,
+            &format!("select totp_last_step from t_user where id = {ada}")
+        )
+        .await
+        .expect("step"),
+        42
+    );
+    assert_eq!(
+        hashes(&db).await,
+        ["ada-this", "bea-one"],
+        "her other session ended, nobody else's"
+    );
+    assert!(
+        mfa::challenge(&db, "ada-challenge")
+            .await
+            .expect("read")
+            .is_none()
+    );
+    assert!(
+        mfa::challenge(&db, "bea-challenge")
+            .await
+            .expect("read")
+            .is_some()
+    );
+    let other = mfa::factor(&db, bea).await.expect("read").expect("row");
+    assert_eq!(other.secret.as_deref(), Some("sealed-bea"));
+
+    // Proved twice against the same old factor: the second finds it replaced.
+    assert_eq!(
+        mfa::replace(&db, ada, change(Some("sealed-old")), at)
+            .await
+            .expect("ran"),
+        None
+    );
+    // A factor removed meanwhile is not brought back.
+    mfa::disable(&db, ada, at).await.expect("disabled");
+    assert_eq!(
+        mfa::replace(&db, ada, change(None), at).await.expect("ran"),
+        None
+    );
+    let removed = mfa::factor(&db, ada).await.expect("read").expect("row");
+    assert!(!removed.enabled && removed.secret.is_none());
+    // A factor holding backup codes only (its secret lost) is replaced through the `is null` branch.
+    fixtures::execute_bound(
+        &db,
+        &format!(
+            "update t_user set mfa_enabled = true, totp_secret = null, mfa_backup_codes = ? where id = {ada}"
+        ),
+        &["codes-only"],
+    )
+    .await
+    .expect("codes only");
+    assert_eq!(
+        mfa::replace(&db, ada, change(None), at).await.expect("ran"),
+        Some(0)
+    );
+    assert_eq!(
+        mfa::factor(&db, ada)
+            .await
+            .expect("read")
+            .expect("row")
+            .secret
+            .as_deref(),
+        Some("sealed-new")
     );
 }

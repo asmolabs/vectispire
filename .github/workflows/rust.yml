@@ -4,6 +4,14 @@
 # (vectispire-rust/scripts/test-databases.sh). The toolchain is the one rust-toolchain.toml names,
 # installed by the runner's rustup; cargo-deny, cargo-cyclonedx, dx and wasm-bindgen are installed at the versions
 # security/tools.txt pins, and a tool downloaded as a binary (the browser job's wasm-opt and esbuild) by its digest.
+#
+# **The build cache is Swatinem/rust-cache**, after the toolchain step (it reads `rustc -vV` into its key): the
+# registry and the dependencies' artefacts, keyed by Cargo.lock, Cargo.toml and the toolchain, with our own crates
+# pruned before saving — `actions/cache` on the whole `target/` saved every workspace artefact too, and the entry
+# grew with every commit. Saved from pushes only: a pull request restores the branch's cache and writes none.
+#
+# **Pushes run on `rust-2` only**, the branch the implementation lives on; any other branch is checked through its
+# pull request. When the tree merges into `develop`, the branch list moves with it.
 name: rust
 
 on:
@@ -79,18 +87,15 @@ jobs:
         with:
           # No job pushes: the token is not left in .git/config for a build script or a test to read.
           persist-credentials: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            ~/.cache/vectispire/rust-tools
-            vectispire-rust/target
-          key: rust-checks-${{ runner.os }}-${{ hashFiles('vectispire-rust/Cargo.lock', 'vectispire-rust/rust-toolchain.toml', 'vectispire-rust/security/tools.txt') }}
-          restore-keys: rust-checks-${{ runner.os }}-
       - name: the pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: vectispire-rust -> target
+          # The tools install-tools.sh builds (cargo-deny, dx…), rebuilt only when tools.txt moves.
+          cache-directories: ~/.cache/vectispire/rust-tools
+          key: ${{ hashFiles('vectispire-rust/security/tools.txt') }}
+          save-if: ${{ github.event_name == 'push' }}
       # **The Rust tree stands alone**: Java's control plane is frozen at 1.0 final and will be deleted, so
       # everything below runs with `vectispire-java/` gone. What Rust needs of it — the Flyway migrations
       # `vectispire migrate` reads a Java database against, the bundled rules, the export schema, the
@@ -212,20 +217,17 @@ jobs:
         with:
           # No job pushes: the token is not left in .git/config for a build script or a test to read.
           persist-credentials: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            ~/.cache/vectispire/rust-tools
-            vectispire-rust/target
-          key: rust-browser-${{ runner.os }}-${{ hashFiles('vectispire-rust/Cargo.lock', 'vectispire-rust/rust-toolchain.toml', 'vectispire-rust/security/tools.txt') }}
-          restore-keys: rust-browser-${{ runner.os }}-
       - name: the pinned toolchain, and the browser's target
         run: |
           rustup show active-toolchain || rustup toolchain install
           rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: vectispire-rust -> target
+          # The tools install-tools.sh builds (cargo-deny, dx…), rebuilt only when tools.txt moves.
+          cache-directories: ~/.cache/vectispire/rust-tools
+          key: ${{ hashFiles('vectispire-rust/security/tools.txt') }}
+          save-if: ${{ github.event_name == 'push' }}
       - name: dx and wasm-bindgen, at the versions tools.txt pins
         run: ./security/install-tools.sh dioxus-cli wasm-bindgen-cli
       - name: wasm-opt and esbuild, checked against their digests
@@ -250,6 +252,9 @@ jobs:
           NO_DOWNLOADS: '1'
         run: |
           export PATH="$(../../security/install-tools.sh --bin):$PATH"
+          # dx adds a module of a new hashed name beside the old ones: a bundle restored with the cache would leave
+          # last run's files in what is checked and uploaded below.
+          rm -rf ../../target/dx
           # `--debug-symbols false`: dx's flag, which overrides Dioxus.toml's `debug` and is true by default — the
           # standard library's DWARF would otherwise ship to every browser.
           dx build --release --features web --locked --debug-symbols false
@@ -287,6 +292,20 @@ jobs:
           grep -q '<link rel="stylesheet" href="/vectispire.css">' "$out/index.html"
           ls "$out"/assets/*.wasm "$out"/assets/*.js "$out"/vectispire.css > /dev/null
           wc -c "$out"/index.html "$out"/vectispire.css "$out"/assets/*
+      # **The module's size budget**: every visitor downloads it before the first screen. Set at the size measured
+      # when the budget was introduced plus about 15 %, so a dependency, a feature or a profile that bloats it
+      # fails here and is decided on — raise the number in the same change, with the reason in its message.
+      - name: the module within its size budget
+        env:
+          WASM_BUDGET_BYTES: '6940000' # 6,034,453 bytes on 10/12/2026 (dx 0.7.10, rustc 1.99.1), plus 15 %
+        run: |
+          out=target/dx/vectispire-ui/release/web/public
+          modules=$(ls "$out"/assets/*.wasm | wc -l)
+          [ "$modules" -eq 1 ] || { echo "::error::expected one module, found $modules"; exit 1; }
+          size=$(wc -c < "$out"/assets/*.wasm)
+          echo "module: $size bytes, budget $WASM_BUDGET_BYTES"
+          [ "$size" -le "$WASM_BUDGET_BYTES" ] || {
+            echo "::error::the module is $size bytes, over its budget of $WASM_BUDGET_BYTES"; exit 1; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rust-ui
@@ -310,17 +329,14 @@ jobs:
         with:
           # No job pushes: the token is not left in .git/config for a build script or a test to read.
           persist-credentials: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            vectispire-rust/target
-          key: rust-databases-${{ runner.os }}-${{ hashFiles('vectispire-rust/Cargo.lock', 'vectispire-rust/rust-toolchain.toml') }}
-          restore-keys: rust-databases-${{ runner.os }}-
       - name: the pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: vectispire-rust -> target
+          # The five engines build the same test binaries: one cache, not five.
+          shared-key: rust-databases
+          save-if: ${{ github.event_name == 'push' }}
       # As in `checks`: the oracle is migrated from the frozen copy (crates/vectispire-storage/java-flyway).
       - name: without the Java tree
         run: rm -rf ../vectispire-java
@@ -348,17 +364,12 @@ jobs:
         with:
           # No job pushes: the token is not left in .git/config for a build script or a test to read.
           persist-credentials: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            vectispire-rust/target
-          key: rust-kubernetes-${{ runner.os }}-${{ hashFiles('vectispire-rust/Cargo.lock', 'vectispire-rust/rust-toolchain.toml') }}
-          restore-keys: rust-kubernetes-${{ runner.os }}-
       - name: the pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: vectispire-rust -> target
+          save-if: ${{ github.event_name == 'push' }}
       - name: without the Java tree
         run: rm -rf ../vectispire-java
       # Starts k3s, sets up the namespace, the account and the chart's Role, runs the suite — the same script a
@@ -386,15 +397,6 @@ jobs:
         with:
           # No job pushes: the token is not left in .git/config for a build script or a test to read.
           persist-credentials: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            vectispire-rust/target
-          key: rust-docker-${{ runner.os }}-${{ hashFiles('vectispire-rust/Cargo.lock', 'vectispire-rust/rust-toolchain.toml') }}
-          restore-keys: rust-docker-${{ runner.os }}-
       # The matcher's database, some 3 GB, downloaded at most once a week rather than on every push; the agent
       # replaces a generation that has aged out itself, as it does on a host.
       - name: this week
@@ -407,6 +409,10 @@ jobs:
           restore-keys: rust-docker-grype-db-
       - name: the pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: vectispire-rust -> target
+          save-if: ${{ github.event_name == 'push' }}
       - name: without the Java tree
         run: rm -rf ../vectispire-java
       # The same script a developer runs; without the daemon or the database the suites fail, they never skip.
@@ -440,17 +446,12 @@ jobs:
         with:
           # No job pushes: the token is not left in .git/config for a build script or a test to read.
           persist-credentials: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            vectispire-rust/target
-          key: rust-vault-${{ runner.os }}-${{ hashFiles('vectispire-rust/Cargo.lock', 'vectispire-rust/rust-toolchain.toml') }}
-          restore-keys: rust-vault-${{ runner.os }}-
       - name: the pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: vectispire-rust -> target
+          save-if: ${{ github.event_name == 'push' }}
       - name: without the Java tree
         run: rm -rf ../vectispire-java
       # The service's Vault, named to the script, which then starts none of its own; it fails without it, never
@@ -478,17 +479,12 @@ jobs:
         with:
           # No job pushes: the token is not left in .git/config for a build script or a test to read.
           persist-credentials: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            vectispire-rust/target
-          key: rust-clamav-${{ runner.os }}-${{ hashFiles('vectispire-rust/Cargo.lock', 'vectispire-rust/rust-toolchain.toml') }}
-          restore-keys: rust-clamav-${{ runner.os }}-
       - name: the pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: vectispire-rust -> target
+          save-if: ${{ github.event_name == 'push' }}
       - name: without the Java tree
         run: rm -rf ../vectispire-java
       # The same script a developer runs; without clamd or the database the suite fails, it never skips.

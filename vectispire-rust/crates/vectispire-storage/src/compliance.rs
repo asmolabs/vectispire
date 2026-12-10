@@ -338,17 +338,17 @@ async fn freshness_days(db: &Database) -> Result<i32> {
 async fn password_accounts(db: &Database) -> Result<PasswordAccounts> {
     let (accounts, without): (i64, i64) = on!(db, |pool, engine| {
         let active = engine.flag("is_active");
-        let accounts: i64 = sqlx::query_scalar(&format!(
+        let accounts: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "select {} from t_user where {active} = 1 and password is not null",
             engine.as_bigint("count(*)")
-        ))
+        )))
         .fetch_one(pool)
         .await?;
-        let without: i64 = sqlx::query_scalar(&format!(
+        let without: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "select {} from t_user where {active} = 1 and password is not null and {} = 0",
             engine.as_bigint("count(*)"),
             engine.flag("mfa_enabled")
-        ))
+        )))
         .fetch_one(pool)
         .await?;
         (accounts, without)
@@ -588,16 +588,16 @@ pub struct ScopeRows {
 /// The certified scope as a caller who sees `visible` reads it.
 pub async fn scope(db: &Database, visible: &Visibility) -> Result<ScopeRows> {
     let (repositories, containers, latest) = on!(db, |pool, engine| {
-        let repositories: Vec<i64> = sqlx::query_scalar(&format!(
+        let repositories: Vec<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "select id from t_repository where {} = 1 order by id",
             engine.flag("in_certified_scope")
-        ))
+        )))
         .fetch_all(pool)
         .await?;
-        let containers: Vec<i64> = sqlx::query_scalar(&format!(
+        let containers: Vec<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "select id from t_container where {} = 1 order by id",
             engine.flag("in_certified_scope")
-        ))
+        )))
         .fetch_all(pool)
         .await?;
         let latest: Vec<(Option<i64>, Option<i64>, time::OffsetDateTime)> = sqlx::query_as(

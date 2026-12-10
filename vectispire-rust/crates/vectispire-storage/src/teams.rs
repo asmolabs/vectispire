@@ -38,7 +38,7 @@ impl From<Row> for TeamSummary {
     }
 }
 
-fn select(engine: Engine, tail: &str) -> String {
+fn select(engine: Engine, tail: &str) -> crate::Sql<'static> {
     let sql = format!(
         "select t.id, t.name, t.description, t.created_at,
                 {} as member_count, {} as target_count, {} as notified
@@ -115,7 +115,7 @@ pub async fn create(
             }
             Engine::Postgres => {
                 let text = format!("{} returning id", engine.sql(INSERT));
-                sqlx::query_scalar(&text)
+                sqlx::query_scalar(sqlx::AssertSqlSafe(text))
                     .bind(name.as_str())
                     .bind(description)
                     .bind(now.offset_date_time())

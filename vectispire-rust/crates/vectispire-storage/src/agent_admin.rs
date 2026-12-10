@@ -91,7 +91,7 @@ impl TryFrom<Row> for Listed {
     }
 }
 
-fn select(engine: Engine, condition: &str) -> String {
+fn select(engine: Engine, condition: &str) -> crate::Sql<'static> {
     let sql = format!(
         "select a.id, a.name, a.description, a.kind, {} as enabled, a.credentials_mode, a.labels, a.max_concurrent,
                 a.sealing_public_key, a.signing_public_key, a.hostname, a.platform, a.version, a.contract_version,
@@ -113,7 +113,9 @@ pub async fn list(db: &Database, window: ListWindow) -> Result<Vec<Listed>> {
             window.limit(),
             window.offset()
         );
-        sqlx::query_as::<_, Row>(&sql).fetch_all(pool).await?
+        sqlx::query_as::<_, Row>(sqlx::AssertSqlSafe(sql))
+            .fetch_all(pool)
+            .await?
     });
     rows.into_iter().map(Listed::try_from).collect()
 }

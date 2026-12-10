@@ -386,7 +386,9 @@ pub async fn quality(db: &Database, visible: &Visibility) -> Result<QualityOverv
     let (open_count, rule_count, file_count, rules, files, targets) = on!(db, |pool, engine| {
         let n = engine.as_bigint("count(i.id)");
         let scalar = |select: String| async move {
-            sqlx::query_scalar::<_, i64>(&select).fetch_one(pool).await
+            sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(select))
+                .fetch_one(pool)
+                .await
         };
         let open = scalar(format!("select {n} {base}")).await?;
         let rules = scalar(format!(
@@ -405,17 +407,17 @@ pub async fn quality(db: &Database, visible: &Visibility) -> Result<QualityOverv
                   order by total desc, {column} limit {TOP}"
             );
             async move {
-                sqlx::query_as::<_, (Option<String>, i64)>(&text)
+                sqlx::query_as::<_, (Option<String>, i64)>(sqlx::AssertSqlSafe(text))
                     .fetch_all(pool)
                     .await
             }
         };
         let by_rule = ranked("i.identifier", "").await?;
         let by_file = ranked("i.file_path", "").await?;
-        let by_target: Vec<(i64, i64)> = sqlx::query_as(&format!(
+        let by_target: Vec<(i64, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "select i.repo_id, {n} as total {base} and i.repo_id is not null group by i.repo_id
               order by total desc, i.repo_id limit {TOP}"
-        ))
+        )))
         .fetch_all(pool)
         .await?;
         (open, rules, files, by_rule, by_file, by_target)

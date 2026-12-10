@@ -600,9 +600,11 @@ pub async fn request_review(db: &Database, review: &Requested<'_>) -> Result<i64
         }
         crate::Pool::Postgres(pool) => {
             let text = format!("{} returning id", Engine::Postgres.sql(INSERT));
-            Ok(bound!(sqlx::query_scalar::<_, i64>(&text))
-                .fetch_one(pool)
-                .await?)
+            Ok(
+                bound!(sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(text)))
+                    .fetch_one(pool)
+                    .await?,
+            )
         }
     }
 }

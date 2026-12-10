@@ -617,7 +617,7 @@ async fn insert(
         InTransaction::Postgres(transaction) => {
             let sql = format!("{} returning id", Engine::Postgres.sql(INSERT));
             bind_new!(
-                sqlx::query_scalar::<_, i64>(&sql),
+                sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql)),
                 issue,
                 issue.target,
                 import_source

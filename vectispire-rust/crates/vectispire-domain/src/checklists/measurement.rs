@@ -15,10 +15,13 @@ use super::rule::{
 use crate::digest::sha256_hex;
 use crate::instant::{Duration, Instant};
 use crate::issue::{FindingType, Severity};
+use crate::jackson_json::to_jackson_string;
 use crate::rules::Language;
-use crate::scan_artifacts::jackson::write_string;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use stored_json::{EvidenceDocument, ReviewDocument};
+
+mod stored_json;
 
 wire_enum! {
     /// Why a measurement has no data — declared in Java's order, which is the headline's: the first of the
@@ -344,79 +347,7 @@ impl ChangeReviewEvidence {
     /// instant as `Instant.toString`, Jackson's escapes. Proven by the JVM (`tests/java_parity_change_reviews.rs`).
     #[must_use]
     pub fn json(&self) -> String {
-        let mut out = String::from("{");
-        put_string(&mut out, "forge", Some(&self.forge));
-        out.push(',');
-        put_string(&mut out, "project", Some(&self.project));
-        out.push(',');
-        put_string(&mut out, "branch", Some(&self.branch));
-        out.push(',');
-        put_raw(&mut out, "windowDays", &self.window_days.to_string());
-        out.push(',');
-        match &self.settings {
-            Some(settings) => {
-                out.push_str("\"settings\":{");
-                put_raw(
-                    &mut out,
-                    "requiredApprovals",
-                    &settings.required_approvals.to_string(),
-                );
-                out.push(',');
-                put_raw(
-                    &mut out,
-                    "authorApprovalPrevented",
-                    &settings.author_approval_prevented.to_string(),
-                );
-                out.push(',');
-                put_raw(
-                    &mut out,
-                    "directPushRefused",
-                    &settings.direct_push_refused.to_string(),
-                );
-                out.push(',');
-                put_string(&mut out, "described", Some(&settings.described));
-                out.push('}');
-            }
-            None => out.push_str("\"settings\":null"),
-        }
-        out.push(',');
-        put_string(&mut out, "settingsUnread", self.settings_unread.as_deref());
-        out.push(',');
-        match &self.history {
-            Some(history) => {
-                out.push_str("\"history\":{");
-                put_raw(&mut out, "complete", &history.complete.to_string());
-                out.push_str(",\"changes\":[");
-                for (index, change) in history.changes.iter().enumerate() {
-                    if index > 0 {
-                        out.push(',');
-                    }
-                    out.push('{');
-                    put_string(&mut out, "reference", Some(&change.reference));
-                    out.push(',');
-                    put_string(&mut out, "mergedAt", Some(&change.merged_at.to_string()));
-                    out.push(',');
-                    put_raw(
-                        &mut out,
-                        "peerApprovals",
-                        &change.peer_approvals.to_string(),
-                    );
-                    out.push(',');
-                    put_raw(
-                        &mut out,
-                        "authorApproved",
-                        &change.author_approved.to_string(),
-                    );
-                    out.push('}');
-                }
-                out.push_str("]}");
-            }
-            None => out.push_str("\"history\":null"),
-        }
-        out.push(',');
-        put_string(&mut out, "historyUnread", self.history_unread.as_deref());
-        out.push('}');
-        out
+        to_jackson_string(&ReviewDocument::from(self))
     }
 
     #[must_use]
@@ -526,97 +457,12 @@ pub struct Measurement {
     pub summary: String,
 }
 
-fn put_string(out: &mut String, key: &str, value: Option<&str>) {
-    out.push('"');
-    out.push_str(key);
-    out.push_str("\":");
-    match value {
-        Some(text) => write_string(out, text),
-        None => out.push_str("null"),
-    }
-}
-
-fn put_raw(out: &mut String, key: &str, value: &str) {
-    out.push('"');
-    out.push_str(key);
-    out.push_str("\":");
-    out.push_str(value);
-}
-
-fn bool_or_null(value: Option<bool>) -> String {
-    value.map_or_else(|| "null".to_owned(), |b| b.to_string())
-}
-
 impl Measurement {
     /// The evidence as stored — keys in Jackson's insertion order, `null` written: what the row keeps and
     /// its digest covers.
     #[must_use]
     pub fn evidence_json(&self) -> String {
-        let mut out = String::from("{");
-        put_string(&mut out, "outcome", Some(self.outcome.wire_name()));
-        out.push(',');
-        put_string(&mut out, "reason", self.reason.map(NoDataReason::wire_name));
-        out.push(',');
-        put_string(
-            &mut out,
-            "asOf",
-            self.as_of.map(Instant::java_string).as_deref(),
-        );
-        out.push_str(",\"repositories\":[");
-        for (i, r) in self.repositories.iter().enumerate() {
-            if i > 0 {
-                out.push(',');
-            }
-            out.push('{');
-            put_raw(&mut out, "repositoryId", &r.repository_id.to_string());
-            out.push(',');
-            put_string(&mut out, "scope", r.scope.as_deref());
-            out.push(',');
-            put_string(&mut out, "status", Some(r.status.wire_name()));
-            out.push(',');
-            match &r.look {
-                Some(look) => {
-                    put_string(&mut out, "source", Some(look.source.wire_name()));
-                    out.push(',');
-                    put_raw(&mut out, "sourceId", &look.id.to_string());
-                    out.push(',');
-                    put_string(&mut out, "at", Some(&look.at.java_string()));
-                    out.push(',');
-                    put_string(&mut out, "digest", look.digest.as_deref());
-                }
-                None => {
-                    out.push_str("\"source\":null,\"sourceId\":null,\"at\":null,\"digest\":null")
-                }
-            }
-            out.push(',');
-            put_raw(&mut out, "met", &bool_or_null(r.met));
-            out.push(',');
-            put_string(&mut out, "detail", r.detail.as_deref());
-            out.push('}');
-        }
-        out.push_str("],\"figures\":[");
-        for (i, f) in self.figures.iter().enumerate() {
-            if i > 0 {
-                out.push(',');
-            }
-            out.push('{');
-            put_string(&mut out, "scope", Some(&f.scope));
-            out.push(',');
-            put_string(&mut out, "severity", Some(&f.severity));
-            out.push(',');
-            put_raw(&mut out, "open", &f.open.to_string());
-            out.push(',');
-            put_raw(&mut out, "resolved", &f.resolved.to_string());
-            out.push(',');
-            put_raw(&mut out, "met", &bool_or_null(f.met));
-            out.push(',');
-            put_string(&mut out, "detail", f.detail.as_deref());
-            out.push('}');
-        }
-        out.push_str("],");
-        put_string(&mut out, "summary", Some(&self.summary));
-        out.push('}');
-        out
+        to_jackson_string(&EvidenceDocument::from(self))
     }
 
     /// SHA-256 of the evidence: two measurements with the same digest judged the same evidence.

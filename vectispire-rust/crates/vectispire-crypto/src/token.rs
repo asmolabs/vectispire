@@ -5,18 +5,23 @@
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use rand_core::{OsRng, RngCore};
 use vectispire_domain::digest::sha256_hex;
 use vectispire_domain::secret::Secret;
 
 const TOKEN_BYTES: usize = 32;
 
-pub(crate) fn fill_random(buffer: &mut [u8]) -> Result<(), rand_core::Error> {
-    OsRng.try_fill_bytes(buffer)
+/// The operating system's random source refused to answer — a failure of the host, never of an input.
+/// The source's own error stays inside: no library type crosses the crate's boundary.
+#[derive(Debug, thiserror::Error)]
+#[error(transparent)]
+pub struct RandomFailure(#[from] getrandom::Error);
+
+pub(crate) fn fill_random(buffer: &mut [u8]) -> Result<(), RandomFailure> {
+    Ok(getrandom::fill(buffer)?)
 }
 
 /// `n` bytes from the OS.
-pub fn random_bytes(n: usize) -> Result<Vec<u8>, rand_core::Error> {
+pub fn random_bytes(n: usize) -> Result<Vec<u8>, RandomFailure> {
     let mut buffer = vec![0_u8; n];
     fill_random(&mut buffer)?;
     Ok(buffer)
@@ -30,7 +35,7 @@ pub struct IssuedToken {
     pub hash: String,
 }
 
-pub fn issue_session_token() -> Result<IssuedToken, rand_core::Error> {
+pub fn issue_session_token() -> Result<IssuedToken, RandomFailure> {
     let mut material = [0_u8; TOKEN_BYTES];
     fill_random(&mut material)?;
     let token = Secret::new(URL_SAFE_NO_PAD.encode(material));
@@ -40,7 +45,7 @@ pub fn issue_session_token() -> Result<IssuedToken, rand_core::Error> {
 
 /// The id a new session is named by on the sessions screen: 128 bits from the OS, unrelated to the token —
 /// knowing it opens nothing, and nothing about the token can be learnt from it.
-pub fn issue_session_id() -> Result<vectispire_domain::session::SessionId, rand_core::Error> {
+pub fn issue_session_id() -> Result<vectispire_domain::session::SessionId, RandomFailure> {
     let mut material = [0_u8; 16];
     fill_random(&mut material)?;
     Ok(vectispire_domain::session::SessionId::from_random(material))
@@ -80,9 +85,9 @@ pub struct IssuedApiKey {
 /// The characters an integration key is looked up by before its hash is checked.
 pub const API_KEY_PREFIX_LENGTH: usize = 12;
 
-pub fn issue_api_key() -> Result<IssuedApiKey, rand_core::Error> {
+pub fn issue_api_key() -> Result<IssuedApiKey, RandomFailure> {
     let mut secret = [0_u8; 32];
-    OsRng.try_fill_bytes(&mut secret)?;
+    fill_random(&mut secret)?;
     let key = Secret::new(format!("zsk_{}", URL_SAFE_NO_PAD.encode(secret)));
     let prefix = key.expose()[..API_KEY_PREFIX_LENGTH].to_owned();
     Ok(IssuedApiKey { key, prefix })

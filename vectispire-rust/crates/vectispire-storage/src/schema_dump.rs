@@ -55,7 +55,9 @@ async fn tables(db: &Database) -> Result<Vec<String>> {
                 current_schema(engine)
             ),
         };
-        let names: Vec<String> = sqlx::query_scalar(&sql).fetch_all(pool).await?;
+        let names: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+            .fetch_all(pool)
+            .await?;
         Ok(names
             .into_iter()
             .filter(|n| !HISTORIES.contains(&n.as_str()))
@@ -69,9 +71,10 @@ async fn mysql(db: &Database, out: &mut String) -> Result<()> {
     };
     let mut foreign = Vec::new();
     for table in tables(db).await? {
-        let (_, create): (String, String) = sqlx::query_as(&format!("show create table `{table}`"))
-            .fetch_one(pool)
-            .await?;
+        let (_, create): (String, String) =
+            sqlx::query_as(sqlx::AssertSqlSafe(format!("show create table `{table}`")))
+                .fetch_one(pool)
+                .await?;
         let mut lines: Vec<&str> = create.lines().collect();
         let close = lines.pop().unwrap_or_default();
         let head = if lines.is_empty() {
@@ -349,9 +352,11 @@ pub async fn seeds(db: &Database) -> Result<String> {
             ),
         };
         let sql = format!("select {row} from {quoted_table} order by {order}");
-        let rows: Vec<String> = on!(db, |pool, _engine| sqlx::query_scalar(&sql)
-            .fetch_all(pool)
-            .await?);
+        let rows: Vec<String> = on!(db, |pool, _engine| sqlx::query_scalar(sqlx::AssertSqlSafe(
+            sql
+        ))
+        .fetch_all(pool)
+        .await?);
         if rows.is_empty() {
             continue;
         }

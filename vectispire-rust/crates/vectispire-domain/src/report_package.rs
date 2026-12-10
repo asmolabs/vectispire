@@ -161,7 +161,7 @@ impl Provenance {
     /// # Errors
     /// Never for these types; `serde_json`'s signature.
     pub fn statement(&self) -> serde_json::Result<Vec<u8>> {
-        crate::exports::java::to_jackson_vec(self)
+        crate::jackson_json::to_jackson_vec(self)
     }
 
     /// The SHA-256 the statement names its subject by.
@@ -211,7 +211,7 @@ pub fn package(
         Entry::of(output_name, output.to_vec()),
         Entry::of(
             PROVENANCE,
-            crate::exports::java::to_jackson_pretty_vec(envelope)?,
+            crate::jackson_json::to_jackson_pretty_vec(envelope)?,
         ),
     ]);
     let sha256 = sha256_hex(&content);

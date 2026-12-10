@@ -196,11 +196,14 @@ async fn copy_mysql(target_url: &str, template: &str, target: &str) -> Result<()
     .fetch_all(&mut *connection)
     .await?;
     for table in &tables {
-        let (_, create): (String, String) =
-            sqlx::query_as(&format!("show create table `{template}`.`{table}`"))
-                .fetch_one(&mut *connection)
-                .await?;
-        sqlx::raw_sql(&create).execute(&mut *connection).await?;
+        let (_, create): (String, String) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "show create table `{template}`.`{table}`"
+        )))
+        .fetch_one(&mut *connection)
+        .await?;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(create))
+            .execute(&mut *connection)
+            .await?;
     }
     for table in &tables {
         // A generated column is computed, never inserted. (Not `extra like '%GENERATED%'`: MySQL marks a
@@ -215,9 +218,9 @@ async fn copy_mysql(target_url: &str, template: &str, target: &str) -> Result<()
         .fetch_all(&mut *connection)
         .await?;
         let columns = columns.join(", ");
-        sqlx::raw_sql(&format!(
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
             "insert into `{target}`.`{table}` ({columns}) select {columns} from `{template}`.`{table}`"
-        ))
+        )))
         .execute(&mut *connection)
         .await?;
     }
@@ -308,7 +311,7 @@ pub async fn texts(db: &Database, sql: &str) -> Result<Vec<String>> {
 }
 
 /// An insert's generated id: `returning id` on PostgreSQL, `last_insert_id` on MySQL.
-async fn insert_id(db: &Database, sql: &str, binds: &[&str]) -> Result<i64> {
+async fn insert_id(db: &Database, sql: &'static str, binds: &[&str]) -> Result<i64> {
     match db.pool() {
         Pool::MySql(pool) => {
             let mut query = sqlx::query(sql);
@@ -320,7 +323,7 @@ async fn insert_id(db: &Database, sql: &str, binds: &[&str]) -> Result<i64> {
         }
         Pool::Postgres(pool) => {
             let text = format!("{} returning id", Engine::Postgres.sql(sql));
-            let mut query = sqlx::query_scalar(&text);
+            let mut query = sqlx::query_scalar(sqlx::AssertSqlSafe(text));
             for value in binds {
                 query = query.bind(*value);
             }
@@ -684,7 +687,9 @@ pub async fn held_statement(db: &Database, sql: &str) -> Result<HeldTriage> {
     Ok(match db.pool() {
         Pool::MySql(pool) => {
             let mut transaction = pool.begin().await?;
-            sqlx::raw_sql(sql).execute(&mut *transaction).await?;
+            sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+                .execute(&mut *transaction)
+                .await?;
             HeldTriage::MySql(transaction)
         }
         Pool::Postgres(pool) => {
@@ -1200,7 +1205,9 @@ pub async fn delete_bypassing_keys(db: &Database, table: &str, id: i64) -> Resul
             sqlx::raw_sql("set foreign_key_checks = 0")
                 .execute(&mut *connection)
                 .await?;
-            let deleted = sqlx::raw_sql(&delete).execute(&mut *connection).await;
+            let deleted = sqlx::raw_sql(sqlx::AssertSqlSafe(delete))
+                .execute(&mut *connection)
+                .await;
             sqlx::raw_sql("set foreign_key_checks = 1")
                 .execute(&mut *connection)
                 .await?;
@@ -1211,7 +1218,9 @@ pub async fn delete_bypassing_keys(db: &Database, table: &str, id: i64) -> Resul
             sqlx::raw_sql("set local session_replication_role = replica")
                 .execute(&mut *transaction)
                 .await?;
-            sqlx::raw_sql(&delete).execute(&mut *transaction).await?;
+            sqlx::raw_sql(sqlx::AssertSqlSafe(delete))
+                .execute(&mut *transaction)
+                .await?;
             transaction.commit().await?;
         }
     }

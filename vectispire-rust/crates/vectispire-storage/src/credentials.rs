@@ -77,13 +77,13 @@ struct TokenRow {
 /// Every key, newest first and by id among those of one instant — so that a page is the list cut.
 pub async fn ssh_keys(db: &Database) -> Result<Vec<StoredSshKey>> {
     let rows: Vec<KeyRow> = on!(db, |pool, engine| {
-        sqlx::query_as(&format!(
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "select k.id, k.name, k.public_key, k.private_key, k.created_at,
                     {} as used_by
                from t_ssh_key k
               order by k.created_at desc, k.id desc",
             engine.as_bigint("(select count(r.id) from t_repository r where r.ssh_key_id = k.id)")
-        ))
+        )))
         .fetch_all(pool)
         .await?
     });
@@ -104,7 +104,7 @@ pub async fn ssh_keys(db: &Database) -> Result<Vec<StoredSshKey>> {
 /// Every token, in the keys' order.
 pub async fn git_tokens(db: &Database) -> Result<Vec<StoredGitToken>> {
     let rows: Vec<TokenRow> = on!(db, |pool, engine| {
-        sqlx::query_as(&format!(
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "select t.id, t.name, t.host, t.username, t.token, t.created_at,
                     {} as used_by
                from t_git_token t
@@ -112,7 +112,7 @@ pub async fn git_tokens(db: &Database) -> Result<Vec<StoredGitToken>> {
             engine.as_bigint(
                 "(select count(r.id) from t_repository r where r.https_token_id = t.id)"
             )
-        ))
+        )))
         .fetch_all(pool)
         .await?
     });

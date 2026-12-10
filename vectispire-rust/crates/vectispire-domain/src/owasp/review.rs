@@ -246,39 +246,10 @@ pub fn placed_by_rule(inputs: Option<&str>) -> bool {
     inputs.is_some_and(|i| i.contains(TABLE_HEADER))
 }
 
-/// A string as Jackson writes it: `"` and `\\` escaped, the five short escapes, every other control
-/// character as `\u00XX` in upper-case hex — `serde_json` writes lower-case, a different stored value.
-fn jackson_string(value: &str) -> String {
-    let mut out = String::with_capacity(value.len() + 2);
-    out.push('"');
-    for c in value.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\u{08}' => out.push_str("\\b"),
-            '\t' => out.push_str("\\t"),
-            '\n' => out.push_str("\\n"),
-            '\u{0C}' => out.push_str("\\f"),
-            '\r' => out.push_str("\\r"),
-            c if u32::from(c) < 0x20 => out.push_str(&format!("\\u{:04X}", u32::from(c))),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
 /// `evidence_identifiers` as written: a JSON array of strings, as Jackson writes it.
 #[must_use]
 pub fn write_identifiers(identifiers: &[String]) -> String {
-    format!(
-        "[{}]",
-        identifiers
-            .iter()
-            .map(|i| jackson_string(i))
-            .collect::<Vec<_>>()
-            .join(",")
-    )
+    crate::jackson_json::to_jackson_string(identifiers)
 }
 
 /// The column read back: `None` for nothing readable — "not recorded", which an empty list ("shown

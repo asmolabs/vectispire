@@ -145,14 +145,12 @@ impl Sbom {
     }
 
     /// `t_scan.sbom`: the document as Jackson's `JsonNode.toString()` writes it — compact, Java's
-    /// escapes and number forms — **its object members in sorted order**, where Jackson keeps the
-    /// order they arrived in: the same document, not the same bytes. `serde_json`'s `preserve_order`
-    /// feature would make it the same bytes.
+    /// escapes and number forms, its object members in the order they arrived in (the workspace builds
+    /// `serde_json` with `preserve_order`; without it they would come out sorted — the same document,
+    /// not the same bytes).
     #[must_use]
     pub fn column(&self) -> String {
-        let mut out = String::new();
-        jackson::write_value(&mut out, &self.0);
-        out
+        crate::jackson_json::to_jackson_string(&self.0)
     }
 }
 

@@ -88,7 +88,9 @@ pub async fn active_policies(db: &Database) -> Result<Vec<PolicyVersion>> {
             // `is_active` is nullable: null is not active.
             engine.flag("coalesce(is_active, false)"),
         );
-        sqlx::query_as::<_, PolicyRow>(&sql).fetch_all(pool).await?
+        sqlx::query_as::<_, PolicyRow>(sqlx::AssertSqlSafe(sql))
+            .fetch_all(pool)
+            .await?
     });
     Ok(rows
         .into_iter()

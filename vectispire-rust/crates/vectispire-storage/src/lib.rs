@@ -215,9 +215,9 @@ impl Engine {
     /// A query written for MySQL — `?` placeholders, backtick-quoted identifiers — spelled for
     /// this engine: `$1, $2…` and double quotes on PostgreSQL. String literals are left alone.
     #[must_use]
-    pub fn sql(self, text: &str) -> Cow<'_, str> {
+    pub fn sql(self, text: &str) -> Sql<'_> {
         if self == Self::MySql || !text.contains(['?', '`']) {
-            return Cow::Borrowed(text);
+            return Sql(Cow::Borrowed(text));
         }
         let mut out = String::with_capacity(text.len() + 8);
         let (mut parameter, mut in_literal) = (0, false);
@@ -236,7 +236,7 @@ impl Engine {
                 other => out.push(other),
             }
         }
-        Cow::Owned(out)
+        Sql(Cow::Owned(out))
     }
 
     /// An integer expression as a 64-bit integer on either engine: the drivers decode strictly, and
@@ -258,6 +258,53 @@ impl Engine {
             Self::MySql => format!("({column} <> 0)"),
             Self::Postgres => format!("({column})::int::int8"),
         }
+    }
+}
+
+/// A statement as [`Engine::sql`] spelled it for one engine — the only text, besides a `&'static str`
+/// literal, that sqlx is handed here.
+///
+/// sqlx 0.9 refuses a query string that is not a literal unless it is wrapped in `AssertSqlSafe`, a
+/// reminder to audit it for injection. This crate's rule is that a statement is built from compile-time
+/// text and the engine's spellings ([`Engine::as_bigint`], [`Engine::flag`]), every value bound; going
+/// through [`Engine::sql`] is that audit, made once, here, rather than an `AssertSqlSafe` at each of some
+/// eight hundred calls, where it would stop being read. A `String` built some other way still does not
+/// compile as a query.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sql<'a>(Cow<'a, str>);
+
+impl Sql<'_> {
+    /// The statement, owning its text.
+    #[must_use]
+    pub fn into_owned(self) -> Sql<'static> {
+        Sql(Cow::Owned(self.0.into_owned()))
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::ops::Deref for Sql<'_> {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for Sql<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+/// By reference only, as every call site already wrote it (`sqlx::query(&engine.sql(…))`): an owned form beside it
+/// would have clippy ask each of them to drop the `&`. sqlx copies the text either way.
+impl sqlx::SqlSafeStr for &Sql<'_> {
+    fn into_sql_str(self) -> sqlx::SqlStr {
+        sqlx::AssertSqlSafe(self.0.as_ref()).into_sql_str()
     }
 }
 
@@ -351,7 +398,12 @@ impl Database {
                 .max(1)
         });
         let pool = if url.starts_with("mysql://") {
-            let options = MySqlConnectOptions::from_str(url)?.timezone(Some("+00:00".to_owned()));
+            // The connection's collation pinned to the one sqlx 0.8 chose for utf8mb4: 0.9 sends a bare
+            // `set names utf8mb4` and leaves it to the server's default (`utf8mb4_0900_ai_ci` on MySQL 8 and
+            // 9), which would change how a literal compares with a literal — silently, with a driver upgrade.
+            let options = MySqlConnectOptions::from_str(url)?
+                .timezone(Some("+00:00".to_owned()))
+                .collation("utf8mb4_unicode_ci");
             let mut pool = MySqlPoolOptions::new()
                 .max_connections(settings.max_connections)
                 .acquire_timeout(settings.acquire_timeout);
@@ -439,9 +491,9 @@ mod tests {
     #[test]
     fn mysql_text_is_spelled_for_postgres() {
         let text = "select `key`, value from t where a = ? and b = '?`' and c = ?";
-        assert_eq!(Engine::MySql.sql(text), text);
+        assert_eq!(Engine::MySql.sql(text).as_str(), text);
         assert_eq!(
-            Engine::Postgres.sql(text),
+            Engine::Postgres.sql(text).as_str(),
             "select \"key\", value from t where a = $1 and b = '?`' and c = $2"
         );
     }

@@ -247,9 +247,15 @@ pub async fn catalogue(db: &Database) -> Result<Catalogue> {
     let (columns, keys, foreign): (Vec<ColumnRow>, Vec<KeyRow>, Vec<ForeignKeyRow>) =
         on!(db, |pool, _engine| {
             (
-                sqlx::query_as(&columns_sql).fetch_all(pool).await?,
-                sqlx::query_as(&keys_sql).fetch_all(pool).await?,
-                sqlx::query_as(&foreign_sql).fetch_all(pool).await?,
+                sqlx::query_as(sqlx::AssertSqlSafe(columns_sql))
+                    .fetch_all(pool)
+                    .await?,
+                sqlx::query_as(sqlx::AssertSqlSafe(keys_sql))
+                    .fetch_all(pool)
+                    .await?,
+                sqlx::query_as(sqlx::AssertSqlSafe(foreign_sql))
+                    .fetch_all(pool)
+                    .await?,
             )
         });
 
@@ -521,10 +527,12 @@ pub async fn drop_foreign_keys(db: &Database, keys: &[ForeignKey]) -> Result<Vec
                 key.table, key.name
             ),
         };
-        on!(db, |pool, _engine| sqlx::raw_sql(&statement)
-            .execute(pool)
-            .await
-            .map(drop))?;
+        on!(db, |pool, _engine| sqlx::raw_sql(sqlx::AssertSqlSafe(
+            statement
+        ))
+        .execute(pool)
+        .await
+        .map(drop))?;
         definitions.push(Definition {
             key: key.clone(),
             definition,
@@ -917,7 +925,7 @@ pub async fn reset_identities(db: &Database, catalogue: &Catalogue) -> Result<()
                         table.name,
                         highest + 1
                     );
-                    on!(db, |pool, _engine| sqlx::raw_sql(&sql)
+                    on!(db, |pool, _engine| sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
                         .execute(pool)
                         .await
                         .map(drop))?;

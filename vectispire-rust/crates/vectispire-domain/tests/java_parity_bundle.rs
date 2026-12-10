@@ -10,9 +10,9 @@
 
 use vectispire_domain::compliance::bundle::{
     AuditLine, EvidenceBundleManifest, EvidenceFileEntry, WithheldSection, audit_lines,
-    jackson_pretty,
 };
 use vectispire_domain::instant::Instant;
+use vectispire_domain::jackson_json::to_jackson_pretty_vec as jackson_pretty;
 
 fn at(text: &str) -> Instant {
     Instant::parse(text).expect("an instant")

@@ -40,9 +40,11 @@ macro_rules! inserted {
             }
             InTransaction::Postgres(transaction) => {
                 let text = format!("{} returning id", Engine::Postgres.sql($sql));
-                Ok($bound!(sqlx::query_scalar::<_, i64>(&text))
-                    .fetch_one(&mut **transaction)
-                    .await?)
+                Ok(
+                    $bound!(sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(text)))
+                        .fetch_one(&mut **transaction)
+                        .await?,
+                )
             }
         }
     };

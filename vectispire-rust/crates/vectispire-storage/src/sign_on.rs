@@ -104,7 +104,7 @@ impl Row {
     }
 }
 
-fn locked(engine: Engine, condition: &str) -> String {
+fn locked(engine: Engine, condition: &str) -> crate::Sql<'static> {
     let sql = format!(
         "select id, username, email, display_name, role, {} as is_active, {} as must_change_password,
                 {} as mfa_enabled, password, keycloak_id, scim_lowered_from

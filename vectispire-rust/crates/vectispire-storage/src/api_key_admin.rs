@@ -93,7 +93,7 @@ impl TryFrom<Row> for AdministeredKey {
     }
 }
 
-fn select(engine: crate::Engine, tail: &str) -> String {
+fn select(engine: crate::Engine, tail: &str) -> crate::Sql<'static> {
     let sql = format!(
         "select k.id, k.name, k.prefix, k.scopes, k.target_kind, k.target_id, k.created_at, k.last_used_at,
                 k.expires_at, u.id as owner_id, u.username as owner_name, u.role as owner_role,

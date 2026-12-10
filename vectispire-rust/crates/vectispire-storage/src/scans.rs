@@ -341,7 +341,7 @@ pub(crate) struct NewScan<'a> {
 /// The new scan's id — `last_insert_id` on MySQL, `returning id` on PostgreSQL.
 pub(crate) async fn insert_scan(
     tx: InTransaction<'_, '_>,
-    insert: &str,
+    insert: &'static str,
     scan: &NewScan<'_>,
 ) -> Result<i64> {
     macro_rules! bound {
@@ -365,9 +365,11 @@ pub(crate) async fn insert_scan(
         }
         InTransaction::Postgres(transaction) => {
             let text = format!("{} returning id", Engine::Postgres.sql(insert));
-            Ok(bound!(sqlx::query_scalar::<_, i64>(&text))
-                .fetch_one(&mut **transaction)
-                .await?)
+            Ok(
+                bound!(sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(text)))
+                    .fetch_one(&mut **transaction)
+                    .await?,
+            )
         }
     }
 }

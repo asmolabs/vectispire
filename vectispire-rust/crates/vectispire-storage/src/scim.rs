@@ -71,7 +71,7 @@ impl TryFrom<AccountRow> for ProvisionedAccount {
     }
 }
 
-fn select_accounts(engine: Engine, tail: &str) -> String {
+fn select_accounts(engine: Engine, tail: &str) -> crate::Sql<'static> {
     let sql = format!(
         "select id, username, email, display_name, role, {} as is_active, keycloak_id, {} as mfa_enabled,
                 scim_lowered_from, created_at, updated_at
@@ -171,7 +171,7 @@ pub async fn create(
             }
             Engine::Postgres => {
                 let text = format!("{} returning id", engine.sql(INSERT_ACCOUNT));
-                bound!(sqlx::query_scalar(&text))
+                bound!(sqlx::query_scalar(sqlx::AssertSqlSafe(text)))
                     .fetch_one(&mut *transaction)
                     .await?
             }
@@ -587,12 +587,15 @@ async fn insert_team(
                 .await?
         }
         Engine::Postgres => {
-            sqlx::query_scalar(&format!("{} returning id", engine.sql(INSERT_TEAM)))
-                .bind(name.as_str())
-                .bind(DESCRIPTION)
-                .bind(now.offset_date_time())
-                .fetch_one(&mut *conn)
-                .await?
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                "{} returning id",
+                engine.sql(INSERT_TEAM)
+            )))
+            .bind(name.as_str())
+            .bind(DESCRIPTION)
+            .bind(now.offset_date_time())
+            .fetch_one(&mut *conn)
+            .await?
         }
     }))
 }

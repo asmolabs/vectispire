@@ -83,7 +83,7 @@ pub async fn list_repositories(
                from t_repository order by id",
             engine.flag("scan_manual_only")
         );
-        sqlx::query_as::<_, RepositoryRow>(&sql)
+        sqlx::query_as::<_, RepositoryRow>(sqlx::AssertSqlSafe(sql))
             .fetch_all(pool)
             .await?
     });
@@ -155,7 +155,7 @@ pub async fn list_containers(
                from t_container order by id",
             engine.flag("scan_manual_only")
         );
-        sqlx::query_as::<_, ContainerRow>(&sql)
+        sqlx::query_as::<_, ContainerRow>(sqlx::AssertSqlSafe(sql))
             .fetch_all(pool)
             .await?
     });
@@ -257,7 +257,9 @@ async fn open_per_target(db: &Database, column: &'static str) -> Result<HashMap<
             "select {column}, {} from t_issue where state = 'open' and {column} is not null group by {column}",
             engine.as_bigint("count(id)")
         );
-        sqlx::query_as(&sql).fetch_all(pool).await?
+        sqlx::query_as(sqlx::AssertSqlSafe(sql))
+            .fetch_all(pool)
+            .await?
     });
     Ok(rows.into_iter().collect())
 }
@@ -273,7 +275,7 @@ async fn latest_scan_per_target(
             "select s.{column} as target_id, s.id, s.status, s.created_at, s.error from t_scan s
               where s.{column} is not null and s.id = (select max(l.id) from t_scan l where l.{column} = s.{column})"
         );
-        sqlx::query_as::<_, LatestScanRow>(&sql)
+        sqlx::query_as::<_, LatestScanRow>(sqlx::AssertSqlSafe(sql))
             .fetch_all(pool)
             .await?
     });

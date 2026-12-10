@@ -25,8 +25,9 @@ pub use password::{
     PasswordError, hash_password, hash_password_with, needs_rehash, verify_password,
 };
 pub use token::{
-    API_KEY_PREFIX_LENGTH, HANDOFF_KEY_PREFIX, IssuedApiKey, IssuedToken, handoff_hash_of,
-    issue_api_key, issue_session_id, issue_session_token, random_bytes, session_hash_of,
+    API_KEY_PREFIX_LENGTH, HANDOFF_KEY_PREFIX, IssuedApiKey, IssuedToken, RandomFailure,
+    handoff_hash_of, issue_api_key, issue_session_id, issue_session_token, random_bytes,
+    session_hash_of,
 };
 
 /// Whether a stored value is a ciphertext of either kind this control plane reads — `v2:` (the local key) or

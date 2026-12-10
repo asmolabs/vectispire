@@ -34,7 +34,7 @@ macro_rules! inserted {
             }
             Engine::Postgres => {
                 let text = format!("{} returning id", $engine.sql($sql));
-                let $q = sqlx::query_scalar::<_, i64>(&text);
+                let $q = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(text));
                 $binds.fetch_one(&mut *$conn).await?
             }
         }

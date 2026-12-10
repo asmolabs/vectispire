@@ -1,7 +1,7 @@
 //! Every hash in Vectispire, computed in one place — Java's `Digests`.
 
 use crate::instant::Instant;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit as _, Mac};
 use sha2::{Digest, Sha256};
 
 /// The separator of every composite hash: NUL, which no hashed value can contain, so a field

@@ -653,6 +653,359 @@ async fn disabling_is_throttled_like_sign_in() {
     );
 }
 
+/// A session of `user` opened by the password alone, as one opened before the factor was enrolled is: its
+/// bearer token.
+async fn password_only_session(app: &App, user: i64) -> String {
+    let issued = vectispire_crypto::issue_session_token().expect("token");
+    sessions::insert(
+        &app.db,
+        &Session {
+            token_hash: issued.hash.clone(),
+            id: vectispire_crypto::issue_session_id().expect("id"),
+            user_id: user,
+            created_at: now(),
+            last_seen_at: now(),
+            expires_at: now() + Duration::hours(1),
+            assurance: Assurance::Password,
+        },
+        Origin {
+            user_agent: None,
+            ip_address: None,
+        },
+    )
+    .await
+    .expect("session");
+    issued.token.expose().to_owned()
+}
+
+/// The sealed factor as stored: what a refused replacement must leave untouched.
+async fn stored_factor(app: &App, user: i64) -> (Option<String>, Option<String>) {
+    let factor = mfa::factor(&app.db, user)
+        .await
+        .expect("read")
+        .expect("row");
+    assert!(factor.enabled);
+    (factor.secret, factor.backup_codes)
+}
+
+/// One's own factor replaced on proof of the current one (beyond Java): from a session that proved it, with
+/// the password, a code of the new secret and a backup code — which it spends —; a wrong current code, a
+/// wrong new code, a wrong password, another account's codes and a password-only session change nothing.
+/// Then the old secret and every old backup code open nothing, the new ones do, the other sessions are
+/// ended, this one stays, and `USER_UPDATED` says so.
+#[tokio::test]
+async fn a_factor_is_replaced_on_proof_of_the_current_one() {
+    let app = App::new("replace", vec![key()]).await;
+    let alice = app.account("alice", Role::User).await;
+    app.account("bob", Role::User).await;
+    let (old_secret, old_backups, session) = app.enrol("alice").await;
+    let (_, _, bob_session) = app.enrol("bob").await;
+    // A second session of hers, opened with a backup code; and one the password alone opened.
+    let challenge = app.challenge("alice").await;
+    let elsewhere = app.verify(&challenge, &old_backups[7]).await;
+    assert_eq!(elsewhere.status, StatusCode::OK, "{}", elsewhere.text);
+    let elsewhere = elsewhere.body["token"].as_str().expect("token").to_owned();
+    let password_only = password_only_session(&app, alice).await;
+    // A challenge waiting for a code of the old factor.
+    let waiting = app.challenge("alice").await;
+
+    let setup = app
+        .post("/api/v1/auth/mfa/setup", Some(&session), json!({}))
+        .await;
+    let new_secret = setup.body["secret"].as_str().expect("secret").to_owned();
+    let before = stored_factor(&app, alice).await;
+    let replace = |token: String, body: Value| {
+        let app = &app;
+        async move {
+            app.post("/api/v1/auth/mfa/replace", Some(&token), body)
+                .await
+        }
+    };
+    let body = |current: &str, new_code: &str, password: &str| json!({"password": password, "secret": new_secret, "code": new_code, "currentCode": current});
+    let new_code = code(&new_secret, 0);
+
+    // A wrong code of the current factor: refused, counted, recorded, nothing changed.
+    let wrong_current = replace(session.clone(), body("000000", &new_code, PASSWORD)).await;
+    assert_eq!(
+        (wrong_current.status, wrong_current.detail()),
+        (
+            StatusCode::BAD_REQUEST,
+            "Invalid code or backup code for the current second factor: nothing was replaced, it stays as it was."
+        )
+    );
+    assert_eq!(stored_factor(&app, alice).await, before);
+    assert_eq!(
+        app.descriptions("LOGIN_FAILURE")
+            .await
+            .last()
+            .map(String::as_str),
+        Some("MFA replacement refused: the current code or backup code was wrong")
+    );
+    // A wrong code of the new secret: refused before the current proof — the backup code is not spent.
+    let wrong_new = replace(session.clone(), body(&old_backups[0], "000000", PASSWORD)).await;
+    assert_eq!(
+        (wrong_new.status, wrong_new.detail()),
+        (
+            StatusCode::BAD_REQUEST,
+            "Invalid code for the new secret: nothing was replaced."
+        )
+    );
+    assert_eq!(
+        stored_factor(&app, alice).await,
+        before,
+        "the backup code was not spent on a refused replacement"
+    );
+    // A wrong password.
+    let wrong_password = replace(
+        session.clone(),
+        body(&old_backups[0], &new_code, "not the password at all"),
+    )
+    .await;
+    assert_eq!(
+        wrong_password.status,
+        StatusCode::UNAUTHORIZED,
+        "{}",
+        wrong_password.text
+    );
+    assert_eq!(stored_factor(&app, alice).await, before);
+    // Another account's session, with her backup code: it proves nothing about bob's factor.
+    let unrelated = replace(
+        bob_session.clone(),
+        body(&old_backups[0], &new_code, PASSWORD),
+    )
+    .await;
+    assert_eq!(
+        unrelated.status,
+        StatusCode::BAD_REQUEST,
+        "{}",
+        unrelated.text
+    );
+    assert_eq!(stored_factor(&app, alice).await, before);
+    // Her own session, opened by the password alone: refused whatever the body proves.
+    let unproved = replace(
+        password_only.clone(),
+        body(&old_backups[0], &new_code, PASSWORD),
+    )
+    .await;
+    assert_eq!(
+        (unproved.status, unproved.code()),
+        (StatusCode::FORBIDDEN, "second-factor-required"),
+        "{}",
+        unproved.text
+    );
+    assert_eq!(stored_factor(&app, alice).await, before);
+    // An incomplete body.
+    let incomplete = replace(
+        session.clone(),
+        json!({"password": PASSWORD, "secret": new_secret, "code": new_code}),
+    )
+    .await;
+    assert_eq!(
+        incomplete.detail(),
+        "The new secret, a code from it, and a code of the current second factor or a backup code are required."
+    );
+
+    // The replacement, proved by a backup code.
+    let replaced = replace(session.clone(), body(&old_backups[0], &new_code, PASSWORD)).await;
+    assert_eq!(replaced.status, StatusCode::OK, "{}", replaced.text);
+    assert_eq!(replaced.body["sessionsEnded"], 2, "{}", replaced.text);
+    let new_backups: Vec<String> = replaced.body["backupCodes"]
+        .as_array()
+        .expect("codes")
+        .iter()
+        .map(|c| c.as_str().expect("code").to_owned())
+        .collect();
+    assert_eq!(new_backups.len(), 8);
+    assert!(new_backups.iter().all(|c| !old_backups.contains(c)));
+    assert!(
+        app.descriptions("USER_UPDATED")
+            .await
+            .contains(&"Emergency backup recovery code used by: alice".to_owned()),
+        "the backup code that proved it was spent as at a sign-in"
+    );
+    assert_eq!(
+        app.descriptions("USER_UPDATED")
+            .await
+            .last()
+            .map(String::as_str),
+        Some(
+            "MFA / TOTP second factor replaced by user: alice; new backup codes issued, the old ones void; 2 other sessions ended"
+        )
+    );
+    // Stored sealed under her contexts, the new secret's.
+    let after = mfa::factor(&app.db, alice)
+        .await
+        .expect("read")
+        .expect("row");
+    assert!(after.enabled);
+    assert_eq!(
+        open(
+            &key(),
+            &after.secret.expect("secret"),
+            &Context::totp_secret(alice)
+        )
+        .expect("open")
+        .expose(),
+        new_secret
+    );
+    // This session stays; the others, the password-only one included, are over; the waiting challenge too.
+    assert_eq!(
+        app.get("/api/v1/auth/me", &session).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        app.get("/api/v1/auth/me", &elsewhere).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        app.get("/api/v1/auth/me", &password_only).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        app.verify(&waiting, &code(&old_secret, 30)).await.detail(),
+        "MFA challenge has expired or is invalid. Please sign in again."
+    );
+    assert_eq!(
+        app.get("/api/v1/auth/me", &bob_session).await.status,
+        StatusCode::OK,
+        "another account's sessions are not hers"
+    );
+
+    // The old factor opens nothing: its code, its backup codes — the unspent ones too.
+    let next = app.challenge("alice").await;
+    assert_eq!(
+        app.verify(&next, &code(&old_secret, 30)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        app.verify(&next, &old_backups[1]).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let next = app.challenge("alice").await;
+    // The new secret's code that proved the replacement opens no sign-in after; the next one does.
+    assert_eq!(
+        app.verify(&next, &new_code).await.status,
+        StatusCode::UNAUTHORIZED,
+        "the code that proved the new secret is used"
+    );
+    let signed_in = app.verify(&next, &code(&new_secret, 30)).await;
+    assert_eq!(signed_in.status, StatusCode::OK, "{}", signed_in.text);
+    let next = app.challenge("alice").await;
+    assert_eq!(
+        app.verify(&next, &new_backups[2]).await.status,
+        StatusCode::OK
+    );
+    // Nothing to replace without a factor.
+    let none = app.account("carol", Role::User).await;
+    let carol = password_only_session(&app, none).await;
+    assert_eq!(
+        replace(carol, body("000000", &new_code, PASSWORD))
+            .await
+            .detail(),
+        "There is no second factor to replace: turn one on instead."
+    );
+}
+
+/// The motivating case: an administrator alone, who may not remove its own factor, moves it to a new phone
+/// with a code of the old one — no other administrator needed.
+#[tokio::test]
+async fn a_lone_administrator_replaces_its_own_factor() {
+    let app = App::new("replace_admin", vec![key()]).await;
+    let root = app.account("root", Role::Superuser).await;
+    let (old_secret, _, session) = app.enrol("root").await;
+    let removal = app
+        .post(
+            "/api/v1/auth/mfa/disable",
+            Some(&session),
+            json!({"code": code(&old_secret, 30)}),
+        )
+        .await;
+    assert_eq!(removal.status, StatusCode::FORBIDDEN, "{}", removal.text);
+    let setup = app
+        .post("/api/v1/auth/mfa/setup", Some(&session), json!({}))
+        .await;
+    let new_secret = setup.body["secret"].as_str().expect("secret").to_owned();
+    let replaced = app
+        .post(
+            "/api/v1/auth/mfa/replace",
+            Some(&session),
+            json!({"password": PASSWORD, "secret": new_secret, "code": code(&new_secret, 0),
+                   "currentCode": code(&old_secret, 30)}),
+        )
+        .await;
+    assert_eq!(replaced.status, StatusCode::OK, "{}", replaced.text);
+    assert_eq!(replaced.body["sessionsEnded"], 0);
+    // Still an administrator's full session: it proved the old factor and the new.
+    assert_eq!(
+        app.get("/api/v1/users", &session).await.status,
+        StatusCode::OK
+    );
+    let stored = mfa::factor(&app.db, root)
+        .await
+        .expect("read")
+        .expect("row");
+    assert_eq!(
+        open(
+            &key(),
+            &stored.secret.expect("secret"),
+            &Context::totp_secret(root)
+        )
+        .expect("open")
+        .expose(),
+        new_secret
+    );
+}
+
+/// Replacing spends the sign-in's budget of wrong codes: five wrong current codes lock the factor, and the
+/// right one then waits — the factor unchanged.
+#[tokio::test]
+async fn replacing_is_throttled_like_sign_in() {
+    let app = App::new("replace_budget", vec![key()]).await;
+    let lee = app.account("lee", Role::User).await;
+    let (secret, _, session) = app.enrol("lee").await;
+    let before = stored_factor(&app, lee).await;
+    let setup = app
+        .post("/api/v1/auth/mfa/setup", Some(&session), json!({}))
+        .await;
+    let new_secret = setup.body["secret"].as_str().expect("secret").to_owned();
+    let attempt = |current: String| {
+        let app = &app;
+        let session = session.clone();
+        let new_secret = new_secret.clone();
+        async move {
+            app.post(
+                "/api/v1/auth/mfa/replace",
+                Some(&session),
+                json!({"password": PASSWORD, "secret": new_secret, "code": code(&new_secret, 0),
+                       "currentCode": current}),
+            )
+            .await
+        }
+    };
+    for n in 0..5 {
+        let wrong = attempt(format!("00000{n}")).await;
+        assert_eq!(wrong.status, StatusCode::BAD_REQUEST, "{}", wrong.text);
+    }
+    assert_eq!(
+        app.descriptions("LOGIN_FAILURE")
+            .await
+            .last()
+            .map(String::as_str),
+        Some(
+            "MFA replacement refused: the current code or backup code was wrong; second factor locked for this account"
+        )
+    );
+    let locked = attempt(code(&secret, 30)).await;
+    assert_eq!(
+        locked.status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "{}",
+        locked.text
+    );
+    assert!(locked.headers.contains_key(header::RETRY_AFTER));
+    assert_eq!(stored_factor(&app, lee).await, before);
+}
+
 /// A code that arrives after the account was deactivated, or after the challenge's five minutes, opens
 /// nothing; an unknown token is refused like an expired one; an incomplete body is a 400.
 #[tokio::test]

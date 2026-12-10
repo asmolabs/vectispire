@@ -53,6 +53,12 @@ fn the_requests_and_answers_that_carry_a_secret_never_print_it() {
         json!({"password": SECRET, "secret": SECRET, "code": SECRET}),
     );
     hidden_and_on_the_wire::<mfa::MfaDisableRequest>(json!({"code": SECRET}));
+    hidden_and_on_the_wire::<mfa::MfaReplaceRequest>(
+        json!({"password": SECRET, "secret": SECRET, "code": SECRET, "currentCode": SECRET}),
+    );
+    hidden_and_on_the_wire::<mfa::MfaReplaced>(
+        json!({"backupCodes": [SECRET], "sessionsEnded": 1}),
+    );
     hidden_and_on_the_wire::<mfa::MfaSetup>(json!({
         "secret": SECRET, "qrCodeUri": format!("otpauth://totp/x?secret={SECRET}"), "issuer": "Vectispire"
     }));
@@ -102,7 +108,9 @@ fn the_requests_and_answers_that_carry_a_secret_never_print_it() {
 fn the_values_read_from_a_request_never_print_their_secret() {
     use vectispire_domain::account::{CurrentPassword, NewPassword};
     use vectispire_domain::forges::ForgeToken;
-    use vectispire_domain::mfa::{Enrolment, MfaEnableRequest, MfaVerifyRequest, Presented};
+    use vectispire_domain::mfa::{
+        Enrolment, MfaEnableRequest, MfaReplaceRequest, MfaVerifyRequest, Presented, Replacement,
+    };
     use vectispire_domain::password_policy::PasswordContext;
     use vectispire_domain::report::Brand;
     use vectispire_domain::tickets::{self, WebhookSecret};
@@ -126,6 +134,16 @@ fn the_values_read_from_a_request_never_print_their_secret() {
             password: Some(SECRET.into()),
             secret: Some(SECRET.into()),
             code: Some(SECRET.into()),
+        })
+        .expect("complete"),
+        SECRET,
+    );
+    assert_redacted(
+        &Replacement::try_from(MfaReplaceRequest {
+            password: Some(SECRET.into()),
+            secret: Some(SECRET.into()),
+            code: Some(SECRET.into()),
+            current_code: Some(SECRET.into()),
         })
         .expect("complete"),
         SECRET,

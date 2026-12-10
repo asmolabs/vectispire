@@ -49,7 +49,7 @@ impl TryFrom<Row> for SarifSourceView {
     }
 }
 
-fn select(engine: Engine, tail: &str) -> String {
+fn select(engine: Engine, tail: &str) -> crate::Sql<'static> {
     let sql = format!(
         "select s.id, s.slug, s.name, s.api_key_id, k.name as api_key_name, s.project_id, s.repository_id,
                 s.tools, s.kinds, {} as enabled, s.created_at, s.created_by
@@ -154,7 +154,7 @@ pub async fn declare(
             }
             Engine::Postgres => {
                 let text = format!("{} returning id", engine.sql(INSERT));
-                bound!(sqlx::query_scalar(&text))
+                bound!(sqlx::query_scalar(sqlx::AssertSqlSafe(text)))
                     .fetch_one(&mut *transaction)
                     .await?
             }

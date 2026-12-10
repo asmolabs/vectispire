@@ -112,7 +112,7 @@ pub(crate) fn seal(
     key: &EncryptionKey,
     plain: &str,
     context: &Context,
-) -> Result<String, rand_core::Error> {
+) -> Result<String, crate::RandomFailure> {
     if plain.is_empty() {
         return Ok(String::new());
     }
@@ -131,7 +131,7 @@ fn seal_with_nonce(
     let cipher = Aes256Gcm::new(key.material().into());
     let sealed = cipher
         .encrypt(
-            Nonce::from_slice(&nonce),
+            &Nonce::from(nonce),
             Payload {
                 msg: plain.as_bytes(),
                 aad: context.0.as_bytes(),
@@ -161,7 +161,7 @@ pub fn open(key: &EncryptionKey, sealed: &str, context: &Context) -> Option<Secr
     let plain = Zeroizing::new(
         cipher
             .decrypt(
-                Nonce::from_slice(nonce),
+                &Nonce::try_from(nonce).ok()?,
                 Payload {
                     msg: body,
                     aad: context.0.as_bytes(),

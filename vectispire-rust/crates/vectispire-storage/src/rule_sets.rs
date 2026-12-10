@@ -105,7 +105,7 @@ pub async fn store(
         }
         crate::Pool::Postgres(pool) => {
             let sql = format!("{} returning id", crate::Engine::Postgres.sql(INSERT));
-            Ok(sqlx::query_scalar::<_, i64>(&sql)
+            Ok(sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql))
                 .bind(&set.name)
                 .bind(files_json)
                 .bind(&set.content_hash)

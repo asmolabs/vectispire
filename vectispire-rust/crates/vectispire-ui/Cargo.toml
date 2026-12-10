@@ -34,7 +34,7 @@ vectispire-domain.workspace = true
 [dev-dependencies]
 dioxus-ssr = "0.7.10"
 # Drives the client against a one-answer server in `api::tests` — the session's end, on a real `401`.
-tokio.workspace = true
+tokio = { workspace = true, features = ["rt", "time"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # `Document`, `Element` and `Storage`: the theme, applied as `data-theme` on `<html>` and remembered (`theme.rs`).

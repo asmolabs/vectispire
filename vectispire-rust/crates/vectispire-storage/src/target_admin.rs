@@ -190,11 +190,13 @@ pub async fn insert_repository(
         }
         Pool::Postgres(pool) => {
             let text = format!("{} returning id", Engine::Postgres.sql(INSERT));
-            Ok(
-                repository_values!(sqlx::query_scalar::<_, i64>(&text), settings, stamp)
-                    .fetch_one(pool)
-                    .await?,
+            Ok(repository_values!(
+                sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(text)),
+                settings,
+                stamp
             )
+            .fetch_one(pool)
+            .await?)
         }
     }
 }
@@ -293,11 +295,12 @@ pub async fn insert_container(db: &Database, settings: &ImageSettings) -> Result
         }
         Pool::Postgres(pool) => {
             let text = format!("{} returning id", Engine::Postgres.sql(INSERT));
-            Ok(
-                container_values!(sqlx::query_scalar::<_, i64>(&text), settings)
-                    .fetch_one(pool)
-                    .await?,
+            Ok(container_values!(
+                sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(text)),
+                settings
             )
+            .fetch_one(pool)
+            .await?)
         }
     }
 }
@@ -512,7 +515,7 @@ async fn delete_once(db: &Database, target: ScanTarget) -> Result<Option<Deleted
             .map(|(table, scope)| statement(table, &scope, target))
             .chain([format!("delete from {target_table} where id = {id}")]);
         for sql in steps {
-            sqlx::Executor::execute(&mut *tx, sqlx::raw_sql(&sql)).await?;
+            sqlx::Executor::execute(&mut *tx, sqlx::raw_sql(sqlx::AssertSqlSafe(sql))).await?;
         }
         tx.commit().await?;
         Ok(Some(Deleted {

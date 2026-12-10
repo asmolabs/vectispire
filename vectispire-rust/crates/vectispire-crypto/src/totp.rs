@@ -12,7 +12,7 @@
 
 use crate::secret_equals;
 use crate::token::fill_random;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit as _, Mac};
 use sha1::Sha1;
 use vectispire_domain::instant::Instant;
 use vectispire_domain::text::java_trim;
@@ -32,7 +32,7 @@ pub const ISSUER: &str = "Vectispire";
 pub const BACKUP_CODES: usize = 8;
 
 /// A new secret: 160 random bits, Base32 without padding — 32 characters.
-pub fn generate_secret() -> Result<String, rand_core::Error> {
+pub fn generate_secret() -> Result<String, crate::RandomFailure> {
     let mut bytes = [0_u8; SECRET_BYTES];
     fill_random(&mut bytes)?;
     Ok(base32_encode(&bytes))
@@ -68,7 +68,7 @@ fn java_url_encode(value: &str) -> String {
 /// `count` one-time recovery codes, `xxxx-xxxx` over `[0-9a-z]`, each character drawn uniformly — the
 /// bytes past the last whole multiple of 36 are drawn again rather than folded, which would favour the
 /// first four characters.
-pub fn backup_codes(count: usize) -> Result<Vec<String>, rand_core::Error> {
+pub fn backup_codes(count: usize) -> Result<Vec<String>, crate::RandomFailure> {
     let mut codes = Vec::with_capacity(count);
     while codes.len() < count {
         let mut code = String::with_capacity(9);

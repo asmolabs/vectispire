@@ -436,7 +436,7 @@ mod tests {
             },
         );
         assert_eq!(stated.runs[0].tool.driver.version.as_deref(), Some("2.3.4"));
-        let json = String::from_utf8(super::super::java::to_jackson_vec(&log).unwrap()).unwrap();
+        let json = String::from_utf8(crate::jackson_json::to_jackson_vec(&log).unwrap()).unwrap();
         assert!(!json.contains("informationUri") && !json.contains("\"version\":null"));
     }
 

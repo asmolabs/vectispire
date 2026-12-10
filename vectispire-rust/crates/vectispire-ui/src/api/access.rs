@@ -8,7 +8,8 @@ use vectispire_domain::account_admin::AccountSummary;
 use vectispire_domain::account_requests::{AccountRequestListing, AccountRequestView};
 use vectispire_domain::api::LoginResponse;
 use vectispire_domain::mfa::{
-    MfaDisableRequest, MfaDisabled, MfaEnableRequest, MfaEnabled, MfaSetup, MfaVerifyRequest,
+    MfaDisableRequest, MfaDisabled, MfaEnableRequest, MfaEnabled, MfaReplaceRequest, MfaReplaced,
+    MfaSetup, MfaVerifyRequest,
 };
 use vectispire_domain::secret::Secret;
 use vectispire_domain::session::{SessionId, SessionView, SessionsEnded};
@@ -57,6 +58,32 @@ impl Api {
         self.send_as(
             self.http
                 .post(self.url("/api/v1/auth/mfa/enable"))
+                .json(&body),
+            Credential::Proving(token),
+        )
+        .await
+    }
+
+    /// One's own factor replaced on proof of the current one: the new secret `/mfa/setup` handed out and its
+    /// code, a current code or a backup code, the password.
+    pub async fn mfa_replace(
+        &self,
+        token: &Secret,
+        password: Secret,
+        secret: Secret,
+        code: Secret,
+        current_code: Secret,
+    ) -> ApiResult<MfaReplaced> {
+        let body = MfaReplaceRequest {
+            password: Some(password),
+            secret: Some(secret),
+            code: Some(code),
+            current_code: Some(current_code),
+        };
+        // A wrong password is a `401` too: it answers the proof, the session stands.
+        self.send_as(
+            self.http
+                .post(self.url("/api/v1/auth/mfa/replace"))
                 .json(&body),
             Credential::Proving(token),
         )

@@ -58,6 +58,7 @@ pub mod integrations;
 pub mod inventory;
 pub mod issue;
 pub mod issue_view;
+pub mod jackson_json;
 pub mod json_tree;
 pub mod lenient;
 pub mod license_inventory;

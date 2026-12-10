@@ -100,7 +100,8 @@ pub fn public_key(private_key: &str) -> Option<String> {
 #[must_use]
 pub fn generate() -> (vectispire_domain::secret::Secret, String) {
     let mut seed = zeroize::Zeroizing::new([0_u8; 32]);
-    rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, seed.as_mut());
+    // Panics if the OS source fails, as `OsRng` did: a seed made of anything else would be worse.
+    rand_core::Rng::fill_bytes(&mut rand_core::UnwrapErr(getrandom::SysRng), seed.as_mut());
     let key = SigningKey::from_bytes(&seed);
     (
         vectispire_domain::secret::Secret::new(STANDARD.encode(seed.as_ref())),

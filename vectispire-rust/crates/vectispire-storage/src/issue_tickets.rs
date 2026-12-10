@@ -109,7 +109,7 @@ pub async fn insert_link(
         }
         Pool::Postgres(pool) => {
             let text = format!("{} returning id", crate::Engine::Postgres.sql(INSERT));
-            sqlx::query_scalar(&text)
+            sqlx::query_scalar(sqlx::AssertSqlSafe(text))
                 .bind(issue_id)
                 .bind(link.provider.wire_name())
                 .bind(&link.key)

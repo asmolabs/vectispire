@@ -42,9 +42,10 @@ prouve les deux, et reçoit son propre jeton.
 - Une promotion à un rôle d'administration ferme les sessions du compte (tout changement de rôle le
   fait) : sa connexion suivante demande le facteur.
 - Un administrateur ne retire pas son propre facteur : l'écran ne le propose pas, et le serveur le
-  refuse. Un autre administrateur le réinitialise (voir ci-dessous) ; vous en enrôlez un nouveau à votre
-  prochaine connexion. **Gardez deux administrateurs** : un administrateur seul qui change de téléphone
-  n'a personne pour réinitialiser son facteur.
+  refuse. Pour changer de téléphone, il le **remplace** (voir ci-dessous) — sans autre administrateur. Si
+  le téléphone et les codes de secours sont perdus, un autre administrateur le réinitialise (voir
+  ci-dessous) et vous en enrôlez un nouveau à votre prochaine connexion. **Gardez deux administrateurs** :
+  un administrateur seul qui a tout perdu n'a personne pour réinitialiser son facteur.
 - Un administrateur qui se connecte par le fournisseur est tenu au second facteur du fournisseur (voir
   [authentification unique](sso.fr.md#le-second-facteur-releve-du-fournisseur)).
 - Les clés d'API ne sont pas des sessions et ne sont pas concernées : aucune route d'administration
@@ -52,11 +53,33 @@ prouve les deux, et reçoit son propre jeton.
 
 ## Privé de votre propre facteur
 
+**Si le téléphone est perdu mais qu'il vous reste un code de secours**, vous n'avez besoin de personne :
+connectez-vous avec le mot de passe et un code de secours, puis
+[remplacez le facteur](#changer-de-telephone-remplace-le-facteur), en prouvant l'actuel par un second code de
+secours. C'est ainsi qu'un administrateur seul retrouve l'accès.
+
 Si le téléphone est perdu et les codes de secours avec lui, ou si un facteur que vous n'avez pas enrôlé
 est sur le compte, un administrateur le réinitialise depuis l'écran des utilisateurs : le facteur est
 retiré et vos sessions se ferment, et vous vous connectez avec votre seul mot de passe jusqu'à un nouvel
 enrôlement — un administrateur enrôle à nouveau aussitôt. Si quelqu'un d'autre a pu utiliser le compte, demandez aussi une réinitialisation du mot de
 passe — c'est elle qui révoque les clés d'API.
+
+**Le produit n'a pas d'accès de secours.** Les variables d'amorçage (`VECTISPIRE_BOOTSTRAP_USERNAME`,
+`_PASSWORD`) ne sont lues que tant qu'aucun compte n'existe, et aucun paramètre, aucune commande, aucune
+route ne retire un facteur sans administrateur. Un administrateur seul qui a perdu le téléphone et tous
+ses codes de secours est rétabli par celui qui exploite la base de données, qui fait ce que fait la
+réinitialisation par un administrateur — sur MySQL comme sur PostgreSQL :
+
+```sql
+update t_user set mfa_enabled = false, totp_secret = null, mfa_backup_codes = null, totp_last_step = null
+ where username = 'l-administrateur';
+delete from t_session where user_id = (select id from t_user where username = 'l-administrateur');
+```
+
+La connexion suivante avec le mot de passe conduit directement à l'enrôlement. Cette instruction contourne
+l'application : **rien n'en parvient au journal d'audit**. Consignez qui l'a exécutée, quand et pourquoi,
+comme pour toute modification faite à la main dans la base — et, puisque c'est précisément le moment d'en
+avoir deux, promouvez un second administrateur.
 
 ## Les codes de secours ne sont montrés qu'une fois
 
@@ -79,11 +102,36 @@ Courant ou de secours, et c'est le serveur qui l'exige — et jamais celui d'un 
 minute suffirait à désarmer le facteur qui protège le compte, ce qui viderait la protection de son
 sens.
 
-## Changer de téléphone passe par le retrait du facteur
+## Changer de téléphone remplace le facteur
 
-Un nouvel enrôlement est refusé tant qu'un facteur est actif. Le remplacer sans preuve de
-l'ancien permettrait à quiconque devant un poste déverrouillé de déplacer le second facteur du
-compte sur son propre téléphone ; le retirer exige un code, donc le remplacer aussi.
+Un nouvel enrôlement est refusé tant qu'un facteur est actif : le remplacer sans preuve de l'ancien
+permettrait à quiconque devant un poste déverrouillé de déplacer le second facteur du compte sur son
+propre téléphone. À la place, **Compte → Remplacer mon second facteur** — ouvert à tout compte, et le
+moyen pour un administrateur, qui ne peut retirer le sien, de changer de téléphone :
+
+1. L'écran affiche un nouveau secret ; ajoutez-le dans la nouvelle application. Rien ne change encore : le
+   facteur actuel reste valable.
+2. Saisissez le code qu'affiche la nouvelle application, **un code de l'application actuelle ou un code de
+   secours**, et votre mot de passe. Les trois sont vérifiés ; le nouveau code d'abord, pour qu'une faute
+   de frappe ne consomme pas un code de secours.
+3. Le nouveau secret remplace l'ancien d'un seul coup, et **de nouveaux codes de secours sont affichés, une
+   fois** — les anciens, utilisés ou non, ne fonctionnent plus.
+
+Le remplacement se demande depuis une session qui a prouvé le facteur — ouverte avec son code ou un code
+de secours. Une session que le mot de passe seul a ouverte (avant que le facteur n'existe, par exemple) est
+refusée avec `403 second-factor-required` : reconnectez-vous d'abord avec le code.
+
+**Toutes les autres sessions du compte sont fermées**, et avec elles toute connexion qui attendait un code
+de l'ancien facteur : un téléphone qui change de mains peut être la raison du changement, et une session
+ouverte avec lui ne doit pas lui survivre. La session depuis laquelle vous l'avez remplacé reste — elle
+vient de prouver les deux facteurs. Les clés d'API ne sont pas touchées : elles n'ont jamais été ouvertes
+avec le facteur ; c'est un changement de mot de passe qui les révoque.
+
+Un code actuel erroné compte contre le budget de codes erronés du compte, comme à la connexion (voir
+ci-dessous), et un mot de passe erroné contre celui du mot de passe. Le remplacement figure au
+[journal d'audit](audit-log.fr.md) comme `USER_UPDATED` (« second factor replaced »), signalé au SIEM comme
+un changement de compte (`VECTI-SEC-010`) ; un code de secours consommé pour le prouver est
+`VECTI-SEC-006`, comme à la connexion.
 
 ## Un code n'ouvre qu'une fois
 

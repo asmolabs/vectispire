@@ -163,7 +163,7 @@ impl Row {
     }
 }
 
-fn select(engine: crate::Engine, table: &str, tail: &str) -> String {
+fn select(engine: crate::Engine, table: &str, tail: &str) -> crate::Sql<'static> {
     engine
         .sql(&format!(
             "select id, {} as manual_only, scan_cron, scan_interval_minutes, last_scheduled_scan_at

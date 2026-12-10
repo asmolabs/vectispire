@@ -68,7 +68,7 @@ impl TryFrom<AccountRow> for Account {
     }
 }
 
-fn select(engine: Engine, condition: &str) -> String {
+fn select(engine: Engine, condition: &str) -> crate::Sql<'static> {
     let sql = format!(
         "select id, username, email, display_name, role, {} as is_active, {} as must_change_password, \
          {} as mfa_enabled, password from t_user where {condition}",
@@ -163,10 +163,10 @@ pub async fn insert(
             i64::try_from(done.last_insert_id())
                 .map_err(|_| StorageError::Corrupt("an account id past i64".to_owned()))
         }
-        crate::Pool::Postgres(pool) => Ok(sqlx::query_scalar(&format!(
+        crate::Pool::Postgres(pool) => Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "{} returning id",
             Engine::Postgres.sql(INSERT)
-        ))
+        )))
         .bind(username)
         .bind(display_name)
         .bind(password_hash)

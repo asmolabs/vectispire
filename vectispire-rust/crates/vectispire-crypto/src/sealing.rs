@@ -15,7 +15,10 @@ use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use ed25519_dalek::{Signature, Signer as _, SigningKey, Verifier as _, VerifyingKey};
-use rand_core::{OsRng, RngCore};
+// The OS source behind rand_core's infallible interface, which panics if the source fails — as `OsRng` did:
+// an ephemeral key or a nonce made of anything else would be worse than no envelope.
+use getrandom::SysRng;
+use rand_core::{Rng as _, UnwrapErr};
 use vectispire_domain::agent::AgentId;
 use vectispire_domain::digest::sha256;
 use x25519_dalek::{PublicKey, StaticSecret};
@@ -136,8 +139,8 @@ fn associated_data(ephemeral: &[u8], context: &Context) -> Vec<u8> {
 pub fn seal(recipient: &str, secret: &str, context: &Context) -> Result<String, SealError> {
     let mut ephemeral = [0; 32];
     let mut nonce = [0; NONCE_LENGTH];
-    OsRng.fill_bytes(&mut ephemeral);
-    OsRng.fill_bytes(&mut nonce);
+    UnwrapErr(SysRng).fill_bytes(&mut ephemeral);
+    UnwrapErr(SysRng).fill_bytes(&mut nonce);
     seal_with(
         recipient,
         secret,
@@ -165,7 +168,7 @@ fn seal_with(
     let aad = associated_data(&ephemeral_spki, context);
     let body = Aes256Gcm::new(&key.into())
         .encrypt(
-            Nonce::from_slice(&nonce),
+            &Nonce::from(nonce),
             Payload {
                 msg: secret.as_bytes(),
                 aad: &aad,
@@ -197,7 +200,7 @@ impl KeyPair {
     #[must_use]
     pub fn generate() -> Self {
         let mut scalar = [0; 32];
-        OsRng.fill_bytes(&mut scalar);
+        UnwrapErr(SysRng).fill_bytes(&mut scalar);
         Self::from_scalar(scalar)
     }
 
@@ -230,7 +233,7 @@ impl KeyPair {
         let aad = associated_data(ephemeral_spki, context);
         let plain = Aes256Gcm::new(&key.into())
             .decrypt(
-                Nonce::from_slice(nonce),
+                &Nonce::try_from(nonce).ok()?,
                 Payload {
                     msg: body,
                     aad: &aad,

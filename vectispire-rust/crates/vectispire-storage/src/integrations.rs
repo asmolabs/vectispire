@@ -39,10 +39,10 @@ impl From<Row> for IntegrationRow {
 /// Every row, by key.
 pub async fn rows(db: &Database) -> Result<Vec<IntegrationRow>> {
     let rows: Vec<Row> = on!(db, |pool, engine| {
-        sqlx::query_as(&format!(
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "select integration_key, {} as enabled, updated_at, updated_by from t_integration order by integration_key",
             engine.flag("enabled")
-        ))
+        )))
         .fetch_all(pool)
         .await?
     });
@@ -214,10 +214,10 @@ async fn siem_transport_in(tx: &mut InTransaction<'_, '_>) -> Result<Option<Siem
 /// `TeamChannels.countWithChannel`: the teams' own webhooks.
 async fn teams_with_webhook_in(tx: &mut InTransaction<'_, '_>) -> Result<i64> {
     let count: i64 = within!(tx, |connection, engine| {
-        sqlx::query_scalar(&format!(
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "select {} from t_team_webhook",
             engine.as_bigint("count(*)")
-        ))
+        )))
         .fetch_one(&mut *connection)
         .await?
     });

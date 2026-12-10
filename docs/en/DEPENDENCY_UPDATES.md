@@ -39,9 +39,13 @@ RustSec category read with the same words.
 | Unmaintained (RustSec `unmaintained`) | — | replaced within **180 days** | the same written entry, reviewed every 90 days |
 | Yanked version | — | moved off at the next build that touches `Cargo.lock`, at most **30 days** | |
 
-An accepted advisory is a decision recorded beside the code, never a silenced check: `RUSTSEC-2023-0071`
-(`rsa`, through `sqlx-mysql`) is the one entry today, with its reason — no RSA private-key operation runs
-in Vectispire.
+An accepted advisory is a decision recorded beside the code, never a silenced check. `deny.toml` ignores
+none today: the last one, `RUSTSEC-2023-0071` (`rsa`, through `sqlx-mysql`), first seen 2026-12-05, was
+closed on 2026-12-10 by moving to sqlx 0.9, whose MySQL driver is on rsa 0.10, the fixed version.
+
+**Duplicate versions are refused too** (`multiple-versions = "deny"`): a second version of a crate is a
+second body of code to audit. An exception is a `skip` entry in `deny.toml` naming the version and the
+dependency that holds it there, removed once that dependency moves.
 
 **Outside an advisory**, dependencies move at least **once a quarter** (`cargo update` within the
 semver ranges `Cargo.toml` declares, the whole suite and the four database servers green before merge), and

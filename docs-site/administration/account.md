@@ -39,18 +39,40 @@ that whoever held it chose one — the next sign-in proves both, and gets a toke
 - A promotion to an administrative role closes the account's sessions (any role change does): its
   next sign-in asks for the factor.
 - An administrator does not remove its own factor: the screen does not offer it, and the server refuses
-  it. Another administrator resets it (see below); you enrol a new one at your next sign-in. **Keep two
-  administrators**: one alone who changes phones has nobody to reset its factor.
+  it. To change phones, **replace** it (see below) — no other administrator is needed. If both the phone
+  and the backup codes are lost, another administrator resets it (see below) and you enrol a new one at
+  your next sign-in. **Keep two administrators**: one alone who lost both has nobody to reset its factor.
 - An administrator who signs on through the provider is held to the provider's second factor instead
   (see [single sign-on](sso.md#the-second-factor-belongs-to-the-provider)).
 - API keys are not sessions and are not concerned: no administrative route accepts a key.
 
 ## Locked out of your own factor
 
+**If the phone is gone but you still have a recovery code**, you need nobody: sign in with the password
+and a recovery code, then [replace the factor](#changing-phones-replaces-the-factor), proving the current
+one with a second recovery code. That is how a lone administrator gets back in.
+
 If the phone is gone and the recovery codes with it, or a factor you did not enrol is on the account,
 an administrator resets it from the users screen: the factor is removed and your sessions close, and
 you sign in with your password alone until you enrol again — an administrator enrols again at once. If somebody else may have used the
 account, ask for a password reset as well — that is what revokes the API keys.
+
+**There is no break-glass in the product.** The bootstrap variables (`VECTISPIRE_BOOTSTRAP_USERNAME`,
+`_PASSWORD`) are read only while no account exists, and no setting, command or route clears a factor
+without an administrator. A lone administrator who lost both the phone and every recovery code is
+recovered by whoever operates the database, doing what the administrator's reset does — on MySQL or
+PostgreSQL alike:
+
+```sql
+update t_user set mfa_enabled = false, totp_secret = null, mfa_backup_codes = null, totp_last_step = null
+ where username = 'the-administrator';
+delete from t_session where user_id = (select id from t_user where username = 'the-administrator');
+```
+
+The next sign-in with the password goes straight to the enrolment. That statement bypasses the
+application, so **nothing of it reaches the audit log**: record who ran it, when and why, as for any
+change made to the database by hand — and, this being exactly the moment to keep two, promote a second
+administrator.
 
 ## The recovery codes are shown once
 
@@ -72,11 +94,33 @@ Current or recovery, and it is the server that requires it — and never an admi
 unlocked for a minute would be enough to disarm the factor protecting the account, which would
 empty the protection of its meaning.
 
-## Changing phones goes through removing the factor
+## Changing phones replaces the factor
 
-Enrolling again while a factor is active is refused. Replacing it with no proof of the old one
-would let anybody at an unlocked workstation move the account's second factor onto their own
-phone; removing it asks for a code, so replacing it does too.
+Enrolling again while a factor is active is refused: replacing it with no proof of the old one would let
+anybody at an unlocked workstation move the account's second factor onto their own phone. Instead,
+**Account → Replace my second factor** — open to every account, and the way an administrator, who may not
+remove its own, changes phones:
+
+1. The screen shows a new secret; add it to the new app. Nothing changes yet: the current factor keeps
+   working.
+2. Type the code the new app shows, **a code from the current app or a recovery code**, and your password.
+   All three are checked; the new code first, so a typo does not spend a recovery code.
+3. The new secret replaces the old one at once, and **new recovery codes are shown, once** — the old ones,
+   used or not, no longer work.
+
+The replacement is asked from a session that proved the factor — one opened with its code or a recovery
+code. A session the password alone opened (before the factor existed, say) is refused with `403
+second-factor-required`: sign in again with the code first.
+
+**Every other session of the account is ended**, and any sign-in waiting for a code of the old factor
+with it: a phone that changes hands may be the reason for the change, and a session opened with it must
+not outlive it. The session you replaced it from stays — it just proved both factors. API keys are not
+touched: they were never opened with the factor; a password change is what revokes them.
+
+A wrong current code counts against the account's budget of wrong codes, as at sign-in (see below), and a
+wrong password against the password's. The replacement is in the [audit log](audit-log.md) as
+`USER_UPDATED` ("second factor replaced"), signalled to the SIEM as an account change (`VECTI-SEC-010`); a
+recovery code spent to prove it is `VECTI-SEC-006`, as at sign-in.
 
 ## A code opens once
 

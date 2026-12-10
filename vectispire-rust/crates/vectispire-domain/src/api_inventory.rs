@@ -9,6 +9,7 @@
 
 use crate::exports::java::compare_utf16;
 use crate::instant::Instant;
+use crate::jackson_json::to_jackson_pretty_string;
 use crate::scan_artifacts::ApiVisibility;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -377,9 +378,7 @@ pub fn openapi_document(endpoints: &[StoredEndpoint]) -> String {
         ),
         ("paths".to_owned(), Node::Object(paths)),
     ]);
-    let mut out = String::new();
-    document.write_pretty(&mut out, 0);
-    out
+    to_jackson_pretty_string(&document)
 }
 
 /// `path.replaceAll("[^a-zA-Z0-9]", "_")`: one `_` per code point outside the class.
@@ -418,58 +417,15 @@ enum Node {
     Object(Vec<(String, Self)>),
 }
 
-impl Node {
-    /// Jackson's `DefaultPrettyPrinter`: a line break and two spaces per level before each member,
-    /// `" : "` between a name and its value, `{ }` for an object with no member, no final line break.
-    fn write_pretty(&self, out: &mut String, level: usize) {
+/// A text as a string, an object as its members in insertion order — the order Java's `LinkedHashMap`
+/// and `ObjectNode` keep.
+impl Serialize for Node {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self {
-            Self::Text(text) => write_string(out, text),
-            Self::Object(members) if members.is_empty() => out.push_str("{ }"),
-            Self::Object(members) => {
-                out.push('{');
-                for (i, (name, value)) in members.iter().enumerate() {
-                    if i > 0 {
-                        out.push(',');
-                    }
-                    out.push('\n');
-                    out.push_str(&"  ".repeat(level + 1));
-                    write_string(out, name);
-                    out.push_str(" : ");
-                    value.write_pretty(out, level + 1);
-                }
-                out.push('\n');
-                out.push_str(&"  ".repeat(level));
-                out.push('}');
-            }
+            Self::Text(text) => serializer.serialize_str(text),
+            Self::Object(members) => serializer.collect_map(members.iter().map(|(k, v)| (k, v))),
         }
     }
-}
-
-/// A JSON string as Jackson writes one: `"` and `\` escaped, the short escapes for `\b \t \n \f \r`,
-/// every other control character as `\u00XX` in upper case, everything else — DEL and non-ASCII
-/// included — as it is.
-fn write_string(out: &mut String, text: &str) {
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
-    out.push('"');
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\u{8}' => out.push_str("\\b"),
-            '\t' => out.push_str("\\t"),
-            '\n' => out.push_str("\\n"),
-            '\u{c}' => out.push_str("\\f"),
-            '\r' => out.push_str("\\r"),
-            c if u32::from(c) < 0x20 => {
-                let byte = u32::from(c);
-                out.push_str("\\u00");
-                out.push(char::from(HEX[(byte >> 4) as usize]));
-                out.push(char::from(HEX[(byte & 0xF) as usize]));
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
 }
 
 #[cfg(test)]

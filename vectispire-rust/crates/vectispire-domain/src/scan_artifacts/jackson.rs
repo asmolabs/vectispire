@@ -6,7 +6,7 @@
 //! `null`, `""` and `"null"` as `0` and `12.7` as `12`; an enumeration reads its constant's *name* and
 //! its *ordinal*; a string field takes a number or a boolean as its text. Every rule was measured on
 //! Jackson 2.22.4 — the version `libs.versions.toml` pins — against the Java records themselves, and
-//! the cases are carried in `scan_artifacts`'s tests. What a document Java refuses must be refused
+//! the cases are carried in `scan_artifacts`'s tests. Writing is [`crate::jackson_json`]'s. What a document Java refuses must be refused
 //! here, or an agent's malformed body is ingested by one control plane and refused by the other.
 
 use super::Unreadable;
@@ -317,69 +317,6 @@ impl Decimal {
     }
 }
 
-/// A value written as Jackson's `JsonNode.toString()` writes it: compact, strings escaped as
-/// [`write_string`] does, floating-point numbers as `Double.toString`.
-///
-/// **The members of an object come out in `serde_json`'s order** — sorted by key without its
-/// `preserve_order` feature, where Jackson keeps the document's. The values are the same document.
-pub(crate) fn write_value(out: &mut String, value: &Value) {
-    match value {
-        Value::Null => out.push_str("null"),
-        Value::Bool(flag) => out.push_str(if *flag { "true" } else { "false" }),
-        Value::Number(number) => out.push_str(&java_number_text(number)),
-        Value::String(text) => write_string(out, text),
-        Value::Array(values) => {
-            out.push('[');
-            for (index, value) in values.iter().enumerate() {
-                if index > 0 {
-                    out.push(',');
-                }
-                write_value(out, value);
-            }
-            out.push(']');
-        }
-        Value::Object(members) => {
-            out.push('{');
-            for (index, (name, value)) in members.iter().enumerate() {
-                if index > 0 {
-                    out.push(',');
-                }
-                write_string(out, name);
-                out.push(':');
-                write_value(out, value);
-            }
-            out.push('}');
-        }
-    }
-}
-
-/// A JSON string as Jackson's generator writes it: `"` and `\` escaped, `\b \f \n \r \t` short, every
-/// other control character as `\u00XX` **in upper case** (where `serde_json` writes lower case), and
-/// everything else — DEL, U+2028, `/`, `<` — as it is.
-pub(crate) fn write_string(out: &mut String, text: &str) {
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
-    out.push('"');
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\u{8}' => out.push_str("\\b"),
-            '\u{c}' => out.push_str("\\f"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            control if u32::from(control) < 0x20 => {
-                let code = u32::from(control);
-                out.push_str("\\u00");
-                out.push(char::from(HEX[(code >> 4) as usize]));
-                out.push(char::from(HEX[(code & 0xF) as usize]));
-            }
-            other => out.push(other),
-        }
-    }
-    out.push('"');
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -446,18 +383,5 @@ mod tests {
         ] {
             assert_eq!(read(refused.clone()), None, "{refused}");
         }
-    }
-
-    #[test]
-    fn strings_are_escaped_as_jackson_escapes_them() {
-        let mut out = String::new();
-        write_string(
-            &mut out,
-            "q\"\\\u{1}\u{1f}\u{8}\u{c}\n\r\t\u{7f}é\u{2028}/😀<>'",
-        );
-        assert_eq!(
-            out,
-            "\"q\\\"\\\\\\u0001\\u001F\\b\\f\\n\\r\\t\u{7f}é\u{2028}/😀<>'\""
-        );
     }
 }

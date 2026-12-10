@@ -176,7 +176,7 @@ async fn insert_in(
         }
         crate::Engine::Postgres => {
             let text = format!("{} returning id", engine.sql(INSERT));
-            bound!(sqlx::query_scalar(&text))
+            bound!(sqlx::query_scalar(sqlx::AssertSqlSafe(text)))
                 .fetch_one(&mut *connection)
                 .await?
         }

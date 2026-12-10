@@ -4,7 +4,8 @@
 //! raised cost leaves stored hashes verifiable and [`needs_rehash`] says when to rewrite one —
 //! on the next successful sign-in, the one moment the plain text is in hand.
 
-use argon2::password_hash::{PasswordHash, PasswordHasher as _, PasswordVerifier as _, SaltString};
+use argon2::password_hash::phc::PasswordHash;
+use argon2::password_hash::{PasswordHasher as _, PasswordVerifier as _};
 use argon2::{Algorithm, Argon2, Params, Version};
 
 /// 19 MiB, in kibibytes: the memory cost is what makes a rack of GPUs no better than a laptop.
@@ -17,7 +18,7 @@ const HASH_BYTES: usize = 32;
 #[derive(Debug, thiserror::Error)]
 pub enum PasswordError {
     #[error("the random source failed: {0}")]
-    Random(#[from] rand_core::Error),
+    Random(#[from] crate::RandomFailure),
     #[error("the password could not be hashed: {0}")]
     Hashing(String),
 }
@@ -36,11 +37,10 @@ pub fn hash_password_with(
 ) -> Result<String, PasswordError> {
     let mut salt = [0_u8; SALT_BYTES];
     crate::token::fill_random(&mut salt)?;
-    let salt = SaltString::encode_b64(&salt).map_err(|e| PasswordError::Hashing(e.to_string()))?;
     let params = Params::new(memory_kib, iterations, parallelism, Some(HASH_BYTES))
         .map_err(|e| PasswordError::Hashing(e.to_string()))?;
     Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
-        .hash_password(password.as_bytes(), &salt)
+        .hash_password_with_salt(password.as_bytes(), &salt)
         .map(|hash| hash.to_string())
         .map_err(|e| PasswordError::Hashing(e.to_string()))
 }

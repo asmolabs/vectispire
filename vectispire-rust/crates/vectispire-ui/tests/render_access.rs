@@ -77,6 +77,16 @@ fn Host(props: Shown) -> Element {
                 enrolment: Enrolment::Codes(vec!["a1b2-c3d4".into(), "e5f6-g7h8".into()]), error: None,
                 on_start: move |()| {}, on_enable: move |_| {}, on_disable: move |_| {}, on_done: move |()| {} }
         },
+        "replacing" => rsx! {
+            SecondFactorPanel { lang: l, enabled: true, enrolment: Enrolment::Replacing(setup), error: None,
+                on_start: move |()| {}, on_enable: move |_| {}, on_disable: move |_| {}, on_done: move |()| {},
+                removable: false }
+        },
+        "replaced" => rsx! {
+            SecondFactorPanel { lang: l, enabled: true,
+                enrolment: Enrolment::Replaced(vec!["z9y8-x7w6".into()]), error: None,
+                on_start: move |()| {}, on_enable: move |_| {}, on_disable: move |_| {}, on_done: move |()| {} }
+        },
         "kept" => rsx! {
             SecondFactorPanel { lang: l, enabled: true, enrolment: Enrolment::Idle, error: None,
                 on_start: move |()| {}, on_enable: move |_| {}, on_disable: move |_| {}, on_done: move |()| {},
@@ -221,6 +231,64 @@ fn an_administrator_is_not_offered_to_remove_its_second_factor() {
     assert!(
         fr.contains("un autre administrateur le réinitialise"),
         "{fr}"
+    );
+}
+
+/// Replacing one's factor is offered to every account with one — an administrator too, who may not remove it —
+/// and asks for the new secret's code, a current code or a backup code, and the password; the new backup codes
+/// are shown once, saying the old ones and the other sessions are over. In both languages.
+#[test]
+fn the_second_factor_is_replaced_on_proof_of_the_current_one() {
+    for case in ["on", "kept"] {
+        let en = render(Lang::En, case);
+        assert!(en.contains("Replace my second factor"), "{case}: {en}");
+        assert!(
+            render(Lang::Fr, case).contains("Remplacer mon second facteur"),
+            "{case}"
+        );
+    }
+    assert!(
+        !render(Lang::En, "off").contains("Replace my second factor"),
+        "nothing to replace"
+    );
+    let en = render(Lang::En, "replacing");
+    assert!(
+        en.contains("GEZD GNBV GY3T QOJQ GEZD GNBV GY3T QOJQ"),
+        "{en}"
+    );
+    assert!(
+        en.contains("name=\"new-code\"") && en.contains("name=\"current-code\""),
+        "{en}"
+    );
+    assert!(
+        en.contains("Code from the current app, or a backup code"),
+        "{en}"
+    );
+    assert!(
+        en.contains("type=\"password\""),
+        "the password is asked, masked"
+    );
+    assert!(
+        en.contains("Verify and replace") && en.contains("Cancel"),
+        "{en}"
+    );
+    assert!(!en.contains("Turn off the second factor"));
+    let fr = render(Lang::Fr, "replacing");
+    assert!(
+        fr.contains("Code de l&#39;application actuelle, ou code de secours")
+            && fr.contains("Vérifier et remplacer"),
+        "{fr}"
+    );
+    let replaced = render(Lang::En, "replaced");
+    assert!(
+        replaced.contains("z9y8-x7w6")
+            && replaced.contains("the old backup codes no longer work")
+            && replaced.contains("never be shown again"),
+        "{replaced}"
+    );
+    assert!(
+        render(Lang::Fr, "replaced").contains("Vos autres sessions ont été fermées"),
+        "fr"
     );
 }
 

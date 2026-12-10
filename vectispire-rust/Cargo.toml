@@ -39,11 +39,10 @@ vectispire-agent = { path = "crates/vectispire-agent" }
 vectispire-ui = { path = "crates/vectispire-ui" }
 vectispire-server = { path = "crates/vectispire-server" }
 
-# `zeroize`: the GHASH key is wiped once derived; `aes`'s own `zeroize` (the round keys, wiped when the cipher
-# drops) is asked for beside it, since aes-gcm's feature does not carry it down.
-aes = { version = "0.8", features = ["zeroize"] }
-aes-gcm = { version = "0.10", features = ["zeroize"] }
-argon2 = "0.5"
+# `zeroize`: the GHASH key is wiped once derived, and since 0.11 the feature carries down to `aes` (the round keys,
+# wiped when the cipher drops), which 0.10's did not — `aes` was asked for beside it until then.
+aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc", "zeroize"] }
+argon2 = "0.6"
 async-trait = "0.1"
 axum = { version = "0.8", features = ["json", "macros"] }
 base64 = "0.22"
@@ -56,8 +55,8 @@ hex = "0.4"
 # `SHA256withECDSA`, its keys read and written as PKCS#8/SPKI PEM. RustCrypto, pure Rust; the secret
 # scalar is zeroized on drop.
 p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pem", "pkcs8", "std"] }
-hkdf = "0.12"
-hmac = "0.12"
+hkdf = "0.13"
+hmac = "0.13"
 http = "1"
 # The agent's Docker client (`vectispire_agent::scanning::docker`): HTTP/1 over the daemon's socket, one
 # request per connection. Already in the graph through reqwest and axum.
@@ -72,7 +71,7 @@ lettre = { version = "0.11", default-features = false, features = ["smtp-transpo
 # The Kubernetes executor's `exec` (decision 0045): WebSocket frames of the `v5.channel.k8s.io` protocol,
 # over the TLS stream the agent opens itself with the cluster's CA — no TLS feature of its own. Its
 # tungstenite is already in the graph through dioxus.
-tokio-tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 # The imports' readers (`vectispire_domain::imports`): XML that resolves nothing — no DTD, no entity —
 # and a zip read entry by entry, inflated through a counter. Pure Rust, no default features.
@@ -86,26 +85,35 @@ quick-xml = { version = "0.42", default-features = false }
 pdf-writer = "0.15"
 skrifa = { version = "0.50", default-features = false, features = ["std"] }
 subsetter = { version = "0.2", default-features = false }
-rand_core = { version = "0.6", features = ["getrandom"] }
+rand_core = "0.10"
+# The OS random source (`vectispire_crypto::token`): `fill` where a failure is answered, `SysRng` behind
+# rand_core's infallible interface where it never was. Already in the graph through p256's crypto-bigint.
+getrandom = { version = "0.4", features = ["sys_rng"] }
 # The ID token's RS256 signature (`vectispire_crypto::oidc`): verification only, on the ring rustls already
 # brings — no RSA crate of its own, and no private-key operation (RUSTSEC-2023-0071 is about those).
 ring = "0.17"
-scrypt = { version = "0.11", default-features = false }
+scrypt = { version = "0.12", default-features = false }
 regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "unicode-case", "unicode-gencat"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 # RFC 6238's HMAC-SHA1, the second factor every authenticator app computes (`vectispire_crypto::totp`).
 # Already in the graph through sqlx's MySQL driver.
-sha1 = "0.10"
-sha2 = "0.10"
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "mysql", "postgres", "time", "uuid", "macros"] }
+sha1 = "0.11"
+sha2 = "0.11"
+# 0.9: its MySQL driver is on rsa 0.10, the fix for RUSTSEC-2023-0071. `mysql-rsa` keeps what 0.8 did by default —
+# a password encrypted to the server's public key on a connection without TLS (caching_sha2_password's full
+# authentication; a public-key operation only) —, since a loopback or container database may run without TLS
+# (`vectispire_server::database_url`). TLS on rustls with ring and the webpki roots, as before.
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "mysql-rsa", "postgres", "time", "uuid", "macros"] }
 subtle = "2"
 # chrono is unmaintained (RUSTSEC-2026-0543); `time` is one of the two alternatives it names and the
-# one sqlx 0.8 supports. Only `vectispire_domain::instant` names it in a signature.
+# one sqlx supports. Only `vectispire_domain::instant` names it in a signature.
 time = { version = "0.3", default-features = false, features = ["std", "parsing", "formatting", "macros"] }
 thiserror = "2"
-tokio = { version = "1", features = ["full"] }
+# No feature here: a feature asked for at the workspace is every crate's, whatever its own line says. Each crate
+# lists what it uses — storage a timer, locks and `spawn`; the binaries the runtime, the network and signals.
+tokio = { version = "1", default-features = false }
 # The SIEM export's syslog over TLS: the rustls reqwest already brings, on ring — tokio-rustls's default
 # would add aws-lc-rs, a second crypto provider and a C build.
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
@@ -143,10 +151,13 @@ incremental = false
 [profile.dev.package."*"]
 debug = false
 
+# The control plane and the agent: optimised for speed. Argon2 on every sign-in, the PDF documents, the scanners'
+# reports parsed, the backlog folded — all CPU on the server; size was the browser's concern only, and `"s"` here
+# slowed them for it.
 [profile.release]
 codegen-units = 1
 lto = "fat"
-opt-level = "s"
+opt-level = 3
 strip = "symbols"
 overflow-checks = true
 
@@ -156,6 +167,9 @@ overflow-checks = true
 # every custom section, wasm-bindgen's `__wasm_bindgen_unstable` metadata included — the build then fails with
 # "the `__wasm_bindgen_unstable` custom section is missing". wasm-opt drops the names and debug sections after
 # wasm-bindgen, where it is safe.
+#
+# Optimised for size, here only: every visitor downloads the module, and the interface's work is a page's.
 [profile.wasm-release]
 inherits = "release"
+opt-level = "s"
 strip = "none"

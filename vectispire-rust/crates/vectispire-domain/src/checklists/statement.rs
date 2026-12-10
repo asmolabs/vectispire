@@ -3,7 +3,7 @@
 //!
 //! **Its JSON is a contract**: a signed package's `checklist.json` is read back by the project export and
 //! by whoever verifies the package; the members, their order and the `null`s are Java's — Jackson's record
-//! order, written pretty ([`crate::exports::java::to_jackson_pretty_vec`]).
+//! order, written pretty ([`crate::jackson_json::to_jackson_pretty_vec`]).
 
 use crate::instant::Instant;
 use serde::{Deserialize, Serialize};

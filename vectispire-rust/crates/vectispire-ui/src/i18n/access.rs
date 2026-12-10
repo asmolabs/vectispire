@@ -58,7 +58,17 @@ words! {
         MfaDisable => "Turn off the second factor", "Retirer le second facteur";
         MfaDisableHelp => "Type a current code or a backup code: without one, a workstation left unlocked for a minute would be enough to disarm this protection.", "Saisissez un code courant ou un code de secours : sans lui, un poste laissé déverrouillé une minute suffirait à désarmer cette protection.";
         MfaDisableFailed => "That code was not accepted; the second factor stays on.", "Ce code n'a pas été accepté ; le second facteur reste actif.";
-        MfaKept => "An administrator keeps its second factor. If you lose it, another administrator resets it, and you enrol a new one at your next sign-in.", "Un administrateur garde son second facteur. Si vous le perdez, un autre administrateur le réinitialise, et vous en enrôlez un nouveau à votre prochaine connexion.";
+        MfaKept => "An administrator keeps its second factor: it is replaced, never turned off. If you lost both the phone and the backup codes, another administrator resets it, and you enrol a new one at your next sign-in.", "Un administrateur garde son second facteur : il le remplace, il ne le retire jamais. Si vous avez perdu le téléphone et les codes de secours, un autre administrateur le réinitialise, et vous en enrôlez un nouveau à votre prochaine connexion.";
+
+        // One's own factor replaced on proof of the current one.
+        MfaReplace => "Replace my second factor", "Remplacer mon second facteur";
+        MfaReplaceHelp => "A new phone, or a new app: the current factor keeps working until the new one is verified.", "Un nouveau téléphone, ou une nouvelle application : le facteur actuel reste valable tant que le nouveau n'est pas vérifié.";
+        MfaReplaceScan => "Add this new secret to your authenticator app. Then type the code it shows, a code from your current app — or, if the phone is lost, a backup code — and your password. Nothing changes until all three are verified.", "Ajoutez ce nouveau secret dans votre application d'authentification. Saisissez ensuite le code qu'elle affiche, un code de votre application actuelle — ou, si le téléphone est perdu, un code de secours — et votre mot de passe. Rien ne change tant que les trois ne sont pas vérifiés.";
+        MfaNewCode => "Code shown for the new secret", "Code affiché pour le nouveau secret";
+        MfaCurrentCode => "Code from the current app, or a backup code", "Code de l'application actuelle, ou code de secours";
+        MfaReplaceConfirm => "Verify and replace", "Vérifier et remplacer";
+        MfaReplaceFailed => "The second factor was not replaced; the current one stays.", "Le second facteur n'a pas été remplacé ; l'actuel reste valable.";
+        MfaReplaced => "Your second factor is replaced. Your other sessions were ended, and the old backup codes no longer work.", "Votre second facteur est remplacé. Vos autres sessions ont été fermées, et les anciens codes de secours ne fonctionnent plus.";
 
         // An administrator's enrolment at sign-in (ASVS V6.3.3).
         MfaRequiredTitle => "A second factor is required", "Un second facteur est requis";

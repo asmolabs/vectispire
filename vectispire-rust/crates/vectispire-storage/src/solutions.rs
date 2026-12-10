@@ -132,12 +132,16 @@ pub async fn estate(db: &Database) -> Result<Estate> {
         Vec<ContainerColumns>,
     ) = on!(db, |pool, _engine| {
         (
-            sqlx::query_as(&format!("{SOLUTION_COLUMNS} order by id"))
-                .fetch_all(pool)
-                .await?,
-            sqlx::query_as(&format!("{PROJECT_COLUMNS} order by id"))
-                .fetch_all(pool)
-                .await?,
+            sqlx::query_as(sqlx::AssertSqlSafe(format!(
+                "{SOLUTION_COLUMNS} order by id"
+            )))
+            .fetch_all(pool)
+            .await?,
+            sqlx::query_as(sqlx::AssertSqlSafe(format!(
+                "{PROJECT_COLUMNS} order by id"
+            )))
+            .fetch_all(pool)
+            .await?,
             sqlx::query_as("select id, name, url, project_id from t_repository order by id")
                 .fetch_all(pool)
                 .await?,
@@ -294,7 +298,7 @@ macro_rules! inserted_id {
             }
             Engine::Postgres => {
                 let text = format!("{} returning id", $engine.sql($sql));
-                sqlx::query_scalar::<_, i64>(&text)$(.bind($bind))+.fetch_one(&mut *$tx).await.map(Some)
+                sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(text))$(.bind($bind))+.fetch_one(&mut *$tx).await.map(Some)
             }
         }
     };

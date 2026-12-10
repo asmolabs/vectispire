@@ -57,7 +57,7 @@ impl EncryptionKey {
         }
         // The normalised passphrase is the key's whole input: wiped as soon as scrypt has read it.
         let password: Zeroizing<String> = Zeroizing::new(secret.nfkc().collect());
-        let params = scrypt::Params::new(SCRYPT_LOG_N, SCRYPT_R, SCRYPT_P, LENGTH_BYTES)
+        let params = scrypt::Params::new(SCRYPT_LOG_N, SCRYPT_R, SCRYPT_P)
             .map_err(|e| KeyError::Derivation(e.to_string()))?;
         let mut material = [0_u8; LENGTH_BYTES];
         scrypt::scrypt(password.as_bytes(), SCRYPT_SALT, &params, &mut material)
@@ -96,7 +96,7 @@ impl EncryptionKey {
     }
 
     /// A fresh key in the recommended form, ready for `ENCRYPTION_KEY` — a [`Secret`], wiped once printed.
-    pub fn generate() -> Result<Secret, rand_core::Error> {
+    pub fn generate() -> Result<Secret, crate::RandomFailure> {
         let mut material = Zeroizing::new([0_u8; LENGTH_BYTES]);
         crate::token::fill_random(material.as_mut())?;
         Ok(Secret::new(

@@ -80,6 +80,90 @@ pub async fn enable(
     })
 }
 
+/// One's own factor replaced on proof of the current one, in one transaction: the new sealed secret and
+/// backup codes, the step that proved the new secret (**that code opens no sign-in after**), every other
+/// session of the account ended and every challenge waiting for a code of the old factor dropped.
+///
+/// **Only over the factor that was proved**: `proved_secret` is the sealed secret as it stood when the
+/// current code was checked, so a factor removed, reset or replaced meanwhile is not overwritten — `None`,
+/// and nothing changes. Otherwise, how many other sessions were ended. Half of it would leave a session
+/// opened with the old factor — perhaps the stolen phone's — alive past the change meant to end it.
+pub async fn replace(
+    db: &Database,
+    account: i64,
+    change: Replace<'_>,
+    now: Instant,
+) -> Result<Option<u64>> {
+    on!(db, |pool, engine| {
+        let mut transaction = pool.begin().await?;
+        // Two statements rather than `totp_secret = ? or (? is null and …)`: an untyped null parameter is a
+        // type error on PostgreSQL.
+        let replaced = match change.proved_secret {
+            Some(proved) => sqlx::query(&engine.sql(
+                "update t_user set totp_secret = ?, mfa_backup_codes = ?, totp_last_step = ?, updated_at = ?
+                  where id = ? and mfa_enabled = true and totp_secret = ?",
+            ))
+            .bind(change.sealed_secret)
+            .bind(change.sealed_codes)
+            .bind(change.proved_step)
+            .bind(now.offset_date_time())
+            .bind(account)
+            .bind(proved)
+            .execute(&mut *transaction)
+            .await?,
+            None => sqlx::query(&engine.sql(
+                "update t_user set totp_secret = ?, mfa_backup_codes = ?, totp_last_step = ?, updated_at = ?
+                  where id = ? and mfa_enabled = true and totp_secret is null",
+            ))
+            .bind(change.sealed_secret)
+            .bind(change.sealed_codes)
+            .bind(change.proved_step)
+            .bind(now.offset_date_time())
+            .bind(account)
+            .execute(&mut *transaction)
+            .await?,
+        };
+        if replaced.rows_affected() != 1 {
+            transaction.rollback().await?;
+            return Ok(None);
+        }
+        let ended =
+            sqlx::query(&engine.sql("delete from t_session where user_id = ? and token_hash <> ?"))
+                .bind(account)
+                .bind(change.keep_session)
+                .execute(&mut *transaction)
+                .await?
+                .rows_affected();
+        sqlx::query(&engine.sql("delete from t_mfa_challenge where user_id = ?"))
+            .bind(account)
+            .execute(&mut *transaction)
+            .await?;
+        transaction.commit().await?;
+        Ok(Some(ended))
+    })
+}
+
+/// What [`replace`] writes, and over what.
+#[derive(Clone, Copy)]
+pub struct Replace<'a> {
+    /// The sealed secret the current code was checked against; `None` for a factor holding backup codes only.
+    pub proved_secret: Option<&'a str>,
+    pub sealed_secret: &'a str,
+    pub sealed_codes: &'a str,
+    /// The step of the new secret's code that proved it.
+    pub proved_step: i64,
+    /// The session asking, which stays: it proved the old factor and now the new one.
+    pub keep_session: &'a str,
+}
+
+impl std::fmt::Debug for Replace<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Replace")
+            .field("proved_step", &self.proved_step)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Disarms: nothing of the factor is kept.
 pub async fn disable(db: &Database, account: i64, now: Instant) -> Result<()> {
     on!(db, |pool, engine| {

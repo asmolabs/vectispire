@@ -407,9 +407,7 @@ impl Listeners {
 /// signed, are the bytes Java's `ObjectMapper` would have posted.
 #[must_use]
 pub fn jackson_json(value: &serde_json::Value) -> String {
-    let mut out = String::new();
-    crate::scan_artifacts::jackson::write_value(&mut out, value);
-    out
+    crate::jackson_json::to_jackson_string(value)
 }
 
 /// The backlog's address every chat card links to: the public URL as configured, its trailing slashes

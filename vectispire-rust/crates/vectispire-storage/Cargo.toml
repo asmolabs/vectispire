@@ -19,14 +19,14 @@ time.workspace = true
 crc32fast.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["time", "sync"] }
+tokio = { workspace = true, features = ["rt", "time", "sync"] }
 tracing.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 vectispire-domain.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [[test]]
 name = "database"

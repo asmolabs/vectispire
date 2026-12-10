@@ -5,9 +5,7 @@
 //! `bom-ref` computed otherwise names another product in the next document a consumer compares it with.
 //! Proven by values the JVM computed (`parity/Exports.java`, `tests/java_parity.rs`).
 
-use serde::Serialize;
 use std::cmp::Ordering;
-use std::io;
 
 /// `String.hashCode()`: 31 × h + c over the UTF-16 code units, wrapping.
 #[must_use]
@@ -142,171 +140,8 @@ pub fn is_cve(identifier: Option<&str>) -> bool {
     })
 }
 
-/// The document as Jackson writes it, compact: a number as `Double.toString` spells it (`4.3E-4`), a
-/// control character escaped with upper-case hexadecimal (`\u001F`), the rest as `serde_json` writes it.
-pub fn to_jackson_vec<T: Serialize>(value: &T) -> serde_json::Result<Vec<u8>> {
-    let mut out = Vec::new();
-    let mut serializer = serde_json::Serializer::with_formatter(&mut out, JacksonFormatter);
-    value.serialize(&mut serializer)?;
-    Ok(out)
-}
-
-/// The document as `writerWithDefaultPrettyPrinter()` writes it — Jackson 2's `DefaultPrettyPrinter`: an
-/// object's members each on a line indented two spaces a level, `" : "` between a name and its value,
-/// an array's values on one line between `[ ` and ` ]`, `{ }` and `[ ]` when empty, `\n` as the line
-/// separator; numbers and escapes as [`to_jackson_vec`] writes them. The project export and a checklist's
-/// statement are written so.
-pub fn to_jackson_pretty_vec<T: Serialize>(value: &T) -> serde_json::Result<Vec<u8>> {
-    let mut out = Vec::new();
-    let mut serializer = serde_json::Serializer::with_formatter(
-        &mut out,
-        JacksonPretty {
-            nesting: 0,
-            has_value: Vec::new(),
-        },
-    );
-    value.serialize(&mut serializer)?;
-    Ok(out)
-}
-
-/// `DefaultPrettyPrinter`'s state: the object nesting (an array is inline and does not count) and, per
-/// open container, whether it has written a value yet.
-#[derive(Debug)]
-struct JacksonPretty {
-    nesting: usize,
-    has_value: Vec<bool>,
-}
-
-impl JacksonPretty {
-    fn indent<W: ?Sized + io::Write>(&self, writer: &mut W) -> io::Result<()> {
-        writer.write_all(b"\n")?;
-        for _ in 0..self.nesting {
-            writer.write_all(b"  ")?;
-        }
-        Ok(())
-    }
-}
-
-impl serde_json::ser::Formatter for JacksonPretty {
-    fn write_f64<W: ?Sized + io::Write>(&mut self, writer: &mut W, value: f64) -> io::Result<()> {
-        JacksonFormatter.write_f64(writer, value)
-    }
-
-    fn write_f32<W: ?Sized + io::Write>(&mut self, writer: &mut W, value: f32) -> io::Result<()> {
-        JacksonFormatter.write_f32(writer, value)
-    }
-
-    fn write_char_escape<W: ?Sized + io::Write>(
-        &mut self,
-        writer: &mut W,
-        escape: serde_json::ser::CharEscape,
-    ) -> io::Result<()> {
-        JacksonFormatter.write_char_escape(writer, escape)
-    }
-
-    fn begin_array<W: ?Sized + io::Write>(&mut self, writer: &mut W) -> io::Result<()> {
-        self.has_value.push(false);
-        writer.write_all(b"[")
-    }
-
-    fn end_array<W: ?Sized + io::Write>(&mut self, writer: &mut W) -> io::Result<()> {
-        self.has_value.pop();
-        writer.write_all(b" ]")
-    }
-
-    fn begin_array_value<W: ?Sized + io::Write>(
-        &mut self,
-        writer: &mut W,
-        first: bool,
-    ) -> io::Result<()> {
-        if let Some(last) = self.has_value.last_mut() {
-            *last = true;
-        }
-        writer.write_all(if first { b" " } else { b", " })
-    }
-
-    fn end_array_value<W: ?Sized + io::Write>(&mut self, _writer: &mut W) -> io::Result<()> {
-        Ok(())
-    }
-
-    fn begin_object<W: ?Sized + io::Write>(&mut self, writer: &mut W) -> io::Result<()> {
-        self.nesting += 1;
-        self.has_value.push(false);
-        writer.write_all(b"{")
-    }
-
-    fn end_object<W: ?Sized + io::Write>(&mut self, writer: &mut W) -> io::Result<()> {
-        self.nesting = self.nesting.saturating_sub(1);
-        if self.has_value.pop().unwrap_or(false) {
-            self.indent(writer)?;
-        } else {
-            writer.write_all(b" ")?;
-        }
-        writer.write_all(b"}")
-    }
-
-    fn begin_object_key<W: ?Sized + io::Write>(
-        &mut self,
-        writer: &mut W,
-        first: bool,
-    ) -> io::Result<()> {
-        if let Some(last) = self.has_value.last_mut() {
-            *last = true;
-        }
-        if !first {
-            writer.write_all(b",")?;
-        }
-        self.indent(writer)
-    }
-
-    fn begin_object_value<W: ?Sized + io::Write>(&mut self, writer: &mut W) -> io::Result<()> {
-        writer.write_all(b" : ")
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-struct JacksonFormatter;
-
-impl serde_json::ser::Formatter for JacksonFormatter {
-    fn write_f64<W: ?Sized + io::Write>(&mut self, writer: &mut W, value: f64) -> io::Result<()> {
-        writer.write_all(crate::scan_artifacts::jackson::java_double_text(value).as_bytes())
-    }
-
-    fn write_f32<W: ?Sized + io::Write>(&mut self, writer: &mut W, value: f32) -> io::Result<()> {
-        self.write_f64(writer, f64::from(value))
-    }
-
-    fn write_char_escape<W: ?Sized + io::Write>(
-        &mut self,
-        writer: &mut W,
-        escape: serde_json::ser::CharEscape,
-    ) -> io::Result<()> {
-        use serde_json::ser::CharEscape;
-        let text: &[u8] = match escape {
-            CharEscape::Quote => b"\\\"",
-            CharEscape::ReverseSolidus => b"\\\\",
-            CharEscape::Solidus => b"\\/",
-            CharEscape::Backspace => b"\\b",
-            CharEscape::FormFeed => b"\\f",
-            CharEscape::LineFeed => b"\\n",
-            CharEscape::CarriageReturn => b"\\r",
-            CharEscape::Tab => b"\\t",
-            CharEscape::AsciiControl(byte) => {
-                const HEX: &[u8; 16] = b"0123456789ABCDEF";
-                let bytes = [
-                    b'\\',
-                    b'u',
-                    b'0',
-                    b'0',
-                    HEX[usize::from(byte >> 4)],
-                    HEX[usize::from(byte & 0xF)],
-                ];
-                return writer.write_all(&bytes);
-            }
-        };
-        writer.write_all(text)
-    }
-}
+/// Jackson's writer, where the exports and the server's callers have always named it.
+pub use crate::jackson_json::{to_jackson_pretty_vec, to_jackson_vec};
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
@@ -320,14 +155,6 @@ mod tests {
         // "polygenelubricants" is the classic string whose hash is Integer.MIN_VALUE.
         assert_eq!(string_hash("polygenelubricants"), i32::MIN);
         assert_eq!(abs_hash("polygenelubricants"), i32::MIN);
-    }
-
-    #[test]
-    fn control_characters_are_escaped_as_jackson_escapes_them() {
-        let text = String::from_utf8(to_jackson_vec(&"a\u{1f}\n\"").unwrap()).unwrap();
-        assert_eq!(text, "\"a\\u001F\\n\\\"\"");
-        let number = String::from_utf8(to_jackson_vec(&0.00043_f64).unwrap()).unwrap();
-        assert_eq!(number, "4.3E-4");
     }
 
     #[test]

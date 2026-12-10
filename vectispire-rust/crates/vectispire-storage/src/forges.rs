@@ -94,9 +94,12 @@ fn connection_columns(engine: Engine) -> String {
 /// Every connection, by name.
 pub async fn connections(db: &Database) -> Result<Vec<StoredConnection>> {
     let rows: Vec<ConnectionRow> = on!(db, |pool, engine| {
-        sqlx::query_as(&format!("{} order by name, id", connection_columns(engine)))
-            .fetch_all(pool)
-            .await?
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "{} order by name, id",
+            connection_columns(engine)
+        )))
+        .fetch_all(pool)
+        .await?
     });
     rows.into_iter().map(StoredConnection::try_from).collect()
 }
@@ -253,10 +256,10 @@ pub async fn delete_connection(db: &Database, id: Uuid) -> Result<bool> {
 /// How many targets were imported through each connection and still exist.
 pub async fn imported_counts(db: &Database) -> Result<HashMap<Uuid, i64>> {
     let rows: Vec<(String, i64)> = on!(db, |pool, engine| {
-        sqlx::query_as(&format!(
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "select connection_id, {} from t_forge_import_link group by connection_id",
             engine.as_bigint("count(*)")
-        ))
+        )))
         .fetch_all(pool)
         .await?
     });
@@ -399,11 +402,11 @@ pub async fn discoveries(
 /// The latest run of each connection — for the connections' list, read once.
 pub async fn latest_discoveries(db: &Database) -> Result<HashMap<Uuid, ForgeDiscoveryView>> {
     let rows: Vec<DiscoveryRow> = on!(db, |pool, _engine| {
-        sqlx::query_as(&format!(
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "{DISCOVERY_COLUMNS} d0 where not exists (
                  select 1 from t_forge_discovery d1 where d1.connection_id = d0.connection_id
                     and (d1.requested_at > d0.requested_at or (d1.requested_at = d0.requested_at and d1.id > d0.id)))"
-        ))
+        )))
         .fetch_all(pool)
         .await?
     });
@@ -478,16 +481,17 @@ pub async fn request(
                 i64::try_from(done.last_insert_id())
                     .map_err(|_| StorageError::Corrupt("a discovery id past i64".to_owned()))
             }),
-        Pool::Postgres(pool) => {
-            sqlx::query_scalar(&format!("{} returning id", Engine::Postgres.sql(INSERT)))
-                .bind(&key)
-                .bind(&key)
-                .bind(now.offset_date_time())
-                .bind(by)
-                .fetch_one(pool)
-                .await
-                .map_err(StorageError::from)
-        }
+        Pool::Postgres(pool) => sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "{} returning id",
+            Engine::Postgres.sql(INSERT)
+        )))
+        .bind(&key)
+        .bind(&key)
+        .bind(now.offset_date_time())
+        .bind(by)
+        .fetch_one(pool)
+        .await
+        .map_err(StorageError::from),
     };
     match inserted {
         Ok(id) => Ok(Ok(discovery(db, connection, id)
@@ -1336,7 +1340,7 @@ pub async fn import(
 
 async fn inserted(
     tx: &mut InTransaction<'_, '_>,
-    insert: &str,
+    insert: &'static str,
     binds: Vec<Bound<'_>>,
 ) -> Result<i64> {
     match tx {
@@ -1351,7 +1355,7 @@ async fn inserted(
         }
         InTransaction::Postgres(transaction) => {
             let text = format!("{} returning id", Engine::Postgres.sql(insert));
-            let mut query = sqlx::query_scalar::<_, i64>(&text);
+            let mut query = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(text));
             for bound in &binds {
                 query = bound.bind_postgres(query);
             }
@@ -1588,10 +1592,10 @@ pub async fn plan_estate(
     });
     let grants = |table: &'static str| async move {
         let rows: Vec<(i64, i64)> = on!(db, |pool, engine| {
-            sqlx::query_as(&format!(
+            sqlx::query_as(sqlx::AssertSqlSafe(format!(
                 "select target_id, {} from {table} where target_kind = 'project' group by target_id",
                 engine.as_bigint("count(*)")
-            ))
+            )))
             .fetch_all(pool)
             .await?
         });

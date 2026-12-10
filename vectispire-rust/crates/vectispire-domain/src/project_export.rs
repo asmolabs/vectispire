@@ -3,7 +3,7 @@
 //! contract) and what a report plugin reads.
 //!
 //! **Its shape is the contract**: snake_case members in Java's order, `null`s written, written pretty as
-//! Jackson writes it ([`crate::exports::java::to_jackson_pretty_vec`]) — the schema
+//! Jackson writes it ([`crate::jackson_json::to_jackson_pretty_vec`]) — the schema
 //! (`GET /api/v1/schemas/project-export/1`) is Java's own file, copied byte for byte into `assets/`. **What is never in it**:
 //! source (an issue's title only for the types whose text is an advisory's or a catalogue's), a credential
 //! (the masked URL), an e-mail address (people by display name, and nobody where the name is an address).

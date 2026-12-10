@@ -346,7 +346,7 @@ async fn request_once(db: &Database, run: &NewRun<'_>) -> Result<Requested> {
             }
             Engine::Postgres => {
                 let text = format!("{} returning id", engine.sql(INSERT));
-                bound!(sqlx::query_scalar(&text))
+                bound!(sqlx::query_scalar(sqlx::AssertSqlSafe(text)))
                     .fetch_one(&mut *tx)
                     .await?
             }
@@ -689,10 +689,10 @@ pub async fn export(db: &Database, run_id: i64) -> Result<Option<Vec<u8>>> {
 pub async fn largest_statement_bytes(db: &Database) -> Result<Option<i64>> {
     on!(db, |pool, engine| match engine {
         Engine::MySql => Ok(Some(
-            sqlx::query_scalar(&format!(
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "select {}",
                 engine.as_bigint("@@max_allowed_packet")
-            ))
+            )))
             .fetch_one(pool)
             .await?,
         )),

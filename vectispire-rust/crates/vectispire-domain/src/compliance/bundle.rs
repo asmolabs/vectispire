@@ -12,7 +12,6 @@
 use crate::instant::Instant;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::io;
 
 /// The manifest's generation: 1.1 added sections 09–12, 1.2 section 13, 1.3 section 14, 1.4 the withheld
 /// sections, 1.5 section 15. An archive opened in two years says which generation produced it.
@@ -163,7 +162,7 @@ pub struct AuditLine {
 pub fn audit_lines(entries: &[AuditLine]) -> serde_json::Result<Vec<u8>> {
     let mut out = Vec::new();
     for entry in entries {
-        out.extend(jackson_pretty(entry)?);
+        out.extend(crate::jackson_json::to_jackson_pretty_vec(entry)?);
         out.push(b'\n');
     }
     Ok(out)
@@ -366,157 +365,13 @@ pub struct CoverageEvidence {
     pub scope_coverage: super::scope::ScopeCoverage,
 }
 
-/// `writeValueAsBytes` with `INDENT_OUTPUT`: Jackson 2's `DefaultPrettyPrinter` — an object's members on
-/// their own lines, two spaces a level, `" : "` between a name and its value, `{ }` when empty; an
-/// array inline, `[ 1, 2 ]`, `[ ]` when empty, an object inside it opening on the same line. A double as
-/// `Double.toString`, a control character as `\u001F`.
-///
-/// # Errors
-/// What the value's `Serialize` refuses.
-pub fn jackson_pretty<T: Serialize>(value: &T) -> serde_json::Result<Vec<u8>> {
-    let mut out = Vec::new();
-    let mut serializer = serde_json::Serializer::with_formatter(&mut out, PrettyPrinter::default());
-    value.serialize(&mut serializer)?;
-    Ok(out)
-}
-
-#[derive(Debug, Default)]
-struct PrettyPrinter {
-    /// One per open container: an object's member count, or `None` for an array.
-    open: Vec<Option<usize>>,
-    /// Elements written into each open array.
-    array_values: Vec<usize>,
-}
-
-impl PrettyPrinter {
-    /// The objects open — arrays do not indent (`FixedSpaceIndenter`).
-    fn nesting(&self) -> usize {
-        self.open.iter().filter(|c| c.is_some()).count()
-    }
-
-    fn newline<W: ?Sized + io::Write>(&self, writer: &mut W) -> io::Result<()> {
-        writer.write_all(b"\n")?;
-        for _ in 0..self.nesting() {
-            writer.write_all(b"  ")?;
-        }
-        Ok(())
-    }
-}
-
-impl serde_json::ser::Formatter for PrettyPrinter {
-    fn write_f64<W: ?Sized + io::Write>(&mut self, writer: &mut W, value: f64) -> io::Result<()> {
-        writer.write_all(crate::scan_artifacts::jackson::java_double_text(value).as_bytes())
-    }
-
-    fn write_f32<W: ?Sized + io::Write>(&mut self, writer: &mut W, value: f32) -> io::Result<()> {
-        self.write_f64(writer, f64::from(value))
-    }
-
-    fn write_char_escape<W: ?Sized + io::Write>(
-        &mut self,
-        writer: &mut W,
-        escape: serde_json::ser::CharEscape,
-    ) -> io::Result<()> {
-        use serde_json::ser::CharEscape;
-        let text: &[u8] = match escape {
-            CharEscape::Quote => b"\\\"",
-            CharEscape::ReverseSolidus => b"\\\\",
-            CharEscape::Solidus => b"\\/",
-            CharEscape::Backspace => b"\\b",
-            CharEscape::FormFeed => b"\\f",
-            CharEscape::LineFeed => b"\\n",
-            CharEscape::CarriageReturn => b"\\r",
-            CharEscape::Tab => b"\\t",
-            CharEscape::AsciiControl(byte) => {
-                const HEX: &[u8; 16] = b"0123456789ABCDEF";
-                return writer.write_all(&[
-                    b'\\',
-                    b'u',
-                    b'0',
-                    b'0',
-                    HEX[usize::from(byte >> 4)],
-                    HEX[usize::from(byte & 0xF)],
-                ]);
-            }
-        };
-        writer.write_all(text)
-    }
-
-    fn begin_object<W: ?Sized + io::Write>(&mut self, writer: &mut W) -> io::Result<()> {
-        self.open.push(Some(0));
-        writer.write_all(b"{")
-    }
-
-    fn begin_object_key<W: ?Sized + io::Write>(
-        &mut self,
-        writer: &mut W,
-        first: bool,
-    ) -> io::Result<()> {
-        if let Some(Some(members)) = self.open.last_mut() {
-            *members += 1;
-        }
-        if !first {
-            writer.write_all(b",")?;
-        }
-        self.newline(writer)
-    }
-
-    fn begin_object_value<W: ?Sized + io::Write>(&mut self, writer: &mut W) -> io::Result<()> {
-        writer.write_all(b" : ")
-    }
-
-    fn end_object<W: ?Sized + io::Write>(&mut self, writer: &mut W) -> io::Result<()> {
-        let members = self.open.pop().flatten().unwrap_or(0);
-        if members > 0 {
-            self.newline(writer)?;
-        } else {
-            writer.write_all(b" ")?;
-        }
-        writer.write_all(b"}")
-    }
-
-    fn begin_array<W: ?Sized + io::Write>(&mut self, writer: &mut W) -> io::Result<()> {
-        self.open.push(None);
-        self.array_values.push(0);
-        writer.write_all(b"[")
-    }
-
-    fn begin_array_value<W: ?Sized + io::Write>(
-        &mut self,
-        writer: &mut W,
-        first: bool,
-    ) -> io::Result<()> {
-        if let Some(values) = self.array_values.last_mut() {
-            *values += 1;
-        }
-        writer.write_all(if first { b" " } else { b", " })
-    }
-
-    fn end_array<W: ?Sized + io::Write>(&mut self, writer: &mut W) -> io::Result<()> {
-        self.open.pop();
-        self.array_values.pop();
-        writer.write_all(b" ]")
-    }
-}
+/// `writeValueAsBytes` with `INDENT_OUTPUT`: Jackson 2's `DefaultPrettyPrinter`, as every entry of the
+/// bundle is written — the server's name for [`crate::jackson_json::to_jackson_pretty_vec`].
+pub use crate::jackson_json::to_jackson_pretty_vec as jackson_pretty;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_pretty_printer_is_jackson_s_default_one() {
-        let value = serde_json::json!({
-            "a": [],
-            "b": {},
-            "c": [1, {"d": null, "e": [2.5, "x\u{1f}"]}],
-            "f": 1.0e7
-        });
-        let text = String::from_utf8(jackson_pretty(&value).expect("written")).expect("utf-8");
-        assert_eq!(
-            text,
-            "{\n  \"a\" : [ ],\n  \"b\" : { },\n  \"c\" : [ 1, {\n    \"d\" : null,\n    \"e\" : [ 2.5, \"x\\u001F\" ]\n  } ],\n  \"f\" : 1.0E7\n}"
-        );
-    }
 
     #[test]
     fn every_entry_is_listed_with_its_digest_and_a_withheld_section_with_its_reason() {

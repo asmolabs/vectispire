@@ -41,7 +41,9 @@ mod teams;
 mod threats;
 mod words;
 
-pub use account::{Enrolment, MyAccount, RequiredSecondFactor, SecondFactorPanel, grouped};
+pub use account::{
+    Enrolment, MyAccount, ReplacementForm, RequiredSecondFactor, SecondFactorPanel, grouped,
+};
 pub use account_requests::{PendingRequests, RequestAction, RequestTable, described};
 pub use accounts::{AccountAction, AccountTable, Accounts};
 pub use admin::{Confirm, Dialog, GrantEditor, Grantee, GrantsPanel, SecretOnce};
