@@ -7,12 +7,14 @@
 use super::security::OverviewCounts;
 use crate::api::ViolationView;
 use crate::compliance::summary::TargetPosture;
+use crate::scan::ScanStatus;
 use crate::scan_view::ScanRecord;
 use crate::scorecard::card::Names;
 use crate::target::{ScanTarget, TargetKind};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 use vectispire_kernel::text::java_strip;
 
 /// How many recent scans the page lists.
@@ -69,7 +71,7 @@ pub struct RecentScan {
     /// A repository's with the scan's branch — **the scan's, not the repository's**: a branch changed
     /// since must not relabel a finished scan. An image's alone.
     pub target_name: String,
-    pub status: String,
+    pub status: Lenient<ScanStatus>,
     pub findings_count: i32,
     pub error: Option<String>,
     pub created_at: Instant,

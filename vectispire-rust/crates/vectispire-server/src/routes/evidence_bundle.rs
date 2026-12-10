@@ -55,7 +55,8 @@ const IN_TOTO_PAYLOAD_TYPE: &str = "application/vnd.in-toto+json";
 const EXCEPTIONS: i64 = 500;
 
 fn pretty<T: Serialize>(value: &T) -> ApiResult<Vec<u8>> {
-    bundle::jackson_pretty(value).map_err(|e| ApiError::internal(&e))
+    vectispire_kernel::jackson_json::to_jackson_pretty_vec(value)
+        .map_err(|e| ApiError::internal(&e))
 }
 
 /// `evidence_retention_days`, its default when unreadable.
@@ -397,7 +398,7 @@ async fn attestations(
         let sbom = scans::sbom(&state.db, id).await?;
         let attested = AttestedScan {
             id,
-            status: &scan.status,
+            status: scan.status.as_str(),
             target_kind: target.map(|t| t.kind().wire_name()),
             target_name,
             branch: &scan.branch,

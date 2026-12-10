@@ -27,8 +27,9 @@ use vectispire_domain::owasp::coverage::{self, Evidence, Grid, Measurement};
 use vectispire_domain::report;
 use vectispire_domain::rules::Language;
 use vectispire_domain::sla::RemediationSla;
-use vectispire_domain::target::{RepositoryId, ScanTarget, TargetKind};
+use vectispire_domain::target::{ScanTarget, TargetKind};
 use vectispire_domain::triage_history::{Decision, ObservedIssue, RepositoryHistory, ScanHistory};
+use vectispire_kernel::ids::RepositoryId;
 use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_server::pdf;
 

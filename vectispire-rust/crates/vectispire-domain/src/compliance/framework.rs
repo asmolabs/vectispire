@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use vectispire_kernel::text::java_trim;
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// A framework, by its constant's name as Jackson writes it. Declaration order is the order the

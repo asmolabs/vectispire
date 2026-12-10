@@ -13,6 +13,7 @@ use crate::settings::{Setting, Snapshot};
 use crate::siem::SiemProtocol;
 use serde::{Deserialize, Serialize};
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// What kind of system an integration is: its key's first segment.

@@ -10,6 +10,7 @@ use crate::api::{Api, ApiFailure};
 use crate::app::use_lang;
 use crate::i18n::configuration::Words;
 use crate::i18n::{Lang, fill};
+use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_domain::role::Role;
@@ -115,7 +116,7 @@ pub fn RuleSets() -> Element {
     let l = use_lang()();
     let session = use_session();
     let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || Bearer::of(&session());
     let writes = session()
         .map(|s| s.role())
         .is_some_and(Role::can_write_governance);

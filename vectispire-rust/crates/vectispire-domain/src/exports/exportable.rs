@@ -8,6 +8,7 @@
 use crate::issue::{FindingType, IssueState, Severity, TriageStatus};
 use crate::target::ScanTarget;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::wire_enum;
 
 /// The columns of `t_issue` the exports read, as stored.
 #[derive(Debug, Clone, PartialEq)]

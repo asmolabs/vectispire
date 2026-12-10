@@ -7,9 +7,10 @@
 
 use vectispire_domain::mfa::CHALLENGES_PER_ACCOUNT;
 use vectispire_domain::role::Role;
-use vectispire_domain::session::{Assurance, SessionId};
+use vectispire_domain::session::Assurance;
+use vectispire_kernel::ids::SessionId;
 use vectispire_kernel::instant::{Duration, Instant};
-use vectispire_storage::mfa::{self, ChallengeOrigin, Replace};
+use vectispire_storage::mfa::{self, ChallengeOrigin, ProvedBy, Replace};
 use vectispire_storage::sessions::{self, Origin, Session};
 use vectispire_storage::{Database, fixtures, users};
 
@@ -176,6 +177,7 @@ async fn a_replacement_writes_only_over_the_proved_factor() {
     }
     let change = |proved: Option<&'static str>| Replace {
         proved_secret: proved,
+        proved_by: ProvedBy::TimeStep(11),
         sealed_secret: "sealed-new",
         sealed_codes: "codes-new",
         proved_step: 42,
@@ -281,4 +283,154 @@ async fn a_replacement_writes_only_over_the_proved_factor() {
             .as_deref(),
         Some("sealed-new")
     );
+}
+
+/// The current factor's proof is spent by the replacement's own statement, or not at all: a backup code read from
+/// a set another sign-in has since changed, a time code whose step was used meanwhile, a factor changed since —
+/// each refuses the swap **and leaves the codes as they were**. Spent in a write of its own beforehand, the backup
+/// code was gone even when the swap then answered 409.
+#[tokio::test]
+async fn the_proof_is_spent_by_the_swap_or_not_at_all() {
+    let db = migrated("replace_proof").await;
+    let ada = users::insert(&db, "ada", None, Role::User, "x", false, now())
+        .await
+        .expect("account");
+    assert!(
+        mfa::enable(&db, ada, "sealed-old", "codes-old", 10, now())
+            .await
+            .expect("enabled")
+    );
+    session(&db, ada, "ada-this", 0).await;
+    let change = |secret: Option<&'static str>, proved_by: ProvedBy<'static>| Replace {
+        proved_secret: secret,
+        proved_by,
+        sealed_secret: "sealed-new",
+        sealed_codes: "codes-new",
+        proved_step: 42,
+        keep_session: "ada-this",
+    };
+    let codes = |db: Database| async move {
+        mfa::factor(&db, ada)
+            .await
+            .expect("read")
+            .expect("row")
+            .backup_codes
+    };
+
+    for (secret, proved_by, why) in [
+        (
+            Some("sealed-old"),
+            ProvedBy::BackupCodes("codes-read-before-a-sign-in-spent-one"),
+            "the set changed since it was read",
+        ),
+        (
+            Some("sealed-elsewhere"),
+            ProvedBy::BackupCodes("codes-old"),
+            "the factor changed since the code was checked",
+        ),
+        (
+            Some("sealed-old"),
+            ProvedBy::TimeStep(10),
+            "the step was used meanwhile: a replay",
+        ),
+    ] {
+        assert_eq!(
+            mfa::replace(&db, ada, change(secret, proved_by), now())
+                .await
+                .expect("ran"),
+            None,
+            "{why}"
+        );
+        assert_eq!(
+            codes(db.clone()).await.as_deref(),
+            Some("codes-old"),
+            "{why}: nothing spent"
+        );
+    }
+
+    // The set as read, the secret as read: swapped, and the old set — the code with it — gone.
+    assert_eq!(
+        mfa::replace(
+            &db,
+            ada,
+            change(Some("sealed-old"), ProvedBy::BackupCodes("codes-old")),
+            now()
+        )
+        .await
+        .expect("ran"),
+        Some(0)
+    );
+    assert_eq!(codes(db.clone()).await.as_deref(), Some("codes-new"));
+    // The same backup code again: its set is no longer there.
+    assert_eq!(
+        mfa::replace(
+            &db,
+            ada,
+            change(Some("sealed-new"), ProvedBy::BackupCodes("codes-old")),
+            now()
+        )
+        .await
+        .expect("ran"),
+        None
+    );
+    // A time code past the last step used — the new one's 42 — swaps.
+    assert_eq!(
+        mfa::replace(
+            &db,
+            ada,
+            change(Some("sealed-new"), ProvedBy::TimeStep(43)),
+            now()
+        )
+        .await
+        .expect("ran"),
+        Some(0)
+    );
+}
+
+/// A try given back when the code was never compared — the key custody could not open the secret — and never
+/// below zero.
+#[tokio::test]
+async fn a_try_is_given_back_and_never_below_zero() {
+    let db = migrated("uncount").await;
+    let ada = users::insert(&db, "ada", None, Role::User, "x", false, now())
+        .await
+        .expect("account");
+    assert!(
+        mfa::remember_challenge(
+            &db,
+            "ada-challenge",
+            ada,
+            now() + Duration::minutes(5),
+            ORIGIN,
+            100,
+            now(),
+        )
+        .await
+        .expect("stored")
+    );
+    for expected in [1, 2] {
+        assert_eq!(
+            mfa::count_attempt(&db, "ada-challenge")
+                .await
+                .expect("counted"),
+            Some(expected)
+        );
+    }
+    mfa::uncount_attempt(&db, "ada-challenge")
+        .await
+        .expect("given back");
+    let attempts = || async {
+        mfa::challenge(&db, "ada-challenge")
+            .await
+            .expect("read")
+            .expect("challenge")
+            .attempts
+    };
+    assert_eq!(attempts().await, 1);
+    for _ in 0..3 {
+        mfa::uncount_attempt(&db, "ada-challenge")
+            .await
+            .expect("given back");
+    }
+    assert_eq!(attempts().await, 0);
 }

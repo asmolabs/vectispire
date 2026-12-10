@@ -18,15 +18,14 @@ use vectispire_domain::api::RepositorySummary;
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::siem::SecurityEventType;
-use vectispire_domain::target::{
-    ContainerId, RepositoryId, ScanTarget, redact_url, repository_display_name,
-};
+use vectispire_domain::target::{ScanTarget, redact_url, repository_display_name};
 use vectispire_domain::target_admin::{
     AlreadyRegistered, ContainerRequest, CredentialChoices, ImageSettings, NewUrl,
     RepositoryIdentity, RepositoryRequest, RepositorySettings, TargetInputError,
 };
 use vectispire_domain::target_view::ContainerSummary;
 use vectispire_domain::visibility::{NotVisible, Visibility};
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_storage::target_admin::{self as store, Deleted, Stamp};
 use vectispire_storage::targets;
 

@@ -15,6 +15,7 @@ use crate::target::TargetKind;
 use serde::{Deserialize, Serialize};
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::text::java_trim;
+use vectispire_kernel::wire_enum;
 
 /// The answer's cap — a component in a monorepo appears in thousands of scans. The cap is on the answer, not
 /// on the search, and it is said: a capped list read as complete is a wrong answer.

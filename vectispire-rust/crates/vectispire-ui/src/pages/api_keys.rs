@@ -13,6 +13,7 @@ use super::{Loaded, use_api};
 use crate::api::{Api, ApiFailure};
 use crate::app::use_lang;
 use crate::i18n::{Lang, Text, fill};
+use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_domain::api_key::ApiKeyScope;
@@ -207,7 +208,7 @@ pub fn ApiKeys() -> Element {
     let l = use_lang()();
     let session = use_session();
     let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || Bearer::of(&session());
     let mut keys = use_api(move |api, token| async move { api.api_keys(&token).await });
     let targets = use_api(move |api, token| async move { api.key_targets(&token).await });
     let mut error = use_signal(|| None::<String>);

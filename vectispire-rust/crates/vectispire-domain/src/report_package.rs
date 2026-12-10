@@ -15,10 +15,10 @@
 //! The zip around them is this build's `DocumentZip` (ARCHITECTURE.md, "Differences with Java").
 
 use crate::checklists::document_zip::{self, Entry};
-use crate::signing::DsseEnvelope;
 use serde::Serialize;
 use vectispire_kernel::digest::sha256_hex;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::signing::DsseEnvelope;
 
 pub const STATEMENT_V1: &str = "https://in-toto.io/Statement/v1";
 pub const PREDICATE_TYPE: &str = "https://vectispire.dev/report-provenance/v1";

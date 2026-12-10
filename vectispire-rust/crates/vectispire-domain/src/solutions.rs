@@ -323,7 +323,8 @@ impl ProjectDeletion {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
-    use crate::target::{RepositoryId, ScanTarget};
+    use crate::target::ScanTarget;
+    use vectispire_kernel::ids::RepositoryId;
 
     #[test]
     fn a_name_is_trimmed_as_java_trims_and_bounded_in_utf16_units() {

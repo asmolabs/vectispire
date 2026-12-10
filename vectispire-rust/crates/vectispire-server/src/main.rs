@@ -166,6 +166,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     stopping.cancel();
     vectispire_server::maintenance::stop(jobs, JOBS_GRACE).await;
+    // The changes whose clients went away, and every audit entry still being written — the jobs' just
+    // aborted included: they run on tasks the runtime would drop with the process, the entry with them.
+    vectispire_server::pipeline::drain(&state.work.tasks, TASKS_GRACE).await;
+    // The scanner containers a stopped scan left being removed, so none outlives the process unswept.
+    state.work.worker.settle(REMOVALS_GRACE).await;
     tracing::info!("stopped");
     Ok(())
 }
@@ -174,6 +179,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(35);
 /// How long the background jobs' supervisors are waited for after that.
 const JOBS_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
+/// How long the detached changes and the audit appends are waited for after that.
+const TASKS_GRACE: std::time::Duration = std::time::Duration::from_secs(15);
+/// How long the built-in worker's container removals are waited for after that.
+const REMOVALS_GRACE: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// `vectispire migrate`: its log on standard output, a line per step, timestamped; the libraries' own
 /// warnings on standard error. Exits 0 when the target is converted, 2 when nothing was written (a

@@ -1,7 +1,8 @@
 //! Agents (`t_agent`) and the integration keys they authenticate with (`t_api_key`).
 
 use crate::{Database, Result, StorageError, flag, on};
-use vectispire_domain::agent::{self, AgentId, Executors};
+use vectispire_domain::agent::{self, Executors};
+use vectispire_kernel::ids::AgentId;
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::text::truncate_utf16;
 

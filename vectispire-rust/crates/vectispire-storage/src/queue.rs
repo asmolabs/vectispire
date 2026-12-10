@@ -2,9 +2,9 @@
 //! by `claimed_by` (the worker's id), with a lease that lapses unless renewed.
 
 use crate::{Database, Result, StorageError, on};
-use vectispire_domain::agent::AgentId;
 use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::task::ImageReference;
+use vectispire_kernel::ids::AgentId;
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::text::truncate_utf16;
 

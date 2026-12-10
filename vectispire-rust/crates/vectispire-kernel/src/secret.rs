@@ -7,6 +7,7 @@
 //! `String`, so one `tracing::debug!(?body)` put them in a log. A field typed `Secret` cannot be printed.
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use sha2::{Digest, Sha256};
 use std::fmt;
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
@@ -19,13 +20,24 @@ use zeroize::Zeroizing;
 /// carries one keeps its JSON, so the agent protocol and the CI/CD API are unchanged.
 ///
 /// **`Clone`**, because the types that hold one are cloned where the value is still needed twice: the
-/// interface's forms keep what was typed in a signal and hand out copies, a task's credential is handed to
-/// the clone and kept for the redaction of its output, a request body is moved to a detached task. Each copy
-/// is a `Secret` of its own and is wiped when it drops.
+/// interface's session hands its token to each request, a task's credential is handed to the clone and kept
+/// for the redaction of its output, a request body is moved to a detached task. Each copy is a `Secret` of its
+/// own and is wiped when it drops.
 ///
-/// **`PartialEq` compares in constant time** (the length aside): a comparison that stops at the first
+/// **In the browser, a secret is a `Secret` from the moment a form is sent — not while it is typed.** The
+/// input's value lives in the DOM, and `oninput` hands the page a fresh `String` per keystroke from
+/// JavaScript's own string: the interface's form signals hold that `String` until the submit wraps it, since a
+/// `Secret` in the signal would wipe one copy of several nobody can wipe. What is printable is the typed text
+/// in a signal; every struct and payload that carries it on (`ReplacementForm`, `SshKeyRequest`,
+/// `LoginRequest`…) holds a `Secret`, and the interface's `tests/secrets_redacted.rs` checks them.
+///
+/// **`PartialEq` compares in constant time**, through [`Secret::matches`]: a comparison that stops at the first
 /// differing byte tells whoever times it how much of a guess was right.
-#[derive(Clone, Default)]
+///
+/// **No `Default`.** An empty secret stood for "none" — an unreadable seal opened to `""`, a page with no
+/// session sent `Bearer ` — and an empty value is a value: a caller that means "absent" says
+/// `Option<Secret>` (or an enum naming why), and the compiler makes the next reader handle it.
+#[derive(Clone)]
 pub struct Secret(Zeroizing<String>);
 
 impl Secret {
@@ -43,6 +55,20 @@ impl Secret {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    /// Whether `presented` is this secret — **the one constant-time comparison of the workspace**, the one a
+    /// webhook's token, its signature and every `==` between two secrets go through.
+    ///
+    /// The SHA-256 digests of both are compared with `subtle`, not the bytes: `subtle` compares two slices of
+    /// different lengths by answering `false` at once, which would time the stored secret's length for an
+    /// anonymous caller. Two digests are always 32 bytes, so the time depends on neither length nor on where
+    /// the first difference is — what Java's `MessageDigest.isEqual` promised the webhook check.
+    #[must_use]
+    pub fn matches(&self, presented: &str) -> bool {
+        let expected = Sha256::digest(self.0.as_bytes());
+        let presented = Sha256::digest(presented.as_bytes());
+        bool::from(expected.as_slice().ct_eq(presented.as_slice()))
     }
 }
 
@@ -66,7 +92,7 @@ impl fmt::Debug for Secret {
 
 impl PartialEq for Secret {
     fn eq(&self, other: &Self) -> bool {
-        bool::from(self.0.as_bytes().ct_eq(other.0.as_bytes()))
+        self.matches(other.expose())
     }
 }
 
@@ -85,8 +111,12 @@ impl<'de> Deserialize<'de> for Secret {
 }
 
 /// Asserts that `{:?}` of `value` does not contain `secret` — the check every type holding one passes, in its
-/// own crate's tests. Public (not `cfg(test)`) so that the server's, the storage's, the agent's and the
-/// interface's tests reach it; it panics, so it is for tests only.
+/// own crate's tests. Public (not `cfg(test)`) because those tests are other crates': the domain's
+/// `tests/secrets_redacted.rs` (every wire type), crypto's keys and tokens, and the interface's
+/// `tests/secrets_redacted.rs` (its forms and its session). The server, the agent and the scanning library
+/// keep their own secrets in `Secret` fields under a derived `Debug`, redacted by the type, and do not call it
+/// today; a type there that printed one some other way would be checked with this, in its crate. It panics,
+/// so it is for tests only.
 ///
 /// # Panics
 /// When the secret is printed.
@@ -117,6 +147,11 @@ mod tests {
         assert_eq!(back, secret);
         assert_ne!(back, Secret::new("hunter2-hunter3"));
         assert_ne!(back, Secret::new("hunter2"));
+        assert!(secret.matches(TYPED));
+        assert!(!secret.matches("hunter2-hunter3"));
+        assert!(!secret.matches(""));
+        assert!(!Secret::new("").matches(TYPED));
+        assert!(Secret::new("").matches(""));
         assert_redacted(&Some(secret), TYPED);
     }
 

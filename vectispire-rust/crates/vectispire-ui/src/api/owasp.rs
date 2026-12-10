@@ -2,11 +2,11 @@
 //! repository's model-written report.
 
 use super::{Api, ApiResult};
+use crate::session::Bearer;
 use vectispire_domain::compliance::soa::{Declaration, DeclarationRequest};
 use vectispire_domain::owasp::coverage::DeclaredGrid;
 use vectispire_domain::owasp::review::Report;
 use vectispire_domain::owasp::weekly::WeeklyCoverage;
-use vectispire_kernel::secret::Secret;
 
 /// What a grid is computed over: the reader's estate, or one project or solution of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -32,7 +32,7 @@ impl OwaspScope {
 impl Api {
     pub async fn owasp_coverage(
         &self,
-        token: &Secret,
+        token: &Bearer,
         scope: OwaspScope,
     ) -> ApiResult<DeclaredGrid> {
         self.get(
@@ -44,7 +44,7 @@ impl Api {
 
     pub async fn owasp_weekly(
         &self,
-        token: &Secret,
+        token: &Bearer,
         scope: OwaspScope,
     ) -> ApiResult<WeeklyCoverage> {
         self.get(
@@ -57,7 +57,7 @@ impl Api {
     /// The grid as the server writes its CSV, in `language` (`en` or `fr`).
     pub async fn owasp_csv(
         &self,
-        token: &Secret,
+        token: &Bearer,
         scope: OwaspScope,
         language: &str,
     ) -> ApiResult<String> {
@@ -73,7 +73,7 @@ impl Api {
 
     pub async fn declare_owasp(
         &self,
-        token: &Secret,
+        token: &Bearer,
         category: &str,
         request: &DeclarationRequest,
     ) -> ApiResult<Declaration> {
@@ -85,7 +85,7 @@ impl Api {
         .await
     }
 
-    pub async fn owasp_report(&self, token: &Secret, repository: i64) -> ApiResult<Report> {
+    pub async fn owasp_report(&self, token: &Bearer, repository: i64) -> ApiResult<Report> {
         self.get(
             &format!("/api/v1/repositories/{repository}/owasp-review"),
             token,
@@ -93,7 +93,7 @@ impl Api {
         .await
     }
 
-    pub async fn request_owasp_report(&self, token: &Secret, repository: i64) -> ApiResult<Report> {
+    pub async fn request_owasp_report(&self, token: &Bearer, repository: i64) -> ApiResult<Report> {
         self.post(
             &format!("/api/v1/repositories/{repository}/owasp-review"),
             &serde_json::json!({}),

@@ -10,6 +10,7 @@ use crate::target::ScanTarget;
 use crate::visibility::Visibility;
 use serde::Serialize;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::wire_enum;
 
 /// The latest runs a list answers without a window.
 pub const LISTED: i64 = 200;
@@ -587,7 +588,7 @@ pub fn purged(run: &RunRow) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::target::RepositoryId;
+    use vectispire_kernel::ids::RepositoryId;
 
     #[test]
     fn a_digest_is_sha256_hex_a_prefix_accepted() {

@@ -53,8 +53,8 @@ use crate::executor::{Assignment, ExecutionError, Executor, Probe, Supplies};
 use docker::Docker;
 use kubernetes::KubernetesExecutor;
 use runner::ContainerExecutor;
-use vectispire_domain::agent::AgentId;
 use vectispire_domain::scan_artifacts::ScanArtifacts;
+use vectispire_kernel::ids::AgentId;
 
 /// The executor the configuration chose, once at start — Java's `ExecutorChoice`.
 #[derive(Debug)]

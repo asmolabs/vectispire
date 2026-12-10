@@ -17,6 +17,7 @@ use super::InvalidReport;
 use super::safe_xml::{self, Budget, Element, Handler};
 use super::zip::{Archive, Counter, Header, Unreadable};
 use vectispire_kernel::text::{java_strip, truncate_utf16};
+use vectispire_kernel::wire_enum;
 
 pub const MAX_SUITE_NAME: usize = 500;
 pub const MAX_SUITES: usize = 20_000;

@@ -11,7 +11,8 @@
 use crate::{Database, InTransaction, Result, on, within};
 use std::collections::BTreeMap;
 use vectispire_domain::rule_set::{AcceptedSet, ActiveSet, RuleSetSummary};
-use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_kernel::instant::Instant;
 
 /// The columns a listing shows.

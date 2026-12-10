@@ -25,7 +25,8 @@ use vectispire_domain::license_policy;
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::query_param;
 use vectispire_domain::scorecard::{self, BadgeState, Counts, SecurityGrade};
-use vectispire_domain::target::{RepositoryId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
+use vectispire_kernel::ids::RepositoryId;
 use vectispire_storage::scorecard as store;
 
 /// `GET /api/v1/scorecards/badges/{token}.svg`.

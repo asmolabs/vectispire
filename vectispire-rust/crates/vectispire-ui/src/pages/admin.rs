@@ -6,6 +6,7 @@ use super::{Loaded, use_api};
 use crate::api::Api;
 use crate::focus::Trap;
 use crate::i18n::{Lang, Text};
+use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_domain::api_key_admin::KeyTargets;
@@ -239,7 +240,7 @@ pub fn GrantsPanel(
     let l = lang;
     let session = use_session();
     let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || Bearer::of(&session());
     let loaded = use_api(move |api, token| async move {
         let held = match grantee {
             Grantee::Account(id) => api.account_grants(&token, id).await,

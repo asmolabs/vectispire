@@ -10,6 +10,7 @@ use super::{Loaded, failure_text, use_api};
 use crate::api::Api;
 use crate::i18n::access::AccessWords;
 use crate::i18n::{Lang, Text, fill};
+use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_domain::account_requests::{AccountRequestView, RequestKind};
@@ -111,7 +112,7 @@ pub fn PendingRequests(
     let l = lang;
     let session = use_session();
     let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || Bearer::of(&session());
     let mut requests = use_api(move |api, token| {
         let _ = generation;
         async move { api.account_requests(&token).await }

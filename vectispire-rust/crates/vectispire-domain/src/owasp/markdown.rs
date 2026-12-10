@@ -13,6 +13,7 @@ use super::coverage::category;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// What a block is. Deliberately few: this is a report, not a document format.

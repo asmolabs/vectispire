@@ -6,7 +6,7 @@
 //! would start a restricted reader's second page among targets they may not see. What a row carries
 //! beyond its own columns — its project's name, its languages — is read for the page's rows only.
 
-use crate::{Database, Result, flag, on, settings};
+use crate::{Database, Result, flag, narrowing, on, settings};
 use sqlx::QueryBuilder;
 use std::collections::{BTreeSet, HashMap};
 use vectispire_domain::api::{LastScan, RepositorySummary};
@@ -14,11 +14,12 @@ use vectispire_domain::paging::ListWindow;
 use vectispire_domain::rules::Language;
 use vectispire_domain::schedule::{self, DEFAULT_INTERVAL_SETTING, Schedulable};
 use vectispire_domain::target::{
-    ContainerId, RepositoryId, ScanTarget, image_display_name, redact_url, repository_display_name,
+    ScanTarget, image_display_name, redact_url, repository_display_name,
 };
 use vectispire_domain::target_names::TargetNames;
 use vectispire_domain::target_view::{ContainerSummary, image_reference};
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_kernel::text::java_trim;
 
@@ -67,6 +68,48 @@ struct ContainerRow {
     last_scheduled_scan_at: Option<time::OffsetDateTime>,
 }
 
+/// Which rows a target list reads.
+#[derive(Clone, Copy)]
+enum Rows<'a> {
+    /// What the visibility permits, by id — all of it, or one window of it. The visibility is in the
+    /// statement, so the window counts the caller's rows, never the estate's.
+    Visible(&'a Visibility, Option<ListWindow>),
+    /// One target by id, the caller's visibility already asked.
+    One(i64),
+}
+
+impl Rows<'_> {
+    /// `where … order by id [limit ? offset ?]`, the predicate built by `narrow` from the visible set.
+    fn clause(self, narrow: fn(&str, &BTreeSet<ScanTarget>) -> String) -> String {
+        match self {
+            Self::One(_) => "where id = ?".to_owned(),
+            Self::Visible(visible, window) => {
+                let filter = visible
+                    .as_filter()
+                    .map(|targets| format!("where {}", narrow("id", targets)))
+                    .unwrap_or_default();
+                let window = if window.is_some() {
+                    " limit ? offset ?"
+                } else {
+                    ""
+                };
+                format!("{filter} order by id{window}")
+            }
+        }
+    }
+
+    /// The values the clause's `?` stand for, in order.
+    fn binds(self) -> Vec<i64> {
+        match self {
+            Self::One(id) => vec![id],
+            Self::Visible(_, Some(window)) => {
+                vec![i64::from(window.limit()), i64::from(window.offset())]
+            }
+            Self::Visible(_, None) => Vec::new(),
+        }
+    }
+}
+
 /// The repositories `visible` permits, by id, all of them or one window.
 pub async fn list_repositories(
     db: &Database,
@@ -76,32 +119,74 @@ pub async fn list_repositories(
     if visible.is_empty() {
         return Ok(Vec::new());
     }
-    let rows: Vec<RepositoryRow> = on!(db, |pool, engine| {
+    repositories(db, Rows::Visible(visible, window)).await
+}
+
+/// The images `visible` permits, by id, all of them or one window.
+pub async fn list_containers(
+    db: &Database,
+    visible: &Visibility,
+    window: Option<ListWindow>,
+) -> Result<Vec<ContainerSummary>> {
+    if visible.is_empty() {
+        return Ok(Vec::new());
+    }
+    containers(db, Rows::Visible(visible, window)).await
+}
+
+/// One repository as the list shows it — built by the list's own code from its own row, so what a filing
+/// or a change answers is exactly the row the inventory will show; a repository `visible` does not permit
+/// is absent.
+pub async fn repository_summary(
+    db: &Database,
+    visible: &Visibility,
+    id: RepositoryId,
+) -> Result<Option<RepositorySummary>> {
+    if !visible.permits(ScanTarget::Repository(id)) {
+        return Ok(None);
+    }
+    Ok(repositories(db, Rows::One(id.0)).await?.into_iter().next())
+}
+
+/// One image as the list shows it.
+pub async fn container_summary(
+    db: &Database,
+    visible: &Visibility,
+    id: ContainerId,
+) -> Result<Option<ContainerSummary>> {
+    if !visible.permits(ScanTarget::Container(id)) {
+        return Ok(None);
+    }
+    Ok(containers(db, Rows::One(id.0)).await?.into_iter().next())
+}
+
+async fn repositories(db: &Database, which: Rows<'_>) -> Result<Vec<RepositorySummary>> {
+    let page: Vec<RepositoryRow> = on!(db, |pool, engine| {
         let sql = format!(
             "select id, name, url, branch, sub_path, tier, project_id, scan_interval_minutes, scan_cron,
                     {} as scan_manual_only, required_agent_label, ssh_key_id, https_token_id, last_scheduled_scan_at
-               from t_repository order by id",
-            engine.flag("scan_manual_only")
+               from t_repository {}",
+            engine.flag("scan_manual_only"),
+            which.clause(narrowing::repositories_in)
         );
-        sqlx::query_as::<_, RepositoryRow>(sqlx::AssertSqlSafe(sql))
-            .fetch_all(pool)
-            .await?
+        let text = engine.sql(&sql);
+        let mut query = sqlx::query_as::<_, RepositoryRow>(&text);
+        for value in which.binds() {
+            query = query.bind(value);
+        }
+        query.fetch_all(pool).await?
     });
-    let permitted: Vec<RepositoryRow> = rows
-        .into_iter()
-        .filter(|r| visible.permits(ScanTarget::Repository(RepositoryId(r.id))))
-        .collect();
-    let page = cut(permitted, window);
     if page.is_empty() {
         return Ok(Vec::new());
     }
 
-    let open = open_per_target(db, "repo_id").await?;
-    let latest = latest_scan_per_target(db, "repo_id").await?;
+    // Every aggregate is asked for the page's rows only: what a hidden repository holds — its open
+    // issues, its last scan, its languages — is its own, and the estate's is no business of one page.
+    let ids: Vec<i64> = page.iter().map(|r| r.id).collect();
+    let open = open_per_target(db, TargetColumn::Repository, &ids).await?;
+    let latest = latest_scan_per_target(db, TargetColumn::Repository, &ids).await?;
     let projects = project_names(db, page.iter().filter_map(|r| r.project_id)).await?;
-    // Asked for the page's rows only: which languages a hidden repository is written in is as much
-    // its own as its findings.
-    let languages = detected_languages(db, &page.iter().map(|r| r.id).collect::<Vec<_>>()).await?;
+    let languages = detected_languages(db, &ids).await?;
     let default_interval = default_interval(db).await?;
     Ok(page
         .into_iter()
@@ -139,37 +224,29 @@ pub async fn list_repositories(
         .collect())
 }
 
-/// The images `visible` permits, by id, all of them or one window.
-pub async fn list_containers(
-    db: &Database,
-    visible: &Visibility,
-    window: Option<ListWindow>,
-) -> Result<Vec<ContainerSummary>> {
-    if visible.is_empty() {
-        return Ok(Vec::new());
-    }
-    let rows: Vec<ContainerRow> = on!(db, |pool, engine| {
+async fn containers(db: &Database, which: Rows<'_>) -> Result<Vec<ContainerSummary>> {
+    let page: Vec<ContainerRow> = on!(db, |pool, engine| {
         let sql = format!(
             "select id, registry, image_name, tag, tier, project_id, scan_interval_minutes, scan_cron,
                     {} as scan_manual_only, required_agent_label, last_scheduled_scan_at
-               from t_container order by id",
-            engine.flag("scan_manual_only")
+               from t_container {}",
+            engine.flag("scan_manual_only"),
+            which.clause(narrowing::containers_in)
         );
-        sqlx::query_as::<_, ContainerRow>(sqlx::AssertSqlSafe(sql))
-            .fetch_all(pool)
-            .await?
+        let text = engine.sql(&sql);
+        let mut query = sqlx::query_as::<_, ContainerRow>(&text);
+        for value in which.binds() {
+            query = query.bind(value);
+        }
+        query.fetch_all(pool).await?
     });
-    let permitted: Vec<ContainerRow> = rows
-        .into_iter()
-        .filter(|c| visible.permits(ScanTarget::Container(ContainerId(c.id))))
-        .collect();
-    let page = cut(permitted, window);
     if page.is_empty() {
         return Ok(Vec::new());
     }
 
-    let open = open_per_target(db, "container_id").await?;
-    let latest = latest_scan_per_target(db, "container_id").await?;
+    let ids: Vec<i64> = page.iter().map(|c| c.id).collect();
+    let open = open_per_target(db, TargetColumn::Container, &ids).await?;
+    let latest = latest_scan_per_target(db, TargetColumn::Container, &ids).await?;
     let projects = project_names(db, page.iter().filter_map(|c| c.project_id)).await?;
     let default_interval = default_interval(db).await?;
     Ok(page
@@ -204,42 +281,6 @@ pub async fn list_containers(
         .collect())
 }
 
-/// One repository as the list shows it — read through the list, so what a filing or a change answers is
-/// exactly the row the inventory will show, and the visibility decides it the same way.
-pub async fn repository_summary(
-    db: &Database,
-    visible: &Visibility,
-    id: RepositoryId,
-) -> Result<Option<RepositorySummary>> {
-    let only = visible
-        .clone()
-        .and(Visibility::only([ScanTarget::Repository(id)]));
-    Ok(list_repositories(db, &only, None).await?.into_iter().next())
-}
-
-/// One image as the list shows it.
-pub async fn container_summary(
-    db: &Database,
-    visible: &Visibility,
-    id: ContainerId,
-) -> Result<Option<ContainerSummary>> {
-    let only = visible
-        .clone()
-        .and(Visibility::only([ScanTarget::Container(id)]));
-    Ok(list_containers(db, &only, None).await?.into_iter().next())
-}
-
-fn cut<T>(rows: Vec<T>, window: Option<ListWindow>) -> Vec<T> {
-    match window {
-        Some(window) => rows
-            .into_iter()
-            .skip(window.offset() as usize)
-            .take(window.limit() as usize)
-            .collect(),
-        None => rows,
-    }
-}
-
 /// The installation's default rescan interval (`scan_default_interval_days`): no row is the catalogue's
 /// week, `0` is none.
 pub async fn default_interval(db: &Database) -> Result<Duration> {
@@ -250,38 +291,58 @@ pub async fn default_interval(db: &Database) -> Result<Duration> {
     ))
 }
 
-/// Open issues per target, counted for the estate in one grouped query.
-async fn open_per_target(db: &Database, column: &'static str) -> Result<HashMap<i64, i64>> {
-    let rows: Vec<(i64, i64)> = on!(db, |pool, engine| {
-        let sql = format!(
-            "select {column}, {} from t_issue where state = 'open' and {column} is not null group by {column}",
-            engine.as_bigint("count(id)")
-        );
-        sqlx::query_as(sqlx::AssertSqlSafe(sql))
-            .fetch_all(pool)
-            .await?
-    });
-    Ok(rows.into_iter().collect())
+/// The open issues of each of `targets` (ids in `column`), counted in grouped queries over those ids
+/// only. A target with none is absent.
+pub async fn open_per_target(
+    db: &Database,
+    column: TargetColumn,
+    targets: &[i64],
+) -> Result<HashMap<i64, i64>> {
+    let column = column.name();
+    let mut open = HashMap::new();
+    // `chunks` yields no empty batch: no `in ()`, which is the whole estate on some engines.
+    for batch in targets.chunks(BATCH) {
+        let rows: Vec<(i64, i64)> = on!(db, |pool, engine| {
+            let mut query = QueryBuilder::new(format!(
+                "select {column}, {} from t_issue where state = 'open' and {column} in (",
+                engine.as_bigint("count(id)")
+            ));
+            let mut list = query.separated(", ");
+            for id in batch {
+                list.push_bind(*id);
+            }
+            query.push(format!(") group by {column}"));
+            query.build_query_as().fetch_all(pool).await?
+        });
+        open.extend(rows);
+    }
+    Ok(open)
 }
 
-/// Each target's latest scan — the highest id, not the latest instant: two scans created at one
-/// instant would otherwise list the target twice.
-async fn latest_scan_per_target(
+/// The latest scan of each of `targets` — the highest id, not the latest instant: two scans created at
+/// one instant would otherwise list the target twice. Read for those ids only.
+pub async fn latest_scan_per_target(
     db: &Database,
-    column: &'static str,
+    column: TargetColumn,
+    targets: &[i64],
 ) -> Result<HashMap<i64, LastScan>> {
-    let rows: Vec<LatestScanRow> = on!(db, |pool, _engine| {
-        let sql = format!(
-            "select s.{column} as target_id, s.id, s.status, s.created_at, s.error from t_scan s
-              where s.{column} is not null and s.id = (select max(l.id) from t_scan l where l.{column} = s.{column})"
-        );
-        sqlx::query_as::<_, LatestScanRow>(sqlx::AssertSqlSafe(sql))
-            .fetch_all(pool)
-            .await?
-    });
-    Ok(rows
-        .into_iter()
-        .map(|row| {
+    let column = column.name();
+    let mut latest = HashMap::new();
+    for batch in targets.chunks(BATCH) {
+        let rows: Vec<LatestScanRow> = on!(db, |pool, _engine| {
+            let mut query = QueryBuilder::new(format!(
+                "select s.{column} as target_id, s.id, s.status, s.created_at, s.error from t_scan s
+                  where s.id = (select max(l.id) from t_scan l where l.{column} = s.{column})
+                    and s.{column} in ("
+            ));
+            let mut list = query.separated(", ");
+            for id in batch {
+                list.push_bind(*id);
+            }
+            query.push(")");
+            query.build_query_as().fetch_all(pool).await?
+        });
+        latest.extend(rows.into_iter().map(|row| {
             (
                 row.target_id,
                 LastScan {
@@ -291,8 +352,26 @@ async fn latest_scan_per_target(
                     error: row.error,
                 },
             )
-        })
-        .collect())
+        }));
+    }
+    Ok(latest)
+}
+
+/// The column a per-target table names a target by — a closed set, so nothing a caller sends reaches
+/// the statement's text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetColumn {
+    Repository,
+    Container,
+}
+
+impl TargetColumn {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Repository => "repo_id",
+            Self::Container => "container_id",
+        }
+    }
 }
 
 /// `Solution / Project` for each project id that exists — `TargetNaming.projectNames`.

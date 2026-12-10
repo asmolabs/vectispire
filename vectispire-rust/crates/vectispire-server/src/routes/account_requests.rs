@@ -110,7 +110,10 @@ pub async fn list(
     let every = store::pending(&state.db).await?;
     let total = every.len() as u64;
     Ok(Json(AccountRequestListing {
-        requests: window.map_or_else(|| every.clone(), |window| window.cut(&every)),
+        requests: match window {
+            Some(window) => window.cut(&every),
+            None => every,
+        },
         total,
     }))
 }

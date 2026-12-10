@@ -184,12 +184,13 @@ async fn counts(state: &AppState) -> Result<Counts, DigestFailure> {
 }
 
 /// The task, for the life of the process: offered at start, then hourly.
-pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
+pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(INTERVAL);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tick.tick().await;
+            pulse.beat(tick.period());
             run_once(&state).await;
         }
     })

@@ -2251,7 +2251,7 @@ const SIGNED_BY_AN_OLDER_AGENT: &str =
 async fn a_sealing_key_is_believed_only_signed_by_the_pinned_key_and_never_older() {
     use vectispire_crypto::sealing::{KeyPair, sign_announcement};
     let app = App::new("agent_sealing_key").await;
-    let agent_id = vectispire_domain::agent::AgentId(AGENT.parse().expect("uuid"));
+    let agent_id = vectispire_kernel::ids::AgentId(AGENT.parse().expect("uuid"));
     let announce = |key: &str, generation: i64, signature: Option<&str>| {
         json!({"public_key": key, "generation": generation, "signature": signature}).to_string()
     };
@@ -2477,7 +2477,7 @@ impl App {
     }
 
     async fn announce_sealing_key(&self, key: &str, sealing: &vectispire_crypto::sealing::KeyPair) {
-        let agent = vectispire_domain::agent::AgentId(AGENT.parse().expect("uuid"));
+        let agent = vectispire_kernel::ids::AgentId(AGENT.parse().expect("uuid"));
         let signature =
             vectispire_crypto::sealing::sign_announcement(SEED, agent, 5, sealing.public_key())
                 .expect("signature");
@@ -3962,7 +3962,10 @@ async fn the_pipeline_wraps_the_router_the_binary_serves() {
         );
     }
 
-    fn panics_at_once(_: ()) -> tokio::task::JoinHandle<()> {
+    fn panics_at_once(
+        _: (),
+        _: vectispire_server::maintenance::Pulse,
+    ) -> tokio::task::JoinHandle<()> {
         tokio::spawn(async { std::panic::panic_any("a turn went wrong") })
     }
     let stop = tokio_util::sync::CancellationToken::new();

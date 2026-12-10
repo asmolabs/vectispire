@@ -14,6 +14,7 @@ use crate::scan_view::ScanRecord;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::wire_enum;
 
 pub const CONTEXT: &str = "https://openvex.dev/ns/v0.2.0";
 

@@ -9,6 +9,7 @@ use crate::integrations::Integration;
 use serde::{Deserialize, Serialize};
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::text::{java_strip, java_trim};
+use vectispire_kernel::wire_enum;
 
 /// The widths of `t_issue_ticket`'s provider, key and URL columns.
 const MAX_PROVIDER_LENGTH: usize = 32;

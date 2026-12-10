@@ -23,6 +23,7 @@ use std::collections::BTreeSet;
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::secret::Secret;
 use vectispire_kernel::text::java_trim;
+use vectispire_kernel::wire_enum;
 
 /// `t_forge_connection.name`'s width.
 pub const NAME_LENGTH: usize = 255;
@@ -799,7 +800,7 @@ pub struct ForgeConnectionView {
     pub forge_version: Option<String>,
     pub probed_at: Instant,
     /// `current`, `previous_key` or `unreadable`.
-    pub encryption_state: crate::credentials::EncryptionState,
+    pub encryption_state: vectispire_kernel::encryption::EncryptionState,
     pub state: ConnectionState,
     /// The registry's key of its forge: what a governor switches to resume a suspended connection.
     pub integration: String,
@@ -816,7 +817,7 @@ impl ForgeConnectionView {
     #[must_use]
     pub fn of(
         connection: &StoredConnection,
-        encryption_state: crate::credentials::EncryptionState,
+        encryption_state: vectispire_kernel::encryption::EncryptionState,
         enabled: bool,
         last_discovery: Option<discovery::ForgeDiscoveryView>,
         imported_targets: i64,

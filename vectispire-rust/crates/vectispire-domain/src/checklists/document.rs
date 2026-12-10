@@ -251,7 +251,8 @@ pub fn seen_by(
     visibility: &crate::visibility::Visibility,
     narrowed_by_credential: bool,
 ) -> bool {
-    use crate::target::{RepositoryId, ScanTarget};
+    use crate::target::ScanTarget;
+    use vectispire_kernel::ids::RepositoryId;
     match carried {
         None => *visibility == crate::visibility::Visibility::Everything && !narrowed_by_credential,
         Some(ids) => ids

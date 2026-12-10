@@ -1337,3 +1337,158 @@ async fn futures_join<F: std::future::Future<Output = Reply>>(
     .await;
     done.into_iter().flatten().collect()
 }
+
+/// The inventory pages in the statement after the visibility (`storage::targets`): for a reader who sees
+/// part of the estate, every page — repositories and images, more of each than one page — is the slice of
+/// the estate's list as an administrator reads it, filtered to the reader's grants, then cut; and the
+/// whole list is that filtered list, its length the reader's total. A page cut before the visibility
+/// would come back short and start among targets the reader may not see.
+#[tokio::test]
+async fn a_restricted_reader_pages_through_what_it_sees_and_nothing_else() {
+    let app = App::new("visible_pages").await;
+    let reader = fixtures::scalar(&app.db, "select id from t_user where username = 'reader'")
+        .await
+        .expect("reader");
+    vectispire_storage::settings::put(&app.db, "target_visibility", "assigned")
+        .await
+        .expect("assigned");
+    let mut repositories = Vec::new();
+    for i in 0..7 {
+        repositories.push(
+            app.filed(json!({"url": format!("https://git.example/org/page{i}.git")}))
+                .await,
+        );
+    }
+    let mut images = Vec::new();
+    for i in 0..5 {
+        images.push(
+            fixtures::container(&app.db, &format!("registry.example/page{i}"), "1.0")
+                .await
+                .expect("image"),
+        );
+    }
+    for (n, (repository, container)) in repositories
+        .iter()
+        .map(|r| (Some(*r), None))
+        .chain(images.iter().map(|c| (None, Some(*c))))
+        .enumerate()
+    {
+        for k in 0..(n % 3) {
+            let fingerprint = format!("page-{n}-{k}");
+            fixtures::backlog_issue(
+                &app.db,
+                &BacklogIssue {
+                    repository,
+                    container,
+                    fingerprint: &fingerprint,
+                    kind: "vulnerability",
+                    severity: Some("high"),
+                    identifier: "CVE-2026-0002",
+                    package_name: None,
+                    file_path: None,
+                    owasp_category: None,
+                    kev: false,
+                    direct: None,
+                    epss: None,
+                    triage_status: "to_review",
+                    state: "open",
+                    first_seen_at: now(),
+                    last_seen_at: now(),
+                    resolved_at: None,
+                },
+            )
+            .await
+            .expect("issue");
+            fixtures::history_scan(
+                &app.db,
+                &HistoryScan {
+                    repository,
+                    container,
+                    status: "completed",
+                    created_at: now(),
+                    sbom: None,
+                    examined_types: None,
+                    plugin_steps: None,
+                    version: None,
+                    detected_languages: Some("java,rust"),
+                },
+            )
+            .await
+            .expect("scan");
+        }
+    }
+    let granted_repositories = [0, 2, 3, 5, 6].map(|i| repositories[i]);
+    let granted_images = [1, 3, 4].map(|i| images[i]);
+    for id in granted_repositories {
+        fixtures::grant(&app.db, Some(reader), None, "repository", id)
+            .await
+            .expect("grant");
+    }
+    for id in granted_images {
+        fixtures::grant(&app.db, Some(reader), None, "container", id)
+            .await
+            .expect("grant");
+    }
+
+    for (path, granted) in [
+        ("/api/v1/repositories", &granted_repositories[..]),
+        ("/api/v1/containers", &granted_images[..]),
+    ] {
+        let estate = app.admin(Method::GET, path, None).await;
+        assert_eq!(estate.status, StatusCode::OK, "{}", estate.body);
+        let filtered: Vec<Value> = estate
+            .body
+            .as_array()
+            .expect("a list")
+            .iter()
+            .filter(|row| granted.contains(&row["id"].as_i64().expect("id")))
+            .cloned()
+            .collect();
+        assert_eq!(
+            filtered.len(),
+            granted.len(),
+            "{path}: the estate holds every grant"
+        );
+        assert!(
+            filtered
+                .iter()
+                .any(|row| row["openIssues"].as_i64() > Some(0))
+                && filtered.iter().any(|row| !row["lastScan"].is_null()),
+            "{path}: the rows carry their aggregates"
+        );
+
+        let whole = app.call(Method::GET, path, Some(&app.reader), None).await;
+        assert_eq!(whole.status, StatusCode::OK, "{}", whole.body);
+        assert_eq!(
+            whole.body,
+            Value::Array(filtered.clone()),
+            "{path}: the whole list"
+        );
+
+        for limit in [1, 2] {
+            let mut offset = 0;
+            loop {
+                let page = app
+                    .call(
+                        Method::GET,
+                        &format!("{path}?limit={limit}&offset={offset}"),
+                        Some(&app.reader),
+                        None,
+                    )
+                    .await;
+                assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+                let expected: Vec<Value> =
+                    filtered.iter().skip(offset).take(limit).cloned().collect();
+                assert_eq!(
+                    page.body,
+                    Value::Array(expected.clone()),
+                    "{path}?limit={limit}&offset={offset}"
+                );
+                if expected.is_empty() {
+                    break;
+                }
+                offset += limit;
+            }
+        }
+    }
+}

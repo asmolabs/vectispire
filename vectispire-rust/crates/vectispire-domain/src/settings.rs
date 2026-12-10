@@ -29,6 +29,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::secret::Secret;
 use vectispire_kernel::text::java_trim;
+use vectispire_kernel::wire_enum;
 
 /// `MAX_INDEPENDENCE_DAYS`: ten years, longer than any account's independence is worth waiting for.
 pub const MAX_INDEPENDENCE_DAYS: i64 = 3650;

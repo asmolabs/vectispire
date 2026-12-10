@@ -7,6 +7,12 @@
 //!
 //! **The secret and the backup codes live in this component's memory only**, and are forgotten when it
 //! closes: nothing of them reaches `localStorage`, and the backup codes are never asked for again.
+//!
+//! What is typed — the password, a code — is a `String` in a signal while it is being typed, as the input's
+//! own value is in the DOM: `oninput` hands the page a fresh `String` per keystroke, from JavaScript's own
+//! string, and neither copy can be wiped from wasm. It becomes a [`Secret`] when the form is sent, and every
+//! type that carries it from there — [`ReplacementForm`], the gestures' payloads, the request bodies — is one
+//! (`tests/secrets_redacted.rs`).
 
 use super::failure_text;
 use crate::api::Api;
@@ -15,7 +21,7 @@ use crate::app::use_lang;
 use crate::i18n::Lang;
 use crate::i18n::Text;
 use crate::i18n::access::AccessWords;
-use crate::session::{Session, SessionNotice, use_notice, use_session};
+use crate::session::{Bearer, Session, SessionNotice, use_notice, use_session};
 use dioxus::prelude::*;
 use vectispire_domain::mfa::MfaSetup;
 use vectispire_kernel::secret::Secret;
@@ -39,9 +45,9 @@ pub enum Enrolment {
 /// What a replacement's form sends: the password, the new secret's code, and a current code or a backup code.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReplacementForm {
-    pub password: String,
-    pub code: String,
-    pub current_code: String,
+    pub password: Secret,
+    pub code: Secret,
+    pub current_code: Secret,
 }
 
 /// The secret in groups of four, as an app's manual entry reads it best.
@@ -64,8 +70,10 @@ pub fn SecondFactorPanel(
     enrolment: Enrolment,
     error: Option<String>,
     on_start: EventHandler<()>,
-    on_enable: EventHandler<(String, String)>,
-    on_disable: EventHandler<String>,
+    /// The password and the first code.
+    on_enable: EventHandler<(Secret, Secret)>,
+    /// A current code or a backup code.
+    on_disable: EventHandler<Secret>,
     on_done: EventHandler<()>,
     /// Whether its holder may turn it off: never an administrator.
     #[props(default = true)]
@@ -116,9 +124,9 @@ pub fn SecondFactorPanel(
                         onsubmit: move |e: FormEvent| {
                             e.prevent_default();
                             on_replace.call(ReplacementForm {
-                                password: password(),
-                                code: code(),
-                                current_code: current(),
+                                password: Secret::new(password()),
+                                code: Secret::new(code()),
+                                current_code: Secret::new(current()),
                             });
                             password.set(String::new());
                             code.set(String::new());
@@ -144,7 +152,7 @@ pub fn SecondFactorPanel(
                     form { class: "panel",
                         onsubmit: move |e: FormEvent| {
                             e.prevent_default();
-                            on_enable.call((password(), code()));
+                            on_enable.call((Secret::new(password()), Secret::new(code())));
                             password.set(String::new());
                             code.set(String::new());
                         },
@@ -169,7 +177,7 @@ pub fn SecondFactorPanel(
                     form { class: "panel",
                         onsubmit: move |e: FormEvent| {
                             e.prevent_default();
-                            on_disable.call(disabling());
+                            on_disable.call(Secret::new(disabling()));
                             disabling.set(String::new());
                         },
                         p { class: "hint", {AccessWords::MfaDisableHelp.get(l)} }
@@ -196,13 +204,7 @@ fn OwnSecondFactor(lang: Lang) -> Element {
     let mut session = use_session();
     let mut notice = use_notice();
     let api = use_context::<Api>();
-    let token = move || {
-        session
-            .peek()
-            .as_ref()
-            .map(|s| s.token.clone())
-            .unwrap_or_default()
-    };
+    let token = move || Bearer::of(&session.peek());
     let mut enrolment = use_signal(|| Enrolment::Idle);
     let mut error = use_signal(|| None::<String>);
     let mut ended = use_signal(|| false);
@@ -238,14 +240,14 @@ fn OwnSecondFactor(lang: Lang) -> Element {
     };
     let enable = {
         let api = api.clone();
-        move |(password, code): (String, String)| {
+        move |(password, code): (Secret, Secret)| {
             let Enrolment::Scanning(setup) = enrolment() else {
                 return;
             };
             let api = api.clone();
             spawn(async move {
                 match api
-                    .mfa_enable(&token(), password.into(), setup.secret.clone(), code.into())
+                    .mfa_enable(&token(), password, setup.secret.clone(), code)
                     .await
                 {
                     Ok(enabled) => {
@@ -297,10 +299,10 @@ fn OwnSecondFactor(lang: Lang) -> Element {
                 match api
                     .mfa_replace(
                         &token(),
-                        form.password.into(),
+                        form.password,
                         setup.secret.clone(),
-                        form.code.into(),
-                        form.current_code.into(),
+                        form.code,
+                        form.current_code,
                     )
                     .await
                 {
@@ -317,10 +319,10 @@ fn OwnSecondFactor(lang: Lang) -> Element {
             });
         }
     };
-    let disable = move |code: String| {
+    let disable = move |code: Secret| {
         let api = api.clone();
         spawn(async move {
-            match api.mfa_disable(&token(), code.into()).await {
+            match api.mfa_disable(&token(), code).await {
                 Ok(_) => {
                     error.set(None);
                     mark(false);
@@ -359,11 +361,7 @@ pub fn RequiredSecondFactor() -> Element {
     let api = use_context::<Api>();
     let sign_out = move |_| {
         let api = api.clone();
-        let token = session
-            .peek()
-            .as_ref()
-            .map(|s| s.token.clone())
-            .unwrap_or_default();
+        let token = Bearer::of(&session.peek());
         spawn(async move {
             // Signed out locally whatever the server answers: the token is forgotten either way.
             let _ = api.logout(&token).await;

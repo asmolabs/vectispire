@@ -101,7 +101,7 @@ pub fn evidence_cutoff(days: i64, now: Instant) -> Option<Instant> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::target::RepositoryId;
+    use vectispire_kernel::ids::RepositoryId;
 
     fn at(day: u8) -> Instant {
         Instant::utc(2026, 6, day, 0, 0, 0).expect("instant")

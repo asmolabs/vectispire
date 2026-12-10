@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_kernel::text::is_java_whitespace;
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// Applicable, or excluded from the management system's scope — only with a justification.

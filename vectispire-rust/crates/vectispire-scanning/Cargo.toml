@@ -22,6 +22,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync", "net", "fs", "io-util", "process"] }
 tokio-rustls.workspace = true
 tokio-tungstenite.workspace = true
+tokio-util.workspace = true
 tracing.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 vectispire-domain.workspace = true

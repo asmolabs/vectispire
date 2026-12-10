@@ -8,10 +8,11 @@ use super::{Loaded, use_api};
 use crate::api::Api;
 use crate::app::use_lang;
 use crate::i18n::{Lang, Text, fill};
+use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
-use vectispire_domain::agent::AgentId;
 use vectispire_domain::agent_admin::{AgentSummary, ChangeRequest, DeclareRequest};
+use vectispire_kernel::ids::AgentId;
 use vectispire_kernel::secret::Secret;
 
 /// What a row's button asks of the page.
@@ -143,7 +144,7 @@ pub fn Agents() -> Element {
     let l = use_lang()();
     let session = use_session();
     let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || Bearer::of(&session());
     let mut fleet = use_api(move |api, token| async move { api.agents(&token).await });
     let mut error = use_signal(|| None::<String>);
     let mut shown = use_signal(|| None::<Shown>);
@@ -289,6 +290,23 @@ pub fn Agents() -> Element {
                     input { r#type: "number", min: "1", max: "16", value: "{concurrent}", oninput: move |e| concurrent.set(e.value()) } }
                 button { r#type: "submit", {Text::AgentsDeclareBtn.get(l)} }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A key or a seed shown once — private, so checked here rather than in `tests/secrets_redacted.rs`.
+    #[test]
+    fn what_is_shown_once_is_never_printed() {
+        let secret = "vsa_hunter2-correct-horse-battery";
+        for shown in [
+            Shown::AgentKey(Secret::new(secret)),
+            Shown::SigningSeed(Secret::new(secret)),
+        ] {
+            vectispire_kernel::secret::assert_redacted(&shown, secret);
         }
     }
 }

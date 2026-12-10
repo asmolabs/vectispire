@@ -45,6 +45,7 @@ pub mod views;
 pub mod workbook;
 
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::wire_enum;
 
 /// A template, a layout, a rule or an answer refused — 400, in words meant for the person who can
 /// correct it. Every sentence names the part, the cell or the row it is about.

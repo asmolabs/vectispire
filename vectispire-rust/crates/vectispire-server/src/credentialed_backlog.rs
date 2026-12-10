@@ -33,13 +33,14 @@ pub async fn look(state: &AppState, said: &mut BacklogWarning) -> Say {
     say
 }
 
-pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
+pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut said = BacklogWarning::default();
         let mut tick = tokio::time::interval(TICK);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tick.tick().await;
+            pulse.beat(tick.period());
             look(&state, &mut said).await;
         }
     })

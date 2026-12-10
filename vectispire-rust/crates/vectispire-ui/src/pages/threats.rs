@@ -11,6 +11,7 @@ use crate::api::Api;
 use crate::app::use_lang;
 use crate::i18n::exploration::{self as words, Words};
 use crate::i18n::{Lang, fill};
+use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_domain::advisor::{Advice, percent};
@@ -187,7 +188,7 @@ pub fn ThreatIntel() -> Element {
     let l = use_lang()();
     let session = use_session();
     let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || Bearer::of(&session());
     let role = session().map(|s| s.role());
     let reads_governance = role.is_some_and(Role::can_read_governance);
     let leads = role.is_some_and(Role::can_write_governance);
@@ -392,7 +393,7 @@ pub fn Exceptions() -> Element {
     let l = use_lang()();
     let session = use_session();
     let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || Bearer::of(&session());
     let role = session().map(|s| s.role());
     // A review is a triage decision: a security lead who approves.
     let reviews = role.is_some_and(|r| r.can_write_governance() && r.can_approve_triage());
@@ -489,7 +490,7 @@ pub fn NotificationCenter() -> Element {
     let l = use_lang()();
     let session = use_session();
     let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || Bearer::of(&session());
     let tests = session()
         .map(|s| s.role())
         .is_some_and(Role::can_write_governance);

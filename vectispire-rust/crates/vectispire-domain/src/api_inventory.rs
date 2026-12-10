@@ -13,6 +13,7 @@ use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::jackson_json::to_jackson_pretty_string;
+use vectispire_kernel::wire_enum;
 
 /// A row of `t_api_endpoint`, as stored.
 #[derive(Debug, Clone, PartialEq, Eq)]

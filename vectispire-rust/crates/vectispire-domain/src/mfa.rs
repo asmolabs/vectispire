@@ -416,7 +416,7 @@ mod tests {
         );
         assert_eq!(
             Enrolment::try_from(MfaEnableRequest {
-                password: Some(Secret::default()),
+                password: Some(Secret::new("")),
                 secret: Some("S".into()),
                 code: Some("1".into())
             }),
@@ -459,7 +459,7 @@ mod tests {
         );
         assert_eq!(
             Replacement::try_from(MfaReplaceRequest {
-                code: Some(Secret::default()),
+                code: Some(Secret::new("")),
                 ..full.clone()
             }),
             Err(MfaInputError::ReplacementIncomplete)

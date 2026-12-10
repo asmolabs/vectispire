@@ -3,6 +3,7 @@
 //! ranking, the VEX import, the notification centre, the queue's activity and the advisor.
 
 use super::{Api, ApiResult};
+use crate::session::Bearer;
 use vectispire_domain::advisor::{Advice, AdvisorStatus};
 use vectispire_domain::agent_activity::{Activity, UnroutableLabel, UnservedCredentialedScans};
 use vectispire_domain::api_inventory::GlobalAttackSurface;
@@ -15,7 +16,6 @@ use vectispire_domain::sbom_diff::SbomDiff;
 use vectispire_domain::threat_intel::{FleetSummary, ThreatIntelRecord, ThreatIntelStatus};
 use vectispire_domain::triage_history::{Dossier, RepositoryHistory};
 use vectispire_domain::vex_ingest::IngestionResult;
-use vectispire_kernel::secret::Secret;
 
 /// A query value, percent-encoded: everything but the unreserved characters.
 #[must_use]
@@ -34,7 +34,7 @@ pub fn encoded(value: &str) -> String {
 impl Api {
     pub async fn component_search(
         &self,
-        token: &Secret,
+        token: &Bearer,
         name: &str,
         version: &str,
     ) -> ApiResult<SearchResults> {
@@ -50,7 +50,7 @@ impl Api {
         .await
     }
 
-    pub async fn component_versions(&self, token: &Secret, name: &str) -> ApiResult<Vec<String>> {
+    pub async fn component_versions(&self, token: &Bearer, name: &str) -> ApiResult<Vec<String>> {
         self.get(
             &format!("/api/v1/inventory/versions?name={}", encoded(name)),
             token,
@@ -58,7 +58,7 @@ impl Api {
         .await
     }
 
-    pub async fn sbom_diff(&self, token: &Secret, from: i64, to: i64) -> ApiResult<SbomDiff> {
+    pub async fn sbom_diff(&self, token: &Bearer, from: i64, to: i64) -> ApiResult<SbomDiff> {
         self.get(
             &format!("/api/v1/sbom/diff?fromScanId={from}&toScanId={to}"),
             token,
@@ -66,7 +66,7 @@ impl Api {
         .await
     }
 
-    pub async fn sbom_diff_latest(&self, token: &Secret, repository: i64) -> ApiResult<SbomDiff> {
+    pub async fn sbom_diff_latest(&self, token: &Bearer, repository: i64) -> ApiResult<SbomDiff> {
         self.get(
             &format!("/api/v1/sbom/diff/latest?repositoryId={repository}"),
             token,
@@ -74,7 +74,7 @@ impl Api {
         .await
     }
 
-    pub async fn blast_radius(&self, token: &Secret, query: &str) -> ApiResult<BlastRadiusReport> {
+    pub async fn blast_radius(&self, token: &Bearer, query: &str) -> ApiResult<BlastRadiusReport> {
         self.get(
             &format!("/api/v1/blast-radius/explore?q={}", encoded(query)),
             token,
@@ -82,22 +82,22 @@ impl Api {
         .await
     }
 
-    pub async fn top_impact(&self, token: &Secret) -> ApiResult<Vec<TopImpactPackage>> {
+    pub async fn top_impact(&self, token: &Bearer) -> ApiResult<Vec<TopImpactPackage>> {
         self.get("/api/v1/blast-radius/top-impact?limit=20", token)
             .await
     }
 
-    pub async fn attack_surface(&self, token: &Secret) -> ApiResult<GlobalAttackSurface> {
+    pub async fn attack_surface(&self, token: &Bearer) -> ApiResult<GlobalAttackSurface> {
         self.get("/api/v1/attack-surface", token).await
     }
 
-    pub async fn purge_attack_surface(&self, token: &Secret) -> ApiResult<()> {
+    pub async fn purge_attack_surface(&self, token: &Bearer) -> ApiResult<()> {
         self.delete("/api/v1/attack-surface", token).await
     }
 
     pub async fn attack_paths(
         &self,
-        token: &Secret,
+        token: &Bearer,
         limit: u32,
         offset: u32,
     ) -> ApiResult<Vec<AttackPathGraph>> {
@@ -110,7 +110,7 @@ impl Api {
 
     pub async fn history(
         &self,
-        token: &Secret,
+        token: &Bearer,
         limit: u32,
         offset: u32,
     ) -> ApiResult<Vec<RepositoryHistory>> {
@@ -121,12 +121,12 @@ impl Api {
         .await
     }
 
-    pub async fn dossier(&self, token: &Secret, repository: i64) -> ApiResult<Dossier> {
+    pub async fn dossier(&self, token: &Bearer, repository: i64) -> ApiResult<Dossier> {
         self.get(&format!("/api/v1/history/repositories/{repository}"), token)
             .await
     }
 
-    pub async fn exceptions(&self, token: &Secret, limit: u32, offset: u32) -> ApiResult<Register> {
+    pub async fn exceptions(&self, token: &Bearer, limit: u32, offset: u32) -> ApiResult<Register> {
         self.get(
             &format!("/api/v1/exceptions?limit={limit}&offset={offset}"),
             token,
@@ -136,7 +136,7 @@ impl Api {
 
     pub async fn review_exception(
         &self,
-        token: &Secret,
+        token: &Bearer,
         issue: i64,
         review: &ReviewRequest,
     ) -> ApiResult<Register> {
@@ -148,11 +148,11 @@ impl Api {
         .await
     }
 
-    pub async fn threat_intel(&self, token: &Secret) -> ApiResult<ThreatIntelStatus> {
+    pub async fn threat_intel(&self, token: &Bearer) -> ApiResult<ThreatIntelStatus> {
         self.get("/api/v1/threat-intel/status", token).await
     }
 
-    pub async fn sync_threat_intel(&self, token: &Secret) -> ApiResult<ThreatIntelStatus> {
+    pub async fn sync_threat_intel(&self, token: &Bearer) -> ApiResult<ThreatIntelStatus> {
         self.post(
             "/api/v1/threat-intel/sync",
             &serde_json::Value::Null,
@@ -161,11 +161,11 @@ impl Api {
         .await
     }
 
-    pub async fn epss_priorities(&self, token: &Secret) -> ApiResult<FleetSummary> {
+    pub async fn epss_priorities(&self, token: &Bearer) -> ApiResult<FleetSummary> {
         self.get("/api/v1/epss/priorities", token).await
     }
 
-    pub async fn epss_lookup(&self, token: &Secret, cve: &str) -> ApiResult<ThreatIntelRecord> {
+    pub async fn epss_lookup(&self, token: &Bearer, cve: &str) -> ApiResult<ThreatIntelRecord> {
         self.get(&format!("/api/v1/epss/cve/{}", encoded(cve.trim())), token)
             .await
     }
@@ -173,17 +173,17 @@ impl Api {
     /// The document as the person chose it, sent as it is: the server finds its shape.
     pub async fn ingest_vex(
         &self,
-        token: &Secret,
+        token: &Bearer,
         document: &serde_json::Value,
     ) -> ApiResult<IngestionResult> {
         self.post("/api/v1/vex/ingest", document, Some(token)).await
     }
 
-    pub async fn notification_channels(&self, token: &Secret) -> ApiResult<Vec<ChannelStatus>> {
+    pub async fn notification_channels(&self, token: &Bearer) -> ApiResult<Vec<ChannelStatus>> {
         self.get("/api/v1/notifications/channels", token).await
     }
 
-    pub async fn test_channel(&self, token: &Secret, channel: &str) -> ApiResult<TestResult> {
+    pub async fn test_channel(&self, token: &Bearer, channel: &str) -> ApiResult<TestResult> {
         self.post(
             &format!("/api/v1/notifications/test/{}", encoded(channel)),
             &serde_json::Value::Null,
@@ -192,29 +192,29 @@ impl Api {
         .await
     }
 
-    pub async fn agent_activity(&self, token: &Secret) -> ApiResult<Activity> {
+    pub async fn agent_activity(&self, token: &Bearer) -> ApiResult<Activity> {
         self.get("/api/v1/admin/agents/activity", token).await
     }
 
-    pub async fn non_routables(&self, token: &Secret) -> ApiResult<Vec<UnroutableLabel>> {
+    pub async fn non_routables(&self, token: &Bearer) -> ApiResult<Vec<UnroutableLabel>> {
         self.get("/api/v1/admin/agents/non-routables", token).await
     }
 
     pub async fn credentialed_backlog(
         &self,
-        token: &Secret,
+        token: &Bearer,
     ) -> ApiResult<UnservedCredentialedScans> {
         self.get("/api/v1/admin/agents/credentialed-backlog", token)
             .await
     }
 
-    pub async fn advisor_status(&self, token: &Secret) -> ApiResult<AdvisorStatus> {
+    pub async fn advisor_status(&self, token: &Bearer) -> ApiResult<AdvisorStatus> {
         self.get("/api/v1/ai-advisor/status", token).await
     }
 
     pub async fn explain_cve(
         &self,
-        token: &Secret,
+        token: &Bearer,
         cve: &str,
         language: &str,
     ) -> ApiResult<Advice> {
@@ -231,7 +231,7 @@ impl Api {
 
     pub async fn explain_issue(
         &self,
-        token: &Secret,
+        token: &Bearer,
         issue: i64,
         language: &str,
     ) -> ApiResult<Advice> {
@@ -244,7 +244,7 @@ impl Api {
     }
 
     /// The trail as CSV, as the server writes it.
-    pub async fn history_csv(&self, token: &Secret, repository: i64) -> ApiResult<String> {
+    pub async fn history_csv(&self, token: &Bearer, repository: i64) -> ApiResult<String> {
         self.text(
             self.http.get(self.url(&format!(
                 "/api/v1/history/repositories/{repository}/export.csv"

@@ -86,7 +86,10 @@ pub async fn list(
 ) -> ApiResult<Json<Vec<RuleSetSummary>>> {
     let window = ListWindow::requested(query.limit, query.offset)?;
     let every = store::list(&state.db).await?;
-    Ok(Json(window.map_or(every.clone(), |w| w.cut(&every))))
+    Ok(Json(match window {
+        Some(window) => window.cut(&every),
+        None => every,
+    }))
 }
 
 /// `POST /api/v1/rule-sets`: stored, never activated.

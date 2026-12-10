@@ -11,6 +11,7 @@ use crate::net::parse_literal;
 use crate::repository_url::java_uri;
 use std::net::IpAddr;
 use vectispire_kernel::text::java_trim;
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// The four values the screen offers. **What is stored is what is spoken**: the protocol was stored

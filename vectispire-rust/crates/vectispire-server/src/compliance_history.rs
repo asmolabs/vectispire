@@ -121,12 +121,13 @@ pub async fn purge(state: &AppState) -> u64 {
 
 /// The hourly tick, for the life of the process; the first pass at start, so a restart late in a month
 /// still records it.
-pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
+pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(CAPTURE_INTERVAL);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tick.tick().await;
+            pulse.beat(tick.period());
             capture(&state).await;
             purge(&state).await;
         }

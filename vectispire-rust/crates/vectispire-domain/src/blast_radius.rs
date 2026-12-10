@@ -11,6 +11,7 @@
 use crate::component_search::SearchTerm;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap, HashSet};
+use vectispire_kernel::wire_enum;
 
 /// The findings one exploration reads, at most — a whole-estate graph is not a picture anybody reads.
 pub const MAX_FINDINGS: usize = 5_000;

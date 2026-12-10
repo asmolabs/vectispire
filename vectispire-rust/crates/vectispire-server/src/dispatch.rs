@@ -13,7 +13,7 @@ use crate::state::AppState;
 use axum::http::StatusCode;
 use std::collections::BTreeSet;
 use vectispire_crypto::sealing;
-use vectispire_crypto::{self as cipher, SecretState};
+use vectispire_crypto::{self as cipher};
 use vectispire_domain::agent::CredentialsMode;
 use vectispire_domain::agent::{ExecutorTarget, Executors, concurrency};
 use vectispire_domain::audit::AuditOperation;
@@ -355,16 +355,16 @@ async fn repository_task(
             .keys
             .open(&token.token, &cipher::Context::git_token(&token.id))
             .await;
-        if secret.state == SecretState::Unreadable {
+        let Some(secret) = secret.into_plain() else {
             return Ok(Err(format!(
                 "The HTTPS token \"{}\" cannot be decrypted by any configured encryption key.",
                 token.name
             )));
-        }
+        };
         https = Some(HttpsCredential {
             host: token.host,
             username: token.username,
-            token: secret.plain,
+            token: secret,
         });
     }
     let mut private_key = None;
@@ -379,14 +379,14 @@ async fn repository_task(
             .keys
             .open(&key.private_key, &cipher::Context::ssh_private_key(&key.id))
             .await;
-        if secret.state == SecretState::Unreadable {
+        let Some(secret) = secret.into_plain() else {
             // Said explicitly: without it the failure would read as the git server's refusal.
             return Ok(Err(format!(
                 "The SSH key \"{}\" cannot be decrypted by any configured encryption key.",
                 key.name
             )));
-        }
-        private_key = Some(secret.plain);
+        };
+        private_key = Some(secret);
     }
 
     let branch = scan_branch
@@ -605,12 +605,16 @@ pub async fn reclaim_lapsed(state: &AppState) -> ApiResult<Reclaimed> {
 /// conditional, so two instances reclaim a scan once.
 pub const RECLAIM_INTERVAL: std::time::Duration = std::time::Duration::from_secs(15);
 
-pub fn spawn_reclaim(state: AppState) -> tokio::task::JoinHandle<()> {
+pub fn spawn_reclaim(
+    state: AppState,
+    pulse: crate::maintenance::Pulse,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(RECLAIM_INTERVAL);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tick.tick().await;
+            pulse.beat(tick.period());
             if let Err(error) = reclaim_lapsed(&state).await {
                 tracing::error!(?error, "the lapsed leases could not be reclaimed");
             }

@@ -12,10 +12,6 @@
 //! below both, an aggregate in a module above what it gathers. What every crate spells alike — the instant,
 //! Java's string rules, `Secret`, Jackson's writer, `wire_enum!` — is `vectispire_kernel`'s, below this crate.
 
-// `wire_enum!`, in every module, as `#[macro_use] mod wire` made it before the kernel held it.
-#[macro_use]
-extern crate vectispire_kernel;
-
 pub mod account;
 pub mod account_admin;
 pub mod account_requests;

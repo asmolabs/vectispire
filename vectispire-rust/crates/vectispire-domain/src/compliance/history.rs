@@ -22,6 +22,7 @@ use crate::rules::Language;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::wire_enum;
 
 /// Below this, a score change is noise: one issue opening or closing moves a percentage about this much.
 const NOISE: i32 = 2;

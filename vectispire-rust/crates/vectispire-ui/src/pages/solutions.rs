@@ -10,13 +10,15 @@ use super::{Loaded, use_api};
 use crate::api::{Api, ApiFailure};
 use crate::app::{Route, use_lang};
 use crate::i18n::{Lang, Text, fill};
+use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_domain::solution_tree::{
     OpenIssues, ProjectNode, SolutionNode, SolutionTree, TargetRef,
 };
 use vectispire_domain::solutions::{NodeRequest, ProjectChangeRequest};
-use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 
 /// A repository or an image the tree lists, with its kind: the two are numbered apart, and filing one
 /// through the other's route would move the wrong thing.
@@ -497,7 +499,7 @@ pub fn Solutions() -> Element {
     let session = use_session();
     let api = use_context::<Api>();
     let administers = session().is_some_and(|s| s.can_administer());
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || Bearer::of(&session());
     let tree = use_api(move |api, token| async move { api.solution_tree(&token).await });
     let error = use_signal(|| None::<String>);
     let mut panel = use_signal(|| None::<Panel>);

@@ -20,6 +20,7 @@ use crate::api::{Api, PickedFile, Refused, WORKBOOK_LIMIT};
 use crate::app::use_lang;
 use crate::i18n::checklists::Words;
 use crate::i18n::{Lang, fill};
+use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use serde_json::Value;
@@ -936,7 +937,7 @@ pub fn ChecklistTemplates() -> Element {
     let api = use_context::<Api>();
     let writes = session().is_some_and(|s| s.can_write_governance());
     let me = session().map(|s| s.user.username).unwrap_or_default();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || Bearer::of(&session());
 
     let templates = use_api(move |api, token| async move { api.checklist_templates(&token).await });
     let shown = use_signal(|| None::<Shown>);
@@ -974,7 +975,8 @@ pub fn ChecklistTemplates() -> Element {
                 .await
         })
     });
-    // `triage_four_eyes_required` governs a template's publication too; read once, unknown read as on.
+    // `triage_four_eyes_required` governs a template's publication too; read once, unknown read as on — a hint
+    // for the button's wording, failing towards the stricter one; the server decides the publication.
     use_effect({
         let api = api.clone();
         move || {

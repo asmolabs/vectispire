@@ -6,6 +6,7 @@
 //! grant would show on the screen and grant nothing — an access-control row that lies about what it does.
 
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// `t_user_target.target_kind` and `t_team_target.target_kind`.

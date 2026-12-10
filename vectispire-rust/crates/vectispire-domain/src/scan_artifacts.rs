@@ -24,6 +24,7 @@ use jackson::{Read, field};
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 use vectispire_kernel::text::{java_strip, java_trim};
+use vectispire_kernel::wire_enum;
 
 /// The largest result body the control plane reads — Java's ceiling on
 /// `POST /api/v1/agent/jobs/{scanId}/result`. A large image's SBOM runs to tens of megabytes; past

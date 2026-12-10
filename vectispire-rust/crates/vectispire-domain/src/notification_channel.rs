@@ -1,6 +1,8 @@
 //! Where a scan's delta can be announced — the channel vocabulary the settings, the teams and the
 //! notification centre share with the deliveries (`notifications`), which sit above them.
 
+use vectispire_kernel::wire_enum;
+
 wire_enum! {
     /// Where a scan's delta can be announced — Java's `NotificationChannelKind`. The wire name is the
     /// integration's name in the registry (`notification.<name>`); the outbox type is stored.

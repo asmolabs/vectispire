@@ -59,9 +59,10 @@ pub async fn list(
 ) -> ApiResult<Json<Vec<SarifSourceView>>> {
     let window = ListWindow::requested(query.limit, query.offset)?;
     let every = store::list(&state.db).await?;
-    Ok(Json(
-        window.map_or(every.clone(), |window| window.cut(&every)),
-    ))
+    Ok(Json(match window {
+        Some(window) => window.cut(&every),
+        None => every,
+    }))
 }
 
 /// `POST /api/v1/sarif-sources`: refused with a reason the governor can act on, before anything is

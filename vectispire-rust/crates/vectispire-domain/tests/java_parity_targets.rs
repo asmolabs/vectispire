@@ -13,8 +13,9 @@
 
 use vectispire_domain::cron::CronSchedule;
 use vectispire_domain::schedule::{Schedulable, Scheduled, latest_slot, slot_offset};
-use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
 use vectispire_domain::target_admin::{RepositoryIdentity, validated_cron};
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_kernel::instant::{Duration, Instant};
 
 #[derive(Debug, PartialEq, Eq)]

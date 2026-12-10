@@ -16,6 +16,7 @@ use crate::target::TargetKind;
 use crate::triage::{MAX_COMMENT_LENGTH, MAX_REVIEW_DAYS, TriageOrigin};
 use serde::{Deserialize, Serialize};
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::wire_enum;
 
 /// The statuses that are exceptions: granted, and awaiting a second pair of eyes.
 pub const DECISIONS: [TriageStatus; 3] = [

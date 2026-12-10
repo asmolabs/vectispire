@@ -83,6 +83,41 @@ pub trait ScanExecutor: Send + Sync + std::fmt::Debug {
         assignment: &'a Assignment,
         supplies: &'a Supplies,
     ) -> Boxed<'a, Result<ScanArtifacts, ExecutionError>>;
+
+    /// The Docker daemon it starts its containers on, when it does: what the worker labels with its identity,
+    /// sweeps of a previous process's leftovers and waits for at shutdown. `None` for an executor that starts
+    /// nothing of its own (a test's).
+    fn docker(&self) -> Option<&vectispire_scanning::docker::Docker> {
+        None
+    }
+}
+
+/// The executor `main` composes: the scanning library's on a Docker daemon, which it names to the worker.
+#[derive(Debug)]
+pub struct DockerScans(
+    vectispire_scanning::runner::ContainerExecutor<vectispire_scanning::docker::Docker>,
+);
+
+impl ScanExecutor for DockerScans {
+    fn kind(&self) -> &'static str {
+        Executor::kind(&self.0)
+    }
+
+    fn probe(&self) -> Boxed<'_, Probe> {
+        Box::pin(Executor::probe(&self.0))
+    }
+
+    fn run<'a>(
+        &'a self,
+        assignment: &'a Assignment,
+        supplies: &'a Supplies,
+    ) -> Boxed<'a, Result<ScanArtifacts, ExecutionError>> {
+        Box::pin(Executor::run(&self.0, assignment, supplies))
+    }
+
+    fn docker(&self) -> Option<&vectispire_scanning::docker::Docker> {
+        Some(self.0.containers())
+    }
 }
 
 impl<E: Executor + std::fmt::Debug> ScanExecutor for E {
@@ -161,7 +196,9 @@ pub fn docker_executor(
     };
     let docker = Docker::from_env(env, Limits::default_for_host())
         .map_err(|refused| format!("the built-in worker's container endpoint: {refused}"))?;
-    Ok(Arc::new(ContainerExecutor::new("docker", docker, settings)))
+    Ok(Arc::new(DockerScans(ContainerExecutor::new(
+        "docker", docker, settings,
+    ))))
 }
 
 /// What the executor said at a round, and when it was asked.
@@ -177,8 +214,13 @@ struct Running {
     executor: Arc<dyn ScanExecutor>,
     settings: WorkerSettings,
     /// What it calls itself in `claimed_by`: the host **and** a unique suffix — two instances on one host
-    /// sharing an identity would steal each other's leases without the ownership check noticing.
+    /// sharing an identity would steal each other's leases without the ownership check noticing. Its containers
+    /// carry it too ([`vectispire_scanning::docker::WORKER_LABEL`]).
     identity: String,
+    /// The host the identity begins with (`HOSTNAME`), when known: whose leftovers a sweep looks at. Unknown,
+    /// nothing is swept — every such process calls itself `control-plane/…`, and one installation's could be
+    /// another's on a shared daemon.
+    host: Option<String>,
     /// The last round's answer, this instance's own: every instance runs its own worker.
     check: Mutex<Option<Check>>,
 }
@@ -208,12 +250,30 @@ impl BuiltInWorker {
         instance: &crate::state::Instance,
     ) -> Self {
         let suffix = uuid::Uuid::new_v4().simple().to_string();
+        let identity = format!("{}/{}", instance.host_or_default(200), &suffix[..8]);
+        if let Some(docker) = executor.docker() {
+            docker.serve_built_in(&identity);
+        }
         Self(Some(Arc::new(Running {
             executor,
-            identity: format!("{}/{}", instance.host_or_default(200), &suffix[..8]),
+            identity,
+            host: instance.host().map(|host| host.chars().take(200).collect()),
             settings,
             check: Mutex::new(None),
         })))
+    }
+
+    /// Waits, at most `within`, for the removal of the containers its stopped scans left — the shutdown's last
+    /// step. `true` when there is nothing left to wait for.
+    pub async fn settle(&self, within: std::time::Duration) -> bool {
+        match self
+            .0
+            .as_deref()
+            .and_then(|running| running.executor.docker())
+        {
+            Some(docker) => docker.settle(within).await,
+            None => true,
+        }
     }
 
     /// Switched on with an executor: the one case in which it claims anything.
@@ -596,14 +656,82 @@ async fn execute(
     }
 }
 
+/// The containers a previous process of this host's built-in worker left — killed, or stopped before its
+/// removals ended — removed, each identity only once no live lease is held under it: an identity holding one
+/// is another instance's, running, on the same host and database. How many containers went. Never fails: a
+/// daemon or a database that does not answer leaves them for the next sweep.
+pub async fn sweep_leftovers(state: &AppState) -> usize {
+    let Some(running) = state.work.worker.0.as_deref() else {
+        return 0;
+    };
+    let Some(docker) = running.executor.docker() else {
+        return 0;
+    };
+    let Some(host) = running.host.as_deref() else {
+        return 0;
+    };
+    let identities = match docker.built_in_leftovers(host).await {
+        Ok(identities) => identities,
+        Err(failed) => {
+            tracing::warn!(%failed, "the built-in worker's leftover containers could not be listed");
+            return 0;
+        }
+    };
+    let mut swept = 0;
+    for identity in identities {
+        match queue::count_held(&state.db, &identity, state.clock.now()).await {
+            Ok(0) => {}
+            Ok(_) => continue,
+            Err(error) => {
+                tracing::warn!(%error, identity, "a leftover's lease could not be read; it is kept");
+                continue;
+            }
+        }
+        match docker.sweep_built_in(&identity).await {
+            Ok(removed) => swept += removed,
+            Err(failed) => tracing::warn!(%failed, identity, "a leftover could not be removed"),
+        }
+    }
+    if swept > 0 {
+        tracing::info!(
+            swept,
+            "removed the scanner containers a previous run of this host's built-in worker left"
+        );
+    }
+    swept
+}
+
+/// How many rounds pass between two sweeps after the first, at start: a process killed moments ago still
+/// holds its lease, and its containers are swept once it lapses.
+const SWEEP_EVERY: u32 = 20;
+
+/// What one scan of a round is allowed before the worker's heartbeat calls it stalled: a dozen steps of the
+/// scanner timeout's fifteen minutes, with room. A round runs its scans one after the other.
+const SCAN_ALLOWANCE: std::time::Duration = std::time::Duration::from_secs(3 * 3_600);
+
 /// The worker's turns, one at a time, `interval` apart — on every instance whose worker runs; idle where it
-/// does not. A round never fails: a passing outage must not stop the schedule.
-pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
+/// does not. Its first act is to sweep what a previous process left ([`sweep_leftovers`]). A round never fails:
+/// a passing outage must not stop the schedule.
+pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        let Some(interval) = state.work.worker.0.as_deref().map(|r| r.settings.interval) else {
+        let Some((interval, room)) = state
+            .work
+            .worker
+            .0
+            .as_deref()
+            .map(|r| (r.settings.interval, r.settings.max_concurrent))
+        else {
+            pulse.idle();
             return;
         };
+        let round_within = interval.saturating_add(SCAN_ALLOWANCE.saturating_mul(room.max(1)));
+        let mut rounds: u32 = 0;
         loop {
+            pulse.beat(round_within);
+            if rounds.is_multiple_of(SWEEP_EVERY) {
+                sweep_leftovers(&state).await;
+            }
+            rounds = rounds.wrapping_add(1);
             tokio::time::sleep(interval).await;
             round(&state).await;
         }

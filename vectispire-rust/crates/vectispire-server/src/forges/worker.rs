@@ -21,7 +21,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use uuid::Uuid;
-use vectispire_crypto::{Context, SecretState};
+use vectispire_crypto::Context;
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::forges::discovery::{
     CANDIDATES, DiscoveredRepository, DiscoveryReason, DiscoveryState, LANGUAGE_LENGTH, LEASE,
@@ -536,12 +536,12 @@ async fn open(state: &AppState, connection: Uuid) -> Result<(Target, Secret), St
             &Context::forge_connection(&connection.to_string()),
         )
         .await;
-    if opened.state == SecretState::Unreadable {
+    let Some(token) = opened.into_plain() else {
         return Err(Stop::Listing(
             DiscoveryReason::ConnectionUnusable,
             "The connection's token can no longer be decrypted by any configured key: replace it on the connection.".to_owned(),
         ));
-    }
+    };
     let address = stored
         .address()
         .map_err(|refused| Stop::Listing(DiscoveryReason::ConnectionUnusable, refused.0))?;
@@ -552,7 +552,7 @@ async fn open(state: &AppState, connection: Uuid) -> Result<(Target, Secret), St
             policy: policy_of(stored.internal_network),
             trust,
         },
-        opened.plain,
+        token,
     ))
 }
 
@@ -780,13 +780,14 @@ pub async fn drain(state: &AppState) -> usize {
 
 /// The worker for the life of the process: every five seconds, the lapsed runs recovered and what the pool
 /// has room for claimed and carried out.
-pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
+pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let in_flight = Arc::new(AtomicUsize::new(0));
         let mut tick = tokio::time::interval(TICK);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tick.tick().await;
+            pulse.beat(tick.period());
             if let Err(error) = recover(&state).await {
                 tracing::error!(%error, "The discovery turn failed");
                 continue;

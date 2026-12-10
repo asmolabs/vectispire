@@ -13,7 +13,7 @@
 use crate::repository_url::{HostError, HostName};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-pub use vectispire_kernel::encryption::EncryptionState;
+use vectispire_kernel::encryption::EncryptionState;
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::secret::Secret;
 use vectispire_kernel::text::{is_java_whitespace, java_trim};

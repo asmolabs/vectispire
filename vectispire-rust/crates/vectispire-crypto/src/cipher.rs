@@ -191,11 +191,51 @@ impl From<SecretState> for vectispire_kernel::encryption::EncryptionState {
     }
 }
 
-/// The plain text and which key opened it. The text is a [`Secret`]: never printed, wiped on drop.
+/// A stored value opened — the plain text and which key opened it — or not. The text is a [`Secret`]: never
+/// printed, wiped on drop.
+///
+/// **An unreadable value has no plain text**, rather than an empty one: it was once `plain: ""` beside
+/// `state: Unreadable`, and a caller that forgot to look at the state sent an empty token, or sealed `""` back
+/// over the value no key opened. A caller now reaches the text through [`Decrypted::plain`] or
+/// [`Decrypted::into_plain`], which answer `None` for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Decrypted {
-    pub plain: Secret,
-    pub state: SecretState,
+pub enum Decrypted {
+    /// Opened by the current key.
+    Current(Secret),
+    /// Opened by a key being rotated away from: readable, and to be sealed again under the current one.
+    PreviousKey(Secret),
+    /// No configured key opens it.
+    Unreadable,
+}
+
+impl Decrypted {
+    /// Which key opened it — what the census counts and the credentials' screen shows.
+    #[must_use]
+    pub const fn state(&self) -> SecretState {
+        match self {
+            Self::Current(_) => SecretState::Current,
+            Self::PreviousKey(_) => SecretState::PreviousKey,
+            Self::Unreadable => SecretState::Unreadable,
+        }
+    }
+
+    /// The plain text — `None` when no key opened it.
+    #[must_use]
+    pub const fn plain(&self) -> Option<&Secret> {
+        match self {
+            Self::Current(plain) | Self::PreviousKey(plain) => Some(plain),
+            Self::Unreadable => None,
+        }
+    }
+
+    /// [`Self::plain`], taken.
+    #[must_use]
+    pub fn into_plain(self) -> Option<Secret> {
+        match self {
+            Self::Current(plain) | Self::PreviousKey(plain) => Some(plain),
+            Self::Unreadable => None,
+        }
+    }
 }
 
 /// Opens `sealed` with the keyring — [`crate::Keyring::open`]: the current key, then each previous one,
@@ -230,20 +270,20 @@ mod tests {
         let context = Context::ticket_token();
         let sealed = seal(&key(1), "t", &context).expect("seal");
         assert_eq!(
-            open_with_any(&vec![key(2), key(1)].into(), &sealed, &context).state,
+            open_with_any(&vec![key(2), key(1)].into(), &sealed, &context).state(),
             SecretState::PreviousKey
         );
         assert_eq!(
-            open_with_any(&vec![key(1)].into(), &sealed, &context).state,
+            open_with_any(&vec![key(1)].into(), &sealed, &context).state(),
             SecretState::Current
         );
         assert_eq!(
-            open_with_any(&vec![key(3)].into(), &sealed, &context).state,
+            open_with_any(&vec![key(3)].into(), &sealed, &context).state(),
             SecretState::Unreadable
         );
         assert_eq!(
-            open_with_any(&vec![key(1)].into(), "plain", &context).state,
-            SecretState::Unreadable
+            open_with_any(&vec![key(1)].into(), "plain", &context),
+            Decrypted::Unreadable
         );
     }
 

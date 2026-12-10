@@ -17,7 +17,8 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use vectispire_domain::api_inventory::{RepositoryApis, openapi_document};
 use vectispire_domain::query_param;
-use vectispire_domain::target::{RepositoryId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
+use vectispire_kernel::ids::RepositoryId;
 use vectispire_storage::api_inventory as store;
 
 /// The repository in the path, if the caller sees it and it is filed — "Target not found." otherwise, for

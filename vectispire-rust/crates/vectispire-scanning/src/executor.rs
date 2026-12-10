@@ -130,7 +130,7 @@ pub trait Executor: Send + Sync + 'static {
 
     /// Told once who this agent is, after the hello and before the first claim: an executor that marks
     /// what it starts with the agent's id sweeps here what a previous run of the same agent left.
-    fn adopt(&self, agent: &vectispire_domain::agent::AgentId) -> impl Future<Output = ()> + Send {
+    fn adopt(&self, agent: &vectispire_kernel::ids::AgentId) -> impl Future<Output = ()> + Send {
         let _ = agent;
         std::future::ready(())
     }
@@ -237,7 +237,7 @@ pub struct Scripted {
     /// Fetch the task's rule set before answering, as a SAST step would.
     fetch_rules: bool,
     seen: Mutex<Vec<Seen>>,
-    adopted: Mutex<Option<vectispire_domain::agent::AgentId>>,
+    adopted: Mutex<Option<vectispire_kernel::ids::AgentId>>,
 }
 
 /// What [`Scripted`] was handed for one scan.
@@ -281,7 +281,7 @@ impl Scripted {
 
     /// The agent id it was told it serves, if any.
     #[must_use]
-    pub fn adopted(&self) -> Option<vectispire_domain::agent::AgentId> {
+    pub fn adopted(&self) -> Option<vectispire_kernel::ids::AgentId> {
         *lock(&self.adopted)
     }
 }
@@ -328,7 +328,7 @@ impl Executor for Scripted {
         self.outcome.clone()
     }
 
-    async fn adopt(&self, agent: &vectispire_domain::agent::AgentId) {
+    async fn adopt(&self, agent: &vectispire_kernel::ids::AgentId) {
         *lock(&self.adopted) = Some(*agent);
     }
 }

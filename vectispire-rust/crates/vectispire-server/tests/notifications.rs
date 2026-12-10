@@ -19,7 +19,8 @@ use vectispire_domain::notifications::{
 };
 use vectispire_domain::observation::{Observation, ObservedFinding};
 use vectispire_domain::outbound::Policy;
-use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_kernel::instant::Instant;
 use vectispire_server::kms::Kms;
 use vectispire_server::notify::{self, Channels, HANDLED, Undelivered};

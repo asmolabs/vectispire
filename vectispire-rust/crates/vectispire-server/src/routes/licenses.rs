@@ -22,8 +22,9 @@ use vectispire_domain::license_inventory::{
 };
 use vectispire_domain::license_policy;
 use vectispire_domain::paging::ListWindow;
-use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_storage::licenses::{self as store, Scans};
 use vectispire_storage::scorecard;
 
@@ -109,7 +110,10 @@ pub async fn inventory(
     let visibility = allowed(&state, &caller, &query).await?;
     let window = ListWindow::requested(query.limit, query.offset)?;
     let entries = read(&state, &visibility, &query).await?;
-    Ok(Json(window.map_or(entries.clone(), |w| w.cut(&entries))))
+    Ok(Json(match window {
+        Some(window) => window.cut(&entries),
+        None => entries,
+    }))
 }
 
 /// `GET /api/v1/licenses/summary`.
@@ -139,9 +143,10 @@ pub async fn conflicts(
         .iter()
         .filter_map(|entry| LicenseConflict::of(entry, proprietary))
         .collect();
-    Ok(Json(
-        window.map_or(conflicts.clone(), |w| w.cut(&conflicts)),
-    ))
+    Ok(Json(match window {
+        Some(window) => window.cut(&conflicts),
+        None => conflicts,
+    }))
 }
 
 /// `GET /api/v1/licenses/matrix`.

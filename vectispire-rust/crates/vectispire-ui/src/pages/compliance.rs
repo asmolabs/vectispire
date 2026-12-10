@@ -11,6 +11,7 @@ use super::{Loaded, use_api};
 use crate::api::Api;
 use crate::app::use_lang;
 use crate::i18n::{Lang, Text, fill};
+use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_domain::compliance::soa::{
@@ -401,7 +402,7 @@ pub fn StatementOfApplicability() -> Element {
     let record = move |_| {
         let Some(current) = draft() else { return };
         let api = api.clone();
-        let token = session().map(|s| s.token).unwrap_or_default();
+        let token = Bearer::of(&session());
         spawn(async move {
             match api
                 .declare_control(

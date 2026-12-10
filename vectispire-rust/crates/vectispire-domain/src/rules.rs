@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// The languages a rule can be written for, by their Semgrep spelling.

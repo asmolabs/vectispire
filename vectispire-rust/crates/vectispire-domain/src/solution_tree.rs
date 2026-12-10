@@ -19,11 +19,13 @@ use crate::exports::cyclonedx::{ConsolidatedInventory, InventoryState, VisibleSc
 use crate::exports::java::compare_case_insensitive;
 use crate::issue::Severity;
 use crate::rules::Language;
-use crate::target::{RepositoryId, ScanTarget};
+use crate::target::ScanTarget;
 use crate::visibility::Visibility;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
+use vectispire_kernel::ids::RepositoryId;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::wire_enum;
 
 /// Unresolved issues by severity, settled triage left out; `total` the sum of the six, so a screen does
 /// not add them itself and disagree.

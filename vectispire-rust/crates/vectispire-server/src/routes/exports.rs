@@ -21,7 +21,7 @@ use vectispire_domain::exports::cyclonedx::{
     ConsolidatedInventory, CycloneDxDocument, Produced, ProjectNotFound, VisibleScope,
 };
 use vectispire_domain::exports::exportable::ExportableIssue;
-use vectispire_domain::exports::java::{present, to_jackson_vec};
+use vectispire_domain::exports::java::present;
 use vectispire_domain::exports::openvex::{OpenVexDocument, OpenVexOptions};
 use vectispire_domain::exports::sarif::{SarifLog, SarifOptions};
 use vectispire_domain::exports::{FindingRecord, csv};
@@ -29,6 +29,7 @@ use vectispire_domain::query_param::{self, Unconvertible};
 use vectispire_domain::report::posture;
 use vectispire_domain::scan_view::ScanRecord;
 use vectispire_domain::target::{ScanTarget, TargetKind};
+use vectispire_kernel::jackson_json::to_jackson_vec;
 use vectispire_storage::{exports as store, scans, targets};
 
 /// The version every document states about its producer: this build's.

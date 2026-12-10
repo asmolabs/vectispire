@@ -6,6 +6,7 @@
 
 use crate::audit::AuditOperation;
 use crate::issue::Severity;
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// Only what is actually emitted is listed: a catalogue of alarms that cannot fire reads as coverage.
@@ -435,6 +436,9 @@ pub const fn signalled_by(operation: AuditOperation) -> Option<SecurityEventType
         | Op::ForgeDiscoveryRequested
         | Op::ReportDownloaded
         | Op::ChecklistContactChanged
-        | Op::ChecklistReminderSent => None,
+        | Op::ChecklistReminderSent
+        // A defect of this process, said at error level in its log; the entry is for whoever reads the trail
+        // past the change it may stand for.
+        | Op::RequestCut => None,
     }
 }

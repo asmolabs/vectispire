@@ -474,14 +474,16 @@ pub async fn turn(state: &AppState) {
 
 /// The schedule's turns, for the life of the process: the first after [`FeedSchedule::first_turn_after`],
 /// then every [`FeedSchedule::every`].
-pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
+pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let schedule = state.egress.threat_feeds.schedule;
+        pulse.beat(schedule.first_turn_after);
         tokio::time::sleep(schedule.first_turn_after).await;
         let mut tick = tokio::time::interval(schedule.every);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tick.tick().await;
+            pulse.beat(tick.period());
             turn(&state).await;
         }
     })

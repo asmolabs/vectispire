@@ -7,6 +7,7 @@
 
 use super::views::ChecklistView;
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::wire_enum;
 
 /// `POST /api/v1/projects/{id}/checklists`: open — or move to — the template version named.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

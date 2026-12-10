@@ -11,6 +11,7 @@
 
 use crate::threat_intel::{Exploitation, KevListing};
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// The reader's language, as the screen names it.

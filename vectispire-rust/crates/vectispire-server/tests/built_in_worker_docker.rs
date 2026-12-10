@@ -238,3 +238,105 @@ async fn the_control_plane_s_own_worker_scans_a_real_repository_and_folds_what_t
         "{state_now:?}"
     );
 }
+
+/// The names of the containers carrying `dev.vectispire.scanner=<label>`, running or not.
+fn named(label: &str) -> std::collections::BTreeSet<String> {
+    let listed = Command::new("docker")
+        .args(["ps", "-a", "--format", "{{.Names}}", "--filter"])
+        .arg(format!("label=dev.vectispire.scanner={label}"))
+        .output()
+        .expect("docker ps");
+    String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// **What a previous process of this host's worker left is swept, and only that**: the worker's start lists the
+/// identities its host's containers carry and removes those of an identity holding no live lease — a process
+/// killed, or stopped before its removals ended — while an identity that holds one is another instance's, alive on
+/// the same host and database, and keeps its running scan. Everything here carries this run's own label and host.
+#[tokio::test]
+async fn the_worker_sweeps_a_dead_process_s_containers_and_keeps_a_live_one_s() {
+    let url = std::env::var("VECTISPIRE_TEST_DB_URL")
+        .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
+    let db = fixtures::migrated_database(&url, "vectispire_rust_worker_sweep")
+        .await
+        .expect("a fresh database");
+    let clock = Clock::fixed(Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant"));
+    let unique = uuid::Uuid::new_v4().simple().to_string();
+    let label = format!("vectispire-rust-agent-test-worker-lease-{unique}");
+    let host = format!("vectispire-rust-agent-test-lease-{}", &unique[..12]);
+    let (dead, live) = (format!("{host}/dead0001"), format!("{host}/live0002"));
+    let (dead_name, live_name) = (
+        format!("vectispire-rust-agent-test-dead-{unique}"),
+        format!("vectispire-rust-agent-test-live-{unique}"),
+    );
+    for (name, identity) in [(&dead_name, &dead), (&live_name, &live)] {
+        let created = Command::new("docker")
+            .args(["create", "--name", name, "--label"])
+            .arg(format!("dev.vectispire.scanner={label}"))
+            .arg("--label")
+            .arg(format!("dev.vectispire.worker={identity}"))
+            .args([vectispire_scanning::images::OUTPUT_HOLDER, "true"])
+            .output()
+            .expect("docker create");
+        assert!(
+            created.status.success(),
+            "{}",
+            String::from_utf8_lossy(&created.stderr)
+        );
+    }
+    let executor =
+        docker_executor(&|name| std::env::var(name).ok()).expect("the executor main composes");
+    let worker = BuiltInWorker::on_instance(
+        executor,
+        WorkerSettings::default(),
+        &vectispire_server::state::Instance::on(Some(&host)),
+    );
+    let state = AppState::builder(db.clone(), clock.clone(), vec![test_key()])
+        .worker(worker)
+        .build()
+        .expect("state");
+    // The live identity holds a scan's lease.
+    let repository = fixtures::repository(&db, "https://example.invalid/shop.git", "shop")
+        .await
+        .expect("repository");
+    let scan = fixtures::pending_scan(
+        &db,
+        &fixtures::PendingScan {
+            repository: Some(repository),
+            container: None,
+            required_label: None,
+            created_at: clock.now() - Duration::minutes(5),
+            not_before: None,
+        },
+    )
+    .await
+    .expect("scan");
+    assert!(
+        vectispire_storage::queue::take(
+            &db,
+            scan,
+            &live,
+            clock.now(),
+            clock.now() + Duration::minutes(10)
+        )
+        .await
+        .expect("taken")
+        .is_some()
+    );
+
+    let swept = vectispire_server::worker::sweep_leftovers(&state).await;
+    let left = named(&label);
+    let _ = Command::new("docker")
+        .args(["rm", "-f"])
+        .args(&left)
+        .output();
+    assert_eq!(swept, 1);
+    assert_eq!(
+        left,
+        std::collections::BTreeSet::from([live_name]),
+        "the dead identity's container went, the leased one stayed"
+    );
+}

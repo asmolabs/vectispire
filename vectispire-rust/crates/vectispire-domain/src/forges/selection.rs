@@ -23,6 +23,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
 use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_kernel::text::java_trim;
+use vectispire_kernel::wire_enum;
 
 /// The most repositories one import creates, in one transaction; a larger selection is several.
 pub const MAX_IMPORT: usize = 1_000;

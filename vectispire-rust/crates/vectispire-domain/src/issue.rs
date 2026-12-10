@@ -4,6 +4,7 @@ use crate::target::ScanTarget;
 use serde::{Deserialize, Serialize};
 use vectispire_kernel::digest::sha256_fields;
 use vectispire_kernel::text::{java_strip, java_trim};
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// Declared worst first, so the derived order reads "more severe is smaller".
@@ -247,8 +248,8 @@ pub fn tool_fingerprint(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::target::RepositoryId;
     use vectispire_kernel::digest::sha256_hex;
+    use vectispire_kernel::ids::RepositoryId;
 
     const REPO: ScanTarget = ScanTarget::Repository(RepositoryId(42));
 

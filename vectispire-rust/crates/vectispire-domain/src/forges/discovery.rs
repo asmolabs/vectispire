@@ -9,6 +9,7 @@
 use serde::{Deserialize, Serialize};
 use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_kernel::text::truncate_utf16;
+use vectispire_kernel::wire_enum;
 
 /// A run's lease: longer than anything between two renewals.
 pub const LEASE: Duration = Duration::minutes(3);

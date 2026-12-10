@@ -23,7 +23,7 @@ use vectispire_domain::imports::views::{
 };
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::reactions::Evidence;
-use vectispire_domain::target::RepositoryId;
+use vectispire_kernel::ids::RepositoryId;
 use vectispire_kernel::instant::Instant;
 
 /// An insert's generated id: `last_insert_id` on MySQL, `returning id` on PostgreSQL. `$bound` is a

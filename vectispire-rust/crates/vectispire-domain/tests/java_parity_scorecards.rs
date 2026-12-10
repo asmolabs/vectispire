@@ -18,7 +18,8 @@ use serde::Deserialize;
 use std::collections::{BTreeSet, HashMap};
 use vectispire_domain::scope::{Scope, ScopeKind};
 use vectispire_domain::scorecard::{GradingRow, Names, ScopeReads, TargetRow, scope_card};
-use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_kernel::lenient::Lenient;
 
 #[derive(Deserialize)]

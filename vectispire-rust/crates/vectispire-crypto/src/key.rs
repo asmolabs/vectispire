@@ -9,7 +9,7 @@ use unicode_normalization::UnicodeNormalization;
 use vectispire_kernel::secret::Secret;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
-pub const LENGTH_BYTES: usize = 32;
+pub(crate) const LENGTH_BYTES: usize = 32;
 
 /// The shortest passphrase accepted as the *current* key. The scrypt salt is fixed and public, so
 /// a passphrase is worth what an attacker holding the database must guess offline; below twenty

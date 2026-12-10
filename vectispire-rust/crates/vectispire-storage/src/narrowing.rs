@@ -58,24 +58,39 @@ pub fn targets_in(
 /// `targets`. An image grants no repository; an empty set matches nothing.
 #[must_use]
 pub fn repositories_in(id_column: &str, targets: &BTreeSet<ScanTarget>) -> String {
-    let mut ids = String::new();
-    for (index, id) in targets
-        .iter()
-        .filter_map(|t| match t {
+    ids_in(
+        id_column,
+        targets.iter().filter_map(|t| match t {
             ScanTarget::Repository(id) => Some(id.0),
             ScanTarget::Container(_) => None,
-        })
-        .enumerate()
-    {
+        }),
+    )
+}
+
+/// The same for a table of images itself (`t_container`): a repository grants no image.
+#[must_use]
+pub fn containers_in(id_column: &str, targets: &BTreeSet<ScanTarget>) -> String {
+    ids_in(
+        id_column,
+        targets.iter().filter_map(|t| match t {
+            ScanTarget::Container(id) => Some(id.0),
+            ScanTarget::Repository(_) => None,
+        }),
+    )
+}
+
+fn ids_in(id_column: &str, ids: impl Iterator<Item = i64>) -> String {
+    let mut list = String::new();
+    for (index, id) in ids.enumerate() {
         if index > 0 {
-            ids.push_str(", ");
+            list.push_str(", ");
         }
-        let _ = write!(ids, "{id}");
+        let _ = write!(list, "{id}");
     }
-    if ids.is_empty() {
+    if list.is_empty() {
         "1 = 0".to_owned()
     } else {
-        format!("{id_column} in ({ids})")
+        format!("{id_column} in ({list})")
     }
 }
 
@@ -127,7 +142,7 @@ pub fn kind_and_id_in(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vectispire_domain::target::{ContainerId, RepositoryId};
+    use vectispire_kernel::ids::{ContainerId, RepositoryId};
 
     #[test]
     fn nothing_matches_nothing_and_an_image_needs_no_repository() {
@@ -151,6 +166,14 @@ mod tests {
             repositories_in(
                 "r.id",
                 &BTreeSet::from([ScanTarget::Container(ContainerId(9))])
+            ),
+            "1 = 0"
+        );
+        assert_eq!(containers_in("c.id", &targets), "c.id in (9)");
+        assert_eq!(
+            containers_in(
+                "c.id",
+                &BTreeSet::from([ScanTarget::Repository(RepositoryId(1))])
             ),
             "1 = 0"
         );

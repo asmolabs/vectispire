@@ -10,6 +10,7 @@ use crate::api::Api;
 use crate::app::use_lang;
 use crate::i18n::integrations::Words;
 use crate::i18n::{Lang, fill};
+use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_domain::api_inventory::{EndpointView, ShadowStatus};
@@ -63,7 +64,7 @@ pub fn RepositoryApisPage(id: i64) -> Element {
     let l = use_lang()();
     let session = use_session();
     let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || Bearer::of(&session());
     let may_purge = session()
         .map(|s| s.role())
         .is_some_and(vectispire_domain::role::Role::can_write_governance);

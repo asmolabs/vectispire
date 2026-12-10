@@ -22,7 +22,7 @@ use crate::send::{JsonPost, JsonRequest, SendError};
 use crate::state::AppState;
 use axum::http::StatusCode;
 use std::sync::Arc;
-use vectispire_crypto::{Context, SecretState, is_ciphertext};
+use vectispire_crypto::{Context, is_ciphertext};
 use vectispire_domain::notifications::jackson_json;
 use vectispire_domain::outbound::Policy;
 use vectispire_domain::pinned_ca::PinnedCa;
@@ -269,7 +269,7 @@ pub async fn deliver(
             message: unreadable.to_string(),
         })?;
     let header = if protocol.carries_headers() {
-        read_header(exporter.keys, config.auth_header.as_deref())
+        read_header(exporter.keys, config.auth_header.as_ref().map(Secret::expose))
             .await
             .map_err(|_| {
             Undelivered::Held(
@@ -344,14 +344,14 @@ pub async fn read_header(
         return Ok(Some(Secret::new(value)));
     }
     let opened = keys.open(value, &Context::siem_auth_header()).await;
-    if opened.state == SecretState::Unreadable {
+    let Some(plain) = opened.into_plain() else {
         tracing::error!(
             "The SIEM authorization header cannot be decrypted by any configured key — set it again on the SIEM \
              settings."
         );
         return Err(UnreadableHeader);
-    }
-    Ok(Some(opened.plain).filter(|plain| !plain.is_empty()))
+    };
+    Ok(Some(plain).filter(|plain| !plain.is_empty()))
 }
 
 /// Queues `event` in a transaction of its own — for a caller whose state has already committed (Java's
@@ -501,7 +501,12 @@ async fn announce_stop(
         }
     }
     // A collector that cannot be authenticated to is not told — Java's unreadable collector.
-    let Ok(header) = read_header(exporter.keys, previous.sealed_header.as_deref()).await else {
+    let Ok(header) = read_header(
+        exporter.keys,
+        previous.sealed_header.as_ref().map(Secret::expose),
+    )
+    .await
+    else {
         tracing::warn!("The SIEM collector being left could not be read, so it was not told");
         return String::new();
     };

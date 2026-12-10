@@ -20,6 +20,7 @@ use crate::api::{AccountOutcome, Api, ApiFailure};
 use crate::app::use_lang;
 use crate::i18n::access::AccessWords;
 use crate::i18n::{Lang, Text, fill};
+use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_domain::account_admin::{
@@ -217,7 +218,7 @@ pub fn Accounts() -> Element {
     let l = use_lang()();
     let session = use_session();
     let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || Bearer::of(&session());
     let caller = session().map(|s| s.role());
     let mut offset = use_signal(|| 0_u32);
     let listing = use_api(move |api, token| {

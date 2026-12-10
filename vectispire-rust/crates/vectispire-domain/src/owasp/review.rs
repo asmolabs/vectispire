@@ -19,6 +19,7 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_kernel::lenient::Lenient;
+use vectispire_kernel::wire_enum;
 
 /// The instruction. Everything after the DATA marker is untrusted data — a finding's description, a
 /// secret's path and a rule's message are written by somebody else.

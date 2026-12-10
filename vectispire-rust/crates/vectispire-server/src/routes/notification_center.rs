@@ -80,6 +80,8 @@ pub async fn test(
             "Channel is not configured with a destination URL/recipient.".to_owned(),
         )));
     }
+    // The queued row's form, as the relay hands `deliver` one: it reads the record back and posts it as Jackson
+    // writes it (`Payload::encoded`), the bytes the signature covers.
     let payload = serde_json::to_string(&notification_center::test_payload(now))
         .map_err(|e| ApiError::internal(&e))?;
     let channels = Channels {

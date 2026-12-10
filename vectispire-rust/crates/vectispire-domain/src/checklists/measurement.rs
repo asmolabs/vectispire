@@ -20,6 +20,7 @@ use stored_json::{EvidenceDocument, ReviewDocument};
 use vectispire_kernel::digest::sha256_hex;
 use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_kernel::jackson_json::to_jackson_string;
+use vectispire_kernel::wire_enum;
 
 mod stored_json;
 

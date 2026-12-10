@@ -202,10 +202,8 @@ impl Clamd {
             // clamd stops reading past its StreamMaxLength, answers and closes: a write that failed may still have an
             // answer behind it, which says why better than the broken pipe does.
             let reply = read_reply(&mut stream).await;
-            match (reply, written) {
-                (Ok(reply), _) => interpret(&reply, &self.settings.address(), bytes),
-                (Err(_), Err(write)) | (Err(write), Ok(())) => Err(self.unreachable(&write)),
-            }
+            conclude(reply, written, &self.settings.address(), bytes)
+                .map_err(|failure| failure.unwrap_or_else(|io| self.unreachable(&io)))
         })
         .await
     }
@@ -324,6 +322,26 @@ async fn read_reply(stream: &mut TcpStream) -> std::io::Result<String> {
     Ok(String::from_utf8_lossy(&reply)
         .trim_end_matches(['\r', '\n'])
         .to_owned())
+}
+
+/// The verdict of an exchange from its reply and its write: **clean only if the whole stream was written** — clamd
+/// answering `stream: OK` to a stream it did not receive whole (a connection reset half-way, a clamd closing early)
+/// scanned a prefix, and the rest of the file was never looked at. A signature found in the prefix, or clamd's own
+/// error, still stands: those say more than the broken write. `Err(Err(io))`: no verdict, the I/O error to report.
+fn conclude(
+    reply: std::io::Result<String>,
+    written: std::io::Result<()>,
+    address: &str,
+    bytes: usize,
+) -> Result<Verdict, Result<ClamdError, std::io::Error>> {
+    match (reply, written) {
+        (Ok(reply), Ok(())) => interpret(&reply, address, bytes).map_err(Ok),
+        (Ok(reply), Err(write)) => match interpret(&reply, address, bytes) {
+            Ok(Verdict::Clean) => Err(Err(write)),
+            other => other.map_err(Ok),
+        },
+        (Err(_), Err(write)) | (Err(write), Ok(())) => Err(Err(write)),
+    }
 }
 
 /// clamd's answer to an `INSTREAM` of `bytes` bytes.
@@ -475,6 +493,76 @@ mod tests {
                 "{answer:?}: {outcome:?}"
             );
         }
+    }
+
+    /// A clamd that reads the command and one chunk's length, answers `reply` at once and resets the connection —
+    /// as one closing early does: the rest of the stream is never read.
+    async fn closing_early(reply: &'static [u8]) -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let port = listener.local_addr().expect("address").port();
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.expect("accept");
+            let mut command = [0_u8; 10];
+            socket.read_exact(&mut command).await.expect("command");
+            let _ = socket.read_u32().await;
+            socket.write_all(reply).await.expect("reply");
+            socket.flush().await.expect("flush");
+            // Unread data in the buffer: the close is a reset, and the client's next writes fail.
+            let _ = socket.set_zero_linger();
+            drop(socket);
+        });
+        port
+    }
+
+    #[tokio::test]
+    async fn an_ok_to_a_stream_not_written_whole_is_no_verdict() {
+        // Far more than the socket buffers hold: the writes outlive the reset.
+        let file = vec![b'a'; 16 * 1024 * 1024];
+        for _ in 0..3 {
+            let port = closing_early(b"stream: OK\0").await;
+            let outcome = client(port).scan(&[&file]).await;
+            assert!(
+                matches!(outcome, Err(ClamdError::Unreachable { .. })),
+                "clean on a prefix: {outcome:?}"
+            );
+        }
+        // A signature found in the prefix still refuses the file.
+        let port = closing_early(b"stream: Win.Test.EICAR_HDB-1 FOUND\0").await;
+        let outcome = client(port).scan(&[&file]).await;
+        assert!(
+            matches!(
+                outcome,
+                Ok(Verdict::Infected(_)) | Err(ClamdError::Unreachable { .. })
+            ),
+            "{outcome:?}"
+        );
+    }
+
+    #[test]
+    fn only_a_whole_stream_is_clean() {
+        let address = "127.0.0.1:3310";
+        let broken = || Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe));
+        assert_eq!(
+            conclude(Ok("stream: OK".to_owned()), Ok(()), address, 1).ok(),
+            Some(Verdict::Clean)
+        );
+        assert!(matches!(
+            conclude(Ok("stream: OK".to_owned()), broken(), address, 1),
+            Err(Err(_))
+        ));
+        assert!(matches!(
+            conclude(Ok("stream: Eicar FOUND".to_owned()), broken(), address, 1),
+            Ok(Verdict::Infected(_))
+        ));
+        assert!(matches!(
+            conclude(
+                Ok("INSTREAM size limit exceeded. ERROR".to_owned()),
+                broken(),
+                address,
+                1
+            ),
+            Err(Ok(ClamdError::StreamTooLong { .. }))
+        ));
     }
 
     #[tokio::test]

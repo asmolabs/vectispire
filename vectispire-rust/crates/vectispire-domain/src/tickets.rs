@@ -27,7 +27,7 @@ use crate::issue::TriageStatus;
 use crate::ticket_provider::TicketProvider;
 use crate::triage::{MAX_COMMENT_LENGTH, TriageRequest};
 use serde::{Deserialize, Serialize};
-use vectispire_kernel::digest::{constant_time_equals, hmac_sha256_hex};
+use vectispire_kernel::digest::hmac_sha256_hex;
 use vectispire_kernel::secret::Secret;
 use vectispire_kernel::text::{java_equals_ignore_case, java_strip, java_trim, truncate_utf16};
 
@@ -104,9 +104,7 @@ pub fn authentic(
             presented.shared_token.as_ref().map(Secret::expose),
         ),
     };
-    offered.is_some_and(|offered| {
-        constant_time_equals(expected.expose().as_bytes(), offered.as_bytes())
-    })
+    offered.is_some_and(|offered| expected.matches(offered))
 }
 
 /// The body as Spring hands it to the controller, decoded by the request's charset — UTF-8 unless the

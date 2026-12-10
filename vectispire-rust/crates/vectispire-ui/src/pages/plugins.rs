@@ -11,6 +11,7 @@ use crate::api::{Api, ApiFailure};
 use crate::app::use_lang;
 use crate::i18n::configuration::Words;
 use crate::i18n::{Lang, fill};
+use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_domain::plugins::{PluginView, SignatureForm};
@@ -206,7 +207,7 @@ pub fn Plugins() -> Element {
     let l = use_lang()();
     let session = use_session();
     let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || Bearer::of(&session());
     let role = session().map(|s| s.role());
     let governs = role.is_some_and(Role::governs_platform);
     let reads_governance = role.is_some_and(Role::can_read_governance);

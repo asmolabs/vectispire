@@ -133,7 +133,7 @@ pub fn recently_signed_in(opened_at: Instant, now: Instant) -> bool {
 )]
 pub struct ReauthenticationRequired;
 
-pub use vectispire_kernel::ids::{InvalidSessionId, SessionId};
+use vectispire_kernel::ids::SessionId;
 
 /// One of an account's live sessions, as the screen lists it — nothing that opens it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -231,6 +231,7 @@ pub fn bearer_token(header: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vectispire_kernel::ids::InvalidSessionId;
 
     #[test]
     fn bearer_parsing_follows_the_java_pattern() {

@@ -273,9 +273,10 @@ Kubernetes kills a pod `terminationGracePeriodSeconds` after its SIGTERM — thi
 cut both Vectispire 2 processes short. The chart sets both, and a longer grace costs the Java images
 nothing:
 
-- **The control plane, `terminationGracePeriodSeconds: 60`.** The Rust control plane gives the requests
-  in flight 35 s (an agent's claim is held open up to 30), then its background jobs 10 s. The schema
-  refuses less than 45.
+- **The control plane, `terminationGracePeriodSeconds: 90`.** The Rust control plane gives the requests
+  in flight 35 s (an agent's claim is held open up to 30), then its background jobs 10 s, the changes
+  still running for a client that left 15 s, and the built-in worker's container removals 15 s: 75 s.
+  The schema refuses less than 75.
 - **The agents, `agents.shutdown`.** The Rust agent drains: it claims nothing more and waits up to
   `drainTimeoutSeconds` (60) for its running scans, then interrupts them and reports each as a transient
   failure, which puts the scan back in the queue at once — up to 15 s for those reports. The pod's grace is

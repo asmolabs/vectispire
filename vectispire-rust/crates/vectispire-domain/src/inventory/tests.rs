@@ -9,7 +9,7 @@ use super::completion::{
 use super::components::{Listed, listed};
 use crate::dependency_graph::{DependencyGraph, Directness};
 use crate::scan_artifacts::{ApiContract, ApiEndpoint, ApiVisibility, Sbom, ScanArtifacts};
-use crate::target::RepositoryId;
+use vectispire_kernel::ids::RepositoryId;
 
 fn sbom(json: &str) -> Sbom {
     let body = format!(r#"{{"sbom": {json}}}"#);

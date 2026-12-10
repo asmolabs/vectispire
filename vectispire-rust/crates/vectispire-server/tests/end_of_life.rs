@@ -467,7 +467,8 @@ mod with_settings {
     use super::*;
     use vectispire_domain::ingest::{self, Extra};
     use vectispire_domain::issue::FindingType;
-    use vectispire_domain::target::{RepositoryId, ScanTarget};
+    use vectispire_domain::target::ScanTarget;
+    use vectispire_kernel::ids::RepositoryId;
     use vectispire_server::clock::Clock;
     use vectispire_server::outbound::Outbound;
     use vectispire_server::prepare::{Prepared, prepare};

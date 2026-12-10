@@ -7,8 +7,9 @@ use crate::{Database, Result, on, settings};
 use sqlx::QueryBuilder;
 use std::collections::{BTreeMap, BTreeSet};
 use vectispire_domain::role::Role;
-use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget, TargetKind};
+use vectispire_domain::target::{ScanTarget, TargetKind};
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_kernel::text::java_trim;
 
 /// `t_team_target.target_kind` of a project grant.

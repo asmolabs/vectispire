@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use vectispire_kernel::text::java_trim;
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// Whose an entry is.
@@ -47,7 +48,8 @@ impl LicenseEntry {
     /// attached to neither, which only a reader of the whole estate sees.
     #[must_use]
     pub fn target(&self) -> Option<crate::target::ScanTarget> {
-        use crate::target::{ContainerId, RepositoryId, ScanTarget};
+        use crate::target::ScanTarget;
+        use vectispire_kernel::ids::{ContainerId, RepositoryId};
         let id = self.target_id?;
         match self.target_kind {
             TargetKind::Repository => Some(ScanTarget::Repository(RepositoryId(id))),

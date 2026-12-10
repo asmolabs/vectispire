@@ -247,3 +247,34 @@ fn the_identifiers_a_review_showed_and_a_webhook_body() {
         format!(r#"{{"text":{WRITTEN},"score":9.8,"count":3,"ratio":1.0E-4,"none":null}}"#)
     );
 }
+
+/// `t_semgrep_rule_set.files` and a plugin's stored manifest: Java stored both through its `ObjectMapper`.
+#[test]
+fn a_rule_set_s_stored_files_and_a_plugin_s_stored_manifest() {
+    use vectispire_domain::rule_set::AcceptedSet;
+    use vectispire_domain::rules::StoredFile;
+    let set = AcceptedSet {
+        name: "set".to_owned(),
+        files: vec![StoredFile {
+            path: "rule-0001.yaml".to_owned(),
+            original_name: None,
+            content: Some(TRICKY.to_owned()),
+        }],
+        content_hash: String::new(),
+        rule_count: 1,
+        file_count: 1,
+        size_bytes: 1,
+    };
+    assert_eq!(
+        set.files_json().unwrap(),
+        format!(r#"[{{"path":"rule-0001.yaml","originalName":null,"content":{WRITTEN}}}]"#)
+    );
+    let manifest: vectispire_domain::plugins::PluginManifest =
+        serde_json::from_value(json!({"id": "p", "name": TRICKY, "image": "i", "output": "sarif"}))
+            .unwrap();
+    let written = vectispire_kernel::jackson_json::to_jackson_string(&manifest);
+    assert!(
+        written.contains(&format!(r#""name":{WRITTEN}"#)),
+        "{written}"
+    );
+}

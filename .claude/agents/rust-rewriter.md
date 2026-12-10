@@ -200,8 +200,24 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   between a commit and its audit entry is the hazard: the change stays, the entry is lost, silently. A request
   that can change something runs detached (`pipeline::detach`) and an audit append runs in its own task; never
   move a write back onto a cancellable path, and spawn what must outlive the caller.
+- **Detached work holds its permit and its bound, and is tracked for shutdown.** What outlives its answer takes
+  the request's load permit with it (`pipeline::InFlight`), runs under a timeout of its own (`pipeline::Cut`,
+  recorded `REQUEST_CUT` when it fires) and is spawned on the process's `TaskTracker` (`Work::tasks`), which the
+  shutdown closes and waits for, bounded. The first detachment left the permit with the dropped answer — a client
+  posting and disconnecting in a loop piled up unbounded work — and spawned on the bare runtime, which drops a task
+  with the process. The same for a container a run starts: named before it is created, its removal tracked and
+  settled at shutdown (`Docker::settle`).
 - **A background task is a supervised `maintenance::JOBS` entry**, never a bare `tokio::spawn` loop: a panic
   in a bare loop stops the job for the life of the process with nothing in the log (the outbox relay, once).
+  It beats its `Pulse` at each pass and says `pulse.idle()` before a return by design: any other return is
+  restarted as a panic is, and a job whose beat is overdue is reported stalled and turns the probe `DOWN`.
+- **An unreadable secret is an outage, never a wrong code.** A value the key custody cannot open (`Decrypted::
+  Unreadable`: Vault paused, the sealing `ENCRYPTION_KEY` gone) is not compared, so it is not a failure: release
+  the reservation, give back the try, answer 503 naming the custody, log it — no `LOGIN_FAILURE`, no SIEM event
+  (`routes::mfa::Verdict::Unopenable`). Read as a wrong TOTP code, a Vault outage locked administrators out and
+  told the SOC of a brute force. Grep every `open` that feeds a counter. And spend a proof in the write it
+  authorises (`storage::mfa::ProvedBy`), not before it: a backup code spent ahead of a swap that then answered
+  409 was lost for nothing.
 - **What is not implemented fails closed**: an MFA account is refused at sign-in; a gate policy asking
   for the coverage rule answers 503; the agent claims no scan it cannot run.
 - **Headers**: Java's CSP with `'wasm-unsafe-eval'` added and `base-uri 'none'`; no HSTS (an internal

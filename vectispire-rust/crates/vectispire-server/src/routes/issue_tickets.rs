@@ -67,10 +67,10 @@ pub async fn list(
     let (id, _) = visible_issue(&state, &caller, &id).await?;
     let window = ListWindow::requested(query.limit, query.offset)?;
     let every = store::links(&state.db, id).await?;
-    Ok(Json(window.map_or_else(
-        || every.clone(),
-        |window| window.cut(&every),
-    )))
+    Ok(Json(match window {
+        Some(window) => window.cut(&every),
+        None => every,
+    }))
 }
 
 /// `POST /api/v1/issues/{id}/tickets`: a link recorded, `TICKET_LINKED` audited.

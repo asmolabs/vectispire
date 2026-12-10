@@ -53,7 +53,8 @@ pub async fn login(
 ) -> ApiResult<Json<LoginResponse>> {
     let started = tokio::time::Instant::now();
     let username = body.username.unwrap_or_default();
-    let password = body.password.unwrap_or_default();
+    // An absent password is verified as an empty one: refused, after the same work as a wrong one.
+    let password = body.password.unwrap_or_else(|| Secret::new(""));
     let db = &state.db;
     let now = state.clock.now();
 
@@ -314,7 +315,15 @@ async fn code_sent_with_password(
     if !reserved.admitted() {
         return Ok(false);
     }
-    if super::mfa::code_matches(state, account, code).await? {
+    let verdict = super::mfa::code_verdict(state, account, code).await?;
+    if let super::mfa::Verdict::Unopenable = verdict {
+        // Not compared: nothing counted, nothing audited as a failure (`mfa::code_verdict`, which logs the
+        // custody's failure). Answered as the refusal is, and not with the custody's 503: reached only with a
+        // right password, a distinct answer would tell a guesser which password was right.
+        state.access.throttle.release(db, reserved).await?;
+        return Ok(false);
+    }
+    if let super::mfa::Verdict::Proved = verdict {
         state.access.throttle.release(db, reserved).await?;
         state
             .access

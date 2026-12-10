@@ -12,10 +12,12 @@ use super::{Loaded, LoadedValue, use_api};
 use crate::api::Api;
 use crate::app::{Route, use_lang};
 use crate::i18n::{Text, fill};
+use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
-use vectispire_domain::target::{RepositoryId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
 use vectispire_domain::target_admin::CredentialChoices;
+use vectispire_kernel::ids::RepositoryId;
 
 /// The form open on the page: a new repository, or one being changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,7 +32,7 @@ pub fn Repositories() -> Element {
     let session = use_session();
     let api = use_context::<Api>();
     let administers = session().is_some_and(|s| s.can_administer());
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || Bearer::of(&session());
     let mut list = use_api(move |api, token| async move { api.repositories(&token).await });
     // Asked only of an administrator, who alone may attach one; never a secret in it.
     let choices = use_api(move |api, token| async move {

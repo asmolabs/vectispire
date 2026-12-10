@@ -30,8 +30,9 @@ use vectispire_domain::rules::{Language, read_files};
 use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::scan_view::examined_types;
 use vectispire_domain::settings::Setting;
-use vectispire_domain::target::{RepositoryId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::ids::RepositoryId;
 use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_kernel::text::java_trim;
 use vectispire_storage::audit::Record;
@@ -358,12 +359,13 @@ pub async fn settle_abandoned(state: &AppState) -> u64 {
 pub const INTERVAL: StdDuration = StdDuration::from_secs(3600);
 
 /// The hourly tick, for the life of the process; the first pass at start.
-pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
+pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(INTERVAL);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tick.tick().await;
+            pulse.beat(tick.period());
             settle_abandoned(&state).await;
             capture(&state).await;
             purge(&state).await;

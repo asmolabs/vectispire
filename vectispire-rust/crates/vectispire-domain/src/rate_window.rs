@@ -14,6 +14,7 @@
 use std::num::NonZeroU32;
 use vectispire_kernel::digest::sha256_hex;
 use vectispire_kernel::instant::{Duration, Instant};
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// The limits counted across instances. The spelling enters every row's key.

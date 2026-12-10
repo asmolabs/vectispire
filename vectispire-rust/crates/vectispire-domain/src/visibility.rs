@@ -86,7 +86,7 @@ impl Visibility {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::target::{ContainerId, RepositoryId};
+    use vectispire_kernel::ids::{ContainerId, RepositoryId};
 
     #[test]
     fn intersection_narrows_and_everything_is_neutral() {

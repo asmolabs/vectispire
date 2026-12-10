@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use vectispire_kernel::digest::sha256_hex;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::wire_enum;
 
 /// `RuleSet.MAX_FILES`: above the upstream catalogue's few thousand files.
 pub const MAX_FILES: usize = 8_000;
@@ -75,12 +76,16 @@ pub struct AcceptedSet {
 
 impl AcceptedSet {
     /// `t_semgrep_rule_set.files`: the stored files as Jackson writes the records — `path`,
-    /// `originalName`, `content`, in that order.
+    /// `originalName`, `content`, in that order — through the one Jackson writer: a rule file holding a control
+    /// character is stored `\u001F`, as Java stored it, where `serde_json` wrote `\u001f`. Nothing compares the
+    /// column's bytes (the content hash is the files' own); it is stored, so it is written as Java wrote it.
     ///
     /// # Errors
     /// Never in practice: the files are plain strings.
     pub fn files_json(&self) -> Result<String, serde_json::Error> {
-        serde_json::to_string(&self.files)
+        Ok(vectispire_kernel::jackson_json::to_jackson_string(
+            &self.files,
+        ))
     }
 }
 

@@ -37,12 +37,13 @@ pub async fn expire_stale(state: &AppState) -> Vec<i64> {
 
 /// The expiry's tick, for the life of the process. The first pass runs at start: a decision that
 /// lapsed while the control plane was down stops counting at once, not an hour later.
-pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
+pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(EXPIRY_INTERVAL);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tick.tick().await;
+            pulse.beat(tick.period());
             expire_stale(&state).await;
             // Java's `SlaBreachTask`, right after the expiry (`MaintenanceTask.Sequence.SLA_BREACHES`).
             crate::housekeeping::signal_sla_breaches(&state).await;

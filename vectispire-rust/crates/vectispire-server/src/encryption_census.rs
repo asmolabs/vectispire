@@ -27,7 +27,7 @@ async fn seal_of(keys: &Kms, stored: Option<&str>, context: &Context) -> Seal {
     if !is_ciphertext(value) {
         return Seal::Clear;
     }
-    match keys.open(value, context).await.state {
+    match keys.open(value, context).await.state() {
         SecretState::Current => Seal::Current,
         SecretState::PreviousKey => Seal::PreviousKey,
         SecretState::Unreadable => Seal::Unreadable,

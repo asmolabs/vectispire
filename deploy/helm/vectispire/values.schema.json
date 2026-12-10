@@ -233,7 +233,7 @@
         "readiness": { "$ref": "#/definitions/probe" }
       }
     },
-    "terminationGracePeriodSeconds": { "type": "integer", "minimum": 45, "maximum": 7200 },
+    "terminationGracePeriodSeconds": { "type": "integer", "minimum": 75, "maximum": 7200 },
     "nodeSelector": { "$ref": "#/definitions/stringMap" },
     "tolerations": { "$ref": "#/definitions/objectList" },
     "affinity": { "$ref": "#/definitions/freeObject" },

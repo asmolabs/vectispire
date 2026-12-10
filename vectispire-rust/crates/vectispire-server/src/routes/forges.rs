@@ -23,9 +23,8 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 use std::collections::HashMap;
 use uuid::Uuid;
-use vectispire_crypto::{Context, SecretState};
+use vectispire_crypto::{Context, Decrypted};
 use vectispire_domain::audit::AuditOperation;
-use vectispire_domain::credentials::EncryptionState;
 use vectispire_domain::forges::discovery::{
     Change, DiscoveryState, ForgeDiscoveryView, LISTED, RepositoryPage, requested_description,
 };
@@ -45,6 +44,7 @@ use vectispire_domain::pinned_ca::{PinnedCa, Refused, Subject};
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::siem::SecurityEventType;
 use vectispire_domain::target::redact_url;
+use vectispire_kernel::encryption::EncryptionState;
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::secret::Secret;
 use vectispire_storage::forges::{self as store, ImportTarget, SnapshotColumn};
@@ -120,7 +120,7 @@ async fn encryption_state(state: &AppState, connection: &StoredConnection) -> En
             &Context::forge_connection(&connection.id.to_string()),
         )
         .await
-        .state
+        .state()
         .into()
 }
 
@@ -204,7 +204,10 @@ pub async fn list(
 ) -> ApiResult<Json<Vec<ForgeConnectionView>>> {
     let window = ListWindow::requested(query.limit, query.offset)?;
     let every = store::connections(&state.db).await?;
-    let page = window.map_or_else(|| every.clone(), |window| window.cut(&every));
+    let page = match window {
+        Some(window) => window.cut(&every),
+        None => every,
+    };
     let latest = store::latest_discoveries(&state.db).await?;
     let imported = store::imported_counts(&state.db).await?;
     let mut views = Vec::with_capacity(page.len());
@@ -402,17 +405,17 @@ pub async fn update(
     let context = Context::forge_connection(&connection.id.to_string());
     let opened = state.keys.open(&connection.sealed_token, &context).await;
     if trust_changed {
-        if opened.state == SecretState::Unreadable {
+        let Some(token) = opened.plain() else {
             return Err(ApiError::bad_request(
                 "The token can no longer be decrypted by any configured key: replace it first, then change how it is presented.",
             ));
-        }
+        };
         let target = stored_target(&connection, internal, ca.clone())?;
         let probed = probe_or_refuse(
             &state,
             &caller,
             &target,
-            opened.plain.expose(),
+            token.expose(),
             Some(connection.id),
             &format!("Forge connection {}: change refused", connection.name),
         )
@@ -421,10 +424,12 @@ pub async fn update(
     }
     // Re-sealed only under a current key (or Vault): an edit made while only previous keys are set keeps the
     // token as it is.
-    let resealed = opened.state == SecretState::PreviousKey && state.keys.can_seal();
-    if resealed {
-        connection.sealed_token = sealed(&state, opened.plain.expose(), &context).await?;
-    }
+    let resealed = if let (Decrypted::PreviousKey(token), true) = (&opened, state.keys.can_seal()) {
+        connection.sealed_token = sealed(&state, token.expose(), &context).await?;
+        true
+    } else {
+        false
+    };
     let previous = std::mem::replace(&mut connection.name, name);
     connection.internal_network = internal;
     connection.ca_pem = pem;

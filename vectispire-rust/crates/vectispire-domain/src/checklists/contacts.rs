@@ -4,6 +4,7 @@
 
 use super::text::normalize;
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::wire_enum;
 
 /// The profile no person holds: the lines Vectispire measures itself.
 pub const AUTOMATIC: &str = "AUTO";

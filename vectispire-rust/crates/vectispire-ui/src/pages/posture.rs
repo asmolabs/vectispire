@@ -12,6 +12,7 @@ use crate::api::Api;
 use crate::app::{Route, use_lang};
 use crate::i18n::posture::{self as words, Words};
 use crate::i18n::{Lang, fill};
+use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_domain::posture::analytics::TargetMaturityScore;
@@ -372,7 +373,7 @@ pub fn Scorecards() -> Element {
     let l = use_lang()();
     let session = use_session();
     let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || Bearer::of(&session());
     let administers = session().is_some_and(|s| s.can_administer());
     let portfolio = use_api(move |api, token| async move { api.portfolio(&token).await });
     let mut fields = use_signal(|| [const { String::new() }; 7]);

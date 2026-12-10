@@ -9,6 +9,7 @@ use crate::api::{Api, ApiFailure};
 use crate::app::use_lang;
 use crate::i18n::configuration::{Words, section};
 use crate::i18n::{Lang, fill, setting_words};
+use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use std::collections::BTreeMap;
@@ -189,7 +190,7 @@ pub fn Settings() -> Element {
     let l = use_lang()();
     let session = use_session();
     let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || Bearer::of(&session());
     let role = session().map(|s| s.role());
     let administers = role.is_some_and(Role::is_administrative);
     let tests_model = role.is_some_and(Role::can_write_governance);

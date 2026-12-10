@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_kernel::lenient::Lenient;
 use vectispire_kernel::text::{java_trim, non_blank};
+use vectispire_kernel::wire_enum;
 
 /// The longest review delay, in days: ten years, as for an API key's lifetime.
 pub const MAX_REVIEW_DAYS: i64 = 3650;

@@ -1,7 +1,7 @@
 //! `ScanIngestorTest`'s cases, through the agent's body as the route receives it.
 
 use super::*;
-use crate::target::RepositoryId;
+use vectispire_kernel::ids::RepositoryId;
 
 const TARGET: ScanTarget = ScanTarget::Repository(RepositoryId(3));
 

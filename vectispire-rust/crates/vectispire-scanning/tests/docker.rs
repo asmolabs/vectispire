@@ -656,6 +656,143 @@ async fn a_start_sweeps_what_a_crash_of_the_same_agent_left_and_nothing_else() {
     assert_eq!(restarted.sweep().await.expect("swept"), 0);
 }
 
+/// The built-in worker's containers carry its claim identity (`host/suffix`); a later process on the same host
+/// lists the identities its host's containers still carry — never another host's, never its own — and sweeps the
+/// one it was told is dead, running or not, leaving the others. Everything here is this run's own: its label and a
+/// host name nobody else uses.
+#[tokio::test]
+async fn the_built_in_worker_s_leftovers_are_listed_by_host_and_swept_by_identity() {
+    let unique = uuid::Uuid::new_v4().simple().to_string();
+    let label = format!("vectispire-rust-agent-test-worker-sweep-{unique}");
+    let host = format!("vectispire-rust-agent-test-host-{}", &unique[..12]);
+    let dead = format!("{host}/dead0001");
+    let live = format!("{host}/live0002");
+
+    // A run of the dead process, left as a kill leaves it: started, its guard never run.
+    let crashed = docker();
+    crashed.serve_built_in(&dead);
+    let run = Box::pin(
+        crashed.run(
+            ContainerRun::of(
+                OUTPUT_HOLDER,
+                vec!["sleep".to_owned(), "300".to_owned()],
+                Vec::new(),
+                &label,
+            )
+            .running_as(RunAs::Default),
+        ),
+    );
+    let mut run = Some(run);
+    // A minute and more: a daemon busy with other suites has taken half a minute to create one container.
+    let started = tokio::time::timeout(Duration::from_secs(120), async {
+        loop {
+            tokio::select! {
+                _ = run.as_mut().expect("the run") => panic!("a five-minute sleep ended"),
+                () = tokio::time::sleep(Duration::from_millis(200)) => {
+                    if running(&label) == 1 {
+                        return;
+                    }
+                }
+            }
+        }
+    })
+    .await;
+    assert!(started.is_ok(), "the container was started");
+    #[allow(clippy::mem_forget)]
+    std::mem::forget(run.take());
+
+    // A live process's container on the same host, and a container of a host whose name begins with this one's.
+    let alive = format!("vectispire-rust-agent-test-worker-live-{unique}");
+    let elsewhere = format!("vectispire-rust-agent-test-worker-elsewhere-{unique}");
+    create_labelled(
+        &alive,
+        &[
+            format!("dev.vectispire.scanner={label}"),
+            format!("dev.vectispire.worker={live}"),
+        ],
+    );
+    create_labelled(
+        &elsewhere,
+        &[
+            format!("dev.vectispire.scanner={label}"),
+            format!("dev.vectispire.worker={host}-2/dead0003"),
+        ],
+    );
+    assert_eq!(named(&label).len(), 3, "{:?}", named(&label));
+
+    let restarted = docker();
+    let mine = format!("{host}/new00004");
+    restarted.serve_built_in(&mine);
+    // A container of this very process: never a leftover of its own.
+    let own = format!("vectispire-rust-agent-test-worker-own-{unique}");
+    create_labelled(
+        &own,
+        &[
+            format!("dev.vectispire.scanner={label}"),
+            format!("dev.vectispire.worker={mine}"),
+        ],
+    );
+    let leftovers = restarted.built_in_leftovers(&host).await.expect("listed");
+    let swept = restarted.sweep_built_in(&dead).await.expect("swept");
+    // Its own identity is never swept, whatever it is told.
+    let own_swept = restarted.sweep_built_in(&mine).await.expect("own");
+    let left = named(&label);
+    let _ = Command::new("docker")
+        .args(["rm", "-f"])
+        .args(&left)
+        .output();
+    assert_eq!(
+        leftovers,
+        BTreeSet::from([dead.clone(), live.clone()]),
+        "this host's identities, not another's, not its own"
+    );
+    assert_eq!((swept, own_swept), (1, 0));
+    assert_eq!(
+        left,
+        BTreeSet::from([alive, elsewhere, own]),
+        "only the dead identity's container went"
+    );
+}
+
+/// A run dropped mid-way hands its removal to a tracked task; `settle` waits for it, so a stopping process leaves
+/// no container behind it — gone when `settle` returns, not some time after.
+#[tokio::test]
+async fn settle_waits_for_the_removal_of_a_dropped_run() {
+    let docker = docker();
+    let label = format!(
+        "vectispire-rust-agent-test-settle-{}",
+        uuid::Uuid::new_v4().simple()
+    );
+    let request = ContainerRun::of(
+        OUTPUT_HOLDER,
+        vec!["sleep".to_owned(), "300".to_owned()],
+        Vec::new(),
+        &label,
+    )
+    .running_as(RunAs::User("1000:1000".to_owned()));
+    let dropped = tokio::time::timeout(Duration::from_secs(30), async {
+        let started = docker.run(request);
+        tokio::pin!(started);
+        loop {
+            tokio::select! {
+                _ = &mut started => panic!("a five-minute sleep ended"),
+                () = tokio::time::sleep(Duration::from_millis(200)) => {
+                    if running(&label) == 1 {
+                        return;
+                    }
+                }
+            }
+        }
+    })
+    .await;
+    assert!(dropped.is_ok(), "the container was started");
+    assert!(
+        docker.settle(Duration::from_secs(60)).await,
+        "the removal finished within the bound"
+    );
+    assert_eq!(running(&label), 0, "removed by the time settle returned");
+}
+
 #[tokio::test]
 async fn a_closed_container_reaches_no_network_and_cannot_write_its_root() {
     let docker = docker();

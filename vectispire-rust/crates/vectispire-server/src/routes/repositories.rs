@@ -14,7 +14,9 @@ use vectispire_domain::duplicates::{self, DuplicateTarget, Filing};
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::query_param;
 use vectispire_domain::scan_view::QueuedScan;
-use vectispire_domain::target::{RepositoryId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
+use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::ids::RepositoryId;
 use vectispire_storage::targets;
 
 /// `limit` and `offset`, read as Spring reads an `Integer` — then held to `ListWindow`'s rule.
@@ -78,13 +80,24 @@ pub async fn duplicates(
         .into_iter()
         .filter(|f| visibility.permits(ScanTarget::Repository(RepositoryId(f.id))))
         .collect();
+    // Grouping needs every filing the caller sees, so the groups are computed whole before the window
+    // is cut from them; only the page's repositories are then read as the list shows them.
     let every = duplicates::groups(&seen);
-    let groups = window.map_or_else(|| every.clone(), |window| window.cut(&every));
+    let groups = match window {
+        Some(window) => window.cut(&every),
+        None => every,
+    };
     if groups.is_empty() {
         return Ok(Json(Vec::new()));
     }
+    let on_page = Visibility::only(
+        groups
+            .iter()
+            .flat_map(|(_, ids)| ids.iter())
+            .map(|id| ScanTarget::Repository(RepositoryId(*id))),
+    );
     let mut summaries: std::collections::HashMap<i64, RepositorySummary> =
-        targets::list_repositories(&state.db, &visibility, None)
+        targets::list_repositories(&state.db, &visibility.and(on_page), None)
             .await?
             .into_iter()
             .map(|summary| (summary.id, summary))

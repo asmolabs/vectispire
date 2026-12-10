@@ -2,6 +2,7 @@
 //! themselves (`tickets`) sit above the settings they read.
 
 use vectispire_kernel::text::{java_strip, java_trim};
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// Where a ticket is opened, if anywhere — Java's `TicketProvider`.

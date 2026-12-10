@@ -14,6 +14,7 @@ use std::collections::HashMap;
 use std::fmt;
 use vectispire_kernel::digest::{sha256_fields, sha256_hex};
 use vectispire_kernel::text::java_strip;
+use vectispire_kernel::wire_enum;
 
 /// The most characters of an id from an id column.
 pub const MAX_ID: usize = 200;

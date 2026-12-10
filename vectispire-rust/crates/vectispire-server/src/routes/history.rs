@@ -18,10 +18,11 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::query_param;
-use vectispire_domain::target::{RepositoryId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
 use vectispire_domain::triage_history::{
     self, Dossier, InvalidScanLimit, MAX_SCANS, RepositoryFacts, RepositoryHistory, ScanHistory,
 };
+use vectispire_kernel::ids::RepositoryId;
 use vectispire_storage::triage_history as store;
 
 impl From<InvalidScanLimit> for ApiError {

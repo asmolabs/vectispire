@@ -12,7 +12,8 @@
 
 use crate::{Database, Result, on};
 use vectispire_domain::retention::{Candidate, RetentionPolicy};
-use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_kernel::instant::{Duration, Instant};
 
 /// Identifiers to one `in (…)` of the payload purge — Java's `RetentionService.BATCH_SIZE`: far under every

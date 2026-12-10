@@ -102,7 +102,10 @@ pub async fn list(
 ) -> ApiResult<Json<Vec<PluginView>>> {
     let window = ListWindow::requested(query.limit, query.offset)?;
     let every = store::list(&state.db).await?;
-    let rows = window.map_or(every.clone(), |w| w.cut(&every));
+    let rows = match window {
+        Some(window) => window.cut(&every),
+        None => every,
+    };
     Ok(Json(views(&state, rows).await?))
 }
 
@@ -120,7 +123,7 @@ pub async fn get(
 
 /// The manifest as stored: its digest, its id and name, and the JSON as Jackson writes it.
 fn stored(manifest: &PluginManifest) -> ApiResult<(String, String)> {
-    let json = serde_json::to_string(manifest).map_err(|e| ApiError::internal(&e))?;
+    let json = vectispire_kernel::jackson_json::to_jackson_string(manifest);
     Ok((manifest.digest().as_str().to_owned(), json))
 }
 
@@ -325,7 +328,10 @@ pub async fn projects(
     }
     let window = ListWindow::requested(query.limit, query.offset)?;
     let every = store::activations_of(&state.db, &id).await?;
-    Ok(Json(window.map_or(every.clone(), |w| w.cut(&every))))
+    Ok(Json(match window {
+        Some(window) => window.cut(&every),
+        None => every,
+    }))
 }
 
 // ------------------------------------------------------------------ `/api/v1/projects/{id}/plugins`
@@ -348,7 +354,10 @@ pub async fn project_plugins(
     require_project(&state, project).await?;
     let window = ListWindow::requested(query.limit, query.offset)?;
     let every = store::activations_for(&state.db, project).await?;
-    Ok(Json(window.map_or(every.clone(), |w| w.cut(&every))))
+    Ok(Json(match window {
+        Some(window) => window.cut(&every),
+        None => every,
+    }))
 }
 
 /// `PUT /api/v1/projects/{id}/plugins/{pluginId}`: the security lead's — the same decision as activating

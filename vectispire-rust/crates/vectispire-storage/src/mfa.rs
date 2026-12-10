@@ -88,41 +88,47 @@ pub async fn enable(
 /// current code was checked, so a factor removed, reset or replaced meanwhile is not overwritten — `None`,
 /// and nothing changes. Otherwise, how many other sessions were ended. Half of it would leave a session
 /// opened with the old factor — perhaps the stolen phone's — alive past the change meant to end it.
+///
+/// **The proof is spent here, by the same statement, or not at all** ([`ProvedBy`]): a time code's step must
+/// still be past the last one used, a backup code's set must still be the one read — and the new factor's codes
+/// replace that set. Spent beforehand in a write of its own, a backup code was gone even when the swap then
+/// found the factor changed and answered 409: the code lost for a change that never happened.
 pub async fn replace(
     db: &Database,
     account: i64,
     change: Replace<'_>,
     now: Instant,
 ) -> Result<Option<u64>> {
+    // Rather than `totp_secret = ? or (? is null and …)`: an untyped null parameter is a type error on
+    // PostgreSQL. Compile-time fragments only; every value is bound.
+    let secret_held = match change.proved_secret {
+        Some(_) => " and totp_secret = ?",
+        None => " and totp_secret is null",
+    };
+    let proof_unspent = match change.proved_by {
+        ProvedBy::TimeStep(_) => " and (totp_last_step is null or totp_last_step < ?)",
+        ProvedBy::BackupCodes(_) => " and mfa_backup_codes = ?",
+    };
+    let statement = format!(
+        "update t_user set totp_secret = ?, mfa_backup_codes = ?, totp_last_step = ?, updated_at = ?
+          where id = ? and mfa_enabled = true{secret_held}{proof_unspent}"
+    );
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
-        // Two statements rather than `totp_secret = ? or (? is null and …)`: an untyped null parameter is a
-        // type error on PostgreSQL.
-        let replaced = match change.proved_secret {
-            Some(proved) => sqlx::query(&engine.sql(
-                "update t_user set totp_secret = ?, mfa_backup_codes = ?, totp_last_step = ?, updated_at = ?
-                  where id = ? and mfa_enabled = true and totp_secret = ?",
-            ))
+        let mut update = sqlx::query(&engine.sql(&statement))
             .bind(change.sealed_secret)
             .bind(change.sealed_codes)
             .bind(change.proved_step)
             .bind(now.offset_date_time())
-            .bind(account)
-            .bind(proved)
-            .execute(&mut *transaction)
-            .await?,
-            None => sqlx::query(&engine.sql(
-                "update t_user set totp_secret = ?, mfa_backup_codes = ?, totp_last_step = ?, updated_at = ?
-                  where id = ? and mfa_enabled = true and totp_secret is null",
-            ))
-            .bind(change.sealed_secret)
-            .bind(change.sealed_codes)
-            .bind(change.proved_step)
-            .bind(now.offset_date_time())
-            .bind(account)
-            .execute(&mut *transaction)
-            .await?,
+            .bind(account);
+        if let Some(proved) = change.proved_secret {
+            update = update.bind(proved);
+        }
+        update = match change.proved_by {
+            ProvedBy::TimeStep(step) => update.bind(step),
+            ProvedBy::BackupCodes(codes) => update.bind(codes),
         };
+        let replaced = update.execute(&mut *transaction).await?;
         if replaced.rows_affected() != 1 {
             transaction.rollback().await?;
             return Ok(None);
@@ -143,11 +149,33 @@ pub async fn replace(
     })
 }
 
+/// How the current factor was proved, and what [`replace`] spends of it in its own statement.
+#[derive(Clone, Copy)]
+pub enum ProvedBy<'a> {
+    /// A time code of the current secret at this step: still past the last step used, or it is a replay.
+    TimeStep(i64),
+    /// One of the backup codes, the sealed set as read: still that set, or another sign-in spent one meanwhile.
+    /// The replacement's codes take its place — the code is spent with the set.
+    BackupCodes(&'a str),
+}
+
+/// The step, never the sealed set.
+impl std::fmt::Debug for ProvedBy<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TimeStep(step) => f.debug_tuple("TimeStep").field(step).finish(),
+            Self::BackupCodes(_) => f.write_str("BackupCodes(..)"),
+        }
+    }
+}
+
 /// What [`replace`] writes, and over what.
 #[derive(Clone, Copy)]
 pub struct Replace<'a> {
     /// The sealed secret the current code was checked against; `None` for a factor holding backup codes only.
     pub proved_secret: Option<&'a str>,
+    /// The proof, spent by the replacement or not at all.
+    pub proved_by: ProvedBy<'a>,
     pub sealed_secret: &'a str,
     pub sealed_codes: &'a str,
     /// The step of the new secret's code that proved it.
@@ -162,6 +190,20 @@ impl std::fmt::Debug for Replace<'_> {
             .field("proved_step", &self.proved_step)
             .finish_non_exhaustive()
     }
+}
+
+/// A try given back: the code presented with it was never compared, because the factor's secret could not be
+/// opened — the key custody's outage, not the presenter's mistake. Never below zero.
+pub async fn uncount_attempt(db: &Database, token_hash: &str) -> Result<()> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql(
+            "update t_mfa_challenge set attempts = attempts - 1 where token_hash = ? and attempts > 0",
+        ))
+        .bind(token_hash)
+        .execute(pool)
+        .await?;
+        Ok(())
+    })
 }
 
 /// Disarms: nothing of the factor is kept.

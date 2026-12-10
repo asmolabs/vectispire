@@ -226,7 +226,10 @@ pub async fn list(
 ) -> ApiResult<Json<Vec<TemplateView>>> {
     let window = ListWindow::requested(query.limit, query.offset)?;
     let every = store::templates(&state.db).await?;
-    let page = window.map_or_else(|| every.clone(), |w| w.cut(&every));
+    let page = match window {
+        Some(window) => window.cut(&every),
+        None => every,
+    };
     let mut views = Vec::with_capacity(page.len());
     for template in &page {
         views.push(TemplateView::of(

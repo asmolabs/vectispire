@@ -8,10 +8,9 @@ use vectispire_domain::gate::{GateIssue, GatePolicy, PolicyScope, PolicyVersion,
 use vectispire_domain::issue::{FindingType, Severity, TriageStatus};
 use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::siem::CefEvent;
-use vectispire_domain::target::{
-    ContainerId, RepositoryId, ScanTarget, image_display_name, repository_display_name,
-};
+use vectispire_domain::target::{ScanTarget, image_display_name, repository_display_name};
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_kernel::instant::Instant;
 
 #[derive(sqlx::FromRow)]

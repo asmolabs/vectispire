@@ -113,6 +113,9 @@ pub struct AuditWriter(Arc<Writer>);
 #[derive(Debug)]
 struct Writer {
     last_issued_ms: AtomicI64,
+    /// Every append's task, so that a stopping process waits for the entries still being written
+    /// ([`AuditWriter::tasks`]): a task of the runtime is dropped with it, and the entry with the task.
+    tasks: tokio_util::task::TaskTracker,
     /// Chosen once, at start: "some entries are mirrored" is not a state anybody can verify. The lines go to
     /// one thread, in the order they are sent ([`AuditWriter::mirrored`]).
     mirror: Option<std::sync::mpsc::Sender<MirrorLine>>,
@@ -134,16 +137,27 @@ struct Head {
 impl AuditWriter {
     #[must_use]
     pub fn new() -> Self {
-        Self(Arc::new(Writer {
-            last_issued_ms: AtomicI64::new(i64::MIN),
-            mirror: None,
-        }))
+        Self::tracked(tokio_util::task::TaskTracker::new(), None)
     }
 
     /// A writer that copies every entry to `mirror` too — on a thread of its own, one line after the other
     /// in the order the entries committed; the thread ends with the last clone of the writer.
     #[must_use]
     pub fn mirrored(mirror: Arc<dyn Mirror>) -> Self {
+        Self::tracked(tokio_util::task::TaskTracker::new(), Some(mirror))
+    }
+
+    /// A writer whose appends run as tasks of `tasks` — the process's, which its shutdown closes and waits
+    /// for — mirrored to `mirror` when there is one.
+    #[must_use]
+    pub fn tracked(tasks: tokio_util::task::TaskTracker, mirror: Option<Arc<dyn Mirror>>) -> Self {
+        let Some(mirror) = mirror else {
+            return Self(Arc::new(Writer {
+                last_issued_ms: AtomicI64::new(i64::MIN),
+                tasks,
+                mirror: None,
+            }));
+        };
         let (lines, queue) = std::sync::mpsc::channel::<MirrorLine>();
         let spawned = std::thread::Builder::new()
             .name("audit-mirror".to_owned())
@@ -164,8 +178,15 @@ impl AuditWriter {
         };
         Self(Arc::new(Writer {
             last_issued_ms: AtomicI64::new(i64::MIN),
+            tasks,
             mirror,
         }))
+    }
+
+    /// The tracker every append runs under: closed and waited for by the process's shutdown.
+    #[must_use]
+    pub fn tasks(&self) -> &tokio_util::task::TaskTracker {
+        &self.0.tasks
     }
 
     /// Whether a mirror is configured — what the verification and the compliance summary report.
@@ -203,11 +224,14 @@ impl AuditWriter {
         }
     }
 
-    /// Appends, retrying on a lock timeout or a deadlock; the entry's id. Runs in a task of its own: the
-    /// caller may stop waiting, the entry is written all the same.
+    /// Appends, retrying on a lock timeout or a deadlock; the entry's id. Runs in a task of its own, tracked
+    /// ([`Self::tasks`]): the caller may stop waiting, the entry is written all the same, and a stopping
+    /// process waits for it.
     pub async fn append(&self, db: &Database, record: &Record, now: Instant) -> Result<Uuid> {
         let (writer, db, record) = (self.clone(), db.clone(), record.clone());
-        tokio::spawn(async move { writer.append_now(&db, &record, now).await })
+        let tasks = self.0.tasks.clone();
+        tasks
+            .spawn(async move { writer.append_now(&db, &record, now).await })
             .await
             .map_err(|failure| {
                 StorageError::Corrupt(format!(

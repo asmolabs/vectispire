@@ -1003,9 +1003,9 @@ mod tests {
 
     fn request(address: &str, started_at: Instant) -> Pending {
         Pending {
-            state: Secret::default(),
-            nonce: Secret::default(),
-            code_verifier: Secret::default(),
+            state: Secret::new("state"),
+            nonce: Secret::new("nonce"),
+            code_verifier: Secret::new("verifier"),
             redirect_uri: String::new(),
             return_path: None,
             address: address.to_owned(),

@@ -7,6 +7,7 @@ use crate::issue::Severity;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// A severity as a key of `mttrBySeverityDays`: Jackson writes an enum key by its constant's name.

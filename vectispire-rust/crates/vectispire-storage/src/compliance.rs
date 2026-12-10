@@ -20,8 +20,9 @@ use vectispire_domain::compliance::summary::{
 use vectispire_domain::issue::{Severity, TriageStatus};
 use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::sla::{RemediationSla, java_parse_int};
-use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::text::is_java_whitespace;
 

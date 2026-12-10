@@ -327,15 +327,17 @@ async fn carry_out(state: &AppState, run_id: i64) {
 
 /// The worker: claims what the pool has room for and hands each run over; returns at once. Idle where there
 /// is no executor — it claims nothing it could not run.
-pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
+pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         if !state.work.reports.has_executor() {
+            pulse.idle();
             return;
         }
         let mut tick = tokio::time::interval(state.work.reports.interval);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tick.tick().await;
+            pulse.beat(tick.period());
             if let Err(error) = fail_lapsed(&state).await {
                 // Logged and swallowed: a passing database outage must not stop the schedule.
                 tracing::error!(%error, "The report turn failed");
@@ -367,12 +369,16 @@ pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
 /// The runs no executor holds or will claim, failed — on **every** instance, the scheduler's minute: the
 /// worker turns idle where there is no executor, which is where they are. Both sweeps are conditional, so
 /// two instances fail a run once.
-pub fn spawn_sweep(state: AppState) -> tokio::task::JoinHandle<()> {
+pub fn spawn_sweep(
+    state: AppState,
+    pulse: crate::maintenance::Pulse,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tick.tick().await;
+            pulse.beat(tick.period());
             sweep_once(&state).await;
         }
     })
@@ -400,12 +406,16 @@ pub async fn sweep_once(state: &AppState) -> (usize, usize) {
 
 /// The exports runs were given and the documents they produced, purged past the evidence window
 /// (`evidence_retention_days`, the dial of the other evidence; zero purges nothing) — hourly.
-pub fn spawn_retention(state: AppState) -> tokio::task::JoinHandle<()> {
+pub fn spawn_retention(
+    state: AppState,
+    pulse: crate::maintenance::Pulse,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(std::time::Duration::from_secs(3_600));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tick.tick().await;
+            pulse.beat(tick.period());
             purge(&state).await;
         }
     })

@@ -84,7 +84,10 @@ pub async fn list(
         .into_iter()
         .filter(|key| !key.is_agents())
         .collect();
-    let page = window.map_or(every.clone(), |window| window.cut(&every));
+    let page = match window {
+        Some(window) => window.cut(&every),
+        None => every,
+    };
     let names = targets::names(&state.db).await?;
     let now = state.clock.now();
     Ok(Json(

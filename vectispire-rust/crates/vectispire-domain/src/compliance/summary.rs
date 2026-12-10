@@ -16,9 +16,10 @@ use crate::gate::{
 use crate::issue::{FindingType, Severity};
 use crate::rule_set::{ActiveSet, InvalidRuleSet, installed, uncovered_by_target};
 use crate::scan::ScanStatus;
-use crate::target::{ContainerId, RepositoryId, ScanTarget};
+use crate::target::ScanTarget;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_kernel::text::{is_java_whitespace, java_equals_ignore_case, java_trim};
 

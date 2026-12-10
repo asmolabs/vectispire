@@ -1,8 +1,9 @@
 //! The access screens' calls: the sign-in's second step, one's own second factor and sessions, the account
 //! requests of four-eyes, a team's own channel.
 
+use super::signed_in;
 use super::{Api, ApiResult};
-use crate::session::Credential;
+use crate::session::{Bearer, Credential};
 use serde::{Deserialize, Serialize};
 use vectispire_domain::account_admin::AccountSummary;
 use vectispire_domain::account_requests::{AccountRequestListing, AccountRequestView};
@@ -11,8 +12,9 @@ use vectispire_domain::mfa::{
     MfaDisableRequest, MfaDisabled, MfaEnableRequest, MfaEnabled, MfaReplaceRequest, MfaReplaced,
     MfaSetup, MfaVerifyRequest,
 };
-use vectispire_domain::session::{SessionId, SessionView, SessionsEnded};
+use vectispire_domain::session::{SessionView, SessionsEnded};
 use vectispire_domain::team::{TeamSummary, WebhookRequest};
+use vectispire_kernel::ids::SessionId;
 use vectispire_kernel::secret::Secret;
 
 /// What an account's creation or change came to: filed under four-eyes — the request — or applied —
@@ -37,14 +39,14 @@ impl Api {
         self.post("/api/v1/auth/mfa/verify", &body, None).await
     }
 
-    pub async fn mfa_setup(&self, token: &Secret) -> ApiResult<MfaSetup> {
+    pub async fn mfa_setup(&self, token: &Bearer) -> ApiResult<MfaSetup> {
         self.post("/api/v1/auth/mfa/setup", &Nothing {}, Some(token))
             .await
     }
 
     pub async fn mfa_enable(
         &self,
-        token: &Secret,
+        token: &Bearer,
         password: Secret,
         secret: Secret,
         code: Secret,
@@ -59,7 +61,7 @@ impl Api {
             self.http
                 .post(self.url("/api/v1/auth/mfa/enable"))
                 .json(&body),
-            Credential::Proving(token),
+            Credential::Proving(signed_in(token)?),
         )
         .await
     }
@@ -68,7 +70,7 @@ impl Api {
     /// code, a current code or a backup code, the password.
     pub async fn mfa_replace(
         &self,
-        token: &Secret,
+        token: &Bearer,
         password: Secret,
         secret: Secret,
         code: Secret,
@@ -85,39 +87,39 @@ impl Api {
             self.http
                 .post(self.url("/api/v1/auth/mfa/replace"))
                 .json(&body),
-            Credential::Proving(token),
+            Credential::Proving(signed_in(token)?),
         )
         .await
     }
 
-    pub async fn mfa_disable(&self, token: &Secret, code: Secret) -> ApiResult<MfaDisabled> {
+    pub async fn mfa_disable(&self, token: &Bearer, code: Secret) -> ApiResult<MfaDisabled> {
         let body = MfaDisableRequest { code: Some(code) };
         self.post("/api/v1/auth/mfa/disable", &body, Some(token))
             .await
     }
 
     /// One's own live sessions, the newest first, the one asking marked.
-    pub async fn my_sessions(&self, token: &Secret) -> ApiResult<Vec<SessionView>> {
+    pub async fn my_sessions(&self, token: &Bearer) -> ApiResult<Vec<SessionView>> {
         self.get("/api/v1/me/sessions", token).await
     }
 
     /// Ends one of one's own sessions — this one too, which is signing out.
-    pub async fn end_session(&self, token: &Secret, id: &SessionId) -> ApiResult<()> {
+    pub async fn end_session(&self, token: &Bearer, id: &SessionId) -> ApiResult<()> {
         self.delete(&format!("/api/v1/me/sessions/{}", id.as_str()), token)
             .await
     }
 
     /// Ends every session of one's own but this one.
-    pub async fn end_other_sessions(&self, token: &Secret) -> ApiResult<SessionsEnded> {
+    pub async fn end_other_sessions(&self, token: &Bearer) -> ApiResult<SessionsEnded> {
         self.delete("/api/v1/me/sessions?others=true", token).await
     }
 
     /// Every request waiting, oldest first.
-    pub async fn account_requests(&self, token: &Secret) -> ApiResult<AccountRequestListing> {
+    pub async fn account_requests(&self, token: &Bearer) -> ApiResult<AccountRequestListing> {
         self.get("/api/v1/account-requests", token).await
     }
 
-    pub async fn approve_request(&self, token: &Secret, id: i64) -> ApiResult<AccountSummary> {
+    pub async fn approve_request(&self, token: &Bearer, id: i64) -> ApiResult<AccountSummary> {
         self.post(
             &format!("/api/v1/account-requests/{id}/approve"),
             &Nothing {},
@@ -126,7 +128,7 @@ impl Api {
         .await
     }
 
-    pub async fn reject_request(&self, token: &Secret, id: i64) -> ApiResult<()> {
+    pub async fn reject_request(&self, token: &Bearer, id: i64) -> ApiResult<()> {
         self.post(
             &format!("/api/v1/account-requests/{id}/reject"),
             &Nothing {},
@@ -138,7 +140,7 @@ impl Api {
     /// Sets the team's own channel; empty removes it. Write-only: nothing answers the URL back.
     pub async fn set_team_webhook(
         &self,
-        token: &Secret,
+        token: &Bearer,
         id: i64,
         url: String,
     ) -> ApiResult<TeamSummary> {

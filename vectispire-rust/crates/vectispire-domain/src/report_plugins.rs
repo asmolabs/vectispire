@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use vectispire_kernel::digest::{sha256_fields, sha256_hex};
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::text::java_strip;
+use vectispire_kernel::wire_enum;
 
 /// Where the plugin reads the export, alone and read-only.
 pub const INPUT: &str = "/report/input";

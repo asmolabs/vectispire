@@ -8,6 +8,7 @@
 use crate::issue::Severity;
 use std::collections::BTreeMap;
 use vectispire_kernel::instant::{Duration, Instant};
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// Where an issue stands against its window, as the backlog sends it (`slaState`).

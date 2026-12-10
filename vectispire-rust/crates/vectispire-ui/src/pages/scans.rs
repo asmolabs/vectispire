@@ -7,9 +7,11 @@ use super::{Loaded, use_api};
 use crate::app::{Route, use_lang};
 use crate::i18n::{Lang, Text, fill};
 use dioxus::prelude::*;
+use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::scan_view::{
     FindingView, PluginOutcome, ScanDetail as ScanDetailView, ScanSummary,
 };
+use vectispire_kernel::lenient::Lenient;
 
 /// The history's page: the CI/CD route's default.
 const PAGE: u32 = 50;
@@ -43,7 +45,7 @@ pub fn ScanTable(lang: Lang, rows: Vec<ScanSummary>, on_open: EventHandler<i64>)
                             td { "{scan.branch}" }
                             td { {minute(scan.created_at)} }
                             td {
-                                span { class: "tag scan-{scan.status}", {scan_status(l, &scan.status)} }
+                                span { class: "tag scan-{scan.status}", {scan_status(l, scan.status.as_str())} }
                                 if let Some(error) = &scan.error { div { class: "muted", "{error}" } }
                             }
                             td { "{scan.findings_count}" }
@@ -152,8 +154,8 @@ pub fn FindingTable(lang: Lang, rows: Vec<FindingView>) -> Element {
                 tbody {
                     for finding in rows.iter() {
                         tr { key: "{finding.id}",
-                            td { {severity(l, finding.severity.as_deref())} }
-                            td { {finding_type(l, &finding.kind)} }
+                            td { {severity(l, finding.severity.as_ref().map(Lenient::as_str))} }
+                            td { {finding_type(l, finding.kind.as_str())} }
                             td {
                                 {finding.identifier.clone().unwrap_or_else(|| "—".to_owned())}
                                 if let Some(tool) = &finding.tool_name {
@@ -191,14 +193,14 @@ pub fn ScanSheet(lang: Lang, detail: ScanDetailView) -> Element {
         h1 { {Text::ScansScanTitle.get(l)} " #{scan.id}" }
         p { class: "muted", "{scan.target_name} · {scan.branch} · {minute(scan.created_at)}" }
         dl { class: "facts",
-            dt { {Text::ScansState.get(l)} } dd { {scan_status(l, &scan.status)} }
+            dt { {Text::ScansState.get(l)} } dd { {scan_status(l, scan.status.as_str())} }
             dt { {Text::ScansIssues.get(l)} } dd { "{scan.findings_count}" }
             dt { {Text::ScansNewIssues.get(l)} } dd { "{scan.new_issues_count}" }
             dt { {Text::ScansResolvedIssues.get(l)} } dd { "{scan.resolved_issues_count}" }
             if let Some(version) = &detail.project_version { dt { {Text::HistoryVersion.get(l)} } dd { "{version}" } }
         }
         if let Some(error) = &scan.error { p { class: "error", "{error}" } }
-        if let (Some(at), "pending") = (scan.not_before, scan.status.as_str()) {
+        if let (Some(at), true) = (scan.not_before, scan.status.is(ScanStatus::Pending)) {
             p { class: "warning", {fill(Text::ScansRetryAt.get(l), &[("time", &minute(at))])} }
         }
         h2 { {Text::ScansExaminedTitle.get(l)} }

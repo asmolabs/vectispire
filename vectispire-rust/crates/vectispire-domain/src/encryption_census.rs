@@ -10,6 +10,7 @@
 //! hold.
 
 use serde::Serialize;
+use vectispire_kernel::wire_enum;
 
 /// Where one stored value stands against the configured keys — `EncryptionService.Seal`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

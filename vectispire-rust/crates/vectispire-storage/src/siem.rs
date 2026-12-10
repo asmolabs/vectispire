@@ -17,6 +17,7 @@
 use crate::{Database, Engine, InTransaction, Result, flag, on, outbox, within};
 use vectispire_domain::siem::{CefEvent, CheckedConfig, QueuedEvent, SINGLETON_ID, StoredConfig};
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::secret::Secret;
 
 #[derive(sqlx::FromRow)]
 struct Row {
@@ -38,7 +39,7 @@ impl From<Row> for StoredConfig {
             enabled: flag(row.enabled),
             protocol: row.protocol,
             endpoint: row.endpoint,
-            auth_header: row.auth_header,
+            auth_header: row.auth_header.map(Secret::new),
             tls_ca_pem: row.tls_ca_pem,
             min_severity: row.min_severity,
             created_at: row.created_at,
@@ -224,7 +225,7 @@ async fn save_in(
             .bind(saved.enabled)
             .bind(&saved.protocol)
             .bind(&saved.endpoint)
-            .bind(&saved.auth_header)
+            .bind(saved.auth_header.as_ref().map(Secret::expose))
             .bind(&saved.tls_ca_pem)
             .bind(&saved.min_severity)
             .bind(saved.created_at.offset_date_time())

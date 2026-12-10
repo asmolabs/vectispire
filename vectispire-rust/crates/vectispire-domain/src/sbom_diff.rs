@@ -16,6 +16,7 @@ use crate::license_policy::{UNDECLARED, declared_or_unknown};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 use vectispire_kernel::text::java_strip;
+use vectispire_kernel::wire_enum;
 
 /// A scan's SBOM did not parse: the two scans are not compared.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]

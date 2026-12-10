@@ -17,9 +17,9 @@ use doc_app::{App, now};
 use serde_json::json;
 use std::sync::Arc;
 use vectispire_domain::role::Role;
-use vectispire_domain::signing::DsseEnvelope;
 use vectispire_kernel::digest::sha256_hex;
 use vectispire_kernel::instant::Duration;
+use vectispire_kernel::signing::DsseEnvelope;
 use vectispire_server::reports::{self, DockerExecutor, ReportExecutor, ReportSettings, Reports};
 use vectispire_storage::fixtures;
 

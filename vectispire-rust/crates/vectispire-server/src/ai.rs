@@ -14,7 +14,7 @@ use crate::pinned::{Call, Method, OutboundHttp};
 use crate::state::AppState;
 use std::sync::Arc;
 use std::time::Duration;
-use vectispire_crypto::{Context, SecretState};
+use vectispire_crypto::Context;
 use vectispire_domain::ai::{self, Message, ModelSettings};
 use vectispire_domain::integrations::{Integration, IntegrationDisabled};
 use vectispire_domain::settings::AiProvider;
@@ -108,15 +108,15 @@ async fn authentication(state: &AppState, model: &ModelSettings) -> Vec<(String,
         .keys
         .open(&model.sealed_openai_key, &Context::openai_key())
         .await;
-    if key.state == SecretState::Unreadable {
+    let Some(key) = key.into_plain() else {
         tracing::error!(
             "The stored OpenAI key cannot be decrypted by any configured key — the request would go out unauthenticated and be refused. Set the API key again."
         );
         return headers;
-    }
+    };
     headers.push((
         "Authorization".to_owned(),
-        format!("Bearer {}", key.plain.expose()),
+        format!("Bearer {}", key.expose()),
     ));
     headers
 }

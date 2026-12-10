@@ -8,6 +8,7 @@
 use std::collections::HashSet;
 use vectispire_kernel::digest::{canonical_instant, sha256_fields};
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// Stored as written, upper case: the column already holds these spellings.
@@ -124,6 +125,9 @@ wire_enum! {
         /// An uploaded file the antivirus found malware in, refused with nothing stored
         /// (`vectispire_server::antivirus`).
         UploadInfected => "UPLOAD_INFECTED",
+        /// A detached change stopped at its bound (`vectispire_server::pipeline::Cut`): it may be partly applied,
+        /// and its own entry may be missing — this one says so.
+        RequestCut => "REQUEST_CUT",
     }
 }
 

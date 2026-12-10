@@ -29,9 +29,10 @@ use vectispire_domain::solution_tree::{
     Figures, ProjectComponents, ProjectDetail, Reader, project_detail,
 };
 use vectispire_domain::solutions::{ProjectChange, ProjectChangeRequest, ProjectView};
-use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
 use vectispire_domain::target_admin::ProjectChoice;
 use vectispire_domain::visibility::{NotVisible, Visibility};
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_storage::exports as inventory;
 use vectispire_storage::projects::{self as store, Filing, Unfiling};
 use vectispire_storage::solutions::{self as tree, ProjectMembers};

@@ -13,9 +13,9 @@
 use crate::imports::sarif::MAX_TOOL_NAME;
 use crate::imports::source::{SourceKind, SourceScope};
 use crate::imports::{has_iso_control, utf16_len};
-use crate::target::RepositoryId;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use vectispire_kernel::ids::RepositoryId;
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::text::{java_strip, java_trim};
 

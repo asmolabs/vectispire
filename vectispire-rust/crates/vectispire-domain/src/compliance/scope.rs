@@ -141,7 +141,7 @@ pub fn describe(target: ScanTarget, in_scope: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::target::{ContainerId, RepositoryId};
+    use vectispire_kernel::ids::{ContainerId, RepositoryId};
 
     #[test]
     fn each_target_is_dated_by_its_newest_scan_and_undeclared_assets_are_counted() {

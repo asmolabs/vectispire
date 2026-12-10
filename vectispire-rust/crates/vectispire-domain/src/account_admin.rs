@@ -15,6 +15,7 @@ use std::fmt;
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::secret::Secret;
 use vectispire_kernel::text::{java_trim, truncate_utf16};
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// What one administrator does to another account that makes the account partly theirs
@@ -218,8 +219,9 @@ impl NewAccount {
     /// judged against the name just read and the installation's `brand` ([`NewPassword::parse`]).
     pub fn parse(request: CreateAccountRequest, brand: &Brand) -> Result<Self, AccountInputError> {
         let username = Username::try_from(java_trim(request.username.as_deref().unwrap_or("")))?;
+        // An absent password is refused as an empty one is (`InvalidPassword::Empty`), in Java's words.
         let password = NewPassword::parse(
-            request.password.unwrap_or_default(),
+            request.password.unwrap_or_else(|| Secret::new("")),
             &PasswordContext::new(brand, username.as_str()),
         )?;
         let email = Email::parse(request.email.as_deref().unwrap_or(""))?;

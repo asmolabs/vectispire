@@ -41,8 +41,9 @@ use vectispire_domain::scorecard::simulation::{ScoreSimulation, SimulationQuery,
 use vectispire_domain::scorecard::{
     self as cards, Names, PortfolioScorecard, ScopeReads, SecurityScorecard, Subject, Weights,
 };
-use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_storage::{gate, issues, posture as store, scans, settings, solutions};
 
 /// Every posture route, merged into the router by `routes::router`.

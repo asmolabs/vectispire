@@ -22,7 +22,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use vectispire_crypto::totp::{self, ISSUER};
-use vectispire_crypto::{Context, SecretState};
+use vectispire_crypto::{Context, Decrypted};
 use vectispire_domain::api::LoginResponse;
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::login_throttle::{self, Ceilings, ClientId};
@@ -157,7 +157,18 @@ pub async fn verify(
         store::discard(&state.db, &key).await?;
         return Err(ApiError::throttled(ProblemCode::RateLimited, wait));
     }
-    if !code_matches(&state, &account, presented.code.expose()).await? {
+    let verdict = code_verdict(&state, &account, presented.code.expose()).await?;
+    if let Verdict::Unopenable = verdict {
+        // Nothing was compared: the try and the reservation are given back, and the challenge lives on.
+        state
+            .access
+            .throttle
+            .release(&state.db, reservation)
+            .await?;
+        store::uncount_attempt(&state.db, &key).await?;
+        return Err(custody_unavailable());
+    }
+    if let Verdict::Refused = verdict {
         // The reservation stays: it is this failure. The challenge dies on its last try — leaving it
         // alive is what turns six digits into a five-minute exhaustive search.
         let locked = state
@@ -240,31 +251,65 @@ pub async fn verify(
 /// used — or one of its backup codes, which it then spends. A value sealed under a previous key is
 /// re-sealed under the current one as it is read: these are read at sign-in and nowhere else, and left
 /// under the old key they would be lost with it.
-pub(super) async fn code_matches(
+///
+/// **A secret the key custody cannot open is [`Verdict::Unopenable`], never a wrong code**: Vault paused, or the
+/// `ENCRYPTION_KEY` that sealed it gone. Read as wrong, an outage locked every administrator out and told the SOC
+/// of a brute force that was not happening. The caller answers [`custody_unavailable`], counting nothing.
+pub(super) async fn code_verdict(
     state: &AppState,
     account: &Account,
     presented: &str,
-) -> ApiResult<bool> {
-    Ok(prove(state, account, presented).await?.is_some())
+) -> ApiResult<Verdict> {
+    Ok(match check(state, account, presented).await? {
+        Checked::Unopenable => Verdict::Unopenable,
+        Checked::Wrong => Verdict::Refused,
+        proved => {
+            if spend(state, account, proved).await? {
+                Verdict::Proved
+            } else {
+                Verdict::Refused
+            }
+        }
+    })
 }
 
-/// A current code or a backup code accepted: the sealed secret as the row held it when the code was checked —
-/// what a replacement writes over, and nothing else.
-pub(super) struct Proof {
-    secret: Option<String>,
+/// What a code came to.
+pub(super) enum Verdict {
+    Proved,
+    /// Wrong, a replay, a backup code another sign-in spent meanwhile, no factor: the presenter's failure.
+    Refused,
+    /// Not compared: the factor's secret could not be opened. The key custody's failure, not the presenter's.
+    Unopenable,
 }
 
-/// [`code_matches`], answering what was proved.
-async fn prove(state: &AppState, account: &Account, presented: &str) -> ApiResult<Option<Proof>> {
+/// A code compared with the factor as read, **nothing spent yet**: [`spend`] does it for a sign-in, a replacement
+/// inside its own swap (`store::replace`).
+enum Checked {
+    /// A current time code of `secret` (as sealed in the row) at `step`.
+    TimeCode { secret: String, step: i64 },
+    /// One of the backup codes of the set `codes` (as sealed in the row), the others `remaining`.
+    BackupCode {
+        secret: Option<String>,
+        codes: String,
+        remaining: Vec<Secret>,
+    },
+    /// Not a code of this factor — or no factor, or nothing presented.
+    Wrong,
+    /// The secret or the codes it had to be compared with did not open.
+    Unopenable,
+}
+
+/// The code compared, nothing written but a re-seal ([`reseal`]).
+async fn check(state: &AppState, account: &Account, presented: &str) -> ApiResult<Checked> {
     let cleaned = java_trim(presented);
     let Some(factor) = store::factor(&state.db, account.id)
         .await?
         .filter(|f| f.enabled)
     else {
-        return Ok(None);
+        return Ok(Checked::Wrong);
     };
     if cleaned.is_empty() {
-        return Ok(None);
+        return Ok(Checked::Wrong);
     }
     let now = state.clock.now();
     let secret_context = Context::totp_secret(account.id);
@@ -286,45 +331,103 @@ async fn prove(state: &AppState, account: &Account, presented: &str) -> ApiResul
         && let Some(secret) = &secret
     {
         let opened = state.keys.open(secret, &secret_context).await;
-        if opened.state != SecretState::Unreadable
-            && let Some(step) = totp::matching_step(opened.plain.expose(), cleaned, now)
-            // A right code already used is refused like a wrong one: it is the replay.
-            && store::advance_step(&state.db, account.id, step).await?
-        {
-            return Ok(Some(Proof {
-                secret: Some(secret.clone()),
-            }));
+        let Some(plain) = opened.plain() else {
+            return Ok(unopenable(account, "TOTP secret"));
+        };
+        if let Some(step) = totp::matching_step(plain.expose(), cleaned, now) {
+            return Ok(Checked::TimeCode {
+                secret: secret.clone(),
+                step,
+            });
         }
     }
 
     let Some(stored) = codes else {
-        return Ok(None);
+        return Ok(Checked::Wrong);
     };
     let opened = state.keys.open(&stored, &codes_context).await;
-    if opened.state == SecretState::Unreadable {
-        return Ok(None);
-    }
-    let held = mfa::split_backup_codes(opened.plain.expose());
-    let Some(position) = totp::backup_code_position(&held, cleaned) else {
-        return Ok(None);
+    let Some(plain) = opened.plain() else {
+        return Ok(unopenable(account, "backup codes"));
     };
-    let remaining: Vec<Secret> = held
+    let held = mfa::split_backup_codes(plain.expose());
+    let Some(position) = totp::backup_code_position(&held, cleaned) else {
+        return Ok(Checked::Wrong);
+    };
+    let remaining = held
         .iter()
         .enumerate()
         .filter(|(index, _)| *index != position)
         .map(|(_, code)| Secret::new(*code))
         .collect();
-    let replacement = sealed(
-        state,
-        mfa::join_backup_codes(&remaining).expose(),
-        &codes_context,
-    )
-    .await?;
-    // Spent only if the codes are still the ones read: otherwise another sign-in spent one meanwhile —
-    // perhaps this one — and a second success would be one code accepted twice.
-    if !store::replace_backup_codes(&state.db, account.id, &stored, &replacement, now).await? {
-        return Ok(None);
+    Ok(Checked::BackupCode {
+        secret,
+        codes: stored,
+        remaining,
+    })
+}
+
+/// The operational record of a factor the custody could not open: an error in the log, naming the account — no
+/// audit failure, no SIEM event: nobody failed to prove anything.
+fn unopenable(account: &Account, what: &str) -> Checked {
+    tracing::error!(
+        account = account.id,
+        what,
+        "a second factor could not be checked: the key custody did not open it (Vault unreachable, or the ENCRYPTION_KEY that sealed it is gone); the attempt is not counted"
+    );
+    Checked::Unopenable
+}
+
+/// The 503 of a code that could not be compared, naming the key custody. Nothing was counted against the account.
+pub(super) fn custody_unavailable() -> ApiError {
+    ApiError {
+        retry_after_seconds: Some(30),
+        ..ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            ProblemCode::Unavailable,
+            "The verification code could not be checked: the key custody (Vault, or the encryption key) did not open the second factor. Nothing was counted against the account. Try again in a moment; if it persists, an operator should check the key custody.",
+        )
     }
+}
+
+/// A sign-in's (or a removal's) spending of what [`check`] accepted: a time code's step used — only past the last
+/// one, or it is the replay — or a backup code struck from its set, only if the set is still the one read.
+async fn spend(state: &AppState, account: &Account, checked: Checked) -> ApiResult<bool> {
+    match checked {
+        Checked::Wrong | Checked::Unopenable => Ok(false),
+        // A right code already used is refused like a wrong one: it is the replay.
+        Checked::TimeCode { step, .. } => {
+            Ok(store::advance_step(&state.db, account.id, step).await?)
+        }
+        Checked::BackupCode {
+            codes, remaining, ..
+        } => {
+            let replacement = sealed(
+                state,
+                mfa::join_backup_codes(&remaining).expose(),
+                &Context::mfa_backup_codes(account.id),
+            )
+            .await?;
+            // Spent only if the codes are still the ones read: otherwise another sign-in spent one meanwhile —
+            // perhaps this one — and a second success would be one code accepted twice.
+            if !store::replace_backup_codes(
+                &state.db,
+                account.id,
+                &codes,
+                &replacement,
+                state.clock.now(),
+            )
+            .await?
+            {
+                return Ok(false);
+            }
+            backup_code_used(state, account).await;
+            Ok(true)
+        }
+    }
+}
+
+/// The audit entry of a backup code spent — `MFA_BACKUP_CODE_USED` to the SIEM.
+async fn backup_code_used(state: &AppState, account: &Account) {
     state
         .audit(
             Record::new(
@@ -336,7 +439,6 @@ async fn prove(state: &AppState, account: &Account, presented: &str) -> ApiResul
             .signalling(SecurityEventType::MfaBackupCodeUsed),
         )
         .await;
-    Ok(Some(Proof { secret }))
 }
 
 #[derive(Clone, Copy)]
@@ -357,12 +459,12 @@ async fn reseal(
     let opened = state.keys.open(stored, context).await;
     // Without `ENCRYPTION_KEY` (or a Transit key that seals) there is nothing to re-seal under: the value
     // stays as it is, and still opens.
-    if opened.state != SecretState::PreviousKey || !state.keys.can_seal() {
+    let (Decrypted::PreviousKey(plain), true) = (opened, state.keys.can_seal()) else {
         return Ok(stored.to_owned());
-    }
+    };
     // A re-seal Vault does not answer leaves the value as it is — it still opens — rather than refuse the
     // sign-in it rides on; the next one tries again.
-    let resealed = match state.keys.seal(opened.plain.expose(), context).await {
+    let resealed = match state.keys.seal(plain.expose(), context).await {
         Ok(resealed) => resealed,
         Err(failure) => {
             tracing::warn!(%failure, account, "the second factor was not re-sealed; it stays as it was");
@@ -557,9 +659,18 @@ pub async fn disable(
     if let Some(wait) = reservation.retry_after {
         return Err(ApiError::throttled(ProblemCode::RateLimited, wait));
     }
-    if !code_matches(&state, account, code.expose()).await? {
+    match code_verdict(&state, account, code.expose()).await? {
+        Verdict::Proved => {}
+        Verdict::Unopenable => {
+            state
+                .access
+                .throttle
+                .release(&state.db, reservation)
+                .await?;
+            return Err(custody_unavailable());
+        }
         // The reservation stays: it is this failure.
-        return Err(ApiError::bad_request(DISABLE_REFUSED));
+        Verdict::Refused => return Err(ApiError::bad_request(DISABLE_REFUSED)),
     }
     state
         .access
@@ -703,7 +814,28 @@ pub async fn replace(
     if let Some(wait) = reservation.retry_after {
         return Err(ApiError::throttled(ProblemCode::RateLimited, wait));
     }
-    let Some(proof) = prove(&state, account, replacement.current_code.expose()).await? else {
+    // Checked, **not spent**: the step or the backup code is spent by the swap itself (`store::replace`), so a
+    // factor changed meanwhile — a 409 — costs the person nothing.
+    let checked = check(&state, account, replacement.current_code.expose()).await?;
+    if let Checked::Unopenable = checked {
+        state
+            .access
+            .throttle
+            .release(&state.db, reservation)
+            .await?;
+        return Err(custody_unavailable());
+    }
+    let proved = match &checked {
+        Checked::TimeCode { secret, step } => {
+            Some((Some(secret.as_str()), store::ProvedBy::TimeStep(*step)))
+        }
+        Checked::BackupCode { secret, codes, .. } => Some((
+            secret.as_deref(),
+            store::ProvedBy::BackupCodes(codes.as_str()),
+        )),
+        Checked::Wrong | Checked::Unopenable => None,
+    };
+    let Some((proved_secret, proved_by)) = proved else {
         // The reservation stays: it is this failure.
         let locked = state
             .access
@@ -757,7 +889,8 @@ pub async fn replace(
         &state.db,
         account.id,
         store::Replace {
-            proved_secret: proof.secret.as_deref(),
+            proved_secret,
+            proved_by,
             sealed_secret: &sealed_secret,
             sealed_codes: &sealed_codes,
             proved_step: new_step,
@@ -767,6 +900,9 @@ pub async fn replace(
     )
     .await?
     .ok_or(ReplacementRefusal::Changed)?;
+    if let Checked::BackupCode { .. } = checked {
+        backup_code_used(&state, account).await;
+    }
     // `USER_UPDATED`, as the enrolment and the removal: forwarded to the SIEM as `ACCOUNT_CHANGED`.
     state
         .audit(caller.record(

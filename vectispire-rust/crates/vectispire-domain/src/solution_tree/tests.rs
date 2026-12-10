@@ -3,7 +3,7 @@
 use super::*;
 use crate::exports::cyclonedx::{ListedComponent, NewestScan};
 use crate::inventory::completion::Origin;
-use crate::target::{ContainerId, RepositoryId};
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 
 fn repo(id: i64) -> ScanTarget {
     ScanTarget::Repository(RepositoryId(id))

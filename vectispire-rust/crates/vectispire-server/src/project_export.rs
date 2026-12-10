@@ -318,7 +318,7 @@ pub async fn build(
                 sla.assess(
                     severity,
                     issue.first_seen_at,
-                    issue.state == "open",
+                    issue.is_open(),
                     status.is_some_and(TriageStatus::is_settled),
                     now,
                 )
@@ -437,14 +437,14 @@ pub async fn build(
         compliance,
         checklists,
     };
-    let json = vectispire_domain::exports::java::to_jackson_pretty_vec(&document)
+    let json = vectispire_kernel::jackson_json::to_jackson_pretty_vec(&document)
         .map_err(|e| ApiError::internal(&e))?;
     bounds.json(json.len() as u64)?;
     // The project's every target, and every repository a signed statement carries (decision 0042).
     let mut carried: Vec<ScanTarget> = filed.clone();
     for statement in &exported {
         for id in &statement.repository_ids {
-            let target = ScanTarget::Repository(vectispire_domain::target::RepositoryId(*id));
+            let target = ScanTarget::Repository(vectispire_kernel::ids::RepositoryId(*id));
             if !carried.contains(&target) {
                 carried.push(target);
             }

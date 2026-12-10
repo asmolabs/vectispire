@@ -12,8 +12,8 @@
 //! them, `message_id` appended by the outbox).
 
 use crate::outbox::Outgoing;
-use crate::target::RepositoryId;
 use serde::Serialize;
+use vectispire_kernel::ids::RepositoryId;
 
 /// `checklist_auto_answer`, on by default (`Setting.CHECKLIST_AUTO_ANSWER`).
 pub const CHECKLIST_AUTO_ANSWER: (&str, bool) = ("checklist_auto_answer", true);

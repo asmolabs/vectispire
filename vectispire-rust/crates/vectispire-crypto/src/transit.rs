@@ -33,14 +33,23 @@ pub fn version_of(ciphertext: &str) -> Option<u32> {
     rest.split_once(':')?.0.parse().ok()
 }
 
-/// `POST /v1/{mount}/encrypt/{key}`'s body.
+/// `POST /v1/{mount}/encrypt/{key}`'s body — **wiped when dropped**: its `plaintext` is the secret, base64 being
+/// no protection. Written by hand rather than through a `serde_json::Value`, which would hold a copy of the
+/// encoded secret in an allocation nobody wipes; both members are standard base64, which JSON needs no escape
+/// for.
 #[must_use]
-pub fn encrypt_body(plain: &str, context: &Context) -> String {
-    serde_json::json!({
-        "plaintext": STANDARD.encode(plain.as_bytes()),
-        "context": STANDARD.encode(context.as_bytes()),
-    })
-    .to_string()
+pub fn encrypt_body(plain: &str, context: &Context) -> Zeroizing<String> {
+    let plaintext = Zeroizing::new(STANDARD.encode(plain.as_bytes()));
+    let context = STANDARD.encode(context.as_bytes());
+    let mut body = Zeroizing::new(String::with_capacity(
+        plaintext.len() + context.len() + r#"{"plaintext":"","context":""}"#.len(),
+    ));
+    body.push_str(r#"{"plaintext":""#);
+    body.push_str(&plaintext);
+    body.push_str(r#"","context":""#);
+    body.push_str(&context);
+    body.push_str(r#""}"#);
+    body
 }
 
 /// `POST /v1/{mount}/decrypt/{key}`'s body.
@@ -148,7 +157,7 @@ mod tests {
     #[test]
     fn the_bodies_are_javas() {
         assert_eq!(
-            encrypt_body("my-secret-token", &Context::ticket_token()),
+            encrypt_body("my-secret-token", &Context::ticket_token()).as_str(),
             r#"{"plaintext":"bXktc2VjcmV0LXRva2Vu","context":"c2V0dGluZzp0aWNrZXRfdG9rZW4="}"#
         );
         assert_eq!(

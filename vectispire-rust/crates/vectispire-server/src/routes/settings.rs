@@ -162,7 +162,7 @@ async fn opens(state: &AppState, stored: &str, context: &Context) -> bool {
     if !is_ciphertext(stored) {
         return true;
     }
-    state.keys.open(stored, context).await.state != SecretState::Unreadable
+    state.keys.open(stored, context).await.state() != SecretState::Unreadable
 }
 
 const fn context(credential: Credential) -> fn() -> Context {

@@ -14,7 +14,7 @@ use vectispire_domain::inventory::completion::{
 };
 use vectispire_domain::inventory::components;
 use vectispire_domain::scan_artifacts::{ApiContract, ApiEndpoint, Sbom};
-use vectispire_domain::target::RepositoryId;
+use vectispire_kernel::ids::RepositoryId;
 use vectispire_kernel::instant::Instant;
 
 /// Rows per insert: 14 columns each stays far below PostgreSQL's 65,535 bind parameters, and a batch

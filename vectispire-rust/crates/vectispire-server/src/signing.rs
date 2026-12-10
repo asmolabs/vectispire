@@ -27,13 +27,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use vectispire_crypto::cosign::{PrivateKeyError, PublicKey, SigningKey};
 use vectispire_crypto::signing_record::{Instance, Known, Record, reconcile};
-use vectispire_crypto::{Context, SecretState, is_ciphertext};
+use vectispire_crypto::{Context, Decrypted, SecretState, is_ciphertext};
 use vectispire_domain::problem::ProblemCode;
-use vectispire_domain::signing::{
-    DsseEnvelope, KeyStatus, PublishedKey, Verification, key_ids, publication_order,
-};
+use vectispire_domain::signing::{PublishedKey, Verification, key_ids, publication_order};
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::secret::Secret;
+use vectispire_kernel::signing::{DsseEnvelope, KeyStatus};
 use vectispire_storage::Database;
 use vectispire_storage::signing::{self as rows, Row};
 
@@ -174,9 +173,8 @@ impl Store<'_> {
             })
     }
 
-    async fn inspect(&self, stored: &str, context: &Context) -> (Secret, SecretState) {
-        let opened = self.keys.open(stored, context).await;
-        (opened.plain, opened.state)
+    async fn inspect(&self, stored: &str, context: &Context) -> Decrypted {
+        self.keys.open(stored, context).await
     }
 }
 
@@ -228,12 +226,12 @@ impl SigningKeys {
         if stored.is_empty() {
             return Ok(());
         }
-        let (plain, state) = store
+        let Decrypted::PreviousKey(plain) = store
             .inspect(stored, &Context::document_signing_keys())
-            .await;
-        if state != SecretState::PreviousKey {
+            .await
+        else {
             return Ok(());
-        }
+        };
         match store
             .encrypt(plain.expose(), &Context::document_signing_keys())
             .await
@@ -573,10 +571,11 @@ impl SigningKeys {
             return read.clone();
         }
         let read = if is_ciphertext(stored) {
-            let (plain, state) = store
+            store
                 .inspect(stored, &Context::document_signing_keys())
-                .await;
-            (state != SecretState::Unreadable).then(|| self.read_lines(Some(plain.expose())))
+                .await
+                .plain()
+                .map(|plain| self.read_lines(Some(plain.expose())))
         } else {
             None
         };
@@ -626,13 +625,11 @@ fn stored_text(raw: Option<String>) -> Option<String> {
 }
 
 async fn decrypt(store: Store<'_>, stored: &str) -> Result<Secret, SigningError> {
-    let (plain, state) = store
+    store
         .inspect(stored, &Context::document_signing_key())
-        .await;
-    if state == SecretState::Unreadable {
-        return Err(SigningError::StoredKeyUnreadable);
-    }
-    Ok(plain)
+        .await
+        .into_plain()
+        .ok_or(SigningError::StoredKeyUnreadable)
 }
 
 /// Seals the record, conditionally on what was read still being what is stored.
@@ -656,13 +653,14 @@ async fn write_record(
 async fn load_or_create(store: Store<'_>) -> Result<SigningKey, SigningError> {
     let raw = rows::read(store.db, Row::StoredKey).await?;
     if let Some(stored) = stored_text(raw.clone()) {
-        let (plain, state) = store
+        let opened = store
             .inspect(&stored, &Context::document_signing_key())
             .await;
-        if state == SecretState::Unreadable {
-            return Err(SigningError::StoredKeyUnreadable);
-        }
-        if state == SecretState::PreviousKey {
+        let previous_key = opened.state() == SecretState::PreviousKey;
+        let plain = opened
+            .into_plain()
+            .ok_or(SigningError::StoredKeyUnreadable)?;
+        if previous_key {
             let resealed = match store
                 .encrypt(plain.expose(), &Context::document_signing_key())
                 .await

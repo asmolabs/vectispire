@@ -2,6 +2,7 @@
 //! scorecards and the simulation, the remediation views, a scope's compliance, the compliance progression.
 
 use super::{Api, ApiResult};
+use crate::session::Bearer;
 use vectispire_domain::compliance::history::Series;
 use vectispire_domain::posture::analytics::PostureTrendAnalytics;
 use vectispire_domain::posture::dashboard::DashboardOverview;
@@ -16,7 +17,6 @@ use vectispire_domain::scope_compliance::ScopeCompliance;
 use vectispire_domain::scorecard::simulation::{ScoreSimulation, SimulationQuery};
 use vectispire_domain::scorecard::{PortfolioScorecard, SecurityScorecard};
 use vectispire_domain::target::ScanTarget;
-use vectispire_kernel::secret::Secret;
 
 /// The query string of the simulation's weights: only those set are sent.
 fn weights(query: &SimulationQuery) -> String {
@@ -40,18 +40,18 @@ fn weights(query: &SimulationQuery) -> String {
 }
 
 impl Api {
-    pub async fn dashboard(&self, token: &Secret) -> ApiResult<DashboardOverview> {
+    pub async fn dashboard(&self, token: &Bearer) -> ApiResult<DashboardOverview> {
         self.get("/api/v1/dashboard", token).await
     }
 
-    pub async fn trends(&self, token: &Secret, days: u32) -> ApiResult<Trends> {
+    pub async fn trends(&self, token: &Bearer, days: u32) -> ApiResult<Trends> {
         self.get(&format!("/api/v1/dashboard/trends?days={days}"), token)
             .await
     }
 
     pub async fn posture_analytics(
         &self,
-        token: &Secret,
+        token: &Bearer,
         days: u32,
     ) -> ApiResult<PostureTrendAnalytics> {
         self.get(
@@ -61,21 +61,21 @@ impl Api {
         .await
     }
 
-    pub async fn security_overview(&self, token: &Secret) -> ApiResult<SecurityOverview> {
+    pub async fn security_overview(&self, token: &Bearer) -> ApiResult<SecurityOverview> {
         self.get("/api/v1/security/overview", token).await
     }
 
-    pub async fn quality_overview(&self, token: &Secret) -> ApiResult<QualityOverview> {
+    pub async fn quality_overview(&self, token: &Bearer) -> ApiResult<QualityOverview> {
         self.get("/api/v1/quality/overview", token).await
     }
 
-    pub async fn portfolio(&self, token: &Secret) -> ApiResult<PortfolioScorecard> {
+    pub async fn portfolio(&self, token: &Bearer) -> ApiResult<PortfolioScorecard> {
         self.get("/api/v1/scorecards/global", token).await
     }
 
     pub async fn scorecard(
         &self,
-        token: &Secret,
+        token: &Bearer,
         target: ScanTarget,
     ) -> ApiResult<SecurityScorecard> {
         let path = match target {
@@ -87,7 +87,7 @@ impl Api {
 
     pub async fn simulation(
         &self,
-        token: &Secret,
+        token: &Bearer,
         query: &SimulationQuery,
     ) -> ApiResult<ScoreSimulation> {
         self.get(
@@ -97,13 +97,13 @@ impl Api {
         .await
     }
 
-    pub async fn debt(&self, token: &Secret) -> ApiResult<SecurityDebtReport> {
+    pub async fn debt(&self, token: &Bearer) -> ApiResult<SecurityDebtReport> {
         self.get("/api/v1/remediation/debt", token).await
     }
 
     pub async fn high_impact_fixes(
         &self,
-        token: &Secret,
+        token: &Bearer,
         limit: u32,
     ) -> ApiResult<Vec<HighImpactFix>> {
         self.get(
@@ -113,13 +113,13 @@ impl Api {
         .await
     }
 
-    pub async fn remediation_coverage(&self, token: &Secret) -> ApiResult<RemediationCoverage> {
+    pub async fn remediation_coverage(&self, token: &Bearer) -> ApiResult<RemediationCoverage> {
         self.get("/api/v1/remediation/coverage", token).await
     }
 
     pub async fn remediation_distribution(
         &self,
-        token: &Secret,
+        token: &Bearer,
         days: u32,
     ) -> ApiResult<RemediationDistribution> {
         self.get(
@@ -131,7 +131,7 @@ impl Api {
 
     pub async fn scope_compliance(
         &self,
-        token: &Secret,
+        token: &Bearer,
         kind: ScopeKind,
         id: i64,
     ) -> ApiResult<ScopeCompliance> {
@@ -142,7 +142,7 @@ impl Api {
         self.get(&path, token).await
     }
 
-    pub async fn compliance_history(&self, token: &Secret) -> ApiResult<Vec<Series>> {
+    pub async fn compliance_history(&self, token: &Bearer) -> ApiResult<Vec<Series>> {
         self.get("/api/v1/compliance/history", token).await
     }
 }

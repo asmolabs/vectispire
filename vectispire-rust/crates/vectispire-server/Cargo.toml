@@ -229,6 +229,7 @@ skrifa.workspace = true
 subsetter.workspace = true
 time.workspace = true
 http.workspace = true
+http-body.workspace = true
 lettre.workspace = true
 reqwest.workspace = true
 serde.workspace = true

@@ -231,7 +231,7 @@ pub fn target_label(kind: &str, id: i64, name: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::target::RepositoryId;
+    use vectispire_kernel::ids::RepositoryId;
 
     fn scopes(list: &[&str]) -> Result<Vec<ApiKeyScope>, KeyRequestError> {
         let owned: Vec<Option<String>> = list.iter().map(|s| Some((*s).to_owned())).collect();

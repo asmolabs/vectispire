@@ -59,9 +59,10 @@ pub async fn list(
 ) -> ApiResult<Json<Vec<TeamSummary>>> {
     let window = ListWindow::requested(query.limit, query.offset)?;
     let every = teams::list(&state.db).await?;
-    Ok(Json(
-        window.map_or(every.clone(), |window| window.cut(&every)),
-    ))
+    Ok(Json(match window {
+        Some(window) => window.cut(&every),
+        None => every,
+    }))
 }
 
 /// `POST /api/v1/teams`.
@@ -155,9 +156,10 @@ pub async fn members(
     let held = team(&state, &raw).await?;
     let window = ListWindow::requested(query.limit, query.offset)?;
     let every = teams::members(&state.db, held.id).await?;
-    Ok(Json(
-        window.map_or(every.clone(), |window| window.cut(&every)),
-    ))
+    Ok(Json(match window {
+        Some(window) => window.cut(&every),
+        None => every,
+    }))
 }
 
 /// `PUT /api/v1/teams/{id}/members`: wholesale. An id that is no account is refused rather than
@@ -201,7 +203,10 @@ pub async fn grants(
     let held = team(&state, &raw).await?;
     let window = ListWindow::requested(query.limit, query.offset)?;
     let every = teams::grants(&state.db, held.id).await?;
-    let page = window.map_or(every.clone(), |window| window.cut(&every));
+    let page = match window {
+        Some(window) => window.cut(&every),
+        None => every,
+    };
     Ok(Json(grant_store::named(&state.db, &page).await?))
 }
 

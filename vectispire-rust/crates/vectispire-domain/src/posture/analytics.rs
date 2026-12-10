@@ -262,7 +262,7 @@ pub fn scoreboard(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::target::{ContainerId, RepositoryId};
+    use vectispire_kernel::ids::{ContainerId, RepositoryId};
 
     fn graded(score: Option<i64>, points: Option<f64>) -> TargetGrade {
         TargetGrade {

@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Read as _;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::wire_enum;
 
 /// `last_error` and `epss_error` are 500 wide.
 pub const ERROR_MAX: usize = 500;

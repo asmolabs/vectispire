@@ -1,6 +1,8 @@
 //! JSON **as Jackson 2 writes it** — the one writer for every document whose bytes Java hashed, signed or
 //! stored: the agent's result body, a measurement's evidence, a forge reading, a plugin outcome, the
-//! synthesized OpenAPI document, the exports, the evidence bundle, a webhook's body.
+//! synthesized OpenAPI document, the exports, the evidence bundle, a webhook's posted body (the outbox row it
+//! was queued in is `serde_json`'s, read back before the post), a rule set's stored files, a plugin's stored
+//! manifest.
 //!
 //! A document is a private `#[derive(Serialize)]` struct beside the domain type, its fields in the order
 //! Java declared the record's components (Jackson's key order), `null` written where Java writes `null`;

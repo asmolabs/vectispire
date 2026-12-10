@@ -12,7 +12,7 @@ use vectispire_domain::inventory::completion::Stated;
 use vectispire_domain::scan_artifacts::{
     ApiContract, ApiEndpoint, ApiVisibility, Sbom, ScanArtifacts,
 };
-use vectispire_domain::target::RepositoryId;
+use vectispire_kernel::ids::RepositoryId;
 use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_storage::fixtures::{self, ComponentRow, PendingScan};
 use vectispire_storage::{Database, Pool, inventory};

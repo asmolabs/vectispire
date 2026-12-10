@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-pub use vectispire_kernel::ids::{ContainerId, RepositoryId};
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 
 /// A scanned thing. Ordered repositories first, then by id, so sets of them print stably.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

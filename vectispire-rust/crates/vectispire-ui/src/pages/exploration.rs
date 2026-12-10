@@ -8,6 +8,7 @@ use crate::api::{Api, ApiFailure};
 use crate::app::{Route, use_lang};
 use crate::i18n::exploration::{self as words, Words};
 use crate::i18n::{KnownProblem, Lang, fill};
+use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_domain::api_inventory::{EndpointView, GlobalAttackSurface};
@@ -149,7 +150,7 @@ pub fn ComponentInventory() -> Element {
     let l = use_lang()();
     let session = use_session();
     let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || Bearer::of(&session());
     let mut name = use_signal(String::new);
     let mut version = use_signal(String::new);
     let mut versions = use_signal(Vec::<String>::new);
@@ -167,6 +168,8 @@ pub fn ComponentInventory() -> Element {
             spawn(async move {
                 let found = api.component_search(&token(), &name(), &version()).await;
                 results.set(Some(found.map_err(|f| refusal(l, &f))));
+                // A hint, not content: the versions only fill the field's `datalist`. A failed read offers
+                // none, and the search's own answer above says whether the server was reached.
                 versions.set(
                     api.component_versions(&token(), &name())
                         .await
@@ -307,7 +310,7 @@ pub fn BlastRadius() -> Element {
     let l = use_lang()();
     let session = use_session();
     let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || Bearer::of(&session());
     let mut query = use_signal(String::new);
     let mut report = use_signal(|| None::<Result<BlastRadiusReport, String>>);
     let top = use_api(move |api, token| async move { api.top_impact(&token).await });
@@ -387,7 +390,7 @@ pub fn AttackSurface() -> Element {
     let l = use_lang()();
     let session = use_session();
     let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || Bearer::of(&session());
     let leads = session()
         .map(|s| s.role())
         .is_some_and(Role::can_write_governance);

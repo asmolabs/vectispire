@@ -28,9 +28,11 @@
 use std::sync::Arc;
 use vectispire_domain::audit::{AuditOperation, verify_chain};
 use vectispire_domain::role::Role;
-use vectispire_domain::session::{Assurance, SessionId};
-use vectispire_domain::target::{RepositoryId, ScanTarget};
+use vectispire_domain::session::Assurance;
+use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::ids::RepositoryId;
+use vectispire_kernel::ids::SessionId;
 use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_storage::fixtures::{self, sibling};
 use vectispire_storage::{
@@ -1028,6 +1030,230 @@ async fn visibility_follows_grants_teams_and_projects() {
     assert_eq!(listed, vec![repositories[0], repositories[2]]);
 }
 
+/// The target lists page in the statement, the visibility first: every page of a restricted reader is the
+/// matching slice of what the old read gave — the estate's list, filtered, then cut — and the aggregates read
+/// for a page agree with the estate's for its ids and name nothing else.
+#[tokio::test]
+async fn target_lists_page_after_the_visibility_and_aggregate_the_page_only() {
+    use vectispire_domain::paging::ListWindow;
+    use vectispire_kernel::ids::ContainerId;
+    use vectispire_storage::fixtures::{BacklogIssue, HistoryScan};
+    use vectispire_storage::targets::TargetColumn;
+
+    let db = migrated("target_pages").await;
+    let now = Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant");
+    let mut repositories = Vec::new();
+    for i in 0..9 {
+        repositories.push(
+            fixtures::repository(
+                &db,
+                &format!("https://git.example/p{i}.git"),
+                &format!("p{i}"),
+            )
+            .await
+            .expect("repository"),
+        );
+    }
+    let mut images = Vec::new();
+    for i in 0..5 {
+        images.push(
+            fixtures::container(&db, &format!("registry.example/i{i}"), "1.0")
+                .await
+                .expect("image"),
+        );
+    }
+    // Issues and scans on every other target, several each, so that a count or a "latest" read for the
+    // estate differs from one read for a page.
+    for (n, (repository, container)) in repositories
+        .iter()
+        .map(|r| (Some(*r), None))
+        .chain(images.iter().map(|c| (None, Some(*c))))
+        .enumerate()
+    {
+        for k in 0..(n % 3) {
+            let fingerprint = format!("fp-{n}-{k}");
+            fixtures::backlog_issue(
+                &db,
+                &BacklogIssue {
+                    repository,
+                    container,
+                    fingerprint: &fingerprint,
+                    kind: "vulnerability",
+                    severity: Some("high"),
+                    identifier: "CVE-2026-0001",
+                    package_name: None,
+                    file_path: None,
+                    owasp_category: None,
+                    kev: false,
+                    direct: None,
+                    epss: None,
+                    triage_status: "to_review",
+                    state: if k == 1 { "resolved" } else { "open" },
+                    first_seen_at: now,
+                    last_seen_at: now,
+                    resolved_at: None,
+                },
+            )
+            .await
+            .expect("issue");
+            fixtures::history_scan(
+                &db,
+                &HistoryScan {
+                    repository,
+                    container,
+                    status: if k == 0 { "completed" } else { "failed" },
+                    created_at: now,
+                    sbom: None,
+                    examined_types: None,
+                    plugin_steps: None,
+                    version: None,
+                    detected_languages: Some("rust"),
+                },
+            )
+            .await
+            .expect("scan");
+        }
+    }
+
+    let seen = Visibility::only(
+        [0, 2, 3, 5, 6, 8]
+            .iter()
+            .map(|i| ScanTarget::Repository(RepositoryId(repositories[*i])))
+            .chain(
+                [1, 2, 4]
+                    .iter()
+                    .map(|i| ScanTarget::Container(ContainerId(images[*i]))),
+            ),
+    );
+    // The old read: the estate's list, filtered by the visibility, then cut.
+    let filtered_repositories: Vec<_> =
+        targets::list_repositories(&db, &Visibility::Everything, None)
+            .await
+            .expect("estate")
+            .into_iter()
+            .filter(|r| seen.permits(ScanTarget::Repository(RepositoryId(r.id))))
+            .collect();
+    let filtered_images: Vec<_> = targets::list_containers(&db, &Visibility::Everything, None)
+        .await
+        .expect("estate")
+        .into_iter()
+        .filter(|c| seen.permits(ScanTarget::Container(ContainerId(c.id))))
+        .collect();
+    assert_eq!(filtered_repositories.len(), 6);
+    assert_eq!(filtered_images.len(), 3);
+    assert_eq!(
+        targets::list_repositories(&db, &seen, None)
+            .await
+            .expect("all"),
+        filtered_repositories
+    );
+    assert_eq!(
+        targets::list_containers(&db, &seen, None)
+            .await
+            .expect("all"),
+        filtered_images
+    );
+    for limit in [1_i64, 2, 4] {
+        for page in 0..4 {
+            let window = ListWindow::new(limit, limit * page).expect("window");
+            assert_eq!(
+                targets::list_repositories(&db, &seen, Some(window))
+                    .await
+                    .expect("page"),
+                window.cut(&filtered_repositories),
+                "repositories, limit {limit}, page {page}"
+            );
+            assert_eq!(
+                targets::list_containers(&db, &seen, Some(window))
+                    .await
+                    .expect("page"),
+                window.cut(&filtered_images),
+                "images, limit {limit}, page {page}"
+            );
+        }
+    }
+    // One target: its own row, or nothing when hidden.
+    assert_eq!(
+        targets::repository_summary(&db, &seen, RepositoryId(repositories[5]))
+            .await
+            .expect("one"),
+        filtered_repositories
+            .iter()
+            .find(|r| r.id == repositories[5])
+            .cloned()
+    );
+    assert_eq!(
+        targets::repository_summary(&db, &seen, RepositoryId(repositories[1]))
+            .await
+            .expect("hidden"),
+        None
+    );
+    assert_eq!(
+        targets::container_summary(&db, &seen, ContainerId(images[4]))
+            .await
+            .expect("one"),
+        filtered_images.iter().find(|c| c.id == images[4]).cloned()
+    );
+    assert_eq!(
+        targets::container_summary(&db, &seen, ContainerId(images[0]))
+            .await
+            .expect("hidden"),
+        None
+    );
+
+    // The aggregates for a page, against the estate's figures for each of its ids.
+    for (column, name, ids) in [
+        (TargetColumn::Repository, "repo_id", &repositories),
+        (TargetColumn::Container, "container_id", &images),
+    ] {
+        let page: Vec<i64> = ids.iter().copied().skip(1).step_by(2).collect();
+        let open = targets::open_per_target(&db, column, &page)
+            .await
+            .expect("open");
+        let latest = targets::latest_scan_per_target(&db, column, &page)
+            .await
+            .expect("latest");
+        assert!(open.keys().chain(latest.keys()).all(|id| page.contains(id)));
+        for id in ids {
+            let estate_open = fixtures::scalar(
+                &db,
+                &format!("select count(id) from t_issue where state = 'open' and {name} = {id}"),
+            )
+            .await
+            .expect("count");
+            let estate_latest = fixtures::scalar(
+                &db,
+                &format!("select coalesce(max(id), 0) from t_scan where {name} = {id}"),
+            )
+            .await
+            .expect("latest");
+            if page.contains(id) {
+                assert_eq!(
+                    open.get(id).copied().unwrap_or(0),
+                    estate_open,
+                    "{name} {id}"
+                );
+                assert_eq!(
+                    latest.get(id).map_or(0, |s| s.id),
+                    estate_latest,
+                    "{name} {id}"
+                );
+            }
+        }
+        assert!(
+            open.values().any(|n| *n > 0) && !latest.is_empty(),
+            "the fixture gives the page something to count"
+        );
+        assert!(
+            targets::open_per_target(&db, column, &[])
+                .await
+                .expect("none")
+                .is_empty(),
+            "no id is no row, never the estate"
+        );
+    }
+}
+
 #[tokio::test]
 async fn gate_policies_version_and_the_backlog_reads_as_the_gate_reads_it() {
     use vectispire_domain::gate::GatePolicy;
@@ -1272,7 +1498,7 @@ async fn the_claim_holds_the_limit_and_hands_a_scan_once_under_concurrent_polls(
             signing_public_key: None,
         };
         fixtures::agent(&db, &agent, now).await.expect("agent");
-        agents.push(vectispire_domain::agent::AgentId(id.parse().expect("uuid")));
+        agents.push(vectispire_kernel::ids::AgentId(id.parse().expect("uuid")));
     }
     let mut scans = Vec::new();
     for n in 0..8 {

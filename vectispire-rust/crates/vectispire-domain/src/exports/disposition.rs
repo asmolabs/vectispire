@@ -9,6 +9,7 @@
 
 use crate::issue::TriageStatus;
 use vectispire_kernel::text::java_trim;
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// OpenVEX's justifications, which CSAF's flag labels repeat word for word. **The wire name is the

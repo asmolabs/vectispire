@@ -13,8 +13,9 @@ use vectispire_domain::exports::cyclonedx::{ListedComponent, NewestScan};
 use vectispire_domain::exports::exportable::IssueRecord;
 use vectispire_domain::exports::{FindingRecord, MAX_EXPORTED};
 use vectispire_domain::inventory::completion::Origin;
-use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_kernel::instant::Instant;
 
 const ISSUE_COLUMNS: &str = "i.id, i.repo_id, i.container_id, i.fingerprint, i.type, i.identifier, i.severity, i.cvss_score,

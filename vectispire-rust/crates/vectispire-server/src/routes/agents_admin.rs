@@ -11,13 +11,14 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use serde::Deserialize;
 use vectispire_crypto::attestation;
-use vectispire_domain::agent::{AgentId, concurrency};
+use vectispire_domain::agent::concurrency;
 use vectispire_domain::agent_admin::{
     self, AgentSummary, ChangeRequest, Declaration, DeclareRequest, DeclaredAgent,
     PinnedSigningKey, SEALING_KEY_FORGOTTEN, Settings, SigningKeyRequest,
 };
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::paging::ListWindow;
+use vectispire_kernel::ids::AgentId;
 use vectispire_storage::agent_admin::{self as store, Listed};
 
 const DEFAULT_LIMIT: u32 = 100;

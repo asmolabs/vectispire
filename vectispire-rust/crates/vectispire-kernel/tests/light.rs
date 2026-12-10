@@ -2,6 +2,11 @@
 //! dependency here is a heavy dependency everywhere, and a workspace crate here is a cycle in waiting. Read from
 //! the build graph, every feature on, every target; `deny.toml` refuses a direct dependency on the domain, this
 //! refuses one through any path.
+//!
+//! **The kernel's graph is an allow-list**, crypto's a deny-list. A deny-list names what was feared on the day it
+//! was written: `hyper`, `futures`, `chrono` or a proc-macro framework reached through a new feature of `uuid`
+//! passed it. Every crate the kernel's graph may hold is named in [`KERNEL_GRAPH`]; a new one — a direct
+//! dependency, or a transitive one an update brought — fails here, and is let in by a line with its reason.
 
 #![allow(clippy::expect_used)]
 
@@ -23,6 +28,74 @@ const BANNED: [&str; 12] = [
     "reqwest",
     "sqlx",
 ];
+
+/// Every crate the kernel's graph may hold (normal and build edges, every feature, every target), grouped by
+/// what brings it. Not a minimum: a crate that leaves the graph may leave the list.
+const KERNEL_GRAPH: [&str; 42] = [
+    "vectispire-kernel",
+    // serde, and `serde_json` for `jackson_json` and `Secret`'s tests' wire form.
+    "serde",
+    "serde_core",
+    "serde_derive",
+    "serde_json",
+    "itoa",
+    "memchr",
+    "zmij",
+    "indexmap",
+    "equivalent",
+    "hashbrown",
+    "foldhash",
+    // The derives (serde's, thiserror's, zeroize's): build-time only.
+    "proc-macro2",
+    "quote",
+    "syn",
+    "unicode-ident",
+    "thiserror",
+    "thiserror-impl",
+    // `instant`: `time`, the one calendar.
+    "time",
+    "time-core",
+    "time-macros",
+    "deranged",
+    "num-conv",
+    "powerfmt",
+    // `digest`: SHA-256 and HMAC, hex.
+    "sha2",
+    "hmac",
+    "digest",
+    "block-buffer",
+    "crypto-common",
+    "hybrid-array",
+    "typenum",
+    "const-oid",
+    "cpufeatures",
+    "cfg-if",
+    "libc",
+    "ctutils",
+    "cmov",
+    "hex",
+    // `Secret`: wiped on drop, compared in constant time.
+    "zeroize",
+    "zeroize_derive",
+    "subtle",
+    // `ids`.
+    "uuid",
+];
+
+#[test]
+fn the_kernel_graph_holds_only_what_is_listed() {
+    let tree = graph_of("vectispire-kernel");
+    let unlisted: Vec<&str> = tree
+        .lines()
+        .filter_map(|line| line.split_whitespace().next())
+        .filter(|name| !KERNEL_GRAPH.contains(name))
+        .collect();
+    assert!(
+        unlisted.is_empty(),
+        "the kernel's dependency graph holds crates KERNEL_GRAPH does not list: {unlisted:?} — every crate \
+         builds on the kernel; list one only with the reason it must be there"
+    );
+}
 
 #[test]
 fn the_kernel_depends_on_nothing_heavy() {

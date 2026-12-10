@@ -67,6 +67,12 @@ impl App {
         let db = fixtures::migrated_database(&url, &format!("vectispire_rust_access_{name}"))
             .await
             .expect("a fresh database");
+        Self::over(db, keys)
+    }
+
+    /// A control plane on `db` with `keys` — another instance of the same installation, or the same one after
+    /// its key custody changed.
+    fn over(db: Database, keys: Vec<EncryptionKey>) -> Self {
         let state = AppState::builder(db.clone(), Clock::fixed(now()), keys)
             // The per-address bucket (ten a minute, `tests/single_sign_on.rs`) would refuse the eleventh code
             // these cases send from one address in one instant: what they test is the account's and the
@@ -609,6 +615,99 @@ async fn three_codes_a_challenge_five_an_account() {
         "{}",
         disable.text
     );
+}
+
+/// **A factor the key custody cannot open is an outage, never a wrong code**: the key that sealed it gone (as Vault
+/// paused is, for a `vault:` value), every door that checks a code — the sign-in's second step, the removal, the
+/// replacement — answers 503 naming the custody, counts nothing against the account or the challenge, records no
+/// `LOGIN_FAILURE` and so signals no `MFA_FAILURE_CEILING`; and once the key is back, the same challenge opens
+/// with the same code. Read as wrong codes, the outage locked the account out and told the SOC of a brute force.
+#[tokio::test]
+async fn an_unopenable_factor_is_an_outage_never_a_wrong_code() {
+    let app = App::new("custody", vec![key()]).await;
+    let alice = app.account("alice", Role::User).await;
+    let (secret, backups, session) = app.enrol("alice").await;
+    let challenge = app.challenge("alice").await;
+    let before = stored_factor(&app, alice).await;
+    let failures = app.descriptions("LOGIN_FAILURE").await.len();
+    // Alice is the only account: every row is hers.
+    const ATTEMPTS: &str = "select count(*) from t_login_attempt";
+    let counted = app.count(ATTEMPTS).await;
+    // The same installation, its key gone.
+    let other =
+        EncryptionKey::derive(&base64::engine::general_purpose::STANDARD.encode([4_u8; 32]))
+            .expect("key");
+    let outage = App::over(app.db.clone(), vec![other]);
+    let custody = |reply: &Reply| {
+        assert_eq!(
+            reply.status,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "{}",
+            reply.text
+        );
+        assert_eq!(reply.code(), "unavailable");
+        assert!(reply.detail().contains("key custody"), "{}", reply.text);
+    };
+
+    // More than the challenge's three tries and the account's five wrong codes: none of them counts.
+    for _ in 0..6 {
+        custody(&outage.verify(&challenge, &code(&secret, 30)).await);
+    }
+    custody(
+        &outage
+            .post(
+                "/api/v1/auth/mfa/disable",
+                Some(&session),
+                json!({"code": code(&secret, 30)}),
+            )
+            .await,
+    );
+    let setup = outage
+        .post("/api/v1/auth/mfa/setup", Some(&session), json!({}))
+        .await;
+    let new_secret = setup.body["secret"].as_str().expect("secret").to_owned();
+    custody(
+        &outage
+            .post(
+                "/api/v1/auth/mfa/replace",
+                Some(&session),
+                json!({"password": PASSWORD, "secret": new_secret, "code": code(&new_secret, 0), "currentCode": backups[0]}),
+            )
+            .await,
+    );
+    assert_eq!(
+        stored_factor(&app, alice).await,
+        before,
+        "nothing removed, replaced or spent"
+    );
+    assert_eq!(
+        app.descriptions("LOGIN_FAILURE").await.len(),
+        failures,
+        "no failure recorded"
+    );
+    assert_eq!(
+        app.count("select count(*) from t_audit_log where description like '%locked%'")
+            .await,
+        0
+    );
+    assert_eq!(
+        app.count(ATTEMPTS).await,
+        counted,
+        "nothing counted against the account"
+    );
+    assert_eq!(
+        (
+            app.count("select count(*) from t_mfa_challenge").await,
+            app.count("select count(*) from t_mfa_challenge where attempts > 0")
+                .await
+        ),
+        (1, 0),
+        "the challenge alive, its tries given back"
+    );
+
+    // The key back: the same challenge, a code of the next step (the enrolment's own opens nothing), signed in.
+    let signed_in = app.verify(&challenge, &code(&secret, 30)).await;
+    assert_eq!(signed_in.status, StatusCode::OK, "{}", signed_in.text);
 }
 
 /// Disabling counts wrong codes against the account (Java's `disablingIsThrottledLikeSignIn`).

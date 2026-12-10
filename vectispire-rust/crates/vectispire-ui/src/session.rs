@@ -60,6 +60,37 @@ impl Session {
     }
 }
 
+/// The session's token as a screen hands it to a request — or the absence of one, said as such.
+///
+/// A gesture or a read can outlive its session by a moment (a click landing as the session ends, a resource
+/// re-run while the page unmounts). It once sent `Bearer ` with an empty token then — `Secret::default()`
+/// standing for "no session" — and the server answered a `401` about a token nobody had. `Api` refuses a
+/// [`Bearer::SignedOut`] itself, before anything is sent.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Bearer {
+    Session(Secret),
+    SignedOut,
+}
+
+impl Bearer {
+    /// The token of `session`, if one is open.
+    #[must_use]
+    pub fn of(session: &Option<Session>) -> Self {
+        session.as_ref().map_or(Self::SignedOut, |session| {
+            Self::Session(session.token.clone())
+        })
+    }
+
+    /// The token to present — `None` when signed out.
+    #[must_use]
+    pub const fn secret(&self) -> Option<&Secret> {
+        match self {
+            Self::Session(token) => Some(token),
+            Self::SignedOut => None,
+        }
+    }
+}
+
 /// The signal every screen reads; `None` when signed out.
 pub type SessionSignal = Signal<Option<Session>>;
 

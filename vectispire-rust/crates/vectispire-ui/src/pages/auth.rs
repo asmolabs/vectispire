@@ -6,7 +6,7 @@ use crate::app::use_lang;
 use crate::i18n::access::AccessWords;
 use crate::i18n::shell::Words as ShellWords;
 use crate::i18n::{KnownProblem, Lang, Text};
-use crate::session::{Session, SessionNotice, use_notice, use_session};
+use crate::session::{Bearer, Session, SessionNotice, use_notice, use_session};
 use dioxus::prelude::*;
 use vectispire_domain::api::SignInMethods;
 use vectispire_domain::oidc::Refusal;
@@ -65,6 +65,9 @@ pub fn Login() -> Element {
     let outcome = arrival.outcome;
     let mut error = use_signal(move || arrival_words(outcome).map(|w| w.get(l).to_owned()));
     let mut busy = use_signal(move || outcome == Some(SignOnOutcome::Complete));
+    // A hint, not content: unread, the methods are `None`, which offers the password form and no provider
+    // button (`password_offered`). The server decides what it accepts — a password refused there is said as
+    // its refusal — and a page that hid the form because one read failed would leave nobody a way in.
     let methods = use_resource({
         let api = api.clone();
         move || {
@@ -476,7 +479,11 @@ pub fn ChangePassword() -> Element {
         let api = api.clone();
         spawn(async move {
             match api
-                .change_password(&signed_in.token, current().into(), next().into())
+                .change_password(
+                    &Bearer::Session(signed_in.token.clone()),
+                    current().into(),
+                    next().into(),
+                )
                 .await
             {
                 Ok(_) => {
@@ -514,5 +521,23 @@ pub fn ChangePassword() -> Element {
                 button { r#type: "submit", {Text::AuthChangePwBtn.get(l)} }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The challenge held while the code is typed — private, so checked here rather than in
+    /// `tests/secrets_redacted.rs`.
+    #[test]
+    fn the_pending_challenge_is_never_printed() {
+        let challenge = "challenge-hunter2-correct-horse";
+        vectispire_kernel::secret::assert_redacted(
+            &Pending {
+                challenge: Secret::new(challenge),
+            },
+            challenge,
+        );
     }
 }

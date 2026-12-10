@@ -17,6 +17,7 @@ use super::{Loaded, LoadedValue, use_api};
 use crate::api::{Api, ApiFailure, BacklogFilter};
 use crate::app::{Route, use_lang};
 use crate::i18n::{Lang, Text, fill};
+use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_domain::exports::disposition::VexJustification;
@@ -445,7 +446,7 @@ pub fn Issues() -> Element {
     let session = use_session();
     let api = use_context::<Api>();
     let navigator = use_navigator();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || Bearer::of(&session());
     let can_triage = session().is_some_and(|s| s.can_triage());
     let can_approve = session().is_some_and(|s| s.can_approve_triage());
     let mut filter = use_signal(|| BacklogFilter {
@@ -750,7 +751,7 @@ pub fn IssueDetail(id: i64) -> Element {
     let l = use_lang()();
     let session = use_session();
     let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || Bearer::of(&session());
     let can_triage = session().is_some_and(|s| s.can_triage());
     let can_approve = session().is_some_and(|s| s.can_approve_triage());
     let mut deciding = use_signal(|| false);

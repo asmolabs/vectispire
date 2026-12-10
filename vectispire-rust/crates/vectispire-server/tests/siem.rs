@@ -1482,7 +1482,8 @@ async fn a_new_high_secret_is_announced_once_with_its_rule_and_never_its_descrip
     use std::collections::{BTreeMap, BTreeSet};
     use vectispire_domain::issue::{FindingType, Severity};
     use vectispire_domain::observation::{Observation, ObservedFinding};
-    use vectispire_domain::target::{RepositoryId, ScanTarget};
+    use vectispire_domain::target::ScanTarget;
+    use vectispire_kernel::ids::RepositoryId;
     use vectispire_storage::backlog;
     use vectispire_storage::fixtures::PendingScan;
 

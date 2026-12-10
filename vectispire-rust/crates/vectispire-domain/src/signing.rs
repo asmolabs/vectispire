@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 use vectispire_kernel::instant::Instant;
-pub use vectispire_kernel::signing::{DsseEnvelope, DsseSignature, KeyStatus};
+use vectispire_kernel::signing::KeyStatus;
 
 /// The algorithm every answer names: Java's `CosignSigner.ALGORITHM`.
 pub const ALGORITHM: &str = "SHA256withECDSA";

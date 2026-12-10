@@ -25,7 +25,8 @@ use vectispire_domain::retention::{Candidate, RetentionPolicy, evidence_cutoff};
 use vectispire_domain::rule_set::uncovered_ecosystems;
 use vectispire_domain::rules::StoredFile;
 use vectispire_domain::siem::{LateIssue, SecurityEventType, sla_breach};
-use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_kernel::instant::{Duration, Instant};
 
 const PREFIX: &str = "no installed rule covers ";

@@ -15,6 +15,7 @@ use crate::api_inventory::EndpointView;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
+use vectispire_kernel::wire_enum;
 
 /// How many vulnerability nodes, and how many secret nodes, one repository contributes.
 pub const NODES_PER_TARGET: usize = 10;

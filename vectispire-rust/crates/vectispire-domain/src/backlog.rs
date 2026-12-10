@@ -14,6 +14,7 @@ use crate::target::ScanTarget;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::text::{non_blank, truncate_utf16};
+use vectispire_kernel::wire_enum;
 
 /// The ceiling of free text in a `text` column — Java's `BoundedText.TEXT_MAX`: 16,000 UTF-16 units
 /// is at most 48,000 bytes, which always fits MySQL's 65,535-byte `TEXT`.
@@ -556,7 +557,7 @@ impl<'a> ResolutionScope<'a> {
 mod tests {
     use super::*;
     use crate::issue::{ToolKey, tool_fingerprint};
-    use crate::target::{ContainerId, RepositoryId};
+    use vectispire_kernel::ids::{ContainerId, RepositoryId};
 
     const REPO: ScanTarget = ScanTarget::Repository(RepositoryId(3));
 

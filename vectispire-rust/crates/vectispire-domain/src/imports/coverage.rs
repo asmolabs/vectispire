@@ -16,6 +16,7 @@ use super::safe_xml::{self, Budget, Element, Handler};
 use super::{InvalidReport, digits18};
 use std::collections::{HashMap, hash_map::Entry};
 use vectispire_kernel::text::{java_strip, truncate_utf16};
+use vectispire_kernel::wire_enum;
 
 /// A tool version is display, and clipped to its column.
 pub const MAX_TOOL_VERSION: usize = 100;

@@ -135,9 +135,13 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
     // (Java's `ClientAddressFilter`, at the head of the chain), and the bearer ceiling on every route, the
     // interface's files included, as Java's chain filter sees every request; then the load bound, the
     // deadline, and the detachment of a change from its client.
+    // A detached change stopped at its bound is recorded in the audit trail (`pipeline::Cut`).
+    let witness: std::sync::Arc<dyn crate::pipeline::Witness> =
+        std::sync::Arc::new(resolver.clone());
     crate::pipeline::layered(
         app.layer(DefaultBodyLimit::max(DEFAULT_BODY_LIMIT)),
         &pipeline,
+        witness,
         |router| {
             router
                 .layer(axum::middleware::from_fn_with_state(

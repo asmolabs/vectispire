@@ -11,6 +11,7 @@
 use super::coverage::Counts;
 use super::{is_iso_control, utf16_len};
 use std::collections::BTreeMap;
+use vectispire_kernel::wire_enum;
 
 /// Above any real project's package count, well below a flood a pipeline repeats at every commit.
 pub const MAX_PACKAGES: usize = 10_000;

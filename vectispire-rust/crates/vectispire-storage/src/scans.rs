@@ -9,6 +9,7 @@ use vectispire_domain::scan_view::{FindingView, QueuedScan, ScanRecord};
 use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::Visibility;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 
 /// What a scan's detail shows of its findings: the most severe five hundred.
 pub const MAX_FINDINGS: i64 = 500;
@@ -45,7 +46,7 @@ impl From<ScanRow> for ScanRecord {
     fn from(row: ScanRow) -> Self {
         Self {
             id: row.id,
-            status: row.status,
+            status: Lenient::read(row.status),
             branch: row.branch,
             sub_path: row.sub_path,
             created_at: row.created_at.into(),
@@ -204,8 +205,8 @@ pub async fn findings(db: &Database, scan_id: i64) -> Result<(Vec<FindingView>, 
         .into_iter()
         .map(|r| FindingView {
             id: r.id,
-            kind: r.kind,
-            severity: r.severity,
+            kind: Lenient::read(r.kind),
+            severity: r.severity.map(Lenient::read),
             identifier: r.identifier,
             package_name: r.package_name,
             package_version: r.package_version,
@@ -311,7 +312,7 @@ pub async fn trigger(db: &Database, target: ScanTarget, now: Instant) -> Result<
         Ok(Trigger::Queued {
             scan: QueuedScan {
                 id,
-                status: ScanStatus::Pending.wire_name().to_owned(),
+                status: ScanStatus::Pending,
             },
             target: requested,
         })

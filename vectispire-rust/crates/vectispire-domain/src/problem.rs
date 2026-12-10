@@ -2,6 +2,7 @@
 //! the French interface translates the token rather than parsing a sentence.
 
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     pub enum ProblemCode {

@@ -31,6 +31,7 @@ use crate::role::Role;
 use crate::session::Assurance;
 use std::collections::BTreeSet;
 use vectispire_kernel::text::{is_java_blank, java_trim};
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// Why a sign-on was refused, as the code the sign-in screen translates — `?sso=refused&reason=…`.

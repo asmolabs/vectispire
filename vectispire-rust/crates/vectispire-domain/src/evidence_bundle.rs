@@ -367,10 +367,6 @@ pub struct CoverageEvidence {
     pub scope_coverage: crate::compliance::scope::ScopeCoverage,
 }
 
-/// `writeValueAsBytes` with `INDENT_OUTPUT`: Jackson 2's `DefaultPrettyPrinter`, as every entry of the
-/// bundle is written — the server's name for [`vectispire_kernel::jackson_json::to_jackson_pretty_vec`].
-pub use vectispire_kernel::jackson_json::to_jackson_pretty_vec as jackson_pretty;
-
 #[cfg(test)]
 mod tests {
     use super::*;

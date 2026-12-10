@@ -33,8 +33,9 @@ use vectispire_domain::owasp::weekly::{self, Flow, WeeklyCoverage, WindowError};
 use vectispire_domain::query_param;
 use vectispire_domain::report;
 use vectispire_domain::scope::{self, Allowance, Scope};
-use vectispire_domain::target::{RepositoryId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::ids::RepositoryId;
 use vectispire_storage::{compliance, issues, owasp as store, solutions};
 
 impl From<WindowError> for ApiError {

@@ -14,10 +14,10 @@ use crate::api::{Api, ApiFailure};
 use crate::app::use_lang;
 use crate::i18n::integrations::Words;
 use crate::i18n::{Lang, fill};
+use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use uuid::Uuid;
-use vectispire_domain::credentials::EncryptionState;
 use vectispire_domain::forges::discovery::{DiscoveryState, ForgeDiscoveryView};
 use vectispire_domain::forges::selection::{
     ForgeCandidatePage, ForgeImportPreview, ImportRequest, ImportSkip, SelectionChange,
@@ -25,6 +25,7 @@ use vectispire_domain::forges::selection::{
 use vectispire_domain::forges::{
     ConnectionState, ForgeConnectionChange, ForgeConnectionRequest, ForgeConnectionView,
 };
+use vectispire_kernel::encryption::EncryptionState;
 
 /// What a row asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -414,7 +415,7 @@ pub fn ForgeConnections() -> Element {
     let l = use_lang()();
     let session = use_session();
     let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || Bearer::of(&session());
     let mut rows = use_api(move |api, token| async move { api.forge_connections(&token).await });
     let mut error = use_signal(|| None::<String>);
     let mut notice = use_signal(|| None::<String>);

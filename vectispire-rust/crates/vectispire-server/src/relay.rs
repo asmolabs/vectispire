@@ -272,13 +272,14 @@ pub async fn purge(state: &AppState) {
 }
 
 /// The relay's tick, for the life of the process: relayed every minute, purged every hour.
-pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
+pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(RELAY_INTERVAL);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut passes: u32 = 0;
         loop {
             tick.tick().await;
+            pulse.beat(tick.period());
             relay(&state, outbox::MAX_PER_PASS).await;
             passes = passes.wrapping_add(1);
             if passes.is_multiple_of(PURGE_EVERY) {

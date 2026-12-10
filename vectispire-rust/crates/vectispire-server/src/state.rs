@@ -136,6 +136,9 @@ pub struct Work {
     pub jobs: Arc<crate::maintenance::JobHealth>,
     /// Cancelled when the process stops: the supervised jobs end with it.
     pub shutdown: tokio_util::sync::CancellationToken,
+    /// The detached changes ([`crate::pipeline`]) and the audit appends (`vectispire_storage::audit`) still running:
+    /// closed and waited for, bounded, once the process stops serving ([`crate::pipeline::drain`]).
+    pub tasks: tokio_util::task::TaskTracker,
 }
 
 /// What a document is signed and named with.
@@ -486,12 +489,14 @@ impl Builder {
         let started_at = self.clock.now();
         let controls = self.controls.unwrap_or_default();
         let mirror = controls.audit_mirror.map(Arc::new);
-        let audit = match &mirror {
-            Some(file) => {
-                AuditWriter::mirrored(Arc::clone(file) as Arc<dyn vectispire_storage::audit::Mirror>)
-            }
-            None => AuditWriter::new(),
-        };
+        // One tracker for what the shutdown waits for: the detached changes and the audit appends.
+        let tasks = tokio_util::task::TaskTracker::new();
+        let audit = AuditWriter::tracked(
+            tasks.clone(),
+            mirror
+                .as_ref()
+                .map(|file| Arc::clone(file) as Arc<dyn vectispire_storage::audit::Mirror>),
+        );
         let guard = self.outbound.guard;
         let http = self
             .http
@@ -524,10 +529,10 @@ impl Builder {
                 sign_in_bucket: self.sign_in_bucket,
                 bearer_failures: std::sync::Mutex::new(self.bearer_ceiling),
                 verified_keys: crate::key_cache::VerifiedKeys::default(),
-                pipeline: self
-                    .pipeline
-                    .map(crate::pipeline::Pipeline::new)
-                    .unwrap_or_default(),
+                pipeline: crate::pipeline::Pipeline::tracked(
+                    self.pipeline.unwrap_or_default(),
+                    tasks.clone(),
+                ),
                 derivations: Semaphore::new(CONCURRENT_DERIVATIONS),
                 derivations_run: std::sync::atomic::AtomicU64::new(0),
                 stand_in_hash: vectispire_crypto::hash_password(
@@ -555,6 +560,7 @@ impl Builder {
                 worker: self.worker,
                 jobs: Arc::default(),
                 shutdown: tokio_util::sync::CancellationToken::new(),
+                tasks,
             }),
             documents: Arc::new(Documents {
                 signing: crate::signing::SigningKeys::new(self.signing, started_at),

@@ -23,9 +23,10 @@ use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::session::{
-    EndSessionsQuery, InvalidSessionId, OthersNotSaid, ReauthenticationRequired, SessionId,
-    SessionView, SessionsEnded, recently_signed_in,
+    EndSessionsQuery, OthersNotSaid, ReauthenticationRequired, SessionView, SessionsEnded,
+    recently_signed_in,
 };
+use vectispire_kernel::ids::{InvalidSessionId, SessionId};
 use vectispire_storage::sessions;
 
 impl From<InvalidSessionId> for ApiError {
@@ -83,9 +84,10 @@ pub async fn list(
         .into_iter()
         .map(|session| SessionView::of(session, &caller.credential.id))
         .collect();
-    Ok(Json(
-        window.map_or(views.clone(), |window| window.cut(&views)),
-    ))
+    Ok(Json(match window {
+        Some(window) => window.cut(&views),
+        None => views,
+    }))
 }
 
 /// `DELETE /api/v1/me/sessions/{id}`: ends one of the caller's sessions — this one too, which is signing out.

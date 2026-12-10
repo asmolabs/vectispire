@@ -25,7 +25,7 @@ use super::probe::Target;
 use crate::state::AppState;
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap, HashSet};
-use vectispire_crypto::{Context, SecretState};
+use vectispire_crypto::Context;
 use vectispire_domain::checklists::measurement::{
     ChangeReviewEvidence, MergedChange, ReviewHistory, ReviewSettings,
 };
@@ -319,10 +319,10 @@ async fn attempt(
             &Context::forge_connection(&link.connection.to_string()),
         )
         .await;
-    if opened.state == SecretState::Unreadable {
+    let Some(token) = opened.into_plain() else {
         let why = "the connection's token can no longer be decrypted by any configured key: replace it on the connection".to_owned();
         return write(ReviewState::Unreadable, Some(link), unreadable(why), None).await;
-    }
+    };
     let address = match connection.address() {
         Ok(address) => address,
         Err(refused) => {
@@ -346,7 +346,7 @@ async fn attempt(
     let reading = read_project(
         state,
         &target,
-        opened.plain,
+        token,
         &link.forge_id,
         want.branch.as_deref(),
         Window {
@@ -859,13 +859,14 @@ async fn github_history(
 pub const TICK: std::time::Duration = std::time::Duration::from_secs(3_600);
 
 /// The hourly turn, on every instance: the claim gives each reading to one of them. Never fails.
-pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
+pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let bounds = ReviewBounds::default();
         let mut tick = tokio::time::interval(TICK);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tick.tick().await;
+            pulse.beat(tick.period());
             read_due(&state, &bounds).await;
         }
     })

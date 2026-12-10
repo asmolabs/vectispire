@@ -57,7 +57,7 @@ pub async fn scan(
     let sbom = scans::sbom(&state.db, id).await?;
     let attested = AttestedScan {
         id: scan.id,
-        status: &scan.status,
+        status: scan.status.as_str(),
         target_kind: target.map(|t| match t {
             ScanTarget::Repository(_) => "repository",
             ScanTarget::Container(_) => "container",

@@ -22,11 +22,12 @@ use uuid::Uuid;
 use vectispire_crypto::Context;
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::credentials::{
-    CredentialInputError, CredentialKind, EncryptionState, GitTokenRequest, GitTokenSummary, InUse,
-    NewGitToken, NewSshKey, SshKeyRequest, SshKeySummary,
+    CredentialInputError, CredentialKind, GitTokenRequest, GitTokenSummary, InUse, NewGitToken,
+    NewSshKey, SshKeyRequest, SshKeySummary,
 };
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::problem::ProblemCode;
+use vectispire_kernel::encryption::EncryptionState;
 use vectispire_storage::credentials::{self as store, Removal};
 
 impl From<CredentialInputError> for ApiError {
@@ -70,7 +71,7 @@ fn credential_id(raw: &str, kind: CredentialKind) -> ApiResult<Uuid> {
 
 /// Which configured key opens a stored secret — the page's rows only, as Java decrypts them.
 async fn state_of(keys: &Kms, sealed: &str, context: &Context) -> EncryptionState {
-    keys.open(sealed, context).await.state.into()
+    keys.open(sealed, context).await.state().into()
 }
 
 /// `GET /api/v1/ssh-keys`: newest first, all of them or one page — never a private key.
@@ -81,7 +82,10 @@ pub async fn list_ssh_keys(
 ) -> ApiResult<Json<Vec<SshKeySummary>>> {
     let window = ListWindow::requested(query.limit, query.offset)?;
     let every = store::ssh_keys(&state.db).await?;
-    let page = window.map_or_else(|| every.clone(), |window| window.cut(&every));
+    let page = match window {
+        Some(window) => window.cut(&every),
+        None => every,
+    };
     let mut summaries = Vec::with_capacity(page.len());
     for key in page {
         summaries.push(SshKeySummary {
@@ -146,7 +150,10 @@ pub async fn list_git_tokens(
 ) -> ApiResult<Json<Vec<GitTokenSummary>>> {
     let window = ListWindow::requested(query.limit, query.offset)?;
     let every = store::git_tokens(&state.db).await?;
-    let page = window.map_or_else(|| every.clone(), |window| window.cut(&every));
+    let page = match window {
+        Some(window) => window.cut(&every),
+        None => every,
+    };
     let mut summaries = Vec::with_capacity(page.len());
     for token in page {
         summaries.push(GitTokenSummary {

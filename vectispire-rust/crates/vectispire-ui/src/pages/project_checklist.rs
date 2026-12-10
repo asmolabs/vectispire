@@ -22,6 +22,7 @@ use crate::api::{Api, Checked, EVIDENCE_LIMIT, PickedFile, Refused, Step};
 use crate::app::{Route, use_lang};
 use crate::i18n::checklists::Words;
 use crate::i18n::{Lang, fill};
+use crate::session::Bearer;
 use crate::session::{SessionSignal, use_session};
 use base64::Engine as _;
 use dioxus::prelude::*;
@@ -44,7 +45,6 @@ use vectispire_domain::checklists::views::{
 };
 use vectispire_domain::checklists::{Cause, MeasuredLine};
 use vectispire_kernel::instant::Instant;
-use vectispire_kernel::secret::Secret;
 
 // ---------------------------------------------------------------------------------------------- words
 
@@ -1135,12 +1135,8 @@ struct Desk {
 }
 
 impl Desk {
-    fn token(self) -> Secret {
-        self.session
-            .peek()
-            .as_ref()
-            .map(|s| s.token.clone())
-            .unwrap_or_default()
+    fn token(self) -> Bearer {
+        Bearer::of(&self.session.peek())
     }
 
     /// The revision shown: the one chosen, or the latest. Read inside a resource, it is followed.

@@ -35,8 +35,9 @@ use vectispire_domain::paging::ListWindow;
 use vectispire_domain::password_policy::PasswordContext;
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::role::Role;
-use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_kernel::instant::Duration;
 use vectispire_storage::account_requests::{
     self as requests, Administrator as Person, FiledChange, FiledCreation,
@@ -101,7 +102,10 @@ pub async fn list(
     let window = ListWindow::requested(query.limit, query.offset)?;
     let every = accounts::list(&state.db, state.clock.now()).await?;
     let total = every.len() as u64;
-    let page = window.map_or_else(|| every.clone(), |window| window.cut(&every));
+    let page = match window {
+        Some(window) => window.cut(&every),
+        None => every,
+    };
     Ok(Json(AccountListing {
         accounts: page
             .iter()
@@ -582,7 +586,10 @@ pub async fn grants(
     accounts::find(&state.db, id).await?.ok_or_else(not_found)?;
     let window = ListWindow::requested(query.limit, query.offset)?;
     let every = accounts::grants(&state.db, id).await?;
-    let page = window.map_or_else(|| every.clone(), |window| window.cut(&every));
+    let page = match window {
+        Some(window) => window.cut(&every),
+        None => every,
+    };
     Ok(Json(grant_store::named(&state.db, &page).await?))
 }
 

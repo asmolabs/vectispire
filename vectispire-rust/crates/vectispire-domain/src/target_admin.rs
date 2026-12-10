@@ -16,6 +16,7 @@
 use crate::repository_url::{self, UrlRefusal};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+use vectispire_kernel::wire_enum;
 
 /// The width of every text column a target's form writes.
 pub const COLUMN_LENGTH: usize = 255;

@@ -10,6 +10,7 @@
 use crate::json_tree::JsonNode;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use vectispire_kernel::text::{java_equals_ignore_case, java_strip, java_trim};
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// Java's `LicenseRiskCategory`, stored by its constants' names.

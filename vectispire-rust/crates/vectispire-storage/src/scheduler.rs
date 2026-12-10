@@ -13,7 +13,8 @@ use crate::scans::{INSERT_CONTAINER_SCAN, INSERT_REPOSITORY_SCAN, NewScan, inser
 use crate::{Database, Result, flag, on};
 use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::schedule::{Schedulable, Scheduled};
-use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_kernel::instant::{Duration, Instant};
 
 /// `LeaderElection.JOB_SCHEDULER`: the lease Java's scheduler takes too.

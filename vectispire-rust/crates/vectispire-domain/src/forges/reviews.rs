@@ -17,6 +17,7 @@ use crate::checklists::rule::Rule;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use vectispire_kernel::instant::{Duration, Instant};
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// A reading's state, `t_forge_review_reading.state`.

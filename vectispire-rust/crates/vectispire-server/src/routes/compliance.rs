@@ -28,8 +28,9 @@ use vectispire_domain::compliance::{
 };
 use vectispire_domain::query_param;
 use vectispire_domain::report;
-use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::{NotVisible, Visibility};
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_storage::{compliance, issues};
 
 #[derive(Debug, Deserialize)]

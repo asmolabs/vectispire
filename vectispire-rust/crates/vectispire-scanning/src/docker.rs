@@ -11,7 +11,12 @@
 //! container holds its workspace, hence the whole clone, and keeps running a hostile tree. **What no
 //! guard could remove** — the process killed, a panic, the runtime gone before the task ran — carries
 //! the agent's id ([`AGENT_LABEL`]) and is swept when that agent next starts ([`Docker::adopt`]), as the
-//! Kubernetes executor sweeps its pods: Java's Docker agent never swept, and its orphans ran on.
+//! Kubernetes executor sweeps its pods: Java's Docker agent never swept, and its orphans ran on. The control
+//! plane's built-in worker has no agent id: its containers carry its own claim identity ([`WORKER_LABEL`],
+//! `host/suffix`, a new suffix at every start), and the worker sweeps those of a previous process on its host
+//! whose identity holds no live lease ([`Docker::built_in_leftovers`], [`Docker::sweep_built_in`]). **Every removal
+//! is tracked** ([`Docker::settle`]): the explicit one at a run's end runs in a task of its own, as the one a
+//! dropped run hands over, so neither is cut by an abort, and a stopping process waits for them, bounded.
 //!
 //! **The two streams are kept apart**, read after the container has finished: a follow-stream attached
 //! before the start completes at once, on output that does not exist yet — read as "found nothing".
@@ -42,6 +47,10 @@ use tokio::io::AsyncWriteExt;
 /// plane's built-in worker) carries none, and no agent's sweep touches it.
 pub const AGENT_LABEL: &str = "dev.vectispire.agent";
 
+/// The built-in worker a container was started for — its claim identity, `host/suffix`, unique to the process
+/// ([`Docker::serve_built_in`]). Never on an agent's containers, never with [`AGENT_LABEL`].
+pub const WORKER_LABEL: &str = "dev.vectispire.worker";
+
 /// How long a holder outlives its tool's timeout if nothing removes it — a crash of this process.
 const HOLDER_GRACE: Duration = Duration::from_secs(10 * 60);
 
@@ -59,6 +68,10 @@ pub struct Docker {
     default_user: Option<String>,
     /// The agent's id once [`Self::adopt`] knows it, on every container and volume started after.
     owner: OnceLock<String>,
+    /// The built-in worker's claim identity once [`Self::serve_built_in`] knows it, likewise.
+    worker: OnceLock<String>,
+    /// The removals in flight: what [`Self::settle`] waits for.
+    removals: tokio_util::task::TaskTracker,
     /// What a run's output may hold in memory, shared with every other run and with the result's upload.
     budget: MemoryBudget,
 }
@@ -80,6 +93,8 @@ impl Docker {
             nano_cpus: tokio::sync::OnceCell::new(),
             default_user: super::container::process_user(),
             owner: OnceLock::new(),
+            worker: OnceLock::new(),
+            removals: tokio_util::task::TaskTracker::new(),
             budget: MemoryBudget::default(),
         })
     }
@@ -117,6 +132,112 @@ impl Docker {
         }
     }
 
+    /// Labels every container and volume started from now on with the built-in worker's claim identity
+    /// (`host/suffix`, [`WORKER_LABEL`]). A second call keeps the first identity. Sweeps nothing: which of the
+    /// identities left on the daemon are dead is the control plane's to say, from its leases.
+    pub fn serve_built_in(&self, identity: &str) {
+        let kept = self.worker.get_or_init(|| identity.to_owned());
+        if kept != identity {
+            tracing::warn!(
+                was = %kept,
+                now = identity,
+                "the executor already serves another built-in worker; its containers keep that label"
+            );
+        }
+    }
+
+    /// The built-in worker identities of `host` (`host/…`) that containers or volumes on this daemon still
+    /// carry, this process's own aside: the candidates of a sweep, whose leases the caller reads.
+    ///
+    /// # Errors
+    /// The daemon could not list or did not answer.
+    pub async fn built_in_leftovers(
+        &self,
+        host: &str,
+    ) -> Result<std::collections::BTreeSet<String>, DockerError> {
+        let filters =
+            encode(&serde_json::json!({ "label": [SCANNER_LABEL, WORKER_LABEL] }).to_string());
+        let containers = json(
+            self.api
+                .call(
+                    Method::GET,
+                    &format!("/containers/json?all=true&filters={filters}"),
+                    None,
+                    &[200],
+                )
+                .await?,
+        )
+        .await?;
+        let volumes = json(
+            self.api
+                .call(
+                    Method::GET,
+                    &format!("/volumes?filters={filters}"),
+                    None,
+                    &[200],
+                )
+                .await?,
+        )
+        .await?;
+        let mine = self.worker.get();
+        let prefix = format!("{host}/");
+        Ok(containers
+            .as_array()
+            .into_iter()
+            .flatten()
+            .chain(
+                volumes
+                    .get("Volumes")
+                    .and_then(serde_json::Value::as_array)
+                    .into_iter()
+                    .flatten(),
+            )
+            .filter_map(|listed| listed.get("Labels")?.get(WORKER_LABEL)?.as_str())
+            // `host/…`: another host's worker, even one whose name begins with this one's, is not ours.
+            .filter(|identity| {
+                identity
+                    .strip_prefix(&prefix)
+                    .is_some_and(|suffix| !suffix.is_empty())
+            })
+            .filter(|identity| mine.is_none_or(|mine| mine != identity))
+            .map(str::to_owned)
+            .collect())
+    }
+
+    /// Removes every container — then every volume — carrying both [`SCANNER_LABEL`] and the built-in worker
+    /// identity `identity`, and answers how many containers went. The caller has read that the identity holds no
+    /// live lease: this removes running containers too.
+    ///
+    /// # Errors
+    /// The daemon could not list or did not answer.
+    pub async fn sweep_built_in(&self, identity: &str) -> Result<usize, DockerError> {
+        if self.worker.get().is_some_and(|mine| mine == identity) {
+            return Ok(0);
+        }
+        self.sweep_matching(&serde_json::json!({
+            "label": [SCANNER_LABEL, format!("{WORKER_LABEL}={identity}")]
+        }))
+        .await
+    }
+
+    /// Waits for the removals in flight — a run's own at its end, and those a dropped run handed over — at most
+    /// `within`; `true` when every one finished. Called by a stopping process: what it leaves would wait for the
+    /// next start's sweep, still running a hostile tree.
+    pub async fn settle(&self, within: Duration) -> bool {
+        self.removals.close();
+        let settled = tokio::time::timeout(within, self.removals.wait())
+            .await
+            .is_ok();
+        self.removals.reopen();
+        if !settled {
+            tracing::warn!(
+                pending = self.removals.len(),
+                "scanner containers still being removed when the process stopped: the next start sweeps them"
+            );
+        }
+        settled
+    }
+
     /// Removes every container — then every volume — carrying both [`SCANNER_LABEL`] and this agent's
     /// [`AGENT_LABEL`], and answers how many containers went. Nothing when no agent was adopted.
     ///
@@ -126,7 +247,12 @@ impl Docker {
         let Some(owner) = self.owner.get() else {
             return Ok(0);
         };
-        let filters = encode(&sweep_filters(owner).to_string());
+        self.sweep_matching(&sweep_filters(owner)).await
+    }
+
+    /// Every container, then every volume, `filters` lists, removed; how many containers went.
+    async fn sweep_matching(&self, filters: &serde_json::Value) -> Result<usize, DockerError> {
+        let filters = encode(&filters.to_string());
         let listed = json(
             self.api
                 .call(
@@ -194,6 +320,9 @@ impl Docker {
         if let Some(owner) = self.owner.get() {
             labels[AGENT_LABEL] = owner.as_str().into();
         }
+        if let Some(worker) = self.worker.get() {
+            labels[WORKER_LABEL] = worker.as_str().into();
+        }
         labels
     }
 
@@ -245,12 +374,15 @@ impl Docker {
         })
     }
 
-    /// Created — not started — labelled, with the scratch environment, as `user`.
+    /// Created — not started — labelled, with the scratch environment, as `user`, **under `name`**: the caller's
+    /// guard holds the name before the call, so a run dropped while the daemon is creating the container still
+    /// removes it. Held only once the id came back, a drop in that window left a container behind, created and
+    /// never started, with nothing to remove it but the next start's sweep.
     async fn create(
         &self,
+        Naming { name, label }: Naming<'_>,
         image: &str,
         command: &[String],
-        label: &str,
         user: ScanUser,
         host_config: serde_json::Value,
         environment: &[String],
@@ -271,7 +403,12 @@ impl Docker {
         });
         let created = self
             .api
-            .call(Method::POST, "/containers/create", Some(body), &[200, 201])
+            .call(
+                Method::POST,
+                &format!("/containers/create?name={}", encode(name)),
+                Some(body),
+                &[200, 201],
+            )
             .await
             .map_err(|e| StepFailure::of(label, e.to_string()))?;
         json(created)
@@ -492,17 +629,21 @@ impl Docker {
                 },
             },
         }]);
+        let name = container_name();
+        guard.holder = Some(name.clone());
         let holder = self
             .create(
+                Naming {
+                    name: &name,
+                    label: &holder_label,
+                },
                 &bounded.holder_image,
                 &command,
-                &holder_label,
                 user,
                 host_config,
                 &[],
             )
             .await?;
-        guard.holder = Some(holder.clone());
         self.start(&holder, label).await.map_err(|refused| {
             StepFailure::of(
                 label,
@@ -581,6 +722,18 @@ impl Docker {
     }
 }
 
+/// What a container is called by the daemon (`name`) and by the label every run's container carries (`label`).
+#[derive(Debug, Clone, Copy)]
+struct Naming<'a> {
+    name: &'a str,
+    label: &'a str,
+}
+
+/// A container's name, chosen before it is created: `vectispire-scan-` and 32 random hex digits.
+fn container_name() -> String {
+    format!("vectispire-scan-{}", uuid::Uuid::new_v4().simple())
+}
+
 /// What a sweep lists: Vectispire's scanner mark **and** this agent's id — both, so a container of
 /// another agent, of the built-in worker or of nobody we know is never among them.
 fn sweep_filters(owner: &str) -> serde_json::Value {
@@ -625,15 +778,18 @@ async fn read_prefix(mut body: hyper::body::Incoming, cap: usize) -> Vec<u8> {
 /// nothing.
 struct Removal {
     api: DockerApi,
+    /// The executor's tracker: every removal runs as one of its tasks ([`Docker::settle`]).
+    removals: tokio_util::task::TaskTracker,
     container: Option<String>,
     holder: Option<String>,
     login: Option<PathBuf>,
 }
 
 impl Removal {
-    fn new(api: &DockerApi) -> Self {
+    fn new(api: &DockerApi, removals: &tokio_util::task::TaskTracker) -> Self {
         Self {
             api: api.clone(),
+            removals: removals.clone(),
             container: None,
             holder: None,
             login: None,
@@ -655,8 +811,11 @@ impl Removal {
         }
     }
 
+    /// The removal at the run's end, **in a task of its own**: awaited here, but a run aborted while it waits —
+    /// a stopping process aborts its jobs — still has its containers removed, and tracked.
     async fn finish(mut self) {
-        Self::remove_all(self.api.clone(), self.container.take(), self.holder.take()).await;
+        let removal = Self::remove_all(self.api.clone(), self.container.take(), self.holder.take());
+        let _ = self.removals.spawn(removal).await;
         if let Some(login) = self.login.take() {
             credentials::erase(&login);
         }
@@ -674,7 +833,8 @@ impl Drop for Removal {
         }
         match tokio::runtime::Handle::try_current() {
             Ok(runtime) => {
-                runtime.spawn(Self::remove_all(self.api.clone(), container, holder));
+                let removal = Self::remove_all(self.api.clone(), container, holder);
+                runtime.spawn(self.removals.track_future(removal));
             }
             Err(_) => tracing::warn!(
                 ?container,
@@ -756,7 +916,7 @@ impl Containers for Docker {
         let user = request.scan_user(self.default_user.as_deref())?;
         self.ensure_image_present(&request.image, &label).await?;
 
-        let mut guard = Removal::new(&self.api);
+        let mut guard = Removal::new(&self.api, &self.removals);
         let mut binds: Vec<String> = request
             .mounts
             .iter()
@@ -798,10 +958,18 @@ impl Containers for Docker {
             None => None,
         };
         let outcome = async {
+            let name = container_name();
+            guard.container = Some(name.clone());
             let id = self
-                .create(&request.image, &request.command, &label, user, host_config, &environment)
+                .create(
+                    Naming { name: &name, label: &label },
+                    &request.image,
+                    &request.command,
+                    user,
+                    host_config,
+                    &environment,
+                )
                 .await?;
-            guard.container = Some(id.clone());
             self.start(&id, &label).await?;
             let exit_code = self.wait_for(&id, timeout, &label).await?;
             // The output's ceilings reserved whole before a byte is read, and what was not read given back

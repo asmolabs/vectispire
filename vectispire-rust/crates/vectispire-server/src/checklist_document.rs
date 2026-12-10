@@ -27,9 +27,9 @@ use vectispire_domain::checklists::render::{self, RenderError};
 use vectispire_domain::checklists::statement::{Measured, Statement};
 use vectispire_domain::checklists::views::{ChecklistRow, ItemRow, MeasurementRow};
 use vectispire_domain::checklists::{Cause, Conflict, Members};
-use vectispire_domain::exports::java::to_jackson_pretty_vec;
 use vectispire_kernel::digest::sha256_hex;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::jackson_json::to_jackson_pretty_vec;
 use vectispire_storage::checklists as store;
 
 /// The version every document states.

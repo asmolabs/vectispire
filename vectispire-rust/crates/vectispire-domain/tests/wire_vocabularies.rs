@@ -60,3 +60,36 @@ fn the_signed_in_account_answers_the_bytes_it_answered_as_a_string() {
         r#"{"username":"ada","displayName":null,"role":"SECURITY_CHAMPION","mustChangePassword":false,"mfaEnabled":true,"secondFactorRequired":false}"#,
     );
 }
+
+/// A scan's status, typed since: the CI/CD API's scan list and detail, the dashboard's latest scans. Java's
+/// `cancelled` and a hand's capitals have no variant and come back as written.
+#[test]
+fn a_scan_answers_the_bytes_it_answered_as_a_string() {
+    use vectispire_domain::posture::dashboard::RecentScan;
+    use vectispire_domain::scan_view::ScanSummary;
+    for status in ["completed", "pending", "cancelled", "COMPLETED"] {
+        unchanged::<ScanSummary>(&format!(
+            r#"{{"id":4,"status":"{status}","branch":"main","createdAt":"2026-12-02T10:00:00Z","durationMs":null,"findingsCount":3,"newIssuesCount":1,"resolvedIssuesCount":0,"error":null,"claimedBy":"agent-1","attempts":1,"notBefore":null,"targetKind":"repository","targetId":3,"targetName":"api"}}"#
+        ));
+        unchanged::<RecentScan>(&format!(
+            r#"{{"id":4,"repoId":3,"containerId":null,"targetKind":"repository","targetName":"api — main","status":"{status}","findingsCount":3,"error":null,"createdAt":"2026-12-02T10:00:00Z"}}"#
+        ));
+    }
+}
+
+/// A scan's findings, typed since — a scanner's upper-case severity and a type of a later version come back as
+/// written — and a trigger's answer, which is computed and always `pending`.
+#[test]
+fn a_finding_and_a_queued_scan_answer_the_bytes_they_answered_as_strings() {
+    use vectispire_domain::scan_view::{FindingView, QueuedScan};
+    for (kind, severity) in [
+        ("vulnerability", r#""high""#),
+        ("secret", "null"),
+        ("malware", r#""HIGH""#),
+    ] {
+        unchanged::<FindingView>(&format!(
+            r#"{{"id":9,"type":"{kind}","severity":{severity},"identifier":"CVE-1","packageName":null,"packageVersion":null,"fixVersions":null,"filePath":"a.js","line":3,"description":null,"link":null,"tool":"grype","toolName":null,"toolVersion":null}}"#
+        ));
+    }
+    unchanged::<QueuedScan>(r#"{"id":12,"status":"pending"}"#);
+}

@@ -2,7 +2,8 @@
 //! named to its owner by `public_id`, never by that key ([`SessionId`]).
 
 use crate::{Database, Result, StorageError, flag, on};
-use vectispire_domain::session::{Assurance, LiveSession, SessionId};
+use vectispire_domain::session::{Assurance, LiveSession};
+use vectispire_kernel::ids::SessionId;
 use vectispire_kernel::instant::Instant;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

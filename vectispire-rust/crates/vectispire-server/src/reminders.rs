@@ -370,13 +370,14 @@ async fn due(state: &AppState) -> Result<Due, StorageError> {
 }
 
 /// The task, for the life of the process: offered at start, then hourly, remembering its unmarked sends.
-pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
+pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut ledger = Ledger::default();
         let mut tick = tokio::time::interval(INTERVAL);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tick.tick().await;
+            pulse.beat(tick.period());
             run_once(&state, &mut ledger).await;
         }
     })

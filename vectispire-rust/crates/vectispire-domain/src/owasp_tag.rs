@@ -15,6 +15,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
+use vectispire_kernel::wire_enum;
 
 // The patterns are constants; a failure to compile is a defect of this file, caught by its tests — read
 // as a pattern that matches nothing rather than a panic in a request.

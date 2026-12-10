@@ -210,10 +210,12 @@ probes:
 
 # **How long Kubernetes waits between SIGTERM and SIGKILL**, past its default of thirty seconds. The Rust
 # control plane stops its listener at SIGTERM and gives the requests in flight 35 s — an agent's claim is
-# held open up to 30 — then its background jobs 10 s more: 45 s, which the default cut at 30, dropping
-# the requests and the jobs half-way. Sixty leaves a margin for the process to exit. The Java control
-# plane stops sooner; a longer grace costs it nothing. Raise it with the Rust graces, never below 45.
-terminationGracePeriodSeconds: 60
+# held open up to 30 — then its background jobs 10 s, the changes still running for a client that left
+# 15 s, and the built-in worker's container removals 15 s: 75 s, which the default cut at 30, dropping
+# changes between their commit and their audit entry. Ninety leaves a margin for the process to exit. The
+# Java control plane stops sooner; a longer grace costs it nothing. Raise it with the Rust graces, never
+# below 75.
+terminationGracePeriodSeconds: 90
 
 nodeSelector: {}
 tolerations: []

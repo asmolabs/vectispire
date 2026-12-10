@@ -17,7 +17,8 @@ use vectispire_domain::checklists::views::{
 };
 use vectispire_domain::checklists::{Cause, Members, decisions, revision};
 use vectispire_domain::paging::ListWindow;
-use vectispire_domain::target::{RepositoryId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
+use vectispire_kernel::ids::RepositoryId;
 use vectispire_storage::checklists as store;
 
 /// A page of the project's revisions, newest first: the page cut by the statement, the versions and the

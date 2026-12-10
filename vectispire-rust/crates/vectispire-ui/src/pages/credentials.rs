@@ -14,12 +14,14 @@ use super::{Loaded, use_api};
 use crate::api::{Api, ApiFailure};
 use crate::app::use_lang;
 use crate::i18n::{Lang, Text, fill};
+use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use uuid::Uuid;
 use vectispire_domain::credentials::{
-    EncryptionState, GitTokenRequest, GitTokenSummary, SshKeyRequest, SshKeySummary,
+    GitTokenRequest, GitTokenSummary, SshKeyRequest, SshKeySummary,
 };
+use vectispire_kernel::encryption::EncryptionState;
 use vectispire_kernel::secret::Secret;
 
 /// Which credential a row is.
@@ -260,7 +262,7 @@ pub fn Credentials() -> Element {
     let l = use_lang()();
     let session = use_session();
     let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || Bearer::of(&session());
     let mut keys = use_api(move |api, token| async move { api.ssh_keys(&token).await });
     let mut tokens = use_api(move |api, token| async move { api.git_tokens(&token).await });
     let mut error = use_signal(|| None::<String>);

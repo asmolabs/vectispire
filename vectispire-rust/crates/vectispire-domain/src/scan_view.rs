@@ -2,16 +2,19 @@
 //! `ScanSummary`, `ScanDetail`, `FindingView`, `PluginOutcome` and `QueuedScan`. **An external contract**:
 //! the names, the order of a history (newest first) and the `null`s are Java's.
 
-use crate::issue::FindingType;
+use crate::issue::{FindingType, Severity};
+use crate::scan::ScanStatus;
 use crate::target_names::TargetNames;
 use serde::{Deserialize, Serialize};
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 
 /// A scan's row, as the routes read it — `ScanView`'s fields the answers use.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScanRecord {
     pub id: i64,
-    pub status: String,
+    /// `t_scan.status`: a spelling no variant has (Java's `cancelled`, a hand's edit) is kept as written.
+    pub status: Lenient<ScanStatus>,
     pub branch: String,
     pub sub_path: Option<String>,
     pub created_at: Instant,
@@ -45,7 +48,7 @@ impl ScanRecord {
 #[serde(rename_all = "camelCase")]
 pub struct ScanSummary {
     pub id: i64,
-    pub status: String,
+    pub status: Lenient<ScanStatus>,
     pub branch: String,
     pub created_at: Instant,
     pub duration_ms: Option<i64>,
@@ -95,9 +98,10 @@ impl ScanSummary {
 #[serde(rename_all = "camelCase")]
 pub struct FindingView {
     pub id: i64,
+    /// `t_finding`'s columns as stored: a spelling no variant has is kept as written.
     #[serde(rename = "type")]
-    pub kind: String,
-    pub severity: Option<String>,
+    pub kind: Lenient<FindingType>,
+    pub severity: Option<Lenient<Severity>>,
     pub identifier: Option<String>,
     pub package_name: Option<String>,
     pub package_version: Option<String>,
@@ -207,7 +211,8 @@ impl ScanDetail {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QueuedScan {
     pub id: i64,
-    pub status: String,
+    /// Computed, not read: a trigger queues, and says `pending`.
+    pub status: ScanStatus,
 }
 
 #[cfg(test)]

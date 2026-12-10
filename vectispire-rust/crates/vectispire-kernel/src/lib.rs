@@ -11,6 +11,11 @@
 //! hashes. `vectispire-crypto` depends on it and not on the domain, so the domain's 88k lines — its readers of
 //! XML and zip, its certificate parser — are not in crypto's graph.
 
+// An item `pub` but unreachable from the crate's root says more than it means: every crate reads this one, and
+// its public surface is what they may rely on. Here and in crypto only: the other crates held some 520 such
+// items on 10/12/2026, 427 of them the server's — narrowing those is a change of its own.
+#![warn(unreachable_pub)]
+
 #[macro_use]
 pub mod wire;
 

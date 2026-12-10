@@ -9,6 +9,7 @@ use crate::issue::{FindingType, GateParticipation, Severity, TriageStatus};
 use crate::scan::ScanStatus;
 use std::collections::BTreeMap;
 use vectispire_kernel::text::java_trim;
+use vectispire_kernel::wire_enum;
 
 /// What the gate applies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -624,7 +625,7 @@ impl TryFrom<&GateRequest> for VerdictQuery {
     type Error = VerdictQueryError;
 
     fn try_from(body: &GateRequest) -> Result<Self, Self::Error> {
-        use crate::target::{ContainerId, RepositoryId};
+        use vectispire_kernel::ids::{ContainerId, RepositoryId};
         let target = match (body.repository_id, body.container_id) {
             (Some(id), None) => ScanTarget::Repository(RepositoryId(id)),
             (None, Some(id)) => ScanTarget::Container(ContainerId(id)),

@@ -11,8 +11,9 @@ use axum::Json;
 use axum::extract::{Path, State};
 use vectispire_domain::query_param;
 use vectispire_domain::scan_view::QueuedScan;
-use vectispire_domain::target::{ContainerId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
 use vectispire_domain::target_view::ContainerSummary;
+use vectispire_kernel::ids::ContainerId;
 use vectispire_storage::targets;
 
 pub async fn list(

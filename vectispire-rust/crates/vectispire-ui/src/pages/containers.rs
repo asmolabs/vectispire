@@ -11,9 +11,11 @@ use super::{Loaded, LoadedValue, use_api};
 use crate::api::Api;
 use crate::app::use_lang;
 use crate::i18n::{Text, fill};
+use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
-use vectispire_domain::target::{ContainerId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
+use vectispire_kernel::ids::ContainerId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Editing {
@@ -27,7 +29,7 @@ pub fn Containers() -> Element {
     let session = use_session();
     let api = use_context::<Api>();
     let administers = session().is_some_and(|s| s.can_administer());
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || Bearer::of(&session());
     let mut list = use_api(move |api, token| async move { api.containers(&token).await });
     let mut editing = use_signal(|| None::<Editing>);
     let mut draft = use_signal(ImageDraft::default);

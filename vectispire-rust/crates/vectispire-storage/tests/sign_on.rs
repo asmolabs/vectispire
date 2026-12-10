@@ -7,7 +7,8 @@
 
 use vectispire_domain::oidc::{Claimed, LinkClaim, LinkRules, SignOnRefused, Subject};
 use vectispire_domain::role::Role;
-use vectispire_domain::session::{Assurance, SessionId};
+use vectispire_domain::session::Assurance;
+use vectispire_kernel::ids::SessionId;
 use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_storage::sessions::Origin;
 use vectispire_storage::sign_on::{self, NewHandoff, SignOn};

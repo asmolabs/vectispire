@@ -10,9 +10,10 @@ use crate::api::Api;
 use crate::app::use_lang;
 use crate::i18n::access::AccessWords;
 use crate::i18n::{KnownProblem, Lang};
-use crate::session::use_session;
+use crate::session::{Bearer, use_session};
 use dioxus::prelude::*;
-use vectispire_domain::session::{SessionId, SessionView};
+use vectispire_domain::session::SessionView;
+use vectispire_kernel::ids::SessionId;
 
 /// The sessions' table — a pure component: the gestures are the page's.
 #[component]
@@ -83,13 +84,7 @@ pub fn MySessions() -> Element {
     let mut error = use_signal(|| None::<String>);
     // The server asked for a recent sign-in before ending another session.
     let mut stale = use_signal(|| false);
-    let token = move || {
-        session
-            .peek()
-            .as_ref()
-            .map(|s| s.token.clone())
-            .unwrap_or_default()
-    };
+    let token = move || Bearer::of(&session.peek());
 
     let end = {
         let api = api.clone();

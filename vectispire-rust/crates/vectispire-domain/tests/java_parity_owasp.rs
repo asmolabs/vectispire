@@ -21,8 +21,9 @@ use vectispire_domain::owasp::coverage::{
 use vectispire_domain::owasp::{csv, markdown, review, weekly};
 use vectispire_domain::owasp_tag;
 use vectispire_domain::rules::Language;
-use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
 use vectispire_domain::threat_intel::{Exploitation, KevListing};
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::jackson_json::to_jackson_pretty_vec as jackson_pretty;
 

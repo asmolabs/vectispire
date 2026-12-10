@@ -9,6 +9,7 @@
 
 use super::framework::{Category, ComplianceControl, Framework};
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// A control's verdict, and a framework's. The first three are a scale, best to worst; `NoData`

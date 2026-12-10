@@ -14,6 +14,7 @@ use crate::audit::AuditOperation;
 use crate::settings::TicketTokenState;
 use serde::{Deserialize, Serialize};
 use vectispire_kernel::instant::{Duration, Instant};
+use vectispire_kernel::wire_enum;
 
 /// The row the standing last announced is kept in.
 pub const ANNOUNCED: &str = "ticket_token_announced";

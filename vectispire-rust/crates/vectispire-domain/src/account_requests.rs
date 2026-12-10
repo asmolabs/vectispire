@@ -12,6 +12,7 @@ use crate::account_admin::AccountGesture;
 use crate::role::Role;
 use serde::{Deserialize, Serialize};
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// `t_account_request.kind`.

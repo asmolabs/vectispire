@@ -10,6 +10,7 @@ use crate::audit::AuditOperation;
 use crate::issue::Severity;
 use std::collections::HashSet;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::secret::Secret;
 
 fn ts() -> Instant {
     Instant::parse("2026-09-26T10:00:00Z").unwrap()
@@ -884,7 +885,7 @@ fn stored(endpoint: &str, header: Option<&str>) -> StoredConfig {
         enabled: true,
         protocol: "WEBHOOK".to_owned(),
         endpoint: Some(endpoint.to_owned()),
-        auth_header: header.map(str::to_owned),
+        auth_header: header.map(Secret::new),
         tls_ca_pem: None,
         min_severity: "HIGH".to_owned(),
         created_at: Instant::EPOCH,
@@ -898,7 +899,7 @@ fn a_save_keeps_the_header_unless_the_destination_moves() {
     let before = stored("https://siem.example.com/e", Some("v2:sealed"));
     let same = checked(&request("WEBHOOK", "https://siem.example.com/e")).unwrap();
     let kept = StoredConfig::next(Some(&before), &same, None, now);
-    assert_eq!(kept.auth_header.as_deref(), Some("v2:sealed"));
+    assert_eq!(kept.auth_header, Some(Secret::new("v2:sealed")));
     assert_eq!(kept.created_at, Instant::EPOCH);
     assert_eq!(kept.updated_at, now);
 
@@ -908,10 +909,8 @@ fn a_save_keeps_the_header_unless_the_destination_moves() {
         None
     );
     assert_eq!(
-        StoredConfig::next(Some(&before), &moved, Some("v2:new".to_owned()), now)
-            .auth_header
-            .as_deref(),
-        Some("v2:new")
+        StoredConfig::next(Some(&before), &moved, Some("v2:new".to_owned()), now).auth_header,
+        Some(Secret::new("v2:new"))
     );
     let first = StoredConfig::next(None, &same, None, now);
     assert_eq!(first.created_at, now);
@@ -946,7 +945,7 @@ fn the_collector_being_left_and_the_same_destination() {
     let row = stored(" https://siem.example.com/e ", Some("v2:x"));
     let collector = Collector::of(&row, ts()).unwrap().unwrap();
     assert_eq!(collector.written, "https://siem.example.com/e");
-    assert_eq!(collector.sealed_header.as_deref(), Some("v2:x"));
+    assert_eq!(collector.sealed_header, Some(Secret::new("v2:x")));
     assert!(collector.same_destination_as(&stored("https://siem.example.com/e", None)));
     assert!(!collector.same_destination_as(&stored("https://siem.example.com/f", None)));
     let off = StoredConfig {
@@ -1026,7 +1025,7 @@ fn a_gate_refusal_names_the_policy_and_the_target() {
         crate::gate::PolicySource::BuiltIn,
         Some("ci-bot"),
         Some("10.0.0.7"),
-        crate::target::ScanTarget::Repository(crate::target::RepositoryId(4)),
+        crate::target::ScanTarget::Repository(vectispire_kernel::ids::RepositoryId(4)),
         ts(),
     )
     .to_cef_string(Some("1"));

@@ -21,8 +21,9 @@ use vectispire_domain::outbound::{
     of_datasource, of_docker_host, of_kubernetes_service,
 };
 use vectispire_domain::repository_url::{self, HostName};
-use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget, short_name};
+use vectispire_domain::target::{ScanTarget, short_name};
 use vectispire_kernel::digest::canonical_instant;
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_kernel::instant::Instant;
 
 /// A JVM answer that is a value or a refusal's message, as two optional members of a line.

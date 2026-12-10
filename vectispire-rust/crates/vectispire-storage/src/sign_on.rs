@@ -16,7 +16,8 @@ use sqlx::FromRow;
 use std::collections::BTreeSet;
 use vectispire_domain::oidc::{Candidate, Claimed, Link, LinkRules, SignOnRefused, Subject};
 use vectispire_domain::role::Role;
-use vectispire_domain::session::{Assurance, SessionId};
+use vectispire_domain::session::Assurance;
+use vectispire_kernel::ids::SessionId;
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::text::truncate_utf16;
 

@@ -39,8 +39,9 @@ pub struct Config {
     pub listen: SocketAddr,
     pub database_url: String,
     pub database_connections: u32,
-    /// `VECTISPIRE_DB_STATEMENT_TIMEOUT`: the longest one statement of the serving pool may run (five minutes;
-    /// `0` none). Never applied to the migrations, which run on a connection of their own before it.
+    /// `VECTISPIRE_DB_STATEMENT_TIMEOUT`: the longest one statement of the serving pool may run (the request
+    /// deadline, `VECTISPIRE_REQUEST_TIMEOUT`, by default; `0` none). Never applied to the migrations, which run on
+    /// a connection of their own before it.
     pub database_statement_timeout: Option<std::time::Duration>,
     /// The request pipeline's deadlines and load bound (`VECTISPIRE_REQUEST_TIMEOUT`,
     /// `VECTISPIRE_LONG_REQUEST_TIMEOUT`, `VECTISPIRE_MAX_CONCURRENT_REQUESTS`, [`crate::pipeline`]).
@@ -174,12 +175,13 @@ impl Config {
             _ => None,
         };
 
+        let pipeline = pipeline_settings(env)?;
         Ok(Self {
             listen: SocketAddr::from(([0, 0, 0, 0], port)),
             database_url,
             database_connections: 16,
-            database_statement_timeout: statement_timeout(env)?,
-            pipeline: pipeline_settings(env)?,
+            database_statement_timeout: statement_timeout(env, pipeline.deadline)?,
+            pipeline,
             keys,
             vault,
             bootstrap,
@@ -279,17 +281,24 @@ pub fn database_url(
     .to_sqlx()
 }
 
-/// The default bound on one statement of the serving pool: long enough for the hourly purges of a large
-/// database, short enough that a runaway query does not hold its connection for the life of the process.
-const STATEMENT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
-
-/// `VECTISPIRE_DB_STATEMENT_TIMEOUT`: a duration, `0` for none; unset is five minutes.
+/// `VECTISPIRE_DB_STATEMENT_TIMEOUT`: a duration, `0` for none; **unset, the request deadline** (`deadline`,
+/// `VECTISPIRE_REQUEST_TIMEOUT`, a minute by default).
+///
+/// Tied to the deadline because a statement outliving its request is work nobody waits for: at five minutes — five
+/// deadlines — a `GET` answered 503 at sixty seconds left its query running four minutes more, holding a connection
+/// of a pool of sixteen, and a client retrying stacked them. At the deadline, a statement ends no later than the
+/// answer it was for would. The documents of the long routes (ten minutes) are many statements, none of which
+/// should take a minute; the jobs' purges go a thousand rows a statement. A deployment whose estate makes one
+/// statement legitimately longer sets the variable — up to `VECTISPIRE_LONG_REQUEST_TIMEOUT` is the sensible
+/// ceiling. **On MySQL it bounds read-only `select`s only** (`max_execution_time`): a write is bounded by
+/// `innodb_lock_wait_timeout` for its waits, and by nothing for its work.
 fn statement_timeout(
     env: &dyn Fn(&str) -> Option<String>,
+    deadline: std::time::Duration,
 ) -> Result<Option<std::time::Duration>, ConfigError> {
     const NAME: &str = "VECTISPIRE_DB_STATEMENT_TIMEOUT";
     match spring_duration(env, NAME)? {
-        None => Ok(Some(STATEMENT_TIMEOUT)),
+        None => Ok(Some(deadline)),
         Some(zero) if zero.whole_milliseconds() == 0 => Ok(None),
         Some(timeout) => positive(NAME, timeout).map(Some),
     }
@@ -982,16 +991,24 @@ mod tests {
         };
         let defaults = super::pipeline_settings(&read(&[])).ok();
         assert_eq!(defaults, Some(crate::pipeline::PipelineSettings::default()));
+        // Unset, the request deadline: a statement does not outlive the answer it was for.
+        let minute = Duration::from_secs(60);
         assert_eq!(
-            super::statement_timeout(&read(&[])).ok(),
-            Some(Some(Duration::from_secs(300)))
+            super::statement_timeout(&read(&[]), minute).ok(),
+            Some(Some(minute))
         );
         assert_eq!(
-            super::statement_timeout(&read(&[("VECTISPIRE_DB_STATEMENT_TIMEOUT", "0")])).ok(),
+            super::statement_timeout(&read(&[]), Duration::from_secs(45)).ok(),
+            Some(Some(Duration::from_secs(45)))
+        );
+        assert_eq!(
+            super::statement_timeout(&read(&[("VECTISPIRE_DB_STATEMENT_TIMEOUT", "0")]), minute)
+                .ok(),
             Some(None)
         );
         assert_eq!(
-            super::statement_timeout(&read(&[("VECTISPIRE_DB_STATEMENT_TIMEOUT", "90s")])).ok(),
+            super::statement_timeout(&read(&[("VECTISPIRE_DB_STATEMENT_TIMEOUT", "90s")]), minute)
+                .ok(),
             Some(Some(Duration::from_secs(90)))
         );
         // A deadline the agents' long poll would exceed stops the start.

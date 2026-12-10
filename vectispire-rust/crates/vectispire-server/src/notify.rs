@@ -22,7 +22,7 @@
 use crate::kms::Kms;
 use crate::mail::{MailError, Relay};
 use crate::send::{JsonPost, JsonRequest, SendError};
-use vectispire_crypto::{Context, SecretState};
+use vectispire_crypto::Context;
 use vectispire_domain::notification_channel::ChannelKind;
 use vectispire_domain::notifications::mail::{self as mail_text, MailContent};
 use vectispire_domain::notifications::token_alert::{self, Queued};
@@ -321,7 +321,7 @@ pub async fn deliver_alert(
         ChannelKind::Webhook => {
             let secret = signing_secret(channels.keys, &settings.signing_secret).await?;
             let body = jackson_json(&token_alert::webhook(alert, message_id));
-            let headers = signature::headers(secret.expose(), now, &body);
+            let headers = signed(secret.as_ref(), now, &body);
             post(
                 channels,
                 &settings.webhook_url,
@@ -410,7 +410,7 @@ pub async fn post_signed(
     now: Instant,
 ) -> Result<(), Undelivered> {
     let secret = signing_secret(channels.keys, &settings.signing_secret).await?;
-    let headers = signature::headers(secret.expose(), now, body);
+    let headers = signed(secret.as_ref(), now, body);
     post(channels, url, body, policy_of(settings), label, &headers).await
 }
 
@@ -430,7 +430,7 @@ async fn webhook(
         kind: "IllegalStateException",
         message: format!("Payload could not be serialized: {error}"),
     })?;
-    let headers = signature::headers(secret.expose(), now, &body);
+    let headers = signed(secret.as_ref(), now, &body);
     post(
         channels,
         &destination,
@@ -478,18 +478,18 @@ async fn destination(
     }
 }
 
-/// The decrypted signing secret, or empty when none is configured. **A configured secret that no key opens
+/// The decrypted signing secret, or `None` when none is configured. **A configured secret that no key opens
 /// refuses the delivery** rather than sending unsigned: a receiver that checks would reject the message, and
 /// one that does not would accept a message Vectispire can no longer prove it sent — a security control
 /// switching itself off after a key rotation, silently.
-async fn signing_secret(keys: &Kms, stored: &str) -> Result<Secret, Undelivered> {
+async fn signing_secret(keys: &Kms, stored: &str) -> Result<Option<Secret>, Undelivered> {
     if stored.is_empty() {
-        return Ok(Secret::default());
+        return Ok(None);
     }
     let secret = keys
         .open(stored, &Context::notification_webhook_secret())
         .await;
-    if secret.state == SecretState::Unreadable {
+    let Some(secret) = secret.into_plain() else {
         return Err(Undelivered::Failed {
             kind: "IllegalStateException",
             message: "A webhook signing secret is configured but cannot be decrypted by any configured key. \
@@ -498,8 +498,15 @@ async fn signing_secret(keys: &Kms, stored: &str) -> Result<Secret, Undelivered>
                 signing secret to send unsigned deliberately."
                 .to_owned(),
         });
-    }
-    Ok(secret.plain)
+    };
+    Ok(Some(secret))
+}
+
+/// The signature's headers — none without a secret.
+fn signed(secret: Option<&Secret>, now: Instant, body: &str) -> Vec<(String, String)> {
+    secret.map_or_else(Vec::new, |secret| {
+        signature::headers(secret.expose(), now, body)
+    })
 }
 
 async fn post(

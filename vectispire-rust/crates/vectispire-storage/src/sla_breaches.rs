@@ -21,7 +21,8 @@ use crate::{Database, Result, on, siem};
 use vectispire_domain::issue::{Severity, TriageStatus};
 use vectispire_domain::siem::{LateIssue, sla_breach};
 use vectispire_domain::sla::{RemediationSla, WINDOWS};
-use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_kernel::instant::{Duration, Instant};
 
 /// How far back a passed deadline is still announced: longer than any outage the turn should outlive. A

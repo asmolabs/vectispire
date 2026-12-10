@@ -13,6 +13,7 @@ use super::cells::{self, CellRange, CellRef, CellValue, ListValidation, MAX_ROW,
 use super::text::{normalize, same_word};
 use super::workbook::Workbook;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// The columns of a checklist sheet a layout can name, in the order a layout lists them.

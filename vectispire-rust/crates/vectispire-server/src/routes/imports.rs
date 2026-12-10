@@ -46,8 +46,9 @@ use vectispire_domain::imports::{InvalidReport, InvalidSarif, TooLarge, ceilings
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::query_param;
-use vectispire_domain::target::{RepositoryId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
 use vectispire_kernel::digest::sha256_hex;
+use vectispire_kernel::ids::RepositoryId;
 use vectispire_storage::imports::{self as stored, Provenance, SarifFigures};
 
 pub const SARIF_LIMIT: usize = ceilings::SARIF;

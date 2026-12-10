@@ -81,7 +81,10 @@ pub async fn list(
 ) -> ApiResult<Json<Vec<ReportPluginView>>> {
     let window = ListWindow::requested(query.limit, query.offset)?;
     let every = store::list(&state.db).await?;
-    let rows = window.map_or(every.clone(), |w| w.cut(&every));
+    let rows = match window {
+        Some(window) => window.cut(&every),
+        None => every,
+    };
     Ok(Json(views(&state, rows).await?))
 }
 
@@ -338,7 +341,8 @@ pub(super) async fn require_whole_project(
     project: i64,
 ) -> ApiResult<String> {
     use vectispire_domain::solution_tree::Reader;
-    use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+    use vectispire_domain::target::ScanTarget;
+    use vectispire_kernel::ids::{ContainerId, RepositoryId};
     let not_found = || ApiError::not_found("Project not found.");
     let name = vectispire_storage::sarif_sources::project_name(&state.db, project)
         .await?
@@ -377,7 +381,10 @@ pub async fn project_plugins(
     require_whole_project(&state, &allowance, project).await?;
     let window = ListWindow::requested(query.limit, query.offset)?;
     let every = store::activations_for(&state.db, project).await?;
-    Ok(Json(window.map_or(every.clone(), |w| w.cut(&every))))
+    Ok(Json(match window {
+        Some(window) => window.cut(&every),
+        None => every,
+    }))
 }
 
 /// `PUT /api/v1/projects/{id}/report-plugins/{pluginId}`: refused for a plugin with no approved manifest.

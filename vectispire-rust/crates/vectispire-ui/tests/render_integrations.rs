@@ -7,7 +7,6 @@
 
 use dioxus::prelude::*;
 use vectispire_domain::api_inventory::{EndpointView, ShadowStatus};
-use vectispire_domain::credentials::EncryptionState;
 use vectispire_domain::duplicates::DuplicateTarget;
 use vectispire_domain::forges::discovery::{
     DiscoveryState, ForgeDiscoveryView, ForgeRepositoryView, UnreadableNamespace,
@@ -18,6 +17,7 @@ use vectispire_domain::forges::selection::{
 use vectispire_domain::forges::{ConnectionState, ForgeConnectionView, ForgeEdition, ForgeKind};
 use vectispire_domain::integrations::{Integration, IntegrationRow, IntegrationView};
 use vectispire_domain::tickets::links::IssueTicketView;
+use vectispire_kernel::encryption::EncryptionState;
 use vectispire_kernel::instant::Instant;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{

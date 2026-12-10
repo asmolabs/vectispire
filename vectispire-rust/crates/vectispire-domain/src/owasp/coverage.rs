@@ -17,6 +17,7 @@ use crate::scope::Scope;
 use crate::target::ScanTarget;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use vectispire_kernel::wire_enum;
 
 /// The 2021 edition, in the standard's order — the order a questionnaire asks the questions in.
 pub const CATEGORIES: [(&str, &str); 10] = [

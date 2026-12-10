@@ -438,7 +438,7 @@ pub async fn quality(db: &Database, visible: &Visibility) -> Result<QualityOverv
             .map(|(id, count)| Bucket {
                 label: names
                     .get(&ScanTarget::Repository(
-                        vectispire_domain::target::RepositoryId(id),
+                        vectispire_kernel::ids::RepositoryId(id),
                     ))
                     .cloned()
                     .unwrap_or_else(|| vectispire_domain::scorecard::card::DELETED.to_owned()),

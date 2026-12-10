@@ -22,7 +22,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use vectispire_crypto::transit::{self, KeyFacts};
-use vectispire_crypto::{Context, Decrypted, EncryptionKey, Keyring, SecretState};
+use vectispire_crypto::{Context, Decrypted, EncryptionKey, Keyring};
 use vectispire_domain::outbound::Policy;
 use vectispire_domain::pinned_ca::PinnedCa;
 use vectispire_kernel::secret::Secret;
@@ -430,25 +430,16 @@ impl Kms {
             Self::Vault {
                 transit: engine, ..
             } if transit::is_transit(stored) => match engine.decrypt(stored, context).await {
-                Ok(plain) => Decrypted {
-                    plain,
-                    state: SecretState::Current,
-                },
+                Ok(plain) => Decrypted::Current(plain),
                 Err(failure) => {
                     tracing::warn!(%failure, ?context, "a value sealed by Vault was not opened");
-                    unreadable()
+                    Decrypted::Unreadable
                 }
             },
-            Self::Vault { local, .. } => {
-                let opened = local.open(stored, context);
-                match opened.state {
-                    SecretState::Current => Decrypted {
-                        state: SecretState::PreviousKey,
-                        ..opened
-                    },
-                    _ => opened,
-                }
-            }
+            Self::Vault { local, .. } => match local.open(stored, context) {
+                Decrypted::Current(plain) => Decrypted::PreviousKey(plain),
+                opened => opened,
+            },
         }
     }
 
@@ -471,17 +462,11 @@ impl Kms {
     }
 }
 
-fn unreadable() -> Decrypted {
-    Decrypted {
-        plain: Secret::default(),
-        state: SecretState::Unreadable,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use base64::Engine as _;
+    use vectispire_crypto::SecretState;
 
     fn key(seed: u8) -> EncryptionKey {
         EncryptionKey::derive(&base64::engine::general_purpose::STANDARD.encode([seed; 32]))
@@ -502,16 +487,13 @@ mod tests {
         let sealed = kms.seal("t", &context).await.expect("sealed");
         assert!(sealed.starts_with(vectispire_crypto::FORMAT_PREFIX));
         let opened = kms.open(&sealed, &context).await;
-        assert_eq!(
-            (opened.plain.expose(), opened.state),
-            ("t", SecretState::Current)
-        );
+        assert_eq!(opened, Decrypted::Current(Secret::new("t")));
         assert_eq!(kms.seal("", &context).await.as_deref(), Ok(""));
         assert!(kms.can_seal());
 
         // A `vault:` value with no Vault here: unreadable, never improvised.
         assert_eq!(
-            kms.open("vault:v1:abc", &context).await.state,
+            kms.open("vault:v1:abc", &context).await.state(),
             SecretState::Unreadable
         );
         // Previous keys alone seal nothing.
@@ -551,14 +533,11 @@ mod tests {
         let sealed = Keyring::from(key(1)).seal("t", &context).expect("seal");
         let kms = vault(true, Keyring::new(Some(key(1)), []));
         let opened = kms.open(&sealed, &context).await;
-        assert_eq!(
-            (opened.plain.expose(), opened.state),
-            ("t", SecretState::PreviousKey)
-        );
+        assert_eq!(opened, Decrypted::PreviousKey(Secret::new("t")));
         // A key that opens nothing is still nothing.
         let other = vault(true, Keyring::new(Some(key(2)), []));
         assert_eq!(
-            other.open(&sealed, &context).await.state,
+            other.open(&sealed, &context).await.state(),
             SecretState::Unreadable
         );
     }
@@ -593,7 +572,7 @@ mod tests {
         assert!(!format!("{refused:?}").contains("the-token"));
         assert!(!kms.vault_answering());
         assert_eq!(
-            kms.open("vault:v1:abc", &context).await.state,
+            kms.open("vault:v1:abc", &context).await.state(),
             SecretState::Unreadable
         );
         assert!(!kms.external_custody().await);

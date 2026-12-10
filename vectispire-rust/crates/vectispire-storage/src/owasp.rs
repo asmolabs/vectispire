@@ -16,8 +16,9 @@ use vectispire_domain::owasp::coverage::category_of;
 use vectispire_domain::owasp::review::{ReviewStatus, StoredReview};
 use vectispire_domain::owasp::weekly::StateCount;
 use vectispire_domain::scan::ScanStatus;
-use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget};
+use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_kernel::instant::{Duration, Instant};
 
 /// The triage statuses that settle an issue, bound as text.

@@ -1,6 +1,7 @@
 //! The container probe. Anonymous by design: a probe holds no session. It says up or down and
 //! nothing else — a metrics page names internal structure and is not for whoever reaches the port. Down when
-//! the database does not answer, and when a background job is crash-looping (`maintenance::JobHealth`).
+//! the database does not answer, when a background job is crash-looping, and when one has stopped beating — hung
+//! on a pass (`maintenance::JobHealth`).
 
 use crate::state::{AppState, Work};
 use axum::Json;
@@ -8,7 +9,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use vectispire_domain::api::Health;
 
-/// `UP` while the database answers and no background job is crash-looping; `DOWN` (503) otherwise. The shape
+/// `UP` while the database answers and no background job is crash-looping or stalled; `DOWN` (503) otherwise. The shape
 /// is Java's (`{"status":…}`), the external contract's: what failed is said in the log, never to the probe.
 ///
 /// What it reads is all it extracts — the database and the jobs' sub-state, each through `FromRef`.
@@ -29,6 +30,12 @@ pub async fn health(
         // A relay or a lease reclaim that keeps panicking leaves the instance serving requests and doing none
         // of what they queue: that is not an instance to route to.
         tracing::warn!(jobs = ?failing, "health: background jobs are failing");
+        return down();
+    }
+    let stalled = work.jobs.stalled();
+    if !stalled.is_empty() {
+        // Hung on an await: from outside, a job that never ends its pass looks like one that runs.
+        tracing::error!(jobs = ?stalled, "health: background jobs have stopped beating — hung on a pass");
         return down();
     }
     match db.ping().await {

@@ -8,8 +8,10 @@
 
 use crate::{Database, Result, flag, on};
 use std::collections::BTreeMap;
+use vectispire_domain::issue::IssueState;
 use vectispire_domain::target::ScanTarget;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 
 fn ids(targets: &[ScanTarget]) -> (String, String) {
     let list = |pick: &dyn Fn(&ScanTarget) -> Option<i64>| {
@@ -147,6 +149,13 @@ impl IssueRow {
     #[must_use]
     pub const fn kev(&self) -> bool {
         flag(self.is_kev)
+    }
+
+    /// Whether the stored state is `open` — read as the enumeration, a spelling it lacks being no
+    /// state at all. The column is kept as text because the export writes it back as stored.
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        Lenient::<IssueState>::read(self.state.as_str()).is(IssueState::Open)
     }
 }
 

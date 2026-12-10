@@ -9,6 +9,7 @@ use super::text::clip;
 use time::{Date, Month};
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::text::java_strip;
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// What a person answers, whatever words the template uses for it.

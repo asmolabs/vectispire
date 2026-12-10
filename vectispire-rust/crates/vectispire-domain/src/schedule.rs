@@ -9,6 +9,7 @@
 use crate::cron::CronSchedule;
 use crate::target::ScanTarget;
 use vectispire_kernel::instant::{Duration, Instant};
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     pub enum ScheduleMode {

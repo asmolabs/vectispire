@@ -6,9 +6,8 @@
 //! The two roles are separate fields here, so a caller that seals asks for [`Keyring::current`] and is
 //! answered `None` when there is none — never handed a previous key.
 
-use crate::cipher::{Decrypted, SecretState, open, seal};
+use crate::cipher::{Decrypted, open, seal};
 use crate::{Context, EncryptionKey};
-use vectispire_kernel::secret::Secret;
 
 /// Why nothing was sealed.
 #[derive(Debug, thiserror::Error)]
@@ -90,25 +89,17 @@ impl Keyring {
     /// data: it would be one more way of accepting a relocated ciphertext.
     #[must_use]
     pub fn open(&self, sealed: &str, context: &Context) -> Decrypted {
-        let current = self
-            .current
+        self.current
             .iter()
             .find_map(|key| open(key, sealed, context))
-            .map(|plain| (plain, SecretState::Current));
-        current
+            .map(Decrypted::Current)
             .or_else(|| {
                 self.previous
                     .iter()
                     .find_map(|key| open(key, sealed, context))
-                    .map(|plain| (plain, SecretState::PreviousKey))
+                    .map(Decrypted::PreviousKey)
             })
-            .map_or(
-                Decrypted {
-                    plain: Secret::default(),
-                    state: SecretState::Unreadable,
-                },
-                |(plain, state)| Decrypted { plain, state },
-            )
+            .unwrap_or(Decrypted::Unreadable)
     }
 }
 
@@ -141,7 +132,9 @@ impl std::fmt::Debug for Keyring {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::SecretState;
     use base64::Engine as _;
+    use vectispire_kernel::secret::Secret;
 
     fn key(seed: u8) -> EncryptionKey {
         EncryptionKey::derive(&base64::engine::general_purpose::STANDARD.encode([seed; 32]))
@@ -161,32 +154,28 @@ mod tests {
             previous_only.seal("t", &context),
             Err(SealFailure::NoCurrentKey)
         ));
-        let opened = previous_only.open(&sealed, &context);
         assert_eq!(
-            (opened.plain.expose(), opened.state),
-            ("t", SecretState::PreviousKey)
+            previous_only.open(&sealed, &context),
+            Decrypted::PreviousKey(Secret::new("t"))
         );
 
         let rotating = Keyring::new(Some(key(2)), [key(1)]);
         assert_eq!(rotating.current(), Some(&key(2)));
         assert_eq!(
-            rotating.open(&sealed, &context).state,
+            rotating.open(&sealed, &context).state(),
             SecretState::PreviousKey
         );
         let resealed = rotating.seal("t", &context).expect("seal");
         assert_eq!(
-            rotating.open(&resealed, &context).state,
+            rotating.open(&resealed, &context).state(),
             SecretState::Current
         );
 
         assert_eq!(
-            Keyring::new(Some(key(3)), []).open(&sealed, &context).state,
-            SecretState::Unreadable
+            Keyring::new(Some(key(3)), []).open(&sealed, &context),
+            Decrypted::Unreadable
         );
-        assert_eq!(
-            Keyring::none().open(&sealed, &context).state,
-            SecretState::Unreadable
-        );
+        assert_eq!(Keyring::none().open(&sealed, &context).plain(), None);
         assert!(Keyring::none().is_empty());
     }
 

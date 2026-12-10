@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::secret::Secret;
 use vectispire_kernel::text::{java_strip, java_trim};
+use vectispire_kernel::wire_enum;
 
 /// The row's id: the configuration is a singleton.
 pub const SINGLETON_ID: i64 = 1;
@@ -43,8 +44,9 @@ pub struct StoredConfig {
     pub enabled: bool,
     pub protocol: String,
     pub endpoint: Option<String>,
-    /// The ciphertext (`v2:…`), or a header stored in the clear before V32.
-    pub auth_header: Option<String>,
+    /// The ciphertext (`v2:…`), or a header stored in the clear before V32 — a `Secret` for that second case:
+    /// the row derives `Debug`, and a pre-V32 header printed with it is the collector's credential.
+    pub auth_header: Option<Secret>,
     pub tls_ca_pem: Option<String>,
     pub min_severity: String,
     pub created_at: Instant,
@@ -143,8 +145,8 @@ impl StoredConfig {
         // space each side passed the check and were refused by the column, as a 500.
         row.endpoint.clone_from(&checked.endpoint);
         // **Blank keeps the stored header**: the screen says so, and the answer never sends it back.
-        if sealed_header.is_some() {
-            row.auth_header = sealed_header;
+        if let Some(sealed) = sealed_header {
+            row.auth_header = Some(Secret::new(sealed));
         }
         // Leaving TLS drops the CA with it: kept, it would come back unannounced the day TLS is chosen
         // again, for a collector it was perhaps never issued for.
@@ -372,8 +374,8 @@ pub struct Collector {
     /// The endpoint as written, trimmed: what "the same destination" compares.
     pub written: String,
     pub endpoint: SiemEndpoint,
-    /// The stored header, still sealed; read only for a webhook.
-    pub sealed_header: Option<String>,
+    /// The stored header, still sealed — or in the clear, before V32; read only for a webhook.
+    pub sealed_header: Option<Secret>,
     /// The collector CA syslog over TLS verifies it against, checked current.
     pub trust: Option<PinnedCa>,
 }
@@ -509,7 +511,7 @@ impl From<&StoredConfig> for SiemConfigView {
             enabled: row.enabled,
             protocol: row.protocol.clone(),
             endpoint: row.endpoint.clone(),
-            has_auth_header: non_blank(row.auth_header.as_deref()),
+            has_auth_header: non_blank(row.auth_header.as_ref().map(Secret::expose)),
             min_severity: row.min_severity.clone(),
             tls_ca_pem: row.tls_ca_pem.clone(),
             tls_ca_subject: ca.as_ref().map(|ca| ca.subject().to_owned()),

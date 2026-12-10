@@ -21,7 +21,7 @@ use crate::pinned::{Call, Method, Response};
 use crate::send::SendError;
 use crate::state::AppState;
 use std::sync::Mutex;
-use vectispire_crypto::{Context, SecretState, is_ciphertext};
+use vectispire_crypto::{Context, is_ciphertext};
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::pinned_ca::{PinnedCa, Refused};
 use vectispire_domain::settings::{
@@ -51,7 +51,8 @@ pub const SWEEP_INTERVAL: std::time::Duration = std::time::Duration::from_secs(3
 #[derive(Debug)]
 pub struct Tracker {
     pub config: TrackerConfig,
-    token: Secret,
+    /// `None` when none is set, or no configured key opens it.
+    token: Option<Secret>,
     /// The pinned CA as read at load, or why it cannot be used.
     trust: Result<Option<PinnedCa>, Refused>,
 }
@@ -79,7 +80,7 @@ impl Tracker {
 
     #[must_use]
     pub fn has_token(&self) -> bool {
-        !self.token.is_empty()
+        self.token.is_some()
     }
 
     /// Tickets are opened and closed now: configured, and not suspended.
@@ -99,7 +100,12 @@ impl Tracker {
         state: &AppState,
         request: &TrackerRequest,
     ) -> Result<Response, SendError> {
-        let headers = self.config.headers(self.token.expose());
+        // No token, no credential header — rather than one carrying an empty value.
+        let headers = self
+            .token
+            .as_ref()
+            .map(|token| self.config.headers(token.expose()))
+            .unwrap_or_default();
         state
             .egress
             .calls
@@ -256,27 +262,28 @@ impl Tracker {
     }
 }
 
-/// The token as stored, opened: `""` when none is set or no configured key opens it. A value written before
+/// The token as stored, opened: `None` when none is set or no configured key opens it. A value written before
 /// the setting was encrypted is still the token, as Java's tolerant read keeps it.
-async fn readable_token(state: &AppState, stored: &str) -> Secret {
+async fn readable_token(state: &AppState, stored: &str) -> Option<Secret> {
     let stored = stored.trim();
     if stored.is_empty() {
-        return Secret::default();
+        return None;
     }
     if !is_ciphertext(stored) {
         tracing::warn!(
             "The tracker access token is stored in the clear: save it again to encrypt it."
         );
-        return Secret::new(stored);
+        return Some(Secret::new(stored));
     }
     let opened = state.keys.open(stored, &Context::ticket_token()).await;
-    if opened.state == SecretState::Unreadable {
+    let Some(token) = opened.into_plain() else {
         tracing::error!(
             "The tracker access token cannot be decrypted by any configured key: no ticket is opened or closed until it is set again."
         );
-        return Secret::default();
-    }
-    opened.plain
+        return None;
+    };
+    // A sealed `""` is no token, as an empty setting is not.
+    Some(token).filter(|token| !token.is_empty())
 }
 
 /// Why a call to the tracker did nothing.
@@ -362,9 +369,9 @@ async fn record_accepted(state: &AppState) -> vectispire_storage::Result<()> {
 async fn health(state: &AppState) -> vectispire_storage::Result<(TicketTokenState, Snapshot)> {
     let snapshot = settings_admin::snapshot(&state.db).await?;
     let rows = settings_admin::token_rows(&state.db).await?;
-    let configured = !readable_token(state, snapshot.value(Setting::TicketToken))
+    let configured = readable_token(state, snapshot.value(Setting::TicketToken))
         .await
-        .is_empty();
+        .is_some();
     Ok((
         TicketTokenState::read(configured, &rows, &snapshot),
         snapshot,
@@ -693,12 +700,13 @@ async fn close_resolved(state: &AppState, tracker: &Tracker) -> vectispire_stora
 
 /// The sweep and the token check, hourly, for the life of the process — on every instance: the claims keep
 /// two of them off one issue, and the announcement's conditional update off one change.
-pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
+pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(SWEEP_INTERVAL);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tick.tick().await;
+            pulse.beat(tick.period());
             sweep(&state).await;
             check_token_if_due(&state).await;
         }

@@ -20,6 +20,9 @@ macro_rules! wire_enum {
             $( $(#[$vmeta])* #[serde(rename = $wire)] $variant ),+
         }
 
+        // The methods are as visible as the enum, which `$vis` decides: in a private module they are
+        // unreachable, and saying `pub` here is what lets every caller's enum carry them.
+        #[allow(unreachable_pub)]
         impl $name {
             /// Every value, in declaration order.
             pub const ALL: &'static [Self] = &[$( Self::$variant ),+];

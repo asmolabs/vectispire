@@ -10,6 +10,7 @@ use crate::api::{Api, ApiFailure};
 use crate::app::use_lang;
 use crate::i18n::access::AccessWords;
 use crate::i18n::{Lang, Text, fill};
+use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_domain::team::{TeamRequest, TeamSummary};
@@ -129,7 +130,7 @@ fn MembersPanel(
     let l = lang;
     let session = use_session();
     let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || Bearer::of(&session());
     let id = team.id;
     let loaded = use_api(move |api, token| async move {
         let members = api.team_members(&token, id).await?;
@@ -216,7 +217,7 @@ pub fn ChannelPanel(
     let save = move |event: FormEvent| {
         event.prevent_default();
         let api = api.clone();
-        let token = session().map(|s| s.token).unwrap_or_default();
+        let token = Bearer::of(&session());
         spawn(async move {
             match api.set_team_webhook(&token, id, url()).await {
                 Ok(_) => {
@@ -261,7 +262,7 @@ pub fn Teams() -> Element {
     let l = use_lang()();
     let session = use_session();
     let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || Bearer::of(&session());
     let teams = use_api(move |api, token| async move { api.teams(&token).await });
     let error = use_signal(|| None::<String>);
     let mut deleting = use_signal(|| None::<TeamSummary>);

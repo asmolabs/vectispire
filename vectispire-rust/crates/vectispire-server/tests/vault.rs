@@ -11,7 +11,8 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use std::sync::Arc;
-use vectispire_crypto::{Context, EncryptionKey, Keyring, SecretState};
+use vectispire_crypto::{Context, Decrypted, EncryptionKey, Keyring, SecretState};
+use vectispire_kernel::secret::Secret;
 use vectispire_server::kms::{Kms, SealError, Transit, VaultError, VaultSettings, VaultToken};
 use vectispire_server::outbound::Outbound;
 
@@ -96,13 +97,10 @@ async fn a_value_sealed_here_opens_here_and_only_for_its_row() {
     assert!(!sealed.contains("ghp_"));
 
     let opened = kms.open(&sealed, &context).await;
-    assert_eq!(
-        (opened.plain.expose(), opened.state),
-        ("ghp_the-token-é", SecretState::Current)
-    );
+    assert_eq!(opened, Decrypted::Current(Secret::new("ghp_the-token-é")));
     // Copied into another row, it opens nothing: the derived key binds it to its context.
     let elsewhere = kms.open(&sealed, &Context::git_token("row-b")).await;
-    assert_eq!(elsewhere.state, SecretState::Unreadable);
+    assert_eq!(elsewhere.state(), SecretState::Unreadable);
     // Empty stays empty, and asks Vault nothing.
     assert_eq!(kms.seal("", &context).await.as_deref(), Ok(""));
     assert!(kms.external_custody().await);
@@ -137,8 +135,8 @@ async fn a_value_java_sealed_opens_here_and_one_sealed_here_opens_for_java() {
 
     let opened = kms.open(stored_by_java, &Context::ticket_token()).await;
     assert_eq!(
-        (opened.plain.expose(), opened.state),
-        ("tracker-token-from-java", SecretState::Current)
+        opened,
+        Decrypted::Current(Secret::new("tracker-token-from-java"))
     );
 
     let sealed_here = kms
@@ -186,10 +184,7 @@ async fn after_a_rotation_old_values_still_open_and_new_ones_use_the_new_version
     assert!(after.starts_with("vault:v2:"), "{after}");
     for sealed in [&before, &after] {
         let opened = kms.open(sealed, &context).await;
-        assert_eq!(
-            (opened.plain.expose(), opened.state),
-            ("JBSWY3DPEHPK3PXP", SecretState::Current)
-        );
+        assert_eq!(opened, Decrypted::Current(Secret::new("JBSWY3DPEHPK3PXP")));
     }
 }
 
@@ -269,7 +264,7 @@ async fn a_refused_token_is_never_quoted_and_seals_nothing() {
     // A local key is configured, and still nothing was sealed under it.
     assert!(!refused.to_string().contains(&child));
     assert_eq!(
-        kms.open(&sealed, &context).await.state,
+        kms.open(&sealed, &context).await.state(),
         SecretState::Unreadable
     );
     // Configured, but not custody anybody can rely on: the assessment does not credit it.
@@ -299,10 +294,7 @@ async fn an_ordinary_key_is_read_but_seals_nothing() {
     assert_eq!(status, 200, "{body}");
     let held = body["data"]["ciphertext"].as_str().expect("ciphertext");
     let opened = kms.open(held, &Context::ticket_token()).await;
-    assert_eq!(
-        (opened.plain.expose(), opened.state),
-        ("kept", SecretState::Current)
-    );
+    assert_eq!(opened, Decrypted::Current(Secret::new("kept")));
 }
 
 #[tokio::test]
@@ -331,14 +323,17 @@ async fn a_value_the_local_key_sealed_still_opens_and_moves_into_vault() {
         .seal("glpat-x", &context)
         .expect("seal");
     let opened = kms.open(&local, &context).await;
-    assert_eq!(
-        (opened.plain.expose(), opened.state),
-        ("glpat-x", SecretState::PreviousKey)
-    );
+    assert_eq!(opened, Decrypted::PreviousKey(Secret::new("glpat-x")));
     let moved = kms
-        .seal(opened.plain.expose(), &context)
+        .seal(
+            opened.plain().map(Secret::expose).expect("opened"),
+            &context,
+        )
         .await
         .expect("sealed");
     assert!(moved.starts_with("vault:"));
-    assert_eq!(kms.open(&moved, &context).await.state, SecretState::Current);
+    assert_eq!(
+        kms.open(&moved, &context).await.state(),
+        SecretState::Current
+    );
 }

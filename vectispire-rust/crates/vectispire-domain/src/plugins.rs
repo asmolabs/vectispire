@@ -27,6 +27,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 use vectispire_kernel::digest::sha256_fields;
 use vectispire_kernel::text::{java_strip, java_trim};
+use vectispire_kernel::wire_enum;
 
 /// The output a manifest naming none writes, in `/repo/output`.
 pub const DEFAULT_OUTPUT: &str = "results.sarif";

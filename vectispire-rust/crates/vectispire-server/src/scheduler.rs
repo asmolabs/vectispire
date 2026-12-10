@@ -76,12 +76,13 @@ pub async fn run_once(state: &AppState, holder: &str, at: Instant) -> usize {
 
 /// The tick, for the life of the process — the first at start, so a target due while the control plane
 /// was down is taken up at once.
-pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
+pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(TICK);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tick.tick().await;
+            pulse.beat(tick.period());
             run_once(&state, &INSTANCE_ID, state.clock.now()).await;
         }
     })

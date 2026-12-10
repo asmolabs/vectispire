@@ -40,6 +40,19 @@ pub const CONNECT_TIMEOUT: &str = "VECTISPIRE_CLAMAV_CONNECT_TIMEOUT";
 pub const SCAN_TIMEOUT: &str = "VECTISPIRE_CLAMAV_SCAN_TIMEOUT";
 
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How many files of one upload are streamed to clamd at once — a rule set's thousands — each on a connection of
+/// its own: enough to keep clamd's threads busy, few enough that one upload does not take them all (clamd's
+/// `MaxThreads` is ten by default).
+pub const LANES: usize = 4;
+
+/// The most one upload's scanning may take, all its files together: under the long request deadline
+/// (`pipeline::LONG_ROUTES`, ten minutes by default). Each file has the scan timeout besides; eight thousand files
+/// at that timeout one after the other would have been days.
+pub const UPLOAD_BUDGET: Duration = Duration::from_secs(5 * 60);
+
+// `sweep_files` joins its lanes by name.
+const _: () = assert!(LANES == 4);
 /// Under the standard request deadline (60 s), so a slow clamd is answered as the antivirus's 503 on the routes that
 /// have no longer one; a 32 MiB stream takes clamd a few seconds.
 const DEFAULT_SCAN_TIMEOUT: Duration = Duration::from_secs(50);
@@ -336,9 +349,13 @@ pub async fn verify(clamd: &Clamd, bytes: usize, route: &'static str) -> Result<
 /// Scans each of `files` — the upload's one file, or a rule set's files — as `upload` describes, **before anything of
 /// it is parsed or stored**, stopping at the first that is not clean. Nothing to do without an antivirus.
 ///
+/// **Bounded as a whole**: [`LANES`] files at a time, the upload within [`UPLOAD_BUDGET`]. A rule set's eight thousand
+/// files were streamed one after the other, each on a new connection with its own fifty seconds: a slow clamd held
+/// the request for days past any deadline.
+///
 /// # Errors
 /// 422 `upload-infected` with the signature, audited `UPLOAD_INFECTED` in the caller's name; 503
-/// `antivirus-unavailable` when clamd gave no verdict, its cause in the log only.
+/// `antivirus-unavailable` when clamd gave no verdict, or not within the budget, its cause in the log only.
 pub async fn screen<R: Requirement, A: Admission>(
     state: &AppState,
     caller: &Caller<R, A>,
@@ -348,16 +365,72 @@ pub async fn screen<R: Requirement, A: Admission>(
     let Antivirus::ClamAv(clamd) = &state.egress.antivirus else {
         return Ok(());
     };
-    for file in files {
-        match clamd.scan(&[file.content]).await {
-            Ok(Verdict::Clean) => {}
-            Ok(Verdict::Infected(signature)) => {
-                return Err(infected(state, caller, upload, file, &signature).await);
-            }
-            Err(failure) => return Err(unavailable(upload, &failure)),
+    match sweep_files(clamd, files, UPLOAD_BUDGET).await {
+        Swept::Clean => Ok(()),
+        Swept::Infected(index, signature) => {
+            let file = files.get(index).copied().unwrap_or(File::new(&[]));
+            Err(infected(state, caller, upload, &file, &signature).await)
         }
+        Swept::NoVerdict(failure) => Err(unavailable(upload, &failure)),
     }
-    Ok(())
+}
+
+/// What scanning an upload's files came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Swept {
+    Clean,
+    /// The file at this index holds this signature.
+    Infected(usize, clamd::Signature),
+    NoVerdict(ClamdError),
+}
+
+/// Every file through `clamd`, [`LANES`] at a time, within `budget`; the first that is not clean stops the others.
+/// Of an infected file and a failure found together, the infected file is answered: it is the refusal that says
+/// more, and the one audited.
+pub async fn sweep_files(clamd: &Clamd, files: &[File<'_>], budget: Duration) -> Swept {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let stop = AtomicBool::new(false);
+    let lane = |first: usize| {
+        let stop = &stop;
+        async move {
+            for (index, file) in files.iter().enumerate().skip(first).step_by(LANES) {
+                if stop.load(Ordering::Relaxed) {
+                    return Swept::Clean;
+                }
+                let swept = match clamd.scan(&[file.content]).await {
+                    Ok(Verdict::Clean) => continue,
+                    Ok(Verdict::Infected(signature)) => Swept::Infected(index, signature),
+                    Err(failure) => Swept::NoVerdict(failure),
+                };
+                stop.store(true, Ordering::Relaxed);
+                return swept;
+            }
+            Swept::Clean
+        }
+    };
+    let lanes = async {
+        let (a, b, c, d) = tokio::join!(lane(0), lane(1), lane(2), lane(3));
+        let found = [a, b, c, d];
+        found
+            .iter()
+            .find(|swept| matches!(swept, Swept::Infected(..)))
+            .or_else(|| {
+                found
+                    .iter()
+                    .find(|swept| matches!(swept, Swept::NoVerdict(_)))
+            })
+            .cloned()
+            .unwrap_or(Swept::Clean)
+    };
+    tokio::time::timeout(budget, lanes)
+        .await
+        .unwrap_or_else(|_| {
+            Swept::NoVerdict(ClamdError::TimedOut {
+                address: clamd.settings().address(),
+                step: clamd::Step::Exchange,
+                limit: budget,
+            })
+        })
 }
 
 /// The refusal of a file clamd found `signature` in, audited — through the entry, the SIEM's event.
@@ -516,6 +589,111 @@ mod tests {
                 "{name}={value}: {outcome:?}"
             );
         }
+    }
+
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    /// A clamd of many connections: each stream answered after `delay` — `FOUND` for a file reading `EICAR`, never
+    /// when `silent` — and the most connections it held at once counted.
+    async fn many(delay: Duration, silent: bool) -> (Clamd, Arc<AtomicUsize>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let port = listener.local_addr().expect("address").port();
+        let (open, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let held = Arc::clone(&most);
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    return;
+                };
+                let (open, most) = (Arc::clone(&open), Arc::clone(&most));
+                tokio::spawn(async move {
+                    let now = open.fetch_add(1, Ordering::SeqCst) + 1;
+                    most.fetch_max(now, Ordering::SeqCst);
+                    let mut command = [0_u8; 10];
+                    let _ = socket.read_exact(&mut command).await;
+                    let mut content = Vec::new();
+                    while let Ok(length) = socket.read_u32().await {
+                        if length == 0 {
+                            break;
+                        }
+                        let mut chunk = vec![0; length as usize];
+                        let _ = socket.read_exact(&mut chunk).await;
+                        content.extend_from_slice(&chunk);
+                    }
+                    tokio::time::sleep(if silent {
+                        Duration::from_secs(60)
+                    } else {
+                        delay
+                    })
+                    .await;
+                    let reply: &[u8] = if content == b"EICAR" {
+                        b"stream: Eicar-Signature FOUND\0"
+                    } else {
+                        b"stream: OK\0"
+                    };
+                    let _ = socket.write_all(reply).await;
+                    open.fetch_sub(1, Ordering::SeqCst);
+                });
+            }
+        });
+        let clamd = Clamd::new(
+            ClamdSettings {
+                host: "127.0.0.1".to_owned(),
+                port,
+                connect_timeout: Duration::from_secs(2),
+                scan_timeout: Duration::from_secs(30),
+            },
+            crate::outbound::Outbound::unrestricted().guard,
+        );
+        (clamd, held)
+    }
+
+    #[tokio::test]
+    async fn an_upload_s_files_are_scanned_a_few_at_a_time() {
+        let (clamd, most) = many(Duration::from_millis(40), false).await;
+        let contents: Vec<Vec<u8>> = (0..40).map(|i| format!("rule {i}").into_bytes()).collect();
+        let files: Vec<File<'_>> = contents.iter().map(|c| File::new(c)).collect();
+        let started = std::time::Instant::now();
+        let swept = sweep_files(&clamd, &files, Duration::from_secs(20)).await;
+        assert_eq!(swept, Swept::Clean);
+        assert_eq!(most.load(Ordering::SeqCst), LANES, "lanes, and no more");
+        // Forty files of forty milliseconds: one after the other, 1.6 s; four at a time, about 0.4 s.
+        assert!(
+            started.elapsed() < Duration::from_millis(1_200),
+            "{:?}",
+            started.elapsed()
+        );
+
+        let mut infected = contents.clone();
+        infected[17] = b"EICAR".to_vec();
+        let files: Vec<File<'_>> = infected.iter().map(|c| File::new(c)).collect();
+        match sweep_files(&clamd, &files, Duration::from_secs(20)).await {
+            Swept::Infected(index, signature) => {
+                assert_eq!((index, signature.as_str()), (17, "Eicar-Signature"));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn an_upload_past_its_budget_has_no_verdict() {
+        let (clamd, _) = many(Duration::ZERO, true).await;
+        let contents: Vec<Vec<u8>> = (0..8).map(|i| vec![i; 10]).collect();
+        let files: Vec<File<'_>> = contents.iter().map(|c| File::new(c)).collect();
+        let started = std::time::Instant::now();
+        let swept = sweep_files(&clamd, &files, Duration::from_millis(300)).await;
+        assert!(
+            matches!(
+                swept,
+                Swept::NoVerdict(ClamdError::TimedOut { limit, .. }) if limit == Duration::from_millis(300)
+            ),
+            "{swept:?}"
+        );
+        // The budget, not the thirty seconds each file is allowed.
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
 
     #[test]

@@ -168,7 +168,10 @@ pub async fn candidates(
             name: profiles::display_name(a.display_name.as_deref(), a.email.as_deref()),
         })
         .collect();
-    Ok(window.map_or(every.clone(), |w| w.cut(&every)))
+    Ok(match window {
+        Some(window) => window.cut(&every),
+        None => every,
+    })
 }
 
 /// A profile linked to a candidate account.

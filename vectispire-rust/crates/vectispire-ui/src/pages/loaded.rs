@@ -12,10 +12,9 @@ use super::failure_text;
 use crate::api::{Api, ApiFailure, Refused};
 use crate::i18n::Lang;
 use crate::i18n::shell::Words;
-use crate::session::use_session;
+use crate::session::{Bearer, use_session};
 use dioxus::prelude::*;
 use std::future::Future;
-use vectispire_kernel::secret::Secret;
 
 /// A read from the server, as a screen holds it: `None` while it runs.
 pub type Load<T, E = ApiFailure> = Resource<Result<T, E>>;
@@ -23,8 +22,9 @@ pub type Load<T, E = ApiFailure> = Resource<Result<T, E>>;
 /// A read with the client and the session's token, run again when a signal the closure reads changes.
 ///
 /// The token is peeked, not tracked: a screen lives under one session — a new sign-in mounts it again — and
-/// a session that ends unmounts it (`Api`'s `exchange`), so there is no later token to follow.
-pub fn use_api<T, E, F>(mut fetch: impl FnMut(Api, Secret) -> F + 'static) -> Load<T, E>
+/// a session that ends unmounts it (`Api`'s `exchange`), so there is no later token to follow. A read run as it
+/// unmounts is handed [`Bearer::SignedOut`], which `Api` refuses without sending anything.
+pub fn use_api<T, E, F>(mut fetch: impl FnMut(Api, Bearer) -> F + 'static) -> Load<T, E>
 where
     T: 'static,
     E: 'static,
@@ -33,11 +33,7 @@ where
     let session = use_session();
     let api = use_context::<Api>();
     use_resource(move || {
-        let token = session
-            .peek()
-            .as_ref()
-            .map(|s| s.token.clone())
-            .unwrap_or_default();
+        let token = Bearer::of(&session.peek());
         fetch(api.clone(), token)
     })
 }
@@ -47,7 +43,7 @@ pub type Asked<T, E = ApiFailure> = Resource<Option<Result<T, E>>>;
 
 /// [`use_api`] for a read that waits for a choice: `fetch` answers `None` while there is nothing to ask.
 pub fn use_api_when<T, E, F>(
-    mut fetch: impl FnMut(Api, Secret) -> Option<F> + 'static,
+    mut fetch: impl FnMut(Api, Bearer) -> Option<F> + 'static,
 ) -> Asked<T, E>
 where
     T: 'static,
@@ -57,11 +53,7 @@ where
     let session = use_session();
     let api = use_context::<Api>();
     use_resource(move || {
-        let token = session
-            .peek()
-            .as_ref()
-            .map(|s| s.token.clone())
-            .unwrap_or_default();
+        let token = Bearer::of(&session.peek());
         let asked = fetch(api.clone(), token);
         async move {
             match asked {

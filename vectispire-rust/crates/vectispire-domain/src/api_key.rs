@@ -10,6 +10,7 @@ use crate::target::{ScanTarget, TargetKind};
 use crate::visibility::Visibility;
 use std::collections::BTreeSet;
 use vectispire_kernel::text::java_trim;
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// What a key is allowed to do. **Stored** (`t_api_key.scopes`, comma-separated), and named in a
@@ -95,7 +96,7 @@ fn java_substring(value: &str, units: usize) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::target::RepositoryId;
+    use vectispire_kernel::ids::RepositoryId;
 
     #[test]
     fn scopes_are_read_as_has_scope_reads_them() {

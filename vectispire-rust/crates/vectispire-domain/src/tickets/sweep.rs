@@ -98,7 +98,7 @@ mod tests {
     use super::*;
     use crate::gate::{GatePolicy, PolicyVersion};
     use crate::issue::{FindingType, Severity};
-    use crate::target::RepositoryId;
+    use vectispire_kernel::ids::RepositoryId;
     use vectispire_kernel::instant::Instant;
 
     fn candidate(severity: Severity, target: ScanTarget) -> SweepCandidate {

@@ -7,6 +7,7 @@
 
 use std::collections::BTreeSet;
 use vectispire_kernel::text::java_trim;
+use vectispire_kernel::wire_enum;
 
 pub const CURRENT: u32 = 1;
 pub const OLDEST_SERVED: u32 = 1;
@@ -81,8 +82,6 @@ mod tests {
 // ---- the agent, as the protocol knows it ---------------------------------------------------
 
 use serde::{Deserialize, Serialize};
-
-pub use vectispire_kernel::ids::AgentId;
 
 /// How many scans an agent runs at once — Java's `AgentConcurrency`.
 pub mod concurrency {

@@ -8,6 +8,7 @@
 //! one database must publish the same letter.
 
 use serde::{Deserialize, Serialize};
+use vectispire_kernel::wire_enum;
 
 pub mod card;
 pub mod simulation;

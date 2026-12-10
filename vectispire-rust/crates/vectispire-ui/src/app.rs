@@ -25,7 +25,9 @@ use crate::pages::{Licenses, Plugins, RuleSets, Settings};
 use crate::pages::{MyAccount, MySessions, RequiredSecondFactor};
 use crate::pages::{OwaspCoverage, OwaspReport};
 use crate::pages::{ProjectPage, Solutions};
-use crate::session::{NoticeSignal, Session, SessionEnd, SessionSignal, use_notice, use_session};
+use crate::session::{
+    Bearer, NoticeSignal, Session, SessionEnd, SessionSignal, use_notice, use_session,
+};
 use crate::theme::{self, Theme};
 use dioxus::prelude::*;
 
@@ -231,7 +233,7 @@ fn Shell() -> Element {
         };
     }
     let l = lang();
-    let token = signed_in.token.clone();
+    let token = Bearer::Session(signed_in.token.clone());
     let sign_out = move |_| {
         let api = api.clone();
         let token = token.clone();

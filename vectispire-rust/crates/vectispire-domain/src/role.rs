@@ -4,6 +4,8 @@
 //! lowercase `'admin'`, so always false. A duplicated role comparison is a duplicated access
 //! control: here the browser calls these same methods.
 
+use vectispire_kernel::wire_enum;
+
 wire_enum! {
     pub enum Role {
         /// Governs the platform without acting on it.

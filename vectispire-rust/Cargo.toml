@@ -62,6 +62,8 @@ p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pem",
 hkdf = "0.13"
 hmac = "0.13"
 http = "1"
+# The request body read against its deadline (`vectispire_server::pipeline`). Already in the graph through axum.
+http-body = "1"
 # The Docker client (`vectispire_scanning::docker`): HTTP/1 over the daemon's socket, one
 # request per connection. Already in the graph through reqwest and axum.
 http-body-util = "0.1"
@@ -121,9 +123,10 @@ tokio = { version = "1", default-features = false }
 # The SIEM export's syslog over TLS: the rustls reqwest already brings, on ring — tokio-rustls's default
 # would add aws-lc-rs, a second crypto provider and a C build.
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
-# `CancellationToken` only (its `sync` module needs no feature): the control plane's shutdown, handed to the
-# supervised background jobs. Already in the graph through hyper, sqlx and tower-http.
-tokio-util = { version = "0.7", default-features = false }
+# `CancellationToken` (its `sync` module needs no feature): the control plane's shutdown, handed to the
+# supervised background jobs; `rt` for `TaskTracker`: the detached requests and the audit appends the shutdown
+# waits for. Already in the graph through hyper, sqlx and tower-http.
+tokio-util = { version = "0.7", default-features = false, features = ["rt"] }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["fs", "trace", "set-header", "limit", "timeout", "request-id", "util", "catch-panic"] }
 tracing = "0.1"

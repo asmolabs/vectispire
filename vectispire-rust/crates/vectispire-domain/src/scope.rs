@@ -11,6 +11,7 @@ use crate::solution_tree::Estate;
 use crate::target::ScanTarget;
 use crate::visibility::Visibility;
 use std::collections::{BTreeMap, BTreeSet};
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// What a scope is; its wire name is what a response carries in `kind` (and a scorecard in `targetKind`).
@@ -196,7 +197,7 @@ pub fn visible_scopes(estate: &Estate, allowance: Allowance<'_>) -> Vec<Scope> {
 mod tests {
     use super::*;
     use crate::solution_tree::{FiledTarget, ProjectRow, SolutionRow};
-    use crate::target::{ContainerId, RepositoryId};
+    use vectispire_kernel::ids::{ContainerId, RepositoryId};
     use vectispire_kernel::instant::Instant;
 
     fn estate() -> Estate {

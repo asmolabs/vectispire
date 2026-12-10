@@ -1,5 +1,5 @@
 use super::*;
-use crate::target::{ContainerId, RepositoryId};
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 
 fn repository(id: i64) -> ScanTarget {
     ScanTarget::Repository(RepositoryId(id))

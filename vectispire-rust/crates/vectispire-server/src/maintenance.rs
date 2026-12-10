@@ -14,16 +14,61 @@
 //! returns, so `main` can wait for them, bounded ([`stop`]). An abort cannot cut an audit entry in half —
 //! the writer runs each append in a task of its own (`vectispire_storage::audit`) — and every job's write is
 //! conditional or idempotent, so the turn cut short is done again by the next start.
+//!
+//! **A job that returns is a job that stopped.** Every job is a loop for the life of the process; one that
+//! returns without having said it is idle by design ([`Pulse::idle`] — the built-in worker where it is off) is
+//! restarted and reported as a panic is: before, any return was read as "idle" and the job stayed stopped,
+//! healthy in the probe's eyes. **A job that hangs is seen** by its heartbeat: each pass begins with
+//! [`Pulse::beat`], saying when the next is due; a job whose next pass is [`LIVENESS_FACTOR`] times overdue
+//! (and [`LIVENESS_SLACK`] more) is reported stalled, at error level, and the probe answers `DOWN` — a relay
+//! stuck on an await looks, from outside, exactly like one that runs.
 
 use crate::state::AppState;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration as StdDuration;
 use tokio::task::{JoinError, JoinHandle};
+use tokio::time::Instant as Monotonic;
 use tokio_util::sync::CancellationToken;
 
-/// How a job is started: once at boot, and again after each panic.
-pub type Start = fn(AppState) -> JoinHandle<()>;
+/// How a job is started: once at boot, and again after each panic or unexpected return. It beats its
+/// [`Pulse`] at each pass.
+pub type Start = fn(AppState, Pulse) -> JoinHandle<()>;
+
+/// A job is stalled once its next pass is this many times later than it said, and [`LIVENESS_SLACK`] more.
+pub const LIVENESS_FACTOR: u32 = 3;
+/// Added to the factor's allowance: a minute-long cadence must not read a slow database as a hang.
+pub const LIVENESS_SLACK: StdDuration = StdDuration::from_secs(5 * 60);
+/// What a job is allowed before its first beat, at each (re)start: every job beats before its first wait.
+pub const FIRST_BEAT_WITHIN: StdDuration = StdDuration::from_secs(10 * 60);
+/// How often a supervisor looks at its job's heartbeat, to say a stall in the log.
+const LIVENESS_WATCH: StdDuration = StdDuration::from_secs(60);
+
+/// A job's line to its supervisor: a beat at each pass, or the word that it has nothing to do here.
+#[derive(Debug, Clone)]
+pub struct Pulse {
+    name: &'static str,
+    health: Arc<JobHealth>,
+}
+
+impl Pulse {
+    /// A pulse reporting to `health` under `name` — the supervisor's; a test's own.
+    #[must_use]
+    pub const fn new(name: &'static str, health: Arc<JobHealth>) -> Self {
+        Self { name, health }
+    }
+
+    /// A pass begins; the next one is due within `next_within` — the job's cadence, and what a pass may take.
+    pub fn beat(&self, next_within: StdDuration) {
+        self.health.beat(self.name, Monotonic::now(), next_within);
+    }
+
+    /// The job returns by design: it has nothing to do on this instance (the built-in worker where it is off).
+    /// Any other return is a stop, and is restarted.
+    pub fn idle(&self) {
+        self.health.declare_idle(self.name);
+    }
+}
 
 /// One supervised task, named for the log and for the test that asserts the composition. Aborting
 /// `handle` stops the supervisor **and the job it runs**.
@@ -106,9 +151,11 @@ impl Supervision {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JobState {
     Running,
-    /// Returned by design — the built-in worker where it is off, the report worker without an executor.
+    /// Returned by design, as it said ([`Pulse::idle`]) — the built-in worker where it is off, the report worker
+    /// without an executor.
     Idle,
-    /// Panicked `panics` times in a row and not yet run [`Supervision::stable_after`] since.
+    /// Panicked — or returned unannounced — `panics` times in a row and not yet run
+    /// [`Supervision::stable_after`] since.
     Failing {
         panics: u32,
     },
@@ -116,10 +163,30 @@ pub enum JobState {
     Stopped,
 }
 
-/// Every supervised job's state, read by the health probe.
+/// When a job last began a pass, and when it said the next would begin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Beat {
+    at: Monotonic,
+    next_within: StdDuration,
+}
+
+impl Beat {
+    /// Overdue past the factor and the slack at `now`.
+    fn stalled_at(&self, now: Monotonic) -> bool {
+        let allowance = self
+            .next_within
+            .saturating_mul(LIVENESS_FACTOR)
+            .saturating_add(LIVENESS_SLACK);
+        now.saturating_duration_since(self.at) > allowance
+    }
+}
+
+/// Every supervised job's state and heartbeat, read by the health probe.
 #[derive(Debug, Default)]
 pub struct JobHealth {
     states: Mutex<BTreeMap<&'static str, JobState>>,
+    beats: Mutex<BTreeMap<&'static str, Beat>>,
+    idle: Mutex<BTreeSet<&'static str>>,
 }
 
 impl JobHealth {
@@ -128,6 +195,53 @@ impl JobHealth {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(name, state);
+    }
+
+    fn beat(&self, name: &'static str, at: Monotonic, next_within: StdDuration) {
+        self.beats
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(name, Beat { at, next_within });
+    }
+
+    fn declare_idle(&self, name: &'static str) {
+        self.idle
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(name);
+    }
+
+    /// Whether the job said it returns by design, and clears the word: each start says it again.
+    fn take_idle(&self, name: &'static str) -> bool {
+        self.idle
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(name)
+    }
+
+    /// The running jobs whose next pass is overdue past [`LIVENESS_FACTOR`] and [`LIVENESS_SLACK`] at `now`:
+    /// what makes the probe answer `DOWN` too.
+    #[must_use]
+    pub fn stalled_at(&self, now: Monotonic) -> Vec<&'static str> {
+        let states = self
+            .states
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        self.beats
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|(name, _)| matches!(states.get(*name), Some(JobState::Running)))
+            .filter(|(_, beat)| beat.stalled_at(now))
+            .map(|(name, _)| *name)
+            .collect()
+    }
+
+    /// [`Self::stalled_at`] now.
+    #[must_use]
+    pub fn stalled(&self) -> Vec<&'static str> {
+        self.stalled_at(Monotonic::now())
     }
 
     #[must_use]
@@ -162,10 +276,11 @@ impl Drop for AbortOnDrop {
     }
 }
 
-/// Runs `start(context)` until `shutdown`, starting it again after each panic.
+/// Runs `start(context)` until `shutdown`, starting it again after each panic and each return it did not
+/// announce ([`Pulse::idle`]).
 pub fn supervise<C: Clone + Send + 'static>(
     name: &'static str,
-    start: fn(C) -> JoinHandle<()>,
+    start: fn(C, Pulse) -> JoinHandle<()>,
     context: C,
     health: Arc<JobHealth>,
     shutdown: CancellationToken,
@@ -175,10 +290,20 @@ pub fn supervise<C: Clone + Send + 'static>(
         let mut panics: u32 = 0;
         health.set(name, JobState::Running);
         loop {
-            let mut run = AbortOnDrop(start(context.clone()));
+            // The first beat is the start's: a job that hangs before its first pass is seen too.
+            health.beat(name, Monotonic::now(), FIRST_BEAT_WITHIN);
+            let _ = health.take_idle(name);
+            let mut run = AbortOnDrop(start(
+                context.clone(),
+                Pulse::new(name, Arc::clone(&health)),
+            ));
             let stable = tokio::time::sleep(policy.stable_after);
             tokio::pin!(stable);
             let mut settled = panics == 0;
+            // Said once per stall, whether or not a probe asks: the probe's `DOWN` is the orchestrator's, the
+            // line is the operator's.
+            let mut watch = tokio::time::interval(LIVENESS_WATCH);
+            let mut said_stalled = false;
             let outcome = loop {
                 tokio::select! {
                     () = shutdown.cancelled() => {
@@ -193,41 +318,51 @@ pub fn supervise<C: Clone + Send + 'static>(
                         health.set(name, JobState::Running);
                         tracing::info!(job = name, "background job running again");
                     }
+                    _ = watch.tick() => {
+                        let stalled = health.stalled().contains(&name);
+                        if stalled && !said_stalled {
+                            tracing::error!(job = name, "background job has stopped beating: hung on a pass, the probe answers DOWN");
+                        } else if !stalled && said_stalled {
+                            tracing::info!(job = name, "background job is beating again");
+                        }
+                        said_stalled = stalled;
+                    }
                     outcome = &mut run.0 => break outcome,
                 }
             };
-            match outcome {
-                Ok(()) => {
+            let failure = match outcome {
+                Ok(()) if health.take_idle(name) => {
                     tracing::debug!(job = name, "background job has nothing to do here");
                     health.set(name, JobState::Idle);
                     shutdown.cancelled().await;
                     health.set(name, JobState::Stopped);
                     return;
                 }
-                Err(failure) if failure.is_panic() => {
-                    panics = panics.saturating_add(1);
-                    let pause = policy.backoff(panics);
-                    tracing::error!(
-                        job = name,
-                        panics,
-                        restart_in_ms = u64::try_from(pause.as_millis()).unwrap_or(u64::MAX),
-                        panic = %panic_message(failure),
-                        "background job panicked; it is started again"
-                    );
-                    health.set(name, JobState::Failing { panics });
-                    tokio::select! {
-                        () = shutdown.cancelled() => {
-                            health.set(name, JobState::Stopped);
-                            return;
-                        }
-                        () = tokio::time::sleep(pause) => {}
-                    }
-                }
+                // A loop that ended: whatever ended it — a `return` on a branch, a `?` — the job has stopped.
+                Ok(()) => "it returned, which a background job never does".to_owned(),
+                Err(failure) if failure.is_panic() => panic_message(failure),
                 // Cancelled from outside: only an abort does that, and it means stop.
                 Err(_) => {
                     health.set(name, JobState::Stopped);
                     return;
                 }
+            };
+            panics = panics.saturating_add(1);
+            let pause = policy.backoff(panics);
+            tracing::error!(
+                job = name,
+                panics,
+                restart_in_ms = u64::try_from(pause.as_millis()).unwrap_or(u64::MAX),
+                failure = %failure,
+                "background job stopped; it is started again"
+            );
+            health.set(name, JobState::Failing { panics });
+            tokio::select! {
+                () = shutdown.cancelled() => {
+                    health.set(name, JobState::Stopped);
+                    return;
+                }
+                () = tokio::time::sleep(pause) => {}
             }
         }
     })
@@ -310,7 +445,7 @@ mod tests {
     static STARTS: AtomicU32 = AtomicU32::new(0);
 
     /// Panics at its first two starts, then runs until stopped.
-    fn flaky(_: ()) -> JoinHandle<()> {
+    fn flaky(_: (), _: Pulse) -> JoinHandle<()> {
         tokio::spawn(async {
             let start = STARTS.fetch_add(1, Ordering::SeqCst);
             assert!(start >= 2, "a job's turn went wrong");
@@ -374,7 +509,10 @@ mod tests {
         let (tx, rx) = tokio::sync::oneshot::channel::<()>();
         let held = Arc::new(Mutex::new(Some(tx)));
         let health = Arc::new(JobHealth::default());
-        fn holds(sender: Arc<Mutex<Option<tokio::sync::oneshot::Sender<()>>>>) -> JoinHandle<()> {
+        fn holds(
+            sender: Arc<Mutex<Option<tokio::sync::oneshot::Sender<()>>>>,
+            _: Pulse,
+        ) -> JoinHandle<()> {
             tokio::spawn(async move {
                 // Dropped — and the receiver told — only when this task ends.
                 let _kept = sender.lock().unwrap_or_else(PoisonError::into_inner).take();
@@ -397,6 +535,131 @@ mod tests {
                 .is_ok(),
             "the job outlived its supervisor"
         );
+    }
+
+    static RETURNS: AtomicU32 = AtomicU32::new(0);
+
+    /// Returns at once — a loop's `break` or `return` on a branch — without saying it is idle by design.
+    fn returns(_: (), pulse: Pulse) -> JoinHandle<()> {
+        tokio::spawn(async move {
+            pulse.beat(StdDuration::from_secs(1));
+            RETURNS.fetch_add(1, Ordering::SeqCst);
+        })
+    }
+
+    #[tokio::test]
+    async fn a_job_that_returns_unannounced_is_restarted_and_reported() {
+        let health = Arc::new(JobHealth::default());
+        let shutdown = CancellationToken::new();
+        let supervisor = supervise(
+            "returns",
+            returns,
+            (),
+            Arc::clone(&health),
+            shutdown.clone(),
+            quick(),
+        );
+        let mut reported = false;
+        for _ in 0..300 {
+            if matches!(health.state_of("returns"), Some(JobState::Failing { panics }) if panics >= 2)
+            {
+                reported = true;
+                break;
+            }
+            tokio::time::sleep(StdDuration::from_millis(5)).await;
+        }
+        assert!(reported, "{:?}", health.state_of("returns"));
+        assert!(RETURNS.load(Ordering::SeqCst) >= 2, "started again");
+        assert_eq!(health.failing(), vec!["returns"]);
+        shutdown.cancel();
+        let _ = tokio::time::timeout(StdDuration::from_secs(2), supervisor).await;
+    }
+
+    /// Says it has nothing to do here, then returns: the built-in worker where it is off.
+    fn idles(_: (), pulse: Pulse) -> JoinHandle<()> {
+        tokio::spawn(async move { pulse.idle() })
+    }
+
+    #[tokio::test]
+    async fn a_job_idle_by_design_is_idle_and_not_restarted() {
+        let health = Arc::new(JobHealth::default());
+        let shutdown = CancellationToken::new();
+        let supervisor = supervise(
+            "idles",
+            idles,
+            (),
+            Arc::clone(&health),
+            shutdown.clone(),
+            quick(),
+        );
+        let mut idle = false;
+        for _ in 0..300 {
+            if health.state_of("idles") == Some(JobState::Idle) {
+                idle = true;
+                break;
+            }
+            tokio::time::sleep(StdDuration::from_millis(5)).await;
+        }
+        assert!(idle, "{:?}", health.state_of("idles"));
+        assert!(health.failing().is_empty());
+        shutdown.cancel();
+        let _ = tokio::time::timeout(StdDuration::from_secs(2), supervisor).await;
+        assert_eq!(health.state_of("idles"), Some(JobState::Stopped));
+    }
+
+    /// Beats once, saying its next pass is a second away, then hangs on an await for ever.
+    fn hangs(_: (), pulse: Pulse) -> JoinHandle<()> {
+        tokio::spawn(async move {
+            pulse.beat(StdDuration::from_secs(1));
+            std::future::pending::<()>().await;
+        })
+    }
+
+    #[tokio::test]
+    async fn a_job_hung_on_an_await_is_reported_stalled_once_its_beat_is_overdue() {
+        let health = Arc::new(JobHealth::default());
+        let shutdown = CancellationToken::new();
+        let supervisor = supervise(
+            "hangs",
+            hangs,
+            (),
+            Arc::clone(&health),
+            shutdown.clone(),
+            quick(),
+        );
+        // Its beat, not the start's ten minutes, is what it is held to.
+        let mut beaten = false;
+        for _ in 0..300 {
+            if health
+                .beats
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get("hangs")
+                .is_some_and(|beat| beat.next_within == StdDuration::from_secs(1))
+            {
+                beaten = true;
+                break;
+            }
+            tokio::time::sleep(StdDuration::from_millis(5)).await;
+        }
+        assert!(beaten);
+        let now = Monotonic::now();
+        assert!(health.stalled_at(now).is_empty(), "within its allowance");
+        let allowance = StdDuration::from_secs(1) * LIVENESS_FACTOR + LIVENESS_SLACK;
+        assert!(
+            health
+                .stalled_at(now + allowance - StdDuration::from_secs(1))
+                .is_empty(),
+            "not before the factor and the slack"
+        );
+        assert_eq!(
+            health.stalled_at(now + allowance + StdDuration::from_secs(1)),
+            vec!["hangs"]
+        );
+        // A job that is not running — stopped, idle — is never stalled.
+        shutdown.cancel();
+        let _ = tokio::time::timeout(StdDuration::from_secs(2), supervisor).await;
+        assert!(health.stalled_at(now + allowance * 10).is_empty());
     }
 
     #[test]

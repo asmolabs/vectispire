@@ -15,8 +15,9 @@
 //! entry (`SARIF_IMPORT_REFUSED`, `REPORT_IMPORT_REFUSED`).
 
 use super::InvalidReport;
-use crate::target::RepositoryId;
+use vectispire_kernel::ids::RepositoryId;
 use vectispire_kernel::text::java_strip;
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// What a declared source may deliver (`t_sarif_source.kinds`, comma-separated).

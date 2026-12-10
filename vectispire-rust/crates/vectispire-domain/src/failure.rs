@@ -7,6 +7,7 @@
 
 use regex::Regex;
 use std::sync::LazyLock;
+use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// Whether another attempt could pass.

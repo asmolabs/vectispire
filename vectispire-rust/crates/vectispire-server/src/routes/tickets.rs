@@ -15,7 +15,7 @@ use crate::state::AppState;
 use axum::Json;
 use axum::extract::{FromRequest as _, Path, Request, State};
 use axum::http::{HeaderMap, StatusCode};
-use vectispire_crypto::{Context, SecretState, is_ciphertext};
+use vectispire_crypto::{Context, is_ciphertext};
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::json_tree::JsonNode;
 use vectispire_domain::problem::ProblemCode;
@@ -286,13 +286,13 @@ async fn webhook_secret(state: &AppState) -> ApiResult<WebhookSecret> {
         .keys
         .open(stored, &Context::ticket_webhook_secret())
         .await;
-    if opened.state == SecretState::Unreadable {
+    let Some(secret) = opened.into_plain() else {
         tracing::error!(
             "The inbound webhook secret cannot be decrypted by any configured key — the ticket webhook refuses every call until it is set again."
         );
         return Ok(WebhookSecret::Unreadable);
-    }
-    Ok(WebhookSecret::Present(opened.plain))
+    };
+    Ok(WebhookSecret::Present(secret))
 }
 
 /// A header as `@RequestHeader String` reads it: each value's bytes as ISO-8859-1, several values

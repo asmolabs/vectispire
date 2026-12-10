@@ -13,6 +13,7 @@ use super::{Loaded, LoadedValue, use_api};
 use crate::api::{Api, ApiFailure};
 use crate::app::use_lang;
 use crate::i18n::{Lang, Text, fill};
+use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use std::collections::BTreeMap;
@@ -269,7 +270,7 @@ pub fn SarifSources() -> Element {
     let l = use_lang()();
     let session = use_session();
     let api = use_context::<Api>();
-    let token = move || session().map(|s| s.token).unwrap_or_default();
+    let token = move || Bearer::of(&session());
     let governs = session().is_some_and(|s| s.governs_platform());
     let mut sources = use_api(move |api, token| async move { api.sarif_sources(&token).await });
     // Names for the scope column; a reader who cannot list them sees ids.

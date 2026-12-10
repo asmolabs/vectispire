@@ -4,7 +4,7 @@
 
 use crate::{Database, Result, on};
 use vectispire_domain::api_inventory::{ContractView, StoredEndpoint};
-use vectispire_domain::target::RepositoryId;
+use vectispire_kernel::ids::RepositoryId;
 use vectispire_kernel::instant::Instant;
 
 #[derive(sqlx::FromRow)]

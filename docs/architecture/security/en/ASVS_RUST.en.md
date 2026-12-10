@@ -108,8 +108,8 @@ published keys — and a test calls every route without a credential to check it
 | Tracker webhook deliveries | 300 / minute | per address (/64 in IPv6), before any secret is read | 429, `Retry-After`; refusals audited sparingly |
 | Concurrent Argon2 derivations | 4, 10 s wait; an API key verified within the last minute is not derived again (its row is still read on every request) | process | 503, `Retry-After: 5` |
 | Requests in flight | 1,024 (`VECTISPIRE_MAX_CONCURRENT_REQUESTS`); the health probe never shed | process | 503, `Retry-After: 1`, at once |
-| A request's duration | 60 s (`VECTISPIRE_REQUEST_TIMEOUT`, above the agents' 30 s long poll); 10 min for the documents rendered and the uploads (`VECTISPIRE_LONG_REQUEST_TIMEOUT`, `pipeline::LONG_ROUTES`); a change past it carried out to its end, its answer abandoned | route | 503 problem |
-| A statement of the serving pool | 5 min (`VECTISPIRE_DB_STATEMENT_TIMEOUT`, `0` none): PostgreSQL `statement_timeout`, MySQL `max_execution_time` (read-only `select`s only); the migrations have none | connection | 503 problem |
+| A request's duration | 60 s (`VECTISPIRE_REQUEST_TIMEOUT`, above the agents' 30 s long poll); 10 min for the documents rendered and the uploads (`VECTISPIRE_LONG_REQUEST_TIMEOUT`, `pipeline::LONG_ROUTES`); its body read against the same deadline; a change past it carried out, its answer abandoned, holding its load permit until it ends, and stopped at twice the deadline — the stop audited `REQUEST_CUT` | route | 503 problem |
+| A statement of the serving pool | the request deadline, 60 s (`VECTISPIRE_DB_STATEMENT_TIMEOUT`, `0` none): PostgreSQL `statement_timeout`, MySQL `max_execution_time` (read-only `select`s only: MySQL bounds no write's work); the migrations have none | connection | 503 problem |
 | A free database connection | 10 s | pool | 503, `Retry-After: 5` |
 | Request body | 1 MiB unless the route sets its own (a checklist workbook 10 MiB, a checklist proof 25 MiB, each import its own) | route | 413 |
 | Page size | 1 to 500 on a page boundary (`ListWindow`), on every list of the interface's routes — anything else refused, never cut | route | 400 |

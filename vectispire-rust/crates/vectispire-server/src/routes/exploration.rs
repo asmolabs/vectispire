@@ -31,8 +31,9 @@ use vectispire_domain::paging::ListWindow;
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::query_param;
 use vectispire_domain::sbom_diff::{self, SbomDiff, UnreadableSbom};
-use vectispire_domain::target::{ContainerId, RepositoryId, ScanTarget, redact_url};
+use vectispire_domain::target::{ScanTarget, redact_url};
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_storage::{
     attack_paths, blast_radius, component_search, sbom_diff as diff_store, targets,
 };

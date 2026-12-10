@@ -22,10 +22,9 @@ use vectispire_domain::solutions::{
     DELETED, DescriptionChange, NewNode, NodeChange, ProjectChange, ProjectDeletion, ProjectUpdate,
     ProjectView, SolutionUpdate, SolutionView, TreeRefusal,
 };
-use vectispire_domain::target::{
-    ContainerId, RepositoryId, ScanTarget, image_display_name, repository_display_name,
-};
+use vectispire_domain::target::{ScanTarget, image_display_name, repository_display_name};
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_kernel::instant::Instant;
 
 /// `t_user_target.target_kind` / `t_team_target.target_kind` of a project grant.

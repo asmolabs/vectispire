@@ -805,8 +805,8 @@ impl ConsolidatedInventory {
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests {
     use super::*;
-    use crate::target::{ContainerId, RepositoryId};
     use crate::visibility::Visibility;
+    use vectispire_kernel::ids::{ContainerId, RepositoryId};
 
     #[test]
     fn a_group_and_a_name_are_read_as_java_reads_them() {
