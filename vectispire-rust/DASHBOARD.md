@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 10/12/2026, `4f803ef86` sur `rust-2` + 2 fichier(s) non commités.
+État au 10/12/2026, `9f4bba4ad` sur `rust-2` + 1 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -28,7 +28,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 
 | Posée le | Question | Pour qui | Contexte |
 |---|---|---|---|
-| 09/12/2026 | ✅ **Décidé** : trois manques ASVS comblés — **ClamAV** analyse chaque preuve déposée (V5.4.3) ; **le second facteur est exigé des administrateurs** (V6.3.3) ; **l'agent refuse le HTTP simple** vers un plan de contrôle hors de la machine locale (V12.3.1). Et : un écran « mes sessions » (V7.5.2, amélioration sur Java) ; le registre relu pour V2.4.1, V13.3.1, V15.1.2, V15.2.1 ; la documentation de V2.1.1, V2.1.2, V5.1.1, V13.2.2 (en cours). | utilisateur | Lot suivant, après Vault et k3s. |
+| 09/12/2026 | ✅ **Décidé** : trois manques ASVS comblés — **ClamAV** analyse chaque preuve déposée (V5.4.3) ; **le second facteur est exigé des administrateurs** (V6.3.3) ; **l'agent refuse le HTTP simple** vers un plan de contrôle hors de la machine locale (V12.3.1). Et : un écran « mes sessions » (V7.5.2, amélioration sur Java) ; le registre relu pour V2.4.1, V13.3.1, V15.1.2, V15.2.1 ; la documentation de V2.1.1, V2.1.2, V5.1.1, V13.2.2. | utilisateur | Fait : `718066721` (HTTP de l'agent, annexes), `4f803ef86` (ClamAV, second facteur, sessions). |
 | 02/12/2026 | Durcir l'acceptation des URL de dépôt côté Java, Rust suivant ? `https://0169.254.169.254/x` et `git@169.254.169.254.:a/b` passent (lus comme des noms, rattrapés par le DNS au clone), `https://github.com:99999/a` passe avec le port 99999. | équipe Java | Reproduit à l'identique en Rust : c'est un contrat. |
 | 02/12/2026 | Le garde sortant Java laisse passer `http://docker_proxy:2375/` (hôte lu `docker_proxy:2375`, port 80) ; une URL de base sans `jdbc:` est recopiée dans le refus (un mot de passe y serait affiché) ; le refus d'un `KUBERNETES_SERVICE_PORT` illisible nomme `KUBERNETES_SERVICE_HOST`. Corriger côté Java ? | équipe Java | Reproduit à l'identique en Rust. |
 | 05/12/2026 | Le curseur du registre des verdicts (`GET /gate/verdicts`) porte des millisecondes alors que la colonne garde des microsecondes : à la page suivante, des verdicts de la même milliseconde que la ligne frontière sont sautés. Corriger dans les deux plans de contrôle ensemble (un client peut envoyer le curseur à l'un ou l'autre) ? | équipe Java | Reproduit à l'identique en Rust. |
@@ -314,6 +314,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-10 | `9f4bba4ad` | docs(rust): dashboard — wave 2, first half |
 | 2026-12-10 | `4f803ef86` | feat(rust): ClamAV on every upload, a second factor for administrators, my sessions, TLS to the agent in compose |
 | 2026-12-10 | `56ef77eb9` | docs(rust): dashboard — wave 1 of the architecture review done |
 | 2026-12-10 | `27187b955` | fix(rust): supervised jobs, uncancellable changes and audit, the request pipeline, crash-safe agent, the interface's data layer |
@@ -343,5 +344,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-07 | `2c7b6e585` | feat(rust): repository credentials, filing into projects, the scheduler and SCIM |
 | 2026-12-06 | `431279080` | feat(rust): targets' administration, the tracker webhook and the published badge |
 | 2026-12-06 | `3bcdf0197` | feat(rust): the administration screens — accounts, teams, API keys, SARIF sources |
-| 2026-12-06 | `26b0fe4f2` | feat(rust): triage, the backlog and scans screens, and the administration server side |
 <!-- /generated:commits -->
