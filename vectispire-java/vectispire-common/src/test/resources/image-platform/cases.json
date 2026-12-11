@@ -1,0 +1,1429 @@
+[
+  {
+    "name": "amd64-asked-amd64-found",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": null
+  },
+  {
+    "name": "amd64-asked-arm64-found",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"arm64\",\"os\":\"linux\",\"variant\":\"v8\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The Docker daemon exported registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab as linux/arm64 where linux/amd64 was asked: a daemon selects the platform of a save from API 1.48 on, and another architecture is not scanned in place of the one asked for."
+  },
+  {
+    "name": "no-platform-any-found",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": null,
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"arm64\",\"os\":\"linux\",\"variant\":\"v8\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": null,
+    "refusal": null
+  },
+  {
+    "name": "blank-platform-any-found",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": " \t",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"arm64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": null,
+    "refusal": null
+  },
+  {
+    "name": "x86_64-asked",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/x86_64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": null
+  },
+  {
+    "name": "x86-64-asked",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/x86-64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": null
+  },
+  {
+    "name": "upper-case-asked",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "Linux/AMD64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": null
+  },
+  {
+    "name": "upper-case-found",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"AMD64\",\"os\":\"LINUX\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": null
+  },
+  {
+    "name": "arm64-v8-asked-v8-found",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/arm64/v8",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"arm64\",\"os\":\"linux\",\"variant\":\"v8\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"arm64\"}",
+    "refusal": null
+  },
+  {
+    "name": "arm64-asked-none-found",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/arm64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"arm64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"arm64\"}",
+    "refusal": null
+  },
+  {
+    "name": "aarch64-asked",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/aarch64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"arm64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"arm64\"}",
+    "refusal": null
+  },
+  {
+    "name": "arm64-8-asked",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/arm64/8",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"aarch64\",\"os\":\"linux\",\"variant\":\"8\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"arm64\"}",
+    "refusal": null
+  },
+  {
+    "name": "arm-asked-v7-found",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/arm",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"arm\",\"os\":\"linux\",\"variant\":\"v7\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"arm\",\"variant\":\"v7\"}",
+    "refusal": null
+  },
+  {
+    "name": "arm-asked-none-found",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/arm",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"arm\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"arm\",\"variant\":\"v7\"}",
+    "refusal": null
+  },
+  {
+    "name": "arm-v7-asked-v6-found",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/arm/v7",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"arm\",\"os\":\"linux\",\"variant\":\"v6\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"arm\",\"variant\":\"v7\"}",
+    "refusal": "The Docker daemon exported registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab as linux/arm/v6 where linux/arm/v7 was asked: a daemon selects the platform of a save from API 1.48 on, and another architecture is not scanned in place of the one asked for."
+  },
+  {
+    "name": "arm-6-asked-v6-found",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/arm/6",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"arm\",\"os\":\"linux\",\"variant\":\"v6\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"arm\",\"variant\":\"v6\"}",
+    "refusal": null
+  },
+  {
+    "name": "armhf-asked",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/armhf",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"arm\",\"os\":\"linux\",\"variant\":\"v7\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"arm\",\"variant\":\"v7\"}",
+    "refusal": null
+  },
+  {
+    "name": "armel-asked",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/armel",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"arm\",\"os\":\"linux\",\"variant\":\"v6\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"arm\",\"variant\":\"v6\"}",
+    "refusal": null
+  },
+  {
+    "name": "amd64-asked-v3-found",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"variant\":\"v3\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": null
+  },
+  {
+    "name": "amd64-v1-asked-none-found",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64/v1",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": null
+  },
+  {
+    "name": "amd64-v3-asked-none-found",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64/v3",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\",\"variant\":\"v3\"}",
+    "refusal": "The Docker daemon exported registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab as linux/amd64 where linux/amd64/v3 was asked: a daemon selects the platform of a save from API 1.48 on, and another architecture is not scanned in place of the one asked for."
+  },
+  {
+    "name": "i386-asked",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/i386",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"386\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"386\"}",
+    "refusal": null
+  },
+  {
+    "name": "macos-asked",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "macos/arm64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"arm64\",\"os\":\"darwin\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"darwin\",\"architecture\":\"arm64\"}",
+    "refusal": null
+  },
+  {
+    "name": "windows-asked-linux-found",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "windows/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"windows\",\"architecture\":\"amd64\"}",
+    "refusal": "The Docker daemon exported registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab as linux/amd64 where windows/amd64 was asked: a daemon selects the platform of a save from API 1.48 on, and another architecture is not scanned in place of the one asked for."
+  },
+  {
+    "name": "ppc64le-asked-s390x-found",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/ppc64le",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"s390x\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"ppc64le\"}",
+    "refusal": "The Docker daemon exported registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab as linux/s390x where linux/ppc64le was asked: a daemon selects the platform of a save from API 1.48 on, and another architecture is not scanned in place of the one asked for."
+  },
+  {
+    "name": "riscv64-asked",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/riscv64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"riscv64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"riscv64\"}",
+    "refusal": null
+  },
+  {
+    "name": "non-ascii-found",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"\\uff21MD64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The Docker daemon exported registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab as linux/Ａmd64 where linux/amd64 was asked: a daemon selects the platform of a save from API 1.48 on, and another architecture is not scanned in place of the one asked for."
+  },
+  {
+    "name": "malformed-one-part",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": null,
+    "refusal": "The image platform \"amd64\" is not of the form os/architecture[/variant]; no image is exported for a platform its archive cannot be checked against."
+  },
+  {
+    "name": "malformed-four-parts",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/arm/v7/x",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": null,
+    "refusal": "The image platform \"linux/arm/v7/x\" is not of the form os/architecture[/variant]; no image is exported for a platform its archive cannot be checked against."
+  },
+  {
+    "name": "malformed-empty-component",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux//v7",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": null,
+    "refusal": "The image platform \"linux//v7\" is not of the form os/architecture[/variant]; no image is exported for a platform its archive cannot be checked against."
+  },
+  {
+    "name": "malformed-trailing-slash",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64/",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": null,
+    "refusal": "The image platform \"linux/amd64/\" is not of the form os/architecture[/variant]; no image is exported for a platform its archive cannot be checked against."
+  },
+  {
+    "name": "malformed-space",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/ amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": null,
+    "refusal": "The image platform \"linux/ amd64\" is not of the form os/architecture[/variant]; no image is exported for a platform its archive cannot be checked against."
+  },
+  {
+    "name": "malformed-surrounding-space",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": " linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": null,
+    "refusal": "The image platform \" linux/amd64\" is not of the form os/architecture[/variant]; no image is exported for a platform its archive cannot be checked against."
+  },
+  {
+    "name": "malformed-quote",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd\"64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": null,
+    "refusal": "The image platform \"linux/amd\"64\" is not of the form os/architecture[/variant]; no image is exported for a platform its archive cannot be checked against."
+  },
+  {
+    "name": "malformed-backslash",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux\\amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": null,
+    "refusal": "The image platform \"linux\\amd64\" is not of the form os/architecture[/variant]; no image is exported for a platform its archive cannot be checked against."
+  },
+  {
+    "name": "malformed-non-ascii",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64é",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": null,
+    "refusal": "The image platform \"linux/amd64é\" is not of the form os/architecture[/variant]; no image is exported for a platform its archive cannot be checked against."
+  },
+  {
+    "name": "malformed-dot",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64.v2",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": null,
+    "refusal": "The image platform \"linux/amd64.v2\" is not of the form os/architecture[/variant]; no image is exported for a platform its archive cannot be checked against."
+  },
+  {
+    "name": "underscore-and-dash",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/a_b-c",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"a_b-c\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"a_b-c\"}",
+    "refusal": null
+  },
+  {
+    "name": "two-images-one-other",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "blobs/sha256/c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2",
+        "text": "{\"architecture\":\"arm64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]},{\"Config\":\"blobs/sha256/c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The Docker daemon exported registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab as linux/amd64, linux/arm64 where linux/amd64 was asked: a daemon selects the platform of a save from API 1.48 on, and another architecture is not scanned in place of the one asked for."
+  },
+  {
+    "name": "two-images-both-asked",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "blobs/sha256/c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"variant\":\"v2\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]},{\"Config\":\"blobs/sha256/c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": null
+  },
+  {
+    "name": "manifest-before-config",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      },
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": null
+  },
+  {
+    "name": "no-manifest",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The archive exported for registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab could not be checked for linux/amd64: it holds no manifest.json. It is not scanned unchecked."
+  },
+  {
+    "name": "manifest-not-json",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The archive exported for registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab could not be checked for linux/amd64: its manifest.json is not a list of images. It is not scanned unchecked."
+  },
+  {
+    "name": "manifest-trailing-garbage",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}] x"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The archive exported for registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab could not be checked for linux/amd64: its manifest.json is not a list of images. It is not scanned unchecked."
+  },
+  {
+    "name": "manifest-trailing-space",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}] \n"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": null
+  },
+  {
+    "name": "manifest-empty",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": ""
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The archive exported for registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab could not be checked for linux/amd64: its manifest.json is not a list of images. It is not scanned unchecked."
+  },
+  {
+    "name": "manifest-empty-list",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The archive exported for registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab could not be checked for linux/amd64: its manifest.json is not a list of images. It is not scanned unchecked."
+  },
+  {
+    "name": "manifest-object",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\"}"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The archive exported for registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab could not be checked for linux/amd64: its manifest.json is not a list of images. It is not scanned unchecked."
+  },
+  {
+    "name": "manifest-null",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "null"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The archive exported for registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab could not be checked for linux/amd64: its manifest.json is not a list of images. It is not scanned unchecked."
+  },
+  {
+    "name": "manifest-entry-without-config",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"RepoTags\":null}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The archive exported for registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab could not be checked for linux/amd64: an image of its manifest.json names no configuration. It is not scanned unchecked."
+  },
+  {
+    "name": "manifest-config-number",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":1}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The archive exported for registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab could not be checked for linux/amd64: an image of its manifest.json names no configuration. It is not scanned unchecked."
+  },
+  {
+    "name": "manifest-config-empty",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"\"}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The archive exported for registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab could not be checked for linux/amd64: an image of its manifest.json names no configuration. It is not scanned unchecked."
+  },
+  {
+    "name": "manifest-config-null",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":null}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The archive exported for registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab could not be checked for linux/amd64: an image of its manifest.json names no configuration. It is not scanned unchecked."
+  },
+  {
+    "name": "manifest-entry-string",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\"]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The archive exported for registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab could not be checked for linux/amd64: an image of its manifest.json names no configuration. It is not scanned unchecked."
+  },
+  {
+    "name": "manifest-second-entry-without-config",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\"},{}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The archive exported for registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab could not be checked for linux/amd64: an image of its manifest.json names no configuration. It is not scanned unchecked."
+  },
+  {
+    "name": "config-missing",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The archive exported for registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab could not be checked for linux/amd64: the configuration blobs/sha256/c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2 is not in it. It is not scanned unchecked."
+  },
+  {
+    "name": "config-not-object",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "[]"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The archive exported for registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab could not be checked for linux/amd64: the configuration blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1 is not a JSON object. It is not scanned unchecked."
+  },
+  {
+    "name": "config-not-json",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The archive exported for registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab could not be checked for linux/amd64: the configuration blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1 is not a JSON object. It is not scanned unchecked."
+  },
+  {
+    "name": "config-null",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "null"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The archive exported for registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab could not be checked for linux/amd64: the configuration blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1 is not a JSON object. It is not scanned unchecked."
+  },
+  {
+    "name": "config-without-architecture",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"os\":\"linux\"}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The Docker daemon exported registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab as linux/unknown where linux/amd64 was asked: a daemon selects the platform of a save from API 1.48 on, and another architecture is not scanned in place of the one asked for."
+  },
+  {
+    "name": "config-without-os",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\"}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The Docker daemon exported registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab as unknown/amd64 where linux/amd64 was asked: a daemon selects the platform of a save from API 1.48 on, and another architecture is not scanned in place of the one asked for."
+  },
+  {
+    "name": "config-architecture-number",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":64,\"os\":\"linux\"}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The Docker daemon exported registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab as linux/unknown where linux/amd64 was asked: a daemon selects the platform of a save from API 1.48 on, and another architecture is not scanned in place of the one asked for."
+  },
+  {
+    "name": "config-variant-number",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/arm/v7",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"arm\",\"os\":\"linux\",\"variant\":7}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"arm\",\"variant\":\"v7\"}",
+    "refusal": null
+  },
+  {
+    "name": "config-duplicate-architecture",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"arm64\",\"architecture\":\"amd64\",\"os\":\"linux\"}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": null
+  },
+  {
+    "name": "config-with-bom",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "﻿{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": null
+  },
+  {
+    "name": "manifest-with-bom",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "﻿[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": null
+  },
+  {
+    "name": "dot-slash-entries",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "./blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "./manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": null
+  },
+  {
+    "name": "dot-slash-config-path",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"./blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": null
+  },
+  {
+    "name": "ustar-prefix-name",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/dddddddddddddddddddddddddddddddddddddddd/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/config.json",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}",
+        "form": "prefix"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/dddddddddddddddddddddddddddddddddddddddd/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/config.json\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": null
+  },
+  {
+    "name": "gnu-long-name",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/dddddddddddddddddddddddddddddddddddddddd/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/config.json",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}",
+        "form": "gnu-long"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/dddddddddddddddddddddddddddddddddddddddd/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/config.json\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": null
+  },
+  {
+    "name": "pax-path",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/dddddddddddddddddddddddddddddddddddddddd/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/config.json",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}",
+        "form": "pax"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/dddddddddddddddddddddddddddddddddddddddd/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/config.json\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": null
+  },
+  {
+    "name": "pax-size-on-a-layer",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a",
+        "text": "layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes ",
+        "form": "pax-size"
+      },
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": null
+  },
+  {
+    "name": "gnu-name-not-posix-prefix",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}",
+        "form": "gnu-magic"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": null
+  },
+  {
+    "name": "manifest-is-a-directory",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "",
+        "type": "5"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The archive exported for registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab could not be checked for linux/amd64: it holds no manifest.json. It is not scanned unchecked."
+  },
+  {
+    "name": "manifest-as-a-symlink",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "",
+        "type": "2"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The archive exported for registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab could not be checked for linux/amd64: it holds no manifest.json. It is not scanned unchecked."
+  },
+  {
+    "name": "manifest-old-regular-type",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]",
+        "type": "NUL"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": null
+  },
+  {
+    "name": "graphdriver-layout",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a/layer.tar",
+        "text": "layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes "
+      },
+      {
+        "name": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1.json",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1.json\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      },
+      {
+        "name": "repositories",
+        "text": "{}"
+      }
+    ],
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": null
+  },
+  {
+    "name": "damaged-checksum",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "damage": "checksum",
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The archive exported for registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab could not be checked for linux/amd64: it is not a tar archive. It is not scanned unchecked."
+  },
+  {
+    "name": "truncated-in-a-layer",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a",
+        "text": "layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes layer-bytes "
+      },
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "damage": "truncate",
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The archive exported for registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab could not be checked for linux/amd64: it is not a tar archive. It is not scanned unchecked."
+  },
+  {
+    "name": "without-end-blocks",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "damage": "no-end",
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": null
+  },
+  {
+    "name": "without-end-blocks-config-missing",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [
+      {
+        "name": "blobs/sha256/c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "text": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}}"
+      },
+      {
+        "name": "manifest.json",
+        "text": "[{\"Config\":\"blobs/sha256/c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2\",\"RepoTags\":null,\"Layers\":[\"blobs/sha256/1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a\"]}]"
+      }
+    ],
+    "damage": "no-end",
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The archive exported for registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab could not be checked for linux/amd64: the configuration blobs/sha256/c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2 is not in it. It is not scanned unchecked."
+  },
+  {
+    "name": "empty-archive",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [],
+    "damage": "empty",
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The archive exported for registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab could not be checked for linux/amd64: it holds no manifest.json. It is not scanned unchecked."
+  },
+  {
+    "name": "not-a-tar",
+    "reference": "registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab",
+    "platform": "linux/amd64",
+    "entries": [],
+    "damage": "garbage",
+    "query": "{\"os\":\"linux\",\"architecture\":\"amd64\"}",
+    "refusal": "The archive exported for registry.example:5000/team/app@sha256:abababababababababababababababababababababababababababababababab could not be checked for linux/amd64: it is not a tar archive. It is not scanned unchecked."
+  }
+]

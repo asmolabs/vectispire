@@ -75,6 +75,12 @@ All additive.
   dependency step failed on it until the next database was published or the cache was deleted by hand. The copy is
   now read back offline first; refused, it is replaced by a download, and while none can be had the step fails
   rather than matching against it.
+- **An image is scanned for the platform asked, and only that one.** The export pulled the image for its platform
+  and saved it with none: on the containerd image store (Docker Desktop, Docker Engine 29's default) an arm64 host
+  failed the step for a multi-architecture image, or scanned its arm64 variant in silence. The save now names the
+  platform, and whatever the daemon the archive is checked: an image of another platform, or an archive that cannot
+  be read, fails the step rather than being scanned. A platform that is not `os/architecture[/variant]` is refused
+  before the pull.
 
 ## 1.0.0-rc.3 — 2026-12-02
 
