@@ -8,7 +8,7 @@ et notes de version Java, sans objet ici.
 perdues (décision du 06/12/2026). **La version Java de `develop` est la dernière** (11/12/2026) : son schéma,
 **V106**, est celui de « Java 1.0 finale », et la copie figée de Rust s'arrête là.
 
-**Ordre** : A (fait) → H (en cours) → B → C → D → E → F → G. Proposés, à placer : le lot I (adoption par les
+**Ordre** : A (fait) → H (fait) → B → C → D → E → F → G. Proposés, à placer : le lot I (adoption par les
 auditeurs), le lot qualité et le lot R (livrer une 2.0.0).
 
 ## Lot A — le schéma Java jusqu'à V106 — fait (`9769ee643`)
@@ -87,42 +87,27 @@ auditeurs), le lot qualité et le lot R (livrer une 2.0.0).
       registre des exceptions (`c9de2d3be`).
 - [ ] Conversion Java ; docs fr/en (issues, quatre yeux, référence REST, SIEM) ; ASVS.
 
-## Lot H — les issues : l'outil, un détail complet, des exports complets — EN COURS (demande du 11/12/2026, pas dans `develop`)
+## Lot H — les issues : l'outil, un détail complet, des exports complets — fait (`306b27b98`)
 
-Ce qui existe : chaque issue porte déjà `tool`, `toolName` et `toolVersion` (`issue_view::IssueView`), mais
-**aucun écran ne les montre**. Le détail affiche la description en texte brut, le correctif et l'emplacement. Le
-conseiller déterministe (`advisor::Advice`, `GET /api/v1/ai-advisor/explain/issue/{id}`) existe mais n'est pas
-appelé par l'écran des issues. Le CSV (`issues.csv`, 25 colonnes) n'a ni l'outil, ni la description, ni le
-commentaire de triage, ni la remédiation. Le PDF (`posture.pdf`) est un tableau à 4 colonnes (sévérité,
-identifiant, composant, correctif).
+Demande du 11/12/2026, pas dans `develop`. Campagne verte sur les quatre serveurs (788 tests chacun) et `cross`.
 
-Avancement : filtre `tool` (paramètre, SQL sur l'outil désigné), `IssueView::detected_by`, et en stockage la
-liste des outils visibles, les issues d'une cible et les décisions par lot — écrits et compilés. Reste : routes,
-remédiation bilingue par type d'issue, CSV et PDF complets, écrans, tests, docs.
-
-- [ ] **Liste** : une colonne « Outil » (`toolName`, sinon `tool`, sinon la source) et un filtre par outil ;
-      le filtre côté serveur (`tool` dans les paramètres du backlog), appliqué avant la pagination.
-- [ ] **Détail** : un bloc « Détecté par » (outil, version, source, scan qui l'a vu en premier et en
-      dernier, avec leurs liens).
-- [ ] **Détail plus complet** :
-  - [ ] la remédiation : le conseil déterministe du conseiller (composant, version corrigée, commande de mise
-        à jour quand l'écosystème est sûr, KEV, EPSS), et celui du modèle quand la revue par modèle est active ;
-  - [ ] toutes les données de l'issue lisibles d'un coup : CVSS et son vecteur, EPSS, KEV, catégorie OWASP,
-        atteignabilité, fichier et ligne, purl, dépendance directe ou non. Un bloc JSON mis en forme, repliable
-        et copiable, pour qui veut tout ;
-  - [ ] la sortie brute du scanner pour cette issue : **n'est stockée nulle part aujourd'hui**. Elle viendra
-        avec le lot F (sortie brute par exécution de scanner) ; extraire l'enregistrement d'une issue de cette
-        sortie est à concevoir ensuite.
-- [ ] **Exports complets d'un dépôt**, CSV et PDF : outil, description, remédiation (le conseil
-      déterministe, jamais un appel au modèle pendant un export), triage complet (statut, justification,
-      commentaire, auteur, date, échéance et historique résumé), emplacement.
-  - [ ] **PDF multi-blocs** : une page de synthèse, puis un bloc par issue (en-tête sévérité et identifiant,
-        puis outil, emplacement, description, remédiation, triage), groupé par sévérité, avec sauts de page
-        propres. Le texte venu des scanners est rendu comme texte, jamais interprété.
-  - [ ] CSV : les mêmes champs, protégé contre l'injection de formules comme aujourd'hui
-        (`exports::csv`), UTF-8.
-- [ ] Tests : vues et filtres (HTTP, visibilité 404), rendu SSR du détail, PDF et CSV sur des issues réelles en
-      base ; textes fr et en ; docs fr et en ; ASVS (sortie encodée, injection CSV).
+- [x] **Liste** : colonne « Outil » (`IssueView::detected_by` : le nom de l'outil d'un plugin, sinon l'outil,
+      sinon la source) et filtre `tool` en SQL avant la pagination (additif sur `GET /api/v1/issues`), ses choix
+      par `GET /api/v1/issues/tools`.
+- [x] **Détail** : « Détecté par » (outil, version, scans de première et dernière détection) ; remédiation
+      proposée à la demande (le conseiller, celui du modèle quand la revue est active, jamais à l'ouverture) ;
+      toutes les données en JSON replié.
+- [x] **Exports complets** à côté de `issues.csv` et `posture.pdf` (inchangés) :
+      `…/issues-complete.csv` et `…/issues-report.pdf`, `?language=en|fr&state=` ; remédiation du produit par
+      type d'issue, en deux langues ; PDF en blocs (synthèse, un bloc par issue par gravité, saut de page
+      propre, 1 000 blocs au plus) ; formules neutralisées ; 404 pour une cible masquée ; bouton « Exporter »
+      sur les écrans des dépôts et des images.
+- [x] Tests (HTTP sur les quatre serveurs, rendu, domaine), mutations vérifiées, docs fr et en,
+      `ARCHITECTURE.md`.
+- [ ] **Reste** : la sortie brute du scanner pour une issue — viendra avec le lot F (sortie brute par
+      exécution de scanner), l'extraction de l'enregistrement d'une issue étant à concevoir ensuite. Bouton
+      « copier » du JSON non fait (le bloc se sélectionne). Build navigateur complet et essai à la main de
+      l'écran non faits.
 
 ## À décider
 
