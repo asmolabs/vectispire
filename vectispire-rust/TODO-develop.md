@@ -4,18 +4,27 @@ Relevé le 11/12/2026 : `origin/develop` (`8ad8ab975`) contre le point de dépar
 rc.2 du 12/11/2026). 53 commits, dont 12 fonctionnalités ou corrections visibles ; le reste est CI, dépendances
 et notes de version Java, sans objet ici.
 
-**La règle qui ordonne tout** : une installation Java 1.0 finale est migrée vers Rust, ses données converties,
-jamais perdues (décision du 06/12/2026). `develop` porte le schéma Java à **V106** ; `storage/java-flyway` s'arrête à
-**V102**. Une base Java à V103+ n'est donc pas encore lisible par `vectispire migrate`. Chaque lot qui suit
-apporte la table Rust **et** sa conversion dans `java_import`.
+**La règle qui ordonne tout** : une installation Java est migrée vers Rust, ses données converties, jamais
+perdues (décision du 06/12/2026). **La version Java de `develop` est la dernière** (11/12/2026) : son schéma,
+**V106**, est celui de « Java 1.0 finale », et la copie figée de Rust s'arrête là.
 
-## Lot A — le schéma Java jusqu'à V106 (préalable)
+**Ordre** : A (fait) → H (en cours) → B → C → D → E → F → G. Proposés, à placer : le lot I (adoption par les
+auditeurs), le lot qualité et le lot R (livrer une 2.0.0).
 
-- [ ] `java-flyway` : V103–V106 copiés (common / mysql / postgresql), `CHECKSUMS` régénéré, `java_schema`
-      jusqu'à V106 ; le template Java des tests suit.
-- [ ] `java_import` : refuser explicitement une base au-delà de la dernière version convertie, tant que les
-      lots B–F ne sont pas faits (jamais une conversion qui laisse tomber une colonne en silence).
-- [ ] Test : une base Java à V106 est soit convertie entière, soit refusée en nommant la version.
+## Lot A — le schéma Java jusqu'à V106 — fait (`9769ee643`)
+
+- [x] `java-flyway` : V103–V106 copiés octet pour octet depuis `develop` (`d0d24f642`), `CHECKSUMS` épinglé,
+      README daté.
+- [x] `BASELINE_JAVA_VERSION` = 106 et base V1 de Rust **régénérée** depuis les migrations Java (MySQL 9.4,
+      PostgreSQL 19) : une base Java à V106 est convertie **entière** par l'import générique (les colonnes et
+      tables de V103–V106 existent déjà côté Rust, vides tant que les lots C, F et G ne les utilisent pas).
+      Plus besoin de refuser une base V103+.
+- [x] Tests qui figeaient « V102 » ou « 100 migrations » dérivés de la version embarquée.
+- [x] `ARCHITECTURE.md` et le guide de bascule (fr, en) à V106.
+- [x] « Java 1.0 finale » dans le README de la copie et le guide de bascule.
+- [x] Test `an_exhausted_pool_is_busy` rendu robuste sous charge (ouverture du pool à 200 ms dépassée sur
+      PostgreSQL 17 pendant la campagne).
+- [x] Campagne verte sur les quatre serveurs (785 tests chacun) et `cross`.
 
 ## Lot B — identité du build et petites corrections d'écran
 
@@ -78,7 +87,7 @@ apporte la table Rust **et** sa conversion dans `java_import`.
       registre des exceptions (`c9de2d3be`).
 - [ ] Conversion Java ; docs fr/en (issues, quatre yeux, référence REST, SIEM) ; ASVS.
 
-## Lot H — les issues : l'outil, un détail complet, des exports complets (demande du 11/12/2026, pas dans `develop`)
+## Lot H — les issues : l'outil, un détail complet, des exports complets — EN COURS (demande du 11/12/2026, pas dans `develop`)
 
 Ce qui existe : chaque issue porte déjà `tool`, `toolName` et `toolVersion` (`issue_view::IssueView`), mais
 **aucun écran ne les montre**. Le détail affiche la description en texte brut, le correctif et l'emplacement. Le
@@ -86,6 +95,10 @@ conseiller déterministe (`advisor::Advice`, `GET /api/v1/ai-advisor/explain/iss
 appelé par l'écran des issues. Le CSV (`issues.csv`, 25 colonnes) n'a ni l'outil, ni la description, ni le
 commentaire de triage, ni la remédiation. Le PDF (`posture.pdf`) est un tableau à 4 colonnes (sévérité,
 identifiant, composant, correctif).
+
+Avancement : filtre `tool` (paramètre, SQL sur l'outil désigné), `IssueView::detected_by`, et en stockage la
+liste des outils visibles, les issues d'une cible et les décisions par lot — écrits et compilés. Reste : routes,
+remédiation bilingue par type d'issue, CSV et PDF complets, écrans, tests, docs.
 
 - [ ] **Liste** : une colonne « Outil » (`toolName`, sinon `tool`, sinon la source) et un filtre par outil ;
       le filtre côté serveur (`tool` dans les paramètres du backlog), appliqué avant la pagination.
@@ -113,16 +126,115 @@ identifiant, composant, correctif).
 
 ## À décider
 
-- [ ] **Exports complets : nouvelles routes ou routes actuelles enrichies ?** `issues.csv` et `posture.pdf` sont
-      des contrats CI (`contracts/external-routes.txt`, mots de Java). Recommandé : les garder tels quels et
-      ajouter `…/issues-full.csv` et `…/report.pdf`, proposés depuis l'écran. Autre choix : ajouter les colonnes en fin
-      de `issues.csv` (additif, mais un outil CI qui lit les colonnes par position peut casser) et remplacer
-      le PDF.
-
+- [x] **Exports complets : nouvelles routes** (décidé le 11/12/2026) : `issues.csv` et `posture.pdf`, contrats CI,
+      restent tels quels ; `…/issues-complete.csv` et `…/issues-report.pdf` sont ajoutés, proposés depuis l'écran.
 - [ ] **Catalogue de règles sans les règles « audit » et de faible confiance** (`e1df7550e`) : Java filtre à
-      l'import du catalogue amont (opengrep-rules) ; Rust ne clone pas ce catalogue (503, voir ARCHITECTURE.md). Appliquer
-      le même filtre aux jeux de règles **téléversés** (par défaut, avec une option pour tout garder), ou ne rien
-      faire ?
+      l'import du catalogue amont (opengrep-rules) ; Rust ne clone pas ce catalogue (503, voir ARCHITECTURE.md).
+      Appliquer le même filtre par défaut aux jeux de règles **téléversés**, avec une option pour tout garder,
+      ou ne rien faire ? (Recommandé : filtrer — c'est le point 1 du lot I.)
+
+## Proposés, à décider
+
+- [ ] **Qualité** (revue d'architecture du 11/12/2026) : couverture mesurée (`cargo-llvm-cov` en CI, seuil par
+      crate qui ne fait que monter) ; tests unitaires directs de `outbound::reserved`, `siem::cef`,
+      `siem::event_type` et des modules `scim` ; tests HTTP des 4 routes jamais appelées
+      (`…/versions/{ordinal}/pairs`, `…/checklists/context`, `…/checklists/offered`, `…/{revision}/reopen`) ;
+      tests de rendu des écrans principaux ; une image Rust (Dockerfile) démarrée contre une vraie MySQL en
+      CI ; `vectispire-domain` découpé et `vectispire-server` rangé en `http/`, `services/`, `infra/`.
+
+## Lot I — faciliter l'adoption par les auditeurs (suite de l'audit PwC du 11/12/2026, proposé)
+
+Un auditeur ne fait pas confiance à un outil, il fait confiance à des preuves qu'il peut vérifier sans nous.
+Quatre questions qu'il se pose, puis la confiance dans l'outil lui-même. **À préciser avec les constats
+exacts de PwC**, qui disent par où commencer.
+
+**1. Les résultats sont-ils justes ?** (les faux positifs sont la première cause de défiance)
+- [ ] Les règles « audit » et de faible confiance d'opengrep exclues par défaut, aussi des jeux téléversés,
+      avec une option pour tout garder (voir « À décider » ; `develop` le fait à l'import du catalogue,
+      `e1df7550e`, après qu'un auditeur a trouvé la plupart des résultats Semgrep faux).
+- [ ] La précision **mesurée**, pas affirmée : à chaque release, l'outil passé sur des projets aux failles
+      connues (OWASP Benchmark, Juice Shop, WebGoat) ; détectés, manqués et faux positifs publiés par scanner,
+      versions exactes des scanners comprises.
+- [ ] L'outil de chaque issue visible et filtrable (lot H) : un auditeur ne juge pas Trivy comme Semgrep.
+
+**2. Le périmètre est-il complet ?** (un « vert » qui cache un scan non fait est le risque majeur)
+- [ ] Rapport de couverture : pour chaque dépôt et chaque image, le dernier scan réussi **par scanner** ; ce qui
+      n'a jamais été scanné, ou a échoué depuis plus de N jours, mis en avant. La distinction absent / vide
+      existe dans le code : la montrer.
+- [ ] L'inventaire comparé au parc déclaré (forges importées) : un dépôt de la forge jamais importé est
+      signalé.
+
+**3. Les preuves sont-elles intègres et rejouables ?**
+- [ ] Le paquet de preuves signé de chaque scan (lot F) : commit et digest d'image scannés, version de chaque
+      scanner, sa sortie brute.
+- [ ] Un **vérificateur hors ligne** remis à l'auditeur (binaire `vectispire-verify` ou commande du CLI) : il
+      vérifie la signature d'un paquet de preuves, d'un export, et la chaîne du journal d'audit, sans accès au
+      serveur.
+- [ ] Ancrage externe de la chaîne d'audit (horodatage RFC 3161, ou envoi au SIEM déjà en place) : même un
+      administrateur de la base ne peut la réécrire sans que cela se voie.
+
+**4. Les exceptions sont-elles maîtrisées ?** (le cœur d'un audit de contrôles)
+- [ ] Chaque risque accepté avec justification, auteur, approbateur (quatre yeux), date et échéance — les règles
+      permanentes du lot G entrent dans ce cadre.
+- [ ] Les exports complets du lot H avec tout l'historique de triage : l'échantillon que l'auditeur testera.
+- [x] Un accès direct et limité de l'auditeur : le rôle `AUDIT_READER` (fait, `432dd48ab`), plutôt que des
+      captures d'écran.
+- [ ] Un « dossier d'audit » exportable en une fois pour une période : exceptions, décisions, journal
+      d'audit et sa vérification, couverture, versions des scanners.
+
+**5. La confiance dans l'outil lui-même**
+- [ ] Un test d'intrusion indépendant de Vectispire.
+- [ ] Le registre ASVS niveau 2 publié (déjà tenu : mécanisme et test pour chaque exigence).
+- [ ] Le SBOM de Vectispire et ses images signées (cosign), vérifiables par l'auditeur.
+- [ ] Une fiche « description du contrôle » (fr, en) : ce que l'outil garantit, ses limites connues, sa
+      correspondance avec ISO 27001 (A.8.8, A.8.28), NIS2 et DORA.
+
+**Ordre recommandé** : 1 et 2 d'abord (ils répondent directement à la défiance), puis H, F et G qui portent
+3 et 4, enfin le vérificateur hors ligne et la fiche de contrôle.
+
+## Lot R — ce qu'il faut pour livrer une 2.0.0 (relevé du 11/12/2026, proposé)
+
+**Livrer** (rien n'existe encore pour Rust)
+- [ ] Une image du plan de contrôle et une de l'agent pour Rust (il n'y a de Dockerfile que pour Java), non-root,
+      épinglées par digest, démarrées contre une vraie MySQL en CI avant d'y croire.
+- [ ] Un pipeline de release Rust : version et tag `v2.*`, images signées (cosign), SBOM joints, notes de
+      version fr et en ; le chart Helm et le compose pointent sur les images Rust.
+- [ ] **Une première exécution de la CI** : `rust.yml` n'a jamais tourné (rien n'est poussé) ; ses jobs requis
+      à réinscrire dans la règle de la branche.
+
+**Ne pas casser les clients après la 2.0.0**
+- [ ] Un contrat OpenAPI de l'API Rust, généré depuis le code et publié, et un job `api-compat` contre le
+      dernier tag `v2.*` (Java avait les deux ; Rust a ses propres contrats et aucun garde-fou).
+- [ ] Le contrat de l'agent en plage (le plus ancien servi, le courant), et un job `previous-agent` : l'agent
+      de la release précédente contre le plan de contrôle du commit.
+- [ ] Un exercice de montée de version Rust → Rust (2.0 → commit courant) : données écrites par l'API,
+      relues champ par champ après migration — l'équivalent de `upgrade-drill.sh`.
+
+**La bascule réelle**
+- [ ] Une répétition de `vectispire migrate` sur une **copie d'une vraie base Java** de production : durée,
+      volumes, contrôle des empreintes, et procédure de retour arrière écrite et essayée.
+- [ ] Les vérifications jamais faites : l'agent dans un vrai pod et le chart complet, les clones SSH et HTTPS
+      contre une vraie forge, l'agent Rust contre un plan de contrôle Java démarré.
+
+**Exploitation**
+- [ ] Des métriques (endpoint Prometheus : requêtes, latences, file des scans, agents, pool SQL) — il n'y a
+      aujourd'hui que `/actuator/health`.
+- [ ] Des sondes séparées vivant / prêt pour Kubernetes (prêt = base joignable et migrations appliquées).
+- [ ] Sauvegarde et restauration : procédure documentée et exercice en CI (restaurer, démarrer, relire),
+      y compris la clé de chiffrement — sans elle une sauvegarde est illisible.
+- [ ] Rotation de la clé de chiffrement et du jeton Vault : procédure écrite et testée.
+- [ ] Un runbook d'exploitation (fr, en) : démarrage, pannes connues (Vault, ClamAV, base), 503 et délestage.
+
+**Qualité perçue**
+- [ ] Un test de charge : backlog de 100 000 issues (liste, filtres, exports à `MAX_EXPORTED`), 50 agents en
+      attente longue, temps de réponse cibles écrits.
+- [ ] Accessibilité au-delà des contrastes : navigation au clavier et lecteur d'écran vérifiés (axe-core
+      dans le job navigateur), objectif WCAG 2.1 AA.
+- [ ] Données personnelles : ce que l'outil garde sur les personnes (noms, adresses, journal d'audit), combien
+      de temps, et comment l'effacer ou l'anonymiser à la suppression d'un compte (RGPD).
+
+**Restes connus** (tableau de bord) : AppRole et espaces de noms Vault ; le profil `with-agent` du compose en
+`http://` ; ~170 champs `String` à typer ; `unreachable_pub` au-delà du kernel et de la crypto.
 
 ## Sans objet pour Rust
 
