@@ -325,6 +325,13 @@ async function stubEverything(page: Page): Promise<void> {
         gitlabUrl: null
     });
     await stub(page, '**/api/v1/auth/me', SESSION.user);
+    // The footer names the build on every screen. Fixed rather than read from the build, so a capture
+    // does not change with each commit; the commit is the one the footer's unit spec uses.
+    await stub(
+        page,
+        '**/api/v1/build',
+        asSchema('BuildIdentity', { version: '1.0.0', commit: 'bfb7f280745d0414f6e4a099fe1d847ae88e17f2' })
+    );
     // **The integrations' registry as an upgrade seeds it**, every one enabled (decision 0040 §5). The forge
     // connections, the settings and the notification channels read it to filter what they offer, so their
     // captures would otherwise rest on the catch-all's `{}`.
