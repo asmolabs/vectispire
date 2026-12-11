@@ -1,11 +1,11 @@
 # 0051 — OWASP ASVS 5 is a checklist template; a model may suggest an answer and never gives one; a project's checklists show their progress
 
-**Date:** 2026-12-07 · **Status:** proposed · **Amends:** [0032](0032-security-checklists.md) §1, §2, §5, §10, §11 and its rejected alternative "Shipping a checklist" · **Builds on:** [0007](0007-none-is-not-an-empty-list.md), [0040](0040-integrations-are-switched-on-not-installed.md), [0043](0043-what-1-0-promises.md) §1, [0047](0047-patch-releases-carry-no-migration.md) · **Decider:** Laurent Boucher
+**Date:** 2026-12-07 · **Status:** accepted (2026-12-11) · **Amends:** [0032](0032-security-checklists.md) §1, §2, §5, §10, §11 and its rejected alternative "Shipping a checklist" · **Builds on:** [0007](0007-none-is-not-an-empty-list.md), [0040](0040-integrations-are-switched-on-not-installed.md), [0043](0043-what-1-0-promises.md) §1, [0047](0047-patch-releases-carry-no-migration.md) · **Decider:** Laurent Boucher
 
 > A proposal, written before any code, for a 1.x minor release. 1.0's scope is fixed
 > ([0043](0043-what-1-0-promises.md)), and this needs migrations, which no patch release carries
-> ([0047](0047-patch-releases-carry-no-migration.md)). The questions the owner has to settle are listed
-> at the end, each with a recommended answer.
+> ([0047](0047-patch-releases-carry-no-migration.md)). The questions it put to the owner are listed at
+> the end; every recommendation was accepted on 2026-12-11.
 
 ## Context
 
@@ -332,9 +332,9 @@ already governed by the audited acknowledgement.
 - Source code is kept in the database, sealed, for the retention of §6. The restore drill and the
   backup cover it, and the security documentation says so.
 
-## Questions for the owner
+## Questions settled on 2026-12-11
 
-Each with the recommendation this proposal makes.
+The owner accepted every recommendation below as written; each is now part of the decision.
 
 1. **Levels.** Three templates, or one? *Recommended: three. A project that changes level opens the
    other level's template, and its answers are carried by key from its latest revision on the
@@ -350,8 +350,8 @@ Each with the recommendation this proposal makes.
    otherwise for a set retention (§6), because an answer nobody can trace back to what the model saw
    cannot be defended. Alternative: delete the excerpts when the request completes and keep only
    digests. No source code would stay in the database, and nothing could be shown to an auditor but
-   the citations.* **Settled on 2026-12-11: the exchange is kept, as recommended.** Source-code
-   excerpts stay in the database, sealed, for the retention §6 sets.
+   the citations.* Source-code excerpts
+   therefore stay in the database, sealed, for the retention §6 sets.
 6. **Points of progress.** *Recommended: revisions. Alternative: also month ends, computed from the
    history.*
 7. **Language.** *Recommended: English only, until OWASP publishes a translation of 5.0 in the same
