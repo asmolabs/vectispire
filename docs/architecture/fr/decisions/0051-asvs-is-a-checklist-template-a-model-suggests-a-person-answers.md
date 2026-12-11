@@ -77,13 +77,19 @@ est la décision de l'organisation.
 
 | Colonne du classeur | `ChecklistColumn` | Tirée du CSV |
 |---|---|---|
-| Exigence | `ID` | `req_id`, tel quel (`V8.2.1`) |
-| Chapitre | `DOMAIN` | `chapter_id` et `chapter_name` (`V8 Authorization`) |
-| Section | `OBJECTIVE` | `section_id` et `section_name` |
-| Texte de l'exigence | `CONTROL` | `req_description` |
-| Niveau | `KPI` | « ASVS level *n* ». Cela reste du texte : 0032 §3 ne tire aucun seuil d'un KPI |
-| Réponse | `ANSWER` | une liste de validation : *Yes*, *No*, *Not applicable* |
-| Commentaire | `COMMENT` | vide |
+| A — Exigence | `ID` | `req_id`, tel quel (`V8.2.1`) |
+| B — Chapitre | `DOMAIN` | `chapter_id` et `chapter_name` (`V8 Authorization`) |
+| C — Section | `OBJECTIVE` | `section_id` et `section_name` |
+| D — Texte de l'exigence | `CONTROL` | `req_description` |
+| E — Réponse | `ANSWER` | une liste de validation : *Yes*, *No*, *Not applicable* |
+| F — Commentaire | `COMMENT` | vide |
+| G — Niveau | `KPI` | « ASVS level *n* ». Cela reste du texte : 0032 §3 ne tire aucun seuil d'un KPI |
+
+Le niveau vient en dernier, à dessein. Placé avant la réponse, comme dans la première version, il
+occupait la place où l'importateur cherche un contact et était proposé comme personne de contact
+de chaque ligne, ce qu'on confirme facilement par erreur. L'importateur ne propose ni colonne
+d'identifiant ni colonne de KPI : la personne qui importe désigne **A** comme identifiant et **G**
+comme KPI ; le guide le dit pas à pas.
 
 La clé d'un élément vient de la colonne `ID` : c'est donc l'identifiant ASVS. Elle est la même dans
 les trois classeurs, et stable tant qu'OWASP garde sa numérotation. **La version propose *non
