@@ -9,16 +9,19 @@
     @if (overview(); as data) {
         <div class="flex flex-wrap gap-6 mb-6">
             <div>
-                <span class="text-2xl font-medium">{{ data.openCount }}</span
-                ><span class="text-muted-color ml-2">{{ 'quality.open_findings' | translate }}</span>
+                <span class="text-2xl font-medium">{{ data.openCount }}</span><span class="text-muted-color ml-2">{{
+                    'quality.open_findings' | translate
+                }}</span>
             </div>
             <div>
-                <span class="text-2xl font-medium">{{ data.ruleCount }}</span
-                ><span class="text-muted-color ml-2">{{ 'quality.distinct_rules' | translate }}</span>
+                <span class="text-2xl font-medium">{{ data.ruleCount }}</span><span class="text-muted-color ml-2">{{
+                    'quality.distinct_rules' | translate
+                }}</span>
             </div>
             <div>
-                <span class="text-2xl font-medium">{{ data.fileCount }}</span
-                ><span class="text-muted-color ml-2">{{ 'quality.files_affected' | translate }}</span>
+                <span class="text-2xl font-medium">{{ data.fileCount }}</span><span class="text-muted-color ml-2">{{
+                    'quality.files_affected' | translate
+                }}</span>
             </div>
         </div>
 

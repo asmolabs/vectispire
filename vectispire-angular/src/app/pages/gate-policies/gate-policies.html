@@ -102,9 +102,10 @@
             } @else {
                 <p class="m-0">
                     {{ 'gate_policies.nothing_stored_before' | translate }}
-                    <strong>{{ 'gate_policies.nothing_stored_strong' | translate }}</strong
-                    >{{ 'gate_policies.nothing_stored_mid' | translate }} <strong>{{ builtInThreshold() }}</strong
-                    >{{ 'gate_policies.nothing_stored_after' | translate }}
+                    <strong>{{ 'gate_policies.nothing_stored_strong' | translate }}</strong>{{
+                        'gate_policies.nothing_stored_mid' | translate
+                    }}
+                    <strong>{{ builtInThreshold() }}</strong>{{ 'gate_policies.nothing_stored_after' | translate }}
                 </p>
             }
 

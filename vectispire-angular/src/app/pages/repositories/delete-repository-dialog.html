@@ -6,8 +6,9 @@
 >
     @if (page.pendingDelete(); as repository) {
         <p class="m-0">
-            <span class="font-medium">{{ repository.url }}</span
-            >{{ 'repositories.delete_body' | translate: { count: repository.openIssues } }}
+            <span class="font-medium">{{ repository.url }}</span>{{
+                'repositories.delete_body' | translate: { count: repository.openIssues }
+            }}
         </p>
     }
     <ng-template #footer>
