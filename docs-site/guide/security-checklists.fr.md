@@ -550,7 +550,8 @@ est consigné comme `CHECKLIST_CONTACT_CHANGED`, et chaque rappel hebdomadaire e
 ## À lire aussi
 
 - [Modèles de checklists](../administration/checklist-templates.fr.md) — où un modèle est importé,
-  apparié avec sa version précédente et publié.
+  apparié avec sa version précédente et publié, et les [classeurs OWASP ASVS 5.0](../administration/checklist-templates.fr.md#owasp-asvs)
+  prêts à importer.
 - [Double validation](../administration/four-eyes.fr.md) — le réglage qui décide qui peut approuver.
 - [Solutions et projets](../administration/solutions-and-projects.fr.md) — les projets auxquels une
   checklist appartient, et les droits qui décident qui en voit un en entier.

@@ -60,3 +60,19 @@ findings; the maintainer made them:
    images can be added later if a distributor needs one.
 
 The `licences` job is one of the checks the `develop` ruleset requires.
+
+## Content under another licence: the OWASP ASVS workbooks
+
+The three ASVS 5.0.0 checklist workbooks (`asvs-5.0.0-L1.xlsx`, `-L2`, `-L3`; decision
+[0051](../architecture/en/decisions/0051-asvs-is-a-checklist-template-a-model-suggests-a-person-answers.md)
+§1) are attached to each release and served by the documentation site. They are not code and not
+Apache-2.0: they adapt the **OWASP Application Security Verification Standard 5.0.0**, © the OWASP
+Foundation, and are distributed under its licence, **CC BY-SA 4.0**. Each workbook names the source,
+the version, the licence, what was changed and the digest of the CSV it was made from on its first
+sheet, **About**. ShareAlike covers the workbooks and nothing else: the generator that writes them
+and the importer that reads them are not adaptations of ASVS.
+
+The CSV they are made from is kept unmodified in
+`vectispire-java/vectispire-common/src/test/resources/asvs/`, beside a `NOTICE.md` that carries its
+attribution. Neither ships in a jar or an image. No job checks this licence the way `licences` checks
+components: `AsvsWorkbooksTest` fails if a workbook loses the attribution sheet.

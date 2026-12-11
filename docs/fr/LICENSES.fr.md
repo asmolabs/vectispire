@@ -62,3 +62,20 @@ Rien de ce qui a été trouvé n'est incompatible avec une distribution sous Apa
    Une archive de sources à côté des images pourra s'ajouter si un distributeur en a besoin.
 
 Le job `licences` fait partie des contrôles qu'exige le jeu de règles de `develop`.
+
+## Un contenu sous une autre licence : les classeurs OWASP ASVS
+
+Les trois classeurs de checklist ASVS 5.0.0 (`asvs-5.0.0-L1.xlsx`, `-L2`, `-L3` ; décision
+[0051](../architecture/en/decisions/0051-asvs-is-a-checklist-template-a-model-suggests-a-person-answers.md)
+§1) sont joints à chaque version publiée et servis par le site de documentation. Ce n'est ni du code
+ni de l'Apache-2.0 : ils adaptent l'**OWASP Application Security Verification Standard 5.0.0**, © OWASP
+Foundation, et sont distribués sous sa licence, **CC BY-SA 4.0**. Chaque classeur nomme, sur sa
+première feuille, **About**, la source, la version, la licence, ce qui a été modifié et l'empreinte du
+CSV dont il est tiré. Le partage à l'identique couvre les classeurs et rien d'autre : le générateur
+qui les écrit et l'import qui les lit ne sont pas des adaptations de l'ASVS.
+
+Le CSV dont ils sont tirés est conservé sans modification dans
+`vectispire-java/vectispire-common/src/test/resources/asvs/`, à côté d'un `NOTICE.md` qui porte son
+attribution. Aucun des deux n'est livré dans un jar ou une image. Aucun job ne vérifie cette licence
+comme `licences` vérifie les composants : `AsvsWorkbooksTest` échoue si un classeur perd sa feuille
+d'attribution.

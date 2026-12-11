@@ -200,6 +200,14 @@ jobs:
           sh ci/check-cli-pin.sh
           cp scripts/vectispire-cli.sh vectispire-cli.sh
 
+      # **The OWASP ASVS 5.0.0 workbooks, one per level** (decision 0051 §1): checklist templates an
+      # organisation imports. `./gradlew build` above has already regenerated them from the pinned
+      # CSV and compared them with these files byte for byte (`AsvsWorkbooksTest`), so what is
+      # attached is what the generator writes. They are CC BY-SA 4.0, not Apache-2.0: each names its
+      # source and licence on its first sheet.
+      - name: the ASVS checklist workbooks
+        run: cp docs-site/assets/asvs/asvs-5.0.0-L1.xlsx docs-site/assets/asvs/asvs-5.0.0-L2.xlsx docs-site/assets/asvs/asvs-5.0.0-L3.xlsx .
+
       # **The demonstration report plugin's manifest, as a template** (decision 0035 §6). Its image's digest
       # is the registry's, known once `publish` has pushed it, and its signing identity names this tag: both
       # are filled there, from the digest that job signed and verified, and the filled manifest is signed
@@ -215,7 +223,8 @@ jobs:
           sha256sum "$JAR" "$SBOM" vectispire-image.tar vectispire-agent-image.tar \
             vectispire-report-demo-image.tar \
             vectispire-image.cdx.json vectispire-agent-image.cdx.json vectispire-report-demo-image.cdx.json \
-            vectispire-gate.sh vectispire-cli.sh vectispire-report-demo.manifest.template.json > SHA256SUMS
+            vectispire-gate.sh vectispire-cli.sh vectispire-report-demo.manifest.template.json \
+            asvs-5.0.0-L1.xlsx asvs-5.0.0-L2.xlsx asvs-5.0.0-L3.xlsx > SHA256SUMS
           cat SHA256SUMS
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -233,6 +242,9 @@ jobs:
             vectispire-gate.sh
             vectispire-cli.sh
             vectispire-report-demo.manifest.template.json
+            asvs-5.0.0-L1.xlsx
+            asvs-5.0.0-L2.xlsx
+            asvs-5.0.0-L3.xlsx
             SHA256SUMS
           retention-days: 7
           if-no-files-found: error
@@ -324,13 +336,19 @@ jobs:
           # The snippets check the CLI by the digest the interface pins; the bundle is what binds
           # that file to this workflow and this tag, for whoever checks it with cosign instead.
           cosign sign-blob --yes --bundle vectispire-cli.sh.cosign.bundle vectispire-cli.sh
+          # The ASVS workbooks are imported as templates: the bundle binds the file an organisation
+          # publishes under four-eyes to this tag.
+          for LEVEL in 1 2 3; do
+            cosign sign-blob --yes --bundle "asvs-5.0.0-L${LEVEL}.xlsx.cosign.bundle" "asvs-5.0.0-L${LEVEL}.xlsx"
+          done
 
       # **Verified immediately, with the command a user will run.** A signature nobody has ever
       # verified is a signature nobody knows the shape of — and this step is what makes the
       # instruction in GETTING_STARTED a tested claim rather than a hopeful one.
       - name: verify, before anything is published
         run: |
-          for FILE in "$JAR" "$SBOM" vectispire-gate.sh vectispire-cli.sh; do
+          for FILE in "$JAR" "$SBOM" vectispire-gate.sh vectispire-cli.sh \
+              asvs-5.0.0-L1.xlsx asvs-5.0.0-L2.xlsx asvs-5.0.0-L3.xlsx; do
             cosign verify-blob \
               --bundle "${FILE}.cosign.bundle" \
               --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@${GITHUB_REF}" \
@@ -544,6 +562,8 @@ jobs:
             vectispire-gate.sh.cosign.bundle
             vectispire-cli.sh
             vectispire-cli.sh.cosign.bundle
+            asvs-5.0.0-L*.xlsx
+            asvs-5.0.0-L*.xlsx.cosign.bundle
           retention-days: 90
 
       # **Only on a tag.** `workflow_dispatch` runs from a branch, where `GITHUB_REF_NAME` is the
@@ -607,6 +627,10 @@ jobs:
 
               ${CLI_SHA256}
 
+          **OWASP ASVS 5.0.0 checklist workbooks** — \`asvs-5.0.0-L1.xlsx\`, \`-L2\` and \`-L3\`, each with its
+          Sigstore bundle: templates to import (\`docs-site/guide/security-checklists.md\`). They are an
+          adaptation of OWASP ASVS and are distributed under CC BY-SA 4.0, not the Apache License.
+
           **Build provenance** (SLSA, naming commit ${GITHUB_SHA}) for the jar and the three images:
 
               gh attestation verify <file or oci://image@digest> --repo ${GITHUB_REPOSITORY} \\
@@ -616,4 +640,7 @@ jobs:
             "$JAR" "${JAR}.cosign.bundle" "$SBOM" "${SBOM}.cosign.bundle" \
             vectispire-gate.sh vectispire-gate.sh.cosign.bundle \
             vectispire-cli.sh vectispire-cli.sh.cosign.bundle \
+            asvs-5.0.0-L1.xlsx asvs-5.0.0-L1.xlsx.cosign.bundle \
+            asvs-5.0.0-L2.xlsx asvs-5.0.0-L2.xlsx.cosign.bundle \
+            asvs-5.0.0-L3.xlsx asvs-5.0.0-L3.xlsx.cosign.bundle \
             vectispire-report-demo.manifest.json vectispire-report-demo.manifest.json.cosign.bundle

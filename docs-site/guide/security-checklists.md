@@ -519,7 +519,8 @@ account — neither is signalled to the SIEM.
 ## Related
 
 - [Checklist templates](../administration/checklist-templates.md) — where a template is imported,
-  paired with its previous version and published.
+  paired with its previous version and published, and the [OWASP ASVS 5.0 workbooks](../administration/checklist-templates.md#owasp-asvs)
+  ready to import.
 - [Four-eyes approval](../administration/four-eyes.md) — the setting that decides who may sign off.
 - [Solutions and projects](../administration/solutions-and-projects.md) — the projects a checklist
   belongs to, and the grants that decide who sees one whole.
