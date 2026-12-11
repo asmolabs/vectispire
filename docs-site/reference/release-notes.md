@@ -20,7 +20,7 @@ reason in `ci/openapi/accepted-breaks.txt`. The rule covers the interface's own
 calls: they use the same API. Before 1.0 a minor may still break, and says so under *Before you
 upgrade*.
 
-## 1.0.0-rc.4 — unreleased
+## 1.0.0-rc.4 — 2026-12-12
 
 What follows is against 1.0.0-rc.3.
 
@@ -66,6 +66,11 @@ All additive.
   registry, and the cataloguer and the matcher read the archive offline. An archive of another platform fails the
   step rather than being scanned. Such an agent now announces image targets, so the control plane hands it image
   scans it used to keep for a Docker agent. `VECTISPIRE_KUBERNETES_COPY_IMAGE` names a mirror of the copy image.
+- **OWASP ASVS 5.0.0 as three checklist workbooks**, one per level (L1 70 requirements, L2 253, L3 345)
+  ([Checklist templates](../administration/checklist-templates.md#owasp-asvs),
+  [decision 0051](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/en/decisions/0051-asvs-is-a-checklist-template-a-model-suggests-a-person-answers.md) §1).
+  Generated from OWASP's CSV, pinned by its digest, and attached to each release beside `SHA256SUMS`; they import
+  through the existing checklist importer. Distributed under CC BY-SA 4.0, as an adaptation of ASVS.
 
 ### Fixed {#fixed-100-rc4}
 
