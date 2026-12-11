@@ -71,6 +71,16 @@ Tous additifs.
   rien ne se cochait ; elle s'ouvre désormais par-dessus la page. Sept autres listes déroulantes dans des fenêtres
   (agents, clés d'API, politiques de gate, dépôts) avaient le même défaut.
 
+### Corrigé {#corrige-100-rc4}
+
+- **Un agent remplace une copie de la base du comparateur que celui-ci ne sait plus lire.** La vérification
+  horaire demandait seulement si une base plus récente était publiée, jamais si la copie sur disque se lisait
+  encore : une copie dont la somme de contrôle ne correspondait plus passait pour à jour, une copie tronquée pour
+  périmée et était gardée à chaque téléchargement manqué, et chaque étape des dépendances échouait sur elle jusqu'à
+  la publication de la base suivante ou la suppression du cache à la main. La copie est désormais relue hors ligne
+  d'abord ; refusée, elle est remplacée par un téléchargement, et tant qu'aucun n'aboutit l'étape échoue plutôt que
+  d'apparier contre elle.
+
 ## 1.0.0-rc.3 — 2 décembre 2026
 
 Ce qui suit se compare à 1.0.0-rc.2.
