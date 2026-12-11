@@ -10,6 +10,7 @@ use crate::target::{ScanTarget, TargetKind};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use vectispire_kernel::instant::{Duration, Instant};
+use vectispire_kernel::lenient::Lenient;
 use vectispire_kernel::secret::Secret;
 use vectispire_kernel::text::{is_java_whitespace, java_trim};
 
@@ -181,9 +182,10 @@ pub struct ApiKeySummary {
     pub id: uuid::Uuid,
     pub name: String,
     pub prefix: Option<String>,
-    /// As stored, split on commas.
-    pub scopes: Vec<String>,
-    pub target_kind: Option<String>,
+    /// As stored, split on commas: each member its scope, or the text a scope this version does not know
+    /// was stored as.
+    pub scopes: Vec<Lenient<ApiKeyScope>>,
+    pub target_kind: Option<Lenient<TargetKind>>,
     pub target_id: Option<i64>,
     /// The target's name now, `repository 4 (deleted)` once it is gone.
     pub target_label: Option<String>,

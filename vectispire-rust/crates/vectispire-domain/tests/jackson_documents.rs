@@ -208,7 +208,7 @@ fn the_synthesized_openapi_document() {
         path: format!("/{TRICKY}"),
         auth_required: false,
         auth_type: None,
-        visibility: "PUBLIC".to_owned(),
+        visibility: vectispire_kernel::lenient::Lenient::read("PUBLIC"),
         file_path: None,
         line_number: None,
         framework: None,

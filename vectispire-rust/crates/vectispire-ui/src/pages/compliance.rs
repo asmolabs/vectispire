@@ -44,8 +44,8 @@ fn score(status: Status, percentage: i32) -> String {
 }
 
 /// The matrix's status column: Java writes the words, so an unknown one is shown as sent.
-fn overall_word(lang: Lang, value: &str) -> String {
-    Status::from_wire(value).map_or_else(|| value.to_owned(), |s| status_word(lang, s).to_owned())
+fn overall_word(lang: Lang, value: Status) -> String {
+    status_word(lang, value).to_owned()
 }
 
 fn gate_word(lang: Lang, value: &str) -> String {
@@ -119,8 +119,8 @@ pub fn ComplianceMatrix(
                             }
                         }
                         td {
-                            {overall_word(l, &row.overall_status)}
-                            if row.overall_status != Status::NoData.wire_name() { " " "{row.overall_score} %" }
+                            {overall_word(l, row.overall_status)}
+                            if row.overall_status != Status::NoData { " " "{row.overall_score} %" }
                         }
                         td {
                             button { r#type: "button", onclick: {

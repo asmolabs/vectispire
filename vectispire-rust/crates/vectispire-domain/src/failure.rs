@@ -22,9 +22,11 @@ impl FailureKind {
     /// absent included — transient.
     #[must_use]
     pub fn reported(value: Option<&str>) -> Self {
-        match value.map(|v| vectispire_kernel::text::java_trim(v).to_lowercase()) {
-            Some(v) if v == "permanent" => Self::Permanent,
-            _ => Self::Transient,
+        match value
+            .and_then(|v| Self::from_wire(&vectispire_kernel::text::java_trim(v).to_lowercase()))
+        {
+            Some(Self::Permanent) => Self::Permanent,
+            Some(Self::Transient) | None => Self::Transient,
         }
     }
 }

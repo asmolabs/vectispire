@@ -6,14 +6,13 @@
 use crate::{Database, Result, on, settings};
 use sqlx::QueryBuilder;
 use std::collections::{BTreeMap, BTreeSet};
+use vectispire_domain::grants::GrantKind;
 use vectispire_domain::role::Role;
-use vectispire_domain::target::{ScanTarget, TargetKind};
-use vectispire_domain::visibility::Visibility;
+use vectispire_domain::target::ScanTarget;
+use vectispire_domain::visibility::{Visibility, VisibilityMode};
 use vectispire_kernel::ids::{ContainerId, RepositoryId};
-use vectispire_kernel::text::java_trim;
+use vectispire_kernel::lenient::Lenient;
 
-/// `t_team_target.target_kind` of a project grant.
-const KIND_PROJECT: &str = "project";
 const SETTING: &str = "target_visibility";
 /// The catalogue's default for an absent row: an upgrade keeps showing what it showed. A new
 /// installation is seeded with `assigned`.
@@ -30,8 +29,28 @@ pub struct Allowance {
 
 #[derive(sqlx::FromRow)]
 struct Grant {
-    target_kind: String,
+    /// As stored: a kind this version does not know grants nothing — never a target, never a project.
+    #[sqlx(try_from = "String")]
+    target_kind: Lenient<GrantKind>,
     target_id: i64,
+}
+
+impl Grant {
+    /// The project it grants, when it is a project's grant.
+    fn project(&self) -> Option<i64> {
+        self.target_kind
+            .is(GrantKind::Project)
+            .then_some(self.target_id)
+    }
+
+    /// The target it grants itself.
+    fn target(&self) -> Option<ScanTarget> {
+        match self.target_kind.known()? {
+            GrantKind::Repository => Some(ScanTarget::Repository(RepositoryId(self.target_id))),
+            GrantKind::Container => Some(ScanTarget::Container(ContainerId(self.target_id))),
+            GrantKind::Project => None,
+        }
+    }
 }
 
 /// Whether the installation shows every target to everyone (`target_visibility`).
@@ -39,8 +58,7 @@ async fn everyone_sees_everything(db: &Database) -> Result<bool> {
     let mode = settings::get(db, SETTING)
         .await?
         .unwrap_or_else(|| DEFAULT_MODE.to_owned());
-    // `VisibilityMode.of`: anything but `everyone` — a typo, an empty value — partitions.
-    Ok(java_trim(&mode).to_lowercase() == "everyone")
+    Ok(VisibilityMode::of(&mode) == VisibilityMode::Everyone)
 }
 
 /// The allowance of each of these accounts, in a few statements whatever their number: the mode read once,
@@ -85,7 +103,7 @@ pub async fn allowances(
         });
         for row in rows {
             grants.entry(row.user_id).or_default().push(Grant {
-                target_kind: row.target_kind,
+                target_kind: Lenient::read(row.target_kind),
                 target_id: row.target_id,
             });
         }
@@ -93,8 +111,7 @@ pub async fn allowances(
     let projects: BTreeSet<i64> = grants
         .values()
         .flatten()
-        .filter(|g| g.target_kind == KIND_PROJECT)
-        .map(|g| g.target_id)
+        .filter_map(Grant::project)
         .collect();
     let filed = filed_in(db, &projects).await?;
     for id in ids {
@@ -157,11 +174,8 @@ fn targets_of(
     let mut targets = BTreeSet::new();
     let mut projects = BTreeSet::new();
     for grant in grants {
-        if grant.target_kind == KIND_PROJECT {
-            projects.insert(grant.target_id);
-        } else if let Some(kind) = TargetKind::from_wire(&grant.target_kind) {
-            targets.insert(ScanTarget::of(kind, grant.target_id));
-        }
+        projects.extend(grant.project());
+        targets.extend(grant.target());
     }
     for project in &projects {
         targets.extend(filed.get(project).into_iter().flatten().copied());
@@ -195,11 +209,8 @@ pub async fn allowance(db: &Database, user_id: i64, role: Role) -> Result<Allowa
     let mut targets = BTreeSet::new();
     let mut projects = BTreeSet::new();
     for grant in grants {
-        if grant.target_kind == KIND_PROJECT {
-            projects.insert(grant.target_id);
-        } else if let Some(kind) = TargetKind::from_wire(&grant.target_kind) {
-            targets.insert(ScanTarget::of(kind, grant.target_id));
-        }
+        projects.extend(grant.project());
+        targets.extend(grant.target());
     }
 
     // **The guard, not an optimisation**: `project_id in ()` is a syntax error on some engines

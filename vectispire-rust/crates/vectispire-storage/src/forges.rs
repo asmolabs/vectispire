@@ -16,6 +16,7 @@ use vectispire_domain::forges::discovery::{
     UnreadableNamespace,
 };
 use vectispire_domain::forges::{ForgeEdition, ForgeKind, StoredConnection};
+use vectispire_domain::visibility::VisibilityMode;
 use vectispire_kernel::instant::Instant;
 
 fn uuid_of(column: &str) -> Result<Uuid> {
@@ -1616,8 +1617,7 @@ pub async fn plan_estate(
         solutions,
         projects,
         reach,
-        everyone_sees_everything: vectispire_kernel::text::java_trim(&mode).to_lowercase()
-            == "everyone",
+        everyone_sees_everything: VisibilityMode::of(&mode) == VisibilityMode::Everyone,
         default_interval_days: interval.whole_days(),
     })
 }

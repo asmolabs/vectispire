@@ -7,6 +7,7 @@
 //! version, the scans read in identifier order, a later scan's entry replacing an earlier one's — so the
 //! two control planes count the same entries; the order Java's hash map lists them in is not needed here.
 
+use crate::inventory::completion::Origin;
 use crate::json_tree::JsonNode;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use vectispire_kernel::text::{java_equals_ignore_case, java_strip, java_trim};
@@ -381,11 +382,11 @@ pub fn entries(
                 license,
             )
         };
-        let origin = component.origin.as_deref();
-        if matches!(origin, Some("build" | "both")) {
+        let origin = Origin::of_stored(component.origin.as_deref());
+        if origin.from_build() {
             // A build SBOM completed the scan (decision 0039): the build's version, and its licence
             // where it declares one; a row the scanner also listed replaces the scanner's entry.
-            let scanned = if origin == Some("both") {
+            let scanned = if origin == Origin::Both {
                 let scanned_key = format!(
                     "{prefix}{}",
                     component.scanned_version.as_deref().unwrap_or_default()

@@ -17,6 +17,7 @@ use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use std::collections::BTreeSet;
 use vectispire_domain::account_admin;
 use vectispire_domain::api_key_admin::{
     ApiKeySummary, IssuedKey, KeyIssue, KeyRequest, KeyRequestError, KeyTargetOption, KeyTargets,
@@ -27,6 +28,7 @@ use vectispire_domain::paging::ListWindow;
 use vectispire_domain::target::{ScanTarget, TargetKind};
 use vectispire_domain::target_names::TargetNames;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 use vectispire_storage::api_key_admin::{self as store, AdministeredKey, NewKey};
 use vectispire_storage::{grants as grant_store, targets, visibility};
 
@@ -41,14 +43,14 @@ fn not_found() -> ApiError {
 }
 
 fn summary(key: &AdministeredKey, names: &TargetNames, now: Instant) -> ApiKeySummary {
-    let target_label = match (key.target_kind.as_deref(), key.target_id) {
+    let target_label = match (&key.target_kind, key.target_id) {
         (Some(kind), Some(id)) => {
-            let found = match kind {
-                "repository" => names.repositories.get(&id),
-                "container" => names.containers.get(&id),
-                _ => None,
+            let found = match kind.known() {
+                Some(TargetKind::Repository) => names.repositories.get(&id),
+                Some(TargetKind::Container) => names.containers.get(&id),
+                None => None,
             };
-            Some(target_label(kind, id, found.map(String::as_str)))
+            Some(target_label(kind.as_str(), id, found.map(String::as_str)))
         }
         _ => None,
     };
@@ -59,7 +61,7 @@ fn summary(key: &AdministeredKey, names: &TargetNames, now: Instant) -> ApiKeySu
         scopes: if key.scopes.is_empty() {
             Vec::new()
         } else {
-            key.scopes.split(',').map(str::to_owned).collect()
+            key.scopes.split(',').map(Lenient::read).collect()
         },
         target_kind: key.target_kind.clone(),
         target_id: key.target_id,
@@ -72,23 +74,25 @@ fn summary(key: &AdministeredKey, names: &TargetNames, now: Instant) -> ApiKeySu
     }
 }
 
+/// The names of the targets these keys are restricted to — and of no other.
+async fn names_for(state: &AppState, keys: &[AdministeredKey]) -> ApiResult<TargetNames> {
+    let restricted: BTreeSet<ScanTarget> = keys
+        .iter()
+        .filter_map(AdministeredKey::restricted_to)
+        .collect();
+    Ok(targets::names_of(&state.db, &restricted).await?)
+}
+
 /// `GET /api/v1/api-keys`: the integration keys, newest first, all of them or one page — never a hash.
+/// Paged by the statement once the agents' keys are left out, and only the page's targets named.
 pub async fn list(
     State(state): State<AppState>,
     _caller: Caller<Administrator>,
     Params(query): Params<ListQuery>,
 ) -> ApiResult<Json<Vec<ApiKeySummary>>> {
     let window = ListWindow::requested(query.limit, query.offset)?;
-    let every: Vec<AdministeredKey> = store::list(&state.db)
-        .await?
-        .into_iter()
-        .filter(|key| !key.is_agents())
-        .collect();
-    let page = match window {
-        Some(window) => window.cut(&every),
-        None => every,
-    };
-    let names = targets::names(&state.db).await?;
+    let page = store::integration_keys(&state.db, window).await?;
+    let names = names_for(&state, &page).await?;
     let now = state.clock.now();
     Ok(Json(
         page.iter().map(|key| summary(key, &names, now)).collect(),
@@ -146,7 +150,7 @@ pub async fn issue(
         ))
         .await;
     let key = store::find(&state.db, id).await?.ok_or_else(not_found)?;
-    let names = targets::names(&state.db).await?;
+    let names = names_for(&state, std::slice::from_ref(&key)).await?;
     Ok((
         StatusCode::CREATED,
         Json(IssuedKey {

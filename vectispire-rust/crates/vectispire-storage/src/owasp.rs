@@ -10,7 +10,7 @@
 use crate::narrowing::{kind_and_id_in, targets_in};
 use crate::{Database, Engine, Result, on};
 use sqlx::Row as _;
-use vectispire_domain::issue::TriageStatus;
+use vectispire_domain::issue::{FindingType, TriageStatus};
 use vectispire_domain::owasp::State;
 use vectispire_domain::owasp::coverage::category_of;
 use vectispire_domain::owasp::review::{ReviewStatus, StoredReview};
@@ -20,6 +20,7 @@ use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::Visibility;
 use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_kernel::instant::{Duration, Instant};
+use vectispire_kernel::lenient::Lenient;
 
 /// The triage statuses that settle an issue, bound as text.
 fn settled_statuses() -> Vec<&'static str> {
@@ -126,7 +127,7 @@ pub async fn newest_finished(db: &Database) -> Result<Vec<NewestFinished>> {
 pub struct OpenCount {
     /// The issue's target — its repository when it names both; `None` for a row attached to neither.
     pub target: Option<ScanTarget>,
-    pub kind: String,
+    pub kind: Lenient<FindingType>,
     pub category: Option<String>,
     pub settled: bool,
     pub count: i64,
@@ -148,7 +149,7 @@ pub async fn open_counts(db: &Database, visible: &Visibility) -> Result<Vec<Open
     if visible.is_empty() {
         return Ok(Vec::new());
     }
-    let placed: Vec<&'static str> = vectispire_domain::issue::FindingType::ALL
+    let placed: Vec<&'static str> = FindingType::ALL
         .iter()
         .filter(|t| category_of(**t).is_some())
         .map(|t| t.wire_name())
@@ -185,7 +186,7 @@ pub async fn open_counts(db: &Database, visible: &Visibility) -> Result<Vec<Open
         .into_iter()
         .map(|row| OpenCount {
             target: ScanTarget::of_columns(row.repo_id, row.container_id),
-            kind: row.kind,
+            kind: Lenient::read(row.kind),
             category: row.category,
             settled: row.settled != 0,
             count: row.count,
@@ -519,7 +520,7 @@ impl From<ReviewRow> for StoredReview {
             inputs: row.inputs,
             evidence_identifiers: row.evidence_identifiers,
             response: row.response,
-            status: row.status,
+            status: Lenient::read(row.status),
             error: row.error,
             created_at: Instant::from(row.created_at),
             deadline_at: row.deadline_at.map(Instant::from),

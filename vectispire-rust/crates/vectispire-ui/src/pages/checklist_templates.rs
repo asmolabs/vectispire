@@ -25,6 +25,7 @@ use crate::session::use_session;
 use dioxus::prelude::*;
 use serde_json::Value;
 use std::collections::BTreeMap;
+use vectispire_domain::checklists::answers::TemplateVersionStatus;
 use vectispire_domain::checklists::items::EvidenceKind;
 use vectispire_domain::checklists::layout::{Column, HeaderField};
 use vectispire_domain::checklists::rule::{Kind, Rule};
@@ -37,17 +38,18 @@ use vectispire_domain::checklists::views::{
 };
 use vectispire_domain::checklists::{Cause, UnrenderableCell};
 use vectispire_domain::settings::{Catalogue, Setting};
+use vectispire_kernel::lenient::Lenient;
 
 // ---------------------------------------------------------------------------------------------- words
 
 /// A version's status in words; one this interface does not know is shown as sent.
 #[must_use]
-pub fn status_words(lang: Lang, status: &str) -> String {
-    match status {
-        "draft" => Words::TStatusDraft.get(lang).to_owned(),
-        "published" => Words::TStatusPublished.get(lang).to_owned(),
-        "retired" => Words::TStatusRetired.get(lang).to_owned(),
-        other => other.to_owned(),
+pub fn status_words(lang: Lang, status: &Lenient<TemplateVersionStatus>) -> String {
+    match status.known() {
+        Some(TemplateVersionStatus::Draft) => Words::TStatusDraft.get(lang).to_owned(),
+        Some(TemplateVersionStatus::Published) => Words::TStatusPublished.get(lang).to_owned(),
+        Some(TemplateVersionStatus::Retired) => Words::TStatusRetired.get(lang).to_owned(),
+        None => status.to_string(),
     }
 }
 
@@ -442,7 +444,9 @@ pub fn evidence_changes(
                 _ => return Err(item.item_key.clone()),
             },
         };
-        if edit.kind.wire_name() == item.evidence_kind && months == item.evidence_validity_months {
+        if EvidenceKind::from_wire(&item.evidence_kind) == Some(edit.kind)
+            && months == item.evidence_validity_months
+        {
             continue;
         }
         changes.push(EvidenceLine {
@@ -1036,7 +1040,10 @@ pub fn ChecklistTemplates() -> Element {
             draft.set(Some(LayoutDraft::of(&p)));
         }
     });
-    let editable = writes && summary.as_ref().is_some_and(|v| v.status == "draft");
+    let editable = writes
+        && summary
+            .as_ref()
+            .is_some_and(|v| v.status.is(TemplateVersionStatus::Draft));
     let items_editable = editable && summary.as_ref().is_some_and(|v| v.has_layout);
     let authors = summary
         .as_ref()
@@ -1309,7 +1316,7 @@ pub fn ChecklistTemplates() -> Element {
                     h3 { {fill(Words::TItemsTitle.get(l), &[("count", &view.items.len().to_string())])} }
                     if items_editable {
                         p { class: "muted", {Words::TEvidenceExplain.get(l)} }
-                    } else if summary.status == "draft" {
+                    } else if summary.status.is(TemplateVersionStatus::Draft) {
                         p { class: "muted", {Words::TRulesReadOnly.get(l)} }
                     }
                     ItemsTable { lang: l, items: view.items.clone(), editable: items_editable,
@@ -1421,7 +1428,7 @@ pub fn ChecklistTemplates() -> Element {
                                             let write = write.clone();
                                             move |_| write(act, if act == Act::Publish { Write::Publish } else { Write::Retire })
                                         },
-                                        {match act { Act::Publish => fill(Words::TPublishBtn.get(l), &[("revision", &revision.to_string())]), _ if summary.status == "draft" => Words::TSetAsideBtn.get(l).to_owned(), _ => Words::TRetireBtn.get(l).to_owned() }} }
+                                        {match act { Act::Publish => fill(Words::TPublishBtn.get(l), &[("revision", &revision.to_string())]), _ if summary.status.is(TemplateVersionStatus::Draft) => Words::TSetAsideBtn.get(l).to_owned(), _ => Words::TRetireBtn.get(l).to_owned() }} }
                                     button { r#type: "button", onclick: move |_| confirming.set(None), {Words::CommonCancel.get(l)} }
                                 }
                             }

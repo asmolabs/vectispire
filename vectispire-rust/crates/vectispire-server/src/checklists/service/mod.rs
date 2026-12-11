@@ -323,7 +323,7 @@ fn measured_line(
     MeasuredLine {
         item_id: line.item.id,
         position: u32::try_from(line.item.position).unwrap_or(0),
-        answer: answer.map(|a| a.value.clone()),
+        answer: answer.map(|a| a.value.to_string()),
         outcome: line.measurement.outcome.wire_name().to_owned(),
         reason: line.measurement.reason.map(|r| r.wire_name().to_owned()),
         submitted_outcome: submitted.map(|m| m.outcome.clone()),
@@ -344,7 +344,7 @@ pub async fn view(
     let answers_rows = store::answers(ctx.db, checklist.id).await?;
     let evidence = store::evidence(ctx.db, checklist.id).await?;
     let today = ctx.today();
-    let draft = checklist.status == ChecklistStatus::Draft.wire_name();
+    let draft = checklist.status.is(ChecklistStatus::Draft);
     let measured = if draft {
         outcomes(&measure(ctx, project, &items).await?)
     } else {

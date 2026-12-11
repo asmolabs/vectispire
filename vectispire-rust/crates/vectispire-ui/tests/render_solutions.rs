@@ -9,6 +9,7 @@ use vectispire_domain::solution_tree::{
     ComponentTarget, InventoryWire, MergedComponentView, OpenIssues, ProjectDetail, ProjectNode,
     SolutionNode, SolutionRef, SolutionTree, TargetInventoryView, TargetRef, Unfiled,
 };
+use vectispire_domain::target::TargetKind;
 use vectispire_kernel::instant::Instant;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{
@@ -186,7 +187,7 @@ fn a_project_page_names_its_solution_and_says_an_incomplete_inventory_is_incompl
 
     let targets = vec![
         TargetInventoryView {
-            kind: "repository".into(),
+            kind: TargetKind::Repository,
             id: 4,
             name: "shop-api".into(),
             scan_id: None,
@@ -195,7 +196,7 @@ fn a_project_page_names_its_solution_and_says_an_incomplete_inventory_is_incompl
             component_count: 0,
         },
         TargetInventoryView {
-            kind: "container".into(),
+            kind: TargetKind::Container,
             id: 9,
             name: "nginx:1.27".into(),
             scan_id: None,
@@ -217,7 +218,7 @@ fn a_project_page_names_its_solution_and_says_an_incomplete_inventory_is_incompl
             purl: None,
             kind: Some("library".into()),
             targets: vec![ComponentTarget {
-                kind: "repository".into(),
+                kind: TargetKind::Repository,
                 id: 4,
                 name: "shop-api".into(),
             }],

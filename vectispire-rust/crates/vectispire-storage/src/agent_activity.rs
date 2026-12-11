@@ -4,8 +4,10 @@
 
 use crate::{Database, Result, on};
 use vectispire_domain::agent_activity::{ActiveScan, LastDay, WaitingScans};
+use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::target_names::TargetNames;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 
 /// An agent's row, its key still to be judged by whoever holds the key reader.
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -43,7 +45,8 @@ pub async fn agents(db: &Database) -> Result<Vec<AgentRow>> {
 #[derive(sqlx::FromRow)]
 struct ScanRow {
     id: i64,
-    status: String,
+    #[sqlx(try_from = "String")]
+    status: Lenient<ScanStatus>,
     repo_id: Option<i64>,
     container_id: Option<i64>,
     branch: Option<String>,
@@ -67,7 +70,7 @@ pub async fn active_scans(db: &Database, names: &TargetNames) -> Result<Vec<Acti
         .into_iter()
         .map(|row| ActiveScan {
             id: row.id,
-            scanning: row.status == "scanning",
+            scanning: row.status.is(ScanStatus::Scanning),
             target_name: match (row.repo_id, row.container_id) {
                 (Some(id), _) => names.repositories.get(&id).cloned(),
                 (None, Some(id)) => names.containers.get(&id).cloned(),

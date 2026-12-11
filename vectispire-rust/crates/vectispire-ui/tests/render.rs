@@ -137,7 +137,7 @@ fn the_policy_table_reads_the_rules_in_both_languages() {
 
     fn row() -> GatePolicyView {
         GatePolicyView {
-            kind: "global".into(),
+            kind: vectispire_domain::api::PolicyKind::Global,
             target_id: None,
             target_name: None,
             version: 3,
@@ -410,7 +410,10 @@ fn the_triage_form_opens_a_request_on_what_was_asked() {
         (
             draft.status.as_str(),
             draft.days.as_str(),
-            draft.requested.as_deref()
+            draft
+                .requested
+                .as_ref()
+                .map(vectispire_kernel::lenient::Lenient::as_str)
         ),
         ("will_not_fix", "90", Some("will_not_fix"))
     );
@@ -444,7 +447,7 @@ fn the_triage_form_opens_a_request_on_what_was_asked() {
 
     // "Not affected" asks for its justification, and cannot be sent without one.
     let dismissal = TriageDraft {
-        status: "not_affected".to_owned(),
+        status: "not_affected".into(),
         ..TriageDraft::fresh()
     };
     assert!(!dismissal.submittable());

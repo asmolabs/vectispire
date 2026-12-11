@@ -53,7 +53,7 @@ async fn view(ctx: &Context<'_>, project: &Project, detailed: bool) -> Outcome<C
             profiles: Vec::new(),
         });
     };
-    let draft = latest.status == ChecklistStatus::Draft.wire_name();
+    let draft = latest.status.is(ChecklistStatus::Draft);
     let lines = store::items(ctx.db, latest.template_version_id).await?;
     let answers_rows = store::answers(ctx.db, latest.id).await?;
     let current = current_answers(&answers_rows);

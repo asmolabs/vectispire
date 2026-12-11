@@ -273,7 +273,7 @@ pub async fn answer_as_measured(
                 outcome: found.outcome.wire_name().to_owned(),
                 no_data_reason: found.reason.map(|r| r.wire_name().to_owned()),
                 evidence_digest: digest,
-                answer: answer.map(|a| a.value.clone()),
+                answer: answer.map(|a| a.value.to_string()),
             }),
         }
     }
@@ -371,7 +371,7 @@ pub async fn confirm(
         // Checked again under the new version's words: a "not applicable" it does not offer is answered
         // again, never confirmed into the revision.
         let given = GivenAnswer::new(
-            ChecklistAnswer::parse(Some(&carried.value))?,
+            ChecklistAnswer::parse(Some(carried.value.as_str()))?,
             carried.comment.as_deref(),
             &words,
         )?;

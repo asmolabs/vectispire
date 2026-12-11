@@ -13,6 +13,7 @@ use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::jackson_json::to_jackson_pretty_string;
+use vectispire_kernel::lenient::Lenient;
 use vectispire_kernel::wire_enum;
 
 /// A row of `t_api_endpoint`, as stored.
@@ -26,7 +27,7 @@ pub struct StoredEndpoint {
     pub auth_required: bool,
     pub auth_type: Option<String>,
     /// As stored — a value no `ApiVisibility` spells is kept as it is, and counted as neither.
-    pub visibility: String,
+    pub visibility: Lenient<ApiVisibility>,
     pub file_path: Option<String>,
     pub line_number: Option<i32>,
     pub framework: Option<String>,
@@ -74,7 +75,7 @@ pub struct EndpointView {
     pub path: String,
     pub auth_required: bool,
     pub auth_type: Option<String>,
-    pub visibility: String,
+    pub visibility: Lenient<ApiVisibility>,
     pub file_path: Option<String>,
     pub line_number: Option<i32>,
     pub framework: Option<String>,
@@ -135,11 +136,11 @@ impl RepositoryApis {
             total_endpoints: kept.len(),
             public_endpoints: kept
                 .iter()
-                .filter(|e| e.visibility == ApiVisibility::Public.wire_name())
+                .filter(|e| e.visibility.is(ApiVisibility::Public))
                 .count(),
             internal_endpoints: kept
                 .iter()
-                .filter(|e| e.visibility == ApiVisibility::Internal.wire_name())
+                .filter(|e| e.visibility.is(ApiVisibility::Internal))
                 .count(),
             unauthenticated_endpoints: kept.iter().filter(|e| !e.auth_required).count(),
             // Every endpoint is a shadow one, contracts or not: with none, every endpoint is undeclared.
@@ -223,7 +224,7 @@ impl GlobalAttackSurface {
             .iter()
             .filter(|e| {
                 !e.auth_required
-                    && (is_sensitive(&e.path) || e.visibility == ApiVisibility::Public.wire_name())
+                    && (is_sensitive(&e.path) || e.visibility.is(ApiVisibility::Public))
             })
             .cloned()
             .collect();
@@ -443,7 +444,7 @@ mod tests {
             path: path.to_owned(),
             auth_required: false,
             auth_type: None,
-            visibility: "PUBLIC".to_owned(),
+            visibility: ApiVisibility::Public.into(),
             file_path: Some("src/App.java".to_owned()),
             line_number: Some(3),
             framework: None,

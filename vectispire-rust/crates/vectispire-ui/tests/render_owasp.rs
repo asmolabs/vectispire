@@ -9,7 +9,7 @@ use dioxus::prelude::*;
 use std::collections::BTreeMap;
 use vectispire_domain::advisor::{Advice, RemediationAdvice, VexSuggestion};
 use vectispire_domain::owasp::coverage::{self, DeclaredGrid, Evidence, Measurement, OwaspScope};
-use vectispire_domain::owasp::review::{Report, StoredReview};
+use vectispire_domain::owasp::review::{Report, ReviewStatus, StoredReview};
 use vectispire_domain::owasp::weekly::{self, Flow};
 use vectispire_domain::target::ScanTarget;
 use vectispire_kernel::ids::ContainerId;
@@ -47,7 +47,7 @@ fn report() -> Report {
         inputs: Some("=== DATA ===".into()),
         evidence_identifiers: Some("[\"CVE-1\"]".into()),
         response: Some("## A06 — Components\n<script>alert(1)</script> **bold**\n| a | b |\n|---|---|\n| 1 | 2 |".into()),
-        status: "completed".into(),
+        status: ReviewStatus::Completed.into(),
         error: None,
         created_at: at("2026-06-01T10:00:00Z"),
         deadline_at: None,

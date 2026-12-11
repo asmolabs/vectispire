@@ -126,9 +126,12 @@ pub async fn open(
             ))
         })?;
     if version.status() != Some(TemplateVersionStatus::Published) {
-        return Err(
-            decisions::version_not_published(ordinal, &template.slug, &version.status).into(),
-        );
+        return Err(decisions::version_not_published(
+            ordinal,
+            &template.slug,
+            version.status.as_str(),
+        )
+        .into());
     }
     let latest = store::latest(ctx.db, project.id).await?;
     decisions::require_openable(
@@ -204,7 +207,7 @@ pub async fn reopen(
     let signed = require_revision(ctx, project, number).await?;
     let seen = revision::require_edition(request.edition)?;
     // Read only once the status allows a reopening, as the refusals' order has it.
-    let latest = if signed.status == ChecklistStatus::SignedOff.wire_name() {
+    let latest = if signed.status.is(ChecklistStatus::SignedOff) {
         store::latest(ctx.db, project.id).await?
     } else {
         None

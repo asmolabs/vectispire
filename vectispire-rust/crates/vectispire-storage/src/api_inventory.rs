@@ -6,6 +6,7 @@ use crate::{Database, Result, on};
 use vectispire_domain::api_inventory::{ContractView, StoredEndpoint};
 use vectispire_kernel::ids::RepositoryId;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 
 #[derive(sqlx::FromRow)]
 struct EndpointRow {
@@ -74,7 +75,7 @@ pub async fn endpoints(db: &Database, repository: RepositoryId) -> Result<Vec<St
             path: row.path,
             auth_required: crate::flag(row.auth_required),
             auth_type: row.auth_type,
-            visibility: row.visibility,
+            visibility: Lenient::read(row.visibility),
             file_path: row.file_path,
             line_number: row.line_number,
             framework: row.framework,

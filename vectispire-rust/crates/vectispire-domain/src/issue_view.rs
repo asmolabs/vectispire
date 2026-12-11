@@ -6,7 +6,7 @@
 use crate::issue::{FindingType, IssueState, Severity, TriageStatus};
 use crate::scan::ScanStatus;
 use crate::sla::{RemediationSla, SlaState};
-use crate::target::ScanTarget;
+use crate::target::{ScanTarget, TargetKind};
 use crate::target_names::TargetNames;
 use serde::{Deserialize, Serialize};
 use vectispire_kernel::instant::Instant;
@@ -79,11 +79,11 @@ impl IssueView {
 
     /// `targetKind`: `container` when the image column is set, `repository` otherwise — the page's rule
     /// (`TargetNaming.Names.kindOf`), which reads the image column where the detail reads the repository's.
-    fn kind_by_container(&self) -> &'static str {
+    const fn kind_by_container(&self) -> TargetKind {
         if self.container_id.is_some() {
-            "container"
+            TargetKind::Container
         } else {
-            "repository"
+            TargetKind::Repository
         }
     }
 }
@@ -94,7 +94,7 @@ impl IssueView {
 pub struct BacklogEntry {
     #[serde(flatten)]
     pub issue: IssueView,
-    pub target_kind: String,
+    pub target_kind: TargetKind,
     pub target_name: String,
     pub sla_due_at: Option<Instant>,
     pub sla_state: Option<SlaState>,
@@ -114,7 +114,7 @@ impl BacklogEntry {
             now,
         );
         Self {
-            target_kind: issue.kind_by_container().to_owned(),
+            target_kind: issue.kind_by_container(),
             target_name: names.of(issue.repo_id, issue.container_id),
             sla_due_at: assessment.map(|a| a.due_at),
             sla_state: assessment.map(|a| a.state),
@@ -171,7 +171,7 @@ pub struct TriageDecision {
 pub struct IssueDetail {
     #[serde(flatten)]
     pub issue: IssueView,
-    pub target_kind: String,
+    pub target_kind: TargetKind,
     pub target_name: String,
     pub sightings: Vec<Sighting>,
     pub decisions: Vec<TriageDecision>,
@@ -188,12 +188,12 @@ impl IssueDetail {
         // The detail's rule reads the repository column, where the page's reads the image's: the two
         // differ only on a row naming both, which no producer writes.
         let target_kind = if issue.repo_id.is_some() {
-            "repository"
+            TargetKind::Repository
         } else {
-            "container"
+            TargetKind::Container
         };
         Self {
-            target_kind: target_kind.to_owned(),
+            target_kind,
             target_name: names.of(issue.repo_id, issue.container_id),
             sightings,
             decisions,

@@ -174,7 +174,11 @@ fn every_assessment_is_the_jvm_s_to_the_byte() {
             );
             let (_, average, status) = target_scores(&evaluations);
             diffs.eq("targetScores.average", average, case.target_scores.average);
-            diffs.eq("targetScores.status", status, &case.target_scores.status);
+            diffs.eq(
+                "targetScores.status",
+                status.wire_name(),
+                &case.target_scores.status,
+            );
         },
     );
     assert_eq!(ran, 450);

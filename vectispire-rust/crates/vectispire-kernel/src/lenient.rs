@@ -66,6 +66,19 @@ impl<T> From<T> for Lenient<T> {
     }
 }
 
+/// A column read as text, typed once where the row is read (`#[sqlx(try_from = "String")]`).
+impl<T: WireEnum> From<String> for Lenient<T> {
+    fn from(stored: String) -> Self {
+        Self::read(stored)
+    }
+}
+
+impl<T: WireEnum> From<&str> for Lenient<T> {
+    fn from(stored: &str) -> Self {
+        Self::read(stored)
+    }
+}
+
 impl<T: WireEnum> fmt::Display for Lenient<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
@@ -110,6 +123,12 @@ mod tests {
             assert_eq!(json, serde_json::to_string(stored).expect("json"));
             let back: Lenient<Severity> = serde_json::from_str(&json).expect("read");
             assert_eq!(back, read, "round trip of {stored:?}");
+        }
+        // A column read as text (`#[sqlx(try_from = "String")]`) is the same reading, owned or borrowed.
+        for stored in ["high", "HIGH", ""] {
+            let read: Lenient<Severity> = Lenient::read(stored);
+            assert_eq!(Lenient::<Severity>::from(stored.to_owned()), read);
+            assert_eq!(Lenient::<Severity>::from(stored), read);
         }
         let known: Lenient<Severity> = serde_json::from_str("\"critical\"").expect("read");
         assert!(known.is(Severity::Critical));

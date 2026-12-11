@@ -164,7 +164,7 @@ fn measurement(reading: &Reading, counts: &[&OpenCount], exclude_settled: bool) 
     let mut open_by_type: BTreeMap<FindingType, i64> = BTreeMap::new();
     let mut open_by_category: BTreeMap<String, i64> = BTreeMap::new();
     for row in counts.iter().filter(|r| !(exclude_settled && r.settled)) {
-        let Some(kind) = FindingType::from_wire(&row.kind) else {
+        let Some(kind) = row.kind.known() else {
             continue;
         };
         if category_of(kind).is_some() {
@@ -190,7 +190,7 @@ fn measurement(reading: &Reading, counts: &[&OpenCount], exclude_settled: bool) 
 fn unplaced(counts: &[&OpenCount]) -> i64 {
     let code: Vec<&&OpenCount> = counts
         .iter()
-        .filter(|r| !r.settled && r.kind == coverage::DECLARES_ITS_CATEGORY.wire_name())
+        .filter(|r| !r.settled && r.kind.is(coverage::DECLARES_ITS_CATEGORY))
         .collect();
     let mut by_category: BTreeMap<String, i64> = BTreeMap::new();
     for row in &code {
@@ -499,7 +499,7 @@ pub async fn write_report(
                 inputs: Some(digest),
                 evidence_identifiers: Some(identifiers),
                 response,
-                status: status.wire_name().to_owned(),
+                status: status.into(),
                 error,
                 created_at: now,
                 deadline_at: None,

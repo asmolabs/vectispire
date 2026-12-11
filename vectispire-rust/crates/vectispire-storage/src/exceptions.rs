@@ -9,6 +9,7 @@ use crate::{Database, Result, on};
 use vectispire_domain::exceptions::{
     Applied, Change, DECISIONS, ExceptedIssue, HistoryEntry, RegisterCounts, ReviewDecision,
 };
+use vectispire_domain::issue::TriageStatus;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::target::ScanTarget;
 use vectispire_domain::target_names::TargetNames;
@@ -225,7 +226,11 @@ pub async fn review(
         };
         if expiry != Change::Kept
             || clears_request
-            || Some(to.wire_name()) != held.triage_status.as_deref()
+            || held
+                .triage_status
+                .as_deref()
+                .and_then(TriageStatus::from_wire)
+                != Some(to)
         {
             let request_clause = if clears_request {
                 ", triage_requested_status = null"

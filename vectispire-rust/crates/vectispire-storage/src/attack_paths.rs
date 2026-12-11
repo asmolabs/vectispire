@@ -14,6 +14,7 @@ use vectispire_domain::issue::TriageStatus;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::visibility::Visibility;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 
 const BATCH: usize = 1_000;
 
@@ -152,7 +153,7 @@ pub async fn inventories(
                     path: row.path,
                     auth_required: crate::flag(row.auth_required),
                     auth_type: row.auth_type,
-                    visibility: row.visibility,
+                    visibility: Lenient::read(row.visibility),
                     file_path: row.file_path,
                     line_number: row.line_number,
                     framework: row.framework,

@@ -1497,10 +1497,11 @@ pub fn plan(inputs: &PlanInputs<'_>, request: &ImportRequest) -> Result<Plan, Fo
                 .collect(),
             default_interval_days: inputs.estate.default_interval_days,
             visibility_mode: if inputs.estate.everyone_sees_everything {
-                "everyone"
+                crate::visibility::VisibilityMode::Everyone
             } else {
-                "assigned"
+                crate::visibility::VisibilityMode::Assigned
             }
+            .wire_name()
             .to_owned(),
             first_scans,
         },

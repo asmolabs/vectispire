@@ -11,11 +11,80 @@
 #
 # The same in CI (.github/workflows/rust.yml) and on a machine, so a red run reproduces locally. The
 # containers are this script's own (`vectispire-rust-test-*`): it never touches another database.
+#
+# **Each run's databases carry the run's name** (`storage::fixtures::database_name`): two campaigns on one
+# server — two sessions, a session and CI — used to drop and recreate each other's databases under their
+# feet, with fixed names. The run is VECTISPIRE_TEST_RUN, fourteen hex digits: its start in Unix seconds,
+# then six of its own. At its end the script drops the run's databases (kept with VECTISPIRE_TEST_KEEP=1,
+# to look at a failure); at its start it drops those of runs started more than STALE_HOURS ago — a run
+# killed before its own cleanup. Both are strictly `vectispire_rust_…_z<run>`: the migrated templates
+# (named by their content and shared, unsuffixed), `flyway_oracle` and every other database are left alone.
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
 migrations="$here/crates/vectispire-storage/java-flyway"
 mode="${1:?usage: test-databases.sh mysql|mysql84|postgres17|postgres19|cross}"
 shift
+
+# Long enough for the slowest campaign this machine runs (about two hours on MySQL) to finish with room.
+STALE_HOURS=6
+if [ -z "${VECTISPIRE_TEST_RUN:-}" ]; then
+  VECTISPIRE_TEST_RUN="$(printf '%08x' "$(date +%s)")$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"
+fi
+case "$VECTISPIRE_TEST_RUN" in
+  *[!0-9a-f]*) echo "test-databases.sh: VECTISPIRE_TEST_RUN must be fourteen lower-case hex digits" >&2; exit 2 ;;
+esac
+[ "${#VECTISPIRE_TEST_RUN}" -eq 14 ] || { echo "test-databases.sh: VECTISPIRE_TEST_RUN must be fourteen lower-case hex digits" >&2; exit 2; }
+export VECTISPIRE_TEST_RUN
+echo "test-databases.sh: run $VECTISPIRE_TEST_RUN"
+
+# The run's test databases on the server `$1` (a container of this script's), one per line: every
+# `vectispire_rust_…_z<14 hex>`, the run's own or another's.
+suffixed() {
+  case "$2" in
+    mysql) docker exec -e MYSQL_PWD=rust-test "$1" mysql -uroot -N -B \
+             -e "select schema_name from information_schema.schemata where schema_name like 'vectispire%'" ;;
+    *) docker exec "$1" psql -U postgres -At -c "select datname from pg_database where datname like 'vectispire%'" ;;
+  esac | grep -E '^vectispire_rust_[a-z0-9_]*_z[0-9a-f]{14}$' || true
+}
+
+# Drops the databases named on stdin, one statement each (PostgreSQL refuses `drop database` in a
+# transaction, which several statements in one `-c` would be).
+drop_named() {
+  case "$2" in
+    mysql) sed 's/.*/drop database if exists `&`;/' | docker exec -i -e MYSQL_PWD=rust-test "$1" mysql -uroot ;;
+    *) sed 's/.*/drop database if exists "&" with (force);/' | docker exec -i "$1" psql -U postgres -q >/dev/null ;;
+  esac
+}
+
+# The databases of runs that started more than STALE_HOURS ago — never this run's, never an unsuffixed one.
+sweep_stale() {
+  oldest=$(( $(date +%s) - STALE_HOURS * 3600 ))
+  stale="$(suffixed "$1" "$2" | while read -r database; do
+    run="${database##*_z}"
+    started=$((0x$(printf '%s' "$run" | cut -c1-8)))
+    if [ "$run" != "$VECTISPIRE_TEST_RUN" ] && [ "$started" -lt "$oldest" ]; then echo "$database"; fi
+  done)"
+  if [ -n "$stale" ]; then
+    echo "test-databases.sh: dropping $(printf '%s\n' "$stale" | wc -l | tr -d ' ') databases of runs older than ${STALE_HOURS}h on $1"
+    printf '%s\n' "$stale" | drop_named "$1" "$2"
+  fi
+}
+
+# Every server this run prepared, `container:vendor`, and the run's own databases dropped there at exit
+# — a failure's included, unless VECTISPIRE_TEST_KEEP is set.
+prepared=""
+finish() {
+  status=$?
+  if [ -z "${VECTISPIRE_TEST_KEEP:-}" ]; then
+    for server in $prepared; do
+      suffixed "${server%%:*}" "${server##*:}" | grep -E "_z${VECTISPIRE_TEST_RUN}\$" | drop_named "${server%%:*}" "${server##*:}" || true
+    done
+  fi
+  exit "$status"
+}
+trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # Starts the server `$1` names (or reuses the one this script started before), migrates its
 # `flyway_oracle` with the real Flyway, and leaves its test URL in `$url`.
@@ -85,6 +154,8 @@ done
 sleep 2
 docker exec "$name" sh -c "$create"
 [ -z "${tune:-}" ] || docker exec "$name" sh -c "$tune" >/dev/null 2>&1
+prepared="$prepared $name:$vendor"
+sweep_stale "$name" "$vendor"
 
 # MigrationDialect's placeholders, one argument each.
 if [ "$vendor" = mysql ]; then

@@ -263,7 +263,7 @@ pub async fn measurements(
     if live {
         for line in measure(ctx, project, &bound).await? {
             let answer = current.get(&line.item.id).copied();
-            let value = answer.and_then(|a| ChecklistAnswer::from_wire(&a.value));
+            let value = answer.and_then(|a| a.value.known());
             let row = line.stored(MeasurementPurpose::Read, &actor.username, answer, value);
             stored.insert(
                 line.item.id,
@@ -297,13 +297,13 @@ pub async fn measurements(
             let answer = current.get(&item.id);
             let measurement = stored.get(&item.id);
             let outcome = measurement.and_then(|m| MeasurementOutcome::from_wire(&m.outcome));
-            let value = answer.and_then(|a| ChecklistAnswer::from_wire(&a.value));
+            let value = answer.and_then(|a| a.value.known());
             MeasuredLineView {
                 item_id: item.id,
                 position: item.position,
                 item_key: item.item_key.clone(),
                 rule: item.rule_view(),
-                answer: answer.map(|a| a.value.clone()),
+                answer: answer.map(|a| a.value.to_string()),
                 answer_id: answer.map(|a| a.id),
                 measurement: measurement.map(MeasurementView::from),
                 at_submission: at_submission.get(&item.id).map(MeasurementView::from),
@@ -324,7 +324,7 @@ pub async fn measurements(
                         .map(EvidenceRow::facts)
                         .collect();
                     let facts = answer.map(|a| AnswerFacts {
-                        value: ChecklistAnswer::from_wire(&a.value).unwrap_or(ChecklistAnswer::Yes),
+                        value: a.value.known().unwrap_or(ChecklistAnswer::Yes),
                         comment: a.comment.as_deref(),
                         needs_confirmation: a.needs_confirmation,
                     });

@@ -183,7 +183,7 @@ pub fn reconcile(
     let framework = evaluation.framework;
     let by_control: HashMap<&str, &Declaration> = declarations
         .iter()
-        .filter(|d| d.framework == framework.wire_name())
+        .filter(|d| Framework::from_wire(&d.framework) == Some(framework))
         .map(|d| (d.control_id.as_str(), d))
         .collect();
     let measured: HashMap<&str, Status> = evaluation

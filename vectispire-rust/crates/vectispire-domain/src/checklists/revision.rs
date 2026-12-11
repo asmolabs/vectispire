@@ -68,7 +68,7 @@ pub fn require_status(
     cause: Cause,
     act: &str,
 ) -> Result<(), Conflict> {
-    if checklist.status == wanted.wire_name() {
+    if checklist.status.is(wanted) {
         return Ok(());
     }
     Err(Conflict::new(
@@ -323,8 +323,7 @@ pub fn carry(
         if let Some(answer) = current.get(&source.id) {
             let confirm = changed
                 || answer.needs_confirmation
-                || (answer.value == ChecklistAnswer::NotApplicable.wire_name()
-                    && !offers_not_applicable);
+                || (answer.value.is(ChecklistAnswer::NotApplicable) && !offers_not_applicable);
             carried.answers.push(CarriedAnswer {
                 source: (*answer).clone(),
                 item_id: target.id,

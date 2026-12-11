@@ -25,12 +25,14 @@ use vectispire_domain::account_requests::{
 use vectispire_domain::role::Role;
 use vectispire_domain::triage::FourEyes;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 
 #[derive(sqlx::FromRow)]
 struct Row {
     id: i64,
     kind: String,
-    status: String,
+    #[sqlx(try_from = "String")]
+    status: Lenient<RequestStatus>,
     account_id: Option<i64>,
     username: String,
     email: Option<String>,
@@ -464,10 +466,10 @@ async fn lock_pending(
     });
     Ok(match row {
         None => Err(DecisionRefusal::NotFound),
-        Some(row) if row.status != RequestStatus::Pending.wire_name() => {
+        Some(row) if !row.status.is(RequestStatus::Pending) => {
             Err(DecisionRefusal::AlreadyDecided {
                 by: row.decided_by.clone().unwrap_or_default(),
-                status: row.status,
+                status: row.status.to_string(),
             })
         }
         Some(row) => Ok(row),
@@ -708,7 +710,8 @@ async fn change_approved(
     let Some((before, others)) = lock_account(tx, account).await? else {
         return Ok(Err(DecisionRefusal::AccountGone));
     };
-    if request.held_role.as_deref() != Some(before.role.wire_name()) {
+    // A held role this version cannot read is not the account's role: stale, as a moved one is.
+    if request.held_role.as_deref().and_then(Role::from_wire) != Some(before.role) {
         return Ok(Err(DecisionRefusal::RoleMoved(before.username)));
     }
     let requested = role(request.id, request.requested_role.as_deref())?;

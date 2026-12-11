@@ -193,7 +193,7 @@ impl From<&IssueRecord> for ExportableIssue {
             link: row.link.clone(),
             description: row.description.clone(),
             // `equals`, not `equalsIgnoreCase`: the per-target documents read the state exactly.
-            resolved: row.state == IssueState::Resolved.wire_name(),
+            resolved: IssueState::from_wire(&row.state) == Some(IssueState::Resolved),
             // An unreadable triage is under review, never a dismissal.
             triage_status: TriageStatus::lenient(&row.triage_status)
                 .unwrap_or(TriageStatus::UnderReview),

@@ -14,7 +14,7 @@ use vectispire_domain::gate::Observation;
 use vectispire_domain::issue::FindingType;
 use vectispire_domain::rules::Language;
 use vectispire_domain::scan::ScanStatus;
-use vectispire_domain::scan_view::examined_types;
+use vectispire_domain::scan_view::examined_set;
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::text::java_trim;
 
@@ -236,9 +236,8 @@ pub async fn repository_evidence(db: &Database) -> Result<Vec<RepositoryEvidence
             RepositoryEvidence {
                 examined,
                 examined_code: examined
-                    && examined_types(row.examined_types.as_deref()).is_some_and(|types| {
-                        types.iter().any(|t| t == FindingType::Sast.wire_name())
-                    }),
+                    && examined_set(row.examined_types.as_deref())
+                        .is_some_and(|types| types.contains(&FindingType::Sast)),
                 detected: languages(row.detected_languages.as_deref()),
                 analysed_by_rules: languages(row.sast_languages.as_deref()),
             }

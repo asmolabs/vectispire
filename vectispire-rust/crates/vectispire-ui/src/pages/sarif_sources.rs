@@ -133,7 +133,7 @@ pub fn usable_keys(keys: &[ApiKeySummary], kinds: &[SourceKind]) -> Vec<ApiKeySu
         .filter(|key| {
             kinds
                 .iter()
-                .all(|kind| key.scopes.iter().any(|s| s == kind.scope().wire_name()))
+                .all(|kind| key.scopes.iter().any(|s| s.is(kind.scope())))
         })
         .cloned()
         .collect()

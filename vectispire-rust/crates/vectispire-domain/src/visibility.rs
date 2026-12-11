@@ -7,6 +7,29 @@
 
 use crate::target::ScanTarget;
 use std::collections::BTreeSet;
+use vectispire_kernel::wire_enum;
+
+wire_enum! {
+    /// `target_visibility`: what a non-administrator sees — Java's `VisibilityMode`.
+    pub enum VisibilityMode {
+        /// Every signed-in account sees every target.
+        Everyone => "everyone",
+        /// An account sees the targets granted to it, and nothing without a grant.
+        Assigned => "assigned",
+    }
+}
+
+impl VisibilityMode {
+    /// `VisibilityMode.of`: trimmed and case-folded, and **anything but `everyone`** — a typo, an empty value
+    /// — partitions: an unreadable setting never opens the estate.
+    #[must_use]
+    pub fn of(setting: &str) -> Self {
+        match Self::from_wire(&vectispire_kernel::text::java_trim(setting).to_lowercase()) {
+            Some(Self::Everyone) => Self::Everyone,
+            Some(Self::Assigned) | None => Self::Assigned,
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Visibility {
@@ -87,6 +110,31 @@ impl Visibility {
 mod tests {
     use super::*;
     use vectispire_kernel::ids::{ContainerId, RepositoryId};
+
+    #[test]
+    fn only_everyone_opens_the_estate_and_anything_unreadable_partitions() {
+        for everyone in ["everyone", " Everyone\t", "EVERYONE"] {
+            assert_eq!(
+                VisibilityMode::of(everyone),
+                VisibilityMode::Everyone,
+                "{everyone:?}"
+            );
+        }
+        for assigned in [
+            "assigned",
+            "",
+            "everyone,",
+            "every one",
+            "everybody",
+            "\u{a0}everyone",
+        ] {
+            assert_eq!(
+                VisibilityMode::of(assigned),
+                VisibilityMode::Assigned,
+                "{assigned:?}"
+            );
+        }
+    }
 
     #[test]
     fn intersection_narrows_and_everything_is_neutral() {

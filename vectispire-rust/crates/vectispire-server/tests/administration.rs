@@ -1397,6 +1397,136 @@ async fn grants_and_teams_change_what_a_member_sees() {
     );
 }
 
+/// **`GET /api-keys` pages in the statement** — the agents' keys left out before `limit`/`offset`, so no page
+/// comes back short — and names the targets of the page's keys only. More keys than a page, agents' keys
+/// among them: every page is the slice of the whole list it was before, every member of each row as it was.
+#[tokio::test]
+async fn the_key_list_pages_past_the_agents_keys_as_one_list() {
+    let app = App::new("keys_paged").await;
+    let root = app.account("root", Role::Superuser).await;
+    let token = app.token("root").await;
+    let repository = fixtures::repository(&app.db, "https://git.example/org/app.git", "app")
+        .await
+        .expect("repo");
+    let container = fixtures::container(&app.db, "registry.example/app", "2.1")
+        .await
+        .expect("image");
+    for index in 0..13_i64 {
+        // One key in three an agent's, interleaved, so that a cut made before leaving them out would shift
+        // every page after the first.
+        let scopes = match index % 3 {
+            0 => "agent",
+            1 => "read,scan",
+            _ => " read , agent ",
+        };
+        let target = match index % 4 {
+            0 => Some(("repository", repository)),
+            1 => Some(("container", container)),
+            2 => Some(("repository", 999_999)),
+            _ => None,
+        };
+        let id = uuid::Uuid::new_v4().to_string();
+        let name = format!("key-{index:02}");
+        fixtures::owned_key(
+            &app.db,
+            &OwnedKey {
+                id: &id,
+                name: &name,
+                prefix: "zsk_xxxxxxxx",
+                hash: "x",
+                scopes,
+                owner: (index % 2 == 0).then_some(root),
+                target,
+                expires_at: (index == 4).then(|| now() - Duration::days(1)),
+            },
+            now() + Duration::minutes(index),
+        )
+        .await
+        .expect("key");
+    }
+    let whole = app.get("/api/v1/api-keys", &token).await;
+    assert_eq!(whole.status, StatusCode::OK, "{}", whole.text);
+    let rows = whole.body.as_array().expect("a list").clone();
+    let names: Vec<&str> = rows.iter().filter_map(|r| r["name"].as_str()).collect();
+    assert_eq!(
+        names,
+        ["key-10", "key-07", "key-04", "key-01"],
+        "newest first, no agent's key"
+    );
+    // The shape the screen reads, member for member.
+    let members: std::collections::BTreeSet<&str> = rows[0]
+        .as_object()
+        .expect("an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        members,
+        [
+            "createdAt",
+            "expired",
+            "expiresAt",
+            "id",
+            "lastUsedAt",
+            "name",
+            "owner",
+            "prefix",
+            "scopes",
+            "targetId",
+            "targetKind",
+            "targetLabel"
+        ]
+        .into_iter()
+        .collect()
+    );
+    let by_name = |name: &str| {
+        rows.iter()
+            .find(|r| r["name"] == name)
+            .expect("row")
+            .clone()
+    };
+    assert_eq!(
+        (
+            by_name("key-04")["targetKind"].clone(),
+            by_name("key-04")["targetLabel"].clone()
+        ),
+        (json!("repository"), json!("app"))
+    );
+    assert_eq!(by_name("key-04")["expired"], true);
+    assert_eq!(by_name("key-04")["owner"], "root");
+    assert_eq!(by_name("key-01")["targetLabel"], "registry.example/app:2.1");
+    assert_eq!(by_name("key-01")["owner"], Value::Null);
+    assert_eq!(
+        by_name("key-10")["targetLabel"],
+        "repository 999999 (deleted)"
+    );
+    assert_eq!(by_name("key-07")["targetKind"], Value::Null);
+    assert_eq!(by_name("key-07")["scopes"], json!(["read", "scan"]));
+
+    for limit in [1_usize, 2, 3] {
+        let mut paged = Vec::new();
+        for page in 0..=rows.len() / limit {
+            let reply = app
+                .get(
+                    &format!("/api/v1/api-keys?limit={limit}&offset={}", page * limit),
+                    &token,
+                )
+                .await;
+            assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+            let got = reply.body.as_array().expect("a page").clone();
+            let expected: Vec<Value> = rows
+                .iter()
+                .skip(page * limit)
+                .take(limit)
+                .cloned()
+                .collect();
+            assert_eq!(got, expected, "limit {limit}, page {page}");
+            paged.extend(got);
+        }
+        assert_eq!(paged, rows, "the pages, end to end, are the list");
+    }
+}
+
 /// A key is shown once, stored as its hash alone, works with its scopes for its account, and stops the
 /// moment it is revoked.
 #[tokio::test]

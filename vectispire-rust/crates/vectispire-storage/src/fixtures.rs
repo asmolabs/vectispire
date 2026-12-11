@@ -3,11 +3,93 @@
 //! a suite needs to tamper with a row, count one, or file a repository before the targets module
 //! creates them, and doing it here keeps `sqlx` out of the other crates' tests.
 
-use crate::{Database, Engine, Pool, Result, on};
+use crate::{Database, Engine, Pool, Result, StorageError, on};
+use std::sync::OnceLock;
 use vectispire_kernel::instant::Instant;
 
-/// Creates a database next to the one `url` names, empty, and connects to it.
+/// The environment variable a campaign names its run in (`scripts/test-databases.sh`).
+pub const RUN_VARIABLE: &str = "VECTISPIRE_TEST_RUN";
+/// What separates a test database's name from its run: `_z`, then the run.
+const RUN_MARK: &str = "_z";
+/// The longest name both engines keep whole: PostgreSQL truncates past 63 bytes — silently, so two long
+/// names would become one database — and MySQL refuses past 64.
+const LONGEST_NAME: usize = 63;
+
+/// This process's run: fourteen hex digits, the run's start in Unix seconds (eight) then six of its own.
+///
+/// **Every test database a suite creates carries it** ([`database_name`]): with fixed names, two campaigns —
+/// two sessions, or a session and CI — on one server dropped and recreated each other's databases under
+/// their feet, and the failures read as the code's. A campaign names its run in [`RUN_VARIABLE`] so that it
+/// can drop what the run created once it ends; a process started otherwise draws its own. The start in the
+/// name is what lets a later campaign drop the databases of one that died before its cleanup, hours on.
+/// The migrated templates are not suffixed: they are named by their migrations' content and shared, which
+/// is the point of them.
+///
+/// # Errors
+/// [`StorageError::Migration`] for a run named in the environment that is not fourteen lower-case hex
+/// digits — a name the cleanup would not recognise, and so would leak.
+pub fn run() -> Result<&'static str> {
+    static RUN: OnceLock<std::result::Result<String, String>> = OnceLock::new();
+    RUN.get_or_init(|| match std::env::var(RUN_VARIABLE) {
+        Ok(named) if is_run(&named) => Ok(named),
+        Ok(named) => Err(format!(
+            "{RUN_VARIABLE}={named:?} is not a run: fourteen lower-case hex digits, the start in Unix seconds then six of the run's own"
+        )),
+        Err(_) => Ok(drawn_run()),
+    })
+    .as_deref()
+    .map_err(|reason| StorageError::Migration(reason.clone()))
+}
+
+fn is_run(text: &str) -> bool {
+    text.len() == 14 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn drawn_run() -> String {
+    let started = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    // The pid tells two processes started in one second apart; the random draw, two pids reused.
+    let own = (u128::from(std::process::id()) ^ uuid::Uuid::new_v4().as_u128()) & 0x00ff_ffff;
+    format!("{:08x}{own:06x}", started & 0xffff_ffff)
+}
+
+/// The name this run gives the test database a suite calls `name`: `name`, `_z`, the [`run`]. A name too
+/// long to carry the suffix whole keeps its start and a digest of the rest, so that it stays distinct.
+///
+/// # Errors
+/// As [`run`].
+pub fn database_name(name: &str) -> Result<String> {
+    let suffix = format!("{RUN_MARK}{}", run()?);
+    if name.len() + suffix.len() <= LONGEST_NAME {
+        return Ok(format!("{name}{suffix}"));
+    }
+    let digest = fnv(0xcbf2_9ce4_8422_2325, name.as_bytes());
+    let digest = format!("_{:08x}", digest & 0xffff_ffff);
+    let keep = LONGEST_NAME - suffix.len() - digest.len();
+    let start: String = name
+        .chars()
+        .scan(0, |bytes, c| {
+            *bytes += c.len_utf8();
+            (*bytes <= keep).then_some(c)
+        })
+        .collect();
+    Ok(format!("{start}{digest}{suffix}"))
+}
+
+/// The URL of the test database a suite calls `name` on the server `url` names — what a suite hands a
+/// subprocess, or connects a second pool with.
+///
+/// # Errors
+/// As [`run`].
+pub fn database_url(url: &str, name: &str) -> Result<String> {
+    Ok(sibling(url, &database_name(name)?))
+}
+
+/// Creates a database next to the one `url` names, empty, and connects to it — named for this run
+/// ([`database_name`]).
 pub async fn fresh_database(url: &str, name: &str) -> Result<Database> {
+    let name = &database_name(name)?;
     let admin = Database::connect(url, 1).await?;
     let drop = match admin.engine() {
         Engine::MySql => format!("drop database if exists `{name}`"),
@@ -34,7 +116,7 @@ pub enum Schema {
 }
 
 /// A database next to the one `url` names, holding Rust's schema — a copy of a template migrated once,
-/// not a replay of the migrations.
+/// not a replay of the migrations. Named for this run ([`database_name`]); the template is shared.
 ///
 /// **Why a copy.** Each suite's case used to create its database and replay some hundred migrations;
 /// on MySQL that is DDL by the hundred, and the campaign outgrew two hours. The template is named by
@@ -62,6 +144,7 @@ pub async fn java_database_at(url: &str, name: &str, version: u32) -> Result<Dat
 }
 
 async fn copy_of(url: &str, name: &str, schema: Schema) -> Result<Database> {
+    let name = &database_name(name)?;
     let admin = patient_connect(url, 1).await?;
     let engine = admin.engine();
     let template = template(url, engine, schema).await?;
@@ -1225,4 +1308,67 @@ pub async fn delete_bypassing_keys(db: &Database, table: &str, id: i64) -> Resul
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_test_database_carries_the_run_and_stays_within_both_engines_names() {
+        let run = run().expect("a run");
+        assert!(is_run(run), "{run}");
+        let short = database_name("vectispire_rust_ci_case").expect("name");
+        assert_eq!(short, format!("vectispire_rust_ci_case_z{run}"));
+        // Too long to carry the suffix whole: cut, told apart by a digest, never truncated by the server.
+        let long = "vectispire_rust_checklists_store_a_case_with_a_long_long_name";
+        let other = "vectispire_rust_checklists_store_a_case_with_a_long_long_nam_";
+        let (a, b) = (
+            database_name(long).expect("name"),
+            database_name(other).expect("name"),
+        );
+        assert!(
+            a.len() <= LONGEST_NAME && b.len() <= LONGEST_NAME,
+            "{a} {b}"
+        );
+        assert!(
+            a.ends_with(&format!("_z{run}")) && a.starts_with("vectispire_rust_"),
+            "{a}"
+        );
+        assert_ne!(a, b);
+        assert_eq!(
+            database_name(long).expect("name"),
+            a,
+            "the same in one process"
+        );
+        assert_eq!(
+            database_url(
+                "mysql://u:p@127.0.0.1:3317/vectispire_test",
+                "vectispire_rust_x"
+            )
+            .expect("url"),
+            format!("mysql://u:p@127.0.0.1:3317/vectispire_rust_x_z{run}")
+        );
+    }
+
+    #[test]
+    fn a_run_is_fourteen_hex_digits_starting_with_its_start() {
+        let drawn = drawn_run();
+        assert!(is_run(&drawn), "{drawn}");
+        let started = u64::from_str_radix(&drawn[..8], 16).expect("hex");
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("after 1970")
+            .as_secs();
+        assert!(now.abs_diff(started) < 60, "{drawn}");
+        for refused in [
+            "",
+            "6912ab3c00ff0",
+            "6912AB3C00FF00",
+            "6912ab3c00ff00;",
+            "../x",
+        ] {
+            assert!(!is_run(refused), "{refused:?}");
+        }
+    }
 }

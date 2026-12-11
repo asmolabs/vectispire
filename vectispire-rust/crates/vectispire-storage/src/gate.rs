@@ -4,14 +4,16 @@
 use crate::narrowing::targets_in;
 use crate::{Database, Engine, Result, flag, on};
 use std::collections::HashMap;
+use vectispire_domain::api::PolicyKind;
 use vectispire_domain::gate::{GateIssue, GatePolicy, PolicyScope, PolicyVersion, StoredPolicy};
-use vectispire_domain::issue::{FindingType, Severity, TriageStatus};
+use vectispire_domain::issue::{FindingType, IssueState, Severity, TriageStatus};
 use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::siem::CefEvent;
 use vectispire_domain::target::{ScanTarget, image_display_name, repository_display_name};
 use vectispire_domain::visibility::Visibility;
 use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 
 #[derive(sqlx::FromRow)]
 struct PolicyRow {
@@ -43,12 +45,16 @@ fn threshold_of(stored: Option<&str>) -> Option<Severity> {
 
 impl PolicyRow {
     fn into_version(self) -> Option<PolicyVersion> {
-        let scope = match self.target_kind.as_str() {
-            "global" => PolicyScope::Global,
-            kind => PolicyScope::Target(ScanTarget::of(
-                vectispire_domain::target::TargetKind::from_wire(kind)?,
-                self.target_id,
-            )),
+        // A kind this version does not know is no policy at all, never the global one.
+        let scope = match PolicyKind::from_wire(&self.target_kind)? {
+            PolicyKind::Global => PolicyScope::Global,
+            PolicyKind::Repository => {
+                PolicyScope::Target(ScanTarget::Repository(RepositoryId(self.target_id)))
+            }
+            PolicyKind::Container => {
+                PolicyScope::Target(ScanTarget::Container(ContainerId(self.target_id)))
+            }
+            PolicyKind::BuiltIn => return None,
         };
         Some(PolicyVersion {
             scope,
@@ -183,7 +189,10 @@ pub async fn clear(db: &Database, scope: PolicyScope) -> Result<bool> {
 #[derive(sqlx::FromRow)]
 struct IssueRow {
     id: i64,
-    state: String,
+    /// Typed where it is read: an exact `open` is open; any other spelling (MySQL's collation lets `OPEN`
+    /// through the `where`) is kept as it was and counts as nothing, as the text comparison it replaces did.
+    #[sqlx(try_from = "String")]
+    state: Lenient<IssueState>,
     #[sqlx(rename = "type")]
     kind: String,
     severity: Option<String>,
@@ -219,7 +228,7 @@ impl From<IssueRow> for GateIssue {
     fn from(r: IssueRow) -> Self {
         Self {
             id: r.id,
-            open: r.state == "open",
+            open: r.state.is(IssueState::Open),
             kind: FindingType::from_wire(&r.kind),
             severity: Severity::lenient(r.severity.as_deref()),
             identifier: r.identifier,

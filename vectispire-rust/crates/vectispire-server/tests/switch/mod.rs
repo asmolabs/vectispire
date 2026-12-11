@@ -315,7 +315,7 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
 
     let installed = java_schema::installed(&db).await.expect("a Java database");
     Installation {
-        url: fixtures::sibling(url, name),
+        url: fixtures::database_url(url, name).expect("url"),
         db,
         api_key,
         session: token,
@@ -333,7 +333,7 @@ pub async fn empty_target(url: &str, name: &str) -> (Database, String) {
     let db = fixtures::fresh_database(url, name)
         .await
         .expect("an empty database");
-    (db, fixtures::sibling(url, name))
+    (db, fixtures::database_url(url, name).expect("url"))
 }
 
 /// `vectispire migrate --from <from> --to <to>`, its log kept — each URL's user and password handed over as

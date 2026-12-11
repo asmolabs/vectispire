@@ -29,7 +29,7 @@ use dioxus::prelude::*;
 use std::collections::BTreeMap;
 use std::future::Future;
 use vectispire_domain::checklists::answers::{
-    ChecklistAnswer, ChecklistStatus, LineProblem, MeasurementOutcome, Reconciliation,
+    AnswerAuthor, ChecklistAnswer, ChecklistStatus, LineProblem, MeasurementOutcome, Reconciliation,
 };
 use vectispire_domain::checklists::contacts::{Candidate, ContactsView, Gap};
 use vectispire_domain::checklists::items::EvidenceKind;
@@ -45,31 +45,36 @@ use vectispire_domain::checklists::views::{
 };
 use vectispire_domain::checklists::{Cause, MeasuredLine};
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 
 // ---------------------------------------------------------------------------------------------- words
 
 #[must_use]
-pub fn checklist_status_words(lang: Lang, status: &str) -> String {
-    match ChecklistStatus::from_wire(status) {
+pub fn checklist_status_words(lang: Lang, status: &Lenient<ChecklistStatus>) -> String {
+    match status.known() {
         Some(ChecklistStatus::Draft) => Words::PStatusDraft.get(lang).to_owned(),
         Some(ChecklistStatus::Submitted) => Words::PStatusSubmitted.get(lang).to_owned(),
         Some(ChecklistStatus::SignedOff) => Words::PStatusSignedOff.get(lang).to_owned(),
         Some(ChecklistStatus::Superseded) => Words::PStatusSuperseded.get(lang).to_owned(),
-        None => status.to_owned(),
+        None => status.to_string(),
     }
 }
 
 /// An answer in the reader's language, the template's own word beside it.
 #[must_use]
-pub fn answer_words(lang: Lang, value: &str, template: &AnswerWordsView) -> String {
-    let (ours, theirs) = match ChecklistAnswer::from_wire(value) {
+pub fn answer_words(
+    lang: Lang,
+    value: &Lenient<ChecklistAnswer>,
+    template: &AnswerWordsView,
+) -> String {
+    let (ours, theirs) = match value.known() {
         Some(ChecklistAnswer::Yes) => (Words::PAnswerYes, Some(template.yes.as_str())),
         Some(ChecklistAnswer::No) => (Words::PAnswerNo, Some(template.no.as_str())),
         Some(ChecklistAnswer::NotApplicable) => (
             Words::PAnswerNotApplicable,
             template.not_applicable.as_deref(),
         ),
-        None => return value.to_owned(),
+        None => return value.to_string(),
     };
     match theirs {
         Some(word) if !word.is_empty() => format!(
@@ -202,7 +207,7 @@ fn reconciliation_words(lang: Lang, value: &str) -> String {
         Some(Reconciliation::Excluded) => Words::PReconciliationExcluded,
         Some(Reconciliation::NotMeasuredHere) => Words::PReconciliationNotMeasuredHere,
         Some(Reconciliation::Unanswered) => Words::PReconciliationUnanswered,
-        None => return value.to_owned(),
+        None => return value.to_string(),
     }
     .get(lang)
     .to_owned()
@@ -390,7 +395,7 @@ pub fn checklist_refusal(
 /// The lines measured otherwise now than at the submission: a sign-off would be refused for them.
 #[must_use]
 pub fn changed_since_submission(measurements: &MeasurementsView) -> Vec<i64> {
-    if !measurements.live || measurements.status != ChecklistStatus::Submitted.wire_name() {
+    if !measurements.live || !measurements.status.is(ChecklistStatus::Submitted) {
         return Vec::new();
     }
     let mut lines: Vec<i64> = measurements
@@ -446,10 +451,10 @@ pub fn RevisionHeader(lang: Lang, view: ChecklistView, latest: bool, writes: boo
         .filter(|line| {
             line.answer
                 .as_ref()
-                .is_some_and(|a| a.answered_by_kind == "system")
+                .is_some_and(|a| a.answered_by_kind.is(AnswerAuthor::System))
         })
         .count();
-    let signed = c.status == ChecklistStatus::SignedOff.wire_name();
+    let signed = c.status.is(ChecklistStatus::SignedOff);
     rsx! {
         h2 { {fill(Words::PRevisionTitle.get(l), &[("revision", &c.revision.to_string())])}
             " — " {checklist_status_words(l, &c.status)} }
@@ -663,7 +668,7 @@ pub fn LineCard(
             if let Some(conflict) = &conflict {
                 p { class: "error", strong { {Words::PMeasuredConflictTag.get(l)} } " "
                     {fill(Words::PMeasuredConflictLine.get(l), &[
-                        ("answer", &conflict.answer.as_deref().map(|a| answer_words(l, a, &words)).unwrap_or_else(|| Words::PUnansweredValue.get(l).to_owned())),
+                        ("answer", &conflict.answer.as_deref().map(|a| answer_words(l, &Lenient::read(a), &words)).unwrap_or_else(|| Words::PUnansweredValue.get(l).to_owned())),
                         ("outcome", &outcome_words(l, &conflict.outcome)),
                     ])}
                     if let Some(was) = &conflict.submitted_outcome { " · " {fill(Words::PMeasuredConflictWas.get(l), &[("outcome", &outcome_words(l, was))])} }
@@ -679,9 +684,9 @@ pub fn LineCard(
                 strong { {Words::PLabelAnswer.get(l)} } " "
                 if let Some(given) = &line.answer {
                     strong { {answer_words(l, &given.value, &words)} }
-                    if given.answered_by_kind == "system" { " " span { class: "tag", {Words::PAutomaticTag.get(l)} } }
+                    if given.answered_by_kind.is(AnswerAuthor::System) { " " span { class: "tag", {Words::PAutomaticTag.get(l)} } }
                     " · " {fill(Words::PAnsweredBy.get(l), &[
-                        ("who", if given.answered_by_kind == "system" { Words::PSystemAuthor.get(l) } else { given.answered_by.as_str() }),
+                        ("who", if given.answered_by_kind.is(AnswerAuthor::System) { Words::PSystemAuthor.get(l) } else { given.answered_by.as_str() }),
                         ("at", &minute(given.answered_at)),
                     ])}
                     if let (Some(by), Some(at)) = (&given.carried_by, given.carried_at) {
@@ -803,7 +808,7 @@ pub fn HistoryView(lang: Lang, history: LineHistory, words: AnswerWordsView) -> 
                         } else {
                             strong { {answer_words(l, &answer.value, &words)} }
                         }
-                        if answer.answered_by_kind == "system" { " · " {Words::PHistoryAutomatic.get(l)} }
+                        if answer.answered_by_kind.is(AnswerAuthor::System) { " · " {Words::PHistoryAutomatic.get(l)} }
                         " · " {fill(Words::PByAt.get(l), &[("who", &answer.answered_by), ("at", &minute(answer.answered_at))])}
                         if let Some(comment) = &answer.comment { " — {comment}" }
                     }
@@ -1406,8 +1411,7 @@ fn ChecklistRevision(checklist: ChecklistView) -> Element {
     let latest = desk.context.loaded().and_then(|c| c.latest_revision);
     let is_latest = Some(checklist.checklist.revision) == latest;
     let (id, revision) = (desk.id, checklist.checklist.revision);
-    let signed =
-        ChecklistStatus::from_wire(&checklist.checklist.status) == Some(ChecklistStatus::SignedOff);
+    let signed = checklist.checklist.status.is(ChecklistStatus::SignedOff);
     let (mut chosen, mut open) = (desk.chosen, desk.open);
     rsx! {
         RevisionHeader { lang: l, view: checklist.clone(), latest: is_latest, writes }
@@ -1451,7 +1455,7 @@ fn ChecklistActs(checklist: ChecklistView) -> Element {
         checklist.checklist.revision,
         checklist.checklist.edition,
     );
-    let status = ChecklistStatus::from_wire(&checklist.checklist.status);
+    let status = checklist.checklist.status.known();
     let busy = (desk.busy)();
     let unready: Vec<i64> = checklist
         .lines
@@ -1639,7 +1643,7 @@ pub fn MeasurementsLine(lang: Lang, measured: MeasurementsView) -> Element {
         let at = measured.computed_at.map(minute).unwrap_or_default();
         return rsx! { p { class: "muted", {fill(Words::PMeasurementsLive.get(l), &[("at", &at)])} } };
     }
-    if measured.status == ChecklistStatus::SignedOff.wire_name() {
+    if measured.status.is(ChecklistStatus::SignedOff) {
         return rsx! { p { class: "muted", {Words::PMeasurementsFrozen.get(l)} } };
     }
     rsx! { p { class: "muted", {Words::PMeasurementsStored.get(l)} } }
@@ -1669,7 +1673,7 @@ fn ChecklistLines(checklist: ChecklistView, is_latest: bool) -> Element {
         checklist.checklist.revision,
         checklist.checklist.edition,
     );
-    let status = ChecklistStatus::from_wire(&checklist.checklist.status);
+    let status = checklist.checklist.status.known();
     let editable = writes && is_latest && status == Some(ChecklistStatus::Draft);
     let busy = (desk.busy)();
     let measured_view = desk.measurements.loaded();
@@ -1725,7 +1729,7 @@ fn ChecklistLines(checklist: ChecklistView, is_latest: bool) -> Element {
                         item,
                         value: line
                             .and_then(|line| line.answer.as_ref())
-                            .and_then(|a| ChecklistAnswer::from_wire(&a.value)),
+                            .and_then(|a| a.value.known()),
                         comment: line
                             .and_then(|line| line.answer.as_ref())
                             .and_then(|a| a.comment.clone())
@@ -1906,13 +1910,13 @@ fn ChecklistLines(checklist: ChecklistView, is_latest: bool) -> Element {
                                 let form = match open() {
                                     Some(Open::Answer(draft)) if draft.item == item => rsx! {
                                         AnswerForm { lang: l, draft, words: words.clone(), offers_not_applicable: checklist.offers_not_applicable,
-                                            automatic: line.answer.as_ref().is_some_and(|a| a.answered_by_kind == "system"),
+                                            automatic: line.answer.as_ref().is_some_and(|a| a.answered_by_kind.is(AnswerAuthor::System)),
                                             busy, on_save: answer.clone(), on_cancel: move |()| open.set(None) }
                                     },
                                     Some(Open::Proof(at)) if at == item => {
                                         let save_proof = save_proof.clone();
                                         rsx! {
-                                            ProofForm { lang: l, item, file_asked: line.evidence_kind == EvidenceKind::File.wire_name(), busy,
+                                            ProofForm { lang: l, item, file_asked: EvidenceKind::from_wire(&line.evidence_kind) == Some(EvidenceKind::File), busy,
                                                 on_save: move |proof| save_proof(item, proof), on_cancel: move |()| open.set(None) }
                                         }
                                     }
@@ -2105,7 +2109,7 @@ pub fn AnswerForm(
                     label { key: "{value.wire_name()}",
                         input { r#type: "radio", name: "answer-{current.item}", checked: current.value == Some(value),
                             onchange: move |_| typed.with_mut(|t| t.value = Some(value)) }
-                        {answer_words(l, value.wire_name(), &words)} }
+                        {answer_words(l, &value.into(), &words)} }
                 }
             }
             if automatic { p { class: "muted", {Words::PTakeoverHint.get(l)} } }

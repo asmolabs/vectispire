@@ -63,15 +63,6 @@ wire_enum! {
 /// The name a system answer is written under, for a reader who shows names.
 pub const SYSTEM_NAME: &str = "Vectispire";
 
-impl AnswerAuthor {
-    /// Whether a stored kind is the system's. A kind this version does not know is a person's — its
-    /// answer is never replaced by the scans, the safe way to err.
-    #[must_use]
-    pub fn is_system(stored: &str) -> bool {
-        Self::from_wire(stored) == Some(Self::System)
-    }
-}
-
 /// The most characters of a comment; longer is a document, attached as evidence.
 pub const MAX_COMMENT: usize = 4_000;
 

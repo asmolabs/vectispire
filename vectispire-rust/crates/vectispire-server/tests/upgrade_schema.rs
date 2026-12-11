@@ -52,7 +52,7 @@ async fn an_empty_database_is_brought_to_this_build_s_schema_and_left_there() {
     let db = fixtures::fresh_database(&url, &name("empty"))
         .await
         .expect("fresh database");
-    let target = fixtures::sibling(&url, &name("empty"));
+    let target = fixtures::database_url(&url, &name("empty")).expect("url");
     let versions: Vec<u32> = migrate::migrations(db.engine())
         .expect("migrations")
         .iter()
@@ -96,7 +96,10 @@ async fn a_java_database_is_refused_and_left_as_it_was() {
     let before = tables(&java).await;
     let output = upgrade_schema(
         &[],
-        &[("VECTISPIRE_DB_URL", &fixtures::sibling(&url, &name("java")))],
+        &[(
+            "VECTISPIRE_DB_URL",
+            &fixtures::database_url(&url, &name("java")).expect("url"),
+        )],
     );
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let log = lines(&output).join("\n");
@@ -120,7 +123,7 @@ async fn an_argument_or_a_refused_setting_stops_it_before_it_connects() {
     let db = fixtures::fresh_database(&url, &name("refused"))
         .await
         .expect("fresh database");
-    let target = fixtures::sibling(&url, &name("refused"));
+    let target = fixtures::database_url(&url, &name("refused")).expect("url");
 
     // `--from` is the conversion's: the two commands are not to be mistaken for each other.
     let argument = upgrade_schema(&["--from", &target], &[("VECTISPIRE_DB_URL", &target)]);

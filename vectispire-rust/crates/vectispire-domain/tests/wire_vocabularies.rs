@@ -93,3 +93,32 @@ fn a_finding_and_a_queued_scan_answer_the_bytes_they_answered_as_strings() {
     }
     unchanged::<QueuedScan>(r#"{"id":12,"status":"pending"}"#);
 }
+
+/// Typed on 11/12/2026: an integration key's scopes and restriction, an agent's credentials mode, a listed
+/// policy's kind — the first two read from columns (an unknown spelling comes back as written), the third
+/// computed. The documents are the `String` versions' bytes.
+#[test]
+fn a_key_an_agent_and_a_policy_answer_the_bytes_they_answered_as_strings() {
+    use vectispire_domain::agent_admin::AgentSummary;
+    use vectispire_domain::api::GatePolicyView;
+    use vectispire_domain::api_key_admin::ApiKeySummary;
+    for (scopes, kind) in [
+        (r#"["read","scan"]"#, r#""repository""#),
+        (r#"["sarif_import","quantum"," read"]"#, r#""project""#),
+        ("[]", "null"),
+    ] {
+        unchanged::<ApiKeySummary>(&format!(
+            r#"{{"id":"1b4e28ba-2fa1-11d2-883f-0016d3cca427","name":"ci","prefix":"zsk_ab12","scopes":{scopes},"targetKind":{kind},"targetId":4,"targetLabel":"payments","owner":"alice","createdAt":"2026-01-01T00:00:00Z","lastUsedAt":null,"expiresAt":null,"expired":false}}"#
+        ));
+    }
+    for mode in ["delegated", "local", "LOCAL"] {
+        unchanged::<AgentSummary>(&format!(
+            r#"{{"id":"6f1c1a52-6a0e-4a35-9a43-0d3c2b1a0001","name":"edge-7","description":null,"kind":"remote","enabled":true,"credentialsMode":"{mode}","labels":"gpu","sealsCredentials":false,"signsResults":true,"maxConcurrent":2,"hostname":"runner-7","platform":null,"version":null,"contractVersion":"1","lastSeenAt":"2026-06-01T12:00:00Z","online":true,"runningScans":1,"executors":null,"executorsReportedAt":null}}"#
+        ));
+    }
+    for kind in ["built_in", "global", "repository", "container"] {
+        unchanged::<GatePolicyView>(&format!(
+            r#"{{"kind":"{kind}","targetId":null,"targetName":null,"version":0,"failOnSeverity":"high","failOnKev":true,"fixableOnly":false,"includeTriaged":false,"includeAiReview":false,"failOnUncoveredLanguages":false,"includePlugins":false,"note":null,"createdBy":null,"createdAt":null}}"#
+        ));
+    }
+}

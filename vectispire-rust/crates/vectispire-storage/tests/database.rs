@@ -25,6 +25,7 @@
 // failed setup must stop the test loudly, which is what `expect` does.
 #![allow(clippy::expect_used)]
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use vectispire_domain::audit::{AuditOperation, verify_chain};
 use vectispire_domain::role::Role;
@@ -1873,7 +1874,7 @@ async fn two_instances_hitting_one_window_share_its_count() {
     // window's first row.
     let first = migrated("rate_window_shared").await;
     let second = Database::connect(
-        &sibling(&server_url(), "vectispire_rust_rate_window_shared"),
+        &fixtures::database_url(&server_url(), "vectispire_rust_rate_window_shared").expect("url"),
         8,
     )
     .await
@@ -1959,7 +1960,7 @@ async fn an_audit_append_dropped_by_its_caller_is_written() {
 async fn an_exhausted_pool_is_busy() {
     let db = migrated("pool_exhausted").await;
     drop(db);
-    let url = sibling(&server_url(), "vectispire_rust_pool_exhausted");
+    let url = fixtures::database_url(&server_url(), "vectispire_rust_pool_exhausted").expect("url");
     let one = Database::connect_with(
         &url,
         vectispire_storage::PoolSettings {
@@ -1996,7 +1997,8 @@ async fn the_statement_timeout_is_set_on_connect_and_cuts_a_runaway_query() {
     let db = migrated("statement_timeout").await;
     let engine = db.engine();
     drop(db);
-    let url = sibling(&server_url(), "vectispire_rust_statement_timeout");
+    let url =
+        fixtures::database_url(&server_url(), "vectispire_rust_statement_timeout").expect("url");
     let bounded = Database::connect_with(
         &url,
         vectispire_storage::PoolSettings {
@@ -2236,7 +2238,7 @@ async fn the_history_page_is_a_page_of_what_the_reader_sees() {
         }
     }
     // Hidden: 1, 5 and 7 — among the newest, so that a page cut before the visibility would come back short.
-    let seen: std::collections::BTreeSet<ScanTarget> = [0, 2, 3, 4, 6, 8]
+    let seen: BTreeSet<ScanTarget> = [0, 2, 3, 4, 6, 8]
         .iter()
         .map(|i| ScanTarget::Repository(RepositoryId(ids[*i])))
         .collect();
@@ -2297,6 +2299,180 @@ async fn the_history_page_is_a_page_of_what_the_reader_sees() {
         triage_history::visible_page(&db, &Visibility::Only(Default::default()), None)
             .await
             .expect("nothing")
+            .is_empty()
+    );
+}
+
+/// **The integration keys are paged by the statement, and the statement's "an agent's key" is the domain's.**
+/// `GET /api-keys` read every key and cut the page in memory; the predicate now in SQL has to leave out
+/// exactly the keys `AdministeredKey::is_agents` leaves out — the scopes split on commas, each member Java-
+/// trimmed (U+0000–U+0020 at either end), then exactly `agent`. Hostile columns hold the two readings equal:
+/// a case, a neighbour, a NBSP, a DEL, a control character. Then every page is the old cut of the old list,
+/// and its names are read for its own restricted keys only.
+#[tokio::test]
+async fn the_integration_keys_are_paged_in_sql_without_exactly_the_agents_keys() {
+    use vectispire_domain::paging::ListWindow;
+    use vectispire_storage::api_key_admin;
+
+    let db = migrated("integration_keys").await;
+    let mut scopes = vec![
+        "agent",
+        " agent ",
+        "\tagent\n",
+        "read,agent",
+        "agent,scan",
+        "read , agent",
+        ",,agent,,",
+        "\u{1}agent\u{1f}",
+        "AGENT",
+        "Agent",
+        "agents",
+        "x-agent",
+        "agent-x",
+        "ag ent",
+        "\u{a0}agent",
+        "agent\u{7f}",
+        "agentagent",
+        "read",
+        "",
+        "sarif_import",
+        "read,scan",
+        "àgent",
+    ];
+    if db.engine() == vectispire_storage::Engine::MySql {
+        // PostgreSQL's text cannot hold U+0000; MySQL's can, and `String.trim` takes it.
+        scopes.push("\u{0}agent");
+    }
+    let repository = fixtures::repository(&db, "https://git.example/org/keyed.git", "keyed")
+        .await
+        .expect("repository");
+    let container = fixtures::container(&db, "registry.example/keyed", "1.0")
+        .await
+        .expect("container");
+    let base = Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant");
+    let mut ids = Vec::new();
+    for (index, scope) in scopes.iter().enumerate() {
+        // Every other key restricted — to the repository, the image, a target that is gone, or a kind
+        // nobody wrote — and two keys at each instant, so the id breaks the tie.
+        let target = match index % 5 {
+            0 => Some(("repository", repository)),
+            1 => Some(("container", container)),
+            2 => Some(("repository", 999_999)),
+            3 => Some(("project", 1)),
+            _ => None,
+        };
+        let id = uuid::Uuid::new_v4().to_string();
+        let name = format!("key-{index}");
+        let at = base + Duration::minutes(i64::try_from(index / 2).expect("small"));
+        fixtures::owned_key(
+            &db,
+            &fixtures::OwnedKey {
+                id: &id,
+                name: &name,
+                prefix: "zsk_xxxxxxxx",
+                hash: "x",
+                scopes: scope,
+                owner: None,
+                target,
+                expires_at: None,
+            },
+            at,
+        )
+        .await
+        .expect("key");
+        ids.push(id);
+    }
+
+    // The old reading: every key, the agents' cut out in memory.
+    let every = api_key_admin::list(&db).await.expect("keys");
+    assert_eq!(every.len(), scopes.len());
+    let agents: BTreeSet<String> = every
+        .iter()
+        .filter(|k| k.is_agents())
+        .map(|k| k.scopes.clone())
+        .collect();
+    let mut expected_agents: BTreeSet<String> = [
+        "agent",
+        " agent ",
+        "\tagent\n",
+        "read,agent",
+        "agent,scan",
+        "read , agent",
+        ",,agent,,",
+        "\u{1}agent\u{1f}",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+    if db.engine() == vectispire_storage::Engine::MySql {
+        expected_agents.insert("\u{0}agent".to_owned());
+    }
+    assert_eq!(
+        agents, expected_agents,
+        "the domain's own reading of the fixture"
+    );
+    let before: Vec<_> = every.into_iter().filter(|k| !k.is_agents()).collect();
+
+    let all = api_key_admin::integration_keys(&db, None)
+        .await
+        .expect("all");
+    assert_eq!(
+        all.iter().map(|k| &k.scopes).collect::<Vec<_>>(),
+        before.iter().map(|k| &k.scopes).collect::<Vec<_>>(),
+        "the statement leaves out exactly the keys the domain calls an agent's, in the same order"
+    );
+    assert_eq!(all, before);
+    for limit in [1_i64, 4, 5, 500] {
+        let pages = i64::try_from(before.len()).expect("small") / limit + 2;
+        for page in 0..pages {
+            let window = ListWindow::new(limit, page * limit).expect("window");
+            let got = api_key_admin::integration_keys(&db, Some(window))
+                .await
+                .expect("page");
+            assert_eq!(got, window.cut(&before), "limit {limit}, page {page}");
+        }
+    }
+
+    // A page's names are its own restricted keys', and only those; a gone target and an unknown kind none.
+    let page = api_key_admin::integration_keys(&db, Some(ListWindow::new(5, 0).expect("window")))
+        .await
+        .expect("page");
+    let restricted: BTreeSet<ScanTarget> = page
+        .iter()
+        .filter_map(api_key_admin::AdministeredKey::restricted_to)
+        .collect();
+    let names = vectispire_storage::targets::names_of(&db, &restricted)
+        .await
+        .expect("names");
+    for key in &page {
+        match key.restricted_to() {
+            Some(ScanTarget::Repository(id)) if id.0 == repository => {
+                assert_eq!(
+                    names.repositories.get(&repository).map(String::as_str),
+                    Some("keyed")
+                );
+            }
+            Some(ScanTarget::Container(id)) => {
+                assert_eq!(id.0, container);
+                assert!(names.containers.contains_key(&container));
+            }
+            Some(ScanTarget::Repository(id)) => assert!(!names.repositories.contains_key(&id.0)),
+            None => {}
+        }
+    }
+    assert!(
+        names
+            .repositories
+            .keys()
+            .chain(names.containers.keys())
+            .all(|id| { restricted.iter().any(|t| t.id() == *id) }),
+        "no name beyond the page's: {names:?}"
+    );
+    assert!(
+        vectispire_storage::targets::names_of(&db, &BTreeSet::new())
+            .await
+            .expect("none")
+            .repositories
             .is_empty()
     );
 }

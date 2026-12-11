@@ -151,7 +151,7 @@ fn plan(
             }
             MeasurementOutcome::NoData => answer.map(|a| {
                 (
-                    ChecklistAnswer::from_wire(&a.value).unwrap_or(ChecklistAnswer::Yes),
+                    a.value.known().unwrap_or(ChecklistAnswer::Yes),
                     Some(clip(
                         &format!(
                             "Withdrawn by Vectispire: the measurement this answer rested on has no data any more — {}",
@@ -170,7 +170,7 @@ fn plan(
         let states_the_same = answer.is_some_and(|a| {
             a.carried_from_id.is_none()
                 && !a.needs_confirmation
-                && a.value == value.wire_name()
+                && a.value.is(value)
                 && a.comment == comment
         });
         if !states_the_same {
@@ -224,7 +224,7 @@ pub async fn answer_automatically(
 ) -> Result<usize> {
     let mut checklist = read.clone();
     for _ in 0..vectispire_domain::checklists::revision::ATTEMPTS {
-        if checklist.status != ChecklistStatus::Draft.wire_name() {
+        if !checklist.status.is(ChecklistStatus::Draft) {
             return Ok(0);
         }
         let now = ctx.now();
@@ -305,7 +305,7 @@ pub async fn answer_from_evidence(ctx: &service::Context<'_>, repository: i64) -
     let Some(latest) = store::latest(ctx.db, project).await? else {
         return Ok(0);
     };
-    if latest.status != ChecklistStatus::Draft.wire_name() {
+    if !latest.status.is(ChecklistStatus::Draft) {
         return Ok(0);
     }
     answer_automatically(ctx, (project, &members.row.name), &repositories, &latest).await

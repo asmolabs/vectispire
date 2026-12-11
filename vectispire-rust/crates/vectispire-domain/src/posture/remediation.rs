@@ -374,11 +374,12 @@ impl RemediationCoverage {
         let (mut addressable, mut beyond) = (0, 0);
         let mut gaps = Vec::new();
         for family in families {
-            let kind = family.kind.as_deref().unwrap_or("null");
-            if FindingType::from_wire(kind).is_some_and(on_request) {
+            let token = family.kind.as_deref().unwrap_or("null");
+            let kind = FindingType::from_wire(token);
+            if kind.is_some_and(on_request) {
                 continue;
             }
-            if kind == FindingType::Vulnerability.wire_name() {
+            if kind == Some(FindingType::Vulnerability) {
                 addressable += family.package_named;
                 if family.unnamed > 0 {
                     beyond += family.unnamed;
@@ -393,7 +394,7 @@ impl RemediationCoverage {
             if all > 0 {
                 beyond += all;
                 gaps.push(RemediationGap {
-                    family: kind.to_owned(),
+                    family: token.to_owned(),
                     findings: all,
                 });
             }

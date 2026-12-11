@@ -452,7 +452,8 @@ fn is_considered(issue: &GateIssue, policy: &GatePolicy) -> bool {
 // ---- where a policy is stored, and how the API spells it ------------------------------------
 
 use crate::api::{
-    AppliedPolicy, GatePolicyView, GateRequest, GateResponse, PolicyRequest, ViolationView,
+    AppliedPolicy, GatePolicyView, GateRequest, GateResponse, PolicyKind, PolicyRequest,
+    ViolationView,
 };
 use crate::target::ScanTarget;
 use vectispire_kernel::instant::Instant;
@@ -471,6 +472,16 @@ impl PolicyScope {
         match self {
             Self::Global => "global",
             Self::Target(target) => target.kind().wire_name(),
+        }
+    }
+
+    /// The kind the policies screen lists it under.
+    #[must_use]
+    pub const fn policy_kind(self) -> PolicyKind {
+        match self {
+            Self::Global => PolicyKind::Global,
+            Self::Target(ScanTarget::Repository(_)) => PolicyKind::Repository,
+            Self::Target(ScanTarget::Container(_)) => PolicyKind::Container,
         }
     }
 
@@ -521,9 +532,9 @@ impl GatePolicy {
         parts.join(", ")
     }
 
-    fn view(&self, kind: &str, version: i32) -> GatePolicyView {
+    fn view(&self, kind: PolicyKind, version: i32) -> GatePolicyView {
         GatePolicyView {
-            kind: kind.to_owned(),
+            kind,
             target_id: None,
             target_name: None,
             version,
@@ -545,7 +556,7 @@ impl GatePolicyView {
     /// The application's own policy, shown beside the stored ones.
     #[must_use]
     pub fn built_in() -> Self {
-        GatePolicy::BUILT_IN.view("built_in", 0)
+        GatePolicy::BUILT_IN.view(PolicyKind::BuiltIn, 0)
     }
 }
 
@@ -562,7 +573,7 @@ impl PolicyVersion {
             ..self
                 .stored
                 .policy
-                .view(self.scope.kind(), self.stored.version)
+                .view(self.scope.policy_kind(), self.stored.version)
         }
     }
 }

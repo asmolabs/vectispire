@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::secret::Secret;
+use vectispire_kernel::wire_enum;
 
 pub use crate::problem::Problem;
 
@@ -183,13 +184,23 @@ pub struct GateResponse {
     pub policy: AppliedPolicy,
 }
 
+wire_enum! {
+    /// What a listed gate policy applies to — computed from its scope, never read back as text.
+    pub enum PolicyKind {
+        BuiltIn => "built_in",
+        Global => "global",
+        Repository => "repository",
+        Container => "container",
+    }
+}
+
 /// A stored gate policy version, or the built-in one (`kind: "built_in"`, version 0). The policies
 /// screen's own type — not a contract another program reads — so it is spelled as every other
 /// screen type is, in camel case, where Java's mixed snake case.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GatePolicyView {
-    pub kind: String,
+    pub kind: PolicyKind,
     pub target_id: Option<i64>,
     pub target_name: Option<String>,
     pub version: i32,

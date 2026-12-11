@@ -8,9 +8,7 @@ use crate::auth::Actor;
 use crate::checklists::LineMeasurement;
 use std::collections::BTreeMap;
 use vectispire_domain::audit::AuditOperation;
-use vectispire_domain::checklists::answers::{
-    self, ChecklistAnswer, ChecklistStatus, MeasurementPurpose,
-};
+use vectispire_domain::checklists::answers::{self, ChecklistStatus, MeasurementPurpose};
 use vectispire_domain::checklists::decisions::{self, SignOffRefused};
 use vectispire_domain::checklists::requests::{EditionRequest, ReturnRequest};
 use vectispire_domain::checklists::revision::{self, Author};
@@ -56,12 +54,7 @@ fn stored_with_answers(
         .iter()
         .map(|line| {
             let answer = current.get(&line.item.id).copied();
-            line.stored(
-                purpose,
-                by,
-                answer,
-                answer.and_then(|a| ChecklistAnswer::from_wire(&a.value)),
-            )
+            line.stored(purpose, by, answer, answer.and_then(|a| a.value.known()))
         })
         .collect()
 }

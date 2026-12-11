@@ -5,7 +5,7 @@ use super::{Loaded, use_api};
 use crate::app::use_lang;
 use crate::i18n::{Lang, Text, fill};
 use dioxus::prelude::*;
-use vectispire_domain::api::GatePolicyView;
+use vectispire_domain::api::{GatePolicyView, PolicyKind};
 
 fn threshold(lang: Lang, severity: Option<&str>) -> &'static str {
     match severity {
@@ -53,10 +53,10 @@ pub fn PolicyTable(lang: Lang, rows: Vec<GatePolicyView>) -> Element {
                 for row in rows.iter() {
                     tr { key: "{row.kind}-{row.target_id:?}",
                         td {
-                            {match row.kind.as_str() {
-                                "built_in" => Text::GatePoliciesBuiltinTitle.get(l).to_owned(),
-                                "global" => Text::GatePoliciesGlobalPolicy.get(l).to_owned(),
-                                _ => row.target_name.clone().unwrap_or_default(),
+                            {match row.kind {
+                                PolicyKind::BuiltIn => Text::GatePoliciesBuiltinTitle.get(l).to_owned(),
+                                PolicyKind::Global => Text::GatePoliciesGlobalPolicy.get(l).to_owned(),
+                                PolicyKind::Repository | PolicyKind::Container => row.target_name.clone().unwrap_or_default(),
                             }}
                             if row.version > 0 {
                                 small { " " {fill(Text::GatePoliciesVersionLabel.get(l), &[("n", &row.version.to_string())])} }
@@ -90,8 +90,8 @@ pub fn GatePolicies() -> Element {
             h1 { {Text::GatePoliciesTitle.get(l)} }
             p { {Text::GatePoliciesSubtitle.get(l)} }
             {Loaded::of(l, policies).lead(Text::GatePoliciesErrorLoad.get(l)).show(|response| {
-                    let global: Vec<GatePolicyView> = response.policies.iter().filter(|p| p.kind == "global").cloned().collect();
-                    let overrides: Vec<GatePolicyView> = response.policies.iter().filter(|p| p.kind != "global").cloned().collect();
+                    let global: Vec<GatePolicyView> = response.policies.iter().filter(|p| p.kind == PolicyKind::Global).cloned().collect();
+                    let overrides: Vec<GatePolicyView> = response.policies.iter().filter(|p| p.kind != PolicyKind::Global).cloned().collect();
                     let first = if global.is_empty() { vec![response.built_in.clone()] } else { global };
                     rsx! {
                         PolicyTable { lang: l, rows: first }

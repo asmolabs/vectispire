@@ -40,6 +40,23 @@ impl TargetKind {
     }
 }
 
+impl fmt::Display for TargetKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.wire_name())
+    }
+}
+
+/// Read from a column as every other stored vocabulary is (`Lenient<TargetKind>`).
+impl vectispire_kernel::lenient::WireEnum for TargetKind {
+    fn wire_name(self) -> &'static str {
+        Self::wire_name(self)
+    }
+
+    fn from_wire(value: &str) -> Option<Self> {
+        Self::from_wire(value)
+    }
+}
+
 impl ScanTarget {
     #[must_use]
     pub fn of(kind: TargetKind, id: i64) -> Self {

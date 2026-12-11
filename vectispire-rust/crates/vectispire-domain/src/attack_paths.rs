@@ -12,6 +12,7 @@
 //! out.
 
 use crate::api_inventory::EndpointView;
+use crate::scan_artifacts::ApiVisibility;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -213,7 +214,14 @@ impl AttackPathGraph {
 
         let exposed: Vec<&EndpointView> = endpoints
             .iter()
-            .filter(|ep| !ep.auth_required || ep.visibility.eq_ignore_ascii_case("PUBLIC"))
+            // Java's `equalsIgnoreCase`: a stored `public` counts here, where the inventory's counts want it exact.
+            .filter(|ep| {
+                !ep.auth_required
+                    || ep
+                        .visibility
+                        .as_str()
+                        .eq_ignore_ascii_case(ApiVisibility::Public.wire_name())
+            })
             .collect();
         let unauthenticated: Vec<&EndpointView> = exposed
             .iter()
@@ -505,7 +513,7 @@ mod tests {
             path: path.into(),
             auth_required: auth,
             auth_type: None,
-            visibility: "INTERNAL".into(),
+            visibility: ApiVisibility::Internal.into(),
             file_path: None,
             line_number: None,
             framework: Some("spring".into()),

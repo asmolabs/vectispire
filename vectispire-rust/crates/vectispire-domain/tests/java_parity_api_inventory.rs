@@ -112,7 +112,7 @@ fn stored(row: &Row) -> StoredEndpoint {
         path: path.to_owned(),
         auth_required: false,
         auth_type: None,
-        visibility: "UNKNOWN".to_owned(),
+        visibility: vectispire_kernel::lenient::Lenient::read("UNKNOWN"),
         file_path: file_path.map(str::to_owned),
         line_number: None,
         framework: None,

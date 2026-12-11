@@ -6,6 +6,7 @@ use crate::issue::{FindingType, Severity};
 use crate::scan::ScanStatus;
 use crate::target_names::TargetNames;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::lenient::Lenient;
 
@@ -149,20 +150,25 @@ impl PluginOutcome {
     }
 }
 
-/// `ExaminedTypes.read`, sorted by wire name: `None` when the scan never recorded it — unknown, never
-/// "examined nothing", which is the empty list.
+/// `ExaminedTypes.read`, typed: `None` when the scan never recorded it — unknown, never "examined
+/// nothing", which is the empty set. A name this version does not know is left out.
 #[must_use]
-pub fn examined_types(column: Option<&str>) -> Option<Vec<String>> {
+pub fn examined_set(column: Option<&str>) -> Option<BTreeSet<FindingType>> {
     column.map(|column| {
-        let mut types: Vec<&'static str> = column
+        column
             .split(',')
             .map(vectispire_kernel::text::java_trim)
-            .filter(|name| !name.is_empty())
             .filter_map(FindingType::from_wire)
-            .map(FindingType::wire_name)
-            .collect();
+            .collect()
+    })
+}
+
+/// [`examined_set`] as the scan's detail answers it: wire names, sorted by wire name.
+#[must_use]
+pub fn examined_types(column: Option<&str>) -> Option<Vec<String>> {
+    examined_set(column).map(|set| {
+        let mut types: Vec<&'static str> = set.into_iter().map(FindingType::wire_name).collect();
         types.sort_unstable();
-        types.dedup();
         types.into_iter().map(str::to_owned).collect()
     })
 }

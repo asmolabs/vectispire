@@ -12,7 +12,7 @@ use super::rule::{
     Aggregation, AllowedComponent, CoverageScope, Metric, Ratio, Rule, SeverityThreshold,
     ToolScope, names,
 };
-use crate::issue::{FindingType, Severity};
+use crate::issue::{FindingType, IssueState, Severity};
 use crate::rules::Language;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -1132,7 +1132,7 @@ fn counts(
             let pair: &mut (i64, i64) = counts
                 .entry(Severity::lenient(Some(&count.severity)))
                 .or_default();
-            if count.state == "resolved" {
+            if IssueState::from_wire(&count.state) == Some(IssueState::Resolved) {
                 pair.1 += count.count;
             } else {
                 pair.0 += count.count;

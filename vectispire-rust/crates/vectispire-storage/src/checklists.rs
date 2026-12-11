@@ -22,6 +22,7 @@ use vectispire_domain::checklists::views::{
 };
 use vectispire_domain::paging::ListWindow;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 
 /// Ids bound per statement: every engine stops binding somewhere.
 const BATCH: usize = 1_000;
@@ -164,7 +165,7 @@ impl From<VersionRecord> for VersionRow {
             template_id: r.template_id,
             ordinal: r.ordinal,
             label: r.label,
-            status: r.status,
+            status: Lenient::read(r.status),
             revision: r.revision,
             source_sha256: r.source_sha256,
             source_size: r.source_size,
@@ -880,7 +881,7 @@ impl From<ChecklistRecord> for ChecklistRow {
             project_id: r.project_id,
             template_version_id: r.template_version_id,
             revision: r.revision,
-            status: r.status,
+            status: Lenient::read(r.status),
             edition: r.edition,
             author_id: r.author_id,
             author: r.author,
@@ -1040,11 +1041,11 @@ impl From<AnswerRecord> for AnswerRow {
             id: r.id,
             checklist_id: r.checklist_id,
             item_id: r.item_id,
-            value: r.answer_value,
+            value: Lenient::read(r.answer_value),
             comment: r.answer_comment,
             answered_by: r.answered_by,
             answered_by_id: r.answered_by_id,
-            answered_by_kind: r.answered_by_kind,
+            answered_by_kind: Lenient::read(r.answered_by_kind),
             answered_at: at(r.answered_at),
             measurement_id: r.measurement_id,
             carried_from_id: r.carried_from_id,
@@ -1262,11 +1263,12 @@ async fn open_once(db: &Database, o: &Opening<'_>) -> Result<Opened> {
                     ))
                     .bind(id)
                     .bind(carried.item_id)
-                    .bind(&a.value)
+                    // As stored, byte for byte — a spelling this version does not know included.
+                    .bind(a.value.as_str())
                     .bind(a.comment.as_deref())
                     .bind(&a.answered_by)
                     .bind(a.answered_by_id)
-                    .bind(&a.answered_by_kind)
+                    .bind(a.answered_by_kind.as_str())
                     .bind(a.answered_at.offset_date_time())
                     .bind(a.id)
                     .bind(o.opener.name)

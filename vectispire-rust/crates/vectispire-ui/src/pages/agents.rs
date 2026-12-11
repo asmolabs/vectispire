@@ -11,6 +11,7 @@ use crate::i18n::{Lang, Text, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
+use vectispire_domain::agent::CredentialsMode;
 use vectispire_domain::agent_admin::{AgentSummary, ChangeRequest, DeclareRequest};
 use vectispire_kernel::ids::AgentId;
 use vectispire_kernel::secret::Secret;
@@ -84,8 +85,8 @@ pub fn AgentTable(
                             td { {state(l, &agent)} }
                             td { {agent.labels.clone().unwrap_or_else(|| "—".to_owned())} }
                             td {
-                                {if agent.credentials_mode == "delegated" { Text::AgentsCredentialsModesDelegated.get(l) } else { Text::AgentsCredentialsModesLocal.get(l) }}
-                                if agent.credentials_mode == "delegated" {
+                                {if agent.credentials_mode.is(CredentialsMode::Delegated) { Text::AgentsCredentialsModesDelegated.get(l) } else { Text::AgentsCredentialsModesLocal.get(l) }}
+                                if agent.credentials_mode.is(CredentialsMode::Delegated) {
                                     br {}
                                     small { {if agent.seals_credentials { Text::AgentsSealingSealed.get(l) } else { Text::AgentsSealingWithheld.get(l) }} }
                                 }

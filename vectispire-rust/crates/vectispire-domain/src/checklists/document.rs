@@ -110,7 +110,7 @@ pub fn statement(rows: &Rows<'_>) -> Statement {
     });
     Statement {
         form: statement::FORM,
-        status: checklist.status.clone(),
+        status: checklist.status.to_string(),
         signed: rows.signed,
         project: statement::Project {
             id: rows.project_id,
@@ -151,13 +151,13 @@ pub fn statement(rows: &Rows<'_>) -> Statement {
 fn answer(row: &AnswerRow, words: &AnswerWords) -> Answer {
     Answer {
         id: row.id,
-        value: row.value.clone(),
-        word: ChecklistAnswer::parse(Some(&row.value))
+        value: row.value.to_string(),
+        word: ChecklistAnswer::parse(Some(row.value.as_str()))
             .ok()
             .map(|given| words.written(given).to_owned()),
         comment: row.comment.clone(),
         answered_by: Some(row.answered_by.clone()),
-        answered_by_kind: Some(row.answered_by_kind.clone()),
+        answered_by_kind: Some(row.answered_by_kind.to_string()),
         answered_at: Some(row.answered_at),
         carried_from: row.carried_from_id,
         carried_by: row.carried_by.clone(),

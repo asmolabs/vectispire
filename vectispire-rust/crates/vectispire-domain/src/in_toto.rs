@@ -7,10 +7,12 @@
 //! `null` because no scan records it. Refused rather than approximated: a scan that did not complete, is
 //! attached to no target or left no SBOM is not attestable (409 `not-attestable`).
 
+use crate::scan::ScanStatus;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use vectispire_kernel::digest::sha256_hex;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 
 pub const IN_TOTO_STATEMENT_V01: &str = "https://in-toto.io/Statement/v0.1";
 /// Every count of [`FindingsSummary`] in findings (decision 0043 §6).
@@ -129,7 +131,7 @@ impl From<&RecordedVerdict> for PolicyAssessment {
 #[derive(Debug, Clone)]
 pub struct AttestedScan<'a> {
     pub id: i64,
-    pub status: &'a str,
+    pub status: Lenient<ScanStatus>,
     /// `repository` or `container`; `None` for a scan attached to no target.
     pub target_kind: Option<&'static str>,
     pub target_name: String,
@@ -146,7 +148,7 @@ impl InTotoStatement {
         verdict: Option<&RecordedVerdict>,
         findings: FindingsSummary,
     ) -> Result<Self, NotAttestable> {
-        if scan.status != "completed" {
+        if !scan.status.is(ScanStatus::Completed) {
             return Err(NotAttestable::NotCompleted(scan.id));
         }
         let kind = scan.target_kind.ok_or(NotAttestable::NoTarget(scan.id))?;
@@ -197,11 +199,7 @@ mod tests {
     fn scan(status: &str, sbom: Option<&'static str>) -> AttestedScan<'static> {
         AttestedScan {
             id: 7,
-            status: if status == "completed" {
-                "completed"
-            } else {
-                "failed"
-            },
+            status: Lenient::read(status),
             target_kind: Some("repository"),
             target_name: "corp/payments".to_owned(),
             branch: "main",

@@ -19,6 +19,7 @@ use dioxus::prelude::*;
 use vectispire_domain::api_key::ApiKeyScope;
 use vectispire_domain::api_key_admin::{ApiKeySummary, KeyRequest, KeyTargets};
 use vectispire_domain::target::TargetKind;
+use vectispire_kernel::lenient::Lenient;
 use vectispire_kernel::secret::Secret;
 
 /// The scopes this screen issues: every one but the agent's.
@@ -58,9 +59,9 @@ pub(crate) const fn scope_label(lang: Lang, scope: ApiKeyScope) -> (&'static str
 }
 
 /// A stored scope in words; one this interface does not know is shown as stored.
-fn stored_scope(lang: Lang, stored: &str) -> String {
-    ApiKeyScope::from_wire(stored).map_or_else(
-        || stored.to_owned(),
+fn stored_scope(lang: Lang, stored: &Lenient<ApiKeyScope>) -> String {
+    stored.known().map_or_else(
+        || stored.to_string(),
         |scope| scope_label(lang, scope).0.to_owned(),
     )
 }

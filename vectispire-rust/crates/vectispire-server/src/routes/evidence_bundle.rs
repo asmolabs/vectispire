@@ -398,7 +398,7 @@ async fn attestations(
         let sbom = scans::sbom(&state.db, id).await?;
         let attested = AttestedScan {
             id,
-            status: scan.status.as_str(),
+            status: scan.status.clone(),
             target_kind: target.map(|t| t.kind().wire_name()),
             target_name,
             branch: &scan.branch,

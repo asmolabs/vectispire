@@ -19,7 +19,7 @@ use crate::exports::cyclonedx::{ConsolidatedInventory, InventoryState, VisibleSc
 use crate::exports::java::compare_case_insensitive;
 use crate::issue::Severity;
 use crate::rules::Language;
-use crate::target::ScanTarget;
+use crate::target::{ScanTarget, TargetKind};
 use crate::visibility::Visibility;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
@@ -535,7 +535,7 @@ pub fn project_detail(
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ComponentTarget {
     /// `repository` or `container`.
-    pub kind: String,
+    pub kind: TargetKind,
     pub id: i64,
     pub name: String,
 }
@@ -565,7 +565,7 @@ impl From<InventoryState> for InventoryWire {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TargetInventoryView {
-    pub kind: String,
+    pub kind: TargetKind,
     pub id: i64,
     pub name: String,
     /// Its newest completed scan, `null` when it has none.
@@ -612,7 +612,7 @@ impl ProjectComponents {
         names: &HashMap<ScanTarget, String>,
     ) -> Self {
         let carrier = |target: ScanTarget| ComponentTarget {
-            kind: target.kind().wire_name().to_owned(),
+            kind: target.kind(),
             id: target.id(),
             name: names
                 .get(&target)

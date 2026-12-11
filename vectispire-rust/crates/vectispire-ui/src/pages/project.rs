@@ -13,6 +13,7 @@ use dioxus::prelude::*;
 use vectispire_domain::solution_tree::{
     InventoryWire, MergedComponentView, ProjectDetail, TargetInventoryView,
 };
+use vectispire_domain::target::TargetKind;
 
 /// What was read of a target's inventory, in words.
 #[must_use]
@@ -56,7 +57,7 @@ pub fn TargetInventoryList(lang: Lang, targets: Vec<TargetInventoryView>) -> Ele
         ul { class: "targets",
             for target in targets {
                 li { key: "{target.kind}-{target.id}",
-                    span { aria_hidden: "true", {if target.kind == "container" { "▣ " } else { "⎇ " }} }
+                    span { aria_hidden: "true", {if target.kind == TargetKind::Container { "▣ " } else { "⎇ " }} }
                     strong { "{target.name}" }
                     " — " {inventory_words(l, &target)}
                     if let (Some(scan), Some(at)) = (target.scan_id, target.scanned_at) {

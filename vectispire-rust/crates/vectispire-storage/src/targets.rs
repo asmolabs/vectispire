@@ -488,6 +488,46 @@ pub async fn names(db: &Database) -> Result<TargetNames> {
     })
 }
 
+/// The names of `targets` only — a page's, not the estate's. A target that is gone has no entry, which
+/// [`TargetNames`] reads as deleted. Nothing is read for an empty set: `in ()` is matched by nothing here
+/// (`narrowing`), and no statement is sent at all.
+pub async fn names_of(db: &Database, targets: &BTreeSet<ScanTarget>) -> Result<TargetNames> {
+    let mut names = TargetNames::default();
+    if targets
+        .iter()
+        .any(|t| matches!(t, ScanTarget::Repository(_)))
+    {
+        let sql = format!(
+            "select id, name, url from t_repository where {}",
+            narrowing::repositories_in("id", targets)
+        );
+        let repositories: Vec<(i64, Option<String>, String)> = on!(db, |pool, engine| {
+            sqlx::query_as(&engine.sql(&sql)).fetch_all(pool).await?
+        });
+        names.repositories = repositories
+            .into_iter()
+            .map(|(id, name, url)| (id, repository_display_name(name.as_deref(), &url)))
+            .collect();
+    }
+    if targets
+        .iter()
+        .any(|t| matches!(t, ScanTarget::Container(_)))
+    {
+        let sql = format!(
+            "select id, image_name, tag from t_container where {}",
+            narrowing::containers_in("id", targets)
+        );
+        let containers: Vec<(i64, String, String)> = on!(db, |pool, engine| {
+            sqlx::query_as(&engine.sql(&sql)).fetch_all(pool).await?
+        });
+        names.containers = containers
+            .into_iter()
+            .map(|(id, image, tag)| (id, image_display_name(&image, &tag)))
+            .collect();
+    }
+    Ok(names)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

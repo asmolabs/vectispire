@@ -26,6 +26,7 @@ use vectispire_domain::issue_view::{
     BacklogEntry, IssueDetail as IssueDetailView, IssueView, TriageDecision,
 };
 use vectispire_domain::sla::SlaState;
+use vectispire_domain::target::TargetKind;
 use vectispire_domain::triage::{BulkTriageRequest, MAX_REVIEW_DAYS, TriageRequest};
 use vectispire_kernel::lenient::Lenient;
 
@@ -44,12 +45,12 @@ pub enum IssueAction {
 /// The form's fields, as typed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TriageDraft {
-    pub status: String,
-    pub justification: Option<String>,
+    pub status: Lenient<TriageStatus>,
+    pub justification: Option<Lenient<VexJustification>>,
     pub comment: String,
     pub days: String,
     /// What the request being answered asked for, when the form opened on one.
-    pub requested: Option<String>,
+    pub requested: Option<Lenient<TriageStatus>>,
 }
 
 impl TriageDraft {
@@ -58,7 +59,7 @@ impl TriageDraft {
     #[must_use]
     pub fn fresh() -> Self {
         Self {
-            status: TriageStatus::UnderReview.wire_name().to_owned(),
+            status: TriageStatus::UnderReview.into(),
             justification: None,
             comment: String::new(),
             days: String::new(),
@@ -75,10 +76,10 @@ impl TriageDraft {
             .triage_requested_status
             .as_ref()
             .filter(|_| pending)
-            .map(|asked| asked.as_str().to_owned());
+            .cloned();
         let status = requested
             .clone()
-            .unwrap_or_else(|| issue.triage_status.as_str().to_owned());
+            .unwrap_or_else(|| issue.triage_status.clone());
         let delay = match (pending, issue.triaged_at, issue.triage_expires_at) {
             (true, Some(at), Some(until)) => {
                 let days = (until - at).whole_days();
@@ -91,8 +92,9 @@ impl TriageDraft {
         Self {
             justification: issue
                 .triage_justification
-                .clone()
-                .filter(|_| status != TriageStatus::WillNotFix.wire_name()),
+                .as_deref()
+                .map(Lenient::read)
+                .filter(|_| !status.is(TriageStatus::WillNotFix)),
             comment: issue.triage_comment.clone().unwrap_or_default(),
             days: delay.unwrap_or_default(),
             requested,
@@ -101,12 +103,11 @@ impl TriageDraft {
     }
 
     fn needs_justification(&self) -> bool {
-        self.status == TriageStatus::NotAffected.wire_name()
-            || self.status == TriageStatus::PendingApproval.wire_name()
+        self.status.is(TriageStatus::NotAffected) || self.status.is(TriageStatus::PendingApproval)
     }
 
     fn accepts_risk(&self) -> bool {
-        self.status == TriageStatus::WillNotFix.wire_name()
+        self.status.is(TriageStatus::WillNotFix)
     }
 
     fn delay(&self) -> Option<i64> {
@@ -127,9 +128,13 @@ impl TriageDraft {
     #[must_use]
     pub fn request(&self) -> TriageRequest {
         TriageRequest {
-            status: Some(self.status.clone()),
+            status: Some(self.status.to_string()),
             // Never with an accepted risk: the server refuses a justification there.
-            justification: self.justification.clone().filter(|_| !self.accepts_risk()),
+            justification: self
+                .justification
+                .as_ref()
+                .map(Lenient::to_string)
+                .filter(|_| !self.accepts_risk()),
             comment: Some(self.comment.clone()).filter(|c| !c.trim().is_empty()),
             expires_in_days: self.delay(),
         }
@@ -167,35 +172,35 @@ pub fn TriageForm(
             label { {Text::IssuesTriageDialogTitle.get(l)}
                 select { value: "{current.status}",
                     onchange: move |e| {
-                        let status = e.value();
+                        let status = Lenient::read(e.value());
                         let mut next = form();
                         // A justification left from a moment earlier must not ride along, hidden, and be refused.
-                        if status == TriageStatus::WillNotFix.wire_name() {
+                        if status.is(TriageStatus::WillNotFix) {
                             next.justification = None;
                         }
                         next.status = status;
                         form.set(next);
                     },
                     for status in TriageStatus::ALL.iter().copied() {
-                        option { value: status.wire_name(), selected: current.status == status.wire_name(),
+                        option { value: status.wire_name(), selected: current.status.is(status),
                             {triage_status(l, status.wire_name())} }
                     }
                 }
             }
             if let Some(requested) = &current.requested {
-                small { class: "hint", {fill(Text::IssuesTriageRequestedHint.get(l), &[("status", &triage_status(l, requested))])} }
+                small { class: "hint", {fill(Text::IssuesTriageRequestedHint.get(l), &[("status", &triage_status(l, requested.as_str()))])} }
             }
             if current.needs_justification() {
                 label { {Text::IssuesTriageReason.get(l)} " *"
                     select {
                         onchange: move |e| {
                             let mut next = form();
-                            next.justification = Some(e.value()).filter(|v| !v.is_empty());
+                            next.justification = Some(e.value()).filter(|v| !v.is_empty()).map(Lenient::read);
                             form.set(next);
                         },
                         option { value: "", selected: current.justification.is_none(), {Text::IssuesChoose.get(l)} }
                         for reason in VexJustification::ALL.iter().copied() {
-                            option { value: reason.wire_name(), selected: current.justification.as_deref() == Some(reason.wire_name()),
+                            option { value: reason.wire_name(), selected: current.justification.as_ref().is_some_and(|given| given.is(reason)),
                                 {justification(l, reason)} }
                         }
                     }
@@ -206,7 +211,7 @@ pub fn TriageForm(
                 textarea { rows: "3", value: "{current.comment}",
                     oninput: move |e| { let mut next = form(); next.comment = e.value(); form.set(next); } }
             }
-            if current.status != TriageStatus::UnderReview.wire_name() {
+            if !current.status.is(TriageStatus::UnderReview) {
                 label { {Text::IssuesTriageExpires.get(l)} if current.accepts_risk() { " *" }
                     input { r#type: "number", min: "1", max: "{MAX_REVIEW_DAYS}", value: "{current.days}",
                         required: current.accepts_risk(),
@@ -320,7 +325,7 @@ pub fn IssueTable(
                                     td {
                                         div { "{entry.target_name}" }
                                         small { class: "muted",
-                                            {if entry.target_kind == "container" { Text::IssuesKindImage.get(l) } else { Text::IssuesKindRepository.get(l) }} }
+                                            {if entry.target_kind == TargetKind::Container { Text::IssuesKindImage.get(l) } else { Text::IssuesKindRepository.get(l) }} }
                                     }
                                     td { span { class: "tag severity-{issue.severity.as_ref().map(Lenient::as_str).unwrap_or_default()}", {severity(l, issue.severity.as_ref().map(Lenient::as_str))} } }
                                     td {

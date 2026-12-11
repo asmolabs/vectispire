@@ -6,7 +6,9 @@
 
 use dioxus::prelude::*;
 use std::collections::BTreeMap;
-use vectispire_domain::compliance::engine::{self, PasswordAccounts, Platform, PostureInput};
+use vectispire_domain::compliance::engine::{
+    self, PasswordAccounts, Platform, PostureInput, Status,
+};
 use vectispire_domain::compliance::soa::{self, SoaLine};
 use vectispire_domain::compliance::{Framework, TargetCompliance};
 use vectispire_kernel::instant::Instant;
@@ -73,7 +75,11 @@ fn Host(props: HostProps) -> Element {
                 open_issues_count: 3,
                 overdue_count: 1,
                 overall_score: 82,
-                overall_status: if props.measured { "PARTIAL" } else { "NO_DATA" }.into(),
+                overall_status: if props.measured {
+                    Status::Partial
+                } else {
+                    Status::NoData
+                },
                 framework_scores: if props.measured {
                     BTreeMap::from([(Framework::Dora, 82)])
                 } else {

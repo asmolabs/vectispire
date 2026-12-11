@@ -254,7 +254,8 @@ pub struct TargetCompliance {
     pub open_issues_count: i64,
     pub overdue_count: i64,
     pub overall_score: i32,
-    pub overall_status: String,
+    /// Computed, never read back from a column: the enum outright.
+    pub overall_status: Status,
     /// The measured frameworks only: one with no data is left out (the screen shows a dash).
     pub framework_scores: BTreeMap<Framework, i32>,
 }
@@ -420,7 +421,7 @@ impl Estate {
                     open_issues_count: counts.total(),
                     overdue_count: late,
                     overall_score,
-                    overall_status: overall_status.to_owned(),
+                    overall_status,
                     framework_scores,
                 }
             })
@@ -543,24 +544,24 @@ struct Figures {
 #[must_use]
 pub fn target_scores(
     evaluations: &[ComplianceEvaluation],
-) -> (BTreeMap<Framework, i32>, i32, &'static str) {
+) -> (BTreeMap<Framework, i32>, i32, Status) {
     let scores: BTreeMap<Framework, i32> = evaluations
         .iter()
         .filter(|e| e.overall_status.measured())
         .map(|e| (e.framework, e.score_percentage))
         .collect();
     if scores.is_empty() {
-        return (scores, 0, Status::NoData.wire_name());
+        return (scores, 0, Status::NoData);
     }
     let sum: i64 = scores.values().map(|&s| i64::from(s)).sum();
     #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
     let average = (sum as f64 / scores.len() as f64 + 0.5).floor() as i32;
     let status = if average == 100 {
-        "COMPLIANT"
+        Status::Compliant
     } else if average >= 70 {
-        "PARTIAL"
+        Status::Partial
     } else {
-        "NON_COMPLIANT"
+        Status::NonCompliant
     };
     (scores, average, status)
 }

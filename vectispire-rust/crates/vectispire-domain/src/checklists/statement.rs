@@ -102,9 +102,11 @@ impl Answer {
     /// Given by Vectispire from its measurement — by the kind, never the name.
     #[must_use]
     pub fn automatic(&self) -> bool {
+        // A kind this version does not know is a person's: the safe way to err.
         self.answered_by_kind
             .as_deref()
-            .is_some_and(super::answers::AnswerAuthor::is_system)
+            .and_then(super::answers::AnswerAuthor::from_wire)
+            == Some(super::answers::AnswerAuthor::System)
     }
 }
 

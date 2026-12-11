@@ -416,7 +416,7 @@ impl Collector {
     /// The same transport to the same endpoint as written: a new severity or header does not leave it.
     #[must_use]
     pub fn same_destination_as(&self, row: &StoredConfig) -> bool {
-        self.protocol.wire_name() == row.protocol
+        SiemProtocol::from_wire(&row.protocol) == Some(self.protocol)
             && row
                 .endpoint
                 .as_deref()

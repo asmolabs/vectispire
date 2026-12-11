@@ -4,11 +4,13 @@
 //! **Only the hash is written**, with the first twelve characters: nothing here can return a secret,
 //! because nothing here was ever given one.
 
-use crate::{Database, Result, StorageError, flag, on};
+use crate::{Database, Engine, Result, StorageError, flag, on};
 use vectispire_domain::api_key::{ApiKeyScope, Scopes};
+use vectispire_domain::paging::ListWindow;
 use vectispire_domain::role::Role;
-use vectispire_domain::target::ScanTarget;
+use vectispire_domain::target::{ScanTarget, TargetKind};
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 
 /// A key as its administration reads it, with its owner. `Debug` has no hash to leave out: none is read.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,7 +20,8 @@ pub struct AdministeredKey {
     pub prefix: Option<String>,
     /// As stored.
     pub scopes: String,
-    pub target_kind: Option<String>,
+    /// As stored: a kind this version does not know is kept, and restricts to nothing it can name.
+    pub target_kind: Option<Lenient<TargetKind>>,
     pub target_id: Option<i64>,
     pub owner: Option<KeyOwner>,
     pub created_at: Instant,
@@ -31,6 +34,13 @@ impl AdministeredKey {
     #[must_use]
     pub fn is_agents(&self) -> bool {
         Scopes::read(&self.scopes).contains(ApiKeyScope::Agent)
+    }
+
+    /// The target the key is restricted to, when its kind is one this version knows and it names an id.
+    #[must_use]
+    pub fn restricted_to(&self) -> Option<ScanTarget> {
+        let kind = self.target_kind.as_ref()?.known()?;
+        Some(ScanTarget::of(kind, self.target_id?))
     }
 }
 
@@ -83,7 +93,7 @@ impl TryFrom<Row> for AdministeredKey {
             name: row.name,
             prefix: row.prefix,
             scopes: row.scopes,
-            target_kind: row.target_kind,
+            target_kind: row.target_kind.map(Lenient::read),
             target_id: row.target_id,
             owner,
             created_at: row.created_at.into(),
@@ -104,12 +114,67 @@ fn select(engine: crate::Engine, tail: &str) -> crate::Sql<'static> {
     engine.sql(&sql).into_owned()
 }
 
-/// Every key, newest first.
+/// A predicate true of an agent's key — [`AdministeredKey::is_agents`] said in SQL, so that the integration
+/// keys are paged by the statement and not cut from every key: the scopes column split on commas, and one
+/// member that is `agent` once Java's `String.trim` (every character up to U+0020) has taken its ends.
+/// **Exact, both ways**: `AGENT`, `agents`, `x-agent` or `\u{a0}agent` are not the agent scope to
+/// `Scopes::read` and are not here; a key the SQL called an agent's would vanish from this screen, and one it
+/// missed would be revocable here behind its agent's back (`tests/database.rs` holds the two readings equal
+/// on hostile columns). The pattern is bound with [`agents_key_pattern`], never written in.
+///
+/// MySQL's `regexp_like` (ICU) and PostgreSQL's `~` (Spencer's ARE) spell a code point differently, and
+/// PostgreSQL's `text` cannot hold U+0000 at all, so its class starts at U+0001; `'c'` makes MySQL's match
+/// case-sensitive whatever the column's collation.
+fn agents_key(engine: Engine) -> &'static str {
+    match engine {
+        Engine::MySql => "regexp_like(concat(',', coalesce(k.scopes, ''), ','), ?, 'c')",
+        Engine::Postgres => "(',' || coalesce(k.scopes, '') || ',') ~ ?",
+    }
+}
+
+fn agents_key_pattern(engine: Engine) -> String {
+    let blank = match engine {
+        Engine::MySql => r"[\x{0}-\x{20}]*",
+        Engine::Postgres => r"[\x01-\x20]*",
+    };
+    format!(",{blank}{}{blank},", ApiKeyScope::Agent.wire_name())
+}
+
+/// Every key, agents' included, newest first — the whole table, which the screen no longer reads
+/// ([`integration_keys`] pages it); the storage suite holds the paged read against it.
 pub async fn list(db: &Database) -> Result<Vec<AdministeredKey>> {
     let rows: Vec<Row> = on!(db, |pool, engine| {
         sqlx::query_as::<_, Row>(&select(engine, "order by k.created_at desc, k.id desc"))
             .fetch_all(pool)
             .await?
+    });
+    rows.into_iter().map(AdministeredKey::try_from).collect()
+}
+
+/// The integration keys — every key but an agent's — newest first: one page of them, or all of them
+/// without a window. Paged by the statement, after the agents' keys are left out, so a page is never short.
+pub async fn integration_keys(
+    db: &Database,
+    window: Option<ListWindow>,
+) -> Result<Vec<AdministeredKey>> {
+    let rows: Vec<Row> = on!(db, |pool, engine| {
+        let tail = format!(
+            "where not {} order by k.created_at desc, k.id desc{}",
+            agents_key(engine),
+            if window.is_some() {
+                " limit ? offset ?"
+            } else {
+                ""
+            }
+        );
+        let sql = select(engine, &tail);
+        let mut query = sqlx::query_as::<_, Row>(&sql).bind(agents_key_pattern(engine));
+        if let Some(window) = window {
+            query = query
+                .bind(i64::from(window.limit()))
+                .bind(i64::from(window.offset()));
+        }
+        query.fetch_all(pool).await?
     });
     rows.into_iter().map(AdministeredKey::try_from).collect()
 }

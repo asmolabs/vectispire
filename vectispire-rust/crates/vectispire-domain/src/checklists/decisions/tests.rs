@@ -11,7 +11,7 @@ fn revision(id: i64, number: i64, status: ChecklistStatus, edition: i64) -> Chec
         project_id: 7,
         template_version_id: 40,
         revision: number,
-        status: status.wire_name().to_owned(),
+        status: status.into(),
         edition,
         author_id: 1,
         author: "alice".to_owned(),
@@ -57,11 +57,11 @@ fn answer(id: i64, item: i64, value: ChecklistAnswer, comment: Option<&str>) -> 
         id,
         checklist_id: 1,
         item_id: item,
-        value: value.wire_name().to_owned(),
+        value: value.into(),
         comment: comment.map(str::to_owned),
         answered_by: "alice".to_owned(),
         answered_by_id: Some(1),
-        answered_by_kind: "person".to_owned(),
+        answered_by_kind: super::super::answers::AnswerAuthor::Person.into(),
         answered_at: at(),
         measurement_id: None,
         carried_from_id: None,
@@ -306,7 +306,7 @@ fn only_the_newest_signed_off_revision_is_reopened() {
 fn the_signed_off_row_is_the_one_the_transaction_writes() {
     let submitted = revision(5, 2, ChecklistStatus::Submitted, 6);
     let signed = as_signed_off(&submitted, (3, "carol"), true, at());
-    assert_eq!(signed.status, "signed_off");
+    assert_eq!(signed.status.as_str(), "signed_off");
     assert_eq!(signed.edition, 7);
     assert_eq!(signed.signed_off_by.as_deref(), Some("carol"));
     assert_eq!(signed.signed_off_by_id, Some(3));

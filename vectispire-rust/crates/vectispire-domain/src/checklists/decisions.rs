@@ -64,7 +64,7 @@ pub fn judged(
         .iter()
         .map(|item| {
             let answer = current.get(&item.id).map(|a| AnswerFacts {
-                value: ChecklistAnswer::from_wire(&a.value).unwrap_or(ChecklistAnswer::Yes),
+                value: a.value.known().unwrap_or(ChecklistAnswer::Yes),
                 comment: a.comment.as_deref(),
                 needs_confirmation: a.needs_confirmation,
             });
@@ -159,7 +159,7 @@ pub fn require_openable(
                     format!(
                         "Revision {} is already on version {ordinal} of \"{slug}\"{}",
                         previous.revision,
-                        if previous.status == ChecklistStatus::SignedOff.wire_name() {
+                        if previous.status.is(ChecklistStatus::SignedOff) {
                             ": reopen it for a new revision on the same version."
                         } else {
                             "."
@@ -226,7 +226,7 @@ pub fn require_reopenable(
     latest: Option<&ChecklistRow>,
     seen: i64,
 ) -> Result<(), Conflict> {
-    if signed.status != ChecklistStatus::SignedOff.wire_name() {
+    if !signed.status.is(ChecklistStatus::SignedOff) {
         return Err(Conflict::new(
             Cause::NotSignedOff,
             format!(
@@ -392,8 +392,8 @@ pub fn unchanged_since_submission(
     rule_digest: &str,
 ) -> bool {
     submitted.is_some_and(|b| {
-        b.outcome == outcome.wire_name()
-            && b.reason.as_deref() == reason.map(|r| r.wire_name())
+        MeasurementOutcome::from_wire(&b.outcome) == Some(outcome)
+            && b.reason.as_deref().map(NoDataReason::from_wire) == reason.map(Some)
             && b.rule_digest == rule_digest
     })
 }
@@ -440,7 +440,7 @@ pub fn as_signed_off(
     at: vectispire_kernel::instant::Instant,
 ) -> ChecklistRow {
     ChecklistRow {
-        status: ChecklistStatus::SignedOff.wire_name().to_owned(),
+        status: ChecklistStatus::SignedOff.into(),
         edition: checklist.edition + 1,
         signed_off_at: Some(at),
         signed_off_by: Some(signer.1.to_owned()),

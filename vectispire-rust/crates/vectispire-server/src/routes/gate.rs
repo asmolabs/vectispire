@@ -146,7 +146,10 @@ pub async fn policies(
         .iter()
         .map(|v| v.view(name_of(&names, v.scope)))
         .collect();
-    policies.sort_by(|a, b| (&a.kind, &a.target_name).cmp(&(&b.kind, &b.target_name)));
+    // By the kind's spelling, as Java sorted the text: `container`, `global`, `repository`.
+    policies.sort_by(|a, b| {
+        (a.kind.wire_name(), &a.target_name).cmp(&(b.kind.wire_name(), &b.target_name))
+    });
     Ok(Json(PoliciesResponse {
         policies,
         built_in: GatePolicyView::built_in(),

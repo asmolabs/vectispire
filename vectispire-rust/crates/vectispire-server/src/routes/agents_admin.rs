@@ -19,6 +19,7 @@ use vectispire_domain::agent_admin::{
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::paging::ListWindow;
 use vectispire_kernel::ids::AgentId;
+use vectispire_kernel::lenient::Lenient;
 use vectispire_storage::agent_admin::{self as store, Listed};
 
 const DEFAULT_LIMIT: u32 = 100;
@@ -56,7 +57,7 @@ fn summary(agent: Listed, state: &AppState) -> AgentSummary {
         description: agent.description,
         kind: agent.kind,
         enabled: agent.enabled,
-        credentials_mode: agent.credentials_mode,
+        credentials_mode: Lenient::read(agent.credentials_mode),
         labels: agent.labels,
         hostname: agent.hostname,
         platform: agent.platform,

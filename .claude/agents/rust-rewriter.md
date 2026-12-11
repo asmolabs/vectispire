@@ -88,7 +88,9 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   column that may hold a spelling the enum lacks (Java's data, a hand's edit) is `lenient::Lenient<T>`: the
   variant on an exact match, the text kept and written back byte for byte otherwise. A computed value is the
   enum outright. An order `wire_enum!` derives and a verdict reads (`Severity`) is pinned in
-  `tests/declared_orders.rs`.
+  `tests/declared_orders.rs`. Type it **where the row is read** (`#[sqlx(try_from = "String")] status:
+  Lenient<ScanStatus>`), not at each comparison; and mind MySQL's collation, which lets `OPEN` and `öpen`
+  through `where state = 'open'` — the Rust reading is what decides (`gate::IssueRow`).
 - **Requirements are types**: a route takes `Caller<Writer>`; the extractor refuses before the handler
   runs. Do not check a role inside a handler.
 - **The domain's top-level modules form a DAG** (`crates/vectispire-domain/tests/module_graph.rs`, no accepted
@@ -160,6 +162,13 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   binary, and every later run tests it. Restore with a plain write, or `touch` the file.
 - **Never `pkill -f test-databases.sh`** (or any pattern broader than your own PID): several sessions run
   campaigns on this machine at once, and the pattern kills theirs too. Stop what you started by its PID.
+- **A test database's name carries the run's suffix**: create it through `fixtures::{fresh_database,
+  migrated_database, java_database}` and reach it again through `fixtures::database_url`, never
+  `sibling(url, "vectispire_rust_…")`. With fixed names two campaigns on one server dropped each other's databases
+  mid-run, twice in a week. Only the migrated templates are shared, by their content's hash.
+- **A filter that decides membership goes in the statement before `limit ? offset ?`** — a lenient column
+  included (`api_key_admin::integration_keys`: a bound regular expression per engine), held equal to the
+  domain's reading by a storage test on hostile values. A page cut after the read is short, and grows with the table.
 - **Bound parameters only**; `sqlx` is banned outside `vectispire-storage` by `deny.toml`.
   One exception, and only this shape: MySQL fails a *prepared* `delete from t_scan` with error 1615 when
   its table-definition cache is full (a server of many schemas), so the target purge

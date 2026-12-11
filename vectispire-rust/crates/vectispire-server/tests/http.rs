@@ -993,6 +993,82 @@ async fn a_stored_policy_is_what_the_verdict_applies_and_the_target_s_beats_the_
     );
 }
 
+/// **The verdict counts an issue only when its state is exactly `open`.** MySQL's default collation is
+/// case- and accent-insensitive, so `state = 'open'` lets `OPEN` and `öpen` through the statement; the row
+/// is then read as its enum, and a spelling the enum does not carry is kept as it was and is open to nothing.
+/// PostgreSQL's `where` already stops them. Either way the gate a pipeline asks gives the answer it gave when
+/// the state was compared as text: the CI/CD verdict is a contract, and this is what holds it.
+#[tokio::test]
+async fn only_an_exactly_open_issue_reaches_the_verdict() {
+    let app = App::new("gate_open_spelling").await;
+    app.account("ciso", Role::Ciso, false).await;
+    let token = app.token("ciso").await;
+    let now = app.clock.now();
+    let id = fixtures::repository(&app.db, "https://git.example/org/spelt.git", "spelt")
+        .await
+        .expect("repository");
+    fixtures::scan(&app.db, id, "completed", now)
+        .await
+        .expect("scan");
+    let issue = |fingerprint: &'static str, identifier: &'static str, state: &'static str| {
+        fixtures::IssueFixture {
+            repository: id,
+            fingerprint,
+            kind: "vulnerability",
+            severity: "critical",
+            identifier,
+            kev: false,
+            fix_versions: None,
+            triage_status: "under_review",
+            state,
+        }
+    };
+    for (fingerprint, identifier, state) in [
+        ("f-upper", "CVE-UPPER", "OPEN"),
+        ("f-title", "CVE-TITLE", "Open"),
+        ("f-accent", "CVE-ACCENT", "öpen"),
+    ] {
+        fixtures::issue(&app.db, &issue(fingerprint, identifier, state), now)
+            .await
+            .expect("issue");
+    }
+    let gate = json!({"repository_id": id});
+    let (status, _, verdict) = app
+        .call(
+            Method::POST,
+            "/api/v1/gate",
+            Some(&token),
+            Some(gate.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{verdict}");
+    assert_eq!(
+        (verdict["passed"].as_bool(), verdict["evaluated"].as_u64()),
+        (Some(true), Some(0)),
+        "a state spelt otherwise than `open` is counted by no verdict: {verdict}"
+    );
+
+    fixtures::issue(&app.db, &issue("f-open", "CVE-OPEN", "open"), now)
+        .await
+        .expect("issue");
+    let (_, _, verdict) = app
+        .call(Method::POST, "/api/v1/gate", Some(&token), Some(gate))
+        .await;
+    assert_eq!(
+        (verdict["passed"].as_bool(), verdict["evaluated"].as_u64()),
+        (Some(false), Some(1)),
+        "{verdict}"
+    );
+    let failing: Vec<&str> = verdict["violations"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v["identifier"].as_str())
+        .collect();
+    assert_eq!(failing, ["CVE-OPEN"], "{verdict}");
+    assert_eq!(verdict["counts_by_severity"]["critical"], 1, "{verdict}");
+}
+
 #[tokio::test]
 async fn gate_inputs_and_refusals() {
     let app = App::new("gate_refusals").await;

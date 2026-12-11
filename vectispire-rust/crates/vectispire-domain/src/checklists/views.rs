@@ -1,7 +1,9 @@
 //! What the checklist screens read and send: the rows as storage reads them, and the views built from
 //! them. Screen routes: camelCase, an instant as an instant, a day as `yyyy-MM-dd`.
 
-use super::answers::{AnswerAuthor, ChecklistStatus, ProofKind, TemplateVersionStatus, day_of};
+use super::answers::{
+    AnswerAuthor, ChecklistAnswer, ChecklistStatus, ProofKind, TemplateVersionStatus, day_of,
+};
 use super::items::{ChecklistItem, EvidenceKind, EvidenceRequirement, ItemKey};
 use super::layout::Layout;
 use super::stored::DraftAuthor;
@@ -10,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 
 // ------------------------------------------------------------------ rows
 
@@ -31,7 +34,7 @@ pub struct VersionRow {
     pub ordinal: i64,
     pub label: Option<String>,
     /// As stored: a status this version does not know is kept, and refuses every act on it.
-    pub status: String,
+    pub status: Lenient<TemplateVersionStatus>,
     pub revision: i64,
     pub source_sha256: String,
     pub source_size: i64,
@@ -53,7 +56,7 @@ pub struct VersionRow {
 impl VersionRow {
     #[must_use]
     pub fn status(&self) -> Option<TemplateVersionStatus> {
-        TemplateVersionStatus::from_wire(&self.status)
+        self.status.known()
     }
 
     /// The draft's authors as stored.
@@ -149,7 +152,9 @@ pub struct ChecklistRow {
     pub project_id: i64,
     pub template_version_id: i64,
     pub revision: i64,
-    pub status: String,
+    /// Typed where the row is read; a status this version does not know is kept as it was, and is no
+    /// status any rule waits for.
+    pub status: Lenient<ChecklistStatus>,
     pub edition: i64,
     pub author_id: i64,
     pub author: String,
@@ -174,7 +179,7 @@ impl ChecklistRow {
     /// # Errors
     /// [`Invalid`] for a status this version does not know — a defect.
     pub fn status(&self) -> Result<ChecklistStatus, Invalid> {
-        ChecklistStatus::from_wire(&self.status).ok_or_else(|| {
+        self.status.known().ok_or_else(|| {
             Invalid(format!(
                 "A checklist has an unknown status: {}",
                 self.status
@@ -189,11 +194,11 @@ pub struct AnswerRow {
     pub id: i64,
     pub checklist_id: i64,
     pub item_id: i64,
-    pub value: String,
+    pub value: Lenient<ChecklistAnswer>,
     pub comment: Option<String>,
     pub answered_by: String,
     pub answered_by_id: Option<i64>,
-    pub answered_by_kind: String,
+    pub answered_by_kind: Lenient<AnswerAuthor>,
     pub answered_at: Instant,
     pub measurement_id: Option<i64>,
     pub carried_from_id: Option<i64>,
@@ -208,7 +213,8 @@ pub struct AnswerRow {
 impl AnswerRow {
     #[must_use]
     pub fn by_system(&self) -> bool {
-        AnswerAuthor::is_system(&self.answered_by_kind)
+        // A kind this version does not know is a person's: never replaced by the scans.
+        self.answered_by_kind.is(AnswerAuthor::System)
     }
 }
 
@@ -273,7 +279,7 @@ pub struct VersionSummary {
     pub id: i64,
     pub ordinal: i64,
     pub label: Option<String>,
-    pub status: String,
+    pub status: Lenient<TemplateVersionStatus>,
     /// The edits it has had; what a writer names to say they read it.
     pub revision: i64,
     pub source_sha256: String,
@@ -537,7 +543,7 @@ pub struct Preview {
 pub struct RevisionSummary {
     pub project_id: i64,
     pub revision: i64,
-    pub status: String,
+    pub status: Lenient<ChecklistStatus>,
     /// The writes it has had; what a writer names to say they read it.
     pub edition: i64,
     pub template_slug: String,
@@ -604,10 +610,10 @@ impl RevisionSummary {
 pub struct AnswerView {
     pub id: i64,
     pub item_id: i64,
-    pub value: String,
+    pub value: Lenient<ChecklistAnswer>,
     pub comment: Option<String>,
     pub answered_by: String,
-    pub answered_by_kind: String,
+    pub answered_by_kind: Lenient<AnswerAuthor>,
     pub answered_at: Instant,
     pub measurement_id: Option<i64>,
     pub carried_from_id: Option<i64>,
@@ -878,7 +884,7 @@ pub struct MeasuredLineView {
 pub struct MeasurementsView {
     pub project_id: i64,
     pub revision: i64,
-    pub status: String,
+    pub status: Lenient<ChecklistStatus>,
     /// What the rules find now (a draft or a submitted revision), or what was stored.
     pub live: bool,
     pub computed_at: Option<Instant>,

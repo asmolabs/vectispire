@@ -76,7 +76,7 @@ async fn an_older_java_version_is_converted_through_javas_own_migrations() {
     .expect("an account at V100");
     let (target, target_url) = empty_target(&url, &name("older", "rust")).await;
     let (outcome, log) = convert(
-        &fixtures::sibling(&url, &name("older", "java")),
+        &fixtures::database_url(&url, &name("older", "java")).expect("url"),
         &target_url,
     )
     .await;
@@ -142,7 +142,7 @@ async fn a_newer_java_version_is_refused_and_nothing_written() {
     .expect("a newer version");
     let (target, target_url) = empty_target(&url, &name("newer", "rust")).await;
     let (outcome, _) = convert(
-        &fixtures::sibling(&url, &name("newer", "java")),
+        &fixtures::database_url(&url, &name("newer", "java")).expect("url"),
         &target_url,
     )
     .await;
@@ -165,7 +165,7 @@ async fn a_failed_flyway_migration_is_refused() {
     .expect("a failed version");
     let (target, target_url) = empty_target(&url, &name("failed", "rust")).await;
     let (outcome, _) = convert(
-        &fixtures::sibling(&url, &name("failed", "java")),
+        &fixtures::database_url(&url, &name("failed", "java")).expect("url"),
         &target_url,
     )
     .await;
@@ -183,12 +183,16 @@ async fn a_target_that_is_not_empty_is_refused() {
     fixtures::java_database(&url, &name("occupied", "java"))
         .await
         .expect("a Java database");
-    let source = fixtures::sibling(&url, &name("occupied", "java"));
+    let source = fixtures::database_url(&url, &name("occupied", "java")).expect("url");
     let occupied = fixtures::migrated_database(&url, &name("occupied", "rust"))
         .await
         .expect("a Rust database");
     let before = tables(&occupied).await;
-    let (outcome, _) = convert(&source, &fixtures::sibling(&url, &name("occupied", "rust"))).await;
+    let (outcome, _) = convert(
+        &source,
+        &fixtures::database_url(&url, &name("occupied", "rust")).expect("url"),
+    )
+    .await;
     let refusal = refused(outcome);
     assert!(
         refusal.contains(&format!("the target holds {before} tables")),
@@ -213,7 +217,7 @@ async fn a_conversion_that_stops_leaves_a_target_every_start_refuses() {
         .expect("altered");
     let (target, target_url) = empty_target(&url, &name("stopped", "rust")).await;
     let (outcome, _) = convert(
-        &fixtures::sibling(&url, &name("stopped", "java")),
+        &fixtures::database_url(&url, &name("stopped", "java")).expect("url"),
         &target_url,
     )
     .await;

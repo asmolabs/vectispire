@@ -172,20 +172,24 @@ fn decisions(document: &mut Document, issue: &ObservedIssue) {
 /// one would attribute an action to somebody who did not take it; a reopening says which resolution it
 /// ended.
 fn line(decision: &Decision) -> String {
-    let who =
-        if decision.origin.as_deref() == Some(crate::triage::TriageOrigin::Reopening.wire_name()) {
-            format!(
-                "reopened, found again{}",
-                decision
-                    .previous_resolved_at
-                    .map_or_else(String::new, |at| format!(" (resolved since {})", day(at)))
-            )
-        } else {
-            decision.actor.as_deref().map_or_else(
-                || "expired automatically".to_owned(),
-                |actor| format!("by {actor}"),
-            )
-        };
+    let who = if decision
+        .origin
+        .as_deref()
+        .and_then(crate::triage::TriageOrigin::from_wire)
+        == Some(crate::triage::TriageOrigin::Reopening)
+    {
+        format!(
+            "reopened, found again{}",
+            decision
+                .previous_resolved_at
+                .map_or_else(String::new, |at| format!(" (resolved since {})", day(at)))
+        )
+    } else {
+        decision.actor.as_deref().map_or_else(
+            || "expired automatically".to_owned(),
+            |actor| format!("by {actor}"),
+        )
+    };
     format!(
         "      {} — {} -> {}{}{} {who}{}",
         day(decision.occurred_at),

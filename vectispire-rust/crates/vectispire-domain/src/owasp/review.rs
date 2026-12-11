@@ -294,7 +294,8 @@ pub struct StoredReview {
     pub inputs: Option<String>,
     pub evidence_identifiers: Option<String>,
     pub response: Option<String>,
-    pub status: String,
+    /// A status this version does not know is kept as stored, and is neither running nor completed.
+    pub status: Lenient<ReviewStatus>,
     pub error: Option<String>,
     pub created_at: Instant,
     pub deadline_at: Option<Instant>,
@@ -304,14 +305,14 @@ impl StoredReview {
     /// Running, and past the deadline by which whoever asked would have settled it.
     #[must_use]
     pub fn abandoned(&self, now: Instant) -> bool {
-        self.status == ReviewStatus::Running.wire_name()
+        self.status.is(ReviewStatus::Running)
             && self.deadline_at.is_some_and(|deadline| deadline < now)
     }
 
     /// Under way: running and not yet past its deadline.
     #[must_use]
     pub fn running(&self, now: Instant) -> bool {
-        self.status == ReviewStatus::Running.wire_name() && !self.abandoned(now)
+        self.status.is(ReviewStatus::Running) && !self.abandoned(now)
     }
 
     /// The status the row is in now: past its deadline a running review reads failed, with the reason.
@@ -323,7 +324,7 @@ impl StoredReview {
                 Some(ABANDONED.to_owned()),
             )
         } else {
-            (self.status.clone(), self.error.clone())
+            (self.status.to_string(), self.error.clone())
         }
     }
 }
@@ -349,14 +350,17 @@ impl StoredReview {
     /// # Errors
     /// The review is still under way, or did not complete.
     pub fn document(&self, now: Instant) -> Result<&str, NoDocument> {
-        let (status, error) = self.effective(now);
-        if status == ReviewStatus::Running.wire_name() {
-            return Err(NoDocument::StillWriting);
+        if self.abandoned(now) {
+            return Err(NoDocument::Failed(ABANDONED.to_owned()));
         }
-        if status != ReviewStatus::Completed.wire_name() {
-            return Err(error.map_or(NoDocument::FailedUnexplained, NoDocument::Failed));
+        match self.status.known() {
+            Some(ReviewStatus::Running) => Err(NoDocument::StillWriting),
+            Some(ReviewStatus::Completed) => Ok(self.response.as_deref().unwrap_or_default()),
+            Some(ReviewStatus::Failed) | None => Err(self
+                .error
+                .clone()
+                .map_or(NoDocument::FailedUnexplained, NoDocument::Failed)),
         }
-        Ok(self.response.as_deref().unwrap_or_default())
     }
 }
 

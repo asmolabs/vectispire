@@ -22,6 +22,7 @@ use vectispire_domain::checklists::views::{
     PreviewCell, RevisionSummary, TemplateView, Unrenderable, VersionSummary,
 };
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 use vectispire_ui::api::Refused;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{
@@ -94,7 +95,7 @@ fn revision(status: &str) -> RevisionSummary {
     RevisionSummary {
         project_id: 9,
         revision: 3,
-        status: status.into(),
+        status: Lenient::read(status),
         edition: 11,
         template_slug: "release".into(),
         template_name: "Release checklist".into(),
@@ -155,10 +156,10 @@ fn line(problems: Vec<LineProblem>, evidence: Vec<EvidenceView>) -> LineView {
         answer: Some(AnswerView {
             id: 1,
             item_id: 5,
-            value: "no".into(),
+            value: Lenient::read("no"),
             comment: Some("<b>two</b> left".into()),
             answered_by: "dev".into(),
-            answered_by_kind: "person".into(),
+            answered_by_kind: Lenient::read("person"),
             answered_at: at(),
             measurement_id: None,
             carried_from_id: None,
@@ -318,12 +319,11 @@ fn Host(lang: Lang, screen: &'static str, writes: bool) -> Element {
             let measured = MeasurementsView {
                 project_id: 9,
                 revision: 3,
-                status: if screen == "measured-signed" {
+                status: Lenient::read(if screen == "measured-signed" {
                     "signed_off"
                 } else {
                     "submitted"
-                }
-                .into(),
+                }),
                 live: screen == "measured-live",
                 computed_at: Some(at()),
                 lines: Vec::new(),
@@ -352,7 +352,7 @@ fn Host(lang: Lang, screen: &'static str, writes: bool) -> Element {
         },
         _ => rsx! {
             RevisionsTable { lang, shown: 3, on_show: move |_| {}, on_document: move |_| {},
-                revisions: vec![revision("submitted"), RevisionSummary { revision: 2, status: "signed_off".into(), signed_off_at: Some(at()), ..revision("signed_off") }] }
+                revisions: vec![revision("submitted"), RevisionSummary { revision: 2, status: Lenient::read("signed_off"), signed_off_at: Some(at()), ..revision("signed_off") }] }
         },
     }
 }
@@ -804,7 +804,7 @@ fn the_sign_off_is_withheld_from_who_may_not_give_it() {
     let mut view = MeasurementsView {
         project_id: 9,
         revision: 3,
-        status: "submitted".into(),
+        status: Lenient::read("submitted"),
         live: true,
         computed_at: Some(at()),
         lines: vec![line.clone()],
