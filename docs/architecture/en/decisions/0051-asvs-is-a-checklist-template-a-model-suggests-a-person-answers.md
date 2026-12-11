@@ -70,13 +70,18 @@ ASVS applies at all, is the organisation's decision.
 
 | Workbook column | `ChecklistColumn` | From the CSV |
 |---|---|---|
-| Requirement | `ID` | `req_id`, as written (`V8.2.1`) |
-| Chapter | `DOMAIN` | `chapter_id` and `chapter_name` (`V8 Authorization`) |
-| Section | `OBJECTIVE` | `section_id` and `section_name` |
-| Requirement text | `CONTROL` | `req_description` |
-| Level | `KPI` | "ASVS level *n*". It stays text: 0032 §3 parses no threshold out of a KPI |
-| Answer | `ANSWER` | a data-validation list: *Yes*, *No*, *Not applicable* |
-| Comment | `COMMENT` | empty |
+| A — Requirement | `ID` | `req_id`, as written (`V8.2.1`) |
+| B — Chapter | `DOMAIN` | `chapter_id` and `chapter_name` (`V8 Authorization`) |
+| C — Section | `OBJECTIVE` | `section_id` and `section_name` |
+| D — Requirement text | `CONTROL` | `req_description` |
+| E — Answer | `ANSWER` | a data-validation list: *Yes*, *No*, *Not applicable* |
+| F — Comment | `COMMENT` | empty |
+| G — Level | `KPI` | "ASVS level *n*". It stays text: 0032 §3 parses no threshold out of a KPI |
+
+The level comes last on purpose. Placed before the answer, as first drafted, it sat where the
+importer looks for a contact and was proposed as each line's contact person, which is easy to
+confirm by mistake. The importer proposes neither an identifier nor a KPI column, so the person
+importing names **A** as the identifier and **G** as the KPI; the guide says so step by step.
 
 The item key comes from the `ID` column, so it is the ASVS identifier. It is the same in all three
 workbooks and stable for as long as OWASP keeps its numbering. **The version offers *not
