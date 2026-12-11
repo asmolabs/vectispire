@@ -63,6 +63,13 @@ Tous additifs.
   complet dans son infobulle. La version seule ne distingue pas deux builds — chaque build de `develop` après
   un tag annonce la version de ce tag. Une image construite depuis un Dockerfile, dont le contexte ne porte
   pas de `.git`, montre la version seule.
+- **Les cibles image sur l'exécuteur Kubernetes** ([Installation](../getting-started/installation.md#agents-without-docker),
+  décision 0045 §8). Un agent qui lance ses outils en pods analyse désormais aussi les images : crane, épinglé,
+  copie l'image pour la plateforme demandée dans un pod à elle, avec le réseau et l'entrée de
+  `agents.kubernetes.registryCredentials` pour son registre, et l'outil d'inventaire et le comparateur lisent
+  l'archive hors ligne. Une archive d'une autre plateforme fait échouer l'étape au lieu d'être analysée. Un tel agent
+  annonce désormais les cibles image, et le plan de contrôle lui confie les analyses d'image qu'il réservait à un
+  agent Docker. `VECTISPIRE_KUBERNETES_COPY_IMAGE` désigne un miroir de l'image de copie.
 
 ### Corrigé {#corrige-100-rc4}
 
@@ -70,9 +77,6 @@ Tous additifs.
   utilisateurs, et dans celle d'une équipe, la liste s'ouvrait à l'intérieur de la fenêtre, rognée en une bande où
   rien ne se cochait ; elle s'ouvre désormais par-dessus la page. Sept autres listes déroulantes dans des fenêtres
   (agents, clés d'API, politiques de gate, dépôts) avaient le même défaut.
-
-### Corrigé {#corrige-100-rc4}
-
 - **Un agent remplace une copie de la base du comparateur que celui-ci ne sait plus lire.** La vérification
   horaire demandait seulement si une base plus récente était publiée, jamais si la copie sur disque se lisait
   encore : une copie dont la somme de contrôle ne correspondait plus passait pour à jour, une copie tronquée pour

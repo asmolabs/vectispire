@@ -60,15 +60,18 @@ All additive.
   commit in its tooltip. The version alone does not tell two builds apart — every build of `develop` after
   a tag states that tag's version. An image built from a Dockerfile, whose context carries no `.git`, shows
   the version alone.
+- **Image targets on the Kubernetes executor** ([Installation](../getting-started/installation.md#agents-without-docker),
+  decision 0045 §8). An agent running scanners as pods now scans images too: crane, pinned, copies the image for
+  the platform asked in a pod of its own, online, with `agents.kubernetes.registryCredentials`' entry for its
+  registry, and the cataloguer and the matcher read the archive offline. An archive of another platform fails the
+  step rather than being scanned. Such an agent now announces image targets, so the control plane hands it image
+  scans it used to keep for a Docker agent. `VECTISPIRE_KUBERNETES_COPY_IMAGE` names a mirror of the copy image.
 
 ### Fixed {#fixed-100-rc4}
 
 - **A user's authorized projects can be picked again.** In the *Visibility* dialog of the users screen, and in a
   team's, the list opened inside the dialog and was clipped to a strip nobody could tick; it now opens over the
   page. Seven other drop-downs in dialogs (agents, API keys, gate policies, repositories) had the same fault.
-
-### Fixed {#fixed-100-rc4}
-
 - **An agent replaces a copy of the matcher's database the matcher can no longer read.** The hourly check asked
   only whether a newer database was published, never whether the copy on disk still read: a copy whose checksum no
   longer matched passed as current, one cut short as stale and kept through every failed download, and every
