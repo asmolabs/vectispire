@@ -380,7 +380,8 @@ Chacune avec la recommandation de cette proposition.
    sinon pendant une durée fixée (§6), parce qu'une réponse que personne ne peut relier à ce que le
    modèle a vu ne se défend pas. Alternative : supprimer les extraits à la fin de la demande et ne
    garder que des empreintes. Aucun code source ne resterait en base, et on ne pourrait montrer à un
-   auditeur que les citations.*
+   auditeur que les citations.* **Tranché le 2026-12-11 : l'échange est conservé, comme recommandé.**
+   Les extraits de code source restent en base, scellés, pendant la durée que fixe le §6.
 6. **Points de progression.** *Recommandé : les révisions. Alternative : aussi les fins de mois,
    calculées à partir de l'historique.*
 7. **Langue.** *Recommandé : l'anglais seulement, jusqu'à ce qu'OWASP publie une traduction de la 5.0
