@@ -21,7 +21,7 @@ figure avec sa raison dans `ci/openapi/accepted-breaks.txt`. La règle
 couvre les appels de l'interface elle-même : ils passent par la même API. Avant la 1.0, une mineure peut
 encore rompre, et le dit sous *Avant la mise à jour*.
 
-## 1.0.0-rc.4 — non publiée
+## 1.0.0-rc.4 — 12 décembre 2026
 
 Ce qui suit se compare à 1.0.0-rc.3.
 
@@ -70,6 +70,12 @@ Tous additifs.
   l'archive hors ligne. Une archive d'une autre plateforme fait échouer l'étape au lieu d'être analysée. Un tel agent
   annonce désormais les cibles image, et le plan de contrôle lui confie les analyses d'image qu'il réservait à un
   agent Docker. `VECTISPIRE_KUBERNETES_COPY_IMAGE` désigne un miroir de l'image de copie.
+- **OWASP ASVS 5.0.0 en trois classeurs de checklist**, un par niveau (L1 70 exigences, L2 253, L3 345)
+  ([Modèles de checklist](../administration/checklist-templates.md#owasp-asvs),
+  [décision 0051](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/fr/decisions/0051-asvs-is-a-checklist-template-a-model-suggests-a-person-answers.md) §1).
+  Générés depuis le CSV d'OWASP, épinglé par son empreinte, et joints à chaque version à côté de `SHA256SUMS` ; ils
+  s'importent par l'importateur de checklists existant. Distribués sous CC BY-SA 4.0, en tant qu'adaptation de
+  l'ASVS.
 
 ### Corrigé {#corrige-100-rc4}
 
