@@ -12,16 +12,16 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 11/12/2026, `751fb0252` sur `rust-2` + 2 fichier(s) non commités.
+État au 11/12/2026, `3b24603a2` sur `rust-2` + 1 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
 | Routes Java servies par Rust | 322 / 322 | ████████████████████ 100 % |
 | Contrats externes (agent, CI/CD, entrants) | 70 / 70 | ████████████████████ 100 % |
-| Exigences ASVS niveau 2 implémentées | 177 / 201 applicables | ██████████████████░░ 88 % |
-| Exigences ASVS partielles / à faire | 16 / 1 | |
-| Tests (déclarés) | 2159 | |
-| Lignes de Rust (`src/`) | 228173 | |
+| Exigences ASVS niveau 2 implémentées | 178 / 201 applicables | ██████████████████░░ 89 % |
+| Exigences ASVS partielles / à faire | 16 / 0 | |
+| Tests (déclarés) | 2173 | |
+| Lignes de Rust (`src/`) | 229012 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -61,13 +61,13 @@ _Fait et commité (`e68a10bd2`), campagne verte sur les quatre serveurs (58 suit
 
 _Fait et commité (`718066721`), campagne verte sur les quatre serveurs (58 suites chacun), en mode `cross`, contre un vrai Vault et sur k3s : **Vault Transit** (format `vault:v1:` de Java dans les deux sens, clé vérifiée au démarrage, refus sans repli local, jeton jamais cité) ; **le plafond des webhooks réglable** (noms de Java, bornes au démarrage) ; **l'exécuteur Kubernetes vérifié sur k3s** (34 cas, un défaut corrigé) ; **l'agent refuse le HTTP simple** hors de la machine locale (V12.3.1) ; **annexes ASVS** (règles d'entrée, règles combinées, dépôts, droits de base vérifiés sur de vrais serveurs : V2.1.1, V2.1.2, V5.1.1, V13.2.2, V13.3.1 faits) ; une migration refusée avant tout effet est retentée au lieu d'être marquée en échec._
 
-_**Revue d'architecture Rust** (09/12, trois volets) : base saine ; à corriger en trois vagues — (1) robustesse : tâches de fond non supervisées, audit hors transaction, Argon2 à chaque requête par clé d'API, pas de délai ni d'identifiant de requête, conteneurs Docker orphelins, 401 non centralisée dans l'interface ; (2) type `Secret` (des `Debug` impriment des mots de passe), enums dans les vues, ClamAV, second facteur des administrateurs, « mes sessions », proxy TLS du compose, `sqlx` (avis `rsa` corrigé en amont), profil et dépendances ; (3) découpage : cycle de 17 modules du domaine, `vectispire-kernel`, `vectispire-scanning`, couche application, `AppState`. **Vague 1 faite** (`27187b955`, campagne verte sur les quatre serveurs, `cross`, Vault, k3s et Docker) : cache de vérification des clés d'API, tâches de fond supervisées (santé DOWN si l'une plante en boucle), changements et audit non annulables, identifiant de requête, traces, délais, rattrapage des paniques, délestage, délai SQL, 503 sur pool épuisé ; agent : balayage de ses conteneurs orphelins, arrêt borné, règle non-root unique, budget mémoire, attente avec gigue, job CI Docker ; interface : session expirée gérée en un point, une lecture échouée n'est jamais une liste vide (une clé d'API pouvait être émise sans restriction, une politique de licences écrasée), écran checklist découpé, i18n unifiée et vérifiée, barre d'adresse suivie. **Vague 2, première moitié faite** (`4f803ef86`, campagne verte sur les quatre serveurs — 60 suites chacun —, `cross`, Vault, k3s, Docker et ClamAV) : **ClamAV sur chaque envoi** (V5.4.3), **second facteur exigé des sessions d'administrateur** (V6.3.3 pour les administrateurs), **mes sessions** (V7.5.2), TLS entre l'agent et le plan de contrôle dans le compose, `vectispire upgrade-schema`, délais d'arrêt Helm. Fait ensuite (`ee61b073a`) : le démon `dind` du chart est un conteneur annexe natif, arrêté après l'attente de l'agent (vérifié sur k3s ; Kubernetes 1.29 minimum). Fait ensuite (`3b3495834`, campagne verte sur les quatre serveurs, `cross`, Vault, k3s, Docker, ClamAV et build navigateur) : **un seul type `Secret`** (une trentaine de champs secrets imprimés par `Debug`, dont le jeton du tracker et l'en-tête SIEM), texte déchiffré et sous-clés AES effacés, chiffrement par la seule clé courante ; **enums dans les vues** (valeur inconnue gardée octet pour octet, ordres des enums décisifs figés ; ~38 champs restants) ; **valeurs de référence de la JVM en JSONL nommé** (50 fichiers, 2 091 cas, identiques ; 8 636 → 110 lignes pour les scorecards). **Vague 2 terminée** (`4bddeb883`, campagne verte partout, build navigateur 6,03 Mo sous un plafond de 6,94 Mo) : `sqlx` 0.9.1 (avis `rsa` RUSTSEC-2023-0071 corrigé, plus ignoré), RustCrypto sur une génération, doublons refusés par `cargo deny`, `lettre` 0.11.26 (quatre avis du 10/12), `opt-level = 3` natif, cache CI ; **un seul formateur Jackson** (aucun octet changé sur 3 000 entrées par document) ; **remplacer son second facteur** sur preuve de l'actuel ou d'un code de secours. **Vague 3, première partie faite** (`594d9840e`, campagne verte partout) : **`vectispire-scanning`** sorti de l'agent (sept crates ; l'isolation de la base vérifiée sur les deux graphes), **couche application des checklists** (`project_checklists.rs` 2 305 → 435 lignes, décisions dans le domaine), **pagination en base après la visibilité** (historique, chemins d'attaque, révisions ; plus de requête par ligne), **`AppState` construit une fois** (quatre sous-états, configuration lue par `Config` seul). **Vague 3 terminée** (`6fb6e8ba1`, campagne verte partout) : le domaine forme un graphe sans cycle (trois cycles coupés, un test refuse tout nouveau cycle), **`vectispire-kernel`** sous le domaine (huit crates ; la crypto ne compile plus le domaine). **Deuxième revue d'architecture (11/12)** : la plupart des corrections tiennent ; nouveaux constats — **élevé** : une requête détachée échappe au plafond de charge et au délai ; **moyens** : l'arrêt n'attend pas les tâches détachées, conteneurs du worker intégré non nettoyés, listes de cibles qui lisent tout le parc, panne de Vault comptée comme un mauvais code TOTP, `Debug` sur le formulaire de remplacement du second facteur, comparaison en temps constant écrite à la main. **Vague 4 faite** (`297dd38c1`, campagne verte sur les quatre serveurs, `cross`, Vault, k3s, Docker, ClamAV, build navigateur 6,07 Mo) : requêtes détachées bornées et attendues à l'arrêt, tâches bloquées détectées, délai SQL aligné sur le délai HTTP, panne de Vault en 503 sans compter d'échec, conteneurs du worker nettoyés, ClamAV borné, listes de cibles paginées en SQL, `Secret` partout dans l'interface, comparaison en temps constant unique, plus de `Secret::default()`. Délai d'arrêt Helm du plan de contrôle : 90 s. Fait ensuite (`751fb0252`, campagne verte partout) : ~30 comparaisons de vocabulaires stockés typées (le verdict du gate ne compte plus `OPEN`/`Open` que la collation MySQL laissait passer), `GET /api-keys` paginé en SQL, bases de test suffixées par exécution (deux campagnes simultanées passent). Restes : ~170 champs `String` non évalués, `unreachable_pub` limité au kernel et à la crypto (~520 éléments ailleurs). Découpage du domaine en crates métier **écarté pour l'instant** (aucun gain wasm, coupes faibles, le graphe sans cycle tient déjà les frontières). Questions ouvertes : refuser `git://` ? garder dans la doc publique le SQL de secours d'un administrateur seul qui a tout perdu ? Question ouverte : refuser `git://` (en clair) comme le HTTP de l'agent ?_
+_**Revue d'architecture Rust** (09/12, trois volets) : base saine ; à corriger en trois vagues — (1) robustesse : tâches de fond non supervisées, audit hors transaction, Argon2 à chaque requête par clé d'API, pas de délai ni d'identifiant de requête, conteneurs Docker orphelins, 401 non centralisée dans l'interface ; (2) type `Secret` (des `Debug` impriment des mots de passe), enums dans les vues, ClamAV, second facteur des administrateurs, « mes sessions », proxy TLS du compose, `sqlx` (avis `rsa` corrigé en amont), profil et dépendances ; (3) découpage : cycle de 17 modules du domaine, `vectispire-kernel`, `vectispire-scanning`, couche application, `AppState`. **Vague 1 faite** (`27187b955`, campagne verte sur les quatre serveurs, `cross`, Vault, k3s et Docker) : cache de vérification des clés d'API, tâches de fond supervisées (santé DOWN si l'une plante en boucle), changements et audit non annulables, identifiant de requête, traces, délais, rattrapage des paniques, délestage, délai SQL, 503 sur pool épuisé ; agent : balayage de ses conteneurs orphelins, arrêt borné, règle non-root unique, budget mémoire, attente avec gigue, job CI Docker ; interface : session expirée gérée en un point, une lecture échouée n'est jamais une liste vide (une clé d'API pouvait être émise sans restriction, une politique de licences écrasée), écran checklist découpé, i18n unifiée et vérifiée, barre d'adresse suivie. **Vague 2, première moitié faite** (`4f803ef86`, campagne verte sur les quatre serveurs — 60 suites chacun —, `cross`, Vault, k3s, Docker et ClamAV) : **ClamAV sur chaque envoi** (V5.4.3), **second facteur exigé des sessions d'administrateur** (V6.3.3 pour les administrateurs), **mes sessions** (V7.5.2), TLS entre l'agent et le plan de contrôle dans le compose, `vectispire upgrade-schema`, délais d'arrêt Helm. Fait ensuite (`ee61b073a`) : le démon `dind` du chart est un conteneur annexe natif, arrêté après l'attente de l'agent (vérifié sur k3s ; Kubernetes 1.29 minimum). Fait ensuite (`3b3495834`, campagne verte sur les quatre serveurs, `cross`, Vault, k3s, Docker, ClamAV et build navigateur) : **un seul type `Secret`** (une trentaine de champs secrets imprimés par `Debug`, dont le jeton du tracker et l'en-tête SIEM), texte déchiffré et sous-clés AES effacés, chiffrement par la seule clé courante ; **enums dans les vues** (valeur inconnue gardée octet pour octet, ordres des enums décisifs figés ; ~38 champs restants) ; **valeurs de référence de la JVM en JSONL nommé** (50 fichiers, 2 091 cas, identiques ; 8 636 → 110 lignes pour les scorecards). **Vague 2 terminée** (`4bddeb883`, campagne verte partout, build navigateur 6,03 Mo sous un plafond de 6,94 Mo) : `sqlx` 0.9.1 (avis `rsa` RUSTSEC-2023-0071 corrigé, plus ignoré), RustCrypto sur une génération, doublons refusés par `cargo deny`, `lettre` 0.11.26 (quatre avis du 10/12), `opt-level = 3` natif, cache CI ; **un seul formateur Jackson** (aucun octet changé sur 3 000 entrées par document) ; **remplacer son second facteur** sur preuve de l'actuel ou d'un code de secours. **Vague 3, première partie faite** (`594d9840e`, campagne verte partout) : **`vectispire-scanning`** sorti de l'agent (sept crates ; l'isolation de la base vérifiée sur les deux graphes), **couche application des checklists** (`project_checklists.rs` 2 305 → 435 lignes, décisions dans le domaine), **pagination en base après la visibilité** (historique, chemins d'attaque, révisions ; plus de requête par ligne), **`AppState` construit une fois** (quatre sous-états, configuration lue par `Config` seul). **Vague 3 terminée** (`6fb6e8ba1`, campagne verte partout) : le domaine forme un graphe sans cycle (trois cycles coupés, un test refuse tout nouveau cycle), **`vectispire-kernel`** sous le domaine (huit crates ; la crypto ne compile plus le domaine). **Deuxième revue d'architecture (11/12)** : la plupart des corrections tiennent ; nouveaux constats — **élevé** : une requête détachée échappe au plafond de charge et au délai ; **moyens** : l'arrêt n'attend pas les tâches détachées, conteneurs du worker intégré non nettoyés, listes de cibles qui lisent tout le parc, panne de Vault comptée comme un mauvais code TOTP, `Debug` sur le formulaire de remplacement du second facteur, comparaison en temps constant écrite à la main. **Vague 4 faite** (`297dd38c1`, campagne verte sur les quatre serveurs, `cross`, Vault, k3s, Docker, ClamAV, build navigateur 6,07 Mo) : requêtes détachées bornées et attendues à l'arrêt, tâches bloquées détectées, délai SQL aligné sur le délai HTTP, panne de Vault en 503 sans compter d'échec, conteneurs du worker nettoyés, ClamAV borné, listes de cibles paginées en SQL, `Secret` partout dans l'interface, comparaison en temps constant unique, plus de `Secret::default()`. Délai d'arrêt Helm du plan de contrôle : 90 s. Fait ensuite (`751fb0252`, campagne verte partout) : ~30 comparaisons de vocabulaires stockés typées (le verdict du gate ne compte plus `OPEN`/`Open` que la collation MySQL laissait passer), `GET /api-keys` paginé en SQL, bases de test suffixées par exécution (deux campagnes simultanées passent). Restes : ~170 champs `String` non évalués, `unreachable_pub` limité au kernel et à la crypto (~520 éléments ailleurs). Découpage du domaine en crates métier **écarté pour l'instant** (aucun gain wasm, coupes faibles, le graphe sans cycle tient déjà les frontières). **Lot suivant fait** (`d5f3995f5`, campagne verte sur les quatre serveurs, `cross` et Docker ; clippy wasm, `cargo deny`) : **`git://` refusé** hors boucle locale (à la saisie et avant de confier une tâche ; `vectispire migrate` nomme les dépôts Java concernés, copiés tels quels) ; **mots de passe divulgués hors ligne** (V6.2.12, optionnel : `VECTISPIRE_BREACHED_PASSWORDS_FILE`, liste SHA-1 de HIBP triée par empreinte, cherchée sur le disque par dichotomie ; fichier vérifié au démarrage, échec de lecture = 500 sans rien écrire) ; **`vectispire reset-second-factor`** (récupération auditée d'un administrateur seul, refusée tant qu'un autre administrateur peut le faire depuis l'écran, sauf `--force`) ; **SQL de secours retiré** de la doc publique. ASVS : 178 faits, 0 à faire. Instabilité observée : `http.rs::sign_in_then_the_password_change_gate` a répondu 500 une fois sur MySQL 9.4 et 8.4 dans la même campagne, jamais reproduit (seul, fichier entier ×3, campagne relancée : vert). **Lot suivant** : rôle `AUDIT_READER` (lecture du seul journal d'audit) ; montage Helm/compose optionnel du fichier de mots de passe divulgués à décider._
 
 1. **Ce qui reste pour la bascule** : rien de connu côté code ; la bascule réelle d'une installation Java (guide `docs/*/SWITCH_TO_RUST*`).
 2. **Les manques de second rang** : AppRole et espaces de noms Vault non portés ; le profil `with-agent` du compose et le test d'image de `ci.yml` joignent l'agent en `http://` (un agent Rust les refusera : proxy TLS prévu).
 3. **Les vérifications jamais faites** : le démarrage de l'agent dans un vrai pod et le chart complet, les clones SSH et HTTPS contre une vraie forge, l'agent Rust contre un plan de contrôle Java démarré, une première exécution de la CI (`rust.yml`) — donc un push.
 4. **Le schéma Rust** : les améliorations une par une en migrations Rust (identifiants `char(36)`, `NULL` pour faux, orthographes d'Hibernate) ; pour une version Java plus récente que V102, régénérer la base V1.
-5. **Les manques ASVS propres à Rust** (registre relu le 09/12) : antivirus des preuves (V5.4.3) ; mots de passe divulgués (V6.2.12) écarté, pas d'appel externe — les mots de passe courants sont refusés par la liste embarquée.
+5. **Le rôle `AUDIT_READER`** (lot suivant) : lire le journal d'audit et vérifier la chaîne, rien d'autre — ni cible, ni gouvernance ; privilégié (jamais lié par OIDC ou SCIM sans l'option).
 
 ## Points d'attention
 
@@ -241,7 +241,7 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 | V3 Web Frontend Security | 13 | 0 | 0 | 3 | 3 | ████████░░ 81 % |
 | V4 API and Web Service | 6 | 1 | 0 | 0 | 3 | █████████░ 86 % |
 | V5 File Handling | 8 | 1 | 0 | 0 | 0 | █████████░ 89 % |
-| V6 Authentication | 24 | 6 | 1 | 0 | 4 | ████████░░ 77 % |
+| V6 Authentication | 25 | 6 | 0 | 0 | 4 | ████████░░ 81 % |
 | V7 Session Management | 17 | 1 | 0 | 0 | 0 | █████████░ 94 % |
 | V8 Authorization | 6 | 0 | 0 | 0 | 1 | ██████████ 100 % |
 | V9 Self-contained Tokens | 6 | 0 | 0 | 0 | 1 | ██████████ 100 % |
@@ -253,7 +253,7 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 | V15 Secure Coding and Architecture | 10 | 2 | 0 | 0 | 1 | ████████░░ 83 % |
 | V16 Security Logging and Error Handling | 16 | 0 | 0 | 0 | 0 | ██████████ 100 % |
 | V17 WebRTC | 0 | 0 | 0 | 0 | 7 | — |
-| Total | 177 | 16 | 1 | 7 | 52 | █████████░ 88 % |
+| Total | 178 | 16 | 0 | 7 | 52 | █████████░ 89 % |
 <!-- /generated:asvs -->
 
 ## Tests et taille _(généré)_
@@ -263,12 +263,12 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 |---|---|---|
 | `agent` | 47 | 2668 |
 | `crypto` | 56 | 3373 |
-| `domain` | 989 | 98449 |
+| `domain` | 990 | 98502 |
 | `kernel` | 16 | 1332 |
-| `scanning` | 120 | 13463 |
-| `server` | 669 | 47063 |
-| `storage` | 123 | 35593 |
-| `ui` | 139 | 26232 |
+| `scanning` | 120 | 13453 |
+| `server` | 682 | 47824 |
+| `storage` | 123 | 35626 |
+| `ui` | 139 | 26234 |
 
 _Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
 <!-- /generated:tests -->
@@ -319,6 +319,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-10 | `6fb6e8ba1+` | 322 (+0) | 70 (+0) | 177 / 16 / 1 | 2124 (+3) | 225650 (+163) |
 | 2026-12-11 | `297dd38c1+` | 322 (+0) | 70 (+0) | 177 / 16 / 1 | 2152 (+28) | 227729 (+2079) |
 | 2026-12-11 | `751fb0252+` | 322 (+0) | 70 (+0) | 177 / 16 / 1 | 2159 (+7) | 228173 (+444) |
+| 2026-12-11 | `3b24603a2` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2173 (+14) | 229012 (+839) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -326,6 +327,9 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-11 | `3b24603a2` | docs(rust): dashboard — git:// refused, breached passwords, the audited second-factor reset |
+| 2026-12-11 | `d5f3995f5` | feat(rust): git:// refused past loopback, breached passwords checked offline, an audited second-factor reset |
+| 2026-12-11 | `161af697b` | docs(rust): dashboard — the reviews' leftovers |
 | 2026-12-11 | `751fb0252` | fix(rust): stored vocabularies compared as types, the API key list paged in SQL, test databases named per run |
 | 2026-12-11 | `1cc125791` | docs(rust): dashboard — wave 4 done |
 | 2026-12-11 | `297dd38c1` | fix(rust): the second architecture review — detached work bounded and drained, an outage never a wrong code, target lists paged in SQL |
@@ -353,7 +357,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-09 | `03d507747` | docs(rust): dashboard — the design's campaign is green on the four servers |
 | 2026-12-08 | `bbd350458` | feat(rust): the interface's own design, and style-src 'self' |
 | 2026-12-08 | `929a1d4b9` | feat(rust): the interface builds for the browser and is served |
-| 2026-12-08 | `d1ec93a86` | test(rust): the claim's wait test checks the hand-over before the wait ends, not a five-second race |
-| 2026-12-08 | `d6d1c2559` | feat(rust): hardening across authentication, secrets, scanning and the interface |
-| 2026-12-08 | `c71b82a14` | ci(rust): the cross-engine switch in rust.yml's database matrix |
 <!-- /generated:commits -->
