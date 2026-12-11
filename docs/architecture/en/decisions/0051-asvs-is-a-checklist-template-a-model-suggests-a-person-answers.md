@@ -350,7 +350,8 @@ Each with the recommendation this proposal makes.
    otherwise for a set retention (§6), because an answer nobody can trace back to what the model saw
    cannot be defended. Alternative: delete the excerpts when the request completes and keep only
    digests. No source code would stay in the database, and nothing could be shown to an auditor but
-   the citations.*
+   the citations.* **Settled on 2026-12-11: the exchange is kept, as recommended.** Source-code
+   excerpts stay in the database, sealed, for the retention §6 sets.
 6. **Points of progress.** *Recommended: revisions. Alternative: also month ends, computed from the
    history.*
 7. **Language.** *Recommended: English only, until OWASP publishes a translation of 5.0 in the same
