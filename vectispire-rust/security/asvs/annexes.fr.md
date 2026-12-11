@@ -123,14 +123,20 @@ passe, et ces règles s'appliquent à son prochain changement.
 | Exigence (`Caller<…>`) | Rôles admis | Par exemple |
 |---|---|---|
 | `OwnAccount` | tous, y compris un compte qui doit changer son mot de passe | `me`, déconnexion, changement de mot de passe |
-| `AnyAccount` | tous | les routes de lecture — backlog, cibles, scans, inventaire, posture, exports, chiffres de conformité — chacune restreinte à la visibilité de l'appelant ; l'enrôlement et le retrait du second facteur |
+| `Personal` | tous | les sessions du compte lui-même, le retrait et le remplacement de son second facteur |
+| `AnyAccount` | tous sauf AUDIT_READER | les routes de lecture — backlog, cibles, scans, inventaire, posture, exports, chiffres de conformité — chacune restreinte à la visibilité de l'appelant |
 | `Writer` | ADMIN, CISO, SECURITY_CHAMPION, USER | verdict du gate, triage, imports, tickets, réponses de checklist, revues par modèle |
-| `GovernanceReader` | SUPERUSER, ADMIN, CISO, AUDITOR | journal d'audit et sa vérification, politiques du gate, lot de preuves de conformité, configuration SIEM, jeux de règles |
+| `AuditLogReader` | SUPERUSER, ADMIN, CISO, AUDITOR, AUDIT_READER | journal d'audit, ses types d'opération et sa vérification |
+| `GovernanceReader` | SUPERUSER, ADMIN, CISO, AUDITOR | politiques du gate, lot de preuves de conformité, configuration SIEM, jeux de règles |
 | `SecurityLead` | SUPERUSER, ADMIN, CISO | politiques du gate et jeux de règles écrits, exceptions revues, tests SIEM et de notification, politique de licences, modèles de checklist |
 | `Administrator` | SUPERUSER, ADMIN | comptes, équipes et accès, clés d'intégration, agents, identifiants de clonage, connexions aux forges, administration des cibles, destinations dans les paramètres |
 | `PlatformGovernor` | SUPERUSER | les interrupteurs des intégrations, les sources SARIF, l'approbation des plugins et des plugins de rapport |
 
-Un refus de rôle répond 403 et écrit `ACCESS_DENIED` au journal d'audit. Une clé d'intégration n'est
+Un refus de rôle répond 403 et écrit `ACCESS_DENIED` au journal d'audit. **AUDIT_READER est confiné** : sur
+toute route hors `OwnAccount`, `Personal`, l'enrôlement et `AuditLogReader`, il reçoit ce que reçoit un chemin
+qu'aucune route ne sert (404, `no-such-route`), octet pour octet, et le refus est journalisé tout de même — le
+compte qui relit la piste n'apprend rien de ce qui existe d'autre (`the_audit_reader_reaches_the_trail_and_its_own_account_only`
+parcourt le routeur). Une clé d'intégration n'est
 admise que sur une route dont l'exigence nomme sa portée ; une clé d'agent, que sur le protocole des
 agents ; le jeton SCIM, que sur `/scim`.
 

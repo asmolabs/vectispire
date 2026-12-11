@@ -39,8 +39,8 @@ held to four rules:
 - **An email is used only if the provider verified it** (`email_verified`), and only when no
   `preferred_username` came.
 - **A privileged account is not bound by name** — every role but USER: SUPERUSER, ADMIN, CISO,
-  AUDITOR and SECURITY_CHAMPION, since each administers, governs, reads the whole estate's security
-  or approves triage. In a realm with self-registration, anyone can register `admin`. Such an
+  AUDITOR, AUDIT_READER and SECURITY_CHAMPION, since each administers, governs, reads the whole
+  estate's security or every account's actions, or approves triage. In a realm with self-registration, anyone can register `admin`. Such an
   account keeps signing in with its password, where password sign-in is on; to give a person that role through the provider, have
   the provider link (or [SCIM](#provisioning-from-the-directory-scim) provision) a plain account, and
   grant it the role on the users screen. For a realm where nobody chooses their own username, allow
@@ -94,8 +94,8 @@ token lives in the provider's configuration, so what it may do is deliberately b
 - **Administrative accounts are not the directory's to change.** Replacing, patching or deleting an
   administrator or a superuser answers `403`; they are administered in Vectispire.
 - **The directory grants the scoped roles only — User and Security Champion.** A `roles` value of
-  `ADMIN`, `SUPERUSER`, `CISO` or `AUDITOR` — a role that administers or sees the whole estate —
-  answers `400`: those are granted in Vectispire, by its administrators. There is no setting to
+  `ADMIN`, `SUPERUSER`, `CISO`, `AUDITOR` or `AUDIT_READER` — a role that administers, sees the
+  whole estate or reads every account's actions — answers `400`: those are granted in Vectispire, by its administrators. There is no setting to
   widen this: a directory deciding those roles is a directory token holding the estate. Sending
   back the role an account already holds is not a grant, and is accepted.
 - **A replacement without `roles` leaves the role as it is** — it no longer demotes to User.

@@ -118,14 +118,20 @@ to these rules at its next change.
 | Requirement (`Caller<…>`) | Roles admitted | For example |
 |---|---|---|
 | `OwnAccount` | all, including an account that owes a password change | `me`, sign-out, password change |
-| `AnyAccount` | all | the reading routes — backlog, targets, scans, inventory, posture, exports, compliance figures — each narrowed by the caller's visibility; the second factor's enrolment and removal |
+| `Personal` | all | the account's own sessions, its second factor's removal and replacement |
+| `AnyAccount` | all but AUDIT_READER | the reading routes — backlog, targets, scans, inventory, posture, exports, compliance figures — each narrowed by the caller's visibility |
 | `Writer` | ADMIN, CISO, SECURITY_CHAMPION, USER | gate verdict, triage, imports, tickets, checklist answers, model reviews |
-| `GovernanceReader` | SUPERUSER, ADMIN, CISO, AUDITOR | audit log and its verification, gate policies, compliance's evidence bundle, SIEM configuration, rule sets |
+| `AuditLogReader` | SUPERUSER, ADMIN, CISO, AUDITOR, AUDIT_READER | audit log, its operation types and its verification |
+| `GovernanceReader` | SUPERUSER, ADMIN, CISO, AUDITOR | gate policies, compliance's evidence bundle, SIEM configuration, rule sets |
 | `SecurityLead` | SUPERUSER, ADMIN, CISO | gate policies and rule sets written, exceptions reviewed, SIEM and notification tests, licence policy, checklist templates |
 | `Administrator` | SUPERUSER, ADMIN | accounts, teams and grants, integration keys, agents, clone credentials, forge connections, targets' administration, destinations in the settings |
 | `PlatformGovernor` | SUPERUSER | the integrations' switches, SARIF sources, plugins' and report plugins' approval |
 
-A role refusal answers 403 and writes `ACCESS_DENIED` to the audit log. An integration key is admitted only
+A role refusal answers 403 and writes `ACCESS_DENIED` to the audit log. **AUDIT_READER is confined**: on
+every route but `OwnAccount`, `Personal`, the enrolment and `AuditLogReader`, it is answered what a path no
+route serves answers (404, `no-such-route`), byte for byte, and the refusal is audited all the same — the
+account that reviews the trail learns nothing of what else exists (`the_audit_reader_reaches_the_trail_and_its_own_account_only`
+sweeps the router). An integration key is admitted only
 on a route whose requirement names its scope; an agent key only on the agent protocol; the SCIM token only
 on `/scim`.
 

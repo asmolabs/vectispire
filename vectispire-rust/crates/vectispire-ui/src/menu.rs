@@ -25,6 +25,13 @@ pub struct MenuGroup {
 #[must_use]
 pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
     let l = lang;
+    // The audit reader's whole menu: every other screen would answer it "no such route".
+    if role.is_some_and(Role::is_confined_to_audit_log) {
+        return vec![MenuGroup {
+            heading: Words::GroupCompliance,
+            entries: vec![(Route::AuditLog {}, Text::MenuAuditLog.get(l))],
+        }];
+    }
     let governance = role.is_some_and(Role::can_read_governance);
     let administers = role.is_some_and(Role::is_administrative);
     let only = |offered: bool, entries: Vec<(Route, &'static str)>| {

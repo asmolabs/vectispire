@@ -928,6 +928,8 @@ words! {
         RolesAdmin => "Administrator", "Administrateur";
         /// `roles.auditor`
         RolesAuditor => "Auditor (read-only)", "Auditeur (lecture seule)";
+        /// Vectispire 2's own: the audit trail and nothing else.
+        RolesAuditReader => "Audit log reader", "Lecteur du journal d'audit";
         /// `roles.ciso`
         RolesCiso => "CISO / Security Lead", "Responsable Sécurité / CISO";
         /// `roles.security_champion`
@@ -1100,6 +1102,7 @@ words! {
         UsersAccessReadFailed => "This account's current targets could not be read.", "Les cibles actuelles de ce compte n'ont pas pu être lues.";
         /// `users.access_role_global`
         UsersAccessRoleGlobal => "This role sees the whole estate without any assignment — the counterpart of its right to read governance. Ticking targets here will change nothing for it.", "Ce rôle voit tout le parc sans affectation — c'est la contrepartie de son droit de lire la gouvernance. Cocher des cibles ici ne changera rien pour lui.";
+        UsersAccessRoleConfined => "This role reads the audit log and nothing else: no target is ever shown to it, so ticking targets here will change nothing for it.", "Ce rôle lit le journal d'audit et rien d'autre : aucune cible ne lui est jamais montrée, cocher des cibles ici ne changera donc rien pour lui.";
         /// `users.access_save_failed`
         UsersAccessSaveFailed => "The targets could not be saved.", "Les cibles n'ont pas pu être enregistrées.";
         /// `users.add_user`

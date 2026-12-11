@@ -5,13 +5,14 @@ use vectispire_ui::app::Route;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::menu::menu;
 
-const ROLES: [Role; 6] = [
+const ROLES: [Role; 7] = [
     Role::Superuser,
     Role::Admin,
     Role::Ciso,
     Role::SecurityChampion,
     Role::Auditor,
     Role::User,
+    Role::AuditReader,
 ];
 
 fn routes(role: Option<Role>) -> Vec<Route> {
@@ -50,9 +51,14 @@ fn each_role_is_offered_what_its_capabilities_say() {
             Route::ChecklistTemplates {},
             Route::SarifSources {},
         ] {
+            let expected = if governance == (Route::AuditLog {}) {
+                role.can_read_audit_log()
+            } else {
+                role.can_read_governance()
+            };
             assert_eq!(
                 offered.contains(&governance),
-                role.can_read_governance(),
+                expected,
                 "{governance} for {role:?}"
             );
         }
@@ -89,4 +95,9 @@ fn the_superuser_is_offered_every_screen_once_and_no_group_is_empty() {
             .iter()
             .all(|group| group.heading != vectispire_ui::i18n::shell::Words::GroupAdministration)
     );
+}
+
+#[test]
+fn the_audit_reader_is_offered_the_audit_log_alone() {
+    assert_eq!(routes(Some(Role::AuditReader)), vec![Route::AuditLog {}]);
 }

@@ -104,8 +104,8 @@ and a request whose account changed role in the meantime is refused as stale. Th
 typed with the request is kept only as a hash until the approval sets it, and the account must change
 it at its next sign-in, as after any reset.
 
-Activating, deactivating, granting targets and giving a role that approves nothing — User, Auditor —
-apply at once, as before: taking a privilege away must stay easy. A deactivation sent together with a
+Activating, deactivating, granting targets and giving a role that approves nothing — User, Auditor, Audit
+log reader — apply at once, as before: taking a privilege away must stay easy. A deactivation sent together with a
 filed change applies at once too.
 
 **Responding to a stolen credential**: the reset of an account that approves waits like any other,
@@ -149,12 +149,19 @@ Administrator and Superuser.
 | **Auditor** | Sees the whole estate and **changes nothing**, anywhere. Reads the audit log, the compliance evidence, the gate policy, the rule sets and the SIEM configuration. Approves no triage. |
 | **CISO / Security Lead** | Sees the whole estate, approves triages, and **writes** governance: gate policies, rule sets, SIEM destination, licence policy, settings. Does not administer accounts. |
 | **Administrator** | All of the above, plus accounts, teams, API keys, SSH keys and agents. |
+| **Audit log reader** | Reads the audit log, its filters and its verification — **and nothing else**: no target, no finding, no governance, no setting. Every other screen and route answers it as if it did not exist (`404`, `no-such-route`); it manages its own password, second factor and sessions. Grants give it nothing. |
 | **Superuser** | The platform governor: decides the rules the others act under — four-eyes approval, target visibility — and administers accounts, but **takes no triage decision** and imports no VEX. Created by the installation's bootstrap. |
 
 **The auditor is worth a note.** It exists because "looking" and "being able to change" used to be
 the same permission: the only way to open the audit log to someone was to also grant them the right
 to rewrite the policy they had come to check. If you have to show your posture to an assessor, a
 customer or an internal function, that is the role — not CISO.
+
+**The audit log reader goes one step further.** The auditor sees the whole estate; checking what the
+administrators did does not require that. Give this role to whoever reviews the audit trail — an internal
+control function, a SOC analyst — when the estate's findings are none of their business. It is a
+Vectispire 2 role: a Java installation has no account holding it. Like every role but User, single sign-on
+does not bind it by name and the directory (SCIM) cannot grant it.
 
 Hand out administrative roles sparingly: the audit log is only as meaningful as the number of
 people who can change what it records.

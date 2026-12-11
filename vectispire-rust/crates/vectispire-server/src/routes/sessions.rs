@@ -12,7 +12,7 @@
 //! this one is signing out, and asks nothing.
 
 use super::accounts::ListQuery;
-use crate::auth::{AnyAccount, Caller};
+use crate::auth::{Caller, Personal};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Params;
 use crate::state::AppState;
@@ -52,7 +52,7 @@ impl From<ReauthenticationRequired> for ApiError {
 }
 
 /// The caller's sign-in is recent enough to end another of its sessions.
-fn recent(state: &AppState, caller: &Caller<AnyAccount>) -> Result<(), ReauthenticationRequired> {
+fn recent(state: &AppState, caller: &Caller<Personal>) -> Result<(), ReauthenticationRequired> {
     if recently_signed_in(caller.credential.opened_at, state.clock.now()) {
         Ok(())
     } else {
@@ -68,7 +68,7 @@ fn not_found() -> ApiError {
 /// them or one page.
 pub async fn list(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount>,
+    caller: Caller<Personal>,
     Params(query): Params<ListQuery>,
 ) -> ApiResult<Json<Vec<SessionView>>> {
     let window = ListWindow::requested(query.limit, query.offset)?;
@@ -93,7 +93,7 @@ pub async fn list(
 /// `DELETE /api/v1/me/sessions/{id}`: ends one of the caller's sessions — this one too, which is signing out.
 pub async fn end(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount>,
+    caller: Caller<Personal>,
     Path(raw): Path<String>,
 ) -> ApiResult<StatusCode> {
     let id = SessionId::parse(&raw)?;
@@ -121,7 +121,7 @@ pub async fn end(
 /// `DELETE /api/v1/me/sessions?others=true`: ends every session of the caller's but this one.
 pub async fn end_others(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount>,
+    caller: Caller<Personal>,
     Params(query): Params<EndSessionsQuery>,
 ) -> ApiResult<Json<SessionsEnded>> {
     query.others()?;

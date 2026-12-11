@@ -41,8 +41,8 @@ laisse chacun écrire. Elle obéit donc à quatre règles :
 - **Une adresse e-mail ne sert que si le fournisseur l'a vérifiée** (`email_verified`), et seulement
   quand aucun `preferred_username` n'est venu.
 - **Un compte privilégié n'est pas lié par son nom** — tout rôle sauf USER : SUPERUSER, ADMIN, CISO,
-  AUDITOR et SECURITY_CHAMPION, puisque chacun administre, gouverne, lit la sécurité de tout le parc
-  ou approuve le triage. Dans un realm ouvert à l'inscription, n'importe qui peut s'enregistrer
+  AUDITOR, AUDIT_READER et SECURITY_CHAMPION, puisque chacun administre, gouverne, lit la sécurité
+  de tout le parc ou les actions de tous les comptes, ou approuve le triage. Dans un realm ouvert à l'inscription, n'importe qui peut s'enregistrer
   comme `admin`. Un tel compte continue de se connecter avec son mot de passe, là où la connexion par mot de passe est active ; pour donner ce rôle à
   une personne passant par le fournisseur, faites lier par le fournisseur (ou provisionner par
   [SCIM](#provisioning-from-the-directory-scim)) un compte simple, et accordez-lui le rôle sur l'écran
@@ -101,8 +101,8 @@ configuration du fournisseur ; ce qu'il peut faire est donc volontairement born�
 - **Les comptes administratifs ne relèvent pas de l'annuaire.** Remplacer, modifier ou supprimer un
   administrateur ou un super-administrateur répond `403` ; ils s'administrent dans Vectispire.
 - **L'annuaire n'accorde que les rôles bornés — User et Security Champion.** Une valeur `roles` à
-  `ADMIN`, `SUPERUSER`, `CISO` ou `AUDITOR` — un rôle qui administre ou voit tout le parc — répond
-  `400` : ces rôles s'accordent dans Vectispire, par ses administrateurs. Aucun réglage ne l'élargit :
+  `ADMIN`, `SUPERUSER`, `CISO`, `AUDITOR` ou `AUDIT_READER` — un rôle qui administre, voit tout le
+  parc ou lit les actions de tous les comptes — répond `400` : ces rôles s'accordent dans Vectispire, par ses administrateurs. Aucun réglage ne l'élargit :
   un annuaire qui déciderait de ces rôles, c'est un jeton d'annuaire qui détient le parc. Renvoyer le
   rôle qu'un compte a déjà n'est pas une attribution, et est accepté.
 - **Un remplacement sans `roles` laisse le rôle tel quel** — il ne rétrograde plus en Utilisateur.

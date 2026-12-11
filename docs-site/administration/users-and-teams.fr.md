@@ -115,7 +115,7 @@ que sous forme d'empreinte jusqu'à ce que l'approbation le pose, et le compte d
 connexion suivante, comme après toute réinitialisation.
 
 Activer, désactiver, attribuer des cibles et donner un rôle qui n'approuve rien — Utilisateur,
-Auditeur — s'appliquent aussitôt, comme avant : retirer un privilège doit rester facile. Une
+Auditeur, Lecteur du journal d'audit — s'appliquent aussitôt, comme avant : retirer un privilège doit rester facile. Une
 désactivation envoyée avec une modification soumise s'applique aussitôt elle aussi.
 
 **Face à un identifiant volé** : la réinitialisation d'un compte qui approuve attend comme les autres,
@@ -147,7 +147,7 @@ les deux administrateurs. Les routes sont `GET /api/v1/account-requests`, et `PO
 /api/v1/account-requests/{id}/approve` et `/reject`, pour les administrateurs ; une modification
 soumise répond `202` avec la demande.
 
-## Rôles
+## Rôles {#roles}
 
 Les rôles décident de ce qu'une personne peut **faire** ; les équipes décident de ce qu'elle peut
 **voir**. Les deux sont indépendants, et c'est voulu : donner un rôle n'élargit pas le périmètre,
@@ -161,12 +161,19 @@ Administrateur et Super-administrateur.
 | **Auditeur** | Voit tout le parc et **ne change rien**, nulle part. Lit le journal d'audit, les preuves de conformité, la politique de barrière, les jeux de règles et la configuration SIEM. N'approuve aucun triage. |
 | **Responsable Sécurité / CISO** | Voit tout le parc, approuve les triages, et **écrit** la gouvernance : barrières, jeux de règles, destination SIEM, politique de licences, réglages. N'administre pas les comptes. |
 | **Administrateur** | Tout ce qui précède, plus les comptes, les équipes, les clés API, les clés SSH et les agents. |
+| **Lecteur du journal d'audit** | Lit le journal d'audit, ses filtres et sa vérification — **et rien d'autre** : aucune cible, aucun constat, aucune gouvernance, aucun réglage. Tout autre écran et toute autre route lui répondent comme s'ils n'existaient pas (`404`, `no-such-route`) ; il gère son propre mot de passe, son second facteur et ses sessions. Les attributions ne lui donnent rien. |
 | **Super-administrateur** | Le gouverneur de la plateforme : décide des règles sous lesquelles les autres agissent — double validation, visibilité des cibles — et administre les comptes, mais **ne prend aucune décision de triage** et n'importe aucun VEX. Créé par l'amorçage de l'installation. |
 
 **L'auditeur mérite un mot.** Il existe parce que « regarder » et « pouvoir changer » étaient la
 même permission : la seule façon d'ouvrir le journal d'audit à quelqu'un était de lui donner aussi
 le droit de réécrire la politique qu'il venait vérifier. Si vous devez montrer votre posture à un
 commissaire, à un client ou à un service interne, c'est ce rôle-là et pas le CISO.
+
+**Le lecteur du journal d'audit va un pas plus loin.** L'auditeur voit tout le parc ; vérifier ce
+qu'ont fait les administrateurs ne le demande pas. Donnez ce rôle à qui relit la piste d'audit — un
+contrôle interne, un analyste du SOC — quand les constats du parc ne le regardent pas. C'est un rôle de
+Vectispire 2 : aucun compte d'une installation Java ne le détient. Comme tout rôle sauf Utilisateur,
+l'authentification unique ne le lie pas par son nom et l'annuaire (SCIM) ne peut pas l'accorder.
 
 Distribuez les rôles administratifs avec parcimonie : le journal d'audit n'a de sens qu'à
 proportion du nombre de gens capables de changer ce qu'il enregistre.

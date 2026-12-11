@@ -80,8 +80,9 @@ fn bounded(value: Option<&str>, attribute: &'static str) -> Result<Option<String
 /// `roles`, which many directories send, used to demote whoever it named — and USER on a creation.
 ///
 /// **Not a role that administers or sees the whole estate**: the token held in the identity provider — a
-/// third system, with its own operators — could otherwise make any account a CISO or an auditor. Naming the
-/// role an account already holds is not a grant, so a directory that sends it back is not refused.
+/// third system, with its own operators — could otherwise make any account a CISO, an auditor or an audit
+/// reader. Naming the role an account already holds is not a grant, so a directory that sends it back is
+/// not refused.
 pub fn grantable(requested: Option<&str>, unchanged: Role) -> Result<Role, ScimRefusal> {
     let Some(role) = requested.and_then(|r| Role::from_wire(&java_trim(r).to_uppercase())) else {
         return Ok(unchanged);
@@ -89,7 +90,7 @@ pub fn grantable(requested: Option<&str>, unchanged: Role) -> Result<Role, ScimR
     if role == unchanged {
         return Ok(unchanged);
     }
-    if role.is_administrative() || role.has_global_security_scope() {
+    if role.is_administrative() || role.has_global_security_scope() || role.can_read_audit_log() {
         return Err(ScimRefusal::Ungrantable(role));
     }
     Ok(role)

@@ -1,6 +1,6 @@
-//! `/api/v1/audit-log` — governance readers only.
+//! `/api/v1/audit-log` — the governance readers and the audit reader.
 
-use crate::auth::{Caller, GovernanceReader};
+use crate::auth::{AuditLogReader, Caller};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Params;
 use crate::state::AppState;
@@ -48,7 +48,7 @@ fn view(entry: StoredEntry) -> ApiResult<AuditEntryView> {
 /// limit to 200 instead, and no other program depends on that.
 pub async fn page(
     State(state): State<AppState>,
-    _caller: Caller<GovernanceReader>,
+    _caller: Caller<AuditLogReader>,
     Params(query): Params<PageQuery>,
 ) -> ApiResult<Json<Page<AuditEntryView>>> {
     let window = ListWindow::with_default(query.limit, query.offset, DEFAULT_LIMIT)?;
@@ -77,7 +77,7 @@ pub async fn page(
 
 pub async fn operation_types(
     State(state): State<AppState>,
-    _caller: Caller<GovernanceReader>,
+    _caller: Caller<AuditLogReader>,
 ) -> ApiResult<Json<Vec<String>>> {
     Ok(Json(audit::operation_types(&state.db).await?))
 }
@@ -88,7 +88,7 @@ pub async fn operation_types(
 /// said to the SIEM every time it is found, through the outbox the tampering did not touch.
 pub async fn verify(
     State(state): State<AppState>,
-    _caller: Caller<GovernanceReader>,
+    _caller: Caller<AuditLogReader>,
 ) -> ApiResult<Json<AuditVerification>> {
     let entries = audit::all_in_chain_order(&state.db).await?;
     let verifiable: Vec<_> = entries.iter().map(StoredEntry::verifiable).collect();

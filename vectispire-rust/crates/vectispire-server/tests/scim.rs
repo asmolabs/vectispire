@@ -696,7 +696,9 @@ async fn what_the_directory_may_not_do() {
             )
             .await
             .status;
-        let scoped = !role.is_administrative() && !role.has_global_security_scope();
+        let scoped = !role.is_administrative()
+            && !role.has_global_security_scope()
+            && !role.can_read_audit_log();
         assert_eq!(
             status,
             if scoped {

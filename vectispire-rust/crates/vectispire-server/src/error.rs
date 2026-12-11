@@ -61,6 +61,18 @@ impl ApiError {
         Self::new(StatusCode::NOT_FOUND, ProblemCode::NotFound, detail)
     }
 
+    /// What a path no route serves answers — and what a route answers an account confined elsewhere
+    /// ([`Role::is_confined_to_audit_log`](vectispire_domain::role::Role::is_confined_to_audit_log)), byte
+    /// for byte, so the two cannot be told apart.
+    #[must_use]
+    pub fn no_such_route() -> Self {
+        Self::new(
+            StatusCode::NOT_FOUND,
+            ProblemCode::NoSuchRoute,
+            "No such route.",
+        )
+    }
+
     /// A 429 saying how long to wait, in whole seconds and at least one — `Retry-After`, and
     /// `retryAfterSeconds` in the problem, where the sign-in screen reads it.
     #[must_use]

@@ -66,7 +66,6 @@ use axum::extract::DefaultBodyLimit;
 use axum::routing::{MethodRouter, get, post};
 use std::path::Path;
 use tower_http::services::{ServeDir, ServeFile};
-use vectispire_domain::problem::ProblemCode;
 
 pub use crate::auth::ANONYMOUS;
 /// The longest an agent's claim waits for work: every deadline must exceed it.
@@ -1034,11 +1033,7 @@ fn api(state: &AppState) -> Routes {
 }
 
 async fn no_such_route() -> ApiError {
-    ApiError::new(
-        axum::http::StatusCode::NOT_FOUND,
-        ProblemCode::NoSuchRoute,
-        "No such route.",
-    )
+    ApiError::no_such_route()
 }
 
 #[cfg(test)]

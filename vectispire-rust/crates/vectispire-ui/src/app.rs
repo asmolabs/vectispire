@@ -203,6 +203,7 @@ fn Preferences() -> Element {
 #[component]
 fn Shell() -> Element {
     let session = use_session();
+    let route = use_route::<Route>();
     let mut notice = use_notice();
     // Signed in again, the notice that explained the sign-in is spent.
     use_effect(move || {
@@ -245,6 +246,13 @@ fn Shell() -> Element {
         });
     };
     let groups = menu(l, Some(signed_in.role()));
+    // The audit reader's screens: the trail and its own account. Any other address — the dashboard it lands
+    // on, a link followed — shows the trail instead of a screen whose every call would answer "no such route".
+    let confined = signed_in.role().is_confined_to_audit_log()
+        && !matches!(
+            route,
+            Route::AuditLog {} | Route::MyAccount {} | Route::MySessions {}
+        );
     let toggle = if open() {
         ShellWords::MenuClose
     } else {
@@ -283,7 +291,9 @@ fn Shell() -> Element {
                     }
                 }
             }
-            main { id: "content", tabindex: "-1", Outlet::<Route> {} }
+            main { id: "content", tabindex: "-1",
+                if confined { AuditLog {} } else { Outlet::<Route> {} }
+            }
         }
     }
 }

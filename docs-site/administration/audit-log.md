@@ -5,7 +5,9 @@ A hash-chained, tamper-evident record of what was done and by whom: each entry c
 !!! info "Who can read it"
     Administrators, the CISO, and the **Auditor** role — which reads this page and changes nothing
     anywhere. Before that role existed, opening the audit log to somebody meant also granting them
-    the power to rewrite the policy they had come to check.
+    the power to rewrite the policy they had come to check. The **Audit log reader** role reads
+    this page and nothing else: not even the estate the auditor sees
+    ([Roles](users-and-teams.md#roles)).
 
 ![The audit log: the chain verified intact, the entries that predate chaining counted apart, above three entries.](../assets/screens/en/audit-log.png)
 

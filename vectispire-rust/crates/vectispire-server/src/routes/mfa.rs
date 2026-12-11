@@ -14,7 +14,7 @@
 
 use super::auth::{open_session, summary};
 use super::credentials::sealed;
-use crate::auth::{AnyAccount, Caller, Client, Enrolling};
+use crate::auth::{Caller, Client, Enrolling, Personal};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Body;
 use crate::state::AppState;
@@ -638,7 +638,7 @@ pub async fn enable(
 /// (`DELETE /api/v1/users/{id}/second-factor`), and the account enrols again at its next sign-in.
 pub async fn disable(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount>,
+    caller: Caller<Personal>,
     Body(body): Body<MfaDisableRequest>,
 ) -> ApiResult<Json<MfaDisabled>> {
     let account = &caller.account;
@@ -731,7 +731,7 @@ impl From<ReplacementRefusal> for ApiError {
 ///   waiting for a code of the old factor dropped. This session stays: it proved the old factor and the new.
 pub async fn replace(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount>,
+    caller: Caller<Personal>,
     Body(body): Body<MfaReplaceRequest>,
 ) -> ApiResult<Json<MfaReplaced>> {
     let replacement = mfa::Replacement::try_from(body)?;

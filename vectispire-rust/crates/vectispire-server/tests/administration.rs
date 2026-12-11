@@ -953,6 +953,16 @@ async fn four_eyes_files_what_makes_an_approver() {
         .await,
         1
     );
+    // The audit reader approves nothing either: created at once, and stored by its name.
+    let ivy = app
+        .post(
+            "/api/v1/users",
+            &token,
+            json!({"username": "ivy", "password": PASSWORD, "role": "AUDIT_READER"}),
+        )
+        .await;
+    assert_eq!(ivy.status, StatusCode::CREATED, "{}", ivy.text);
+    assert_eq!(ivy.body["role"], "AUDIT_READER");
     // Taking a privilege away stays easy.
     let alice = alice.body["id"].as_i64().expect("id");
     let lowered = app

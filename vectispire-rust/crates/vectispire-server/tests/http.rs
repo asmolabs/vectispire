@@ -320,6 +320,98 @@ async fn every_route_refuses_the_anonymous_unless_listed() {
     );
 }
 
+/// The audit reader reaches the trail and its own account, and nothing else: every other route the router serves
+/// answers its session what a path no route serves answers, byte for byte — the router's own list again, so a new
+/// handler on `AnyAccount` is confined without anyone remembering to. Its own account's routes are called once,
+/// after the sweep: signing out would end the session the sweep runs on.
+#[tokio::test]
+async fn the_audit_reader_reaches_the_trail_and_its_own_account_only() {
+    let app = App::new("audit_reader").await;
+    app.account("reader", Role::AuditReader, false).await;
+    let token = app.token("reader").await;
+    let open: &[(Method, &str)] = &[
+        (Method::GET, "/api/v1/audit-log"),
+        (Method::GET, "/api/v1/audit-log/operation-types"),
+        (Method::GET, "/api/v1/audit-log/verify"),
+        (Method::GET, "/api/v1/auth/me"),
+        (Method::DELETE, "/api/v1/auth/session"),
+        (Method::POST, "/api/v1/auth/change-password"),
+        (Method::POST, "/api/v1/auth/mfa/setup"),
+        (Method::POST, "/api/v1/auth/mfa/enable"),
+        (Method::POST, "/api/v1/auth/mfa/disable"),
+        (Method::POST, "/api/v1/auth/mfa/replace"),
+        (Method::GET, "/api/v1/me/sessions"),
+        (Method::DELETE, "/api/v1/me/sessions"),
+        (Method::DELETE, "/api/v1/me/sessions/{id}"),
+    ];
+    let (_, _, nowhere) = app
+        .call(Method::GET, "/api/v1/nothing-here", Some(&token), None)
+        .await;
+    let paths = vectispire_server::routes::route_paths(&app.state);
+    let mut confined = 0;
+    let mut reached = Vec::new();
+    for pattern in paths.iter().filter(|p| **p != "/api/{*rest}") {
+        for method in METHODS {
+            if ANONYMOUS.iter().any(|(m, p)| *m == method && p == pattern)
+                || open.iter().any(|(m, p)| *m == method && p == pattern)
+            {
+                continue;
+            }
+            let body =
+                matches!(method, Method::POST | Method::PUT | Method::PATCH).then(|| json!({}));
+            let (status, _, problem) = app
+                .call(method.clone(), &concrete(pattern), Some(&token), body)
+                .await;
+            if status == StatusCode::METHOD_NOT_ALLOWED {
+                continue;
+            }
+            // The agents' and the directory's doors read their own credential and refuse every session alike,
+            // whatever its role: they tell the audit reader nothing a plain account would not learn.
+            if pattern.starts_with("/api/v1/agent/") || pattern.starts_with("/scim/v2/") {
+                assert!(
+                    matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN),
+                    "{method} {pattern}: {status} {problem}"
+                );
+                continue;
+            }
+            if (status, &problem) != (StatusCode::NOT_FOUND, &nowhere) {
+                reached.push(format!("{method} {pattern}: {status} {problem}"));
+            }
+            confined += 1;
+        }
+    }
+    assert!(reached.is_empty(), "{reached:#?}");
+    assert!(confined > 250, "{confined} routes probed");
+
+    for (method, pattern) in open.iter().filter(|(m, _)| *m != Method::DELETE) {
+        let body = (*method == Method::POST).then(|| json!({}));
+        let (status, _, problem) = app
+            .call(method.clone(), &concrete(pattern), Some(&token), body)
+            .await;
+        assert_ne!(
+            problem["code"], "no-such-route",
+            "{method} {pattern}: {status}"
+        );
+        assert_ne!(
+            status,
+            StatusCode::FORBIDDEN,
+            "{method} {pattern}: {problem}"
+        );
+    }
+    let (status, _, page) = app
+        .call(Method::GET, "/api/v1/audit-log", Some(&token), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert!(
+        page["total"].as_u64().is_some_and(|n| n > 0),
+        "the refusals are in the trail: {page}"
+    );
+    let (status, _, _) = app
+        .call(Method::DELETE, "/api/v1/auth/session", Some(&token), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+}
+
 /// ASVS V15.3.3: a body binds onto the fields its request type names and nothing else. A user changing a
 /// password and slipping in a role, another account's id and the flags an administrator sets changes the
 /// password, and nothing those members name.

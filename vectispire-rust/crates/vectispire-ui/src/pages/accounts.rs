@@ -438,6 +438,9 @@ pub fn Accounts() -> Element {
             if account.role.has_global_security_scope() {
                 hints.push(Text::UsersAccessRoleGlobal.get(l));
             }
+            if account.role.is_confined_to_audit_log() {
+                hints.push(Text::UsersAccessRoleConfined.get(l));
+            }
             rsx! {
                 GrantsPanel { key: "{account.id}", lang: l, grantee: Grantee::Account(account.id),
                     title: format!("{} {}", Text::UsersAccessFor.get(l), account.username),

@@ -5,7 +5,9 @@ Un registre chaîné par empreintes, où toute altération se voit, de ce qui a 
 !!! info "Qui peut le lire"
     Les administrateurs, le CISO, et le rôle **Auditeur** — qui lit cette page et ne change rien,
     nulle part. Avant que ce rôle existe, ouvrir le journal d'audit à quelqu'un revenait à lui
-    donner aussi le droit de réécrire la politique qu'il venait vérifier.
+    donner aussi le droit de réécrire la politique qu'il venait vérifier. Le rôle **Lecteur du
+    journal d'audit** lit cette page et rien d'autre : pas même le parc que voit l'auditeur
+    ([Rôles](users-and-teams.fr.md#roles)).
 
 ![Le journal d'audit : la chaîne vérifiée intacte, les entrées antérieures au chaînage comptées à part, au-dessus de trois entrées.](../assets/screens/fr/audit-log.png)
 

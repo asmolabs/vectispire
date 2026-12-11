@@ -246,7 +246,9 @@ fn attributes(json: Value) -> UserAttributes {
 fn the_directory_grants_only_the_scoped_roles() {
     for role in Role::ALL {
         let granted = grantable(Some(role.wire_name()), Role::User);
-        let scoped = !role.is_administrative() && !role.has_global_security_scope();
+        let scoped = !role.is_administrative()
+            && !role.has_global_security_scope()
+            && !role.can_read_audit_log();
         assert_eq!(granted.is_ok(), scoped, "{role}");
     }
     assert_eq!(

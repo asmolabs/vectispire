@@ -60,12 +60,16 @@ pub trait Requirement: Send + Sync + 'static {
     /// ([`Standing::EnrolmentRequired`], ASVS V6.3.3): who am I, sign out, change the password, and enrol
     /// the factor. Nothing else.
     const DURING_SECOND_FACTOR_ENROLMENT: bool = false;
+    /// Whether the audit reader may call it ([`Role::is_confined_to_audit_log`]): the audit trail, and its
+    /// own account. Everywhere else it is answered as a path no route serves.
+    const OPEN_TO_THE_AUDIT_READER: bool = false;
 }
 
 macro_rules! requirement {
     ($(#[$doc:meta])* $name:ident, |$role:ident| $admits:expr
         $(, during_password_change = $during:literal)?
-        $(, during_enrolment = $enrolling:literal)?) => {
+        $(, during_enrolment = $enrolling:literal)?
+        $(, audit_reader = $reader:literal)?) => {
         $(#[$doc])*
         #[derive(Debug)]
         pub struct $name;
@@ -73,23 +77,32 @@ macro_rules! requirement {
             fn admits($role: Role) -> bool { $admits }
             $(const DURING_PASSWORD_CHANGE: bool = $during;)?
             $(const DURING_SECOND_FACTOR_ENROLMENT: bool = $enrolling;)?
+            $(const OPEN_TO_THE_AUDIT_READER: bool = $reader;)?
         }
     };
 }
 
 requirement!(
-    /// `@RequiresAccount`: any signed-in account.
+    /// `@RequiresAccount`: any signed-in account but the audit reader, confined to the trail.
     AnyAccount, |_role| true
+);
+requirement!(
+    /// Any account, on what is its own alone — its sessions, its second factor: the audit reader included.
+    Personal, |_role| true, audit_reader = true
 );
 requirement!(
     /// `@RequiresAccount @PasswordChangeGate`: any account, including one that owes a password change or an
     /// administrator's second factor.
-    OwnAccount, |_role| true, during_password_change = true, during_enrolment = true
+    OwnAccount, |_role| true, during_password_change = true, during_enrolment = true, audit_reader = true
 );
 requirement!(
     /// The second factor's enrolment: any account, including an administrator's session that owes it —
     /// the one thing that session is for. Not before a password change owed: that comes first.
-    Enrolling, |_role| true, during_enrolment = true
+    Enrolling, |_role| true, during_enrolment = true, audit_reader = true
+);
+requirement!(
+    /// The audit trail and its verification: the governance readers, and the audit reader.
+    AuditLogReader, |role| role.can_read_audit_log(), audit_reader = true
 );
 requirement!(
     /// `@RequiresAdministrator`.
@@ -479,7 +492,10 @@ impl<R: Requirement, A: Admission> FromRequestParts<AppState> for Caller<R, A> {
                 A::key(key).ok_or_else(|| not_accepted(NO_API_KEY))?
             }
         };
-        if !R::admits(account.role) {
+        // **The audit reader learns nothing of what else exists**: outside the trail and its own account, a
+        // route answers it what a path no route serves answers — recorded as any refusal is.
+        let confined = account.role.is_confined_to_audit_log() && !R::OPEN_TO_THE_AUDIT_READER;
+        if confined || !R::admits(account.role) {
             state
                 .audit(
                     Record::new(
@@ -491,7 +507,11 @@ impl<R: Requirement, A: Admission> FromRequestParts<AppState> for Caller<R, A> {
                     .from_client(Some(client.address.clone()), client.user_agent.clone()),
                 )
                 .await;
-            return Err(ApiError::forbidden(FORBIDDEN));
+            return Err(if confined {
+                ApiError::no_such_route()
+            } else {
+                ApiError::forbidden(FORBIDDEN)
+            });
         }
         Ok(Self {
             account,

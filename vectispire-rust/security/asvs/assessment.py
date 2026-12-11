@@ -661,11 +661,11 @@ RULES = {
     "V8.2.1": rule("done",
         "Each handler names its requirement as a type, `Caller<R>`; the extractor refuses before the handler runs and audits `ACCESS_DENIED`. A route without it is anonymous and listed in `ANONYMOUS`. "
         "The test reads the router's own list — every path `routes::router` declares, recorded as it is built (`routes::route_paths`) — and every method the router serves on each, "
-        "so a new handler without its extractor fails it; an `ANONYMOUS` entry the router does not serve fails it too.",
+        "so a new handler without its extractor fails it; an `ANONYMOUS` entry the router does not serve fails it too. The same sweep holds the audit reader to the trail and its own account: every other route answers it as an unserved path does.",
         "Chaque gestionnaire nomme son exigence par un type, `Caller<R>` ; l'extracteur refuse avant l'exécution du gestionnaire et audite `ACCESS_DENIED`. Une route sans lui est anonyme et listée dans `ANONYMOUS`. "
         "Le test lit la liste du routeur lui-même — chaque chemin que déclare `routes::router`, enregistré à sa construction (`routes::route_paths`) — et chaque méthode que le routeur y sert, "
-        "si bien qu'un nouveau gestionnaire sans son extracteur le fait échouer ; une entrée d'`ANONYMOUS` que le routeur ne sert pas aussi.",
-        f"{HTTP} (every_route_refuses_the_anonymous_unless_listed, a_role_marker_is_not_authorization)"),
+        "si bien qu'un nouveau gestionnaire sans son extracteur le fait échouer ; une entrée d'`ANONYMOUS` que le routeur ne sert pas aussi. Le même parcours tient le lecteur d'audit à la piste et à son propre compte : toute autre route lui répond comme un chemin non servi.",
+        f"{HTTP} (every_route_refuses_the_anonymous_unless_listed, a_role_marker_is_not_authorization, the_audit_reader_reaches_the_trail_and_its_own_account_only)"),
     "V8.2.2": rule("done",
         "A role is not authorization over data: the caller's `Visibility` (own grants, teams', projects') narrows the query before paging, and a target outside it is answered 404, never 403; a project's report is asked only by a reader of the whole project (404 otherwise), and never by the governor, who acts under no rule (403).",
         "Un rôle n'autorise pas l'accès aux données : la `Visibility` de l'appelant (ses droits, ceux de ses équipes, de ses projets) restreint la requête avant la pagination, et une cible hors de celle-ci répond 404, jamais 403 ; le rapport d'un projet n'est demandé que par qui voit tout le projet (404 sinon), et jamais par le gouverneur, qui n'agit sous aucune règle (403).",
@@ -1069,11 +1069,11 @@ RULES = {
         f"{SRV}/src/maintenance.rs (tests::a_panicking_job_is_reported_restarted_and_healthy_once_it_holds)"),
     "V16.4.1": rule("done", "Process logs are JSON, so a value cannot forge a line; audit values are bound parameters.", "Les journaux du processus sont en JSON, une valeur ne peut donc pas forger de ligne ; les valeurs d'audit sont des paramètres liés."),
     "V16.4.2": rule("done",
-        "The audit log is read by the governance roles only and has no route that edits or deletes an entry; it is a hash chain whose verification detects an edit or "
+        "The audit log is read by the governance roles and the audit reader only — a role that reads it without seeing the estate — and has no route that edits or deletes an entry; it is a hash chain whose verification detects an edit or "
         "a deletion inside it. The deletion the chain cannot see — the newest entry, which nobody descends from — is seen by the mirror (`VECTISPIRE_AUDIT_MIRROR`, "
         "Java's file mirror: every entry appended as a JSON line before its transaction commits), which the verification compares as a multiset of entry hashes: "
         "`intact` is false and the SIEM told when the mirror holds an entry the table lost. Without a mirror the verification answers `mirrored: false`.",
-        "Le journal d'audit n'est lu que par les rôles de gouvernance et aucune route n'en modifie ni n'en supprime une entrée ; c'est une chaîne d'empreintes dont la "
+        "Le journal d'audit n'est lu que par les rôles de gouvernance et le lecteur d'audit — un rôle qui le lit sans voir le parc — et aucune route n'en modifie ni n'en supprime une entrée ; c'est une chaîne d'empreintes dont la "
         "vérification détecte une modification ou une suppression en son sein. La suppression que la chaîne ne voit pas — l'entrée la plus récente, dont personne ne "
         "descend — est vue par le miroir (`VECTISPIRE_AUDIT_MIRROR`, le miroir fichier de Java : chaque entrée ajoutée en ligne JSON avant la validation de sa "
         "transaction), que la vérification compare comme un multiensemble d'empreintes : `intact` est faux et le SIEM averti quand le miroir détient une entrée que "

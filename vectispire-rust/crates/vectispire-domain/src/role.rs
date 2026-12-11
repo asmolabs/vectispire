@@ -16,6 +16,10 @@ wire_enum! {
         /// Comes to look: reads governance, causes nothing.
         Auditor => "AUDITOR",
         User => "USER",
+        /// Reads the audit trail and verifies its chain — and nothing else: no target, no governance, no
+        /// effect. Vectispire 2's own: whoever checks the administrators' actions need not see the estate
+        /// they administer.
+        AuditReader => "AUDIT_READER",
     }
 }
 
@@ -60,6 +64,19 @@ impl Role {
         )
     }
 
+    /// Reads the audit trail and runs its verification: the governance readers, and the audit reader.
+    #[must_use]
+    pub const fn can_read_audit_log(self) -> bool {
+        self.can_read_governance() || matches!(self, Self::AuditReader)
+    }
+
+    /// Reaches nothing but the audit trail and its own account: every other route is answered as if it did
+    /// not exist.
+    #[must_use]
+    pub const fn is_confined_to_audit_log(self) -> bool {
+        matches!(self, Self::AuditReader)
+    }
+
     #[must_use]
     pub const fn governs_platform(self) -> bool {
         matches!(self, Self::Superuser)
@@ -81,6 +98,7 @@ impl Role {
             || self.has_global_security_scope()
             || self.can_write_governance()
             || self.can_approve_triage()
+            || self.can_read_audit_log()
     }
 }
 
@@ -88,7 +106,8 @@ impl Role {
 mod tests {
     use super::*;
 
-    /// The table of `Role.java`, column for column, so a change on either side shows here.
+    /// The table of `Role.java`, column for column, so a change on either side shows here — and the audit
+    /// reader, Vectispire 2's own, holding none of Java's columns.
     #[test]
     fn matches_the_java_table() {
         let table = [
@@ -101,6 +120,7 @@ mod tests {
             ),
             (Role::Auditor, [false, true, false, false, false, false]),
             (Role::User, [false, false, false, false, true, false]),
+            (Role::AuditReader, [false; 6]),
         ];
         for (role, row) in table {
             let actual = [
@@ -113,5 +133,25 @@ mod tests {
             ];
             assert_eq!(actual, row, "{role}");
         }
+    }
+
+    #[test]
+    fn the_audit_reader_reads_the_trail_and_nothing_else() {
+        for role in Role::ALL.iter().copied() {
+            assert_eq!(
+                role.can_read_audit_log(),
+                role.can_read_governance() || role == Role::AuditReader,
+                "{role}"
+            );
+            assert_eq!(
+                role.is_confined_to_audit_log(),
+                role == Role::AuditReader,
+                "{role}"
+            );
+        }
+        assert!(!Role::AuditReader.can_read_governance());
+        // Every account's actions: never handed over on an identity provider's claim.
+        assert!(Role::AuditReader.is_privileged());
+        assert!(!Role::User.is_privileged());
     }
 }
