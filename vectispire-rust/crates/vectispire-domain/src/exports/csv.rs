@@ -179,7 +179,7 @@ pub fn neutralize(value: &str) -> std::borrow::Cow<'_, str> {
 }
 
 /// Neutralised, then quoted only when it holds a quote, a comma or a line break.
-fn cell(value: &str) -> String {
+pub(crate) fn cell(value: &str) -> String {
     let safe = neutralize(value);
     if safe.contains(['"', ',', '\r', '\n']) {
         format!("\"{}\"", safe.replace('"', "\"\""))

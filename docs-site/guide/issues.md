@@ -77,6 +77,10 @@ the record has to be able to tell the difference.
 
 ## Filters worth knowing
 
+- **Tool** — the tool that reported the issue: a plugin's own name for its tool, else the scanner
+  (`grype`, `semgrep`, `gitleaks`, `checkov`) or the import's source. The list offers only the tools of
+  the issues you may see (`GET /api/v1/issues/tools`); on the API, `tool` on `GET /api/v1/issues`, compared
+  exactly, case aside. The table shows the tool in its own column.
 - **Type** — includes **Plugin (analysed by Vectispire)** and **Imported (declared by CI)**, the two
   kinds of finding another tool produced (see [Plugins and SARIF imports](../administration/plugins.md)).
   The row says which plugin or which source, and the issue's page has a **Provenance** card.
@@ -123,6 +127,18 @@ the record has to be able to tell the difference.
 
 Severity-first ordering puts an unexploitable critical in a transitive dependency ahead of
 an actively exploited high in a package you declared. That is the wrong afternoon's work.
+
+## An issue's page
+
+Besides what the issue is, where it was seen and what was decided, the page says **who detected it** — the
+tool, its version when the tool declares one, and the scans that saw it first and last.
+
+- **Proposed remediation**, for whoever may decide on the issue: asked when you press the button, never on
+  opening the page. With model review on, the model's advice, said to be one; otherwise this product's own —
+  the version to reach, the upgrade command when the component's ecosystem has one safe to paste, the CISA
+  KEV listing and the EPSS probability.
+- **All the data (JSON)**, folded: everything the server answered about the issue, as text, for whoever
+  needs it whole — to quote it in a ticket or compare it with the scanner's own report.
 
 ## History
 

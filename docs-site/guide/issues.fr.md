@@ -83,6 +83,10 @@ différence.
 
 ## Filtres à connaître
 
+- **Outil** — l'outil qui a signalé l'issue : le nom qu'un plugin donne à son outil, sinon le scanner
+  (`grype`, `semgrep`, `gitleaks`, `checkov`) ou la source de l'import. La liste ne propose que les outils
+  des issues que vous voyez (`GET /api/v1/issues/tools`) ; dans l'API, `tool` sur `GET /api/v1/issues`,
+  comparé exactement, sans tenir compte de la casse. Le tableau montre l'outil dans sa propre colonne.
 - **Type** — comprend **Plugin (analysé par Vectispire)** et **Importé (déclaré par la CI)**, les deux
   sortes de constats produits par un autre outil (voir [Plugins et imports SARIF](../administration/plugins.md)).
   La ligne dit quel plugin ou quelle source, et la page de l'issue a une carte **Provenance**.
@@ -133,6 +137,18 @@ différence.
 Un classement par gravité d'abord place une critique inexploitable dans une dépendance
 transitive devant une élevée activement exploitée dans un paquet que vous avez déclaré. Ce
 n'est pas le bon après-midi de travail.
+
+## La page d'une issue {#an-issues-page}
+
+Outre ce qu'est l'issue, où elle a été vue et ce qui a été décidé, la page dit **qui l'a détectée** —
+l'outil, sa version quand l'outil la déclare, et les scans qui l'ont vue en premier et en dernier.
+
+- **Remédiation proposée**, pour qui peut décider de l'issue : demandée quand vous appuyez sur le bouton,
+  jamais à l'ouverture de la page. Revue par modèle active, l'avis du modèle, présenté comme tel ; sinon
+  celui du produit — la version à atteindre, la commande de mise à jour quand l'écosystème du composant en a
+  une sûre à coller, l'inscription au catalogue CISA KEV et la probabilité EPSS.
+- **Toutes les données (JSON)**, repliées : tout ce que le serveur a répondu sur l'issue, en texte, pour qui
+  en a besoin en entier — pour la citer dans un ticket ou la comparer au rapport du scanner.
 
 ## Historique
 

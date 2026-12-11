@@ -678,6 +678,27 @@ words! {
         IssuesTransitiveDep => "pulled in by something else", "importé par une autre dépendance (transitif)";
         /// `issues.cvss`
         IssuesCvss => "CVSS", "Score CVSS";
+        IssuesColTool => "Tool", "Outil";
+        IssuesFilterToolAny => "Every tool", "Tous les outils";
+        IssuesDetectedBy => "Detected by", "Détecté par";
+        IssuesScansSeen => "First seen by scan #{{first}}, last by scan #{{last}}", "Vue la première fois par le scan n° {{first}}, la dernière par le n° {{last}}";
+        IssuesRemediationTitle => "Proposed remediation", "Remédiation proposée";
+        IssuesRemediationShow => "Show the proposed remediation", "Afficher la remédiation proposée";
+        IssuesRemediationLoading => "Reading the remediation…", "Lecture de la remédiation…";
+        IssuesRemediationFailed => "The remediation could not be read:", "La remédiation n'a pas pu être lue :";
+        IssuesAllData => "All the data (JSON)", "Toutes les données (JSON)";
+        ExportsOpen => "Export", "Exporter";
+        ExportsAria => "Export the issues of {{name}}", "Exporter les issues de {{name}}";
+        ExportsTitle => "Export the issues of {{name}}", "Exporter les issues de {{name}}";
+        ExportsHint => "The complete exports carry, for each issue, the tool that reported it, its description, the proposed remediation and the whole triage history.", "Les exports complets portent, pour chaque issue, l'outil qui l'a signalée, sa description, la remédiation proposée et tout l'historique de triage.";
+        ExportsLanguage => "Language", "Langue";
+        ExportsWhich => "Issues", "Issues";
+        ExportsCsv => "Complete CSV", "CSV complet";
+        ExportsPdf => "Report (PDF)", "Rapport (PDF)";
+        ExportsPreparing => "Preparing…", "Préparation…";
+        ExportsSave => "Save {{file}}", "Enregistrer {{file}}";
+        ExportsFailed => "The export failed:", "L'export a échoué :";
+        ExportsClose => "Close", "Fermer";
         /// `issues.epss`
         IssuesEpss => "EPSS", "Score EPSS";
         /// `issues.cisa_kev_badge`

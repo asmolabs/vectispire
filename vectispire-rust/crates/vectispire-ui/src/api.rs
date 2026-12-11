@@ -9,7 +9,7 @@ mod owasp;
 mod posture;
 
 pub use checklists::{
-    Checked, EVIDENCE_LIMIT, PickedFile, Refused, Step, WORKBOOK_LIMIT, WORKBOOK_TYPE,
+    Checked, EVIDENCE_LIMIT, PickedFile, Refused, Step, TargetExport, WORKBOOK_LIMIT, WORKBOOK_TYPE,
 };
 pub use exploration::encoded;
 pub use owasp::OwaspScope;
@@ -61,6 +61,8 @@ pub struct BacklogFilter {
     pub severity: Option<String>,
     pub kind: Option<String>,
     pub triage_status: Option<String>,
+    /// The tool that reported the issue, one of `GET /issues/tools`.
+    pub tool: Option<String>,
     pub search: String,
     pub only_kev: bool,
     pub overdue: bool,
@@ -81,6 +83,7 @@ impl BacklogFilter {
             ("severity", &self.severity),
             ("type", &self.kind),
             ("triage_status", &self.triage_status),
+            ("tool", &self.tool),
         ] {
             if let Some(value) = value {
                 pairs.push((name, value.clone()));
@@ -789,6 +792,11 @@ impl Api {
             Some(token),
         )
         .await
+    }
+
+    /// The tools that reported an issue the caller may see — the backlog's `tool` filter's choices.
+    pub async fn issue_tools(&self, token: &Bearer) -> ApiResult<Vec<String>> {
+        self.get("/api/v1/issues/tools", token).await
     }
 
     pub async fn issue(&self, token: &Bearer, id: i64) -> ApiResult<IssueDetail> {

@@ -77,6 +77,19 @@ impl IssueView {
         ScanTarget::of_columns(self.repo_id, self.container_id)
     }
 
+    /// The tool that reported the issue: a plugin's own name for its tool, else the tool it declares, else
+    /// the scanner the finding came from (`grype`, `semgrep`, `gitleaks`, `checkov`, an import's source).
+    /// What the screens show and the backlog's `tool` filter compares — `TOOL` in the storage's SQL.
+    #[must_use]
+    pub fn detected_by(&self) -> Option<&str> {
+        [&self.tool_name, &self.tool, &self.source]
+            .into_iter()
+            .filter_map(Option::as_deref)
+            // Spaces only, as SQL's `trim` cuts them: the filter and the screen read one name.
+            .map(|name| name.trim_matches(' '))
+            .find(|name| !name.is_empty())
+    }
+
     /// `targetKind`: `container` when the image column is set, `repository` otherwise — the page's rule
     /// (`TargetNaming.Names.kindOf`), which reads the image column where the detail reads the repository's.
     const fn kind_by_container(&self) -> TargetKind {

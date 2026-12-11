@@ -54,6 +54,7 @@ pub fn Repositories() -> Element {
         }
     });
     let mut filing = use_signal(|| None::<i64>);
+    let mut exporting = use_signal(|| None::<i64>);
     let mut error = use_signal(|| None::<String>);
     let mut notice = use_signal(|| None::<String>);
     let rows = list
@@ -119,6 +120,7 @@ pub fn Repositories() -> Element {
                 }
                 TargetAction::Delete(id) => confirming.set(Some(id)),
                 TargetAction::File(id) => filing.set(Some(id)),
+                TargetAction::Export(id) => exporting.set(Some(id)),
                 TargetAction::Apis(id) => {
                     navigator().push(Route::RepositoryApisPage { id });
                 }
@@ -235,6 +237,14 @@ pub fn Repositories() -> Element {
                     on_cancel: move |()| { editing.set(None); error.set(None); },
                 }
                 })}
+            }
+            if let Some(id) = exporting() {
+                if let Some(row) = rows.iter().find(|r| r.id == id) {
+                    super::TargetExports { key: "{id}", lang: l,
+                        target: ScanTarget::Repository(RepositoryId(id)),
+                        name: row.display_name.clone(),
+                        on_close: move |()| exporting.set(None) }
+                }
             }
             if let Some(id) = filing() {
                 if let Some(row) = rows.iter().find(|r| r.id == id) {

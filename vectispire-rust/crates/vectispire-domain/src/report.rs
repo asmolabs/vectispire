@@ -13,6 +13,7 @@
 
 pub mod compliance;
 pub mod history;
+pub mod issues;
 pub mod owasp;
 pub mod posture;
 
@@ -101,6 +102,9 @@ pub enum Step {
     Gap,
     /// A line up: back onto the line just written, for a marker and its text.
     Up,
+    /// A new page unless `height` points are left above the bottom margin — so a block that fits on a page is
+    /// never cut at its foot. Rust's own: Java's documents had no block to keep whole.
+    Room(f32),
     /// Two columns wrapped independently, the right one starting `left_width + 16` points in.
     TableRow {
         left: String,
@@ -176,7 +180,9 @@ impl Document {
                 | Step::Callout { text, .. } => vec![text.as_str()],
                 Step::Row { cells, .. } => cells.iter().map(String::as_str).collect(),
                 Step::TableRow { left, right, .. } => vec![left.as_str(), right.as_str()],
-                Step::Rule(_) | Step::Band { .. } | Step::Gap | Step::Up => Vec::new(),
+                Step::Rule(_) | Step::Band { .. } | Step::Gap | Step::Up | Step::Room(_) => {
+                    Vec::new()
+                }
             })
             .collect()
     }

@@ -43,6 +43,7 @@ pub fn Containers() -> Element {
         }
     });
     let mut filing = use_signal(|| None::<i64>);
+    let mut exporting = use_signal(|| None::<i64>);
     let mut error = use_signal(|| None::<String>);
     let mut notice = use_signal(|| None::<String>);
     let rows = list
@@ -105,6 +106,7 @@ pub fn Containers() -> Element {
                 }
                 TargetAction::Delete(id) => confirming.set(Some(id)),
                 TargetAction::File(id) => filing.set(Some(id)),
+                TargetAction::Export(id) => exporting.set(Some(id)),
                 // An image has no API surface: the images' table never asks for one.
                 TargetAction::Apis(_) | TargetAction::Owasp(_) => {}
                 TargetAction::Scan(id) => {
@@ -213,6 +215,14 @@ pub fn Containers() -> Element {
                     on_change: move |next| draft.set(next),
                     on_submit: submit.clone(),
                     on_cancel: move |()| { editing.set(None); error.set(None); },
+                }
+            }
+            if let Some(id) = exporting() {
+                if let Some(row) = rows.iter().find(|r| r.id == id) {
+                    super::TargetExports { key: "{id}", lang: l,
+                        target: ScanTarget::Container(ContainerId(id)),
+                        name: row.reference.clone(),
+                        on_close: move |()| exporting.set(None) }
                 }
             }
             if let Some(id) = filing() {

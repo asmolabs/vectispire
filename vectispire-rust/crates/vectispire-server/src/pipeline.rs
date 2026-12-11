@@ -72,6 +72,11 @@ pub const LONG_ROUTES: &[(Method, &str)] = &[
     (Method::GET, "/api/v1/targets/{kind}/{id}/issues.sarif"),
     (Method::GET, "/api/v1/targets/{kind}/{id}/issues.csv"),
     (Method::GET, "/api/v1/targets/{kind}/{id}/posture.pdf"),
+    (
+        Method::GET,
+        "/api/v1/targets/{kind}/{id}/issues-complete.csv",
+    ),
+    (Method::GET, "/api/v1/targets/{kind}/{id}/issues-report.pdf"),
     (Method::GET, "/api/v1/targets/{kind}/{id}/issues.csaf.json"),
     (Method::GET, "/api/v1/targets/{kind}/{id}/vex"),
     (Method::GET, "/api/v1/csaf/scans/{scan_id}/csaf.json"),

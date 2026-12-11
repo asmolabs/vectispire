@@ -7,11 +7,13 @@
 
 use crate::narrowing::targets_in;
 use crate::{Database, Result, flag, on, settings};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use vectispire_domain::backlog_query::{BacklogQuery, Lifetime, OWASP_CATEGORIES, OwaspPlacement};
+use vectispire_domain::exports::MAX_EXPORTED;
 use vectispire_domain::issue::{Severity, TriageStatus};
 use vectispire_domain::issue_view::{IssueView, Sighting, TriageDecision};
 use vectispire_domain::sla::{RemediationSla, WINDOWS};
+use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::Visibility;
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::lenient::Lenient;
@@ -174,6 +176,12 @@ fn filters(
             [Value::Text(identifier.to_lowercase())],
         );
     }
+    if let Some(tool) = &query.tool {
+        f.and(
+            format!("lower({TOOL}) = ?"),
+            [Value::Text(tool.to_lowercase())],
+        );
+    }
     if let Some(placement) = query.owasp {
         owasp(&mut f, placement);
     }
@@ -284,6 +292,11 @@ fn severity_rank() -> String {
         Severity::ALL.len()
     )
 }
+
+/// The tool that reported an issue, as [`IssueView::detected_by`] chooses it: the first of the three columns
+/// set and not blank. `nullif(trim(…))` on each, so a blank name falls through as it does there.
+const TOOL: &str =
+    "coalesce(nullif(trim(i.tool_name), ''), nullif(trim(i.tool), ''), nullif(trim(i.source), ''))";
 
 const ISSUE_COLUMNS: &str = "i.id, i.repo_id, i.container_id, i.fingerprint, i.type, i.identifier, i.package_name,
     i.package_version, i.purl, i.file_path, i.owasp_category, i.source, i.tool, i.tool_name, i.tool_version,
@@ -577,21 +590,114 @@ struct DecisionRow {
     requested_status: Option<String>,
 }
 
-/// Every triage transition of the issue, oldest first.
-pub async fn decisions(db: &Database, issue_id: i64) -> Result<Vec<TriageDecision>> {
-    let rows: Vec<DecisionRow> = on!(db, |pool, engine| {
-        sqlx::query_as::<_, DecisionRow>(&engine.sql(
-            "select from_status, to_status, justification, comment, actor, origin, occurred_at, expires_at, scan_id,
-                    previous_resolved_at, requested_status
-               from t_issue_triage_event where issue_id = ? order by occurred_at asc, id asc",
-        ))
-        .bind(issue_id)
+/// Identifiers to one `in (…)`: far under both engines' parameter limits.
+const DECISIONS_BATCH: usize = 1_000;
+
+/// The tools that reported an issue `visible` permits — the backlog's `tool` filter's choices, each once,
+/// in alphabetical order, case aside.
+pub async fn tools(db: &Database, visible: &Visibility) -> Result<Vec<String>> {
+    let narrowing = visible
+        .as_filter()
+        .map(|targets| {
+            format!(
+                "where {}",
+                targets_in("i.repo_id", "i.container_id", targets)
+            )
+        })
+        .unwrap_or_default();
+    let names: Vec<Option<String>> = on!(db, |pool, _engine| {
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "select distinct {TOOL} from t_issue i {narrowing}"
+        )))
         .fetch_all(pool)
         .await?
     });
-    Ok(rows
-        .into_iter()
-        .map(|r| TriageDecision {
+    let mut names: Vec<String> = names.into_iter().flatten().collect();
+    names.sort_by_key(|name| name.to_lowercase());
+    names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    Ok(names)
+}
+
+/// One target's issues as the screens read them, most severe first, at most [`MAX_EXPORTED`] — in one state
+/// (`open`, `resolved`) or every one. What the complete exports are written from.
+pub async fn of_target(
+    db: &Database,
+    target: ScanTarget,
+    state: Option<&str>,
+) -> Result<Vec<IssueView>> {
+    let column = match target {
+        ScanTarget::Repository(_) => "i.repo_id",
+        ScanTarget::Container(_) => "i.container_id",
+    };
+    let rows: Vec<IssueRow> = on!(db, |pool, engine| {
+        let flag_of = |column: &str| engine.flag(column);
+        let state_clause = if state.is_some() {
+            " and i.state = ?"
+        } else {
+            ""
+        };
+        let sql = format!(
+            "{} where {column} = ?{state_clause} order by ({}) asc, i.id asc limit ?",
+            select_issue(&flag_of),
+            severity_rank()
+        );
+        let sql = engine.sql(&sql);
+        let mut query = sqlx::query_as::<_, IssueRow>(&sql).bind(target.id());
+        if let Some(state) = state {
+            query = query.bind(state);
+        }
+        query.bind(MAX_EXPORTED).fetch_all(pool).await?
+    });
+    Ok(rows.into_iter().map(IssueView::from).collect())
+}
+
+/// The triage transitions of each of `issues`, oldest first — one statement per thousand issues, not one
+/// per issue. An issue never triaged has no entry.
+pub async fn decisions_of(
+    db: &Database,
+    issues: &[i64],
+) -> Result<HashMap<i64, Vec<TriageDecision>>> {
+    let mut by_issue: HashMap<i64, Vec<TriageDecision>> = HashMap::new();
+    for batch in issues.chunks(DECISIONS_BATCH) {
+        let marks = vec!["?"; batch.len()].join(", ");
+        let text = format!(
+            "select issue_id, from_status, to_status, justification, comment, actor, origin, occurred_at,
+                    expires_at, scan_id, previous_resolved_at, requested_status
+               from t_issue_triage_event where issue_id in ({marks}) order by occurred_at asc, id asc"
+        );
+        let rows: Vec<(i64, DecisionRow)> = on!(db, |pool, engine| {
+            let sql = engine.sql(&text);
+            let mut query = sqlx::query_as::<_, IssueDecisionRow>(&sql);
+            for id in batch {
+                query = query.bind(*id);
+            }
+            query
+                .fetch_all(pool)
+                .await?
+                .into_iter()
+                .map(|row| (row.issue_id, row.decision))
+                .collect()
+        });
+        for (issue, row) in rows {
+            by_issue
+                .entry(issue)
+                .or_default()
+                .push(TriageDecision::from(row));
+        }
+    }
+    Ok(by_issue)
+}
+
+#[derive(sqlx::FromRow)]
+struct IssueDecisionRow {
+    issue_id: i64,
+    #[sqlx(flatten)]
+    decision: DecisionRow,
+}
+
+impl From<DecisionRow> for TriageDecision {
+    fn from(r: DecisionRow) -> Self {
+        Self {
             from_status: r.from_status.map(Lenient::read),
             to_status: r.to_status.map(Lenient::read),
             justification: r.justification,
@@ -604,6 +710,21 @@ pub async fn decisions(db: &Database, issue_id: i64) -> Result<Vec<TriageDecisio
             version: None,
             previous_resolved_at: r.previous_resolved_at.map(Instant::from),
             requested_status: r.requested_status.map(Lenient::read),
-        })
-        .collect())
+        }
+    }
+}
+
+/// Every triage transition of the issue, oldest first.
+pub async fn decisions(db: &Database, issue_id: i64) -> Result<Vec<TriageDecision>> {
+    let rows: Vec<DecisionRow> = on!(db, |pool, engine| {
+        sqlx::query_as::<_, DecisionRow>(&engine.sql(
+            "select from_status, to_status, justification, comment, actor, origin, occurred_at, expires_at, scan_id,
+                    previous_resolved_at, requested_status
+               from t_issue_triage_event where issue_id = ? order by occurred_at asc, id asc",
+        ))
+        .bind(issue_id)
+        .fetch_all(pool)
+        .await?
+    });
+    Ok(rows.into_iter().map(TriageDecision::from).collect())
 }

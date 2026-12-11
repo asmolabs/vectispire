@@ -9,6 +9,7 @@
 //! **An aggregate is narrowed to the caller's estate before it is built** — the storage query takes the
 //! visibility; nothing here filters a list somebody else assembled.
 
+pub mod complete;
 pub mod csaf;
 pub mod csv;
 pub mod cyclonedx;

@@ -44,6 +44,40 @@ document ([decision 0041](https://github.com/asmolabs/vectispire/blob/main/docs/
 In SARIF, the three settled statuses — not affected, will not fix, fixed — are marked suppressed, so
 a code-scanning view stops showing what was decided.
 
+## Complete exports of a target
+
+For a person or an auditor: every issue of a repository or an image with **the tool that reported it, its
+description, the proposed remediation and its whole triage history**. **Export**, beside the target's name
+on the repositories and images screens, chooses the language (English or French) and the issues (all, open
+or resolved), then saves:
+
+- **Complete CSV** — one row per issue: identifier, severity, CVSS and its vector, EPSS, KEV, OWASP category,
+  tool and its version, component, file and line, description, link, state and dates, the remediation (what
+  to do, the version to reach, the command), the triage (status, justification, comment, who, when, until
+  when) and every decision on one line each, separated by ` | `. The headers are the API's, the same in both
+  languages; the sentences are in the language chosen. A cell a spreadsheet would evaluate is forced to text.
+- **Report (PDF)** — a summary (issues by severity, the tools, how many are triaged), then **one block per
+  issue**, most severe first, grouped by severity: the facts, the description, the remediation on a coloured
+  block, the triage and its five latest decisions. A block that would not fit at the foot of a page starts on
+  the next. Past 1,000 issues, the document details the 1,000 most severe and says the CSV carries them all.
+
+**The remediation is this product's, never a model's**: an export does not ask a model once per issue, and a
+document handed to an auditor says only what was recorded — the component and the fixed version for a
+vulnerability, end of life or licence; revoke and rotate for a secret; the rule or the check, and the place,
+for code and configuration.
+
+On the API — a session or an integration key holding the `export` scope, refused as the other exports (a
+target you may not see is not found):
+
+```bash
+curl -H "X-API-Key: $KEY" -o issues.csv \
+  "https://vectispire.example.org/api/v1/targets/repository/42/issues-complete.csv?language=fr&state=open"
+curl -H "X-API-Key: $KEY" -o issues.pdf \
+  "https://vectispire.example.org/api/v1/targets/repository/42/issues-report.pdf"
+```
+
+`issues.csv` and `posture.pdf`, below, are unchanged: pipelines read them.
+
 ## CSV
 
 Issues as a flat file, for the analysis somebody wants to run in their own tool.

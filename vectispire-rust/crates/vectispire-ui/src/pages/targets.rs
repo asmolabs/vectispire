@@ -90,6 +90,8 @@ pub enum TargetAction {
     Apis(i64),
     /// The repository's OWASP report, written by a model — a reader's.
     Owasp(i64),
+    /// The target's complete exports — a reader's.
+    Export(i64),
 }
 
 /// Filing a target into a project — an access change, said as one: whoever holds a project's grant sees
@@ -205,7 +207,10 @@ pub fn RepositoryTable(
                                     rsx! { " " button { r#type: "button", class: "link", aria_label: fill(crate::i18n::integrations::Words::ApisAria.get(l), &[("name", &row.display_name)]),
                                         onclick: move |_| on_action.call(TargetAction::Apis(id)), "API" }
                                         " " button { r#type: "button", class: "link",
-                                        onclick: move |_| on_action.call(TargetAction::Owasp(id)), "OWASP" } }
+                                        onclick: move |_| on_action.call(TargetAction::Owasp(id)), "OWASP" }
+                                        " " button { r#type: "button", class: "link",
+                                        aria_label: fill(Text::ExportsAria.get(l), &[("name", &row.display_name)]),
+                                        onclick: move |_| on_action.call(TargetAction::Export(id)), {Text::ExportsOpen.get(l)} } }
                                 }
                                 if let Some(sub) = &row.sub_path { br {} small { "{sub}" } }
                                 if let Some(project) = &row.project_name { br {} small { {Text::RepositoriesProject.get(l)} " {project}" } }
@@ -281,6 +286,12 @@ pub fn ContainerTable(
                         tr { key: "{row.id}",
                             td {
                                 strong { "{row.reference}" }
+                                {
+                                    let id = row.id;
+                                    rsx! { " " button { r#type: "button", class: "link",
+                                        aria_label: fill(Text::ExportsAria.get(l), &[("name", &row.reference)]),
+                                        onclick: move |_| on_action.call(TargetAction::Export(id)), {Text::ExportsOpen.get(l)} } }
+                                }
                                 if let Some(project) = &row.project_name { br {} small { {Text::RepositoriesProject.get(l)} " {project}" } }
                             }
                             td { {row.registry.clone().unwrap_or_else(|| "—".to_owned())} }

@@ -13,13 +13,14 @@ use super::words::{
     day, deadline, finding_type, issue_state, justification, minute, safe_href, severity,
     triage_status,
 };
-use super::{Loaded, LoadedValue, use_api};
+use super::{Loaded, LoadedValue, answered, use_api};
 use crate::api::{Api, ApiFailure, BacklogFilter};
 use crate::app::{Route, use_lang};
 use crate::i18n::{Lang, Text, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
+use vectispire_domain::advisor::Advice;
 use vectispire_domain::exports::disposition::VexJustification;
 use vectispire_domain::issue::{FindingType, Severity, TriageStatus};
 use vectispire_domain::issue_view::{
@@ -289,6 +290,7 @@ pub fn IssueTable(
                     }
                     th { {Text::IssuesColIssue.get(l)} }
                     th { {Text::IssuesColType.get(l)} }
+                    th { {Text::IssuesColTool.get(l)} }
                     th { {Text::IssuesColTarget.get(l)} }
                     th { {Text::IssuesFilterSeverity.get(l)} }
                     th { {Text::IssuesComponent.get(l)} }
@@ -299,7 +301,7 @@ pub fn IssueTable(
                 } }
                 tbody {
                     if rows.is_empty() {
-                        tr { td { colspan: "10", class: "empty", {Text::IssuesEmptyFiltered.get(l)} } }
+                        tr { td { colspan: "11", class: "empty", {Text::IssuesEmptyFiltered.get(l)} } }
                     }
                     for entry in rows.iter().cloned() {
                         tr { key: "{entry.issue.id}",
@@ -322,6 +324,7 @@ pub fn IssueTable(
                                         div { class: "muted path", {issue.file_path.clone().unwrap_or_else(|| "—".to_owned())} }
                                     }
                                     td { {finding_type(l, issue.kind.as_str())} }
+                                    td { {issue.detected_by().unwrap_or("—").to_owned()} }
                                     td {
                                         div { "{entry.target_name}" }
                                         small { class: "muted",
@@ -360,6 +363,8 @@ pub fn IssueTable(
 fn Filters(
     lang: Lang,
     filter: Signal<BacklogFilter>,
+    /// The tools that reported an issue the reader sees; none read, no choice offered.
+    tools: Vec<String>,
     on_change: EventHandler<BacklogFilter>,
 ) -> Element {
     let l = lang;
@@ -397,6 +402,15 @@ fn Filters(
                 option { value: "", {Text::IssuesColTriage.get(l)} }
                 for value in TriageStatus::ALL.iter().map(|t| t.wire_name()) {
                     option { value, selected: current.triage_status.as_deref() == Some(value), {triage_status(l, value)} }
+                }
+            }
+            if !tools.is_empty() {
+                select { aria_label: Text::IssuesColTool.get(l),
+                    onchange: move |e| edit(&|f| f.tool = pick(e.value())),
+                    option { value: "", {Text::IssuesFilterToolAny.get(l)} }
+                    for value in tools.iter() {
+                        option { key: "{value}", value: "{value}", selected: current.tool.as_deref() == Some(value.as_str()), "{value}" }
+                    }
                 }
             }
             input { r#type: "search", value: "{current.search}", maxlength: "200",
@@ -466,6 +480,8 @@ pub fn Issues() -> Element {
         let (filter, offset) = (filter(), offset());
         async move { api.issues(&token, &filter, PAGE, offset).await }
     });
+    // Only the filter's choices: unread, the filter is not offered — the backlog itself says its own failure.
+    let tools = use_api(move |api, token| async move { api.issue_tools(&token).await });
     // What the actions look up and the pager counts: nothing to act on until the page is read. The table
     // itself is `Loaded`'s, so a failed read is said, never shown as an empty backlog.
     let (rows, total) = page
@@ -578,7 +594,7 @@ pub fn Issues() -> Element {
         section {
             h1 { {Text::IssuesTitle.get(l)} }
             p { class: "muted", {Text::IssuesSubtitle.get(l)} }
-            Filters { lang: l, filter,
+            Filters { lang: l, filter, tools: tools.loaded().unwrap_or_default(),
                 on_change: move |next: BacklogFilter| {
                     // Dropped before the request: a bulk decision taken meanwhile would land on whatever
                     // was ticked under the previous filter.
@@ -676,6 +692,15 @@ pub fn IssueSheet(lang: Lang, detail: IssueDetailView) -> Element {
             dt { {Text::IssuesFilterState.get(l)} } dd { {issue_state(l, issue.state.as_str())} }
             dt { {Text::HistoryTriage.get(l)} } dd { {triage_cell(l, issue)} }
             dt { "Fix" } dd { {issue.fix_versions.clone().unwrap_or_else(|| Text::IssuesFixNonePublished.get(l).to_owned())} }
+            dt { {Text::IssuesDetectedBy.get(l)} }
+            dd {
+                {issue.detected_by().unwrap_or("—").to_owned()}
+                if let Some(version) = &issue.tool_version { span { class: "muted", " {version}" } }
+                if let (Some(first), Some(last)) = (issue.first_seen_scan_id, issue.last_seen_scan_id) {
+                    br {}
+                    small { class: "muted", {fill(Text::IssuesScansSeen.get(l), &[("first", &first.to_string()), ("last", &last.to_string())])} }
+                }
+            }
         }
         h2 { {Text::IssuesWhatItIs.get(l)} }
         if let Some(description) = &issue.description { p { "{description}" } }
@@ -748,6 +773,48 @@ pub fn IssueSheet(lang: Lang, detail: IssueDetailView) -> Element {
                 }
             }
         }
+        // Everything the server answered, for whoever wants it all — text in a `pre`, never markup.
+        details { class: "raw",
+            summary { {Text::IssuesAllData.get(l)} }
+            pre { code { {serde_json::to_string_pretty(&detail).unwrap_or_default()} } }
+        }
+    }
+}
+
+/// The proposed remediation, asked when the reader asks — the model's when model review is on, so not on
+/// every opening of the page; this product's own otherwise. Offered to whoever may decide on the issue, as
+/// the server offers it.
+#[component]
+fn IssueRemediation(lang: Lang, id: i64) -> Element {
+    let l = lang;
+    let session = use_session();
+    let api = use_context::<Api>();
+    let mut advice = use_signal(|| None::<Result<Advice, String>>);
+    let mut asking = use_signal(|| false);
+    let language = match l {
+        Lang::En => "en",
+        Lang::Fr => "fr",
+    };
+    rsx! {
+        h2 { {Text::IssuesRemediationTitle.get(l)} }
+        if advice().is_none() {
+            button { r#type: "button", disabled: asking(),
+                onclick: move |_| {
+                    asking.set(true);
+                    let api = api.clone();
+                    let token = Bearer::of(&session());
+                    spawn(async move {
+                        let answer = api.explain_issue(&token, id, language).await;
+                        advice.set(Some(answer.map_err(|failure| {
+                            format!("{} {}", Text::IssuesRemediationFailed.get(l), failure_text(l, &failure))
+                        })));
+                        asking.set(false);
+                    });
+                },
+                {if asking() { Text::IssuesRemediationLoading.get(l) } else { Text::IssuesRemediationShow.get(l) }}
+            }
+        }
+        {answered(advice().as_ref(), |found| rsx! { super::AdviceView { lang: l, advice: found.clone() } })}
     }
 }
 
@@ -788,6 +855,7 @@ pub fn IssueDetail(id: i64) -> Element {
             Link { to: Route::Issues {}, {Text::IssuesBackToIssues.get(l)} }
             {Loaded::of(l, detail).lead(Text::IssuesDetailLoadFailed.get(l)).show(|found| rsx! {
                     IssueSheet { lang: l, detail: found.clone() }
+                    if can_triage { IssueRemediation { lang: l, id } }
                     super::IssueTickets { issue: id, reference: found.issue.ticket_ref.clone(), url: found.issue.ticket_url.clone(),
                         on_changed: move |()| detail.restart() }
                     if can_triage {

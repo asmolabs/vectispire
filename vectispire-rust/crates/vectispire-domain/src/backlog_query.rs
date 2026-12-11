@@ -16,6 +16,8 @@ pub const MAX_PAGE_SIZE: i32 = 500;
 const SEARCH_MAX: usize = 500;
 /// The longest `identifier`: the column's length.
 const IDENTIFIER_MAX: usize = 255;
+/// The longest `tool`: the widest of the columns it is compared with (`tool`).
+const TOOL_MAX: usize = 200;
 
 /// The OWASP Top 10 categories the grid holds, in the standard's order.
 pub const OWASP_CATEGORIES: [&str; 10] = [
@@ -40,6 +42,7 @@ pub struct BacklogParams {
     pub unsettled: Option<String>,
     pub search: Option<String>,
     pub identifier: Option<String>,
+    pub tool: Option<String>,
     pub limit: Option<String>,
     pub offset: Option<String>,
     pub owasp_category: Option<String>,
@@ -145,6 +148,9 @@ pub struct BacklogQuery {
     pub search: Option<String>,
     /// Matched exactly, case aside.
     pub identifier: Option<String>,
+    /// The tool that reported the issue ([`crate::issue_view::IssueView::detected_by`]), matched exactly,
+    /// case aside.
+    pub tool: Option<String>,
     pub window: BacklogWindow,
     pub owasp: Option<OwaspPlacement>,
     pub lifetime: Lifetime,
@@ -209,6 +215,7 @@ impl BacklogQuery {
             exclude_settled: overdue || unsettled,
             search: bounded(params.search.as_deref(), SEARCH_MAX, "search")?,
             identifier: bounded(params.identifier.as_deref(), IDENTIFIER_MAX, "identifier")?,
+            tool: bounded(params.tool.as_deref(), TOOL_MAX, "tool")?,
             window: BacklogWindow {
                 limit: u32::try_from(limit).unwrap_or(1),
                 offset: u32::try_from(offset).unwrap_or(0),

@@ -286,12 +286,15 @@ fn issue_on(repository: i64, identifier: &str) -> BacklogIssue<'_> {
     }
 }
 
-const TARGET_ROUTES: [&str; 5] = [
+const TARGET_ROUTES: [&str; 7] = [
     "issues.sarif",
     "issues.csv",
     "issues.csaf.json",
     "vex",
     "posture.pdf",
+    // Rust's own complete exports, refused exactly as the documents pipelines read.
+    "issues-complete.csv",
+    "issues-report.pdf",
 ];
 
 // ---- a target's documents ---------------------------------------------------------------------

@@ -28,6 +28,7 @@ mod health;
 mod history;
 mod imports;
 mod integrations;
+mod issue_reports;
 mod issue_tickets;
 mod issues;
 mod licenses;
@@ -346,6 +347,7 @@ fn api(state: &AppState) -> Routes {
         .route("/api/v1/scans/{id}", get(scans::detail))
         .route("/api/v1/scans/{id}/sbom", get(scans::sbom))
         .route("/api/v1/issues", get(issues::list))
+        .route("/api/v1/issues/tools", get(issues::tools))
         .route("/api/v1/issues/{id}", get(issues::detail))
         .route("/api/v1/issues/{id}/triage", post(triage::decide))
         .route("/api/v1/issues/triage", post(triage::decide_many))
@@ -442,6 +444,14 @@ fn api(state: &AppState) -> Routes {
         .route(
             "/api/v1/targets/{kind}/{id}/posture.pdf",
             get(exports::target_posture_pdf),
+        )
+        .route(
+            "/api/v1/targets/{kind}/{id}/issues-complete.csv",
+            get(issue_reports::csv),
+        )
+        .route(
+            "/api/v1/targets/{kind}/{id}/issues-report.pdf",
+            get(issue_reports::pdf),
         )
         .route(
             "/api/v1/targets/{kind}/{id}/issues.csaf.json",

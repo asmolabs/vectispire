@@ -122,6 +122,26 @@ impl Refused {
 /// Boxed: a refusal carries its lines and cells, and most answers are successes.
 pub type Checked<T> = Result<T, Box<Refused>>;
 
+/// One of a target's complete exports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetExport {
+    /// `issues-complete.csv`.
+    CompleteCsv,
+    /// `issues-report.pdf`.
+    Report,
+}
+
+impl TargetExport {
+    /// The file it is saved as, after `vectispire-<kind>-<id>.`.
+    #[must_use]
+    pub const fn file(self) -> &'static str {
+        match self {
+            Self::CompleteCsv => "issues-complete.csv",
+            Self::Report => "issues-report.pdf",
+        }
+    }
+}
+
 /// A file the person picked, read in the browser: what it is called, what it says it is, its bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PickedFile {
@@ -174,7 +194,7 @@ impl Api {
     }
 
     /// Bytes served as an attachment — a proof's file, a checklist's document.
-    async fn bytes(&self, path: &str, token: &Bearer) -> Checked<Vec<u8>> {
+    pub(crate) async fn bytes(&self, path: &str, token: &Bearer) -> Checked<Vec<u8>> {
         let response = self
             .exchange(
                 self.http.get(self.url(path)),
@@ -585,6 +605,29 @@ impl Api {
     }
 
     /// The signed package of a signed-off revision as stored, or any other rendered unsigned.
+    /// A target's complete export in `language` (`en`, `fr`), of the issues in `state` (`all`, `open`,
+    /// `resolved`). Each route is named whole, so the test that checks every path the interface names
+    /// against the router reads it.
+    pub async fn target_export(
+        &self,
+        token: &Bearer,
+        target: vectispire_domain::target::ScanTarget,
+        export: TargetExport,
+        language: &str,
+        state: &str,
+    ) -> Checked<Vec<u8>> {
+        let (kind, id) = (target.kind().wire_name(), target.id());
+        let path = match export {
+            TargetExport::CompleteCsv => format!(
+                "/api/v1/targets/{kind}/{id}/issues-complete.csv?language={language}&state={state}"
+            ),
+            TargetExport::Report => format!(
+                "/api/v1/targets/{kind}/{id}/issues-report.pdf?language={language}&state={state}"
+            ),
+        };
+        self.bytes(&path, token).await
+    }
+
     pub async fn checklist_document(
         &self,
         token: &Bearer,

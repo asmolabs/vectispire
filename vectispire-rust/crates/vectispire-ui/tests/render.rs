@@ -334,6 +334,9 @@ fn the_backlog_reads_in_both_languages_and_offers_what_the_role_may_do() {
         "Select every issue on this page",
         "Select this issue",
         r#"href="https://tracker.example/SEC-13""#,
+        // The tool that reported each issue has its column.
+        "<th>Tool</th>",
+        "<td>grype</td>",
     ] {
         assert!(en.contains(expected), "{expected} missing from {en}");
     }
@@ -501,10 +504,16 @@ fn an_issue_reads_with_its_sightings_and_its_history() {
         "No ticket attached.",
         // The author's waiver, shown as text: it comes from the scanned tree.
         "Suppressed in source — still open until someone triages it · checkov:skip: &#60;b&#62;logged elsewhere&#60;/b&#62;",
+        // The tool that reported it, and the scans that saw it first and last.
+        "<dt>Detected by</dt><dd>grype",
+        "First seen by scan #1, last by scan #2",
+        // Everything the server answered, as text in a folded block.
+        "<details class=\"raw\"><summary>All the data (JSON)</summary><pre><code>{",
     ] {
         assert!(en.contains(expected), "{expected} missing from {en}");
     }
-    assert!(!en.contains("javascript:"), "{en}");
+    // The link is never followed when it is a script: the JSON block may quote it, as text, never as a link.
+    assert!(!en.contains("href=\"javascript:"), "{en}");
     assert!(!en.contains("<b>"), "{en}");
     let fr = render(Lang::Fr);
     assert!(

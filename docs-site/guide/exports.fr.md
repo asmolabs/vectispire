@@ -48,6 +48,42 @@ issue par la même table, si bien que la même issue dit la même chose dans cha
 En SARIF, les trois statuts réglés — non affecté, ne sera pas corrigé, corrigé — sont marqués
 supprimés, si bien qu'une vue de code scanning cesse de montrer ce qui a été décidé.
 
+## Exports complets d'une cible {#complete-exports-of-a-target}
+
+Pour une personne ou un auditeur : toutes les issues d'un dépôt ou d'une image avec **l'outil qui l'a
+signalée, sa description, la remédiation proposée et tout son historique de triage**. **Exporter**, à côté du
+nom de la cible sur les écrans des dépôts et des images, choisit la langue (anglais ou français) et les issues
+(toutes, ouvertes ou résolues), puis enregistre :
+
+- **CSV complet** — une ligne par issue : identifiant, gravité, CVSS et son vecteur, EPSS, KEV, catégorie
+  OWASP, outil et sa version, composant, fichier et ligne, description, lien, état et dates, la remédiation
+  (quoi faire, la version à atteindre, la commande), le triage (statut, justification, commentaire, qui,
+  quand, jusqu'à quand) et chaque décision sur une ligne, séparées par ` | `. Les en-têtes sont ceux de
+  l'API, les mêmes dans les deux langues ; les phrases sont dans la langue choisie. Une cellule qu'un tableur
+  évaluerait est forcée en texte.
+- **Rapport (PDF)** — une synthèse (issues par gravité, les outils, combien sont triées), puis **un bloc par
+  issue**, des plus graves aux moins graves, regroupées par gravité : les faits, la description, la
+  remédiation sur un encadré coloré, le triage et ses cinq dernières décisions. Un bloc qui ne tiendrait pas
+  en bas de page commence sur la suivante. Au-delà de 1 000 issues, le document détaille les 1 000 plus graves
+  et dit que le CSV les contient toutes.
+
+**La remédiation est celle du produit, jamais celle d'un modèle** : un export ne sollicite pas un modèle
+pour chaque issue, et un document remis à un auditeur ne dit que ce qui est enregistré — le composant et la
+version corrigée pour une vulnérabilité, une fin de vie ou une licence ; révoquer et renouveler pour un
+secret ; la règle ou le contrôle, et l'emplacement, pour le code et la configuration.
+
+Dans l'API — une session ou une clé d'intégration portant le périmètre `export`, refusée comme les autres
+exports (une cible que vous ne voyez pas est introuvable) :
+
+```bash
+curl -H "X-API-Key: $KEY" -o issues.csv \
+  "https://vectispire.example.org/api/v1/targets/repository/42/issues-complete.csv?language=fr&state=open"
+curl -H "X-API-Key: $KEY" -o issues.pdf \
+  "https://vectispire.example.org/api/v1/targets/repository/42/issues-report.pdf"
+```
+
+`issues.csv` et `posture.pdf`, ci-dessous, sont inchangés : des pipelines les lisent.
+
 ## CSV
 
 Les issues en fichier plat, pour l'analyse que quelqu'un veut mener dans son propre outil.

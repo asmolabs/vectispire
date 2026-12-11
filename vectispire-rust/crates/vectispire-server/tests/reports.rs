@@ -355,6 +355,183 @@ async fn a_target_nobody_scanned_is_not_observed_beside_its_verdict() {
     assert!(text.contains("not because nothing is there"));
 }
 
+// ----------------------------------------------- GET /targets/{kind}/{id}/issues-complete.csv, issues-report.pdf
+
+/// An issue reported by Semgrep at a place, triaged once with a comment a spreadsheet would run, and a
+/// vulnerability with a fixed version — what the complete exports must carry whole.
+async fn triaged_issues(app: &App, repository: i64) -> (i64, i64) {
+    let vulnerability = app.issue(repository, "CVE-2026-1000", "open", 3).await;
+    app.sql(&format!(
+        "update t_issue set source = 'grype', package_version = '3.0.0', fix_versions = '3.0.1',
+                purl = 'pkg:npm/openssl@3.0.0', description = 'Heap overflow in the handshake.' where id = {vulnerability}"
+    ))
+    .await;
+    let rule = app.issue(repository, "python.sqli", "open", 3).await;
+    app.sql(&format!(
+        "update t_issue set type = 'sast', source = 'semgrep', package_name = null, file_path = 'app/db.py', line = 12,
+                severity = 'low', triage_status = 'not_affected', triage_justification = 'code_not_reachable',
+                triage_comment = '=HYPERLINK(1)', triaged_by = 'alice' where id = {rule}"
+    ))
+    .await;
+    app.sql(&format!(
+        "insert into t_issue_triage_event (issue_id, from_status, to_status, justification, comment, actor, origin, occurred_at)
+         values ({rule}, 'under_review', 'not_affected', 'code_not_reachable', 'dead code', 'alice', 'manual', {})",
+        app.literal("2026-05-31 09:30:00")
+    ))
+    .await;
+    (vulnerability, rule)
+}
+
+#[tokio::test]
+async fn the_complete_csv_carries_the_tool_the_remediation_and_the_triage_history() {
+    let app = App::new("complete_csv").await;
+    let (_, admin) = app.account("admin", Role::Admin).await;
+    let repository = app.repository("shop").await;
+    let (vulnerability, rule) = triaged_issues(&app, repository).await;
+
+    let reply = app
+        .get(
+            &format!("/api/v1/targets/repository/{repository}/issues-complete.csv?language=fr"),
+            &admin,
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.header(header::CONTENT_TYPE), "text/csv;charset=utf-8");
+    assert_eq!(
+        reply.header(header::CONTENT_DISPOSITION),
+        format!("attachment; filename=\"vectispire-repository-{repository}.issues-complete.csv\"")
+    );
+    let text = String::from_utf8(reply.bytes.clone()).expect("utf-8");
+    let lines: Vec<&str> = text.split("\r\n").collect();
+    assert!(
+        lines[0].contains(",tool,") && lines[0].ends_with(",triage_history"),
+        "{}",
+        lines[0]
+    );
+    // Most severe first: the high vulnerability, then the low rule.
+    assert!(
+        lines[1].starts_with(&format!(
+            "{vulnerability},vulnerability,CVE-2026-1000,high,"
+        )),
+        "{text}"
+    );
+    assert!(lines[1].contains(",grype,"), "{text}");
+    assert!(
+        lines[1].contains("Mettre à jour openssl de la version 3.0.0 vers 3.0.1."),
+        "{text}"
+    );
+    assert!(
+        lines[1].contains("Heap overflow in the handshake."),
+        "{text}"
+    );
+    assert!(
+        lines[2].starts_with(&format!("{rule},sast,python.sqli,low,")),
+        "{text}"
+    );
+    assert!(lines[2].contains(",semgrep,"), "{text}");
+    assert!(
+        lines[2].contains("Revoir le code dans app/db.py:12 (règle python.sqli)"),
+        "{text}"
+    );
+    assert!(
+        lines[2].contains("2026-05-31 09:30 UTC: under_review → not_affected (code_not_reachable) par alice [manual] — dead code"),
+        "{text}"
+    );
+    // A triage comment is forced to text: a spreadsheet would run it.
+    assert!(lines[2].contains(",'=HYPERLINK(1),"), "{text}");
+
+    let refused = app
+        .get(
+            &format!("/api/v1/targets/repository/{repository}/issues-complete.csv?language=de"),
+            &admin,
+        )
+        .await;
+    assert_eq!(
+        (refused.status, refused.detail()),
+        (
+            StatusCode::BAD_REQUEST,
+            "language must be one of en, fr.".to_owned()
+        )
+    );
+}
+
+#[tokio::test]
+async fn the_issue_report_is_a_block_per_issue_with_its_remediation() {
+    let app = App::new("issue_report").await;
+    let (_, admin) = app.account("admin", Role::Admin).await;
+    let repository = app.repository("shop").await;
+    triaged_issues(&app, repository).await;
+
+    let reply = app
+        .get(
+            &format!("/api/v1/targets/repository/{repository}/issues-report.pdf"),
+            &admin,
+        )
+        .await;
+    assert_eq!(
+        reply.header(header::CONTENT_DISPOSITION),
+        format!("attachment; filename=\"vectispire-repository-{repository}.issues-report.pdf\"")
+    );
+    let text = reply.document().text();
+    assert!(text.contains("Acme Sécurité — issue report"), "{text}");
+    assert!(text.contains("Repository: shop"), "{text}");
+    assert!(
+        text.contains("HIGH (1)") && text.contains("LOW (1)"),
+        "{text}"
+    );
+    assert!(text.contains("grype") && text.contains("semgrep"), "{text}");
+    assert!(
+        text.contains("Upgrade openssl from version 3.0.0 to 3.0.1."),
+        "{text}"
+    );
+    assert!(text.contains("dead code"), "{text}");
+
+    let french = app
+        .get(
+            &format!(
+                "/api/v1/targets/repository/{repository}/issues-report.pdf?language=fr&state=open"
+            ),
+            &admin,
+        )
+        .await
+        .document()
+        .text();
+    assert!(french.contains("rapport des issues"), "{french}");
+    assert!(french.contains("Remédiation"), "{french}");
+}
+
+#[tokio::test]
+async fn the_backlog_is_filtered_by_the_tool_that_reported_it() {
+    let app = App::new("tool_filter").await;
+    let (_, admin) = app.account("admin", Role::Admin).await;
+    let repository = app.repository("shop").await;
+    let (vulnerability, rule) = triaged_issues(&app, repository).await;
+
+    let tools = app.get("/api/v1/issues/tools", &admin).await;
+    assert_eq!(tools.status, StatusCode::OK);
+    assert_eq!(tools.json(), json!(["grype", "semgrep"]));
+
+    let ids = |reply: Reply| -> Vec<i64> {
+        reply.json()["items"]
+            .as_array()
+            .map(|items| items.iter().filter_map(|i| i["id"].as_i64()).collect())
+            .unwrap_or_default()
+    };
+    // Case aside, as the identifier filter compares.
+    let semgrep = app
+        .get("/api/v1/issues?tool=SEMGREP&state=all", &admin)
+        .await;
+    assert_eq!(ids(semgrep), vec![rule]);
+    let grype = app.get("/api/v1/issues?tool=grype", &admin).await;
+    assert_eq!(ids(grype), vec![vulnerability]);
+    let none = app.get("/api/v1/issues?tool=trivy", &admin).await;
+    assert_eq!(none.json()["total"], json!(0));
+    let long = app
+        .get(&format!("/api/v1/issues?tool={}", "x".repeat(201)), &admin)
+        .await;
+    assert_eq!(long.status, StatusCode::BAD_REQUEST);
+}
+
 // ------------------------------------------------------------------------------- GET /compliance/export.pdf
 
 #[tokio::test]

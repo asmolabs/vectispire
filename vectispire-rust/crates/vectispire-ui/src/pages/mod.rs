@@ -36,6 +36,7 @@ mod scans;
 mod sessions;
 mod settings;
 mod solutions;
+mod target_exports;
 mod targets;
 mod teams;
 mod threats;
@@ -118,6 +119,7 @@ pub use scans::{FindingTable, ScanDetail, ScanSheet, ScanTable, Scans};
 pub use sessions::{MySessions, SessionTable};
 pub use settings::{Draft, Settings, SettingsCatalogue, changes, token_health};
 pub use solutions::{Listed, SolutionTreeView, Solutions, TreeAction, open_issues_line};
+pub use target_exports::TargetExports;
 pub use targets::{
     ContainerTable, CredentialKind, ImageDraft, ImageForm, ProjectFiling, RepositoryDraft,
     RepositoryForm, RepositoryTable, ScheduleDraft, TargetAction, deletion_body, schedule_label,

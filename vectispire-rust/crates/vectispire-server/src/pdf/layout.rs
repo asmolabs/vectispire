@@ -98,6 +98,12 @@ impl Layout {
                 self.y += LINE;
                 Ok(())
             }
+            Step::Room(height) => {
+                if self.y - height < MARGIN + LINE {
+                    self.new_page()?;
+                }
+                Ok(())
+            }
             Step::TableRow {
                 left,
                 right,

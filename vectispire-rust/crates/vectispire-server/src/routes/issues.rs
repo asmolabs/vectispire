@@ -39,6 +39,16 @@ pub async fn list(
     }))
 }
 
+/// `GET /api/v1/issues/tools`: the tools that reported an issue the caller may see — the `tool` filter's
+/// choices. Rust's own (2.0.0).
+pub async fn tools(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount, ReadScope>,
+) -> ApiResult<Json<Vec<String>>> {
+    let visible = caller.allowance(&state).await?.visibility;
+    Ok(Json(issues::tools(&state.db, &visible).await?))
+}
+
 /// `GET /api/v1/issues/{id}`: the issue, where it was seen and what was decided — or "Issue not found."
 /// whether it is absent or hidden.
 pub async fn detail(

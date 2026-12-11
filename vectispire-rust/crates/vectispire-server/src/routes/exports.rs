@@ -61,7 +61,11 @@ fn path_long(name: &'static str, value: &str) -> Result<i64, Unconvertible> {
 
 /// The document as an attachment. The file name is built from the kind and the numeric id, never from
 /// a target's name: operator-supplied text in `Content-Disposition` is a header-injection point.
-fn attachment(body: Vec<u8>, content_type: &'static str, filename: &str) -> ApiResult<Response> {
+pub(super) fn attachment(
+    body: Vec<u8>,
+    content_type: &'static str,
+    filename: &str,
+) -> ApiResult<Response> {
     let disposition = HeaderValue::from_str(&format!("attachment; filename=\"{filename}\""))
         .map_err(|e| ApiError::internal(&e))?;
     Ok((
@@ -81,7 +85,7 @@ fn json<T: Serialize>(document: &T) -> ApiResult<Vec<u8>> {
 /// A target the caller may see, with its name — refused in Java's order: the id, the kind, the
 /// visibility (404 "Target not found.", whether absent or hidden), then existence for a caller who
 /// sees everything ("No repository with id 7.").
-async fn visible_target(
+pub(super) async fn visible_target(
     state: &AppState,
     caller: &Caller<AnyAccount, ExportScope>,
     kind: &str,
@@ -119,7 +123,7 @@ async fn exportable(
 }
 
 /// The file names of the per-target documents: `vectispire-<kind>-<id>.<extension>`.
-fn target_file(target: ScanTarget, extension: &str) -> String {
+pub(super) fn target_file(target: ScanTarget, extension: &str) -> String {
     format!(
         "vectispire-{}-{}.{extension}",
         target.kind().wire_name(),
