@@ -67,6 +67,15 @@ All additive.
   team's, the list opened inside the dialog and was clipped to a strip nobody could tick; it now opens over the
   page. Seven other drop-downs in dialogs (agents, API keys, gate policies, repositories) had the same fault.
 
+### Fixed {#fixed-100-rc4}
+
+- **An agent replaces a copy of the matcher's database the matcher can no longer read.** The hourly check asked
+  only whether a newer database was published, never whether the copy on disk still read: a copy whose checksum no
+  longer matched passed as current, one cut short as stale and kept through every failed download, and every
+  dependency step failed on it until the next database was published or the cache was deleted by hand. The copy is
+  now read back offline first; refused, it is replaced by a download, and while none can be had the step fails
+  rather than matching against it.
+
 ## 1.0.0-rc.3 — 2026-12-02
 
 What follows is against 1.0.0-rc.2.
