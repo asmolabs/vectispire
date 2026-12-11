@@ -34,8 +34,10 @@ import { TranslatePipe } from '@/app/core/i18n/translate.pipe';
             @if (identity.version || identity.commit) {
                 <!-- Which build this is, for an auditor or a defect report: the version alone does not
                      say it, since every build of develop after a tag states that tag's version. The short
-                     commit is what fits; the full one is in the title and selectable as text. -->
-                <div class="basis-full text-center opacity-80" data-testid="footer-build">
+                     commit is what fits; the full one is in the title and selectable as text.
+                     No opacity on the line: the muted token is already at the contrast floor, and
+                     dimming it further failed WCAG AA (1.4.3) in the light theme. -->
+                <div class="basis-full text-center" data-testid="footer-build">
                     @if (identity.version) {
                         <span>{{ 'footer.version' | translate: { version: identity.version } }}</span>
                     }
