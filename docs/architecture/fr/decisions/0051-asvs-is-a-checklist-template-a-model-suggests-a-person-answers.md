@@ -1,11 +1,11 @@
 # 0051 — OWASP ASVS 5 est un modèle de checklist ; un modèle d'IA peut suggérer une réponse, jamais la donner ; les checklists d'un projet montrent leur progression
 
-**Date :** 2026-12-07 · **Statut :** proposée · **Amende :** [0032](0032-security-checklists.md) §1, §2, §5, §10, §11 et son alternative écartée « Livrer une checklist » · **S'appuie sur :** [0007](0007-none-is-not-an-empty-list.md), [0040](0040-integrations-are-switched-on-not-installed.md), [0043](0043-what-1-0-promises.md) §1, [0047](0047-patch-releases-carry-no-migration.md) · **Décideur :** Laurent Boucher
+**Date :** 2026-12-07 · **Statut :** acceptée (2026-12-11) · **Amende :** [0032](0032-security-checklists.md) §1, §2, §5, §10, §11 et son alternative écartée « Livrer une checklist » · **S'appuie sur :** [0007](0007-none-is-not-an-empty-list.md), [0040](0040-integrations-are-switched-on-not-installed.md), [0043](0043-what-1-0-promises.md) §1, [0047](0047-patch-releases-carry-no-migration.md) · **Décideur :** Laurent Boucher
 
 > Une proposition, écrite avant tout code, pour une version mineure 1.x. Le périmètre de la 1.0 est
 > arrêté ([0043](0043-what-1-0-promises.md)), et ceci demande des migrations, qu'aucune version de
-> correctif ne porte ([0047](0047-patch-releases-carry-no-migration.md)). Les questions que le
-> propriétaire doit trancher sont listées à la fin, chacune avec une réponse recommandée.
+> correctif ne porte ([0047](0047-patch-releases-carry-no-migration.md)). Les questions posées au
+> propriétaire sont listées à la fin ; toutes les recommandations ont été acceptées le 2026-12-11.
 
 ## Contexte
 
@@ -361,9 +361,9 @@ qui part vers un modèle public est déjà gouverné par l'acquittement audité.
 - Du code source est gardé en base, scellé, pendant la durée du §6. La sauvegarde et l'exercice de
   restauration le couvrent, et la documentation de sécurité le dit.
 
-## Questions pour le propriétaire
+## Questions tranchées le 2026-12-11
 
-Chacune avec la recommandation de cette proposition.
+Le propriétaire a accepté chaque recommandation ci-dessous telle qu'écrite ; chacune fait désormais partie de la décision.
 
 1. **Niveaux.** Trois modèles, ou un seul ? *Recommandé : trois. Un projet qui change de niveau
    ouvre le modèle de l'autre niveau, et ses réponses sont reportées par clé depuis sa dernière
@@ -380,8 +380,8 @@ Chacune avec la recommandation de cette proposition.
    sinon pendant une durée fixée (§6), parce qu'une réponse que personne ne peut relier à ce que le
    modèle a vu ne se défend pas. Alternative : supprimer les extraits à la fin de la demande et ne
    garder que des empreintes. Aucun code source ne resterait en base, et on ne pourrait montrer à un
-   auditeur que les citations.* **Tranché le 2026-12-11 : l'échange est conservé, comme recommandé.**
-   Les extraits de code source restent en base, scellés, pendant la durée que fixe le §6.
+   auditeur que les citations.* Les extraits de code
+   source restent donc en base, scellés, pendant la durée que fixe le §6.
 6. **Points de progression.** *Recommandé : les révisions. Alternative : aussi les fins de mois,
    calculées à partir de l'historique.*
 7. **Langue.** *Recommandé : l'anglais seulement, jusqu'à ce qu'OWASP publie une traduction de la 5.0
