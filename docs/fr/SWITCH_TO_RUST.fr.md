@@ -11,7 +11,7 @@ supprimez, la base Java reste exactement telle que Java l'a laissée.
 ## 1. Avant de commencer
 
 - **La version Java.** Une version de Vectispire 2 convertit une base Java à toute version jusqu'à la plus
-  récente que son arbre connaît (version Flyway **V102** pour celle-ci — Java 1.0 finale). Une base Java plus
+  récente que son arbre connaît (version Flyway **V106** pour celle-ci — Java 1.0 finale). Une base Java plus
   ancienne est convertie au travers des propres migrations de Java, jouées sur les lignes copiées exactement
   comme le plan de contrôle Java les aurait jouées. Une version *plus récente* est refusée : convertissez-la
   avec une version de Vectispire 2 qui la connaît. Le plus simple est d'amener d'abord l'installation Java à
@@ -242,7 +242,7 @@ grant usage on all sequences in schema public to vectispire_app;
   grant select, references on all tables in schema public to vectispire_reader;
   ```
 
-  Une base Java antérieure à V102 y est amenée par les propres migrations de Java après la copie, sur la
+  Une base Java antérieure à V106 y est amenée par les propres migrations de Java après la copie, sur la
   cible : sur MySQL, depuis une base antérieure à V65, le propriétaire a alors aussi besoin de
   `create routine` et `alter routine` (V65 supprime les clés étrangères en double avec une procédure qu'elle
   retire ensuite). Ce chemin n'a pas été exercé avec ces droits ; amener d'abord Java à sa version 1.0 finale

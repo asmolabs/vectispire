@@ -85,7 +85,12 @@ async fn the_history_is_the_one_flyway_writes() {
     let report = java_schema::flyway_migrate(&db)
         .await
         .expect("migrations apply");
-    assert_eq!(report.applied.len(), 100);
+    assert_eq!(
+        report.applied.len(),
+        java_schema::migrations(db.engine())
+            .expect("embedded")
+            .len()
+    );
 
     let history = |db: Database| async move {
         let line = text(
@@ -100,7 +105,7 @@ async fn the_history_is_the_one_flyway_writes() {
         .expect("history")
     };
     let ours = history(db.clone()).await;
-    assert_eq!(ours.len(), 100);
+    assert_eq!(ours.len(), report.applied.len());
     assert_eq!(ours, history(oracle().await).await);
 
     // A second start applies nothing.
@@ -1961,21 +1966,46 @@ async fn an_exhausted_pool_is_busy() {
     let db = migrated("pool_exhausted").await;
     drop(db);
     let url = fixtures::database_url(&server_url(), "vectispire_rust_pool_exhausted").expect("url");
-    let one = Database::connect_with(
-        &url,
-        vectispire_storage::PoolSettings {
-            max_connections: 1,
-            acquire_timeout: std::time::Duration::from_millis(200),
-            statement_timeout: None,
-        },
-    )
-    .await
-    .expect("a pool of one");
-    let held = match one.pool() {
-        vectispire_storage::Pool::MySql(pool) => {
-            Box::new(pool.acquire().await.expect("held")) as Box<dyn std::any::Any + Send>
+    // Opening the pool and taking its one connection are each held to the 200 ms timeout too: on a server
+    // under a whole campaign's load the first connection took longer, and the test failed before it had
+    // asked its question. Those two steps are tried again; the refusal under test is not.
+    let mut attempt = 0;
+    let (one, held) = loop {
+        attempt += 1;
+        let opened = Database::connect_with(
+            &url,
+            vectispire_storage::PoolSettings {
+                max_connections: 1,
+                acquire_timeout: std::time::Duration::from_millis(200),
+                statement_timeout: None,
+            },
+        )
+        .await;
+        let one = match opened {
+            Ok(one) => one,
+            Err(error) if attempt < 20 => {
+                eprintln!("the pool did not open in time ({error}), again");
+                continue;
+            }
+            Err(error) => panic!("a pool of one: {error:?}"),
+        };
+        let held = match one.pool() {
+            vectispire_storage::Pool::MySql(pool) => pool
+                .acquire()
+                .await
+                .map(|c| Box::new(c) as Box<dyn std::any::Any + Send>),
+            vectispire_storage::Pool::Postgres(pool) => pool
+                .acquire()
+                .await
+                .map(|c| Box::new(c) as Box<dyn std::any::Any + Send>),
+        };
+        match held {
+            Ok(held) => break (one, held),
+            Err(error) if attempt < 20 => {
+                eprintln!("its connection was not free in time ({error}), again")
+            }
+            Err(error) => panic!("held: {error:?}"),
         }
-        vectispire_storage::Pool::Postgres(pool) => Box::new(pool.acquire().await.expect("held")),
     };
     let refused = one.ping().await.expect_err("no connection is free");
     assert!(

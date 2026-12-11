@@ -1,4 +1,4 @@
--- Rust's baseline: the schema Java's migrations build at V102 on mysql, generated from a database
+-- Rust's baseline: the schema Java's migrations build at V106 on mysql, generated from a database
 -- they built (vectispire-storage/src/schema_dump.rs, VECTISPIRE_WRITE_BASELINE=1 in tests/database.rs)
 -- and proven equal to the one the real Flyway builds. Never edited by hand: regenerated.
 
@@ -606,8 +606,8 @@ CREATE TABLE `t_forge_import_link` (
   `imported_at` datetime(6) NOT NULL,
   `imported_by` varchar(255) NOT NULL,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_forge_import_link` (`connection_id`,`forge_id`),
-  UNIQUE KEY `uq_forge_import_link_repository` (`repository_id`)
+  UNIQUE KEY `uq_forge_import_link_repository` (`repository_id`),
+  KEY `idx_forge_import_link_forge` (`connection_id`,`forge_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `t_forge_repository` (
@@ -636,6 +636,9 @@ CREATE TABLE `t_forge_repository` (
   `change_summary` varchar(1500) DEFAULT NULL,
   `gone_by` bigint DEFAULT NULL,
   `gone_at` datetime(6) DEFAULT NULL,
+  `tracked_branches` varchar(2600) DEFAULT NULL,
+  `branches_asked` varchar(2600) DEFAULT NULL,
+  `branches_read_activity_at` datetime(6) DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_forge_repository` (`connection_id`,`forge_id`),
   KEY `idx_forge_repository_seen` (`connection_id`,`last_seen_by`)
@@ -771,6 +774,7 @@ CREATE TABLE `t_issue` (
   `revision` bigint NOT NULL DEFAULT '0',
   `ticket_claimed_by` varchar(64) DEFAULT NULL,
   `ticket_claim_until` datetime(6) DEFAULT NULL,
+  `triage_rule_id` bigint DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_issue_fingerprint` (`fingerprint`),
   KEY `idx_issue_state_repo` (`state`,`repo_id`),
@@ -781,7 +785,8 @@ CREATE TABLE `t_issue` (
   KEY `fk_issue_first_scan` (`first_seen_scan_id`),
   KEY `fk_issue_last_scan` (`last_seen_scan_id`),
   KEY `idx_issue_ticket_ref` (`ticket_ref`),
-  KEY `idx_issue_triage_expires_at` (`triage_expires_at`)
+  KEY `idx_issue_triage_expires_at` (`triage_expires_at`),
+  KEY `idx_issue_triage_rule` (`triage_rule_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `t_issue_ticket` (
@@ -811,9 +816,11 @@ CREATE TABLE `t_issue_triage_event` (
   `scan_id` bigint DEFAULT NULL,
   `previous_resolved_at` datetime(6) DEFAULT NULL,
   `requested_status` varchar(30) DEFAULT NULL,
+  `rule_id` bigint DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_triage_event_issue` (`issue_id`,`occurred_at`,`id`),
-  KEY `fk_triage_event_scan` (`scan_id`)
+  KEY `fk_triage_event_scan` (`scan_id`),
+  KEY `idx_triage_event_rule` (`rule_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `t_leader_lease` (
@@ -1150,11 +1157,33 @@ CREATE TABLE `t_scan` (
   `detected_languages` varchar(512) DEFAULT NULL,
   `sast_languages` varchar(512) DEFAULT NULL,
   `has_sbom` bit(1) GENERATED ALWAYS AS ((`sbom` is not null)) STORED,
+  `scanned_commit` varchar(64) DEFAULT NULL,
+  `scanned_image_digest` varchar(128) DEFAULT NULL,
+  `evidence_reported` bit(1) NOT NULL DEFAULT b'0',
   PRIMARY KEY (`id`),
   KEY `idx_scan_queue` (`status`,`required_agent_label`,`created_at`,`id`),
   KEY `idx_scan_repo` (`repo_id`,`id`),
   KEY `idx_scan_container` (`container_id`,`id`),
   KEY `idx_scan_created` (`created_at`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `t_scan_evidence` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `scan_id` bigint NOT NULL,
+  `tool` varchar(32) NOT NULL,
+  `image_ref` varchar(512) NOT NULL,
+  `image_digest` varchar(128) DEFAULT NULL,
+  `tool_version` varchar(128) DEFAULT NULL,
+  `started_at` datetime(6) NOT NULL,
+  `ended_at` datetime(6) NOT NULL,
+  `exit_code` int DEFAULT NULL,
+  `details` longtext,
+  `raw` longblob,
+  `raw_sha256` varchar(64) DEFAULT NULL,
+  `raw_bytes` bigint DEFAULT NULL,
+  `raw_absent_reason` varchar(512) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_scan_evidence_scan` (`scan_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `t_semgrep_rule_set` (
@@ -1326,6 +1355,35 @@ CREATE TABLE `t_threat_intel_sync` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+CREATE TABLE `t_triage_rule` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `state` varchar(20) NOT NULL,
+  `finding_type` varchar(50) NOT NULL,
+  `identifier` varchar(255) DEFAULT NULL,
+  `path_glob` varchar(500) NOT NULL,
+  `tool` varchar(200) DEFAULT NULL,
+  `repository_id` bigint DEFAULT NULL,
+  `project_id` bigint DEFAULT NULL,
+  `status` varchar(30) NOT NULL,
+  `justification` varchar(64) DEFAULT NULL,
+  `comment` longtext NOT NULL,
+  `expires_at` datetime(6) NOT NULL,
+  `proposed_by` varchar(255) NOT NULL,
+  `proposed_by_id` bigint DEFAULT NULL,
+  `proposed_at` datetime(6) NOT NULL,
+  `approved_by` varchar(255) DEFAULT NULL,
+  `approved_at` datetime(6) DEFAULT NULL,
+  `ended_by` varchar(255) DEFAULT NULL,
+  `ended_at` datetime(6) DEFAULT NULL,
+  `ended_reason` longtext,
+  `revision` bigint NOT NULL DEFAULT '0',
+  PRIMARY KEY (`id`),
+  KEY `idx_triage_rule_repository` (`repository_id`,`state`),
+  KEY `idx_triage_rule_project` (`project_id`,`state`),
+  KEY `idx_triage_rule_state` (`state`,`expires_at`),
+  CONSTRAINT `ck_triage_rule_one_scope` CHECK ((((`repository_id` is not null) and (`project_id` is null)) or ((`repository_id` is null) and (`project_id` is not null))))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 CREATE TABLE `t_user` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `username` varchar(255) NOT NULL,
@@ -1389,8 +1447,10 @@ alter table `t_issue` add CONSTRAINT `fk_issue_container` FOREIGN KEY (`containe
 alter table `t_issue` add CONSTRAINT `fk_issue_first_scan` FOREIGN KEY (`first_seen_scan_id`) REFERENCES `t_scan` (`id`) ON DELETE SET NULL;
 alter table `t_issue` add CONSTRAINT `fk_issue_last_scan` FOREIGN KEY (`last_seen_scan_id`) REFERENCES `t_scan` (`id`) ON DELETE SET NULL;
 alter table `t_issue` add CONSTRAINT `fk_issue_repo` FOREIGN KEY (`repo_id`) REFERENCES `t_repository` (`id`) ON DELETE CASCADE;
+alter table `t_issue` add CONSTRAINT `fk_issue_triage_rule` FOREIGN KEY (`triage_rule_id`) REFERENCES `t_triage_rule` (`id`);
 alter table `t_issue_ticket` add CONSTRAINT `fk_issue_ticket_issue` FOREIGN KEY (`issue_id`) REFERENCES `t_issue` (`id`) ON DELETE CASCADE;
 alter table `t_issue_triage_event` add CONSTRAINT `fk_triage_event_issue` FOREIGN KEY (`issue_id`) REFERENCES `t_issue` (`id`) ON DELETE CASCADE;
+alter table `t_issue_triage_event` add CONSTRAINT `fk_triage_event_rule` FOREIGN KEY (`rule_id`) REFERENCES `t_triage_rule` (`id`);
 alter table `t_issue_triage_event` add CONSTRAINT `fk_triage_event_scan` FOREIGN KEY (`scan_id`) REFERENCES `t_scan` (`id`) ON DELETE SET NULL;
 alter table `t_mfa_challenge` add CONSTRAINT `fk_mfa_challenge_user` FOREIGN KEY (`user_id`) REFERENCES `t_user` (`id`) ON DELETE CASCADE;
 alter table `t_project` add CONSTRAINT `fk_project_solution` FOREIGN KEY (`solution_id`) REFERENCES `t_solution` (`id`) ON DELETE RESTRICT;
@@ -1399,6 +1459,7 @@ alter table `t_repository` add CONSTRAINT `fk_repository_project` FOREIGN KEY (`
 alter table `t_repository` add CONSTRAINT `fk_repository_ssh_key` FOREIGN KEY (`ssh_key_id`) REFERENCES `t_ssh_key` (`id`) ON DELETE SET NULL;
 alter table `t_scan` add CONSTRAINT `fk_scan_container` FOREIGN KEY (`container_id`) REFERENCES `t_container` (`id`) ON DELETE CASCADE;
 alter table `t_scan` add CONSTRAINT `fk_scan_repo` FOREIGN KEY (`repo_id`) REFERENCES `t_repository` (`id`) ON DELETE CASCADE;
+alter table `t_scan_evidence` add CONSTRAINT `fk_scan_evidence_scan` FOREIGN KEY (`scan_id`) REFERENCES `t_scan` (`id`) ON DELETE CASCADE;
 alter table `t_session` add CONSTRAINT `fk_session_user` FOREIGN KEY (`user_id`) REFERENCES `t_user` (`id`) ON DELETE CASCADE;
 alter table `t_team_member` add CONSTRAINT `fk_team_member_team` FOREIGN KEY (`team_id`) REFERENCES `t_team` (`id`) ON DELETE CASCADE;
 alter table `t_team_member` add CONSTRAINT `fk_team_member_user` FOREIGN KEY (`user_id`) REFERENCES `t_user` (`id`) ON DELETE CASCADE;

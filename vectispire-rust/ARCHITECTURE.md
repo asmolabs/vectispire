@@ -37,7 +37,7 @@ restoring the backup taken before it).
 
 1. **Rust's own schema history** (`storage::migrate`). Version 1 is the **baseline**:
    `vectispire-storage/schema/{mysql,postgresql}/V1__baseline.sql`, exactly the schema Java's migrations
-   build at **V102** (`BASELINE_JAVA_VERSION`), generated from a database they built
+   build at **V106** (`BASELINE_JAVA_VERSION`), generated from a database they built
    (`storage::schema_dump`, `VECTISPIRE_WRITE_BASELINE=1` — MySQL on 9.4, PostgreSQL on 19, which names its
    not-null constraints) and **proven equal to `flyway_oracle`**, the database the real Flyway built, on
    all four servers: every column, default, generated expression, identity, index, constraint and
@@ -52,9 +52,9 @@ restoring the backup taken before it).
    `t_schema_milestone`.
 2. **`vectispire migrate --from <java> --to <empty>`** (`server::migration`, `storage::java_schema`,
    `storage::java_import`). Refusals first, nothing written: the source's Flyway history read strictly (no
-   history, a failed row, a changed file, a gap, **a version newer than V102** — each refused with its
+   history, a failed row, a changed file, a gap, **a version newer than V106** — each refused with its
    reason), the target empty. Then the target's history opens with an **import row marked unfinished**;
-   the schema at the source's version (the baseline at V102; **from an older version, Java's own files
+   the schema at the source's version (the baseline at V106; **from an older version, Java's own files
    replayed up to it** — `build.rs` still embeds them for this); both catalogues compared (same tables,
    same columns: a hand-added column is refused); the tables in foreign-key order (Kahn's; a cycle's keys
    dropped, then added back after the copy, which checks every copied row); the seeded rows cleared; every
@@ -77,7 +77,7 @@ filled through the real routes (accounts, an MFA account's sealed factor, an API
 a scan, an issue triaged, the audit chain those wrote, a checklist template's bytes, the outbox) converted,
 then on the target: the same password signs in, the key authenticates, the triage is kept, the chain
 verifies, the sealed secrets open, the next account takes a new id, V68's date is carried, a start applies
-nothing; a V100 database converted through V101–V102; each refusal on its own guard (newer version, failed
+nothing; a V100 database converted through V101–V106; each refusal on its own guard (newer version, failed
 row, occupied target, the Java database onto itself), and a failure after writing leaving a target every
 start refuses. `server/tests/java_migration_cross.rs` (feature `cross-engine-tests`;
 `scripts/test-databases.sh cross` prepares MySQL 9.4 and PostgreSQL 17 and passes the second URL as
@@ -115,7 +115,7 @@ Deliberate, each with its reason; a difference not written here is a bug.
 
 | Where | Java | Rust | Why |
 |---|---|---|---|
-| The schema's history | Flyway's `flyway_schema_history`, CRC32 checksums, migrated by the Java control plane at its start | Rust's `vectispire_schema_history`, SHA-256 over normalised lines, a baseline equal to Java's V102 then Rust migrations; an unfinished conversion's import row refuses every start | Rust owns its schema from 2.0.0; a half-converted database must never look converted |
+| The schema's history | Flyway's `flyway_schema_history`, CRC32 checksums, migrated by the Java control plane at its start | Rust's `vectispire_schema_history`, SHA-256 over normalised lines, a baseline equal to Java's V106 then Rust migrations; an unfinished conversion's import row refuses every start | Rust owns its schema from 2.0.0; a half-converted database must never look converted |
 | A Java database given to the start | opened (it is Java's) | refused, naming `vectispire migrate` | the switch is a conversion into a new database, verified, with the Java one left untouched as the way back |
 | A migration refused at its first statement on MySQL (`migrate::apply_pending`) — typically a new version started under the application's account, which may not change the schema | Flyway records it failed, and the next start refuses until `flyway repair` | not recorded: nothing took effect (a MySQL DDL statement is atomic), so the schema owner's next start applies it; a script refused after a statement took effect is still recorded failed and refused (`a_migration_refused_before_any_effect_is_retried`) | two accounts — the schema's owner and the application's (ASVS V13.2.2, `docs/*/SWITCH_TO_RUST*`) — must not turn a start under the wrong one into a demand to restore an intact database |
 | Upgrading under least privilege (`vectispire upgrade-schema`) | Flyway ran at every start: the schema owner's account was the serving one, or the upgrade was a start under the owner, stopped, then restarted under the application's account | `vectispire upgrade-schema` applies the migrations under the owner's account and exits 0/1/2 — it never listens, and reads the database settings only, no `ENCRYPTION_KEY`; the start's own step then finds nothing to apply | the start-and-stop left a window in which the account allowed to change the schema served requests; the job holding the schema's rights has no reason to hold the key that opens every secret. Named apart from `migrate` (the one-shot Java conversion) so neither is run for the other |

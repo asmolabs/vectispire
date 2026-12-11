@@ -490,7 +490,7 @@ mod tests {
     fn each_engine_reads_common_then_its_own() {
         for engine in [Engine::MySql, Engine::Postgres] {
             let all = migrations(engine).expect("well-formed");
-            assert_eq!(all.len(), 100, "{engine:?}");
+            assert_eq!(all.len(), 104, "{engine:?}");
             assert!(all.windows(2).all(|w| w[0].version < w[1].version));
             assert_eq!(all[0].description, "baseline");
         }
@@ -541,7 +541,7 @@ mod tests {
             added.is_empty() && missing.is_empty(),
             "java-flyway/ differs from Java 1.0's — now {added:?}, pinned {missing:?}"
         );
-        assert_eq!(pinned.len(), 147);
+        assert_eq!(pinned.len(), 154);
     }
 
     #[test]
@@ -619,7 +619,7 @@ mod tests {
         future.push(future_row());
         let refusal = validate(&future, &all, Future::Refused).expect_err("refused");
         assert!(
-            refusal.to_string().contains("Java V9999, newer than V102"),
+            refusal.to_string().contains("Java V9999, newer than V106"),
             "{refusal}"
         );
     }

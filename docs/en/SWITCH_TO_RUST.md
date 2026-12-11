@@ -10,7 +10,7 @@ the Java database stays exactly as Java left it.
 ## 1. Before you start
 
 - **The Java version.** A Vectispire 2 build converts a Java database at any version up to the newest
-  its tree carries (Java's Flyway version **V102** for this build — Java 1.0 final). An older Java database
+  its tree carries (Java's Flyway version **V106** for this build — Java 1.0 final). An older Java database
   is converted through Java's own migrations, played on the copied rows exactly as the Java control plane
   would have played them. A *newer* one is refused: convert it with a Vectispire 2 build that knows that
   version. Bringing the Java installation to its last release first is the simplest path.
@@ -56,17 +56,17 @@ vectispire migrate --from jdbc:mysql://db:3306/vectispire --to jdbc:postgresql:/
 The log goes to standard output, a line per step, each table with its row count:
 
 ```
-2026-12-08T14:07:10Z migrate: source: a Java database on mysql, at V102 (this build converts up to V102)
+2026-12-08T14:07:10Z migrate: source: a Java database on mysql, at V106 (this build converts up to V106)
 2026-12-08T14:07:10Z migrate: target: history opened, the import marked unfinished
-2026-12-08T14:07:10Z migrate: target: Rust's baseline (Java V102) created
-2026-12-08T14:07:10Z migrate: plan: 82 tables in foreign-key order, 0 foreign keys deferred
+2026-12-08T14:07:10Z migrate: target: Rust's baseline (Java V106) created
+2026-12-08T14:07:10Z migrate: plan: 84 tables in foreign-key order, 0 foreign keys deferred
 2026-12-08T14:07:10Z migrate:   t_issue: 18234 rows in 2210 ms
 …
-2026-12-08T14:07:10Z migrate: verified: 82 tables, 412907 rows, every count equal to the source's and every table read back to its digest
+2026-12-08T14:07:10Z migrate: verified: 84 tables, 412907 rows, every count equal to the source's and every table read back to its digest
 2026-12-08T14:07:10Z migrate: target: Rust migrations [2] applied
 2026-12-08T14:07:10Z migrate: audit chain: verified (0 entries from before the chain)
 2026-12-08T14:07:11Z migrate: sealed values: 41 open under the configured keys, 0 do not
-2026-12-08T14:07:11Z migrate: done in 74s: 82 tables, 412907 rows, Java V102 → Rust schema [2]. Start Vectispire 2 on the target.
+2026-12-08T14:07:11Z migrate: done in 74s: 84 tables, 412907 rows, Java V106 → Rust schema [2]. Start Vectispire 2 on the target.
 ```
 
 **What it checks before declaring the target converted:**
@@ -242,7 +242,7 @@ grant usage on all sequences in schema public to vectispire_app;
   grant select, references on all tables in schema public to vectispire_reader;
   ```
 
-  A Java database older than V102 is brought up to it by Java's own migrations after the copy, on the
+  A Java database older than V106 is brought up to it by Java's own migrations after the copy, on the
   target: on MySQL, from a database older than V65, the owner then also needs `create routine` and
   `alter routine` (V65 drops duplicated foreign keys with a procedure it removes after). This path was not
   exercised with these grants; bringing Java to 1.0 final first avoids it.

@@ -1,4 +1,4 @@
--- Rust's baseline: the schema Java's migrations build at V102 on postgresql, generated from a database
+-- Rust's baseline: the schema Java's migrations build at V106 on postgresql, generated from a database
 -- they built (vectispire-storage/src/schema_dump.rs, VECTISPIRE_WRITE_BASELINE=1 in tests/database.rs)
 -- and proven equal to the one the real Flyway builds. Never edited by hand: regenerated.
 
@@ -565,7 +565,6 @@ create table "t_forge_import_link" (
     "imported_by" character varying(255) constraint "t_forge_import_link_imported_by_not_null" not null
 );
 alter table "t_forge_import_link" add constraint "t_forge_import_link_pkey" PRIMARY KEY (id);
-alter table "t_forge_import_link" add constraint "uq_forge_import_link" UNIQUE (connection_id, forge_id);
 alter table "t_forge_import_link" add constraint "uq_forge_import_link_repository" UNIQUE (repository_id);
 
 create table "t_forge_repository" (
@@ -593,7 +592,10 @@ create table "t_forge_repository" (
     "changed_by" bigint,
     "change_summary" character varying(1500),
     "gone_by" bigint,
-    "gone_at" timestamp with time zone
+    "gone_at" timestamp with time zone,
+    "tracked_branches" character varying(2600),
+    "branches_asked" character varying(2600),
+    "branches_read_activity_at" timestamp with time zone
 );
 alter table "t_forge_repository" add constraint "t_forge_repository_pkey" PRIMARY KEY (id);
 alter table "t_forge_repository" add constraint "uq_forge_repository" UNIQUE (connection_id, forge_id);
@@ -724,7 +726,8 @@ create table "t_issue" (
     "triage_requested_status" character varying(30),
     "revision" bigint default 0 constraint "t_issue_revision_not_null" not null,
     "ticket_claimed_by" character varying(64),
-    "ticket_claim_until" timestamp with time zone
+    "ticket_claim_until" timestamp with time zone,
+    "triage_rule_id" bigint
 );
 alter table "t_issue" add constraint "t_issue_pkey" PRIMARY KEY (id);
 
@@ -755,7 +758,8 @@ create table "t_issue_triage_event" (
     "expires_at" timestamp with time zone,
     "scan_id" bigint,
     "previous_resolved_at" timestamp with time zone,
-    "requested_status" character varying(30)
+    "requested_status" character varying(30),
+    "rule_id" bigint
 );
 alter table "t_issue_triage_event" add constraint "t_issue_triage_event_pkey" PRIMARY KEY (id);
 
@@ -1070,9 +1074,30 @@ create table "t_scan" (
     "examined_types" character varying(255),
     "detected_languages" character varying(512),
     "sast_languages" character varying(512),
-    "has_sbom" boolean generated always as ((sbom IS NOT NULL)) stored
+    "has_sbom" boolean generated always as ((sbom IS NOT NULL)) stored,
+    "scanned_commit" character varying(64),
+    "scanned_image_digest" character varying(128),
+    "evidence_reported" boolean default false constraint "t_scan_evidence_reported_not_null" not null
 );
 alter table "t_scan" add constraint "t_scan_pkey" PRIMARY KEY (id);
+
+create table "t_scan_evidence" (
+    "id" bigint generated always as identity constraint "t_scan_evidence_id_not_null" not null,
+    "scan_id" bigint constraint "t_scan_evidence_scan_id_not_null" not null,
+    "tool" character varying(32) constraint "t_scan_evidence_tool_not_null" not null,
+    "image_ref" character varying(512) constraint "t_scan_evidence_image_ref_not_null" not null,
+    "image_digest" character varying(128),
+    "tool_version" character varying(128),
+    "started_at" timestamp with time zone constraint "t_scan_evidence_started_at_not_null" not null,
+    "ended_at" timestamp with time zone constraint "t_scan_evidence_ended_at_not_null" not null,
+    "exit_code" integer,
+    "details" text,
+    "raw" bytea,
+    "raw_sha256" character varying(64),
+    "raw_bytes" bigint,
+    "raw_absent_reason" character varying(512)
+);
+alter table "t_scan_evidence" add constraint "t_scan_evidence_pkey" PRIMARY KEY (id);
 
 create table "t_semgrep_rule_set" (
     "id" bigint generated always as identity constraint "t_semgrep_rule_set_id_not_null" not null,
@@ -1237,6 +1262,32 @@ create table "t_threat_intel_sync" (
 );
 alter table "t_threat_intel_sync" add constraint "t_threat_intel_sync_pkey" PRIMARY KEY (id);
 
+create table "t_triage_rule" (
+    "id" bigint generated always as identity constraint "t_triage_rule_id_not_null" not null,
+    "state" character varying(20) constraint "t_triage_rule_state_not_null" not null,
+    "finding_type" character varying(50) constraint "t_triage_rule_finding_type_not_null" not null,
+    "identifier" character varying(255),
+    "path_glob" character varying(500) constraint "t_triage_rule_path_glob_not_null" not null,
+    "tool" character varying(200),
+    "repository_id" bigint,
+    "project_id" bigint,
+    "status" character varying(30) constraint "t_triage_rule_status_not_null" not null,
+    "justification" character varying(64),
+    "comment" text constraint "t_triage_rule_comment_not_null" not null,
+    "expires_at" timestamp with time zone constraint "t_triage_rule_expires_at_not_null" not null,
+    "proposed_by" character varying(255) constraint "t_triage_rule_proposed_by_not_null" not null,
+    "proposed_by_id" bigint,
+    "proposed_at" timestamp with time zone constraint "t_triage_rule_proposed_at_not_null" not null,
+    "approved_by" character varying(255),
+    "approved_at" timestamp with time zone,
+    "ended_by" character varying(255),
+    "ended_at" timestamp with time zone,
+    "ended_reason" text,
+    "revision" bigint default 0 constraint "t_triage_rule_revision_not_null" not null
+);
+alter table "t_triage_rule" add constraint "t_triage_rule_pkey" PRIMARY KEY (id);
+alter table "t_triage_rule" add constraint "ck_triage_rule_one_scope" CHECK ((((repository_id IS NOT NULL) AND (project_id IS NULL)) OR ((repository_id IS NULL) AND (project_id IS NOT NULL))));
+
 create table "t_user" (
     "id" bigint generated always as identity constraint "t_user_id_not_null" not null,
     "username" character varying(255) constraint "t_user_username_not_null" not null,
@@ -1315,6 +1366,7 @@ CREATE INDEX idx_finding_package ON t_finding USING btree (package_name);
 CREATE INDEX idx_finding_scan ON t_finding USING btree (scan_id);
 CREATE INDEX idx_forge_discovery_connection ON t_forge_discovery USING btree (connection_id, requested_at);
 CREATE INDEX idx_forge_discovery_state ON t_forge_discovery USING btree (state, requested_at);
+CREATE INDEX idx_forge_import_link_forge ON t_forge_import_link USING btree (connection_id, forge_id);
 CREATE INDEX idx_forge_repository_seen ON t_forge_repository USING btree (connection_id, last_seen_by);
 CREATE INDEX idx_gate_verdict_container ON t_gate_verdict USING btree (container_id, decided_at);
 CREATE INDEX idx_gate_verdict_decided_at ON t_gate_verdict USING btree (decided_at);
@@ -1324,9 +1376,11 @@ CREATE INDEX idx_issue_state_container ON t_issue USING btree (state, container_
 CREATE INDEX idx_issue_state_repo ON t_issue USING btree (state, repo_id);
 CREATE INDEX idx_issue_ticket_ref ON t_issue USING btree (ticket_ref);
 CREATE INDEX idx_issue_triage_expires_at ON t_issue USING btree (triage_expires_at);
+CREATE INDEX idx_issue_triage_rule ON t_issue USING btree (triage_rule_id);
 CREATE UNIQUE INDEX uq_issue_fingerprint ON t_issue USING btree (fingerprint);
 CREATE INDEX idx_issue_ticket_issue_id ON t_issue_ticket USING btree (issue_id);
 CREATE INDEX idx_triage_event_issue ON t_issue_triage_event USING btree (issue_id, occurred_at, id);
+CREATE INDEX idx_triage_event_rule ON t_issue_triage_event USING btree (rule_id);
 CREATE INDEX idx_login_attempt_key ON t_login_attempt USING btree (counter_key, occurred_at);
 CREATE INDEX idx_mfa_challenge_expires ON t_mfa_challenge USING btree (expires_at);
 CREATE INDEX idx_outbox_due ON t_outbox_message USING btree (status, next_attempt_at);
@@ -1350,11 +1404,15 @@ CREATE INDEX idx_scan_container ON t_scan USING btree (container_id, id);
 CREATE INDEX idx_scan_created ON t_scan USING btree (created_at, id);
 CREATE INDEX idx_scan_queue ON t_scan USING btree (status, required_agent_label, created_at, id);
 CREATE INDEX idx_scan_repo ON t_scan USING btree (repo_id, id);
+CREATE INDEX idx_scan_evidence_scan ON t_scan_evidence USING btree (scan_id);
 CREATE UNIQUE INDEX uq_semgrep_rule_set_active ON t_semgrep_rule_set USING btree (is_active);
 CREATE INDEX idx_sign_in_client_seen ON t_sign_in_client USING btree (last_signed_in_at);
 CREATE INDEX idx_team_member_user ON t_team_member USING btree (user_id);
 CREATE INDEX idx_test_report_import_repo ON t_test_report_import USING btree (repo_id, imported_at);
 CREATE INDEX idx_test_suite_result_import ON t_test_suite_result USING btree (import_id);
+CREATE INDEX idx_triage_rule_project ON t_triage_rule USING btree (project_id, state);
+CREATE INDEX idx_triage_rule_repository ON t_triage_rule USING btree (repository_id, state);
+CREATE INDEX idx_triage_rule_state ON t_triage_rule USING btree (state, expires_at);
 CREATE INDEX idx_webhook_delivery_received ON t_webhook_delivery USING btree (received_at);
 
 alter table "t_account_administration" add constraint "fk_account_administration_account" FOREIGN KEY (account_id) REFERENCES t_user(id) ON DELETE CASCADE;
@@ -1374,11 +1432,13 @@ alter table "t_finding" add constraint "t_finding_issue_id_fkey" FOREIGN KEY (is
 alter table "t_finding" add constraint "t_finding_scan_id_fkey" FOREIGN KEY (scan_id) REFERENCES t_scan(id) ON DELETE CASCADE;
 alter table "t_gate_verdict" add constraint "t_gate_verdict_container_id_fkey" FOREIGN KEY (container_id) REFERENCES t_container(id) ON DELETE CASCADE;
 alter table "t_gate_verdict" add constraint "t_gate_verdict_repo_id_fkey" FOREIGN KEY (repo_id) REFERENCES t_repository(id) ON DELETE CASCADE;
+alter table "t_issue" add constraint "fk_issue_triage_rule" FOREIGN KEY (triage_rule_id) REFERENCES t_triage_rule(id);
 alter table "t_issue" add constraint "t_issue_container_id_fkey" FOREIGN KEY (container_id) REFERENCES t_container(id) ON DELETE CASCADE;
 alter table "t_issue" add constraint "t_issue_first_seen_scan_id_fkey" FOREIGN KEY (first_seen_scan_id) REFERENCES t_scan(id) ON DELETE SET NULL;
 alter table "t_issue" add constraint "t_issue_last_seen_scan_id_fkey" FOREIGN KEY (last_seen_scan_id) REFERENCES t_scan(id) ON DELETE SET NULL;
 alter table "t_issue" add constraint "t_issue_repo_id_fkey" FOREIGN KEY (repo_id) REFERENCES t_repository(id) ON DELETE CASCADE;
 alter table "t_issue_ticket" add constraint "t_issue_ticket_issue_id_fkey" FOREIGN KEY (issue_id) REFERENCES t_issue(id) ON DELETE CASCADE;
+alter table "t_issue_triage_event" add constraint "fk_triage_event_rule" FOREIGN KEY (rule_id) REFERENCES t_triage_rule(id);
 alter table "t_issue_triage_event" add constraint "t_issue_triage_event_issue_id_fkey" FOREIGN KEY (issue_id) REFERENCES t_issue(id) ON DELETE CASCADE;
 alter table "t_issue_triage_event" add constraint "t_issue_triage_event_scan_id_fkey" FOREIGN KEY (scan_id) REFERENCES t_scan(id) ON DELETE SET NULL;
 alter table "t_mfa_challenge" add constraint "t_mfa_challenge_user_id_fkey" FOREIGN KEY (user_id) REFERENCES t_user(id) ON DELETE CASCADE;
@@ -1388,6 +1448,7 @@ alter table "t_repository" add constraint "fk_repository_project" FOREIGN KEY (p
 alter table "t_repository" add constraint "t_repository_ssh_key_id_fkey" FOREIGN KEY (ssh_key_id) REFERENCES t_ssh_key(id) ON DELETE SET NULL;
 alter table "t_scan" add constraint "t_scan_container_id_fkey" FOREIGN KEY (container_id) REFERENCES t_container(id) ON DELETE CASCADE;
 alter table "t_scan" add constraint "t_scan_repo_id_fkey" FOREIGN KEY (repo_id) REFERENCES t_repository(id) ON DELETE CASCADE;
+alter table "t_scan_evidence" add constraint "fk_scan_evidence_scan" FOREIGN KEY (scan_id) REFERENCES t_scan(id) ON DELETE CASCADE;
 alter table "t_session" add constraint "t_session_user_id_fkey" FOREIGN KEY (user_id) REFERENCES t_user(id) ON DELETE CASCADE;
 alter table "t_team_member" add constraint "t_team_member_team_id_fkey" FOREIGN KEY (team_id) REFERENCES t_team(id) ON DELETE CASCADE;
 alter table "t_team_member" add constraint "t_team_member_user_id_fkey" FOREIGN KEY (user_id) REFERENCES t_user(id) ON DELETE CASCADE;

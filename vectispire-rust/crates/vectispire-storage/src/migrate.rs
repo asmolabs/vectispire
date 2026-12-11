@@ -35,7 +35,7 @@ pub const BASELINE: u32 = 1;
 /// The Java version the baseline reproduces. A Java migration added after it fails the unit test
 /// `the_baseline_is_the_newest_java_version` until the baseline is regenerated (see `tests/database.rs`,
 /// `the_baseline_is_the_schema_java_builds`) and this number raised.
-pub const BASELINE_JAVA_VERSION: u32 = 102;
+pub const BASELINE_JAVA_VERSION: u32 = 106;
 
 const LOCK: &str = "vectispire-schema";
 

@@ -1,5 +1,6 @@
 common/V101__sign_in_known_clients.sql -2014669647
 common/V102__scim_managed_account.sql 441678021
+common/V103__forge_repository_branches.sql 324691032
 common/V40__agent_signed_sealing_key.sql 1170567896
 common/V41__plugins_and_sarif_imports.sql -2080696525
 common/V42__ai_review_deadline.sql 1822668025
@@ -52,6 +53,9 @@ common/V95__issue_ticket_claim.sql 1332667407
 common/V97__scan_history_index.sql 884063835
 common/V99__agent_executors.sql 547291339
 mysql/V100__account_administration_four_eyes.sql -1329749869
+mysql/V104__forge_import_link_per_branch.sql -1076227116
+mysql/V105__scan_evidence.sql 1220368567
+mysql/V106__standing_triage_rules.sql 270400837
 mysql/V10__siem_export.sql -1104061329
 mysql/V11__reachability_analysis.sql 1102315650
 mysql/V12__threat_intel_feed.sql 1556898604
@@ -99,6 +103,9 @@ mysql/V96__component_purl_type.sql 1737663020
 mysql/V98__scan_has_sbom.sql -975092196
 mysql/V9__asset_tiering.sql 1952359341
 postgresql/V100__account_administration_four_eyes.sql 713589343
+postgresql/V104__forge_import_link_per_branch.sql -1840053679
+postgresql/V105__scan_evidence.sql -872961149
+postgresql/V106__standing_triage_rules.sql 1045331307
 postgresql/V10__siem_export.sql -641240034
 postgresql/V11__reachability_analysis.sql 1102315650
 postgresql/V12__threat_intel_feed.sql -240511712

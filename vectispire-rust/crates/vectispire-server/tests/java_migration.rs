@@ -88,7 +88,8 @@ async fn an_older_java_version_is_converted_through_javas_own_migrations() {
     let summary = outcome.unwrap_or_else(|e| panic!("{e}\n{}", log.join("\n")));
     assert_eq!(summary.java_version, 100);
     assert!(
-        log.iter().any(|l| l.contains("[101, 102] played")),
+        log.iter()
+            .any(|l| l.contains("[101, 102, 103, 104, 105, 106] played")),
         "{log:#?}"
     );
     let reached = fixtures::texts(
@@ -138,10 +139,14 @@ async fn a_newer_java_version_is_refused_and_nothing_written() {
     let source = fixtures::java_database(&url, &name("newer", "java"))
         .await
         .expect("a Java database");
+    // The version after the newest this build carries, whichever that is.
+    let future = migrate::BASELINE_JAVA_VERSION + 1;
     fixtures::execute(
         &source,
-        "insert into flyway_schema_history (installed_rank, version, description, type, script, checksum, installed_by, execution_time, success)
-         values (1000, '103', 'from the future', 'SQL', 'V103__from_the_future.sql', 1, 'java', 1, true)",
+        &format!(
+            "insert into flyway_schema_history (installed_rank, version, description, type, script, checksum, installed_by, execution_time, success)
+             values (1000, '{future}', 'from the future', 'SQL', 'V{future}__from_the_future.sql', 1, 'java', 1, true)"
+        ),
     )
     .await
     .expect("a newer version");
@@ -152,7 +157,13 @@ async fn a_newer_java_version_is_refused_and_nothing_written() {
     )
     .await;
     let refusal = refused(outcome);
-    assert!(refusal.contains("Java V103, newer than V102"), "{refusal}");
+    assert!(
+        refusal.contains(&format!(
+            "Java V{future}, newer than V{}",
+            migrate::BASELINE_JAVA_VERSION
+        )),
+        "{refusal}"
+    );
     assert_eq!(tables(&target).await, 0, "nothing was written");
 }
 
@@ -162,9 +173,16 @@ async fn a_failed_flyway_migration_is_refused() {
     let source = fixtures::java_database(&url, &name("failed", "java"))
         .await
         .expect("a Java database");
+    let newest = vectispire_storage::java_schema::migrations(source.engine())
+        .expect("embedded")
+        .pop()
+        .expect("at least one");
     fixtures::execute(
         &source,
-        "update flyway_schema_history set success = false where version = '102'",
+        &format!(
+            "update flyway_schema_history set success = false where version = '{}'",
+            newest.version
+        ),
     )
     .await
     .expect("a failed version");
@@ -176,7 +194,7 @@ async fn a_failed_flyway_migration_is_refused() {
     .await;
     let refusal = refused(outcome);
     assert!(
-        refusal.contains("V102__scim_managed_account.sql failed"),
+        refusal.contains(&format!("{} failed", newest.script)),
         "{refusal}"
     );
     assert_eq!(tables(&target).await, 0, "nothing was written");
