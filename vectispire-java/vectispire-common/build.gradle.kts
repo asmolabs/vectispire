@@ -140,6 +140,34 @@ tasks.register<Test>("integrationTest") {
 }
 
 /**
+ * OWASP ASVS 5.0.0 as three checklist workbooks, one per level (decision 0051 §1), written into the
+ * documentation site, which serves them as downloads, and attached to each release.
+ *
+ * **From the test sources, not the jar.** The generator is a tool of this repository, not a code path
+ * of the product: no ASVS import ships. `AsvsWorkbooksTest` regenerates them in `./gradlew build`
+ * and fails when the committed files are not exactly what this task writes — the reproducibility
+ * check CI runs, in `jvm`.
+ */
+val asvsWorkbooks = rootProject.file("../docs-site/assets/asvs")
+
+tasks.register<JavaExec>("asvsWorkbooks") {
+    description = "Writes the ASVS 5.0.0 L1, L2 and L3 checklist workbooks into docs-site/assets/asvs/."
+    group = "documentation"
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass = "com.asmolabs.vectispire.common.domain.checklists.AsvsWorkbooks"
+    args(
+        file("src/test/resources/asvs/OWASP_Application_Security_Verification_Standard_5.0.0_en.csv").absolutePath,
+        asvsWorkbooks.absolutePath,
+    )
+}
+
+// The test compares the published files with a fresh generation: they are its input, or an edited
+// workbook would be reported up to date.
+tasks.test {
+    inputs.dir(asvsWorkbooks).withPropertyName("asvsWorkbooks")
+}
+
+/**
  * A coverage floor, and only where it means something.
  *
  * **Why the domain and nothing else.** `common.domain` carries the calculations that *decide* —

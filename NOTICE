@@ -168,3 +168,18 @@ convention, because its terms forbid distribution at all. See
 Vulnerability and lifecycle data reached over the network — the EPSS scores
 (FIRST.org), the CISA KEV catalog and endoflife.date — is neither bundled nor
 redistributed, and carries its publishers' own terms of use.
+
+--------------------------------------------------------------------------------
+OWASP ASVS checklist workbooks — CC BY-SA 4.0, not Apache-2.0
+--------------------------------------------------------------------------------
+
+The release assets and documentation downloads asvs-5.0.0-L1.xlsx, -L2.xlsx
+and -L3.xlsx are adaptations of the OWASP Application Security Verification
+Standard 5.0.0, (c) the OWASP Foundation, licensed under the Creative Commons
+Attribution-ShareAlike 4.0 International licence
+(https://creativecommons.org/licenses/by-sa/4.0/), and are distributed under
+that licence. Source: https://github.com/OWASP/ASVS/releases/tag/v5.0.0_release.
+Each workbook's first sheet carries the attribution and what was changed. The
+CSV they are generated from is kept unmodified, with its notice, in
+vectispire-java/vectispire-common/src/test/resources/asvs/. Neither is part of
+the jars or the images.

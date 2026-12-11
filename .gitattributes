@@ -1,0 +1,4 @@
+# OWASP's ASVS CSV is kept byte for byte: its digest is pinned by AsvsWorkbooks, and a CRLF
+# normalised to LF would change it. The workbooks generated from it are binary.
+vectispire-java/vectispire-common/src/test/resources/asvs/*.csv -text
+docs-site/assets/asvs/*.xlsx binary
