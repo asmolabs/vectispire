@@ -13,6 +13,7 @@
 //! done and two administrators filing at once are ordered.
 
 use crate::accounts::{Changed, Creation, create_in, lock_account, write_change};
+use crate::eviction::rerun_on_eviction;
 use crate::{Database, InTransaction, Result, StorageError, flag, on, within};
 use vectispire_domain::account::Username;
 use vectispire_domain::account_admin::{
@@ -266,6 +267,17 @@ pub async fn file_change(
     four_eyes: FourEyes,
     now: Instant,
 ) -> Result<Result<Filed, FilingRefusal>> {
+    rerun_on_eviction(|| file_change_once(db, id, asked.clone(), requester, four_eyes, now)).await
+}
+
+async fn file_change_once(
+    db: &Database,
+    id: i64,
+    asked: FiledChange,
+    requester: Administrator<'_>,
+    four_eyes: FourEyes,
+    now: Instant,
+) -> Result<Result<Filed, FilingRefusal>> {
     on!(db, |pool, _engine| {
         let mut transaction = pool.begin().await?;
         let mut tx: InTransaction<'_, '_> = (&mut transaction).into();
@@ -434,6 +446,16 @@ pub enum Written {
 /// Approves a request as `approver`, applying it — every refusal in Java's order, nothing written unless
 /// all pass.
 pub async fn approve(
+    db: &Database,
+    id: i64,
+    approver: Administrator<'_>,
+    four_eyes: FourEyes,
+    now: Instant,
+) -> Result<Result<Approved, DecisionRefusal>> {
+    rerun_on_eviction(|| approve_once(db, id, approver, four_eyes, now)).await
+}
+
+async fn approve_once(
     db: &Database,
     id: i64,
     approver: Administrator<'_>,

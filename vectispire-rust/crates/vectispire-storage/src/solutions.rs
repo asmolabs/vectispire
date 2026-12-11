@@ -11,6 +11,7 @@
 //! modules that name it (plugin activations, SARIF sources, checklists, report plugins: Java's
 //! `ProjectDeleted` listeners) are deleted in the same transaction, as Java's listeners join its.
 
+use crate::eviction::rerun_on_eviction;
 use crate::narrowing::targets_in;
 use crate::{Database, Engine, Result, on, targets};
 use std::collections::{BTreeSet, HashMap};
@@ -661,6 +662,13 @@ const PURGE: &[&str] = &[
 /// Deletes a project: its repositories and images return to no project, its grants are revoked, and no
 /// repository, image or finding is deleted.
 pub async fn delete_project(
+    db: &Database,
+    id: i64,
+) -> Result<std::result::Result<ProjectDeletion, TreeRefusal>> {
+    rerun_on_eviction(|| delete_project_once(db, id)).await
+}
+
+async fn delete_project_once(
     db: &Database,
     id: i64,
 ) -> Result<std::result::Result<ProjectDeletion, TreeRefusal>> {

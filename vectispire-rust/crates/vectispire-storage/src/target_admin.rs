@@ -6,6 +6,7 @@
 //! a cascade a migration may have lost — or nothing goes. A scan requested meanwhile waits on the lock and
 //! then finds no target.
 
+use crate::eviction::rerun_on_eviction;
 use crate::{Database, Engine, Pool, Result, StorageError, flag, on};
 use uuid::Uuid;
 use vectispire_domain::target::ScanTarget;
@@ -414,32 +415,15 @@ fn statement(table: &str, scope: &Scope, target: ScanTarget) -> String {
     }
 }
 
-/// MySQL's "Prepared statement needs to be re-prepared": a table definition evicted from the server's
-/// cache between a statement's preparation and its execution. The purge names some thirty tables, and
-/// on a server holding many schemas (the test servers hold hundreds) the eviction is ordinary.
-pub(crate) fn needs_preparing_again(error: &StorageError) -> bool {
-    const MYSQL_NEEDS_REPREPARE: u16 = 1615;
-    matches!(error, StorageError::Database(e) if e.as_database_error()
-        .and_then(|d| d.try_downcast_ref::<sqlx::mysql::MySqlDatabaseError>())
-        .is_some_and(|m| m.number() == MYSQL_NEEDS_REPREPARE))
-}
-
 /// Deletes a target and every row naming it, in one transaction; `None` when there is no such target.
 ///
 /// **The purge is sent as text, not prepared.** Deleting from `t_scan` makes MySQL open the definition of
 /// every table cascading from it; under a full table-definition cache (a server of many schemas) the
 /// prepared form failed with 1615 on every attempt, the text form does not. Its statements carry only
 /// the target's id and kind ([`statement`]). A transaction still refused for a statement to prepare
-/// again — the row lock, the key lookups — is rolled back whole and run again: one attempt per call,
-/// since a `?` inside `on!` leaves the function, not a loop around it.
+/// again — the row lock, the key lookups — is rolled back whole and run again ([`rerun_on_eviction`]).
 pub async fn delete(db: &Database, target: ScanTarget) -> Result<Option<Deleted>> {
-    let mut attempt = 1;
-    loop {
-        match delete_once(db, target).await {
-            Err(error) if attempt < 3 && needs_preparing_again(&error) => attempt += 1,
-            outcome => return outcome,
-        }
-    }
+    rerun_on_eviction(|| delete_once(db, target)).await
 }
 
 async fn delete_once(db: &Database, target: ScanTarget) -> Result<Option<Deleted>> {

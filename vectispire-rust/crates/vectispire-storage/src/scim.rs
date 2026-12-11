@@ -12,6 +12,7 @@
 //! membership the directory adds again is marked SCIM's (Java's `save` merges the row it finds).
 
 use crate::accounts::Locked;
+use crate::eviction::rerun_on_eviction;
 use crate::{Database, Engine, InTransaction, Result, StorageError, flag, on, within};
 use sqlx::FromRow;
 use vectispire_domain::account::Username;
@@ -204,7 +205,16 @@ pub async fn change<E>(
     db: &Database,
     id: i64,
     now: Instant,
-    decide: impl FnOnce(&ProvisionedAccount) -> std::result::Result<AccountWrite, E>,
+    decide: impl Fn(&ProvisionedAccount) -> std::result::Result<AccountWrite, E>,
+) -> Result<Locked<(AccountWrite, ProvisionedAccount, ProvisionedAccount), E>> {
+    rerun_on_eviction(|| change_once(db, id, now, &decide)).await
+}
+
+async fn change_once<E>(
+    db: &Database,
+    id: i64,
+    now: Instant,
+    decide: &impl Fn(&ProvisionedAccount) -> std::result::Result<AccountWrite, E>,
 ) -> Result<Locked<(AccountWrite, ProvisionedAccount, ProvisionedAccount), E>> {
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;

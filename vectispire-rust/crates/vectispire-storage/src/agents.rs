@@ -1,5 +1,6 @@
 //! Agents (`t_agent`) and the integration keys they authenticate with (`t_api_key`).
 
+use crate::eviction::rerun_on_eviction;
 use crate::{Database, Result, StorageError, flag, on};
 use vectispire_domain::agent::{self, Executors};
 use vectispire_kernel::ids::AgentId;
@@ -117,6 +118,10 @@ pub async fn key_candidates(db: &Database, prefix: &str) -> Result<Vec<KeyCandid
 
 /// The only trace that lets an operator spot a key issued for a use that never happened.
 pub async fn mark_key_used(db: &Database, key_id: &str, at: Instant) -> Result<()> {
+    rerun_on_eviction(|| mark_key_used_once(db, key_id, at)).await
+}
+
+async fn mark_key_used_once(db: &Database, key_id: &str, at: Instant) -> Result<()> {
     on!(db, |pool, engine| {
         sqlx::query(&engine.sql("update t_api_key set last_used_at = ? where id = ?"))
             .bind(at.offset_date_time())

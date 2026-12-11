@@ -419,7 +419,7 @@ pub async fn update(
                     email: change.email.clone(),
                     role: change.role,
                     active: change.active,
-                    password_hash,
+                    password_hash: password_hash.clone(),
                 },
             )
         },

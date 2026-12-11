@@ -1,6 +1,7 @@
 //! The agents as their administration reads and changes them (`t_agent`, the agent's key in
 //! `t_api_key`, the scans it runs in `t_scan`).
 
+use crate::eviction::rerun_on_eviction;
 use crate::{Database, Engine, Result, StorageError, flag, on};
 use vectispire_domain::agent::Executors;
 use vectispire_domain::agent_admin::{Declaration, KEY_NAME_PREFIX, Settings};
@@ -221,6 +222,10 @@ pub async fn forget_sealing_key(db: &Database, id: AgentId) -> Result<()> {
 /// Deletes the agent **and revokes its key**, together: a key left behind is an open door to the
 /// protocol with no agent behind it.
 pub async fn remove(db: &Database, id: AgentId, key: Option<&str>) -> Result<()> {
+    rerun_on_eviction(|| remove_once(db, id, key)).await
+}
+
+async fn remove_once(db: &Database, id: AgentId, key: Option<&str>) -> Result<()> {
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
         sqlx::query(&engine.sql("delete from t_agent where id = ?"))

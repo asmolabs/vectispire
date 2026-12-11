@@ -2,6 +2,7 @@
 //! trace of its use. One lookup for both kinds of key — an agent's and an integration's — so the two
 //! cannot come to disagree about what a usable key is.
 
+use crate::eviction::rerun_on_eviction;
 use crate::{Database, Result, on};
 use vectispire_domain::api_key::{Scopes, restriction};
 use vectispire_domain::visibility::Visibility;
@@ -86,6 +87,10 @@ pub async fn candidates(db: &Database, prefix: &str) -> Result<Vec<StoredKey>> {
 
 /// The only trace that lets an operator spot a key issued for a use that never happened.
 pub async fn mark_used(db: &Database, key_id: &str, at: Instant) -> Result<()> {
+    rerun_on_eviction(|| mark_used_once(db, key_id, at)).await
+}
+
+async fn mark_used_once(db: &Database, key_id: &str, at: Instant) -> Result<()> {
     on!(db, |pool, engine| {
         sqlx::query(&engine.sql("update t_api_key set last_used_at = ? where id = ?"))
             .bind(at.offset_date_time())

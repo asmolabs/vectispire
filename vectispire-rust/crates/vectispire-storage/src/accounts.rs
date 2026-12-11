@@ -11,6 +11,7 @@
 //! counts the others: two administrators demoting each other at once are ordered, and the second sees
 //! the first one's demotion. Java counts without the lock, and the race it leaves can empty the list.
 
+use crate::eviction::rerun_on_eviction;
 use crate::{Database, Engine, InTransaction, Result, StorageError, flag, on, within};
 use vectispire_domain::account::Username;
 use vectispire_domain::account_admin::{
@@ -404,7 +405,17 @@ pub async fn change<E>(
     id: i64,
     acting: i64,
     now: Instant,
-    decide: impl FnOnce(&AdministeredAccount, i64) -> Result<DecidedChange, E>,
+    decide: impl Fn(&AdministeredAccount, i64) -> Result<DecidedChange, E>,
+) -> Result<Locked<Changed, E>> {
+    rerun_on_eviction(|| change_once(db, id, acting, now, &decide)).await
+}
+
+async fn change_once<E>(
+    db: &Database,
+    id: i64,
+    acting: i64,
+    now: Instant,
+    decide: &impl Fn(&AdministeredAccount, i64) -> Result<DecidedChange, E>,
 ) -> Result<Locked<Changed, E>> {
     on!(db, |pool, _engine| {
         let mut transaction = pool.begin().await?;
@@ -572,7 +583,16 @@ pub async fn delete<E>(
     db: &Database,
     id: i64,
     removal: Removal,
-    check: impl FnOnce(&AdministeredAccount, i64) -> Result<(), E>,
+    check: impl Fn(&AdministeredAccount, i64) -> Result<(), E>,
+) -> Result<Locked<AdministeredAccount, E>> {
+    rerun_on_eviction(|| delete_once(db, id, removal, &check)).await
+}
+
+async fn delete_once<E>(
+    db: &Database,
+    id: i64,
+    removal: Removal,
+    check: &impl Fn(&AdministeredAccount, i64) -> Result<(), E>,
 ) -> Result<Locked<AdministeredAccount, E>> {
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
@@ -644,6 +664,15 @@ pub async fn lift_password_requirement(
     replacement: Option<&str>,
     now: Instant,
 ) -> Result<()> {
+    rerun_on_eviction(|| lift_password_requirement_once(db, id, replacement, now)).await
+}
+
+async fn lift_password_requirement_once(
+    db: &Database,
+    id: i64,
+    replacement: Option<&str>,
+    now: Instant,
+) -> Result<()> {
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
         sqlx::query(&engine.sql(
@@ -665,6 +694,10 @@ pub async fn lift_password_requirement(
 
 /// Clears the second factor and closes the sessions — together.
 pub async fn reset_second_factor(db: &Database, id: i64, now: Instant) -> Result<()> {
+    rerun_on_eviction(|| reset_second_factor_once(db, id, now)).await
+}
+
+async fn reset_second_factor_once(db: &Database, id: i64, now: Instant) -> Result<()> {
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
         sqlx::query(&engine.sql(
@@ -721,6 +754,10 @@ pub async fn grants(db: &Database, id: i64) -> Result<Vec<Grant>> {
 /// Replaces the account's grants wholesale, in one transaction: half applied, it would see an arbitrary
 /// subset of what was sent — the one state nobody would think to check for.
 pub async fn replace_grants(db: &Database, id: i64, grants: &[Grant]) -> Result<()> {
+    rerun_on_eviction(|| replace_grants_once(db, id, grants)).await
+}
+
+async fn replace_grants_once(db: &Database, id: i64, grants: &[Grant]) -> Result<()> {
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
         sqlx::query(&engine.sql("delete from t_user_target where user_id = ?"))

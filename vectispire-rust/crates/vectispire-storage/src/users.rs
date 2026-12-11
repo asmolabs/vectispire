@@ -1,5 +1,6 @@
 //! Accounts (`t_user`).
 
+use crate::eviction::rerun_on_eviction;
 use crate::{Database, Engine, Result, StorageError, flag, on};
 use vectispire_domain::account::Username;
 use vectispire_domain::role::Role;
@@ -140,6 +141,16 @@ pub async fn set_password(
     must_change: bool,
     now: Instant,
 ) -> Result<()> {
+    rerun_on_eviction(|| set_password_once(db, id, hash, must_change, now)).await
+}
+
+async fn set_password_once(
+    db: &Database,
+    id: i64,
+    hash: &str,
+    must_change: bool,
+    now: Instant,
+) -> Result<()> {
     on!(db, |pool, engine| {
         sqlx::query(&engine.sql(
             "update t_user set password = ?, must_change_password = ?, updated_at = ? where id = ?",
@@ -210,6 +221,16 @@ pub struct RevokedKey {
 /// lifted, every other session closed, every API key the account owns revoked. Half of it would
 /// leave a stolen session or key working past the change meant to end it.
 pub async fn change_own_password(
+    db: &Database,
+    id: i64,
+    hash: &str,
+    now: Instant,
+    keep_session: Option<&str>,
+) -> Result<Vec<RevokedKey>> {
+    rerun_on_eviction(|| change_own_password_once(db, id, hash, now, keep_session)).await
+}
+
+async fn change_own_password_once(
     db: &Database,
     id: i64,
     hash: &str,

@@ -9,6 +9,7 @@
 //! **Decided under the account's row lock**, by the domain's rules ([`vectispire_domain::oidc`]): two first
 //! sign-ons of one name wait for each other, and the second reads the binding the first wrote.
 
+use crate::eviction::rerun_on_eviction;
 use crate::sessions::Origin;
 use crate::users::Account;
 use crate::{Database, Engine, Result, StorageError, flag, on};
@@ -123,6 +124,13 @@ fn locked(engine: Engine, condition: &str) -> crate::Sql<'static> {
 /// # Errors
 /// The database's; the outer `Ok(Err(…))` is a refusal, nothing written.
 pub async fn sign_on(
+    db: &Database,
+    request: SignOn<'_>,
+) -> Result<std::result::Result<Account, SignOnRefused>> {
+    rerun_on_eviction(|| sign_on_once(db, request)).await
+}
+
+async fn sign_on_once(
     db: &Database,
     request: SignOn<'_>,
 ) -> Result<std::result::Result<Account, SignOnRefused>> {

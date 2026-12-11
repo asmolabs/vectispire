@@ -4,6 +4,7 @@
 //! **Only the hash is written**, with the first twelve characters: nothing here can return a secret,
 //! because nothing here was ever given one.
 
+use crate::eviction::rerun_on_eviction;
 use crate::{Database, Engine, Result, StorageError, flag, on};
 use vectispire_domain::api_key::{ApiKeyScope, Scopes};
 use vectispire_domain::paging::ListWindow;
@@ -232,6 +233,10 @@ pub async fn insert(db: &Database, key: &NewKey<'_>, now: Instant) -> Result<()>
 /// Revokes by deleting the row: a "disabled" key something could re-enable by accident would be worse
 /// than an absent one. The audit trail keeps the record.
 pub async fn delete(db: &Database, id: uuid::Uuid) -> Result<bool> {
+    rerun_on_eviction(|| delete_once(db, id)).await
+}
+
+async fn delete_once(db: &Database, id: uuid::Uuid) -> Result<bool> {
     on!(db, |pool, engine| {
         let done = sqlx::query(&engine.sql("delete from t_api_key where id = ?"))
             .bind(id.to_string())

@@ -13,7 +13,7 @@
 //! written in but `i64` identifiers this transaction read and compile-time table names. The orphans of
 //! every deleted target come at once, so the lists are batched — far under every engine's limits.
 
-use crate::target_admin::needs_preparing_again;
+use crate::eviction::rerun_on_eviction;
 use crate::{Database, Result, on};
 
 /// Identifiers to one statement — Java's `PurgedScans.PURGE_BATCH` and `PurgedIssues.PURGE_BATCH`.
@@ -63,16 +63,9 @@ const BY_SCAN: [(&str, &str); 3] = [
 ];
 
 /// Sweeps every row whose target is gone; what went. A transaction refused for a statement to prepare
-/// again (MySQL 1615) is rolled back whole and run again — one attempt per call, since a `?` inside `on!`
-/// leaves the function, not a loop around it.
+/// again (MySQL 1615) is rolled back whole and run again ([`rerun_on_eviction`]).
 pub async fn sweep(db: &Database) -> Result<Swept> {
-    let mut attempt = 1;
-    loop {
-        match sweep_once(db).await {
-            Err(error) if attempt < 3 && needs_preparing_again(&error) => attempt += 1,
-            outcome => return outcome,
-        }
-    }
+    rerun_on_eviction(|| sweep_once(db)).await
 }
 
 /// `delete from {table} where {column} in (…)`, the identifiers written in.

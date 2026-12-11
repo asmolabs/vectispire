@@ -8,6 +8,7 @@
 //! spent only if the codes are still the ones read (`replace_backup_codes`). A challenge's tries are
 //! counted by the database (`count_attempt`), never read, incremented and written back.
 
+use crate::eviction::rerun_on_eviction;
 use crate::{Database, Result, flag, on};
 use vectispire_domain::mfa::CHALLENGES_PER_ACCOUNT;
 use vectispire_kernel::instant::Instant;
@@ -64,6 +65,18 @@ pub async fn enable(
     proved_step: i64,
     now: Instant,
 ) -> Result<bool> {
+    rerun_on_eviction(|| enable_once(db, account, sealed_secret, sealed_codes, proved_step, now))
+        .await
+}
+
+async fn enable_once(
+    db: &Database,
+    account: i64,
+    sealed_secret: &str,
+    sealed_codes: &str,
+    proved_step: i64,
+    now: Instant,
+) -> Result<bool> {
     on!(db, |pool, engine| {
         let done = sqlx::query(&engine.sql(
             "update t_user set mfa_enabled = true, totp_secret = ?, mfa_backup_codes = ?, totp_last_step = ?, updated_at = ?
@@ -94,6 +107,15 @@ pub async fn enable(
 /// replace that set. Spent beforehand in a write of its own, a backup code was gone even when the swap then
 /// found the factor changed and answered 409: the code lost for a change that never happened.
 pub async fn replace(
+    db: &Database,
+    account: i64,
+    change: Replace<'_>,
+    now: Instant,
+) -> Result<Option<u64>> {
+    rerun_on_eviction(|| replace_once(db, account, change, now)).await
+}
+
+async fn replace_once(
     db: &Database,
     account: i64,
     change: Replace<'_>,
@@ -208,6 +230,10 @@ pub async fn uncount_attempt(db: &Database, token_hash: &str) -> Result<()> {
 
 /// Disarms: nothing of the factor is kept.
 pub async fn disable(db: &Database, account: i64, now: Instant) -> Result<()> {
+    rerun_on_eviction(|| disable_once(db, account, now)).await
+}
+
+async fn disable_once(db: &Database, account: i64, now: Instant) -> Result<()> {
     on!(db, |pool, engine| {
         sqlx::query(&engine.sql(
             "update t_user set mfa_enabled = false, totp_secret = null, mfa_backup_codes = null, totp_last_step = null,
@@ -224,6 +250,10 @@ pub async fn disable(db: &Database, account: i64, now: Instant) -> Result<()> {
 /// `advanceTotpStep`: records `step` as used, **only past the last one** — `false` for a code already
 /// used, or one older than a code used since: it is the replay.
 pub async fn advance_step(db: &Database, account: i64, step: i64) -> Result<bool> {
+    rerun_on_eviction(|| advance_step_once(db, account, step)).await
+}
+
+async fn advance_step_once(db: &Database, account: i64, step: i64) -> Result<bool> {
     on!(db, |pool, engine| {
         let done = sqlx::query(&engine.sql(
             "update t_user set totp_last_step = ?
@@ -245,6 +275,15 @@ pub async fn replace_secret(
     expected: &str,
     replacement: &str,
 ) -> Result<bool> {
+    rerun_on_eviction(|| replace_secret_once(db, account, expected, replacement)).await
+}
+
+async fn replace_secret_once(
+    db: &Database,
+    account: i64,
+    expected: &str,
+    replacement: &str,
+) -> Result<bool> {
     on!(db, |pool, engine| {
         let done = sqlx::query(
             &engine.sql("update t_user set totp_secret = ? where id = ? and totp_secret = ?"),
@@ -261,6 +300,16 @@ pub async fn replace_secret(
 /// `replaceBackupCodes`: the codes replaced — one spent, or re-sealed — only if they are still the ones
 /// read. `false`: another sign-in spent one in between, perhaps this very code.
 pub async fn replace_backup_codes(
+    db: &Database,
+    account: i64,
+    expected: &str,
+    replacement: &str,
+    now: Instant,
+) -> Result<bool> {
+    rerun_on_eviction(|| replace_backup_codes_once(db, account, expected, replacement, now)).await
+}
+
+async fn replace_backup_codes_once(
     db: &Database,
     account: i64,
     expected: &str,
