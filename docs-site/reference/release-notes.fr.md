@@ -80,6 +80,12 @@ Tous additifs.
   la publication de la base suivante ou la suppression du cache à la main. La copie est désormais relue hors ligne
   d'abord ; refusée, elle est remplacée par un téléchargement, et tant qu'aucun n'aboutit l'étape échoue plutôt que
   d'apparier contre elle.
+- **Une image est analysée pour la plateforme demandée, et pour elle seule.** L'export tirait l'image pour sa
+  plateforme et la sauvegardait sans : sur le magasin d'images containerd (Docker Desktop, et Docker Engine 29 par
+  défaut), un hôte arm64 faisait échouer l'étape pour une image multi-architecture, ou en analysait la variante
+  arm64 sans rien dire. La sauvegarde nomme désormais la plateforme, et quel que soit le démon l'archive est
+  vérifiée : une image d'une autre plateforme, ou une archive illisible, fait échouer l'étape au lieu d'être
+  analysée. Une plateforme qui n'est pas `os/architecture[/variante]` est refusée avant le tirage.
 
 ## 1.0.0-rc.3 — 2 décembre 2026
 
