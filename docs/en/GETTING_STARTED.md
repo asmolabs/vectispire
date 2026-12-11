@@ -121,6 +121,15 @@ naming the variable and the rule. The full policy and its order: the ASVS regist
 "Passwords" ([`vectispire-rust/security/asvs/annexes.en.md`](../../vectispire-rust/security/asvs/annexes.en.md)).
 The Java control plane checks the length only.
 
+**Breached passwords, offline.** Set `VECTISPIRE_BREACHED_PASSWORDS_FILE` to Have I Been Pwned's SHA-1 list,
+ordered by hash — the file its downloader writes
+(`haveibeenpwned-downloader pwnedpasswords`, about 40 GB), one `HASH:COUNT` line per password — and every
+password set anywhere is also refused when it is on it (`password-breached`). The list is searched on disk;
+nothing leaves the machine. The start checks the file (readable, `SHA1:COUNT` lines, ordered by hash: the list
+ordered by prevalence is refused) and stops on one that fails; a lookup that cannot read it refuses to set the
+password (500) rather than set it unchecked. Without the variable there is no such check, and the start logs
+so. Refresh the file when HIBP publishes, and restart.
+
 ### 5.1 Docker Compose Deployment (All-in-One)
 
 You can launch the complete Vectispire stack (MySQL + Control Plane + Optional Remote Agent) in a single command:

@@ -101,6 +101,9 @@ pub struct Config {
     pub mail: Option<crate::mail::Relay>,
     /// `VECTISPIRE_VEX_AUTHOR`: the author a VEX document names when the caller names none; unset, the brand.
     pub vex_author: Option<String>,
+    /// `VECTISPIRE_BREACHED_PASSWORDS_FILE`: Have I Been Pwned's SHA-1 list, opened and checked by `main`
+    /// ([`crate::breached_passwords`]); `None`: no breached-password check.
+    pub breached_passwords: Option<std::path::PathBuf>,
 }
 
 impl std::fmt::Debug for Config {
@@ -131,6 +134,7 @@ impl std::fmt::Debug for Config {
             .field("threat_feeds", &self.threat_feeds)
             .field("mail", &self.mail)
             .field("vex_author", &self.vex_author)
+            .field("breached_passwords", &self.breached_passwords)
             .finish_non_exhaustive()
     }
 }
@@ -238,6 +242,10 @@ impl Config {
                 vectispire_kernel::instant::Instant::now(),
             )?,
             vex_author: env("VECTISPIRE_VEX_AUTHOR"),
+            breached_passwords: env("VECTISPIRE_BREACHED_PASSWORDS_FILE")
+                .map(|path| path.trim().to_owned())
+                .filter(|path| !path.is_empty())
+                .map(std::path::PathBuf::from),
         })
     }
 }
@@ -1099,6 +1107,7 @@ mod tests {
         assert_eq!(unset.instance.host(), None);
         assert!(unset.mail.is_none());
         assert_eq!(unset.vex_author, None);
+        assert_eq!(unset.breached_passwords, None);
         let refused = config(&[("VECTISPIRE_KEV_ALLOW_PRIVATE", "perhaps")], &[])
             .map(drop)
             .map_err(|e| e.to_string());

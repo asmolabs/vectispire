@@ -101,6 +101,12 @@ code, or, without a factor yet, straight to its enrolment.
 
 Started on the Java database by mistake, Vectispire 2 refuses it and names the command above.
 
+**Repositories cloned over `git://`.** Vectispire 2 refuses `git://` except to this machine (`localhost`,
+`127.0.0.0/8`, `[::1]`): the transport is neither authenticated nor encrypted, so anyone on the path could
+hand the scan another tree (ASVS V12.3.1). The conversion copies these repositories unchanged and names
+each one in its log (`repositories cloned over git://…`); their scans fail until you change the URL to the
+forge's `https://` or `ssh://` address.
+
 **Settings Vectispire 2 reads differently.** Each stops the start with a sentence naming the setting, so
 none is found later in production:
 

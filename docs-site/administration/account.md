@@ -57,22 +57,23 @@ an administrator resets it from the users screen: the factor is removed and your
 you sign in with your password alone until you enrol again — an administrator enrols again at once. If somebody else may have used the
 account, ask for a password reset as well — that is what revokes the API keys.
 
-**There is no break-glass in the product.** The bootstrap variables (`VECTISPIRE_BOOTSTRAP_USERNAME`,
-`_PASSWORD`) are read only while no account exists, and no setting, command or route clears a factor
-without an administrator. A lone administrator who lost both the phone and every recovery code is
-recovered by whoever operates the database, doing what the administrator's reset does — on MySQL or
-PostgreSQL alike:
+**Keep two administrators**, and keep each one's recovery codes where the phone is not: an administrator
+who loses both the phone and every recovery code is then reset by the other, from the users screen. The
+bootstrap variables (`VECTISPIRE_BOOTSTRAP_USERNAME`, `_PASSWORD`) are read only while no account exists,
+and no setting or route clears a factor without an administrator.
 
-```sql
-update t_user set mfa_enabled = false, totp_secret = null, mfa_backup_codes = null, totp_last_step = null
- where username = 'the-administrator';
-delete from t_session where user_id = (select id from t_user where username = 'the-administrator');
+**When no other administrator can** — a lone administrator who lost everything —, whoever operates the
+server runs, where Vectispire runs and with its database settings (Vectispire 2):
+
+```bash
+vectispire reset-second-factor the-administrator --confirm the-administrator
 ```
 
-The next sign-in with the password goes straight to the enrolment. That statement bypasses the
-application, so **nothing of it reaches the audit log**: record who ran it, when and why, as for any
-change made to the database by hand — and, this being exactly the moment to keep two, promote a second
-administrator.
+It does what the screen's reset does — the factor removed, the sessions closed — and writes it to the audit
+log, its mirror and the SIEM under the operating system's user and the host. The name is asked twice. It
+refuses an unknown or deactivated account, and refuses while another active administrator holds a factor,
+since the reset is then theirs to make from the screen; `--force` overrides that last refusal only. The next
+sign-in with the password goes straight to the enrolment. Then promote a second administrator.
 
 ## The recovery codes are shown once
 

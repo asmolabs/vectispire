@@ -2,7 +2,8 @@
 //! server (`VECTISPIRE_TEST_DB_URL`, MySQL or PostgreSQL): an administrator's creation and reset, one's
 //! own change, and the bootstrap account (ASVS 5.0 V6.2.4, V6.1.2, V6.2.11 — beyond Java, which accepts
 //! these passwords). Each refusal is a 400 under its own `code`, leaves nothing written, and never repeats
-//! the password. Fails without the URL: a suite that skips itself reports green having checked nothing.
+//! the password. The operator's breached list (`VECTISPIRE_BREACHED_PASSWORDS_FILE`, V6.2.12) at the same four
+//! doors. Fails without the URL: a suite that skips itself reports green having checked nothing.
 
 #![allow(clippy::expect_used)]
 
@@ -20,6 +21,7 @@ use vectispire_domain::brand::Brand;
 use vectispire_domain::role::Role;
 use vectispire_kernel::instant::Instant;
 use vectispire_server::bootstrap::{self, BootstrapRefused, Bootstrapped};
+use vectispire_server::breached_passwords::BreachedPasswords;
 use vectispire_server::clock::Clock;
 use vectispire_server::{AppState, router};
 use vectispire_storage::{Database, fixtures, settings, users};
@@ -52,6 +54,11 @@ impl Reply {
 impl App {
     /// An installation named "Acme Security", four-eyes off so a creation applies at once.
     async fn new(name: &str) -> Self {
+        Self::with_breached(name, None).await
+    }
+
+    /// The same, with the breached-password list at `breached`.
+    async fn with_breached(name: &str, breached: Option<&std::path::Path>) -> Self {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL")
             .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
         let db = fixtures::migrated_database(&url, &format!("vectispire_rust_pwpolicy_{name}"))
@@ -62,6 +69,9 @@ impl App {
             .expect("setting");
         let state = AppState::builder(db.clone(), Clock::fixed(now()), Vec::new())
             .brand(Brand::new(Some("Acme Security")))
+            .breached_passwords(breached.map(|path| {
+                std::sync::Arc::new(BreachedPasswords::open(path).expect("the list opens"))
+            }))
             .build()
             .expect("state");
         let router = router(state.clone(), None)
@@ -336,4 +346,128 @@ async fn the_bootstrap_account_is_held_to_the_same_rules() {
         Bootstrapped::AccountsExist
     );
     assert_eq!(users::count(&app.db).await.expect("count"), 1);
+}
+
+/// A password no other rule refuses, on the breached list below.
+const BREACHED: &str = "correct horse battery staple";
+
+/// HIBP's format: `SHA1:COUNT`, upper case, ordered by hash, with fillers around the one that matters.
+fn breached_list(name: &str) -> std::path::PathBuf {
+    use sha1::{Digest, Sha1};
+    let hash = |p: &str| hex::encode_upper(Sha1::digest(p.as_bytes()));
+    let mut lines: Vec<String> = (0..1_000).map(|i| hash(&format!("filler-{i}"))).collect();
+    lines.push(hash(BREACHED));
+    lines.sort();
+    let body: String = lines.iter().map(|h| format!("{h}:42\r\n")).collect();
+    let path = std::env::temp_dir().join(format!(
+        "vectispire-pwpolicy-{}-{name}.txt",
+        std::process::id()
+    ));
+    std::fs::write(&path, body).expect("the list written");
+    path
+}
+
+#[tokio::test]
+async fn a_breached_password_is_refused_at_every_door_and_others_pass() {
+    let list = breached_list("doors");
+    let app = App::with_breached("breached", Some(&list)).await;
+
+    // The bootstrap account.
+    let error = bootstrap::first_account(&app.state, "admin", BREACHED.into())
+        .await
+        .expect_err("breached");
+    assert!(
+        matches!(error, BootstrapRefused::Password(InvalidPassword::Breached)),
+        "{error}"
+    );
+    assert!(!error.to_string().contains(BREACHED), "{error}");
+    assert_eq!(users::count(&app.db).await.expect("count"), 0);
+
+    app.account("root", Role::Admin).await;
+    let token = app.token("root", PASSWORD).await;
+    // An administrator's creation.
+    let reply = app
+        .call(
+            Method::POST,
+            "/api/v1/users",
+            Some(&token),
+            json!({"username": "laurent.boucher", "password": BREACHED}),
+        )
+        .await;
+    refused(&reply, "password-breached", BREACHED);
+    // An administrator's reset.
+    let target = app.account("laurent.boucher", Role::User).await;
+    let before = app.hash_of(target).await;
+    let reply = app
+        .call(
+            Method::PATCH,
+            &format!("/api/v1/users/{target}"),
+            Some(&token),
+            json!({"password": BREACHED}),
+        )
+        .await;
+    refused(&reply, "password-breached", BREACHED);
+    assert_eq!(
+        app.hash_of(target).await,
+        before,
+        "a refused reset writes nothing"
+    );
+    // One's own change — the sign-in rehashes the test's cheap hash, so it is read again after.
+    let own = app.token("laurent.boucher", PASSWORD).await;
+    let before = app.hash_of(target).await;
+    let reply = app
+        .call(
+            Method::POST,
+            "/api/v1/auth/change-password",
+            Some(&own),
+            json!({"currentPassword": PASSWORD, "newPassword": BREACHED}),
+        )
+        .await;
+    refused(&reply, "password-breached", BREACHED);
+    assert_eq!(
+        app.hash_of(target).await,
+        before,
+        "a refused change writes nothing"
+    );
+    // A password off the list goes through, the list read and found wanting.
+    let reply = app
+        .call(
+            Method::POST,
+            "/api/v1/auth/change-password",
+            Some(&own),
+            json!({"currentPassword": PASSWORD, "newPassword": STRONG}),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+}
+
+#[tokio::test]
+async fn a_list_that_cannot_be_read_any_more_sets_no_password() {
+    let list = breached_list("vanishing");
+    let app = App::with_breached("breach_gone", Some(&list)).await;
+    let id = app.account("laurent.boucher", Role::User).await;
+    let token = app.token("laurent.boucher", PASSWORD).await;
+    let before = app.hash_of(id).await;
+    // Truncated under the running process: the lookup reads lines that are no longer there.
+    std::fs::write(&list, "not a hash at all\n").expect("truncated");
+    let reply = app
+        .call(
+            Method::POST,
+            "/api/v1/auth/change-password",
+            Some(&token),
+            json!({"currentPassword": PASSWORD, "newPassword": STRONG}),
+        )
+        .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "{}",
+        reply.text
+    );
+    assert!(!reply.text.contains(STRONG), "{}", reply.text);
+    assert_eq!(
+        app.hash_of(id).await,
+        before,
+        "fails closed: nothing written"
+    );
 }

@@ -581,7 +581,7 @@ pub async fn change_password(
         &PasswordContext::new(&state.documents.brand, &account.username),
     )?;
 
-    let hash = state.hash_password(next.into_secret()).await?;
+    let hash = state.access.hash_new_password(next).await?;
     let revoked = users::change_own_password(
         &state.db,
         account.id,

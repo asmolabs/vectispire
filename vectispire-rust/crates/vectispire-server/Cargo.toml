@@ -57,6 +57,10 @@ name = "upgrade_schema"
 required-features = ["db-tests"]
 
 [[test]]
+name = "second_factor_reset"
+required-features = ["db-tests"]
+
+[[test]]
 name = "threat_schedule"
 required-features = ["db-tests"]
 
@@ -234,6 +238,9 @@ lettre.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# The breached-password list (`breached_passwords`): Have I Been Pwned's SHA-1 lines.
+hex.workspace = true
+sha1.workspace = true
 # The API keys' verification cache (`key_cache`): the presented token's digest, never the token.
 sha2.workspace = true
 thiserror.workspace = true

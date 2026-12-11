@@ -122,6 +122,16 @@ complète et son ordre : l'annexe « Mots de passe » du registre ASVS
 ([`vectispire-rust/security/asvs/annexes.fr.md`](../../vectispire-rust/security/asvs/annexes.fr.md)).
 Le plan de contrôle Java ne vérifie que la longueur.
 
+**Mots de passe divulgués, hors ligne.** Réglez `VECTISPIRE_BREACHED_PASSWORDS_FILE` sur la liste SHA-1 de
+Have I Been Pwned, triée par empreinte — le fichier qu'écrit son outil de téléchargement
+(`haveibeenpwned-downloader pwnedpasswords`, environ 40 Go), une ligne `EMPREINTE:NOMBRE` par mot de passe — et
+tout mot de passe défini où que ce soit est aussi refusé s'il y figure (`password-breached`). La liste est
+parcourue sur le disque ; rien ne quitte la machine. Le démarrage vérifie le fichier (lisible, des lignes
+`SHA1:NOMBRE`, triées par empreinte : la liste triée par fréquence est refusée) et s'arrête sur un fichier qui
+échoue ; une recherche qui ne peut pas le lire refuse de définir le mot de passe (500) plutôt que de le définir
+sans contrôle. Sans la variable, ce contrôle n'a pas lieu, et le démarrage le signale. Renouvelez le fichier
+quand HIBP publie, puis redémarrez.
+
 ### 5.1 Déploiement avec Docker Compose (tout-en-un)
 
 La pile complète (MySQL + plan de contrôle + agent distant optionnel) se lance en une commande :

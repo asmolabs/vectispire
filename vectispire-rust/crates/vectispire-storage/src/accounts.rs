@@ -196,6 +196,22 @@ pub async fn other_administrators(db: &Database, excluding: i64) -> Result<i64> 
     })
 }
 
+/// Active administrative accounts other than this one that hold a second factor — those who can reset
+/// another's factor from the users screen, the way back `vectispire reset-second-factor` defers to.
+pub async fn administrators_able_to_reset(db: &Database, excluding: i64) -> Result<i64> {
+    on!(db, |pool, engine| {
+        let text = format!(
+            "select {} from t_user where role in ({}) and id <> ? and is_active = true and mfa_enabled = true",
+            engine.as_bigint("count(*)"),
+            administrative_roles()
+        );
+        Ok(sqlx::query_scalar(&engine.sql(&text))
+            .bind(excluding)
+            .fetch_one(pool)
+            .await?)
+    })
+}
+
 /// Whether an account other than this one left an administrative role since `since` — lowered, or
 /// deleted: lowering the others to a role that approves nothing applies at once, and deleting them takes
 /// their gestures with them, so either would otherwise leave the acting administrator alone.

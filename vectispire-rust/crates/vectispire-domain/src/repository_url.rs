@@ -14,8 +14,9 @@
 //! `java.net.URI`, so this reads them with a port of its parser ([`java_uri`]); the answers are
 //! proven by values the JVM computed (`tests/java_parity.rs`, from `parity/Golden.java`).
 //!
-//! Two forms are accepted and nothing else: a URL whose scheme is `https`, `ssh` or `git`, or the
-//! short SCP form `git@host:path` everyone copies out of GitHub.
+//! Two forms are accepted and nothing else: a URL whose scheme is `https` or `ssh`, or the short SCP
+//! form `git@host:path` everyone copies out of GitHub. `git://` only to this machine's loopback — see
+//! [`UrlRefusal::CleartextGit`], the one place this departs from Java on purpose.
 
 pub(crate) mod java_uri;
 
@@ -37,6 +38,14 @@ pub enum UrlRefusal {
     /// allowlist is the only safe shape: a denylist has to anticipate every transport git gains.
     #[error("Scheme \"{scheme}\" is not allowed. Expected https, ssh or git.")]
     SchemeNotAllowed { scheme: String },
+    /// Beyond Java, which cloned `git://` anywhere (ASVS V12.3.1): the transport carries no
+    /// authentication and no encryption, so anyone on the path can hand the scan another tree, and
+    /// the findings, the gate's verdict and the signed report then describe code the forge never
+    /// held. Loopback stays — nothing crosses a network — for a local `git daemon`.
+    #[error(
+        "git:// is neither authenticated nor encrypted: anyone on the path could hand the scan another tree. Use the forge's https:// or ssh:// address; git:// is accepted only to localhost, 127.0.0.0/8 or [::1]."
+    )]
+    CleartextGit,
     #[error("The URL must name a host.")]
     NoHost,
     #[error(
@@ -169,7 +178,23 @@ pub fn validate(url: &str) -> Result<(), UrlRefusal> {
     if is_link_local_literal(&host) {
         return Err(UrlRefusal::LinkLocal);
     }
+    if scheme == "git" && !is_loopback_host(&host) {
+        return Err(UrlRefusal::CleartextGit);
+    }
     Ok(())
+}
+
+/// `localhost` (or a name under it) or a loopback literal: a name that only this machine answers.
+fn is_loopback_host(host: &str) -> bool {
+    let name = host.strip_suffix('.').unwrap_or(host).to_ascii_lowercase();
+    if name == "localhost" || name.ends_with(".localhost") {
+        return true;
+    }
+    let unbracketed = host
+        .strip_prefix('[')
+        .and_then(|inner| inner.strip_suffix(']'))
+        .unwrap_or(host);
+    crate::net::parse_literal(unbracketed).is_some_and(crate::net::is_loopback)
 }
 
 /// The host a URL names, in either accepted form, as written; `None` when there is none to read or
@@ -435,7 +460,6 @@ mod tests {
         for url in [
             "https://github.com/org/project.git",
             "ssh://git@github.com/org/project.git",
-            "git://example.com/project",
             "git@github.com:org/project.git",
             // A self-hosted forge on the internal network is the ordinary case, not an attack.
             "https://10.0.0.5/org/project.git",
@@ -443,6 +467,21 @@ mod tests {
         ] {
             assert_eq!(validate(url), Ok(()), "{url}");
             assert!(RepositoryUrl::parse(url).is_ok(), "{url}");
+        }
+    }
+
+    /// `git://` to this machine crosses no network: a local `git daemon` stays cloneable.
+    #[test]
+    fn git_over_loopback_is_accepted() {
+        for url in [
+            "git://127.0.0.1:9418/repo.git",
+            "git://127.1.2.3/repo.git",
+            "git://[::1]/repo.git",
+            "git://localhost/repo.git",
+            "git://LOCALHOST./repo.git",
+            "git://forge.localhost/repo.git",
+        ] {
+            assert_eq!(validate(url), Ok(()), "{url}");
         }
     }
 
@@ -495,6 +534,10 @@ mod tests {
                 "git://allowed.example?@other.example/repo",
                 Err(UrlRefusal::Character),
             ),
+            ("git://example.com/project", Err(UrlRefusal::CleartextGit)),
+            ("git://10.0.0.5/project", Err(UrlRefusal::CleartextGit)),
+            ("git://localhost.example/x", Err(UrlRefusal::CleartextGit)),
+            ("git://[::2]/x", Err(UrlRefusal::CleartextGit)),
             (
                 "https://a@allowed.example@other.example/repo.git",
                 Err(UrlRefusal::NoHost),

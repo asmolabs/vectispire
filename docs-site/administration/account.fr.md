@@ -64,22 +64,25 @@ retiré et vos sessions se ferment, et vous vous connectez avec votre seul mot d
 enrôlement — un administrateur enrôle à nouveau aussitôt. Si quelqu'un d'autre a pu utiliser le compte, demandez aussi une réinitialisation du mot de
 passe — c'est elle qui révoque les clés d'API.
 
-**Le produit n'a pas d'accès de secours.** Les variables d'amorçage (`VECTISPIRE_BOOTSTRAP_USERNAME`,
-`_PASSWORD`) ne sont lues que tant qu'aucun compte n'existe, et aucun paramètre, aucune commande, aucune
-route ne retire un facteur sans administrateur. Un administrateur seul qui a perdu le téléphone et tous
-ses codes de secours est rétabli par celui qui exploite la base de données, qui fait ce que fait la
-réinitialisation par un administrateur — sur MySQL comme sur PostgreSQL :
+**Gardez deux administrateurs**, et conservez les codes de secours de chacun ailleurs que sur le
+téléphone : un administrateur qui perd le téléphone et tous ses codes est alors réinitialisé par l'autre,
+depuis l'écran des utilisateurs. Les variables d'amorçage (`VECTISPIRE_BOOTSTRAP_USERNAME`, `_PASSWORD`) ne
+sont lues que tant qu'aucun compte n'existe, et aucun paramètre ni aucune route ne retire un facteur sans
+administrateur.
 
-```sql
-update t_user set mfa_enabled = false, totp_secret = null, mfa_backup_codes = null, totp_last_step = null
- where username = 'l-administrateur';
-delete from t_session where user_id = (select id from t_user where username = 'l-administrateur');
+**Quand aucun autre administrateur ne le peut** — un administrateur seul qui a tout perdu —, l'exploitant
+du serveur lance, là où tourne Vectispire et avec ses réglages de base de données (Vectispire 2) :
+
+```bash
+vectispire reset-second-factor l-administrateur --confirm l-administrateur
 ```
 
-La connexion suivante avec le mot de passe conduit directement à l'enrôlement. Cette instruction contourne
-l'application : **rien n'en parvient au journal d'audit**. Consignez qui l'a exécutée, quand et pourquoi,
-comme pour toute modification faite à la main dans la base — et, puisque c'est précisément le moment d'en
-avoir deux, promouvez un second administrateur.
+Elle fait ce que fait la réinitialisation de l'écran — le facteur retiré, les sessions fermées — et l'inscrit
+au journal d'audit, à son miroir et au SIEM sous le nom de l'utilisateur du système et de la machine. Le nom
+est demandé deux fois. Elle refuse un compte inconnu ou désactivé, et refuse tant qu'un autre administrateur
+actif a un facteur, puisque la réinitialisation lui revient alors depuis l'écran ; `--force` ne lève que ce
+dernier refus. La connexion suivante avec le mot de passe conduit directement à l'enrôlement. Promouvez
+ensuite un second administrateur.
 
 ## Les codes de secours ne sont montrés qu'une fois
 

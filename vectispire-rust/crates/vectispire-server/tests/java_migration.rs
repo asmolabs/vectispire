@@ -42,6 +42,11 @@ async fn a_java_installation_becomes_a_rust_one() {
         "{log:#?}"
     );
     assert!(
+        log.iter()
+            .any(|l| l.starts_with("repositories cloned over git://") && l.contains("legacy (#")),
+        "the git:// repository is named: {log:#?}"
+    );
+    assert!(
         !log.iter().any(|l| l.contains("rust-test")),
         "no password on the log: {log:#?}"
     );

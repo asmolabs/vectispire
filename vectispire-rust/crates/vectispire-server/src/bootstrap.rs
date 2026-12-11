@@ -57,6 +57,11 @@ pub async fn first_account(
         &PasswordContext::new(&state.documents.brand, username.as_str()),
     )
     .map_err(BootstrapRefused::Password)?;
+    state
+        .access
+        .screen(&password)
+        .await
+        .map_err(BootstrapRefused::Password)?;
     let hash = state
         .hash_password(password.into_secret())
         .await

@@ -493,6 +493,7 @@ async fn convert(
             ""
         }
     ));
+    git_transport_refused(target, log).await?;
     migrate::check_current(target).await.map_err(failed)?;
     Ok(Summary {
         java_version: installed.version,
@@ -500,6 +501,33 @@ async fn convert(
         rows,
         rust_migrations,
     })
+}
+
+/// Java cloned `git://` from anywhere; 2.0.0 refuses it past loopback (`UrlRefusal::CleartextGit`).
+/// The rows are copied unchanged — data is never rewritten behind the operator — and named here, since
+/// each will fail its every scan until its URL is changed to the forge's https:// or ssh:// address.
+async fn git_transport_refused(target: &Database, log: Log<'_>) -> Result<(), MigrationError> {
+    let refused: Vec<_> = vectispire_storage::targets::cloned_over_git(target)
+        .await
+        .map_err(failed)?
+        .into_iter()
+        .filter(|(_, _, url)| {
+            vectispire_domain::repository_url::validate(url)
+                == Err(vectispire_domain::repository_url::UrlRefusal::CleartextGit)
+        })
+        .collect();
+    if refused.is_empty() {
+        return Ok(());
+    }
+    log(&format!(
+        "repositories cloned over git://, which Vectispire 2 refuses past this machine — change each URL to the forge's https:// or ssh:// address, or its scans fail: {}",
+        refused
+            .iter()
+            .map(|(id, name, _)| format!("{name} (#{id})"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    ));
+    Ok(())
 }
 
 fn source_table<'a>(

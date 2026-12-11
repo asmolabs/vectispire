@@ -228,6 +228,10 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
     fixtures::scan(&db, repository, "completed", now())
         .await
         .expect("scan");
+    // Java cloned `git://` from anywhere; 2.0.0 refuses it past loopback, and the conversion names it.
+    fixtures::repository(&db, "git://git.example.org/legacy.git", "legacy")
+        .await
+        .expect("a git:// repository");
     let issue = fixtures::backlog_issue(
         &db,
         &BacklogIssue {

@@ -195,11 +195,11 @@ bad_request_from!(
 );
 
 /// A refused password: 400 with the rule's sentence under the rule's own `code` — Java answered every one
-/// `invalid-request` — and a 500 when the common list could not be read, rather than a password let
-/// through unchecked.
+/// `invalid-request` — and a 500 when the common list or the breached list could not be read, rather than
+/// a password let through unchecked.
 impl From<vectispire_domain::account::InvalidPassword> for ApiError {
     fn from(refused: vectispire_domain::account::InvalidPassword) -> Self {
-        if refused == vectispire_domain::account::InvalidPassword::ListUnavailable {
+        if refused.code().is_none() {
             return Self::internal(&refused);
         }
         let error = Self::bad_request(refused.to_string());

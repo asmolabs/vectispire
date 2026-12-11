@@ -1745,6 +1745,7 @@ problems! {
     PasswordTooCommon => "password-too-common", "Ce mot de passe fait partie des mots de passe les plus courants, les premiers qu'un attaquant essaie : choisissez-en un autre.";
     PasswordBuiltOnUsername => "password-built-on-username", "Ce mot de passe est le nom d'utilisateur du compte avec seulement des chiffres ou des symboles ajoutés : choisissez-en un autre.";
     PasswordBuiltOnBrand => "password-built-on-brand", "Ce mot de passe est le nom de cette installation avec seulement des chiffres ou des symboles ajoutés : choisissez-en un autre.";
+    PasswordBreached => "password-breached", "Ce mot de passe figure dans une fuite de données connue, et les attaquants l'essaient déjà : choisissez-en un autre.";
     PasswordBuiltOnProduct => "password-built-on-product", "Ce mot de passe est le nom du produit, Vectispire, avec seulement des chiffres ou des symboles ajoutés : choisissez-en un autre.";
     ImportRefused => "import-refused", "Import refusé — le serveur précise : {{detail}}";
     NotFound => "not-found", "Introuvable — ou hors de ce que vous pouvez voir.";
@@ -1849,6 +1850,7 @@ mod tests {
             "password-built-on-username",
             "password-built-on-brand",
             "password-built-on-product",
+            "password-breached",
         ] {
             let french = problem(
                 Lang::Fr,

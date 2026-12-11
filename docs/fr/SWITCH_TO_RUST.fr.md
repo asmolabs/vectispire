@@ -93,6 +93,12 @@ ou, sans facteur encore, directement vers son enrôlement.
 
 Démarré par erreur sur la base Java, Vectispire 2 la refuse et nomme la commande ci-dessus.
 
+**Dépôts clonés en `git://`.** Vectispire 2 refuse `git://` sauf vers la machine elle-même (`localhost`,
+`127.0.0.0/8`, `[::1]`) : ce transport n'est ni authentifié ni chiffré, et n'importe qui sur le chemin
+pourrait fournir un autre arbre à l'analyse (ASVS V12.3.1). La conversion copie ces dépôts inchangés et
+nomme chacun dans son journal (`repositories cloned over git://…`) ; leurs analyses échouent tant que
+l'URL n'est pas remplacée par l'adresse `https://` ou `ssh://` de la forge.
+
 **Réglages que Vectispire 2 lit autrement.** Chacun arrête le démarrage par une phrase qui nomme le réglage,
 si bien qu'aucun n'est découvert plus tard en production :
 

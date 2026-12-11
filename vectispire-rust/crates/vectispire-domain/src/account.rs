@@ -89,9 +89,18 @@ pub enum InvalidPassword {
     BuiltOnProduct,
     #[error("The new password is the same as the old one.")]
     Unchanged,
+    /// On the operator's list of breached passwords (`VECTISPIRE_BREACHED_PASSWORDS_FILE`), checked by the
+    /// server after every rule above: the list is a file, read where the password is set.
+    #[error(
+        "This password appears in a known data breach, so attackers already try it: choose another one."
+    )]
+    Breached,
     /// The embedded list did not inflate: fails closed, a 500 — never a password let through unchecked.
     #[error("The list of common passwords could not be read.")]
     ListUnavailable,
+    /// The breached-password file could not be read: fails closed as [`Self::ListUnavailable`] does.
+    #[error("The list of breached passwords could not be read.")]
+    BreachListUnavailable,
 }
 
 impl InvalidPassword {
@@ -108,7 +117,8 @@ impl InvalidPassword {
             Self::BuiltOnBrand => Some("password-built-on-brand"),
             Self::BuiltOnProduct => Some("password-built-on-product"),
             Self::Unchanged => Some("password-unchanged"),
-            Self::ListUnavailable => None,
+            Self::Breached => Some("password-breached"),
+            Self::ListUnavailable | Self::BreachListUnavailable => None,
         }
     }
 }

@@ -213,7 +213,16 @@ fn repository_urls_are_read_as_the_jvm_reads_them() {
         |case: &RepositoryUrl, _, diffs| {
             let url = case.url.as_str();
             let refusal = repository_url::validate(url).err().map(|r| r.to_string());
-            diffs.eq("refusal", refusal, case.refusal.clone());
+            // The one deliberate departure: a `git://` URL the JVM accepted is refused here past
+            // loopback (`UrlRefusal::CleartextGit`, ARCHITECTURE.md's differences). Its host, port and
+            // identity stay the JVM's — a stored row still names the same repository.
+            let expected = match &case.refusal {
+                None if url.starts_with("git://") => {
+                    Some(repository_url::UrlRefusal::CleartextGit.to_string())
+                }
+                java => java.clone(),
+            };
+            diffs.eq("refusal", refusal, expected);
             diffs.eq("host", repository_url::host(url), case.host.clone());
             diffs.eq("port", repository_url::port(url), case.port);
             diffs.eq(

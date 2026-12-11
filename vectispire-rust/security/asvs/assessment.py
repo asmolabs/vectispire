@@ -418,7 +418,23 @@ RULES = {
         "est refusé partout où un mot de passe est défini (400 `password-built-on-username`, `-brand`, `-product`) ; un mot parmi d'autres lettres est "
         "accepté. Voir V6.1.2 et l'annexe « Mots de passe ».",
         f"{DOM}/src/password_policy.rs (tests::the_embedded_list_is_the_one_its_notice_describes, tests::common_passwords_are_found_whatever_their_case_and_width, tests::a_password_built_on_a_context_word_is_found), {DOM}/src/account.rs (tests::passwords_are_refused_in_the_documented_order), {SRV}/tests/password_policy.rs (an_administrators_creation_refuses_common_and_context_passwords, an_administrators_reset_judges_the_account_it_resets, ones_own_change_refuses_common_and_context_passwords, the_bootstrap_account_is_held_to_the_same_rules)"),
-    "V6.2.12": rule("todo", "No breached-password check (none in Java either).", "Aucun contrôle contre les mots de passe divulgués (aucun en Java non plus)."),
+    "V6.2.12": rule("done",
+        "Every password set — the bootstrap account, an administrator's creation and reset, one's own change — is looked up, after every other rule, "
+        "in the operator's copy of Have I Been Pwned's SHA-1 list (`VECTISPIRE_BREACHED_PASSWORDS_FILE`, ordered by hash), **offline**: the SHA-1 of the "
+        "password as typed, searched on disk by bisection on a blocking thread, nothing sent anywhere; on it, 400 `password-breached`. The file is checked "
+        "at the start (a regular file, `SHA1:COUNT` lines, ordered by hash on a sample — the list ordered by prevalence is refused) and one that fails stops "
+        "it; a lookup that cannot read it sets no password (500). The one way a new password becomes a hash goes through the lookup (`Access::hash_new_password`). "
+        "Without the variable there is no such check, and the start logs it: the list is the operator's to download and refresh. Beyond Java, which checks nothing.",
+        "Chaque mot de passe défini — le compte d'amorçage, la création et la réinitialisation par un administrateur, le changement par son titulaire — est "
+        "cherché, après toutes les autres règles, dans la copie qu'a l'opérateur de la liste SHA-1 de Have I Been Pwned (`VECTISPIRE_BREACHED_PASSWORDS_FILE`, "
+        "triée par empreinte), **hors ligne** : le SHA-1 du mot de passe tel que saisi, cherché sur le disque par dichotomie sur un fil bloquant, rien n'est envoyé ; "
+        "s'il y figure, 400 `password-breached`. Le fichier est vérifié au démarrage (un fichier ordinaire, des lignes `SHA1:NOMBRE`, triées par empreinte sur un "
+        "échantillon — la liste triée par fréquence est refusée) et un fichier en défaut l'arrête ; une recherche qui ne peut pas le lire ne définit aucun mot de "
+        "passe (500). Le seul chemin par lequel un nouveau mot de passe devient une empreinte passe par la recherche (`Access::hash_new_password`). Sans la "
+        "variable, pas de ce contrôle, et le démarrage le signale : la liste est à l'opérateur de la télécharger et de la renouveler. Au-delà de Java, qui ne vérifie rien.",
+        f"{SRV}/src/breached_passwords.rs (tests::a_listed_password_is_found_wherever_it_sorts_and_another_is_not, tests::a_list_ordered_by_prevalence_is_refused_at_the_start, "
+        f"tests::a_file_that_is_not_the_sha1_list_is_refused_at_the_start, tests::a_line_that_breaks_the_format_fails_the_lookup_closed), "
+        f"{SRV}/tests/password_policy.rs (a_breached_password_is_refused_at_every_door_and_others_pass, a_list_that_cannot_be_read_any_more_sets_no_password)"),
     "V6.3.1": rule("done",
         "Java's ceilings — 5 failures an account from one client, 50 from everywhere, 20 a client across accounts, 15 minutes, each a setting "
         "(`VECTISPIRE_SIGN_IN_FAILURES_*`) — answered 429 with `Retry-After`, **counted in `t_login_attempt` by every instance**: each attempt writes its failure "
@@ -497,19 +513,24 @@ RULES = {
         "as the sign-in, the backup code spent, the wrong ones on the sign-in's budget —; new backup codes are issued, the old ones void, the other sessions "
         "ended, audited `USER_UPDATED`. With every backup code lost too, the factor is reset by an administrator only (`DELETE /api/v1/users/{id}/second-factor`, "
         "never on one's own account, audited, the sessions closed) and the person enrols again with the password and a first code; the proofing of the person "
-        "is the administrator's, outside the application. A lone administrator who lost both has no way back in the application: the operator clears the "
-        "factor in the database, outside the audit log (documented in the account guide).",
+        "is the administrator's, outside the application. When no other active administrator holds a factor — a lone administrator who lost both —, "
+        "the server's operator runs `vectispire reset-second-factor <username> --confirm <username>`: the screen's reset in one transaction, refused while "
+        "another administrator could make it (unless `--force`), on an unknown or deactivated account, and audited in the chain, the mirror and the SIEM "
+        "under the operator and the host. No route, no setting: a subcommand of the binary, for whoever already holds the server and the database.",
         "Un téléphone perdu alors qu'il reste un code de secours est rétabli par son titulaire seul : connecté avec le mot de passe et un code de secours, il "
         "remplace le facteur (`POST /api/v1/auth/mfa/replace`) avec le mot de passe, un code du nouveau secret et un second code de secours comme preuve du "
         "facteur actuel — la même preuve qu'à la connexion, le code de secours consommé, les erreurs sur le budget de la connexion — ; de nouveaux codes de "
         "secours sont émis, les anciens annulés, les autres sessions fermées, audité `USER_UPDATED`. Si tous les codes de secours sont perdus aussi, le facteur "
         "n'est réinitialisé que par un administrateur (`DELETE /api/v1/users/{id}/second-factor`, jamais sur son propre compte, audité, sessions fermées) et la "
         "personne s'enrôle à nouveau avec son mot de passe et un premier code ; la vérification de l'identité de la personne revient à l'administrateur, hors "
-        "de l'application. Un administrateur seul qui a tout perdu n'a pas de retour dans l'application : l'exploitant retire le facteur dans la base, hors du "
-        "journal d'audit (documenté dans le guide du compte).",
+        "de l'application. Quand aucun autre administrateur actif n'a de facteur — un administrateur seul qui a tout perdu —, "
+        "l'exploitant du serveur lance `vectispire reset-second-factor <nom> --confirm <nom>` : la réinitialisation de l'écran en une transaction, refusée tant "
+        "qu'un autre administrateur pourrait la faire (sauf `--force`), sur un compte inconnu ou désactivé, et auditée dans la chaîne, le miroir et le SIEM "
+        "sous le nom de l'exploitant et de la machine. Ni route ni réglage : une sous-commande du binaire, pour qui tient déjà le serveur et la base.",
         f"{SRV}/tests/administration.rs (the_password_requirement_and_the_second_factor), "
         f"{SRV}/tests/access.rs (a_factor_is_replaced_on_proof_of_the_current_one, replacing_is_throttled_like_sign_in), "
-        f"{STO}/tests/mfa_challenges.rs (a_replacement_writes_only_over_the_proved_factor)"),
+        f"{STO}/tests/mfa_challenges.rs (a_replacement_writes_only_over_the_proved_factor), "
+        f"{SRV}/tests/second_factor_reset.rs (a_lone_administrators_factor_is_reset_audited_and_mirrored, another_administrator_with_a_factor_is_the_way_unless_forced, every_refusal_changes_nothing)"),
     "V6.5.1": rule("done",
         "A TOTP code is accepted only for a time step past the last one the account used (a conditional write): the same code opens one session, not two, and an older one none; a backup code is spent by a conditional replacement of the sealed list, once.",
         "Un code TOTP n'est accepté que pour un pas de temps postérieur au dernier utilisé par le compte (écriture conditionnelle) : un même code ouvre une session, pas deux, et un code plus ancien aucune ; un code de secours est consommé par un remplacement conditionnel de la liste scellée, une fois.",
@@ -788,7 +809,8 @@ RULES = {
         "options — the JDBC driver's and sqlx's — are translated, any other URL option stops the start, `VECTISPIRE_DB_SSL_MODE` and "
         "`VECTISPIRE_DB_SSL_ROOT_CERT` say it beside the URL, and with nothing said TLS is **required** for a host that is not loopback or a one-label "
         "(container) name; a loopback or container database keeps TLS when offered. The mail relay is spoken to over STARTTLS, required by default — a relay not offering it fails the send rather "
-        "than receiving the message in clear — and a password is never sent without it (the start stops). A forge connection is HTTPS only; the other outbound "
+        "than receiving the message in clear — and a password is never sent without it (the start stops). A forge connection is HTTPS only, and a repository is cloned over HTTPS or SSH — `git://`, "
+        "neither authenticated nor encrypted, is refused unless it names loopback, at entry and before a task is handed out; the other outbound "
         "destinations (notification webhooks, trackers, the SIEM webhook, the model endpoints) use the scheme the administrator gave, `http` included, and a syslog "
         "collector is reached over UDP or TCP in clear unless TLS is chosen. The identity provider and the control plane as the agent sees it may "
         "sit behind a private CA (`VECTISPIRE_OIDC_CA`, `VECTISPIRE_TLS_CA_BUNDLE`), trusted for them alone (V12.3.4).",
@@ -799,7 +821,8 @@ RULES = {
         "`VECTISPIRE_DB_SSL_MODE` et `VECTISPIRE_DB_SSL_ROOT_CERT` le disent à côté de l'URL, et quand rien n'est dit TLS est **exigé** pour un hôte qui "
         "n'est ni local ni un nom à un seul label (conteneur) ; une base locale ou en conteneur garde TLS quand il est offert. Le relais de courriel est joint en STARTTLS, exigé par défaut — un relais qui ne l'offre pas fait échouer "
         "l'envoi plutôt que de recevoir le message en clair —, et aucun mot de passe n'est envoyé sans lui (le démarrage s'arrête). Une connexion à une forge est en "
-        "HTTPS seulement ; les autres destinations sortantes (webhooks de notification, gestionnaires de tickets, webhook SIEM, points d'accès des modèles) utilisent le "
+        "HTTPS seulement, et un dépôt est cloné en HTTPS ou SSH — `git://`, ni authentifié ni chiffré, est refusé sauf vers la boucle locale, à la saisie "
+        "et avant qu'une tâche soit confiée ; les autres destinations sortantes (webhooks de notification, gestionnaires de tickets, webhook SIEM, points d'accès des modèles) utilisent le "
         "schéma que l'administrateur a donné, `http` compris, et un collecteur syslog est joint en UDP ou TCP en clair sauf si TLS est choisi. "
         "Le fournisseur d'identité et le plan de contrôle vu de l'agent peuvent être derrière une AC privée (`VECTISPIRE_OIDC_CA`, "
         "`VECTISPIRE_TLS_CA_BUNDLE`), reconnue pour eux seuls (V12.3.4).",
@@ -807,7 +830,8 @@ RULES = {
         f"{AGT}/src/config/control_plane.rs (plain_http_is_accepted_to_this_machine, plain_http_to_any_other_host_is_refused_naming_it, the_host_is_the_parser_s_not_a_prefix), "
         f"{AGT}/tests/start.rs (plain_http_to_another_host_stops_the_agent_with_the_remedy, plain_http_to_localhost_goes_straight_to_this_machine), "
         f"{SRV}/tests/single_sign_on.rs (a_realm_behind_a_private_ca_is_reached_through_its_pinned_ca_alone), {SRV}/tests/mail_send.rs (the_public_roots_do_not_vouch_for_a_private_relay_and_no_password_is_sent), "
-        f"{SRV}/src/database_url.rs (tests::the_jdbc_tls_options_are_translated, tests::a_remote_database_requires_tls_unless_told_otherwise)"),
+        f"{SRV}/src/database_url.rs (tests::the_jdbc_tls_options_are_translated, tests::a_remote_database_requires_tls_unless_told_otherwise), "
+        f"{DOM}/src/repository_url.rs (tests::refuses_everything_else, tests::git_over_loopback_is_accepted)"),
     "V12.3.2": rule("done", "rustls validates every server certificate; nothing turns validation off.", "rustls valide chaque certificat serveur ; rien ne désactive la validation.", f"{AGT}/src/protocol.rs"),
     "V12.3.3": rule("partial",
         "See V12.3.1: the agent's link and the identity provider are HTTPS validated by rustls (a private CA through `VECTISPIRE_TLS_CA_BUNDLE`, "

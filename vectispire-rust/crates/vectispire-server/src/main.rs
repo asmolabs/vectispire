@@ -1,6 +1,7 @@
 //! `vectispire` — the control plane; `vectispire migrate --from … --to …` converts a Java database
 //! into a Rust one (`vectispire_server::migration`); `vectispire upgrade-schema` applies this version's
-//! migrations to its own database and exits, serving nothing.
+//! migrations to its own database and exits, serving nothing; `vectispire reset-second-factor` clears an
+//! account's second factor when no administrator can from the screen, audited, and exits.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -19,6 +20,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Some(UPGRADE_SCHEMA) => {
             let code = upgrade_schema_command(std::env::args().skip(2)).await;
+            std::process::exit(i32::from(code));
+        }
+        Some(RESET_SECOND_FACTOR) => {
+            let code = reset_second_factor_command(std::env::args().skip(2)).await;
             std::process::exit(i32::from(code));
         }
         _ => {}
@@ -68,6 +73,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     let keys = custody(config.keys, config.vault, &outbound.guard).await?;
     let antivirus = antivirus(config.antivirus, &outbound.guard).await?;
+    let breached_passwords = breached_passwords(config.breached_passwords).await?;
     let sign_on = config.sign_on;
     single_sign_on_warnings(&sign_on);
     let instance = config.instance.clone();
@@ -96,6 +102,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .worker(built_in_worker(&config.worker, &instance)?)
         .pipeline(config.pipeline)
         .antivirus(antivirus)
+        .breached_passwords(breached_passwords)
         .instance(instance)
         .build()?;
     if let Some(relay) = &state.egress.mail {
@@ -318,6 +325,108 @@ async fn upgrade_schema_command(mut arguments: impl Iterator<Item = String>) -> 
     }
 }
 
+const RESET_SECOND_FACTOR: &str = "reset-second-factor";
+
+/// `vectispire reset-second-factor <username> --confirm <username> [--force]` ([`vectispire_server::second_factor_reset`]):
+/// the name twice, so a slip of the keyboard or of the shell's history resets nobody else's. Reads the database
+/// settings and the audit mirror's path, nothing else — no `ENCRYPTION_KEY`, no listener. Its log on standard
+/// output, a line per outcome. Exits 0 when the factor was reset or there was none, 1 when the database failed or
+/// the entry could not be written, 2 when it refused and changed nothing.
+async fn reset_second_factor_command(arguments: impl Iterator<Item = String>) -> u8 {
+    use std::io::Write as _;
+    use vectispire_server::second_factor_reset::{self, Outcome, Refused};
+
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()),
+        )
+        .with_writer(std::io::stderr)
+        .init();
+    let log = |line: &str| {
+        let at = vectispire_kernel::instant::Instant::now().truncated_to_seconds();
+        let _ = writeln!(
+            std::io::stdout().lock(),
+            "{} {RESET_SECOND_FACTOR}: {line}",
+            at.java_string()
+        );
+    };
+    let usage = format!(
+        "usage: vectispire {RESET_SECOND_FACTOR} <username> --confirm <username> [--force] — the database is VECTISPIRE_DB_URL with VECTISPIRE_DB_USER and VECTISPIRE_DB_PASSWORD (or VECTISPIRE_DB_PASSWORD_FILE)"
+    );
+    let arguments: Vec<String> = arguments.collect();
+    let second_factor_reset::Arguments { username, force } =
+        match second_factor_reset::arguments(&arguments) {
+            Ok(read) => read,
+            Err(refused) => {
+                log(&format!("{refused}: nothing was done — {usage}"));
+                return 2;
+            }
+        };
+    let env = |name: &str| std::env::var(name).ok();
+    let url = match vectispire_server::config::database_url(&env, &|path| {
+        std::fs::read_to_string(path).ok()
+    }) {
+        Ok(url) => url,
+        Err(refused) => {
+            log(&format!("{refused}: nothing was done"));
+            return 2;
+        }
+    };
+    let db = match Database::connect(&url, 2).await {
+        Ok(db) => db,
+        Err(failed) => {
+            log(&format!("the database cannot be reached: {failed}"));
+            return 1;
+        }
+    };
+    // The entry is mirrored where the control plane mirrors its own, or the verification would report it
+    // as missing from the mirror.
+    let mirror = vectispire_server::audit_mirror::FileMirror::configured(
+        env("VECTISPIRE_AUDIT_MIRROR").as_deref(),
+    );
+    let audit = match mirror {
+        Some(file) => vectispire_storage::audit::AuditWriter::mirrored(Arc::new(file)),
+        None => vectispire_storage::audit::AuditWriter::new(),
+    };
+    let operator = second_factor_reset::operator(
+        env("USER").or_else(|| env("LOGNAME")).as_deref(),
+        env("HOSTNAME").as_deref(),
+    );
+    let outcome = second_factor_reset::reset(
+        &db,
+        &audit,
+        &username,
+        &operator,
+        force,
+        Clock::System.now(),
+    )
+    .await;
+    audit.tasks().close();
+    audit.tasks().wait().await;
+    match outcome {
+        Ok(Outcome::Reset { .. }) => {
+            log(&format!(
+                "the second factor of {username} is reset and its sessions are closed; audited as {operator}. Its next sign-in with the password goes to the enrolment"
+            ));
+            0
+        }
+        Ok(Outcome::NoFactor) => {
+            log(&format!(
+                "{username} holds no second factor: nothing was done"
+            ));
+            0
+        }
+        Err(refused @ (Refused::Storage(_) | Refused::Unaudited { .. })) => {
+            log(&refused.to_string());
+            1
+        }
+        Err(refused) => {
+            log(&format!("{refused}: nothing was done"));
+            2
+        }
+    }
+}
+
 /// The deployment's key custody: the local keys, or Vault Transit beside them — its key read now, and the start
 /// stopped when Vault does not answer: never a quiet fallback to the local key.
 async fn custody(
@@ -368,6 +477,34 @@ async fn antivirus(
         "antivirus: ClamAV scans every upload"
     );
     Ok(antivirus)
+}
+
+/// The breached-password list, opened and checked now — a file that is not Have I Been Pwned's SHA-1 list
+/// ordered by hash stops the start; without `VECTISPIRE_BREACHED_PASSWORDS_FILE`, said once in the log.
+async fn breached_passwords(
+    path: Option<std::path::PathBuf>,
+) -> Result<
+    Option<Arc<vectispire_server::breached_passwords::BreachedPasswords>>,
+    Box<dyn std::error::Error>,
+> {
+    let Some(path) = path else {
+        tracing::warn!(
+            "No breached-password list (VECTISPIRE_BREACHED_PASSWORDS_FILE): new passwords are not checked against known breaches (ASVS V6.2.12 not active)."
+        );
+        return Ok(None);
+    };
+    let list = tokio::task::spawn_blocking(move || {
+        vectispire_server::breached_passwords::BreachedPasswords::open(&path)
+    })
+    .await?
+    .inspect_err(|refused| {
+        tracing::error!(%refused, "VECTISPIRE_BREACHED_PASSWORDS_FILE stops the start");
+    })?;
+    tracing::info!(
+        file = %list.path().display(),
+        "breached passwords: every new password is checked against the list, offline"
+    );
+    Ok(Some(Arc::new(list)))
 }
 
 /// The report plugins' executor on this control plane's container endpoint — none when the built-in worker's

@@ -464,6 +464,23 @@ fn languages(column: &str) -> BTreeSet<Language> {
         .collect()
 }
 
+/// The repositories whose URL names `git://` — the transport 2.0.0 refuses past loopback, which a Java
+/// installation may hold — with their names as the lists give them, for `vectispire migrate` to name.
+/// The caller decides which are refused; the pattern only narrows what is read.
+pub async fn cloned_over_git(db: &Database) -> Result<Vec<(i64, String, String)>> {
+    let rows: Vec<(i64, Option<String>, String)> = on!(db, |pool, _engine| {
+        sqlx::query_as(
+            "select id, name, url from t_repository where url like 'git://%' order by id",
+        )
+        .fetch_all(pool)
+        .await?
+    });
+    Ok(rows
+        .into_iter()
+        .map(|(id, name, url)| (id, repository_display_name(name.as_deref(), &url), url))
+        .collect())
+}
+
 /// Every target's name, for a list whose rows name targets by id (`TargetNaming.all`).
 pub async fn names(db: &Database) -> Result<TargetNames> {
     let repositories: Vec<(i64, Option<String>, String)> = on!(db, |pool, _engine| {

@@ -3,7 +3,8 @@
 //!
 //! **The `git` binary, given its arguments as a vector — never a shell.** A branch is a branch, a URL a
 //! URL: both are single arguments, the URL after `--`, the branch as `--branch=<name>`. Every transport
-//! but HTTPS, SSH and `git://` is refused by git itself (`protocol.allow=never`), redirects are not
+//! but HTTPS, SSH and `git://` is refused by git itself (`protocol.allow=never`) — `git://` by the URL's
+//! own check unless it names this machine's loopback —, redirects are not
 //! followed, no hook, template, system or user configuration is read, and the child is killed if the
 //! scan is dropped.
 //!
@@ -156,16 +157,6 @@ pub async fn clone(request: &CloneRequest<'_>) -> Result<(), CloneFailure> {
             CloneFailureKind::UrlRefused,
             "Repository URL refused: its host resolves to a link-local or cloud metadata address, where the instance metadata lives.",
         ));
-    }
-    if url
-        .as_str()
-        .get(..6)
-        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("git://"))
-    {
-        tracing::warn!(
-            repository = %url.redacted(),
-            "cloned over git://, unauthenticated and in clear: nothing proves the tree scanned is the forge's; prefer its https:// or ssh:// address"
-        );
     }
     if request.has_token()
         && let Some(https) = request.https
@@ -403,10 +394,9 @@ fn git_command(
             "protocol.https.allow=always",
             "-c",
             "protocol.ssh.allow=always",
-            // `git://` stays: the repository URL accepts it (`repository_url`, Java's `RepositoryUrl`), so a
-            // migrated target may name it, and refusing it here would fail that target's every scan. It
-            // carries no credential — the token's header is scoped to `https://` — but nothing proves the
-            // tree is the forge's: the clone says so in the log. `file`, `ext` and the rest stay refused.
+            // `git://` reaches git only to loopback: the URL's check above refuses it to any other host
+            // (`UrlRefusal::CleartextGit`), as nothing would prove the tree is the forge's. `file`, `ext`
+            // and the rest stay refused by git itself.
             "-c",
             "protocol.git.allow=always",
             "-c",

@@ -253,7 +253,7 @@ pub async fn create(
         refuse_taken_email(&state, email, None).await?;
     }
     let hold = four_eyes(&state, caller.account.id, account.role).await?;
-    let hash = state.hash_password(account.password.into_secret()).await?;
+    let hash = state.access.hash_new_password(account.password).await?;
     let now = state.clock.now();
     let alone = match hold {
         Hold::Apply(alone) => alone,
@@ -367,7 +367,7 @@ pub async fn update(
         Hold::Apply("")
     };
     let password_hash = match change.password {
-        Some(password) => Some(state.hash_password(password.into_secret()).await?),
+        Some(password) => Some(state.access.hash_new_password(password).await?),
         None => None,
     };
     let alone = match hold {

@@ -25,6 +25,7 @@ use axum::http::StatusCode;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Semaphore;
+use vectispire_domain::account::{InvalidPassword, NewPassword};
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::session::SessionPolicy;
 use vectispire_kernel::secret::Secret;
@@ -78,6 +79,10 @@ pub struct Access {
     pub verified_keys: crate::key_cache::VerifiedKeys,
     /// The request pipeline's deadlines and load bound ([`crate::pipeline`]).
     pub pipeline: crate::pipeline::Pipeline,
+    /// The operator's list of breached passwords (`VECTISPIRE_BREACHED_PASSWORDS_FILE`,
+    /// [`crate::breached_passwords`]), every new password looked up in it before it is hashed; `None`: no
+    /// such check — a test's default.
+    breached_passwords: Option<Arc<crate::breached_passwords::BreachedPasswords>>,
     /// Argon2 holds 19 MiB a derivation: a burst of sign-ins without a bound is a way to exhaust
     /// the process's memory.
     derivations: Semaphore,
@@ -278,6 +283,7 @@ pub struct Builder {
     vex_author: Option<String>,
     antivirus: crate::antivirus::Antivirus,
     instance: Instance,
+    breached_passwords: Option<Arc<crate::breached_passwords::BreachedPasswords>>,
 }
 
 impl AppState {
@@ -317,6 +323,7 @@ impl AppState {
             vex_author: None,
             antivirus: crate::antivirus::Antivirus::Off,
             instance: Instance::default(),
+            breached_passwords: None,
         }
     }
 
@@ -472,6 +479,15 @@ impl Builder {
         self
     }
 
+    /// The breached-password list [`crate::breached_passwords::BreachedPasswords::open`] checked.
+    pub fn breached_passwords(
+        mut self,
+        list: Option<Arc<crate::breached_passwords::BreachedPasswords>>,
+    ) -> Self {
+        self.breached_passwords = list;
+        self
+    }
+
     /// The antivirus [`crate::antivirus::start`] checked.
     pub fn antivirus(mut self, antivirus: crate::antivirus::Antivirus) -> Self {
         self.antivirus = antivirus;
@@ -533,6 +549,7 @@ impl Builder {
                     self.pipeline.unwrap_or_default(),
                     tasks.clone(),
                 ),
+                breached_passwords: self.breached_passwords,
                 derivations: Semaphore::new(CONCURRENT_DERIVATIONS),
                 derivations_run: std::sync::atomic::AtomicU64::new(0),
                 stand_in_hash: vectispire_crypto::hash_password(
@@ -606,8 +623,41 @@ impl Access {
         Ok(real && matches)
     }
 
-    /// Hashes on a blocking thread under the same bound. A password a person chose comes as a
-    /// [`vectispire_domain::account::NewPassword`]'s secret; a key or a random stand-in as its own.
+    /// A password a person chose, looked up in the breached list when there is one, then hashed — the
+    /// one way a [`NewPassword`] becomes a hash, so no door sets one the list holds.
+    ///
+    /// # Errors
+    /// 400 `password-breached`; 500 when the list cannot be read (fails closed) or the hash fails.
+    pub async fn hash_new_password(&self, password: NewPassword) -> Result<String, ApiError> {
+        self.screen(&password).await?;
+        self.hash_password(password.into_secret()).await
+    }
+
+    /// The breached list's verdict on `password`, read on a blocking thread; `Ok` without a list.
+    ///
+    /// # Errors
+    /// [`InvalidPassword::Breached`], or [`InvalidPassword::BreachListUnavailable`] when the file fails.
+    pub async fn screen(&self, password: &NewPassword) -> Result<(), InvalidPassword> {
+        let Some(list) = self.breached_passwords.clone() else {
+            return Ok(());
+        };
+        let typed = Secret::new(password.expose());
+        let listed = tokio::task::spawn_blocking(move || list.contains(typed.expose()))
+            .await
+            .map_err(|_| InvalidPassword::BreachListUnavailable)?
+            .map_err(|error| {
+                tracing::error!(%error, "the breached-password list could not be read: the password is not set");
+                InvalidPassword::BreachListUnavailable
+            })?;
+        if listed {
+            Err(InvalidPassword::Breached)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Hashes on a blocking thread under the same bound. A password a person chose goes through
+    /// [`Self::hash_new_password`]; a key or a random stand-in comes as its own secret.
     pub async fn hash_password(&self, password: Secret) -> Result<String, ApiError> {
         let _permit = self
             .derivations
