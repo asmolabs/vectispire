@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 12/12/2026, `c9aca3944` sur `rust-2` + 2 fichier(s) non commités.
+État au 12/12/2026, `13d3dbf9f` sur `rust-2` + 2 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -20,8 +20,8 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | Contrats externes (agent, CI/CD, entrants) | 70 / 70 | ████████████████████ 100 % |
 | Exigences ASVS niveau 2 implémentées | 178 / 201 applicables | ██████████████████░░ 89 % |
 | Exigences ASVS partielles / à faire | 16 / 0 | |
-| Tests (déclarés) | 2192 | |
-| Lignes de Rust (`src/`) | 231032 | |
+| Tests (déclarés) | 2270 | |
+| Lignes de Rust (`src/`) | 236926 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -187,7 +187,7 @@ intégrations — et qui doit répondre exactement comme Java.
 | the switch, Java → Rust (`vectispire migrate`) | ✅ done, all four servers and MySQL ↔ PostgreSQL | — see "The switch" |
 | access — sign-in, sessions, password change, the second factor, roles, visibility, integration API keys, SCIM provisioning, the account requests of four-eyes | 🟡 failed`, the hand-off in the one-time `zs_handoff` cookie. `VECTISPIRE_PASSWORD_LOGIN=false` closes the password door behind a provider (403, `LOGIN_BLOCKED`), refused loudly without one; `GET /auth/methods` and the compliance platform read the same `SignInMethods` (`tests/single_sign_on.rs` against a fake provider, `storage/tests/sign_on.rs` for the transaction and the races). **The single sign-on hand-off** (`POST /api/v1/auth/session/exchange`): the `zs_handoff` cookie traded once for a session of its own, sixty seconds, the account active, the cookie cleared. **The per-address sign-in bucket** (`sign_in_bucket`, Java's `LoginRateLimitFilter`): ten attempts a minute per address (its /64 in IPv6), refilled continuously, ten thousand addresses at most, on the password, the second factor's code and removal, the password change and the hand-off's exchange — 429 with Java's sentence, `Retry-After` and `X-Rate-Limit-Retry-After-Seconds` (`VECTISPIRE_SECURITY_LOGIN_ATTEMPTS_PER_WINDOW`, `…_LOGIN_ATTEMPT_WINDOW`). **Four-eyes on accounts** (`/api/v1/account-requests`, list, approve, reject): a creation with an approving role, a raise to one, a reset of an approver's password filed (202) — refused when one already waits, or when the requester created the account or reset its password within the window (`password-known-to-administrator`), its activation and address applied at once in the same transaction; approved by another administrator (`own-account-request`), not on their own account, while its requester still administers, not by an approver either administered within the window (`approver-not-independent`, both ways), not over a role that moved since, the change judged again with the approver acting, both recorded in `t_account_administration`, the request's hash dropped; rejected or withdrawn by any administrator; `ACCOUNT_REQUEST_FILED`/`APPROVED`/`REJECTED` with Java's sentences. **A team's own channel** (`PUT /api/v1/teams/{id}/webhook`): set under the `notification.webhook` switch held for share (409 `integration-disabled` before anything is resolved), the URL held to the global webhook's outbound policy (422 `unsafe-url`), never answered nor audited; cleared whatever the switch. **Integration API keys** (decision 0024): `Authorization: Bearer` or `X-API-Key`, one resolution shared with the agent protocol (prefix, Argon2id, expiry, `last_used_at`); the key acts for its active owner, its restriction intersected with the owner's visibility; Java's order of refusals — 401 when the key is nobody (unknown, expired, no owner, owner deactivated), 403 `password-change-required`, 403 `credential-not-accepted` (an agent's key, a route that names no scope, a missing scope), 429 past `VECTISPIRE_API_KEY_REQUESTS_PER_MINUTE` requests a minute (600 unless set), 403 `forbidden` and `ACCESS_DENIED` audited under `user (API key name)`. **Administration** (`routes::accounts`, `teams`, `api_keys`, `sarif_sources`): accounts (list, create, change, deactivate, delete, lift the password requirement, reset the second factor, grants — a deactivation, a reset and a role change close the sessions in the same transaction, a reset revokes the keys), teams (members, grants, read with the account's own by the visibility), integration keys (issued with their secret shown once, restricted, revoked; an agent's key is not this screen's), SARIF sources (the platform governor's) — Java's rules, refusals and audit sentences. **SCIM 2.0** (`scim_auth::ScimClient`, `routes::scim`, `storage::scim`; external contracts): `/scim/v2/Users` and `/Groups` — list (the two filters, any other `400 invalidFilter`; RFC 7644 paging, read and never refused), read, create (201, `Location`), replace, patch, delete (idempotent) — with Java's bodies, statuses, SCIM error documents (`status` a string, `scimType` `uniqueness`/`invalidFilter`) and sentences, Spring's 415 and 406 before the route, and Java's audit (`USER_CREATED`/`USER_UPDATED`/`USER_DELETED`, `TEAM_UPDATED` under the team's name, the actor `SCIM provisioning`); the token (`VECTISPIRE_SCIM_ENABLED`, `VECTISPIRE_SCIM_TOKEN[_FILE]`, 32 characters at least or no start) compared in constant time and recognised by the SCIM routes' extractor alone — a session, a key or an agent on `/scim` is 403 audited `ACCESS_DENIED`; an administrative account is not the directory's (403), the directory grants only the scoped roles, an absent role keeps the role, `externalId` bound once and never to a privileged, second-factor or just-lowered account (`VECTISPIRE_OIDC_LINK_PRIVILEGED_ACCOUNTS`), a role change and a deactivation close the sessions in the write's transaction, decided under the row's lock; memberships marked `scim`, a group's write one transaction, a refused step rolling back the steps before it. The string rules proven by the JVM (`parity/Scim.java`, Jackson 3.1.5 measured for the bodies). **The ceiling on refused bearer tokens** (`bearer_ceiling`, Java's `BearerRateLimitFilter`): 60 in 5 minutes per address (`VECTISPIRE_BEARER_FAILURES_PER_WINDOW`, `_WINDOW`), only failures, only credentialed requests — the extractors say whether the credential was somebody, a route none ran on resolves it after — then 429 for every credentialed request from the address, the emptying audited `ACCESS_DENIED` and signalled `BEARER_TOKEN_THROTTLED`. Both engines (`tests/scim.rs`). **The password throttle in the database** (`throttle`, `storage::login_attempts`, `domain::login_throttle`; Java's `AuthService.reserve`, `LoginThrottle`, `SignInLimits`): every failure a row of `t_login_attempt` under Java's keys (JVM-proven, the typed name folded as the collation folds it), written and committed before it is counted — attempts sent together admit at most the ceiling — so every instance counts the same failures; the ceilings `VECTISPIRE_SIGN_IN_FAILURES_*`; the account's ceiling from everywhere a budget: a client that signed in within `VECTISPIRE_SIGN_IN_KNOWN_CLIENT_RETENTION` (`t_sign_in_client`, remembered at every session opened) goes on to the password, any other is refused `account-throttled` before any derivation unless it sends `mfa_code` with the password — verified on the second factor's budget, answered at a one-second deadline whatever was wrong; the change of password and the enrolment on `reservePassword`; the second factor's budget in the same table (`tests/deployment_controls.rs`). **The client behind a proxy** (`client_address`, `domain::client_address`; Java's `TrustedProxies`, `ClientAddressFilter`): `VECTISPIRE_TRUSTED_PROXIES` read as Spring's `IpAddressMatcher` reads it (a malformed entry stops the start), the client resolved once at the head of the chain from every `X-Forwarded-For` line, read by every throttle and every audit entry (JVM- and Spring-jar-proven, `tests/java_parity_client_address.rs`). Missing: a pinned CA for a realm on a private authority. The sign-in bucket, the bearer ceiling, a key's budget and the pending sign-ons are per process, as Java's are |  |
 | audit | ✅ done | append under the chain lock, list, operation types, verify; the mirror (`VECTISPIRE_AUDIT_MIRROR`, Java's `FileAuditMirror`): every entry appended as one JSON line, opened at each append, its directory created, a failure logged and never the entry's; the verification compares the mirror's entry hashes with the table's as a multiset — `intact` false and the SIEM told when the mirror holds an entry the table lost (`tests/deployment_controls.rs`) |
-| crypto | 🟡 decrypt/{key}` through the outbound door (`OutboundHttp`, `Policy::InternalAllowed`, pinned, the CA in place of the public roots); the context sent as Java sends it, so a `vault:v1:` value Java wrote opens here and one written here opens for Java; every `seal`/`open` call site asynchronous at the `Kms` boundary, the local AEAD still synchronous underneath; `vectispire migrate` opens through Vault too. Proven against Vault 2.2.2 in dev mode (`tests/vault.rs`, `scripts/test-vault.sh`, the `vault` job): round trip and row binding, a value sealed by Java's request body, rotation, an unreachable Vault and a refused or revoked token, an ordinary key, a missing key, a local value moved into Vault. Not ported: AppRole or any login but a token, Vault Enterprise namespaces, rewrapping a value under the newest key version |  |
+| crypto | 🟡 decrypt/{key}` through the outbound door (`OutboundHttp`, `Policy::InternalAllowed`, pinned, the CA in place of the public roots); the context sent as Java sends it, so a `vault:v1:` value Java wrote opens here and one written here opens for Java; every `seal`/`open` call site asynchronous at the `Kms` boundary, the local AEAD still synchronous underneath; `vectispire migrate` opens through Vault too. Proven against Vault 2.2.2 in dev mode (`tests/vault.rs`, `scripts/test-vault.sh`, the `vault` job): round trip and row binding, a value sealed by Java's request body, rotation, an unreachable Vault and a refused or revoked token, an ordinary key, a missing key, a local value moved into Vault. The token tended after start (`vault-token` job: file read again, `renew-self`, a refused token in the probe). Not ported: AppRole or any login but a token (Vault Agent's file covers it), Vault Enterprise namespaces, rewrapping a value under the newest key version |  |
 | gate | 🟡 verdict and policies done | `POST /gate` (recorded), `GET/PUT/DELETE /gate/policies…`, on both engines; the security overview is the posture row's, a refusal's SIEM event the siem row's. **The coverage rule done** (`rule_set::uncovered_ecosystems`, `storage::rule_sets::purl_types_of`): the ecosystems of the target's inventory no installed rule reads — nothing while only the shipped rule is installed, nothing for a target with no inventory — fail a policy applying it, with Java's sentence (JVM values, `parity/Maintenance.java`); the security overview and the compliance summary judge every target the same way (`uncovered_by_target`), and no longer answer 503 |
 | issues | 🟡 scan fold done | (both engines, a real race in the tests). **`GET /issues` and `GET /issues/{id}` done** (CI/CD contracts, session or `read` key, both engines). The import fold (`fold_import_in`) is done. **Triage done** (`routes::triage`, `domain::triage`, `storage::triage`): one issue or several, the caller's visibility passed to the write (404), the four-eyes queue read from the settings, the revision lock against a concurrent fold, audited with its SOC signal; decisions past their review date returned under review hourly by `maintenance::spawn`, which `main` starts and a test runs against the database. **Screens**: the backlog, an issue's detail with its decisions, the scans. The remediation deadlines passed are told to the SOC (`SLA_BREACHED`, once per issue: the maintenance row's `sla_breaches`) |
 | targets | 🟡 containers/{id}`): the project first, the target as the caller sees it (404), filed where it is changes nothing, a move audited as one (`PROJECT_REPOSITORIES_CHANGED`, `PROJECT_CONTAINERS_CHANGED`, signalled as an access change), and the project's grantees see it at the next request. **The scheduler** (every minute, from `maintenance::spawn`): Java's `scheduler` lease, then each due target — manual never, a cron expression when an occurrence passed since its last round (a missed night caught up once, an unreadable expression never), its interval, else the default (no row: the catalogue's seven days) on its own slot — stamped and queued as a manual scan would be, unless one is pending or running, under its row lock and judged again (`tests/scheduler.rs`, the composition included). **The duplicates** (`GET /repositories/duplicates`, administrators): the filings the caller sees grouped by `RepositoryIdentity` computed from their URLs, each group oldest first, groups by their oldest member, all or one `ListWindow` of groups (`duplicates` in the domain and the store) |  |
@@ -261,13 +261,13 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 <!-- generated:tests -->
 | Crate | Tests | Lignes (`src/`) |
 |---|---|---|
-| `agent` | 47 | 2668 |
-| `crypto` | 56 | 3373 |
-| `domain` | 1000 | 99627 |
-| `kernel` | 16 | 1332 |
-| `scanning` | 120 | 13453 |
-| `server` | 688 | 48080 |
-| `storage` | 125 | 35970 |
+| `agent` | 48 | 2675 |
+| `crypto` | 58 | 3519 |
+| `domain` | 1024 | 100994 |
+| `kernel` | 16 | 1392 |
+| `scanning` | 121 | 13540 |
+| `server` | 733 | 51661 |
+| `storage` | 130 | 36616 |
 | `ui` | 140 | 26529 |
 
 _Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
@@ -325,6 +325,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-11 | `9769ee643+` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2178 (+0) | 229329 (+0) |
 | 2026-12-11 | `306b27b98+` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2190 (+12) | 230937 (+1608) |
 | 2026-12-12 | `c9aca3944+` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2192 (+2) | 231032 (+95) |
+| 2026-12-12 | `13d3dbf9f+` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2270 (+78) | 236926 (+5894) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -332,6 +333,27 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-12 | `13d3dbf9f` | test(rust): two database tests the merged lot R had not run yet |
+| 2026-12-12 | `91c3ee6d3` | fix(rust): the compliance integrity check reads every audit column, and counts no erasure as a modification |
+| 2026-12-12 | `81b023165` | feat(rust): the merged lot R in one contract — the metrics route described, the probes and strict bodies in openapi.json |
+| 2026-12-12 | `06397ae29` | Merge claude/r-rgpd-e827d9: feat(rust): erase a deleted account's personal data, keep the audit chain verifiable |
+| 2026-12-12 | `2cc1ab9b8` | Merge claude/r-rotation-e78635: feat(rust): key rotation ends with `vectispire reseal-secrets`; the Vault token is tended after start |
+| 2026-12-12 | `bf4b48062` | Merge claude/r-agent-plage-0bbb5b: feat(rust): the agent's contract is a range, checked at the hello and the claim; a previous-agent job |
+| 2026-12-12 | `adc4d205b` | Merge claude/r-openapi-bc1077: feat(rust): an OpenAPI 3.1 contract generated from the handlers, served at /v3/api-docs, and an api-compat job against the last v2.* tag |
+| 2026-12-12 | `767ebe4d9` | Merge claude/r-config-817181: fix(rust): a start needs its database URL and a key that seals; the pool is VECTISPIRE_DB_POOL_SIZE |
+| 2026-12-12 | `f49f63033` | feat(rust): erase a deleted account's personal data, keep the audit chain verifiable |
+| 2026-12-12 | `79c5951bf` | feat(rust): key rotation ends with `vectispire reseal-secrets`; the Vault token is tended after start |
+| 2026-12-12 | `0bc3df2e3` | feat(rust): the agent's contract is a range, checked at the hello and the claim; a previous-agent job |
+| 2026-12-12 | `dc415d98a` | feat(rust): an OpenAPI 3.1 contract generated from the handlers, served at /v3/api-docs, and an api-compat job against the last v2.* tag |
+| 2026-12-12 | `cbe80eef1` | fix(rust): a start needs its database URL and a key that seals; the pool is VECTISPIRE_DB_POOL_SIZE |
+| 2026-12-12 | `42490c92c` | test(rust): the metrics test's second agent no longer shares the first one's key id |
+| 2026-12-12 | `53b90f904` | Merge branch 'refs/heads/claude/r-runbook-b2cfe2' into rust-2 |
+| 2026-12-12 | `8f091e04f` | Merge claude/r-metriques-4da2b2: feat(rust): a Prometheus endpoint read with its scrape token only, never shed |
+| 2026-12-12 | `988619797` | feat(rust): a compose overlay and a Helm chart for the Rust images; probes split; writes retried past an eviction burst |
+| 2026-12-12 | `d202ab2ec` | feat(rust): a Prometheus endpoint read with its scrape token only, never shed |
+| 2026-12-12 | `7759254c0` | docs(rust): operating runbook for Vectispire 2 (fr, en) — start, probes, 503 and shedding, known failures |
+| 2026-12-12 | `4c192d585` | build(rust): a 2.x release never moves latest; 2.Y and 2 follow the highest release of their line |
+| 2026-12-12 | `d143ec227` | docs(rust): dashboard — the Rust images and the v2 release pipeline |
 | 2026-12-12 | `c9aca3944` | feat(rust): images for the control plane and the agent, started in CI; a signed v2 release pipeline |
 | 2026-12-11 | `819224b89` | docs(rust): dashboard — the issues' tool, page and complete exports |
 | 2026-12-11 | `306b27b98` | feat(rust): the tool on every issue, a fuller issue page, complete exports of a target |
@@ -341,25 +363,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-11 | `135280a24` | fix(rust): a write refused by MySQL 1615 is run again, through one helper |
 | 2026-12-11 | `3601bc228` | docs(rust): dashboard — AUDIT_READER, the MySQL 1615 instability explained |
 | 2026-12-11 | `432dd48ab` | feat(rust): AUDIT_READER, a role that reads the audit log and nothing else |
-| 2026-12-11 | `94fb5f439` | docs(rust): dashboard — git:// refused, breached passwords, the audited second-factor reset |
-| 2026-12-11 | `d5f3995f5` | feat(rust): git:// refused past loopback, breached passwords checked offline, an audited second-factor reset |
-| 2026-12-11 | `161af697b` | docs(rust): dashboard — the reviews' leftovers |
-| 2026-12-11 | `751fb0252` | fix(rust): stored vocabularies compared as types, the API key list paged in SQL, test databases named per run |
-| 2026-12-11 | `1cc125791` | docs(rust): dashboard — wave 4 done |
-| 2026-12-11 | `297dd38c1` | fix(rust): the second architecture review — detached work bounded and drained, an outage never a wrong code, target lists paged in SQL |
-| 2026-12-10 | `b186d7883` | docs(rust): dashboard — the second architecture review and wave 4 |
-| 2026-12-10 | `0357bbab5` | docs(rust): dashboard — wave 3 done |
-| 2026-12-10 | `6fb6e8ba1` | refactor(rust): the domain's modules form a DAG, and vectispire-kernel lies beneath it |
-| 2026-12-10 | `bce355b62` | docs(rust): dashboard — wave 3, first part |
-| 2026-12-10 | `594d9840e` | refactor(rust): vectispire-scanning out of the agent, the checklists' application layer, paging in storage, AppState built once |
-| 2026-12-10 | `97d2b1a49` | docs(rust): dashboard — wave 2 of the architecture review done |
-| 2026-12-10 | `4bddeb883` | feat(rust): sqlx 0.9 and one version per crate, one Jackson writer, a second factor replaced on proof of the current one |
-| 2026-12-10 | `b6545c778` | docs(rust): dashboard — Secret, typed vocabularies, golden JSONL |
-| 2026-12-10 | `3b3495834` | refactor(rust): one Secret type, opened plaintext wiped, stored vocabularies typed, the JVM's golden values as JSONL |
-| 2026-12-10 | `decd7601c` | docs(rust): dashboard — parity golden values to JSONL, in progress |
-| 2026-12-10 | `8ce114d75` | docs(rust): dashboard — the dind sidecar |
-| 2026-12-10 | `c4f9382f5` | docs(rust): dashboard — the 09/12 decisions done |
-| 2026-12-10 | `9f4bba4ad` | docs(rust): dashboard — wave 2, first half |
-| 2026-12-10 | `4f803ef86` | feat(rust): ClamAV on every upload, a second factor for administrators, my sessions, TLS to the agent in compose |
-| 2026-12-10 | `56ef77eb9` | docs(rust): dashboard — wave 1 of the architecture review done |
 <!-- /generated:commits -->
