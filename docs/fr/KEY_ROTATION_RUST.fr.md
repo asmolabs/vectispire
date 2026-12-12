@@ -89,7 +89,9 @@ redémarrez les instances. Le démarrage ne nomme plus aucun magasin, et `/actua
 
 **Gardez l'ancienne clé avec les sauvegardes faites avant la rotation**, aussi longtemps qu'elles sont conservées :
 une base restaurée depuis l'une d'elles contient des valeurs que seule l'ancienne clé ouvre. Restaurée, elle
-demande l'ancienne clé dans `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS` et un nouveau `vectispire reseal-secrets`.
+demande l'ancienne clé dans `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS` et un nouveau `vectispire reseal-secrets`. Gardée
+dans votre coffre à secrets, jamais dans la sauvegarde : [`BACKUP_AND_RESTORE_RUST.fr.md`](BACKUP_AND_RESTORE_RUST.fr.md)
+dit quoi garder séparé, et ce que fait une restauration sans elle.
 
 ### Ce qu'elle ne touche pas
 

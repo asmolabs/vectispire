@@ -32,6 +32,11 @@ supprimez, la base Java reste exactement telle que Java l'a laissée.
 2. **Sauvegardez** la base, le miroir d'audit et — séparément — la clé, comme le décrit
    [`BACKUP_AND_RESTORE.fr.md`](BACKUP_AND_RESTORE.fr.md). Cette sauvegarde est votre chemin de retour.
 
+Une fois Vectispire 2 en service, ses propres sauvegardes — sa base, `ENCRYPTION_KEY` et les clés précédentes gardées à
+part, le miroir d'audit, ce qui vit dans Vault — et leur restauration sont décrites dans
+[`BACKUP_AND_RESTORE_RUST.fr.md`](BACKUP_AND_RESTORE_RUST.fr.md), exercées à chaque push par
+`vectispire-rust/scripts/restore-drill.sh`.
+
 ## 3. Convertir
 
 ```bash

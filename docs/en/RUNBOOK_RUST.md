@@ -4,7 +4,7 @@ For whoever is on call for a Vectispire 2 installation. It says how to start and
 variables it needs, what each probe judges, what a `503` means, and — one sheet each — what to do for the
 failures already met: Vault, ClamAV, the database, MySQL's error 1615, a full disk, an agent that claims
 nothing. To convert a Java installation, see [`SWITCH_TO_RUST.md`](SWITCH_TO_RUST.md); for backups and the
-encryption key, [`BACKUP_AND_RESTORE.md`](BACKUP_AND_RESTORE.md) and [`KEY_ROTATION.md`](KEY_ROTATION.md).
+encryption key, [`BACKUP_AND_RESTORE_RUST.md`](BACKUP_AND_RESTORE_RUST.md) and [`KEY_ROTATION_RUST.md`](KEY_ROTATION_RUST.md).
 
 **How this page was written.** Every statement was read in the code or the configuration, and the file
 is named beside it (paths from the repository's root). What could not be found is said as such, and the
@@ -354,8 +354,10 @@ docker compose exec control-plane vectispire probe; echo $?   # 0 up, 1 down
   under the owner's account, which applies what is missing, then start (`SWITCH_TO_RUST.md`, "Upgrading"). Exit status `1` is a failed
   connection or migration, `2` a refused setting.
 - A migration that **failed half-way**: do not edit the history table. Restore the backup taken before the upgrade
-  ([`BACKUP_AND_RESTORE.md`](BACKUP_AND_RESTORE.md)) and report the migration's name and the log.
-- The audit chain is in the database; a restore must bring the audit mirror file back with it (`VECTISPIRE_AUDIT_MIRROR`).
+  ([`BACKUP_AND_RESTORE_RUST.md`](BACKUP_AND_RESTORE_RUST.md)) and report the migration's name and the log.
+- The audit chain is in the database; a restore brings back the database **with the keys of the backup's day** and **leaves the live audit
+  mirror in place** (`VECTISPIRE_AUDIT_MIRROR`): restored together, the mirror and the table agree by construction and what the restore lost
+  leaves no trace ([`BACKUP_AND_RESTORE_RUST.md`](BACKUP_AND_RESTORE_RUST.md#4-checking-a-restore)).
 
 ### 4.4 MySQL error 1615 under a table-definition cache that is too small
 
@@ -411,7 +413,7 @@ docker compose logs control-plane | grep -E 'could not be mirrored|No space left
 **Remedy.** Free space on the volume first (`docker image prune`, old images, rotated logs), then restart whatever stopped. Entries that
 failed to mirror while the disk was full **are not re-written** (the code logs and moves on: I found no replay), so after such an
 incident keep the log lines with their entry ids and verify the audit chain afterwards; and take a fresh backup of the database and the mirror
-([`BACKUP_AND_RESTORE.md`](BACKUP_AND_RESTORE.md)). On the MySQL volume itself, do not delete files from the data directory by hand.
+([`BACKUP_AND_RESTORE_RUST.md`](BACKUP_AND_RESTORE_RUST.md)). On the MySQL volume itself, do not delete files from the data directory by hand.
 
 ### 4.6 An agent that claims nothing
 

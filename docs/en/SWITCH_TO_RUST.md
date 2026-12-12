@@ -30,6 +30,10 @@ the Java database stays exactly as Java left it.
 2. **Back up** the database, the audit mirror and — separately — the key, as
    [`BACKUP_AND_RESTORE.md`](BACKUP_AND_RESTORE.md) describes. This backup is your way back.
 
+Once Vectispire 2 runs, its own backups — its database, `ENCRYPTION_KEY` and the previous keys kept apart, the
+audit mirror, what lives in Vault — and their restore are [`BACKUP_AND_RESTORE_RUST.md`](BACKUP_AND_RESTORE_RUST.md),
+exercised on every push by `vectispire-rust/scripts/restore-drill.sh`.
+
 ## 3. Convert
 
 ```bash
