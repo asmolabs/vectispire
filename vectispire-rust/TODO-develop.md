@@ -249,8 +249,11 @@ exacts de PwC**, qui disent par où commencer.
       pas de compose Rust).
 
 **Qualité perçue**
-- [ ] Un test de charge : backlog de 100 000 issues (liste, filtres, exports à `MAX_EXPORTED`), 50 agents en
-      attente longue, temps de réponse cibles écrits.
+- [x] Un test de charge : backlog de 100 000 issues (liste, filtres, exports à `MAX_EXPORTED`), 50 agents en
+      attente longue, temps de réponse cibles écrits. — harnais `vectispire-rust/load/` (SQL + k6, rejouable,
+      hors CI) ; cibles et mesures `docs/{en,fr}/LOAD_TEST_RUST*` ; corrigés : tri du backlog indexé (V7
+      `severity_rank`), rescorage EPSS par page, violations du tableau de bord bornées ; restent : total des
+      listes filtrées, postures recalculées à chaque accueil, délestage trop tardif et attente d'agent comptée.
 - [ ] Accessibilité au-delà des contrastes : navigation au clavier et lecteur d'écran vérifiés (axe-core
       dans le job navigateur), objectif WCAG 2.1 AA.
 - [x] Données personnelles : ce que l'outil garde sur les personnes (noms, adresses, journal d'audit), combien
