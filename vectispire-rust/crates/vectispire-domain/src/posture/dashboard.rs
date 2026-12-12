@@ -32,8 +32,17 @@ pub struct Posture {
     pub overdue_count: i64,
 }
 
-/// A target that fails its policy, with the violations the gate names — so there is something to act
-/// on from the home page.
+/// How many of a failing target's violations the home page carries — the first ones, in the gate's order.
+/// The rest are counted (`violationCount`) and listed on the target's own security card.
+///
+/// It carried every one: the 2.0 load test's monorepo fails its policy on 18,000 open issues, and the
+/// dashboard — every account's first screen — answered 2.6 MB in 274 ms at the median (1.3 s at worst)
+/// and drew a list item per violation. The page is there to say *what to act on first*, not to be the
+/// backlog; the security screen and the issues list are, and are paged.
+pub const DASHBOARD_VIOLATIONS: usize = 10;
+
+/// A target that fails its policy, with the first violations the gate names — so there is something to act
+/// on from the home page — and how many it names in all.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
@@ -42,7 +51,10 @@ pub struct FailingTarget {
     pub target_id: i64,
     pub name: String,
     pub observed: bool,
+    /// The first [`DASHBOARD_VIOLATIONS`], in the gate's order.
     pub violations: Vec<ViolationView>,
+    /// Every violation the gate names for the target, those not carried included.
+    pub violation_count: usize,
 }
 
 impl From<&TargetPosture> for FailingTarget {
@@ -56,8 +68,10 @@ impl From<&TargetPosture> for FailingTarget {
                 .verdict
                 .violations
                 .iter()
+                .take(DASHBOARD_VIOLATIONS)
                 .map(ViolationView::from)
                 .collect(),
+            violation_count: p.verdict.violations.len(),
         }
     }
 }
@@ -161,5 +175,67 @@ impl From<DashboardReads<'_>> for DashboardOverview {
                 .map(|scan| RecentScan::of(scan, reads.names))
                 .collect(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DASHBOARD_VIOLATIONS, FailingTarget};
+    use crate::compliance::summary::TargetPosture;
+    use crate::gate::{self, GateRule, GateVerdict, RequestedPolicy, ResolveFor, Violation};
+    use crate::issue::Severity;
+    use crate::scan::ScanStatus;
+    use crate::target::ScanTarget;
+    use std::collections::BTreeMap;
+    use vectispire_kernel::ids::RepositoryId;
+
+    fn failing(violations: usize) -> TargetPosture {
+        let verdict = GateVerdict {
+            passed: false,
+            violations: (0..violations)
+                .map(|n| Violation {
+                    rule: GateRule::Severity,
+                    issue_id: Some(i64::try_from(n).unwrap_or(i64::MAX)),
+                    identifier: Some(format!("CVE-2026-{n:05}")),
+                    severity: Some(Severity::High),
+                    package_name: None,
+                    fix_versions: None,
+                    reason: "severity high >= threshold high".to_owned(),
+                })
+                .collect(),
+            evaluated: violations,
+            counts_by_severity: BTreeMap::new(),
+        };
+        TargetPosture {
+            target: ScanTarget::Repository(RepositoryId(1)),
+            name: "monorepo".to_owned(),
+            observation: gate::Observation::of(Some(ScanStatus::Completed)),
+            last_scan: None,
+            passed: false,
+            verdict,
+            policy: gate::resolve(None, None, &RequestedPolicy::default(), ResolveFor::Target),
+        }
+    }
+
+    /// The home page carries the first violations and the count — the load test's monorepo, failing on
+    /// 18,000 issues, made it a 2.6 MB answer drawing a list item per violation.
+    #[test]
+    fn a_failing_target_carries_its_first_violations_and_counts_them_all() {
+        let row = FailingTarget::from(&failing(18_000));
+        assert_eq!(row.violations.len(), DASHBOARD_VIOLATIONS);
+        assert_eq!(row.violation_count, 18_000);
+        assert_eq!(
+            row.violations[0].issue_id,
+            Some(0),
+            "the gate's order, from its first"
+        );
+        assert_eq!(row.violations[DASHBOARD_VIOLATIONS - 1].issue_id, Some(9));
+
+        let few = FailingTarget::from(&failing(3));
+        assert_eq!(
+            (few.violations.len(), few.violation_count),
+            (3, 3),
+            "under the bound: all of them"
+        );
     }
 }

@@ -279,15 +279,23 @@ fn lifetime(f: &mut Filters, lifetime: &Lifetime) {
     }
 }
 
-/// Severity's declaration order, unknown values last — `IssueOrdering.MOST_SEVERE_FIRST`.
-fn severity_rank() -> String {
+/// Severity's declaration order, unknown values last — `IssueOrdering.MOST_SEVERE_FIRST`. Read from
+/// `t_issue.severity_rank`, the stored column V7 generates from this very expression, so that the backlog's
+/// order is an index's (`idx_issue_state_rank_seen`) instead of a sort of every matching row per page — the
+/// load test's first finding. [`severity_rank_expression`] is what the migration must spell.
+const SEVERITY_RANK: &str = "i.severity_rank";
+
+/// The expression V7 stores in `severity_rank`, from [`Severity::ALL`]: `tests::v7_ranks_severities_in_their_order`
+/// holds the migration's text to it, so a severity added to the domain cannot sort in the wrong place silently.
+#[cfg(test)]
+fn severity_rank_expression() -> String {
     let arms: Vec<String> = Severity::ALL
         .iter()
         .enumerate()
         .map(|(rank, s)| format!("when '{}' then {rank}", s.wire_name()))
         .collect();
     format!(
-        "case i.severity {} else {} end",
+        "case severity {} else {} end",
         arms.join(" "),
         Severity::ALL.len()
     )
@@ -438,9 +446,8 @@ pub async fn page(
         let f = filters(query, visible, &overdue_before, &flag_of);
         let clause = f.clause();
         let page_sql = format!(
-            "{} {clause} order by ({}) asc, i.last_seen_at desc, i.id desc limit ? offset ?",
-            select_issue(&flag_of),
-            severity_rank()
+            "{} {clause} order by {SEVERITY_RANK} asc, i.last_seen_at desc, i.id desc limit ? offset ?",
+            select_issue(&flag_of)
         );
         let page_text = engine.sql(&page_sql);
         let rows = bind_values!(sqlx::query_as::<_, IssueRow>(&page_text), &f.values)
@@ -637,9 +644,8 @@ pub async fn of_target(
             ""
         };
         let sql = format!(
-            "{} where {column} = ?{state_clause} order by ({}) asc, i.id asc limit ?",
-            select_issue(&flag_of),
-            severity_rank()
+            "{} where {column} = ?{state_clause} order by {SEVERITY_RANK} asc, i.id asc limit ?",
+            select_issue(&flag_of)
         );
         let sql = engine.sql(&sql);
         let mut query = sqlx::query_as::<_, IssueRow>(&sql).bind(target.id());
@@ -727,4 +733,32 @@ pub async fn decisions(db: &Database, issue_id: i64) -> Result<Vec<TriageDecisio
         .await?
     });
     Ok(rows.into_iter().map(TriageDecision::from).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::severity_rank_expression;
+
+    /// The stored rank is the order the backlog promises: V7's generated expression is the one built from
+    /// `Severity::ALL`, character for character once the whitespace is folded. A severity added, renamed or
+    /// moved in the domain fails here until a migration regenerates the column.
+    #[test]
+    fn v7_ranks_severities_in_their_order() {
+        let migration = include_str!("../schema/common/V7__issue_severity_rank.sql");
+        let statements: String = migration
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("--"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let folded = statements.split_whitespace().collect::<Vec<_>>().join(" ");
+        let expected = format!(
+            "alter table t_issue add column severity_rank integer generated always as ({}) stored;",
+            severity_rank_expression()
+        );
+        assert!(
+            folded.contains(&expected),
+            "V7 must store `{}`; it reads:\n{folded}",
+            severity_rank_expression()
+        );
+    }
 }
