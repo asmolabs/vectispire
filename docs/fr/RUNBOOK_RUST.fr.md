@@ -432,7 +432,4 @@ Rencontrés en écrivant cette page. Dans chacun, le code a raison.
 1. **`ENCRYPTION_KEY` n'est pas exigée par le démarrage Rust** — il avertit. `docker-compose.yml` la rend obligatoire (`:?`), règle plus sûre ; pour un démarrage Rust hors de ce
    fichier, rien n'arrête une instance sans clé.
 2. **`VECTISPIRE_DB_URL` a une valeur par défaut** (`localhost:3306`, celle de Java) : une variable manquante devient une erreur de connexion plutôt qu'une erreur de configuration.
-3. **La taille du pool est fixée à 16** (`config.rs` : `database_connections: 16`) — je n'ai trouvé aucune variable d'environnement pour elle, bien que la TODO range « pool SQL »
-   parmi les métriques à écrire.
-4. **Pas d'endpoint de métriques.** La seule introspection est les trois sondes et `/actuator/encryption` (administrateur seul) ; `vectispire-rust/TODO-develop.md` range les
-   métriques Prometheus parmi ce qui n'est pas fait.
+3. **La taille du pool est fixée à 16** (`config.rs` : `database_connections: 16`) — je n'ai trouvé aucune variable d'environnement pour elle.
