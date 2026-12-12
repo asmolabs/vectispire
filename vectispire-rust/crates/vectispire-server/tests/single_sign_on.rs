@@ -1706,6 +1706,13 @@ fn the_provider_s_ca_is_read_at_the_start_and_refused_in_its_words() {
             ),
             ("VECTISPIRE_OIDC_CLIENT_ID", "vectispire"),
             ("VECTISPIRE_PUBLIC_URL", "https://vectispire.example"),
+            // Required since a start refuses to guess its database or to serve without a key that seals; the
+            // provider's CA is what is read here.
+            ("VECTISPIRE_DB_URL", "jdbc:mysql://db:3306/vectispire"),
+            (
+                "ENCRYPTION_KEY",
+                "QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=",
+            ),
         ];
         vars.extend_from_slice(extra);
         vectispire_server::config::Config::from_lookup(

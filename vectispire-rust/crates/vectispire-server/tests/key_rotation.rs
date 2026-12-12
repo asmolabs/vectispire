@@ -191,7 +191,15 @@ async fn a_rotation_moves_every_value_under_the_new_key_and_leaves_what_no_key_o
     // Again: nothing left to move, nothing audited; the old key gone changes nothing.
     let again = app.run(&[("ENCRYPTION_KEY", material(2))], &[]);
     assert_eq!(again.status.code(), Some(3), "{again:?}");
-    assert!(!said(&again).contains("re-sealed,"), "{}", said(&again));
+    // Every store says "0 re-sealed" — the value no key opens is named again, and moves no more than before.
+    let again_said = said(&again);
+    assert!(
+        again_said
+            .lines()
+            .filter(|line| line.contains(" re-sealed,"))
+            .all(|line| line.contains(": 0 re-sealed,")),
+        "{again_said}"
+    );
     assert_eq!(
         audit::all_in_chain_order(&app.db)
             .await
