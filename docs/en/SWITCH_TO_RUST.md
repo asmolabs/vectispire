@@ -112,6 +112,11 @@ docker build -f vectispire-rust/Dockerfile.agent -t vectispire-agent:2 .
 Both run as 1000:1000, as Java's images do, and carry `git` and `ssh`: Vectispire 2 clones with them, where Java
 used JGit. The control plane's health check is the binary itself (`vectispire probe`).
 
+Published, they keep the names `vectispire` and `vectispire-agent`, tagged with their version (`2.0.0`) and their
+line (`2.0`, `2`), each moved only to the highest release of its line. **`latest` stays on Vectispire 1**: an
+installation following it does not switch without deciding to. Once converted, replace `latest` with `2`, or better
+with the release's digest.
+
 **Verifying a release.** Each `v2.*` release publishes both images on `ghcr.io`, signed by their digest, with a
 CycloneDX SBOM and build provenance attested; the Linux binaries and the SBOMs are attached to the release with a
 Sigstore bundle each. Everything is signed by one identity, the release workflow at that tag — check it before

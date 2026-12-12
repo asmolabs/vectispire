@@ -189,7 +189,8 @@ exacts de PwC**, qui disent par où commencer.
 - [x] Un pipeline de release Rust (`c9aca3944`) : `release-rust.yml` sur `v2.*` (`release.yml` garde `v0.*` et
       `v1.*`), tag = version du workspace, pas de migration dans un correctif, images démarrées avant d'être
       poussées, signées par digest, SBOM et provenance attestés, binaires joints, notes 2.0.0 fr et en. **Jamais
-      exécuté** (rien n'est poussé) ; noms d'images gardés (`vectispire`, `vectispire-agent`, `latest` passe à 2.0).
+      exécuté** (rien n'est poussé) ; noms d'images gardés (`vectispire`, `vectispire-agent`) ; **`latest` reste sur la 1.0** (décidé le 12/12/2026),
+      la 2 publiée sous `2.Y.Z`, `2.Y` et `2`, chacune déplacée seulement vers la plus haute release de sa ligne.
 - [ ] Le compose et le chart Helm sur les images Rust (`JDK_JAVA_OPTIONS` → `TMPDIR`/`HOME`, sonde
       `vectispire probe`), puis une vraie analyse à travers le compose (`scripts/composition-scan-check.sh`).
 - [ ] Un 500 intermittent de `POST /api/v1/auth/change-password` vu une fois sur MySQL 8.4 sous charge

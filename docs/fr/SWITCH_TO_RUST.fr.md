@@ -105,6 +105,11 @@ Toutes deux tournent en 1000:1000, comme les images Java, et contiennent `git` e
 eux, là où Java utilisait JGit. La sonde de santé du plan de contrôle est le binaire lui-même
 (`vectispire probe`).
 
+Publiées, elles gardent les noms `vectispire` et `vectispire-agent`, étiquetées par leur version (`2.0.0`) et par
+leur ligne (`2.0`, `2`), chacune déplacée seulement vers la plus haute release de sa ligne. **`latest` reste sur
+Vectispire 1** : une installation qui la suit ne bascule pas sans l'avoir décidé. Après la conversion, remplacez
+`latest` par `2`, ou mieux par le digest de la release.
+
 **Vérifier une release.** Chaque release `v2.*` publie les deux images sur `ghcr.io`, signées par leur digest,
 avec un SBOM CycloneDX et la provenance du build attestés ; les binaires Linux et les SBOM sont joints à la release,
 chacun avec son bundle Sigstore. Tout est signé par une seule identité, le workflow de release à ce tag — vérifiez-la

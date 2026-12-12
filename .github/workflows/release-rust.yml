@@ -32,6 +32,8 @@ jobs:
     timeout-minutes: 120
     permissions:
       contents: read
+    outputs:
+      rolling: ${{ steps.rolling.outputs.tags }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -71,6 +73,29 @@ jobs:
             git diff --name-status "refs/tags/$base" HEAD -- vectispire-rust/crates/vectispire-storage/schema/
             exit 1
           fi
+
+      # **`latest` is never moved by a 2.x release.** It stays on Java's 1.0 final: an installation pulling `latest`
+      # would otherwise switch to 2 without having decided to — refused on its Java database until somebody runs
+      # `vectispire migrate`, its Java agent replaced by one never tried against a Java control plane, and its
+      # signature verified against `release.yml`'s identity failing as an attack would. Who follows 2 follows `2`
+      # or `2.Y`: each moves only to the highest release of its line, so a patch of an older minor leaves `2` alone.
+      - name: the rolling tags this release moves
+        id: rolling
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          case "$version" in *-*) echo "tags=" >> "$GITHUB_OUTPUT"; echo "$TAG is a candidate: no rolling tag."; exit 0 ;; esac
+          minor="${version%.*}"
+          released="$(git ls-remote --tags --refs origin 'refs/tags/v2.*' | sed -n 's|.*refs/tags/v||p' | grep -Ev -- '-')" \
+            || { echo "::error::the released v2 tags could not be listed: no rolling tag is moved blind."; exit 1; }
+          highest() { { printf '%s\n' "$released"; echo "$version"; } | grep -E "^$1" | sort -V | tail -1; }
+          tags=
+          [ "$(highest "${minor//./\\.}\\.")" = "$version" ] && tags="$minor"
+          [ "$(highest '2\.')" = "$version" ] && tags="$tags 2"
+          echo "tags=${tags# }" >> "$GITHUB_OUTPUT"
+          echo "$TAG moves: ${tags:-no rolling tag}"
 
       - name: the images, built cold
         env:
@@ -178,6 +203,7 @@ jobs:
       - name: name what is published
         env:
           NAMESPACE: ghcr.io/${{ github.repository_owner }}
+          ROLLING: ${{ needs.build.outputs.rolling }}
         run: |
           # Named before any bundle exists beside them: a glob taken later would catch the bundles too.
           for file in vectispire-agent-*-linux-*; do AGENT_BIN="$file"; done
@@ -186,13 +212,11 @@ jobs:
           done
           VERSION="${CORE_BIN#vectispire-}"
           VERSION="${VERSION%-linux-*}"
-          # `latest` moves on a release, never on a candidate.
-          case "$VERSION" in *-*) MOVES_LATEST=false ;; *) MOVES_LATEST=true ;; esac
           {
             echo "CORE_BIN=$CORE_BIN"
             echo "AGENT_BIN=$AGENT_BIN"
             echo "VERSION=$VERSION"
-            echo "MOVES_LATEST=$MOVES_LATEST"
+            echo "ROLLING=$ROLLING"
             echo "NAMESPACE=$(echo "$NAMESPACE" | tr '[:upper:]' '[:lower:]')"
             echo "IDENTITY=https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release-rust.yml@${GITHUB_REF}"
           } >> "$GITHUB_ENV"
@@ -225,10 +249,11 @@ jobs:
             name="${pair%%:*}" slot="${pair##*:}"
             docker load --input "$name-image.tar"
             docker push "$NAMESPACE/$name:$VERSION"
-            if [ "$MOVES_LATEST" = true ]; then
-              docker tag "$NAMESPACE/$name:$VERSION" "$NAMESPACE/$name:latest"
-              docker push "$NAMESPACE/$name:latest"
-            fi
+            # Never `latest` (the build job says why).
+            for moved in $ROLLING; do
+              docker tag "$NAMESPACE/$name:$VERSION" "$NAMESPACE/$name:$moved"
+              docker push "$NAMESPACE/$name:$moved"
+            done
             digest="$(docker buildx imagetools inspect "$NAMESPACE/$name:$VERSION" --format '{{.Manifest.Digest}}')"
             cosign sign --yes "$NAMESPACE/$name@$digest"
             cosign verify --certificate-identity "$IDENTITY" \
@@ -288,7 +313,9 @@ jobs:
         run: |
           prerelease=
           case "$VERSION" in *-*) prerelease=--prerelease ;; esac
-          if [ "$MOVES_LATEST" = true ]; then tagged="\`$VERSION\` and \`latest\`"; else tagged="\`$VERSION\` only — a candidate does not move \`latest\`"; fi
+          tagged="\`$VERSION\`"
+          for moved in $ROLLING; do tagged="$tagged, \`$moved\`"; done
+          tagged="$tagged — never \`latest\`, which stays on Vectispire 1"
           {
             cat RELEASE-NOTES.en.md
             printf '\n---\n\n'
