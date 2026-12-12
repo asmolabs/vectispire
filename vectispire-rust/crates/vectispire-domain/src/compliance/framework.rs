@@ -36,6 +36,7 @@ wire_enum! {
 
 /// A requirement of a framework, as the summary sends it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ComplianceControl {
     pub id: Cow<'static, str>,
     pub name: Cow<'static, str>,

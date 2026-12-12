@@ -85,6 +85,7 @@ impl DiscoveryReason {
 
 /// A namespace the token could not read, and why; `path` `None` for namespaces a forge withheld unnamed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct UnreadableNamespace {
     pub path: Option<String>,
@@ -149,6 +150,7 @@ impl UnreadableNamespace {
 
 /// One discovery as a route shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ForgeDiscoveryView {
     pub id: i64,
@@ -176,6 +178,7 @@ pub struct ForgeDiscoveryView {
 
 /// One repository of a connection's snapshot.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ForgeRepositoryView {
     pub id: i64,
@@ -207,6 +210,7 @@ pub struct ForgeRepositoryView {
 
 /// One page of a run's repositories.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct RepositoryPage {
     pub items: Vec<ForgeRepositoryView>,

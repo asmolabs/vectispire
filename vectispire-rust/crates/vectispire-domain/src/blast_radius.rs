@@ -65,6 +65,7 @@ wire_enum! {
 }
 
 wire_enum! {
+    #[cfg_attr(feature = "schema", schemars(rename = "BlastRadiusNodeType"))]
     pub enum NodeType {
         Target => "TARGET",
         Package => "PACKAGE",
@@ -100,6 +101,7 @@ pub struct GraphRow {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct TargetImpact {
     pub target_id: i64,
@@ -118,6 +120,7 @@ pub struct TargetImpact {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct GraphNode {
     pub id: String,
@@ -132,6 +135,7 @@ pub struct GraphNode {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct GraphEdge {
     pub source: String,
@@ -140,6 +144,7 @@ pub struct GraphEdge {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct DependencyGraph {
     pub nodes: Vec<GraphNode>,
@@ -147,6 +152,7 @@ pub struct DependencyGraph {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct BlastRadiusReport {
     pub query: String,
@@ -367,6 +373,7 @@ pub struct PackageImpact {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct TopImpactPackage {
     pub package_name: String,

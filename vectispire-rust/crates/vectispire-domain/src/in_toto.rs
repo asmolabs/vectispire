@@ -21,6 +21,7 @@ const BUILDER_ID: &str = "https://github.com/asmolabs/vectispire";
 
 /// The statement, as Jackson writes Java's record: `_type` first, `null`s written.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct InTotoStatement {
     #[serde(rename = "_type")]
@@ -31,6 +32,7 @@ pub struct InTotoStatement {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Subject {
     pub name: String,
     pub digest: BTreeMap<String, String>,
@@ -38,6 +40,7 @@ pub struct Subject {
 
 /// `policy`: `None` when no verdict was recorded in the scan's window — the gate was not asked.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Predicate {
     pub builder: Builder,
@@ -48,12 +51,14 @@ pub struct Predicate {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Builder {
     pub id: String,
     pub version: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Invocation {
     pub scan_id: Option<i64>,
@@ -65,6 +70,7 @@ pub struct Invocation {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct PolicyAssessment {
     pub gate_passed: bool,
@@ -76,6 +82,7 @@ pub struct PolicyAssessment {
 
 /// Counted in findings: `total` is every finding of the scan, never less than any category.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct FindingsSummary {
     pub critical: i64,
     pub high: i64,

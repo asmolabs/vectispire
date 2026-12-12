@@ -17,6 +17,7 @@ pub struct Filing {
 
 /// One target filed more than once, and each of its filings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct DuplicateTarget {
     /// `host/path`, the identity the URLs share — no scheme, no user part, no port.

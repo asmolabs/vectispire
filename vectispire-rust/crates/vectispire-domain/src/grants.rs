@@ -20,6 +20,7 @@ wire_enum! {
 
 /// A grant as a screen sends it: either member may be missing.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct GrantRequest {
     #[serde(default)]
     pub kind: Option<String>,
@@ -127,6 +128,7 @@ pub fn requested(body: &[Option<GrantRequest>]) -> Result<Vec<Grant>, UnknownGra
 
 /// A grant as a screen lists it, named by the server: a project is in no list the screen holds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct TargetGrant {
     pub kind: GrantKind,

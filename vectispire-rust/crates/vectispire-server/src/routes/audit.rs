@@ -19,7 +19,7 @@ const DEFAULT_LIMIT: u32 = 50;
 /// `BoundedText.SEARCH_MAX`: a search term past it is refused in words, never cut.
 const SEARCH_MAX: usize = 200;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct PageQuery {
     operation_type: Option<String>,
     user_id: Option<String>,

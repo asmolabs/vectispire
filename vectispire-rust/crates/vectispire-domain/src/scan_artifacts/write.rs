@@ -46,6 +46,7 @@ impl ScanArtifacts {
 
 /// `ScanArtifacts`.
 #[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 struct Body<'a> {
     sbom: Option<&'a Value>,
@@ -83,6 +84,7 @@ impl<'a> From<&'a ScanArtifacts> for Body<'a> {
 
 /// `ProjectManifest.Project`.
 #[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 struct ProjectRecord<'a> {
     #[serde(rename = "type")]
     kind: Option<&'a str>,
@@ -99,6 +101,7 @@ impl<'a> From<&'a Project> for ProjectRecord<'a> {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 struct DependencyRecord<'a> {
     identifier: Option<&'a str>,
@@ -129,6 +132,7 @@ impl<'a> From<&'a DependencyFinding> for DependencyRecord<'a> {
 /// `suppressedInSource` is Rust's own member, which the Java agent never wrote: written only when
 /// present, so a finding without one is the same bytes as before it existed.
 #[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 struct SecretRecord<'a> {
     rule: Option<&'a str>,
@@ -154,6 +158,7 @@ impl<'a> From<&'a SecretFinding> for SecretRecord<'a> {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 struct IacRecord<'a> {
     check_id: Option<&'a str>,
@@ -181,6 +186,7 @@ impl<'a> From<&'a IacFinding> for IacRecord<'a> {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 struct SastRecord<'a> {
     rule_id: Option<&'a str>,
@@ -212,6 +218,7 @@ impl<'a> From<&'a SastFinding> for SastRecord<'a> {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 struct SarifRecord<'a> {
     rule_id: Option<&'a str>,
@@ -234,6 +241,7 @@ impl<'a> From<&'a SarifFinding> for SarifRecord<'a> {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 struct EndpointRecord<'a> {
     method: Option<&'a str>,
@@ -272,6 +280,7 @@ impl<'a> From<&'a ApiEndpoint> for EndpointRecord<'a> {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 struct ContractRecord<'a> {
     contract_path: Option<&'a str>,
@@ -296,6 +305,7 @@ impl<'a> From<&'a ApiContract> for ContractRecord<'a> {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 struct FailureRecord<'a> {
     step: Option<&'a str>,
     reason: Option<&'a str>,
@@ -313,6 +323,7 @@ impl<'a> From<&'a Failure> for FailureRecord<'a> {
 /// `@JsonTypeInfo(property = "state")`: the discriminator first, then the record's components — what
 /// serde's internally tagged enum writes.
 #[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "state", rename_all = "snake_case")]
 enum PluginRecord<'a> {
     #[serde(rename_all = "camelCase")]

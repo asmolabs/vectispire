@@ -20,6 +20,7 @@ pub const CONTEXT: &str = "https://openvex.dev/ns/v0.2.0";
 
 /// Written whole, `role` included when absent: Java's record carries no `NON_NULL`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct OpenVexDocument {
     #[serde(rename = "@context")]
     pub context: &'static str,
@@ -43,6 +44,7 @@ wire_enum! {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Statement {
     pub vulnerability: BTreeMap<&'static str, String>,
     pub products: Vec<Product>,
@@ -60,6 +62,7 @@ pub struct Statement {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Product {
     #[serde(rename = "@id")]
     pub id: String,

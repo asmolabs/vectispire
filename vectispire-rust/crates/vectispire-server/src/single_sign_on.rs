@@ -539,7 +539,7 @@ fn first<'a>(query: &'a [(String, String)], name: &str) -> Option<&'a str> {
         .map(|(_, value)| value.as_str())
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, schemars::JsonSchema)]
 struct TokenResponse {
     #[serde(default)]
     access_token: Option<String>,

@@ -287,6 +287,7 @@ pub const fn policy_of(internal: bool) -> Policy {
 
 /// `POST /api/v1/forge-connections`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ForgeConnectionRequest {
     #[serde(default)]
@@ -307,6 +308,7 @@ pub struct ForgeConnectionRequest {
 
 /// `PATCH /api/v1/forge-connections/{id}`: an absent member keeps what is stored.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ForgeConnectionChange {
     #[serde(default)]
@@ -320,6 +322,7 @@ pub struct ForgeConnectionChange {
 
 /// `PUT /api/v1/forge-connections/{id}/token`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ForgeTokenReplacement {
     #[serde(default)]
@@ -777,6 +780,7 @@ wire_enum! {
 
 /// A connection as the screen shows it — **never its token**.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ForgeConnectionView {
     pub id: uuid::Uuid,

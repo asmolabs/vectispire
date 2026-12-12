@@ -72,6 +72,7 @@ fn bounded(requested: i32) -> Result<i32, AgentInputError> {
 /// member is optional, so Java's `credentials_mode` read as absent declared a `local` agent where a `delegated`
 /// one was asked for — and the managed key it was declared for was then never handed to it.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DeclareRequest {
     #[serde(default)]
@@ -133,6 +134,7 @@ impl TryFrom<&DeclareRequest> for Declaration {
 /// enable toggle sends only `enabled`. An unknown member is refused: read as absent, `max_concurrent` would
 /// leave the limit as it was and answer 200.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ChangeRequest {
     #[serde(default)]
@@ -212,6 +214,7 @@ pub fn is_online(last_seen_at: Option<Instant>, as_of: Instant) -> bool {
 
 /// One agent as the administration screen lists it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct AgentSummary {
     pub id: uuid::Uuid,
@@ -241,6 +244,7 @@ pub struct AgentSummary {
 
 /// A declared agent, with **the only occurrence of its key in the clear**.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct DeclaredAgent {
     pub id: uuid::Uuid,
@@ -252,6 +256,7 @@ pub struct DeclaredAgent {
 /// to remove the one pinned. **An unknown member is refused**: absent means "remove", so Java's
 /// `{"public_key": "generate"}` read leniently took the agent's key away and answered 200.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SigningKeyRequest {
     #[serde(default)]
@@ -260,6 +265,7 @@ pub struct SigningKeyRequest {
 
 /// What pinning did; `private_key` only when the pair was generated here — shown once.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct PinnedSigningKey {
     pub id: uuid::Uuid,

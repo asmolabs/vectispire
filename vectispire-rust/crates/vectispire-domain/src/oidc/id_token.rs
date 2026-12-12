@@ -16,6 +16,7 @@ pub const CLOCK_SKEW: Duration = Duration::seconds(60);
 /// The provider as its `/.well-known/openid-configuration` describes it — the four endpoints this client
 /// uses. Read once, and only if it names the issuer it was asked for.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ProviderMetadata {
     pub issuer: String,
     pub authorization_endpoint: String,

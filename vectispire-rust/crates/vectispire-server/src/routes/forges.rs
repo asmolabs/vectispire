@@ -578,7 +578,7 @@ pub async fn discovery(
     ))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RepositoriesQuery {
     change: Option<String>,
@@ -674,7 +674,7 @@ async fn rows(
     Ok(selection::rows(connection.kind, listed, &links, &present))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CandidatesQuery {
     archived: Option<String>,

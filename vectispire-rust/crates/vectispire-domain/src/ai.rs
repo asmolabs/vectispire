@@ -175,6 +175,7 @@ pub const fn chat_path(provider: AiProvider) -> &'static str {
 
 /// One message of an exchange.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Message {
     pub role: String,
     pub content: String,
@@ -422,6 +423,7 @@ pub fn model_advice(facts: &AdviceFacts, identifier: Option<&str>, answer: &str)
 /// `POST /api/v1/settings/ollama-test`: what the configured endpoint answers. **The URL is an
 /// administrator's to read**: a security lead gets `null` and sentences naming no host.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct EndpointCheck {
     /// The host answered at all.

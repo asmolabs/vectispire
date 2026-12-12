@@ -62,6 +62,7 @@ fn done(gesture: AccountGesture, account: &str) -> String {
 
 /// `POST /api/v1/issues/{id}/triage`, as the screen sends it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct TriageRequest {
     #[serde(default)]
@@ -77,6 +78,7 @@ pub struct TriageRequest {
 
 /// `POST /api/v1/issues/triage`: the same decision on several issues.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct BulkTriageRequest {
     #[serde(default)]

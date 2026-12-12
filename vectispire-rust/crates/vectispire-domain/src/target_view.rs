@@ -8,6 +8,7 @@ use vectispire_kernel::instant::Instant;
 
 /// A target's latest scan, as both lists carry it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct LastScan {
     pub id: i64,
@@ -18,6 +19,7 @@ pub struct LastScan {
 
 /// The schedule in force, as the server decides it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduleInForce {
     /// `manual`, `cron`, `interval` or `default`.
@@ -36,6 +38,7 @@ impl From<InForce> for ScheduleInForce {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct RepositorySummary {
     pub id: i64,
@@ -66,6 +69,7 @@ pub struct RepositorySummary {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ContainerSummary {
     pub id: i64,

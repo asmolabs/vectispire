@@ -22,6 +22,7 @@ const DEFAULT_FRESHNESS_DAYS: i64 = 30;
 
 /// How many in-scope targets carry current evidence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ScopeCoverage {
     /// The operator's count of assets in scope; zero when not declared.
@@ -36,6 +37,7 @@ pub struct ScopeCoverage {
 
 /// A target of the scope, as the screen names it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ScopeTarget {
     /// `REPOSITORY` or `CONTAINER`.
@@ -58,6 +60,7 @@ impl From<ScanTarget> for ScopeTarget {
 
 /// The scope and its coverage.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ScopeView {
     pub statement: String,
@@ -67,6 +70,7 @@ pub struct ScopeView {
 
 /// A membership to set — the screen's body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ScopeMembership {
     pub in_scope: bool,

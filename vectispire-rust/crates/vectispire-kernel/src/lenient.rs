@@ -85,6 +85,25 @@ impl<T: WireEnum> fmt::Display for Lenient<T> {
     }
 }
 
+/// The contract's shape: one of `T`'s spellings, or any other text — what `Deserialize` accepts and `Serialize`
+/// writes back. Published as `T`'s vocabulary *or* a string, so a client learns the known values without
+/// being told that the others cannot come.
+#[cfg(feature = "schema")]
+impl<T: WireEnum + schemars::JsonSchema> schemars::JsonSchema for Lenient<T> {
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        format!("Lenient_{}", T::schema_name()).into()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        let known = generator.subschema_for::<T>();
+        schemars::json_schema!({"anyOf": [known, {"type": "string"}]})
+    }
+}
+
 impl<T: WireEnum> Serialize for Lenient<T> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(self.as_str())

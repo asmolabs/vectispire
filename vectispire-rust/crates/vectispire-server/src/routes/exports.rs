@@ -35,12 +35,12 @@ use vectispire_storage::{exports as store, scans, targets};
 /// The version every document states about its producer: this build's.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct AuthorQuery {
     author: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct StateQuery {
     state: Option<String>,
 }

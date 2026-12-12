@@ -89,6 +89,7 @@ pub enum AccountRefusal {
 /// backslash. Non-ASCII letters are accepted. The address goes into a message's `To:`, where a comma or
 /// a line break is a second recipient.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(transparent)]
 pub struct Email(String);
 
@@ -188,6 +189,7 @@ fn role(typed: &str) -> Result<Role, AccountInputError> {
 
 /// `POST /api/v1/users`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct CreateAccountRequest {
     #[serde(default)]
@@ -241,6 +243,7 @@ impl NewAccount {
 
 /// `PATCH /api/v1/users/{id}`: every member optional, absent leaving it as it is.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateAccountRequest {
     #[serde(default)]
@@ -338,6 +341,7 @@ impl AdministeredAccount {
 /// An account on the administration screen. **No password hash, ever**: a hash that leaves the server
 /// is a hash to crack offline.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct AccountSummary {
     pub id: i64,
@@ -379,6 +383,7 @@ impl AccountSummary {
 /// `GET /api/v1/users`: a page, and which account is the caller's own — so the screen does not offer
 /// what the server will refuse.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct AccountListing {
     pub accounts: Vec<AccountSummary>,

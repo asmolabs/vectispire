@@ -18,12 +18,14 @@ use std::collections::BTreeMap;
 const LAYOUT_FORM: i64 = 1;
 
 #[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 struct StoredCell {
     label: String,
     value: String,
 }
 
 #[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 struct StoredLayout {
     form: i64,
@@ -39,6 +41,7 @@ struct StoredLayout {
 
 /// Somebody who wrote a draft: the account, and the name it had when it did.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct DraftAuthor {
     pub account_id: i64,
@@ -46,6 +49,7 @@ pub struct DraftAuthor {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 struct StoredPair {
     added: String,
     removed: String,

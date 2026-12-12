@@ -171,6 +171,7 @@ fn key_of(value: Option<&str>, side: &str) -> Result<ItemKey, Invalid> {
 
 /// `PUT …/pairs`: every pair the draft is to have; an empty list clears them.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PairsRequest {
     pub pairs: Option<Vec<Option<ItemPair>>>,
@@ -202,6 +203,7 @@ impl TryFrom<&PairsRequest> for Vec<ManualPair> {
 
 /// One line's requirement as a request states it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EvidenceLine {
     pub item_key: Option<String>,
@@ -211,6 +213,7 @@ pub struct EvidenceLine {
 
 /// `PUT …/evidence`: the lines whose requirement changes.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct EvidenceRequest {
     pub items: Option<Vec<Option<EvidenceLine>>>,
@@ -218,6 +221,7 @@ pub struct EvidenceRequest {
 
 /// One line's rule as a request states it: `null` unbinds it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RuleLine {
     pub item_key: Option<String>,
@@ -227,6 +231,7 @@ pub struct RuleLine {
 
 /// `PUT …/rules`: the lines whose rule changes.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct RulesRequest {
     pub items: Option<Vec<Option<RuleLine>>>,
@@ -312,6 +317,7 @@ impl TryFrom<&RulesRequest> for Vec<(String, Option<Rule>)> {
 
 /// `POST …/derive`: how the new version is known, beside its number; optional.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct DeriveRequest {
     pub label: Option<String>,
@@ -319,6 +325,7 @@ pub struct DeriveRequest {
 
 /// `POST …/publish`: the draft's revision the publisher reviewed.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PublishRequest {
     pub revision: Option<i64>,

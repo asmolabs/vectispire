@@ -63,7 +63,9 @@ impl LinkProvider {
 
 /// `POST /api/v1/issues/{id}/tickets`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "schema", schemars(rename = "TicketLinkRequest"))]
 pub struct LinkRequest {
     #[serde(default)]
     pub provider: Option<String>,
@@ -177,6 +179,7 @@ impl NewLink {
 
 /// A link as the issue's screen lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct IssueTicketView {
     pub id: i64,
@@ -192,6 +195,7 @@ pub struct IssueTicketView {
 /// `PUT /api/v1/issues/{id}/ticket`: the reference the issue carries, which the sweep leaves alone and the
 /// webhook finds the issue by.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AttachTicketRequest {
     #[serde(default)]

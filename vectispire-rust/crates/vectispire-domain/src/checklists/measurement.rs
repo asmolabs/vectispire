@@ -67,6 +67,7 @@ wire_enum! {
 
 /// A scan or an import a measurement read: which, when, and its digest when it has one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Look {
     pub source: Source,
@@ -89,6 +90,7 @@ wire_enum! {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct PluginRun {
     pub scan: Look,
@@ -100,6 +102,7 @@ pub struct PluginRun {
 
 /// One scope on one repository, as its owner recorded it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ScopeFacts {
     #[serde(rename_all = "camelCase")]
@@ -126,6 +129,7 @@ pub enum ScopeFacts {
 
 /// What a scan recorded of languages: its census, and what its SAST rules read.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ScanLanguages {
     #[serde(default)]
@@ -136,6 +140,7 @@ pub struct ScanLanguages {
 
 /// Issues of one severity in one state, settled triage left out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct IssueCount {
     pub severity: String,
     pub state: String,
@@ -143,6 +148,7 @@ pub struct IssueCount {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct PackageCounts {
     pub path: String,
@@ -156,6 +162,7 @@ pub struct PackageCounts {
 
 /// What a coverage import kept of its packages.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Packages {
     /// An unscoped rule reads none.
@@ -171,6 +178,7 @@ pub enum Packages {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct CoverageReport {
     pub look: Look,
@@ -184,6 +192,7 @@ pub struct CoverageReport {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Suite {
     pub name: String,
     pub tests: i64,
@@ -193,6 +202,7 @@ pub struct Suite {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct TestReport {
     pub look: Look,
     pub suites: Vec<Suite>,
@@ -200,6 +210,7 @@ pub struct TestReport {
 
 /// A component of an SBOM.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Component {
     #[serde(default)]
     pub name: Option<String>,
@@ -226,6 +237,7 @@ impl Component {
 
 /// A forge's settings as a change-review reading stated them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewSettings {
     pub required_approvals: i64,
@@ -244,6 +256,7 @@ impl ReviewSettings {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct MergedChange {
     pub reference: String,
@@ -253,6 +266,7 @@ pub struct MergedChange {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ReviewHistory {
     pub complete: bool,
     pub changes: Vec<MergedChange>,
@@ -260,6 +274,7 @@ pub struct ReviewHistory {
 
 /// `ChangeReviewEvidence`: what a reading of a forge found — each source read, or why it was not.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ChangeReviewEvidence {
     pub forge: String,
@@ -363,6 +378,7 @@ impl ChangeReviewEvidence {
 
 /// What the forges' readings say of one repository's reviews.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ReviewFacts {
     Suspended {
@@ -386,6 +402,7 @@ pub enum ReviewFacts {
 
 /// Everything a rule is applied to.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", default)]
 pub struct Facts {
     pub repository_ids: Vec<i64>,

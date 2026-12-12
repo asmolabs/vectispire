@@ -422,6 +422,7 @@ pub fn short_digest(digest: Option<&str>) -> String {
 
 /// The governor's waiver of the signature requirement, in writing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct UnsignedWaiver {
     pub justification: String,
@@ -432,6 +433,7 @@ pub struct UnsignedWaiver {
 /// A registered plugin as the screen reads it: the manifest it runs — the very document a governor
 /// registers and an agent receives, in that document's own spelling — and the registry's facts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct PluginView {
     pub id: String,
@@ -449,6 +451,7 @@ pub struct PluginView {
 
 /// A plugin switched on for a project, and the project as a screen names it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct PluginActivationView {
     pub id: i64,
@@ -464,6 +467,8 @@ pub struct PluginActivationView {
 
 /// `PUT /api/v1/plugins/{id}/enabled`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "PluginEnabledRequest"))]
 pub struct EnabledRequest {
     #[serde(default)]
     pub enabled: Option<bool>,
@@ -471,6 +476,7 @@ pub struct EnabledRequest {
 
 /// `PUT /api/v1/plugins/{id}/unsigned-waiver`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct WaiverRequest {
     #[serde(default)]
     pub justification: Option<String>,

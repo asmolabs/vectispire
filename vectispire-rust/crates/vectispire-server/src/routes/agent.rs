@@ -499,7 +499,7 @@ pub(crate) const MAX_WAIT_SECONDS: i32 = 30;
 /// The queue is asked again at this rate: faster costs queries, slower makes work wait.
 const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 pub struct PollQuery {
     #[serde(default)]
     wait: i32,

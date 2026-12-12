@@ -87,6 +87,7 @@ fn description(raw: &str) -> Result<Option<String>, NodeInputError> {
 
 /// A solution or a project, created or changed: a name and a description, either absent.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct NodeRequest {
     #[serde(default)]
@@ -97,6 +98,7 @@ pub struct NodeRequest {
 
 /// A project changed: renamed, described, moved to another solution — any of the three absent.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectChangeRequest {
     #[serde(default)]
@@ -192,6 +194,7 @@ impl TryFrom<&ProjectChangeRequest> for ProjectChange {
 
 /// A solution as the writes answer it: its own columns, nothing else.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SolutionView {
     pub id: i64,
@@ -202,6 +205,7 @@ pub struct SolutionView {
 
 /// A project as the writes answer it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectView {
     pub id: i64,

@@ -26,6 +26,7 @@ pub const OWASP_CATEGORIES: [&str; 10] = [
 
 /// The query string as it arrives: every parameter a text, read by [`BacklogQuery::parse`].
 #[derive(Debug, Clone, Default, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct BacklogParams {
     pub state: Option<String>,
     pub severity: Option<String>,

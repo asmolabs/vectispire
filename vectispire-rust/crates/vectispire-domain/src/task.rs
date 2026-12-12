@@ -8,6 +8,7 @@ use vectispire_kernel::secret::Secret;
 
 /// One claimed scan, at the attempt the claim counted.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct AgentTask {
     pub scan_id: i64,
@@ -16,6 +17,7 @@ pub struct AgentTask {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ScanTask {
     pub target: Target,
@@ -29,6 +31,7 @@ pub struct ScanTask {
 
 /// Declaration order is the wire order (`Ord` is derived from it).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Step {
     Dependencies,
@@ -38,6 +41,7 @@ pub enum Step {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Target {
     Repository(RepositoryTarget),
@@ -46,6 +50,7 @@ pub enum Target {
 
 /// `Debug` leaves the credentials out: a task is logged more easily than it is read.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct RepositoryTarget {
     pub url: String,
@@ -72,6 +77,7 @@ impl std::fmt::Debug for RepositoryTarget {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct HttpsCredential {
     pub host: String,
     /// `None` when the forge wants none, which is not the empty name.
@@ -81,6 +87,7 @@ pub struct HttpsCredential {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ImageTarget {
     pub reference: ImageReference,
     /// The variant to pull (`linux/amd64`…): the control plane's choice — what runs in production —
@@ -89,6 +96,7 @@ pub struct ImageTarget {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ImageReference {
     pub registry: Option<String>,
@@ -98,6 +106,7 @@ pub struct ImageReference {
 
 /// A report plugin the scan runs, by id and manifest digest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct PluginRef {
     pub id: String,

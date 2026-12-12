@@ -17,6 +17,7 @@ use vectispire_kernel::digest::canonical_instant;
 
 /// One line of the mirror.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct MirroredEntry {
     pub id: String,

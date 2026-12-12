@@ -14,6 +14,7 @@ use vectispire_kernel::lenient::Lenient;
 
 /// An issue as it crosses the API: the row's fields, and none of the row.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct IssueView {
     pub id: i64,
@@ -103,6 +104,7 @@ impl IssueView {
 
 /// An issue, plus the target it was found on and where it stands against its remediation window.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct BacklogEntry {
     #[serde(flatten)]
@@ -140,6 +142,7 @@ impl BacklogEntry {
 /// One page of the backlog. `limit` and `offset` are what was asked once clamped — not the page that
 /// was cut, which starts at the page boundary below the offset (Java's quirk, kept: a client reads them).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct IssuePage {
     pub items: Vec<BacklogEntry>,
     pub total: i64,
@@ -149,6 +152,7 @@ pub struct IssuePage {
 
 /// Where an issue was seen: one scan that observed it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Sighting {
     pub scan_id: i64,
@@ -161,6 +165,7 @@ pub struct Sighting {
 
 /// One triage transition, as the history screen and the issue's detail read it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct TriageDecision {
     pub from_status: Option<Lenient<TriageStatus>>,
@@ -180,6 +185,7 @@ pub struct TriageDecision {
 
 /// One issue, with what a row cannot carry — where it was seen, and what was decided.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct IssueDetail {
     #[serde(flatten)]

@@ -81,6 +81,7 @@ impl Divergence {
 /// One line of the declaration, as stored. `framework` is a text, not a [`Framework`]: the OWASP
 /// Top 10 is declared here too, and is no compliance framework.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Declaration {
     pub framework: String,
@@ -108,6 +109,7 @@ impl Declaration {
 
 /// One control, its declaration and its measurement.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SoaLine {
     pub control: ComplianceControl,
@@ -120,6 +122,7 @@ pub struct SoaLine {
 
 /// One framework's statement.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SoaStatement {
     pub framework: Framework,
@@ -220,7 +223,9 @@ pub fn reconcile(
 
 /// What the screen submits for one control.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "schema", schemars(rename = "SoaDeclarationRequest"))]
 pub struct DeclarationRequest {
     pub applicability: Option<Applicability>,
     pub justification: Option<String>,

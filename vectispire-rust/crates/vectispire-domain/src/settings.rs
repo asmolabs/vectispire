@@ -83,6 +83,7 @@ impl Snapshot {
 
 /// One catalogue entry as its reader may see it — a screen's type: the words are the interface's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SettingView {
     pub key: Setting,
@@ -102,6 +103,7 @@ pub struct SettingView {
 
 /// `GET /api/v1/settings`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Catalogue {
     pub settings: Vec<SettingView>,
 }
@@ -686,6 +688,7 @@ impl NewCredential {
 
 /// `{"secret": …}`: the webhook signing secret, the OpenAI key, the inbound webhook secret.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SecretRequest {
     #[serde(default)]
     pub secret: Option<Secret>,
@@ -693,6 +696,7 @@ pub struct SecretRequest {
 
 /// `{"token": …}`: the tracker token.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct TokenRequest {
     #[serde(default)]
     pub token: Option<Secret>,
@@ -700,12 +704,14 @@ pub struct TokenRequest {
 
 /// Whether a credential is configured — never the credential.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CredentialState {
     pub configured: bool,
 }
 
 /// `PUT /api/v1/settings`'s answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Updated {
     pub updated: usize,
 }
@@ -736,6 +742,7 @@ wire_enum! {
 
 /// `GET`/`PUT /api/v1/settings/ticket-token` — the token's state, never the token.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct TicketTokenState {
     pub configured: bool,
@@ -804,6 +811,7 @@ impl TicketTokenState {
 /// `GET /api/v1/settings/ticket-ca`: whether a CA is pinned, its first certificate's subject and the
 /// bundle's earliest expiry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct TicketCaState {
     pub pinned: bool,

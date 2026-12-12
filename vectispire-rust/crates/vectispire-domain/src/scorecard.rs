@@ -241,6 +241,7 @@ pub fn badge_path(token: &str) -> String {
 
 /// Whether a repository's badge is published, and what to paste into a README — the screen's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct BadgeState {
     pub published: bool,

@@ -34,6 +34,7 @@ wire_enum! {
 /// A request as the screen shows it — **never the password hash it carries**, only whether it carries
 /// one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct AccountRequestView {
     pub id: i64,
@@ -56,6 +57,7 @@ pub struct AccountRequestView {
 
 /// `GET /api/v1/account-requests`: a page of the requests waiting, oldest first, and how many wait.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct AccountRequestListing {
     pub requests: Vec<AccountRequestView>,

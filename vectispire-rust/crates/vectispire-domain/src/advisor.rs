@@ -43,6 +43,7 @@ impl AdviceLanguage {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct RemediationAdvice {
     pub fix_action: String,
@@ -52,6 +53,7 @@ pub struct RemediationAdvice {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct VexSuggestion {
     /// `affected` or `under_investigation` — never `not_affected`.
@@ -63,6 +65,7 @@ pub struct VexSuggestion {
 
 /// The values the sentences were built from, so a screen rebuilds them in the reader's language.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Deterministic {
     pub package_name: Option<String>,
@@ -73,6 +76,7 @@ pub struct Deterministic {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Advice {
     pub identifier: String,
@@ -377,6 +381,7 @@ impl Advice {
 /// The advisor's status, as the screen reads it. **No address**: where the model lives is not the
 /// screen's business, nor any signed-in account's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct AdvisorStatus {
     pub enabled: bool,

@@ -33,7 +33,7 @@ use vectispire_domain::visibility::{NotVisible, Visibility};
 use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_storage::{compliance, issues};
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct SummaryQuery {
     #[serde(rename = "targetId")]
     target_id: Option<String>,

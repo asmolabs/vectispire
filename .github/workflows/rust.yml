@@ -76,6 +76,27 @@ jobs:
           fi
           exit "$status"
 
+  # **The API's contract against the last `v2.*` release** — ci.yml's `api-compat` for the Rust API, which owns
+  # its contracts since 2.0.0. `checks` runs `tests/openapi.rs`, which keeps `contracts/openapi.json` equal to
+  # the document the code generates; this compares that file with the newest `v2.*` tag reachable from HEAD and
+  # fails on a change that breaks a client, unless `contracts/accepted-breaks.txt` names it with its reason.
+  # Before the first `v2.*` tag it says there is nothing to compare and passes, as a notice on the run — never
+  # silently. No toolchain: the file is committed, and oasdiff runs from its digest.
+  api-compat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The tags, and the history `--merged HEAD` reads to pick the one HEAD descends from.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: the verdict's own tests
+        working-directory: vectispire-rust/scripts
+        run: python3 -m unittest -v test_api_compat_verdict
+      - name: the contract against the newest reachable v2.* tag
+        run: vectispire-rust/scripts/api-compat.sh
+
   checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 45

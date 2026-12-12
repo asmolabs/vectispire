@@ -66,6 +66,7 @@ pub fn description(typed: &str) -> Option<String> {
 
 /// `POST` and `PATCH /api/v1/teams…`: on a change, a member left out is left as it is.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct TeamRequest {
     #[serde(default)]
@@ -113,6 +114,7 @@ pub fn members(body: &[Option<i64>]) -> Vec<i64> {
 /// no route answers it back, so an account that should not hold the capability cannot read it out of the
 /// screen that sets it.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct WebhookRequest {
     #[serde(default)]
     pub url: Option<String>,
@@ -165,6 +167,7 @@ impl TeamChannel {
 /// A team on the screen. **Never its webhook's URL** — a bearer capability: whoever reads it can post in
 /// the channel where the team awaits Vectispire's alerts. Whether it has one, only.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct TeamSummary {
     pub id: i64,

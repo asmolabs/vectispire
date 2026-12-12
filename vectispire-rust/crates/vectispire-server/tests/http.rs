@@ -226,7 +226,7 @@ fn served_by(pattern: &str, path: &str) -> bool {
 #[tokio::test]
 async fn every_api_path_the_interface_names_is_served() {
     let app = App::new("interface_paths").await;
-    let routes = vectispire_server::routes::route_paths(&app.state);
+    let routes = vectispire_server::routes::route_paths();
     let paths = interface_api_paths();
     assert!(paths.len() > 100, "{} paths read", paths.len());
     let unserved: Vec<String> = paths
@@ -257,7 +257,7 @@ async fn every_route_refuses_the_anonymous_unless_listed() {
     let app = App::new("anonymous").await;
     // The router's own list, recorded as `routes::router` declares each route — never a list written here, which
     // a new handler without its `Caller<R>` would simply not be on. The methods are the router's answer.
-    let paths = vectispire_server::routes::route_paths(&app.state);
+    let paths = vectispire_server::routes::route_paths();
     let mut served = Vec::new();
     for pattern in paths.iter().filter(|p| **p != "/api/{*rest}") {
         let path = concrete(pattern);
@@ -352,7 +352,7 @@ async fn the_audit_reader_reaches_the_trail_and_its_own_account_only() {
     let (_, _, nowhere) = app
         .call(Method::GET, "/api/v1/nothing-here", Some(&token), None)
         .await;
-    let paths = vectispire_server::routes::route_paths(&app.state);
+    let paths = vectispire_server::routes::route_paths();
     let mut confined = 0;
     let mut reached = Vec::new();
     for pattern in paths.iter().filter(|p| **p != "/api/{*rest}") {
@@ -4170,7 +4170,7 @@ async fn the_pipeline_wraps_the_router_the_binary_serves() {
     let (_, headers, _) = app.call(Method::GET, "/actuator/health", None, None).await;
     assert!(headers.contains_key("x-request-id"));
 
-    let served = vectispire_server::routes::route_paths(&app.state);
+    let served = vectispire_server::routes::route_paths();
     for (method, path) in vectispire_server::pipeline::LONG_ROUTES {
         assert!(
             served.contains(path),
@@ -4410,4 +4410,24 @@ async fn the_metrics_are_read_with_their_token_only() {
     for leaked in ["987654", "edge-1", "git.example", "root"] {
         assert!(!page.contains(leaked), "{leaked} reached the metrics");
     }
+}
+
+/// `GET /v3/api-docs`: the contract the code generates — the committed `contracts/openapi.json`, which
+/// `tests/openapi.rs` holds equal to it — to a signed-in account, never to the anonymous (Java's default too: a
+/// catalogue of the instance's routes is reconnaissance).
+#[tokio::test]
+async fn the_api_contract_is_served_to_a_signed_in_account_only() {
+    let app = App::new("api_docs").await;
+    let (status, _, problem) = app.call(Method::GET, "/v3/api-docs", None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{problem}");
+
+    app.account("reader", Role::User, false).await;
+    let token = app.token("reader").await;
+    let (status, _, served) = app
+        .call(Method::GET, "/v3/api-docs", Some(&token), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(served, vectispire_server::routes::contract());
+    assert_eq!(served["openapi"], "3.1.0");
+    assert!(served["paths"]["/v3/api-docs"]["get"].is_object());
 }

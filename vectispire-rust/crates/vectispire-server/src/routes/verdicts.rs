@@ -15,7 +15,7 @@ use vectispire_domain::gate_register::{
 use vectispire_domain::query_param;
 use vectispire_storage::{gate_register, targets};
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct RegisterQuery {
     limit: Option<String>,
     cursor: Option<String>,

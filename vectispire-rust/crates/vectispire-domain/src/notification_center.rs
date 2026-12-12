@@ -28,6 +28,7 @@ pub const NOT_DELIVERED: &str = "The test message was not delivered: the destina
                                  policy, could not be reached, or did not accept it. The cause is in the server log.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ChannelStatus {
     pub kind: ChannelKind,
@@ -39,7 +40,9 @@ pub struct ChannelStatus {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema", schemars(rename = "NotificationTestResult"))]
 pub struct TestResult {
     pub kind: ChannelKind,
     pub success: bool,

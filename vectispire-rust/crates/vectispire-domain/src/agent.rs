@@ -148,6 +148,7 @@ wire_enum! {
 /// `t_agent.executors`, which the Java control plane reads to decide what the agent may claim — so
 /// the fields keep that order and an absent `detail` is written `null`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Executor {
     #[serde(default)]
     pub kind: Option<String>,

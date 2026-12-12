@@ -48,6 +48,23 @@ pub enum Refusal {
 
 type Scimmed<T> = Result<T, Refusal>;
 
+/// SCIM's error document, or the problem the framework answers.
+impl<T: crate::openapi::Responds> crate::openapi::Responds for Scimmed<T> {
+    fn describe(
+        operation: &mut crate::openapi::Operation,
+        schemas: &mut crate::openapi::Generators,
+    ) {
+        T::describe(operation, schemas);
+        let scim = schemas.written::<wire::Error>();
+        let problem = schemas.written::<vectispire_domain::problem::Problem>();
+        operation.respond_in(
+            "default",
+            "A refusal: SCIM's error document, or an RFC 9457 problem.",
+            vec![(MEDIA_TYPE, scim), ("application/problem+json", problem)],
+        );
+    }
+}
+
 impl Refusal {
     fn scim(
         status: StatusCode,
@@ -166,6 +183,17 @@ impl<T: Serialize> IntoResponse for Answer<T> {
     }
 }
 
+/// The status is the route's (`200`, `201` on a creation), the body `T` in SCIM's media type.
+impl<T: schemars::JsonSchema> crate::openapi::Responds for Answer<T> {
+    fn describe(
+        operation: &mut crate::openapi::Operation,
+        schemas: &mut crate::openapi::Generators,
+    ) {
+        let body = schemas.written::<T>();
+        operation.respond("2XX", "Answered.", Some((MEDIA_TYPE, body)));
+    }
+}
+
 /// A media type as Spring's `MediaType.parseMediaType` reads one: `type/subtype`, parameters after `;`,
 /// compared without case; a wildcard type only in `*/*`.
 fn media_type(text: &str) -> Option<(String, String)> {
@@ -222,8 +250,23 @@ impl<S: Send + Sync> FromRequestParts<S> for Consumes {
 
 /// `produces = "application/scim+json"`: an `Accept` admitting none of it — `application/json` alone
 /// included — is a 406. Absent or blank is everything.
+/// The body's media types, read by the route itself from the raw bytes (`RawBody`).
+impl crate::openapi::Extracts for Consumes {
+    fn describe(operation: &mut crate::openapi::Operation, _: &mut crate::openapi::Generators) {
+        operation.extension(
+            "consumes",
+            serde_json::json!([MEDIA_TYPE, "application/json"]),
+        );
+    }
+}
+
 #[derive(Debug)]
 pub struct Negotiated;
+
+/// The `Accept` a client sends: the answer is SCIM's media type, which every operation's responses say.
+impl crate::openapi::Extracts for Negotiated {
+    fn describe(_: &mut crate::openapi::Operation, _: &mut crate::openapi::Generators) {}
+}
 
 impl<S: Send + Sync> FromRequestParts<S> for Negotiated {
     type Rejection = Refusal;
@@ -263,7 +306,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Negotiated {
 }
 
 /// `startIndex` and `count`, converted as Spring converts an `Integer` parameter.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct PageQuery {
     filter: Option<String>,
     #[serde(rename = "startIndex")]

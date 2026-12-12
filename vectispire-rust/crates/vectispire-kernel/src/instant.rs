@@ -210,6 +210,22 @@ impl<'de> Deserialize<'de> for Instant {
     }
 }
 
+/// The contract's shape of what `Serialize` writes above: Java's `Instant.toString()`, an RFC 3339 date-time.
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for Instant {
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Instant".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({"type": "string", "format": "date-time"})
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

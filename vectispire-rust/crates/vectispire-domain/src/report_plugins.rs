@@ -104,6 +104,7 @@ wire_enum! {
 /// A report plugin's manifest, normalized as Java's compact constructor normalizes it, serialized as
 /// Jackson writes the record.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(from = "ManifestFields")]
 pub struct ReportPluginManifest {
     id: Option<String>,
@@ -123,6 +124,7 @@ pub struct ReportPluginManifest {
 
 /// The components as written, before normalization; an unknown member ignored, as Jackson does.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ManifestFields {
     #[serde(default)]
     pub id: Option<String>,
@@ -399,6 +401,7 @@ impl ReportPluginManifest {
 /// One manifest of a report plugin, by digest: what it declares, where it stands, who registered,
 /// approved and withdrew it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ReportPluginManifestView {
     pub digest: String,
@@ -417,6 +420,7 @@ pub struct ReportPluginManifestView {
 
 /// A registered report plugin with every manifest it ever had, newest first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ReportPluginView {
     pub id: String,
@@ -434,6 +438,7 @@ pub struct ReportPluginView {
 
 /// A report plugin switched on for a project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ReportPluginActivationView {
     pub id: i64,
@@ -447,6 +452,8 @@ pub struct ReportPluginActivationView {
 
 /// `PUT /api/v1/report-plugins/{id}/enabled`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "ReportPluginEnabledRequest"))]
 pub struct EnabledRequest {
     #[serde(default)]
     pub enabled: Option<bool>,
@@ -454,6 +461,7 @@ pub struct EnabledRequest {
 
 /// `POST /api/v1/report-plugins/{id}/manifests/{digest}/withdrawal`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct WithdrawalRequest {
     #[serde(default)]
     pub justification: Option<String>,

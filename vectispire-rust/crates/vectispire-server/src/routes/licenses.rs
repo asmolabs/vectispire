@@ -35,7 +35,7 @@ impl From<UnstorablePolicy> for ApiError {
 }
 
 /// The target a request names, and its page.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct InventoryQuery {
     repository_id: Option<i64>,

@@ -57,6 +57,7 @@ pub struct PackageDetail {
 
 /// One line of the work order: an upgrade, what it closes, what it costs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct HighImpactFix {
     pub package_name: String,
@@ -75,6 +76,7 @@ pub struct HighImpactFix {
 
 /// `GET /api/v1/remediation/debt`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SecurityDebtReport {
     pub total_open_issues: i64,
@@ -344,6 +346,7 @@ pub struct OpenFamily {
 
 /// A set of open findings no version bump will close, by a token the screen translates.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct RemediationGap {
     /// A finding type's wire name, or `unpackaged` for vulnerabilities that name no package.
@@ -354,6 +357,7 @@ pub struct RemediationGap {
 /// `GET /api/v1/remediation/coverage`: what the plan reaches, and what escapes it — so a screen showing
 /// one upgrade against hundreds of findings can say why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct RemediationCoverage {
     pub open_findings: i64,
@@ -432,6 +436,7 @@ pub struct Open {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct BySeverity {
     pub severity: Severity,
@@ -451,6 +456,7 @@ pub struct BySeverity {
 
 /// `GET /api/v1/remediation/distribution`: how long remediation takes, as a shape rather than an average.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct RemediationDistribution {
     pub window_days: u32,

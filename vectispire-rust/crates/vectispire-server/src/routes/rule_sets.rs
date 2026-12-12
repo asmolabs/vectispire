@@ -253,7 +253,7 @@ pub async fn activate(
 }
 
 /// `POST /api/v1/rule-sets/deactivate`'s answer: no set is active.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct Deactivated {
     active: Option<i64>,
 }

@@ -31,7 +31,7 @@ impl From<InvalidScanLimit> for ApiError {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListParams {
     limit: Option<String>,
@@ -83,7 +83,7 @@ async fn scan_rows(state: &AppState, repository: i64, limit: u32) -> ApiResult<V
     ))
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DossierParams {
     limit: Option<String>,

@@ -82,7 +82,7 @@ pub async fn search(
     })))
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VersionsParams {
     name: Option<String>,
@@ -106,7 +106,7 @@ pub async fn versions(
 
 // ------------------------------------------------------------------------------------------- SBOM diff
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DiffParams {
     from_scan_id: Option<String>,
@@ -150,7 +150,7 @@ pub async fn diff(
     Ok(Json(compared(&state, from, to).await?))
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LatestParams {
     repository_id: Option<String>,
@@ -187,7 +187,7 @@ pub async fn diff_latest(
 
 // ---------------------------------------------------------------------------------------- blast radius
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExploreParams {
     q: Option<String>,
@@ -206,7 +206,7 @@ pub async fn explore(
     Ok(Json(BlastRadiusReport::of(&query, rows)))
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TopParams {
     limit: Option<String>,
@@ -261,7 +261,7 @@ pub async fn clear_attack_surface(
 
 // ---------------------------------------------------------------------------------------- attack paths
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OverviewParams {
     limit: Option<String>,

@@ -87,7 +87,7 @@ fn not_found() -> ApiError {
     ApiError::not_found("Account not found.")
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ListQuery {
     pub(super) limit: Option<i64>,
     pub(super) offset: Option<i64>,
@@ -164,6 +164,28 @@ impl IntoResponse for Outcome {
             Self::Changed(account) => Json(account).into_response(),
             Self::Filed(request) => (StatusCode::ACCEPTED, Json(request)).into_response(),
         }
+    }
+}
+
+/// The contract's three answers: the account created (201) or changed (200), or the request filed (202).
+impl crate::openapi::Responds for Outcome {
+    fn describe(
+        operation: &mut crate::openapi::Operation,
+        schemas: &mut crate::openapi::Generators,
+    ) {
+        let account = schemas.written::<AccountSummary>();
+        operation.respond(
+            "200",
+            "Changed.",
+            Some(("application/json", account.clone())),
+        );
+        operation.respond("201", "Created.", Some(("application/json", account)));
+        let filed = schemas.written::<AccountRequestView>();
+        operation.respond(
+            "202",
+            "Filed for a second administrator.",
+            Some(("application/json", filed)),
+        );
     }
 }
 

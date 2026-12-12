@@ -51,7 +51,7 @@ pub async fn status(
     }))
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AdviceParams {
     language: Option<String>,

@@ -80,6 +80,7 @@ impl SearchTerm {
 
 /// `GET /api/v1/inventory/search`'s parameters.
 #[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SearchParams {
     pub name: Option<String>,
@@ -144,6 +145,7 @@ impl From<Origin> for ListedBy {
 
 /// The target a row belongs to, named.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct NamedTarget {
     pub kind: TargetKind,
@@ -153,6 +155,7 @@ pub struct NamedTarget {
 
 /// One place a component was found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Occurrence {
     pub component: String,
@@ -176,6 +179,7 @@ pub struct Occurrence {
 
 /// The answer: at most [`MAX_ROWS`] occurrences, and whether there were more.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SearchResults {
     pub occurrences: Vec<Occurrence>,

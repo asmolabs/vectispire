@@ -89,6 +89,7 @@ pub struct Platform {
 
 /// One control's verdict.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ControlAssessment {
     pub control: ComplianceControl,
@@ -100,6 +101,7 @@ pub struct ControlAssessment {
 
 /// One framework's verdict. `score_percentage` is zero wherever the status is `NO_DATA`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ComplianceEvaluation {
     pub framework: Framework,

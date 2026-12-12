@@ -130,6 +130,7 @@ wire_enum! {
 /// `import:<source>/<tool, lowercased>`. Never blank: a finding without one would share its
 /// identity with every tool's finding on the same rule and file.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(transparent)]
 pub struct ToolKey(String);
 
@@ -173,6 +174,7 @@ fn required<'a>(value: &'a str, what: &'static str) -> Result<&'a str, BlankTool
 /// fails nowhere: the backlog resolves and recreates itself, triage lost, and the dashboard looks
 /// healthier than before.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(transparent)]
 pub struct Fingerprint(String);
 

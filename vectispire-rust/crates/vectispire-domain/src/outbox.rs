@@ -104,6 +104,7 @@ pub mod agent_result_audit {
 
     /// Java's `AgentResultAuditDelivery.Queued`, as Jackson writes the record.
     #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     #[serde(rename_all = "camelCase")]
     pub struct Queued {
         pub scan_id: i64,

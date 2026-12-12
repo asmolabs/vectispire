@@ -26,6 +26,50 @@ Today the routes and the stored values are still Java's — proven so by `contra
 of where 2.0.0 started. **Changing one is now allowed and must be deliberate**: say why in "Differences
 with Java", update its test, and, for a stored value, say how the migration converts it.
 
+## The API's contract — generated from the code, compared with the last `v2.*` (12/12/2026)
+
+**`contracts/openapi.json` is an OpenAPI 3.1 document generated from the handlers, never written beside them**
+(`crates/vectispire-server/src/openapi.rs`). The router is declared once (`routes::api`) through
+`get`/`post`/`put`/`patch`/`delete` functions that take the handler itself; each records, beside axum's
+`MethodRouter`, how to describe that handler. The description is read off the handler's signature, as axum reads
+it to call the handler: every argument is an extractor implementing `openapi::Extracts` — `Path<T>` its parameters
+(named by the path's template, typed by `T`), `Params<T>` the query (each member a parameter, required as `T`
+requires it), `Body<T>`/`OptionalBody<T>` a JSON body, `RawBody<N>` raw bytes and their ceiling, `Caller<R, A>`
+the security (session, or an API key and its scope) and the requirement `R` as `x-vectispire-requirement`,
+`AgentCaller` the agent's key, `ScimClient` the SCIM token — and the return type implements `openapi::Responds`:
+`Json<T>` a `200` of `T`, `(StatusCode, Json<T>)` a `2XX` of `T`, `ApiResult<_>` the RFC 9457 problem on refusal,
+an `Outcome` its three statuses. A handler with an argument or an answer that describes nothing does not compile.
+The bodies' schemas are `schemars`' JSON Schemas, derived on every wire type beside its serde derive (behind the
+libraries' `schema` feature, which the browser build never enables), from the same attributes — renames,
+defaults, flattening, tags —, once as the server reads them and once as it writes them: a defaulted member is
+optional to a client sending it and present to one reading it, and a type whose two forms differ is published
+twice, `Name` and `Name.Input`. The operation id is the handler's module and name (`scans_detail`).
+
+| Guarantee | Held by |
+|---|---|
+| The committed file is the generated document | `tests/openapi.rs` (`the_committed_contract_is_the_generated_one`), in `checks`: regenerate with `VECTISPIRE_REGENERATE_CONTRACT=1 cargo test -p vectispire-server --test openapi`, review the diff |
+| Every route is in it, and only them (the `/api/{*rest}` catch-all aside) | `the_contract_lists_every_route_and_only_them`, against `routes::route_paths()` |
+| An operation without security is exactly a route of `routes::ANONYMOUS` | `the_anonymous_operations_are_the_anonymous_routes` |
+| Two types of one name are named on purpose (`#[schemars(rename)]`), never by the order schemars met them in | `no_schema_is_named_by_the_order_it_was_met_in` |
+| What a client cannot read in it is listed: the 35 answers a handler builds itself (files, PDFs, redirects), `x-vectispire-untyped` | `the_untyped_answers_are_the_known_ones` — typing one removes it, a new one is added on purpose |
+| No change breaks a client of the last `v2.*` release unless `contracts/accepted-breaks.txt` names it with its reason | `rust.yml`'s `api-compat`: `scripts/api-compat.sh`, oasdiff at the digest `ci/openapi/compat.sh` pins; before the first `v2.*` tag it says so and passes, as a notice on the run |
+| The served document | `GET /v3/api-docs`, to any signed-in account (`tests/http.rs`, `the_api_contract_is_served_to_a_signed_in_account_only`) |
+
+**Rejected.** *`utoipa`'s `#[utoipa::path]`*, the usual choice: the path, the method, the parameters and the
+responses are written in an attribute by hand, beside the router and the return type that decide them — a
+handler that changes its answer keeps an annotation that still compiles and now lies, which is a hand-kept
+contract with extra steps; its `ToSchema` derive would have served as well as `schemars`' for the bodies, but not
+the operations. *A contract written by hand* (Java's `openapi.json` was generated too, by springdoc): it is the
+document a release promises, and one kept apart from the code drifts silently. *Generating at build time
+(`build.rs`)*: the handlers' types are only known to the compiled crate; a test reads them there. *No committed
+file, only the served route*: `api-compat` would have to build and start both versions; a file in the tag is
+read by `git show`.
+
+**Known limits.** The path parameters are typed as the handlers read them — most as a `String` parsed
+afterwards, Java's way of answering a malformed id, so the contract says `string` where the handler wants an
+integer. A status chosen at run time (`StatusCode`, `(StatusCode, Json<T>)`) is published as `2XX`. Neither
+loses a break: a narrower type or a removed status is still a diff.
+
 ## The switch: a Java database becomes a Rust database (decided 06/12, made concrete 08/12/2026)
 
 **The requirement is the user's, and it is absolute: a Java installation's database migrates to a Rust
@@ -115,6 +159,7 @@ Deliberate, each with its reason; a difference not written here is a bug.
 
 | Where | Java | Rust | Why |
 |---|---|---|---|
+| The API's own contract (`/v3/api-docs`) | generated by springdoc, served only when `VECTISPIRE_API_DOCS_ENABLED`, anonymously only under `VECTISPIRE_ANONYMOUS_API_DOCS` | generated from the handlers' signatures, always served to a signed-in account, never anonymously; committed as `contracts/openapi.json` and compared with the last `v2.*` release by `api-compat` | the document is the one the release publishes in the repository, so a switch hides nothing; a catalogue of the instance's routes and version is still reconnaissance for whoever has no account on it |
 | The schema's history | Flyway's `flyway_schema_history`, CRC32 checksums, migrated by the Java control plane at its start | Rust's `vectispire_schema_history`, SHA-256 over normalised lines, a baseline equal to Java's V106 then Rust migrations; an unfinished conversion's import row refuses every start | Rust owns its schema from 2.0.0; a half-converted database must never look converted |
 | A Java database given to the start | opened (it is Java's) | refused, naming `vectispire migrate` | the switch is a conversion into a new database, verified, with the Java one left untouched as the way back |
 | A migration refused at its first statement on MySQL (`migrate::apply_pending`) — typically a new version started under the application's account, which may not change the schema | Flyway records it failed, and the next start refuses until `flyway repair` | not recorded: nothing took effect (a MySQL DDL statement is atomic), so the schema owner's next start applies it; a script refused after a statement took effect is still recorded failed and refused (`a_migration_refused_before_any_effect_is_retried`) | two accounts — the schema's owner and the application's (ASVS V13.2.2, `docs/*/SWITCH_TO_RUST*`) — must not turn a start under the wrong one into a demand to restore an intact database |

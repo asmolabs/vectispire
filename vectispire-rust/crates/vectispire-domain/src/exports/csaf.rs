@@ -17,6 +17,7 @@ use serde::Serialize;
 use vectispire_kernel::instant::Instant;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CsafDocument {
     pub document: Document,
     pub product_tree: ProductTree,
@@ -24,6 +25,7 @@ pub struct CsafDocument {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Document {
     pub category: &'static str,
     pub csaf_version: &'static str,
@@ -35,6 +37,7 @@ pub struct Document {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Publisher {
     pub category: &'static str,
     pub name: String,
@@ -42,6 +45,7 @@ pub struct Publisher {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Tracking {
     pub current_release_date: String,
     pub initial_release_date: String,
@@ -53,6 +57,7 @@ pub struct Tracking {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Revision {
     pub number: &'static str,
     pub date: String,
@@ -60,12 +65,14 @@ pub struct Revision {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Generator {
     pub engine: Engine,
     pub date: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Engine {
     pub name: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -73,6 +80,7 @@ pub struct Engine {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Note {
     pub category: &'static str,
     pub title: &'static str,
@@ -80,11 +88,13 @@ pub struct Note {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ProductTree {
     pub full_product_names: Vec<FullProductName>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct FullProductName {
     pub name: String,
     pub product_id: String,
@@ -93,11 +103,13 @@ pub struct FullProductName {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ProductIdentificationHelper {
     pub purl: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CsafVulnerability {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cve: Option<String>,
@@ -116,6 +128,7 @@ pub struct CsafVulnerability {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Threat {
     pub category: &'static str,
     pub details: String,
@@ -125,6 +138,7 @@ pub struct Threat {
 /// **Affected first**, as Java's record has it: a port moving the four lists across by position
 /// publishes every vulnerable product as cleared, over the one field a consumer trusts unread.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ProductStatus {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub known_affected: Option<Vec<String>>,
@@ -137,6 +151,7 @@ pub struct ProductStatus {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Flag {
     pub label: &'static str,
     pub product_ids: Vec<String>,
@@ -145,6 +160,7 @@ pub struct Flag {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Remediation {
     pub category: &'static str,
     pub details: String,
@@ -152,6 +168,7 @@ pub struct Remediation {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Score {
     pub cvss_v3: CvssV3,
 }
@@ -159,6 +176,7 @@ pub struct Score {
 /// `Map.of("version", "3.1", "baseScore", score)` in Java, whose iteration order is drawn at each JVM
 /// start: Java writes the two keys in either order from one run to the next. Here always this one.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct CvssV3 {
     pub version: &'static str,

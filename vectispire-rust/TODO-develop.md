@@ -211,8 +211,12 @@ exacts de PwC**, qui disent par où commencer.
       à réinscrire dans la règle de la branche.
 
 **Ne pas casser les clients après la 2.0.0**
-- [ ] Un contrat OpenAPI de l'API Rust, généré depuis le code et publié, et un job `api-compat` contre le
-      dernier tag `v2.*` (Java avait les deux ; Rust a ses propres contrats et aucun garde-fou).
+- [x] Un contrat OpenAPI de l'API Rust, généré depuis le code et publié, et un job `api-compat` contre le
+      dernier tag `v2.*` (Java avait les deux ; Rust a ses propres contrats et aucun garde-fou). — Fait le
+      12/12/2026 : `contracts/openapi.json` généré depuis les signatures des handlers (`server::openapi`), servi à
+      `/v3/api-docs`, tenu par `tests/openapi.rs` ; job `api-compat` de `rust.yml` (`scripts/api-compat.sh`,
+      exceptions dans `contracts/accepted-breaks.txt`). Reste : typer les 35 réponses `x-vectispire-untyped`, et
+      les paramètres de chemin lus en `String`.
 - [ ] Le contrat de l'agent en plage (le plus ancien servi, le courant), et un job `previous-agent` : l'agent
       de la release précédente contre le plan de contrôle du commit.
 - [ ] Un exercice de montée de version Rust → Rust (2.0 → commit courant) : données écrites par l'API,

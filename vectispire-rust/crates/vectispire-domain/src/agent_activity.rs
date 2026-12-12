@@ -69,6 +69,7 @@ pub struct ActiveScan {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct RunningScan {
     pub scan_id: i64,
@@ -84,6 +85,7 @@ pub struct RunningScan {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct PendingScan {
     pub scan_id: i64,
@@ -102,6 +104,7 @@ pub struct PendingScan {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct QueueStats {
     pub total_agents: usize,
@@ -115,6 +118,7 @@ pub struct QueueStats {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Activity {
     pub running: Vec<RunningScan>,
@@ -273,6 +277,7 @@ pub fn last_day_since(now: Instant) -> Instant {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct UnroutableLabel {
     pub label: String,
@@ -314,6 +319,7 @@ pub struct WaitingScans {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct UnservedCredentialedScans {
     pub scans: i64,
@@ -385,6 +391,7 @@ pub fn unserved(
 /// The built-in worker's state, for the agents screen: it is not a row of the agents table, and its executor
 /// is this instance's daemon — another instance of the control plane answers for its own.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct BuiltInWorkerState {
     /// `VECTISPIRE_EMBEDDED_WORKER`.

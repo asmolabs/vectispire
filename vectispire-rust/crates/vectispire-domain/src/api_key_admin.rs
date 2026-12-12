@@ -51,6 +51,7 @@ pub enum KeyRequestError {
 
 /// `POST /api/v1/api-keys`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct KeyRequest {
     #[serde(default)]
@@ -177,6 +178,7 @@ fn restriction(kind: Option<&str>, id: Option<i64>) -> Result<Option<ScanTarget>
 
 /// A key on the screen: **never its hash**. The prefix is shown; it is not a secret.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ApiKeySummary {
     pub id: uuid::Uuid,
@@ -202,6 +204,7 @@ pub struct ApiKeySummary {
 
 /// A key just issued, with **the only occurrence of its secret**.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct IssuedKey {
     pub key: ApiKeySummary,
@@ -210,6 +213,7 @@ pub struct IssuedKey {
 
 /// A target a key may be restricted to, named.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct KeyTargetOption {
     pub id: i64,
@@ -218,6 +222,7 @@ pub struct KeyTargetOption {
 
 /// `GET /api/v1/api-keys/targets`: so the screen offers names rather than numbers.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct KeyTargets {
     pub repositories: Vec<KeyTargetOption>,

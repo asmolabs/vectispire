@@ -98,7 +98,9 @@ impl SourceKind {
 
 /// `POST /api/v1/sarif-sources`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema", schemars(rename = "SarifSourceDeclarationRequest"))]
 pub struct DeclarationRequest {
     #[serde(default)]
     pub slug: Option<String>,
@@ -119,6 +121,8 @@ pub struct DeclarationRequest {
 
 /// `PUT /api/v1/sarif-sources/{id}/enabled`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "SarifSourceEnabledRequest"))]
 pub struct EnabledRequest {
     #[serde(default)]
     pub enabled: Option<bool>,
@@ -291,6 +295,7 @@ impl SourceKey {
 
 /// A declared source on the screen.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SarifSourceView {
     pub id: i64,

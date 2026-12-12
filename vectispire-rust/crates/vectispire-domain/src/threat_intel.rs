@@ -549,6 +549,7 @@ mod flate {
 
 /// The EPSS file's state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct EpssFeedStatus {
     pub status: FeedState,
@@ -581,6 +582,7 @@ impl EpssFeedStatus {
 
 /// The catalogue's state, with the file's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ThreatIntelStatus {
     pub last_synced_at: Option<Instant>,
@@ -731,6 +733,7 @@ pub fn describe_epss(outcome: &EpssOutcome, feed: &EpssFeedStatus, origin: Origi
 
 /// What the two feeds recorded about one CVE.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ThreatIntelRecord {
     pub cve_id: String,
@@ -864,6 +867,7 @@ pub struct RankedRow {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct PrioritizedIssue {
     pub issue_id: i64,
@@ -884,6 +888,7 @@ pub struct PrioritizedIssue {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct FleetSummary {
     pub total_vulnerabilities: usize,

@@ -14,6 +14,7 @@ use vectispire_kernel::instant::Instant;
 
 /// `Measurement`'s evidence.
 #[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub(super) struct EvidenceDocument<'a> {
     outcome: &'static str,
@@ -39,6 +40,7 @@ impl<'a> From<&'a Measurement> for EvidenceDocument<'a> {
 
 /// One repository's line: its look flattened into four members, all `null` when it had none.
 #[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 struct RepositoryLine<'a> {
     repository_id: i64,
@@ -70,6 +72,7 @@ impl<'a> From<&'a RepositoryEvidence> for RepositoryLine<'a> {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 struct FigureLine<'a> {
     scope: &'a str,
     severity: &'a str,
@@ -95,6 +98,7 @@ impl<'a> From<&'a Figure> for FigureLine<'a> {
 /// `ChangeReviewEvidence.json`. Its own wire struct rather than the type's `Serialize`, which is the
 /// facts' form: the two may part without moving a stored digest.
 #[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ReviewDocument<'a> {
     forge: &'a str,
@@ -123,6 +127,7 @@ impl<'a> From<&'a ChangeReviewEvidence> for ReviewDocument<'a> {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 struct SettingsMembers<'a> {
     required_approvals: i64,
@@ -143,6 +148,7 @@ impl<'a> From<&'a ReviewSettings> for SettingsMembers<'a> {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 struct HistoryMembers<'a> {
     complete: bool,
     changes: Vec<ChangeMembers<'a>>,
@@ -158,6 +164,7 @@ impl<'a> From<&'a ReviewHistory> for HistoryMembers<'a> {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 struct ChangeMembers<'a> {
     reference: &'a str,

@@ -29,6 +29,7 @@ const NOISE: i32 = 2;
 
 /// One framework's capture for one month — a row of `t_compliance_snapshot`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ComplianceSnapshot {
     /// `YearMonth.toString()`: `2026-08`.
@@ -83,6 +84,7 @@ wire_enum! {
 
 /// One month, attributed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Step {
     pub snapshot: ComplianceSnapshot,
@@ -95,6 +97,7 @@ pub struct Step {
 
 /// One framework's progression, oldest first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Series {
     pub framework: Framework,

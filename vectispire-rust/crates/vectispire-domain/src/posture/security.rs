@@ -14,6 +14,7 @@ use vectispire_kernel::instant::Instant;
 
 /// The banner's counts — `SecurityOverview.Overview`'s.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct OverviewCounts {
     pub failing_count: usize,
@@ -45,6 +46,7 @@ impl OverviewCounts {
 
 /// What the newest scan says, as the screen compares it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ObservationView {
     Ok,
@@ -65,6 +67,7 @@ impl From<Observation> for ObservationView {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct VerdictView {
     pub passed: bool,
@@ -75,6 +78,7 @@ pub struct VerdictView {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct PolicyView {
     /// `built-in`, `target` or `global`.
@@ -84,6 +88,7 @@ pub struct PolicyView {
 
 /// One target's line.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct TargetView {
     pub kind: TargetKind,
@@ -137,6 +142,7 @@ impl From<&TargetPosture> for TargetView {
 
 /// `GET /api/v1/security/overview`: every target the caller sees, judged by the gate.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SecurityOverview {
     pub targets: Vec<TargetView>,

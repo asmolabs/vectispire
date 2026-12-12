@@ -5,16 +5,19 @@ use serde::{Deserialize, Serialize};
 
 /// A repository's row id. A type of its own so a container's id cannot be passed for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(transparent)]
 pub struct RepositoryId(pub i64);
 
 /// A container image's row id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(transparent)]
 pub struct ContainerId(pub i64);
 
 /// An agent's id: a UUID, written in `t_agent.id` as its 36 characters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(transparent)]
 pub struct AgentId(pub uuid::Uuid);
 
@@ -29,6 +32,7 @@ impl std::fmt::Display for AgentId {
 /// otherwise carry to whoever could replay it against a copy of the table, and which says what the token
 /// is a hash of to nobody.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(transparent)]
 pub struct SessionId(String);
 

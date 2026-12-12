@@ -366,6 +366,7 @@ impl StoredReview {
 
 /// Where a cited identifier leads: the issue when exactly one carries it, and how many do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct IssueLink {
     pub issue_id: Option<i64>,
@@ -375,6 +376,7 @@ pub struct IssueLink {
 /// `GET`/`POST /api/v1/repositories/{id}/owasp-review` — the report, its parsed blocks, and what it links
 /// to as the caller sees the backlog now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Report {
     pub id: i64,

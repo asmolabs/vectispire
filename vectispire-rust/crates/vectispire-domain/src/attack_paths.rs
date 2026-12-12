@@ -22,6 +22,7 @@ use vectispire_kernel::wire_enum;
 pub const NODES_PER_TARGET: usize = 10;
 
 wire_enum! {
+    #[cfg_attr(feature = "schema", schemars(rename = "AttackPathNodeType"))]
     pub enum NodeType {
         InternetIngress => "INTERNET_INGRESS",
         ApiEndpoint => "API_ENDPOINT",
@@ -73,6 +74,7 @@ pub struct OpenIssue {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Node {
     pub id: String,
@@ -86,6 +88,7 @@ pub struct Node {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Edge {
     pub id: String,
@@ -96,6 +99,7 @@ pub struct Edge {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct AttackPath {
     pub id: String,
@@ -107,6 +111,7 @@ pub struct AttackPath {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct AttackPathGraph {
     pub target_id: i64,

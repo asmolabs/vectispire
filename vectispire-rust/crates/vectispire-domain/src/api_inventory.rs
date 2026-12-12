@@ -39,6 +39,7 @@ pub struct StoredEndpoint {
 
 /// A row of `t_api_contract`, as a route answers it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ContractView {
     pub id: i64,
@@ -66,6 +67,7 @@ wire_enum! {
 
 /// One endpoint as the screen shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct EndpointView {
     pub id: i64,
@@ -88,6 +90,7 @@ pub struct EndpointView {
 
 /// `AttackSurfaceSummary`: the counts over the endpoints shown.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct AttackSurfaceSummary {
     pub total_endpoints: usize,
@@ -100,6 +103,7 @@ pub struct AttackSurfaceSummary {
 
 /// `RepositoryApisOverview`: the endpoints, the contracts and the counts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct RepositoryApis {
     pub repository_id: i64,
@@ -188,6 +192,7 @@ impl RepositoryApis {
 /// once —, and the frameworks are those of the caller's repositories, where Java listed the whole
 /// platform's to any reader.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct GlobalAttackSurface {
     pub summary: AttackSurfaceSummary,
