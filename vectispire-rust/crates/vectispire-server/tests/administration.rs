@@ -685,12 +685,15 @@ async fn accounts_are_created_changed_and_deleted() {
             .await,
         0
     );
-    assert_eq!(
-        app.audited("USER_UPDATED")
-            .await
-            .last()
-            .map(|(_, d)| d.clone()),
-        Some("Account deleted: bob".to_owned())
+    // `USER_DELETED`, naming the pseudonym only: the entry is the erasure the others now name.
+    let recorded = app.audited("USER_DELETED").await;
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    assert_eq!(recorded[0].0, bob.to_string());
+    assert!(
+        recorded[0].1.starts_with(&format!(
+            "Account deleted: erased:{bob} — personal data erased: "
+        )),
+        "{recorded:?}"
     );
     assert_eq!(
         app.delete(&format!("/api/v1/users/{bob}"), &token)
@@ -702,6 +705,120 @@ async fn accounts_are_created_changed_and_deleted() {
 
 /// The governor's role is a governor's to administer, nobody touches their own role or activation, and
 /// the last active administrator stays — counted under the administrators' lock.
+/// The deletion erases the person from what outlives the account, in its transaction: every audit entry
+/// naming them pseudonymised — their own sign-ins without address or agent, an administrator's gesture on
+/// them with the administrator's kept — the attributions rewritten, the known clients and contacts gone, and
+/// the chain still verifying, the erased entries counted apart.
+#[tokio::test]
+async fn a_deleted_account_is_erased_and_the_chain_still_verifies() {
+    let app = App::new("erasure").await;
+    app.account("root", Role::Superuser).await;
+    let token = app.token("root").await;
+    let carol = app.account("carol", Role::User).await;
+    let named = app
+        .patch(
+            &format!("/api/v1/users/{carol}"),
+            &token,
+            json!({"email": "Carol.Doe@example.org", "displayName": "Carol Doe"}),
+        )
+        .await;
+    assert_eq!(named.status, StatusCode::OK, "{}", named.text);
+    // Her own sign-in, from her address: an entry where she is the actor, and a known client.
+    app.token("carol").await;
+    fixtures::execute(
+        &app.db,
+        "insert into t_integration (integration_key, enabled, updated_at, updated_by)
+         values ('jira', true, '2026-05-01 00:00:00', 'carol')",
+    )
+    .await
+    .expect("an attribution");
+    fixtures::execute(
+        &app.db,
+        "insert into t_integration (integration_key, enabled, updated_at, updated_by)
+         values ('github', true, '2026-05-01 00:00:00', 'carol (API key ci)')",
+    )
+    .await
+    .expect("a key's attribution");
+    let naming = "(lower(user_id) like '%carol%' or lower(resource_id) like '%carol%' or lower(description) like '%carol%')";
+    assert!(
+        app.count(&format!("select count(*) from t_audit_log where {naming}"))
+            .await
+            > 1
+    );
+
+    let deleted = app.delete(&format!("/api/v1/users/{carol}"), &token).await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT, "{}", deleted.text);
+
+    assert_eq!(
+        app.count(&format!("select count(*) from t_audit_log where {naming}"))
+            .await,
+        0,
+        "no entry names her any more"
+    );
+    let pseudonym = format!("erased:{carol}");
+    assert_eq!(
+        app.count(&format!(
+            "select count(*) from t_audit_log where user_id = '{pseudonym}' and (ip_address is not null or user_agent is not null)"
+        ))
+        .await,
+        0,
+        "her own entries lost her client"
+    );
+    assert!(
+        app.count(&format!(
+            "select count(*) from t_audit_log where user_id = 'root' and description like '%{pseudonym}%' and ip_address is not null"
+        ))
+        .await
+            >= 1,
+        "the administrator's gesture on her keeps the administrator's client"
+    );
+    let erasure: String = fixtures::pairs(
+        &app.db,
+        "select id, description from t_audit_log where operation_type = 'USER_DELETED'",
+    )
+    .await
+    .expect("erasure")
+    .first()
+    .map(|(id, _)| id.trim().to_owned())
+    .expect("the deletion's entry");
+    let erased = app
+        .count(&format!(
+            "select count(*) from t_audit_log where erased_by = '{erasure}'"
+        ))
+        .await;
+    assert!(erased >= 2, "{erased}");
+    assert_eq!(
+        app.count(&format!(
+            "select count(*) from t_integration where updated_by = '{pseudonym}'"
+        ))
+        .await,
+        2
+    );
+    assert_eq!(
+        app.count(&format!(
+            "select count(*) from t_sign_in_client where account_id = {carol}"
+        ))
+        .await,
+        0
+    );
+
+    let verified = app.get("/api/v1/audit-log/verify", &token).await;
+    assert_eq!(verified.status, StatusCode::OK, "{}", verified.text);
+    assert_eq!(verified.body["intact"], true, "{}", verified.text);
+    assert_eq!(verified.body["erased"], erased, "{}", verified.text);
+
+    // An entry marked erased by hand, with no erasure to name, breaks the chain.
+    fixtures::execute(
+        &app.db,
+        "update t_audit_log set description = 'rewritten', erased_by = '00000000-0000-0000-0000-000000000000'
+          where operation_type = 'LOGIN_SUCCESS' and user_id = 'root'",
+    )
+    .await
+    .expect("a forged erasure");
+    let forged = app.get("/api/v1/audit-log/verify", &token).await;
+    assert_eq!(forged.body["intact"], false, "{}", forged.text);
+}
+
 #[tokio::test]
 async fn the_governor_and_the_last_administrator() {
     let app = App::new("governor").await;
@@ -845,6 +962,7 @@ async fn the_governor_and_the_last_administrator() {
     let removal = accounts::Removal {
         by: Some(alice),
         at: now(),
+        erasure: uuid::Uuid::new_v4(),
     };
     let refused = accounts::delete(&app.db, root, removal, |account, others| {
         account_admin::refuse_deletion(false, account.administers(), others)

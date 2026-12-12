@@ -5,7 +5,7 @@
 //! may legitimately start branches (several roots), never fork one: the storage takes the chain's
 //! row lock before reading the head.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use vectispire_kernel::digest::{canonical_instant, sha256_fields};
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::wire_enum;
@@ -131,6 +131,11 @@ wire_enum! {
     }
 }
 
+/// The operation of the entry an erasure is recorded by: the account's deletion. Every entry pseudonymised
+/// names it (`t_audit_log.erased_by`), and [`verify_chain`] accepts an erased entry only when it does — an
+/// erasure that no chained entry announces is a tampering.
+pub const ERASURE_OPERATION: AuditOperation = AuditOperation::UserDeleted;
+
 /// What the hash covers, in order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
@@ -151,19 +156,31 @@ pub struct VerifiableEntry {
     /// `None` or empty for a row written before the chain existed.
     pub entry_hash: Option<String>,
     pub entry: Entry,
+    /// The id of the entry recording the erasure that pseudonymised this one (`t_audit_log.erased_by`,
+    /// the domain's `erasure` module); `None` for an entry as written.
+    pub erased_by: Option<String>,
 }
 
 impl VerifiableEntry {
     fn hash(&self) -> Option<&str> {
         self.entry_hash.as_deref().filter(|h| !h.is_empty())
     }
+
+    fn erasure(&self) -> Option<&str> {
+        self.erased_by
+            .as_deref()
+            .map(str::trim)
+            .filter(|e| !e.is_empty())
+    }
 }
 
-/// The outcome of a verification: the first break found, and how many rows predate the chain.
+/// The outcome of a verification: the first break found, how many rows predate the chain, and how many
+/// chained entries were pseudonymised by an erasure — linked, but their content no longer provable.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Verification {
     pub broken: Option<String>,
     pub unverifiable: usize,
+    pub erased: usize,
 }
 
 #[must_use]
@@ -186,14 +203,24 @@ pub fn compute_entry_hash(entry: &Entry) -> String {
 /// A row without a hash is legitimate only if it is dated *strictly before* the oldest chained
 /// entry — a row from before the switchover. One dated after means a row inserted or rewritten
 /// by hand. A predecessor that no longer exists means an entry was deleted.
+///
+/// **An erased entry keeps its hash and its link**, so its successor still verifies and a deletion around
+/// it is still caught; only its own content is no longer compared with its hash — it was pseudonymised
+/// after it was hashed (the domain's `erasure` module). It is accepted only when it names, in `erased_by`, a chained
+/// entry of [`ERASURE_OPERATION`] written at or after it: an entry rewritten by hand and
+/// marked erased to hide it still breaks the chain unless an erasure was also appended, in the open.
 #[must_use]
 pub fn verify_chain(entries: &[VerifiableEntry]) -> Verification {
     let chained: Vec<&VerifiableEntry> = entries.iter().filter(|e| e.hash().is_some()).collect();
     let unverifiable = entries.len() - chained.len();
     let known: HashSet<&str> = chained.iter().filter_map(|e| e.hash()).collect();
+    let by_id: HashMap<&str, &VerifiableEntry> =
+        chained.iter().map(|e| (e.id.trim(), *e)).collect();
+    let mut erased = 0;
     let broken = |reason: String| Verification {
         broken: Some(reason),
         unverifiable,
+        erased: 0,
     };
 
     if let Some(oldest) = chained.iter().filter_map(|e| e.entry.timestamp).min() {
@@ -208,8 +235,25 @@ pub fn verify_chain(entries: &[VerifiableEntry]) -> Verification {
         }
     }
 
+    for entry in entries {
+        if let Some(erasure) = entry.erasure() {
+            let recorded = by_id.get(erasure).is_some_and(|by| {
+                by.entry.operation_type == ERASURE_OPERATION.wire_name()
+                    && by.entry.timestamp >= entry.entry.timestamp
+            });
+            if !recorded {
+                return broken(format!(
+                    "Entry {}: it is marked erased by \"{erasure}\", which is no erasure recorded in the chain.",
+                    entry.id
+                ));
+            }
+        }
+    }
+
     for entry in &chained {
-        if entry.hash() != Some(compute_entry_hash(&entry.entry).as_str()) {
+        if entry.erasure().is_some() {
+            erased += 1;
+        } else if entry.hash() != Some(compute_entry_hash(&entry.entry).as_str()) {
             return broken(format!(
                 "Entry {}: its own content no longer matches its hash.",
                 entry.id
@@ -229,6 +273,7 @@ pub fn verify_chain(entries: &[VerifiableEntry]) -> Verification {
     Verification {
         broken: None,
         unverifiable,
+        erased,
     }
 }
 
@@ -250,6 +295,7 @@ pub fn rebuild_chain(entries: &[VerifiableEntry]) -> Vec<VerifiableEntry> {
                 id: source.id.clone(),
                 entry_hash: Some(hash),
                 entry,
+                erased_by: source.erased_by.clone(),
             }
         })
         .collect()
@@ -277,6 +323,7 @@ mod tests {
                 user_agent: None,
                 description: Some(description.into()),
             },
+            erased_by: None,
         }
     }
 
@@ -287,9 +334,104 @@ mod tests {
             verify_chain(&chain),
             Verification {
                 broken: None,
-                unverifiable: 0
+                unverifiable: 0,
+                erased: 0,
             }
         );
+    }
+
+    /// The chain of `rebuild_chain(a, b, c)` plus the deletion of an account at second 4, recorded as
+    /// the erasure — what `accounts::delete` and the deletion's entry leave.
+    fn with_erasure() -> Vec<VerifiableEntry> {
+        let mut deletion = entry(4, "Account 7 deleted");
+        deletion.entry.operation_type = AuditOperation::UserDeleted.wire_name().to_owned();
+        rebuild_chain(&[entry(1, "a"), entry(2, "b"), entry(3, "c"), deletion])
+    }
+
+    fn erase(entry: &mut VerifiableEntry, by: &str) {
+        entry.entry.user_id = Some("erased:7".into());
+        entry.entry.description = Some("pseudonymised".into());
+        entry.erased_by = Some(by.into());
+    }
+
+    #[test]
+    fn an_erased_entry_keeps_the_chain_verifiable() {
+        let mut chain = with_erasure();
+        erase(&mut chain[1], "e4");
+        assert_eq!(
+            verify_chain(&chain),
+            Verification {
+                broken: None,
+                unverifiable: 0,
+                erased: 1,
+            }
+        );
+        // Erasure is no licence: a deletion next to an erased entry is still caught.
+        chain.remove(0);
+        assert!(
+            verify_chain(&chain)
+                .broken
+                .is_some_and(|b| b.contains("vanished"))
+        );
+    }
+
+    #[test]
+    fn an_erasure_no_chained_entry_records_is_a_tampering() {
+        // Marked erased by an entry that does not exist.
+        let mut chain = with_erasure();
+        erase(&mut chain[1], "e9");
+        assert!(
+            verify_chain(&chain)
+                .broken
+                .is_some_and(|b| b.contains("e2") && b.contains("e9"))
+        );
+        // By an entry that is no erasure.
+        let mut chain = with_erasure();
+        erase(&mut chain[1], "e3");
+        assert!(
+            verify_chain(&chain)
+                .broken
+                .is_some_and(|b| b.contains("e2"))
+        );
+        // By an erasure written before it.
+        let mut chain = with_erasure();
+        chain[0].entry.operation_type = AuditOperation::UserDeleted.wire_name().to_owned();
+        let relinked = rebuild_chain(&chain);
+        let mut chain = relinked;
+        erase(&mut chain[1], "e1");
+        assert!(
+            verify_chain(&chain)
+                .broken
+                .is_some_and(|b| b.contains("e2"))
+        );
+        // The erasure entry itself, unchained, records nothing.
+        let mut chain = with_erasure();
+        chain[3].entry_hash = None;
+        erase(&mut chain[1], "e4");
+        assert!(verify_chain(&chain).broken.is_some());
+    }
+
+    #[test]
+    fn an_entry_erased_at_the_erasures_own_instant_is_accepted() {
+        let mut chain = with_erasure();
+        chain[3].entry.timestamp = chain[2].entry.timestamp;
+        let mut chain = rebuild_chain(&chain);
+        erase(&mut chain[2], "e4");
+        assert_eq!(verify_chain(&chain).broken, None);
+    }
+
+    #[test]
+    fn an_erasure_entry_may_itself_be_erased_later() {
+        let mut deletion = entry(5, "Account 8 deleted");
+        deletion.id = "e5".into();
+        deletion.entry.operation_type = AuditOperation::UserDeleted.wire_name().to_owned();
+        let mut rows = with_erasure();
+        rows.push(deletion);
+        let mut chain = rebuild_chain(&rows);
+        erase(&mut chain[1], "e4");
+        erase(&mut chain[3], "e5");
+        assert_eq!(verify_chain(&chain).erased, 2);
+        assert_eq!(verify_chain(&chain).broken, None);
     }
 
     #[test]
@@ -318,7 +460,8 @@ mod tests {
             verify_chain(&rows),
             Verification {
                 broken: None,
-                unverifiable: 1
+                unverifiable: 1,
+                erased: 0,
             }
         );
         rows.push(entry(5, "forged"));

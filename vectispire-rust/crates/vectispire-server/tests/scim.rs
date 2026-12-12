@@ -991,11 +991,14 @@ async fn a_deletion_takes_the_account_and_is_recorded() {
         0
     );
     assert_eq!(app.members(team).await, Vec::<String>::new());
-    assert_eq!(
-        app.audited("USER_DELETED").await,
-        vec![format!(
-            "SCIM provisioning|{leaving}|SCIM deleted account: scim-deleted|10.0.0.7|directory-test"
-        )]
+    // Named by its pseudonym only: the entry is the erasure the entries naming the account now point to.
+    let recorded = app.audited("USER_DELETED").await;
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    assert!(
+        recorded[0].starts_with(&format!(
+            "SCIM provisioning|{leaving}|SCIM deleted account: erased:{leaving} — personal data erased: "
+        )) && recorded[0].ends_with("|10.0.0.7|directory-test"),
+        "{recorded:?}"
     );
 }
 

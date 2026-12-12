@@ -449,7 +449,7 @@ async fn convert(
 
     // 7. The audit chain, the sealed values, the history.
     let chain = verification(target).await.map_err(failed)?;
-    match verification(source).await {
+    match java_verification(source).await {
         Ok(theirs) if theirs != chain => {
             return Err(failed(format!(
                 "the audit chain verifies differently on the target ({chain:?}) than on the source ({theirs:?})"
@@ -543,9 +543,17 @@ fn source_table<'a>(
 
 /// The audit chain's verdict, as `GET /api/v1/audit/verify` gives it.
 async fn verification(db: &Database) -> Result<Verification, StorageError> {
-    let entries = audit::all_in_chain_order(db).await?;
+    Ok(chain_verdict(&audit::all_in_chain_order(db).await?))
+}
+
+/// The Java source's verdict: its log has no erasure column, and nothing was ever erased from it.
+async fn java_verification(db: &Database) -> Result<Verification, StorageError> {
+    Ok(chain_verdict(&audit::java_chain_order(db).await?))
+}
+
+fn chain_verdict(entries: &[StoredEntry]) -> Verification {
     let verifiable: Vec<_> = entries.iter().map(StoredEntry::verifiable).collect();
-    Ok(verify_chain(&verifiable))
+    verify_chain(&verifiable)
 }
 
 /// The sealed stores counted against `keys`, as `GET /actuator/encryption` counts them.

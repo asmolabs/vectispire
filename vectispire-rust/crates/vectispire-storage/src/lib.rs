@@ -33,6 +33,7 @@ pub mod compliance_history;
 pub mod component_search;
 pub mod credentials;
 pub mod duplicates;
+pub mod erasure;
 pub(crate) mod eviction;
 pub mod exceptions;
 pub mod exports;

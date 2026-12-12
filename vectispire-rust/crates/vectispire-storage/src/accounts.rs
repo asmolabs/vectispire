@@ -17,6 +17,7 @@ use vectispire_domain::account::Username;
 use vectispire_domain::account_admin::{
     AccountGesture, AdministeredAccount, DecidedChange, Email, EmailOutcome,
 };
+use vectispire_domain::erasure::Person;
 use vectispire_domain::grants::{Grant, GrantKind};
 use vectispire_domain::role::Role;
 use vectispire_kernel::instant::Instant;
@@ -571,11 +572,33 @@ pub struct Removal {
     /// The deleting account; `None` for the directory (SCIM).
     pub by: Option<i64>,
     pub at: Instant,
+    /// The id of the audit entry the caller writes for the deletion once it has committed: the erasure
+    /// every pseudonymised entry names (`t_audit_log.erased_by`, [`crate::erasure`]). Chosen before, so
+    /// that the deletion and the erasure are one transaction; an entry that then failed to be written is
+    /// what the chain's verification reports, never a silent gap.
+    pub erasure: uuid::Uuid,
+}
+
+/// An account deleted, and what its erasure rewrote.
+#[derive(Debug, Clone)]
+pub struct Deleted {
+    pub account: AdministeredAccount,
+    pub erased: crate::erasure::Erased,
+}
+
+impl Deleted {
+    /// The pseudonym the account's traces now carry.
+    #[must_use]
+    pub fn pseudonym(&self) -> String {
+        vectispire_domain::erasure::pseudonym(self.account.id)
+    }
 }
 
 /// Deletes an account under the administrators' lock, `check` deciding with the account and the other
 /// active administrators — with its sessions, second-factor challenges, grants, memberships, keys, the
-/// account requests about it or by it and the gestures naming it, in the same transaction. An
+/// account requests about it or by it, the gestures naming it, the clients it signed in from and the
+/// checklist contacts it was, in the same transaction, and **its personal data erased** from what outlives
+/// it — the audit log, the attributions — in that transaction too ([`crate::erasure`]). An
 /// administrative account's deletion is recorded in `t_administrator_removal`, which outlives it: without
 /// that row, deleting the only other administrator (and with it every gesture about it) left the deleter
 /// "alone" under four-eyes ([`administrator_lowered_since`]).
@@ -584,7 +607,7 @@ pub async fn delete<E>(
     id: i64,
     removal: Removal,
     check: impl Fn(&AdministeredAccount, i64) -> Result<(), E>,
-) -> Result<Locked<AdministeredAccount, E>> {
+) -> Result<Locked<Deleted, E>> {
     rerun_on_eviction(|| delete_once(db, id, removal, &check)).await
 }
 
@@ -593,7 +616,7 @@ async fn delete_once<E>(
     id: i64,
     removal: Removal,
     check: &impl Fn(&AdministeredAccount, i64) -> Result<(), E>,
-) -> Result<Locked<AdministeredAccount, E>> {
+) -> Result<Locked<Deleted, E>> {
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
         let administrators: Vec<(i64, i64)> = sqlx::query_as(&engine.sql(&format!(
@@ -631,6 +654,10 @@ async fn delete_once<E>(
             ("t_account_request", "requested_by_id"),
             ("t_account_administration", "account_id"),
             ("t_account_administration", "administrator_id"),
+            // No foreign key on these two: without a statement here they outlived the account — the
+            // known clients until the retention purge, the checklist contacts for good.
+            ("t_sign_in_client", "account_id"),
+            ("t_checklist_contact", "account_id"),
         ] {
             sqlx::query(&engine.sql(&format!("delete from {table} where {column} = ?")))
                 .bind(id)
@@ -651,8 +678,18 @@ async fn delete_once<E>(
             .execute(&mut *transaction)
             .await?;
         }
+        let person = Person {
+            account_id: account.id,
+            username: account.username.clone(),
+            email: account.email.clone(),
+            display_name: account.display_name.clone(),
+        };
+        let erased = {
+            let mut tx: InTransaction<'_, '_> = (&mut transaction).into();
+            crate::erasure::erase_in(&mut tx, &person, &removal.erasure.to_string()).await?
+        };
         transaction.commit().await?;
-        Ok(Locked::Done(account))
+        Ok(Locked::Done(Deleted { account, erased }))
     })
 }
 

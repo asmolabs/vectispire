@@ -28,6 +28,7 @@ use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use vectispire_domain::account::Username;
 use vectispire_domain::audit::AuditOperation;
+use vectispire_domain::erasure;
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::query_param;
 use vectispire_domain::scim::wire::{self, Group, ListResponse, User};
@@ -454,6 +455,7 @@ pub async fn delete_user(
     let removal = accounts::Removal {
         by: None,
         at: state.clock.now(),
+        erasure: uuid::Uuid::new_v4(),
     };
     let deleted = accounts::delete(&state.db, id, removal, |account, _| {
         scim::require_provisionable(&account.username, account.role)
@@ -462,13 +464,23 @@ pub async fn delete_user(
     match deleted {
         Locked::Missing => Ok(StatusCode::NO_CONTENT),
         Locked::Refused(protected) => Err(protected.into()),
-        Locked::Done(account) => {
+        Locked::Done(deleted) => {
+            // Under the id the erased entries name (`accounts::Removal::erasure`).
             state
-                .audit(directory.record(
-                    AuditOperation::UserDeleted,
-                    id.to_string(),
-                    format!("SCIM deleted account: {}", account.username),
-                ))
+                .audit(
+                    directory
+                        .record(
+                            erasure::ERASURE_OPERATION,
+                            id.to_string(),
+                            erasure::deletion_recorded(
+                                "SCIM deleted account",
+                                id,
+                                deleted.erased.audit_entries,
+                                deleted.erased.attributions,
+                            ),
+                        )
+                        .with_id(removal.erasure),
+                )
                 .await;
             Ok(StatusCode::NO_CONTENT)
         }

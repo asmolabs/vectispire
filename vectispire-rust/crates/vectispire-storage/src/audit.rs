@@ -35,6 +35,9 @@ pub struct Record {
     pub user_agent: Option<String>,
     /// The security event this entry signals beyond its operation's own — Java's `SiemEvents`.
     pub signal: Option<SecurityEventType>,
+    /// The entry's id when the caller chose it beforehand — an erasure's, which the entries it
+    /// pseudonymised already name (`crate::erasure`); a new one otherwise.
+    pub id: Option<Uuid>,
 }
 
 impl Record {
@@ -52,7 +55,15 @@ impl Record {
             ip_address: None,
             user_agent: None,
             signal: None,
+            id: None,
         }
+    }
+
+    /// Written under `id`, chosen beforehand.
+    #[must_use]
+    pub const fn with_id(mut self, id: Uuid) -> Self {
+        self.id = Some(id);
+        self
     }
 
     /// Signals `event` to the SIEM with this entry, in its transaction.
@@ -294,7 +305,7 @@ impl AuditWriter {
         signalled: bool,
     ) -> Result<(Uuid, Option<CefEvent>, MirroredEntry)> {
         let candidate = self.monotonic(now);
-        let id = Uuid::new_v4();
+        let id = record.id.unwrap_or_else(Uuid::new_v4);
         on!(db, |pool, engine| {
             let mut transaction = pool.begin().await?;
             let locked: Option<i32> =
@@ -417,6 +428,8 @@ pub struct StoredEntry {
     pub user_agent: Option<String>,
     pub previous_hash: Option<String>,
     pub entry_hash: Option<String>,
+    /// The erasure that pseudonymised the entry (`crate::erasure`), `None` for an entry as written.
+    pub erased_by: Option<String>,
 }
 
 impl StoredEntry {
@@ -441,11 +454,16 @@ impl StoredEntry {
                 user_agent: self.user_agent.clone(),
                 description: Some(self.description.clone()),
             },
+            erased_by: self.erased_by.clone(),
         }
     }
 }
 
-const COLUMNS: &str = "id, `timestamp`, operation_type, resource_id, description, user_id, ip_address, user_agent, previous_hash, entry_hash";
+const COLUMNS: &str = "id, `timestamp`, operation_type, resource_id, description, user_id, ip_address, user_agent, previous_hash, entry_hash, erased_by";
+
+/// The same columns read from a Java database, which has no erasure (`vectispire migrate` compares its
+/// chain's verdict with the converted one's).
+const JAVA_COLUMNS: &str = "id, `timestamp`, operation_type, resource_id, description, user_id, ip_address, user_agent, previous_hash, entry_hash, cast(null as char(36)) as erased_by";
 
 /// The list's filters, already bounded by the caller.
 #[derive(Debug, Clone, Default)]
@@ -507,8 +525,17 @@ pub async fn page(
 
 /// The whole log in chain order, for the verification.
 pub async fn all_in_chain_order(db: &Database) -> Result<Vec<StoredEntry>> {
+    chain_order(db, COLUMNS).await
+}
+
+/// [`all_in_chain_order`] on a Java database, whose log was never erased from.
+pub async fn java_chain_order(db: &Database) -> Result<Vec<StoredEntry>> {
+    chain_order(db, JAVA_COLUMNS).await
+}
+
+async fn chain_order(db: &Database, columns: &str) -> Result<Vec<StoredEntry>> {
     on!(db, |pool, engine| {
-        let sql = format!("select {COLUMNS} from t_audit_log order by `timestamp` asc, id asc");
+        let sql = format!("select {columns} from t_audit_log order by `timestamp` asc, id asc");
         Ok(sqlx::query_as::<_, StoredEntry>(&engine.sql(&sql))
             .fetch_all(pool)
             .await?)

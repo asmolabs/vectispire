@@ -28,6 +28,7 @@ use vectispire_domain::account_admin::{
 };
 use vectispire_domain::account_requests::{AccountRequestView, sentences as request_sentences};
 use vectispire_domain::audit::AuditOperation;
+use vectispire_domain::erasure;
 use vectispire_domain::grants::{
     self, Grant, GrantKind, GrantRequest, TargetGrant, UngrantableTarget,
 };
@@ -453,23 +454,35 @@ pub async fn remove(
     let removal = accounts::Removal {
         by: Some(caller.account.id),
         at: state.clock.now(),
+        erasure: uuid::Uuid::new_v4(),
     };
     let deleted = accounts::delete(&state.db, id, removal, |account, others| {
         account_admin::refuse_governor_administration(acting.1, Some(account.role), None)?;
         account_admin::refuse_deletion(acting.0 == account.id, account.administers(), others)
     })
     .await?;
-    let account = match deleted {
+    let deleted = match deleted {
         Locked::Missing => return Err(not_found()),
         Locked::Refused(refusal) => return Err(refusal.into()),
-        Locked::Done(account) => account,
+        Locked::Done(deleted) => deleted,
     };
+    // `USER_DELETED` under the id the erased entries name: the chain's verification accepts them only
+    // when this entry is in it.
     state
-        .audit(entry(
-            &caller,
-            id,
-            format!("Account deleted: {}", account.username),
-        ))
+        .audit(
+            caller
+                .record(
+                    erasure::ERASURE_OPERATION,
+                    id.to_string(),
+                    erasure::deletion_recorded(
+                        "Account deleted",
+                        id,
+                        deleted.erased.audit_entries,
+                        deleted.erased.attributions,
+                    ),
+                )
+                .with_id(removal.erasure),
+        )
         .await;
     Ok(StatusCode::NO_CONTENT)
 }
