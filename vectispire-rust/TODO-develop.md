@@ -45,8 +45,10 @@ placer : le lot I (adoption par les auditeurs) et le lot qualité.
       (`GrantsPanel`) à cases à cocher. Mais un projet ne s'y ajoutait que par son identifiant : il est
       désormais offert par son nom (« Solution / Projet », `GET /api/v1/projects`), comme en Java. Test de
       rendu (`the_grant_editor_offers_every_project_by_name`) et cas Playwright (cocher, enregistrer, relire).
-- [ ] Une réponse automatique de checklist échue ne se lit plus comme déclarée (`f7e9b9dc4`) : vérifier
-      `pages/project_checklist.rs`.
+- [x] Une réponse automatique de checklist échue ne se lit plus comme déclarée (`f7e9b9dc4`) : le défaut
+      existait (« Déclaré, non mesuré » à côté de « Automatique — mesuré par Vectispire ») ; la règle est
+      `Reconciliation::lapsed` (domaine), l'écran date le badge et lit « Mesuré auparavant, sans données
+      aujourd’hui ». Réponse de l'API inchangée, pas de régénération du contrat.
 
 ## Lot C — forges : branches et planification de l'import
 

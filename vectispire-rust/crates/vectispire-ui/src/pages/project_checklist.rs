@@ -16,7 +16,7 @@
 
 use super::checklist_templates::{plural, rule_kind_words};
 use super::failure_text;
-use super::words::{minute, safe_href};
+use super::words::{day, minute, safe_href};
 use super::{Asked, Load, Loaded, LoadedValue, use_api, use_api_when};
 use crate::api::{Api, Checked, EVIDENCE_LIMIT, PickedFile, Refused, Step};
 use crate::app::{Route, use_lang};
@@ -511,7 +511,9 @@ pub fn RevisionHeader(lang: Lang, view: ChecklistView, latest: bool, writes: boo
     }
 }
 
-/// What a line's measurement says, beside its answer — a pure component.
+/// What a line's measurement says, beside its answer — a pure component. `lapsed`: the answer is
+/// Vectispire's and its measurement has no data now (`Reconciliation::lapsed`), so it reads "measured
+/// before", never "declared".
 #[component]
 pub fn MeasurementBox(
     lang: Lang,
@@ -520,6 +522,7 @@ pub fn MeasurementBox(
     live: bool,
     answerable: bool,
     busy: bool,
+    #[props(default)] lapsed: bool,
     on_answer: EventHandler<Resting>,
 ) -> Element {
     let l = lang;
@@ -565,7 +568,8 @@ pub fn MeasurementBox(
                 )}
                 " · " {fill(Words::DigestOf.get(l), &[("digest", found.evidence_digest.get(..12).unwrap_or(&found.evidence_digest))])}
             }
-            p { {reconciliation_words(l, &measured.reconciliation)} }
+            p { class: if lapsed { "reconciliation lapsed" } else { "reconciliation" },
+                {if lapsed { Words::PReconciliationMeasuredBefore.get(l).to_owned() } else { reconciliation_words(l, &measured.reconciliation) }} }
             if let Some(then) = changed {
                 p { class: "warning", {fill(Words::PChangedSinceSubmission.get(l), &[("outcome", &outcome_words(l, &then.outcome))])} }
             }
@@ -641,6 +645,13 @@ pub fn LineCard(
     let awaiting = line.problems.contains(&LineProblem::AwaitingConfirmation);
     let kind = EvidenceKind::from_wire(&line.evidence_kind).unwrap_or(EvidenceKind::None);
     let marked = !refused.is_empty() || conflict.is_some();
+    // Decided by the domain from the server's reconciliation and the answer's author: the server's word is
+    // right for the data, this is how it reads beside "measured by Vectispire".
+    let lapsed = measured
+        .as_ref()
+        .and_then(|m| Reconciliation::from_wire(&m.reconciliation))
+        .zip(line.answer.as_ref())
+        .is_some_and(|(reconciled, given)| reconciled.lapsed(&given.answered_by_kind));
     rsx! {
         article { class: if marked { "line refused" } else if awaiting { "line awaiting" } else { "line" },
             "data-line": "{line.position}",
@@ -677,14 +688,19 @@ pub fn LineCard(
             if let Some(measured) = measured {
                 // Answered as measured only while the line is unanswered: an answer given stands until a person
                 // changes it.
-                MeasurementBox { lang: l, position: line.position, measured, live, answerable: editable && line.answer.is_none(), busy,
+                MeasurementBox { lang: l, position: line.position, measured, live, answerable: editable && line.answer.is_none(), busy, lapsed,
                     on_answer: move |chosen| on_measured.call(chosen) }
             }
             div { class: "answer",
                 strong { {Words::PLabelAnswer.get(l)} } " "
                 if let Some(given) = &line.answer {
                     strong { {answer_words(l, &given.value, &words)} }
-                    if given.answered_by_kind.is(AnswerAuthor::System) { " " span { class: "tag", {Words::PAutomaticTag.get(l)} } }
+                    if lapsed {
+                        // Measured by Vectispire on the day it was recorded, and on no later one.
+                        " " span { class: "tag lapsed", {fill(Words::PAutomaticTagLapsed.get(l), &[("at", &day(given.answered_at))])} }
+                    } else if given.answered_by_kind.is(AnswerAuthor::System) {
+                        " " span { class: "tag", {Words::PAutomaticTag.get(l)} }
+                    }
                     " · " {fill(Words::PAnsweredBy.get(l), &[
                         ("who", if given.answered_by_kind.is(AnswerAuthor::System) { Words::PSystemAuthor.get(l) } else { given.answered_by.as_str() }),
                         ("at", &minute(given.answered_at)),
