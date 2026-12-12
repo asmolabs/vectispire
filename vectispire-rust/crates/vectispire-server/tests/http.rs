@@ -4346,7 +4346,7 @@ async fn the_metrics_are_read_with_their_token_only() {
         .expect("completed");
     metered.agent(AGENT, "edge-1", None).await;
     metered
-        .agent("6f1c1a52-6a0e-4a35-9a43-0d3c2b1a0002", "edge-2", None)
+        .agent("6f1c1a52-6a0e-4a35-9a43-0d3c2b1a0020", "edge-2", None)
         .await;
     fixtures::execute(
         &metered.db,
@@ -4356,7 +4356,7 @@ async fn the_metrics_are_read_with_their_token_only() {
     .expect("seen");
     fixtures::execute(
         &metered.db,
-        "update t_agent set last_seen_at = '2026-06-01 11:50:00' where id = '6f1c1a52-6a0e-4a35-9a43-0d3c2b1a0002'",
+        "update t_agent set last_seen_at = '2026-06-01 11:50:00' where id = '6f1c1a52-6a0e-4a35-9a43-0d3c2b1a0020'",
     )
     .await
     .expect("seen long ago");
