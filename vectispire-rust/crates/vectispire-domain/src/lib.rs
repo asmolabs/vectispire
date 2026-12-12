@@ -44,6 +44,7 @@ pub mod dependency_graph;
 pub mod duplicates;
 pub mod encryption_census;
 pub mod end_of_life;
+pub mod erasure;
 pub mod evidence_bundle;
 pub mod exceptions;
 pub mod exports;

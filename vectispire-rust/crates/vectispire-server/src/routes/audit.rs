@@ -110,6 +110,7 @@ pub async fn verify(
     let comparison = mirror.unwrap_or_default();
     let total = entries.len() as u64;
     let unverifiable = u32::try_from(result.unverifiable).unwrap_or(u32::MAX);
+    let erased = u32::try_from(result.erased).unwrap_or(u32::MAX);
     let intact = result.broken.is_none() && comparison.missing_from_table == 0;
     if !intact {
         tracing::error!(broken = ?result.broken, missing_from_table = comparison.missing_from_table, "the audit trail was tampered with");
@@ -129,8 +130,10 @@ pub async fn verify(
         intact,
         broken: result.broken,
         total,
-        verified: total - u64::from(unverifiable),
+        // An erased entry's link is verified, its content is not: counted apart, never as verified.
+        verified: total.saturating_sub(u64::from(unverifiable) + u64::from(erased)),
         unverifiable,
+        erased,
         // Reported rather than hidden: "nothing missing" from a mirror that does not exist reads as
         // reassurance and is not.
         mirrored: mirror.is_some(),

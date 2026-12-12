@@ -253,8 +253,10 @@ exacts de PwC**, qui disent par où commencer.
       attente longue, temps de réponse cibles écrits.
 - [ ] Accessibilité au-delà des contrastes : navigation au clavier et lecteur d'écran vérifiés (axe-core
       dans le job navigateur), objectif WCAG 2.1 AA.
-- [ ] Données personnelles : ce que l'outil garde sur les personnes (noms, adresses, journal d'audit), combien
-      de temps, et comment l'effacer ou l'anonymiser à la suppression d'un compte (RGPD).
+- [x] Données personnelles : ce que l'outil garde sur les personnes (noms, adresses, journal d'audit), combien
+      de temps, et comment l'effacer ou l'anonymiser à la suppression d'un compte (RGPD). — registre
+      `docs/{en,fr}/PERSONAL_DATA*` ; effacement en transaction à la suppression (journal pseudonymisé, chaîne
+      vérifiable par `erased_by`, V6) ; demandes de compte décidées purgées ; ARCHITECTURE « Personal data ».
 
 **Restes connus** (tableau de bord) : AppRole et espaces de noms Vault ; le profil `with-agent` du compose en
 `http://` ; ~170 champs `String` à typer ; `unreachable_pub` au-delà du kernel et de la crypto.

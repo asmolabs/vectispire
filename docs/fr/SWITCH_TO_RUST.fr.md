@@ -261,6 +261,16 @@ Arrêtez Vectispire 2 et son agent, restaurez la sauvegarde de l'étape 2 (la ba
 redémarrez le plan de contrôle Java et son agent. Ce qui a été fait dans Vectispire 2 depuis la bascule n'est
 pas repris.
 
+## Données personnelles après la bascule
+
+La conversion reporte telles quelles les données personnelles de la base Java — comptes, journal d'audit,
+attributions. Dès le premier démarrage, Vectispire 2 applique les durées de conservation et l'effacement
+décrits dans [`PERSONAL_DATA.fr.md`](PERSONAL_DATA.fr.md) : supprimer un compte efface désormais la personne
+du journal d'audit et des attributions, en une transaction, en gardant la chaîne d'audit vérifiable ; les
+demandes de compte décidées partent après la fenêtre de preuve. Les comptes supprimés sous Java avant la
+bascule ont laissé leurs noms derrière eux : ils ne sont pas effacés rétroactivement. Mettez votre registre
+des traitements à jour avec ce document.
+
 ## Comptes de base de données et leurs privilèges
 
 Vectispire 2 utilise deux comptes sur sa base, et la conversion un troisième sur celle de Java. Aucun n'a

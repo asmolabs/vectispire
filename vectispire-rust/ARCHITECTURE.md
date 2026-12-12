@@ -519,6 +519,10 @@ Deliberate, each with its reason; a difference not written here is a bug.
 | A stored vocabulary compared where it is used (11/12/2026; `storage::{gate, agent_activity, account_requests, compliance_history, exceptions, visibility, owasp, checklists, api_key_admin}`, `server::{owasp, checklists}`, the domain's checklists, `owasp::review`, `api_inventory`, `in_toto`, `posture::remediation`, `license_policy`, `failure`; the screens that read the same views) | a column read as a `String` and compared with a literal or `wire_name()` — `state == "open"`, `status == "scanning"`, `kind == "project"` | the row typed once where it is read — `#[sqlx(try_from = "String")] Lenient<T>` (`Lenient: From<String>`), `T::from_wire(…) == Some(…)` where the text must stay a `String` (a signed or hashed document) — and the views the screens read carry the same type (`ApiKeySummary.scopes`/`targetKind`, `AgentSummary.credentialsMode`, `RevisionSummary`/`MeasurementsView.status`, `AnswerView.value`/`answeredByKind`, `VersionSummary.status`, `EndpointView.visibility`); computed ones are their enum (`GatePolicyView.kind` as `api::PolicyKind`, `TargetCompliance.overallStatus` as `Status`, `BacklogEntry`/`IssueDetail.targetKind` and the project's targets as `TargetKind`), and `target_visibility` is read once by `visibility::VisibilityMode::of`. Every decision is the one the text comparison made: only the exact spelling is a variant, an unknown one is kept and written back byte for byte (a carried answer) and equals nothing. The gate's verdict proved unchanged on MySQL, whose collation lets `OPEN` and `öpen` through `state = 'open'` (`http.rs` `only_an_exactly_open_issue_reaches_the_verdict`); the JSON unchanged (`tests/wire_vocabularies.rs`) | a literal typo or a renamed variant compared false for ever and no compiler said so; one rule per vocabulary, not one per call site. Left as text: the settings' `"true"` (no enum: a setting's own catalogue), a forge's `"gitlab"` in the change-review evidence (`ForgeKind` would close a `checklists` ↔ `forges` cycle), and inputs from outside (VEX, SARIF, a model's answer, OAuth scopes) |
 | The integration keys' list (`GET /api/v1/api-keys`; `storage::api_key_admin::integration_keys`, `targets::names_of`) | — (Java paged its own query) | the agents' keys left out **in the statement** — the scopes split on commas, each member Java-trimmed, exactly `agent`: `regexp_like(…, 'c')` on MySQL, `~` on PostgreSQL, the pattern bound —, then `limit ? offset ?`; only the page's restricted targets named (`in (…)`, no statement for none). The same pages, rows and members as the in-memory cut it replaces (`administration.rs` `the_key_list_pages_past_the_agents_keys_as_one_list`); the SQL predicate held equal to `AdministeredKey::is_agents` on hostile columns — case, neighbours, NBSP, DEL, U+0000 on MySQL — on both engines (`database.rs` `the_integration_keys_are_paged_in_sql_without_exactly_the_agents_keys`) | the Rust start read every key and every target's name on each page, growing with the estate and the fleet; no schema change was needed, the predicate being exact |
 | The metrics (`GET /actuator/prometheus`; `server::metrics`, `storage::metrics`) | Micrometer: the scrape token (`VECTISPIRE_METRICS_SCRAPE_TOKEN[_FILE]`, re-read at each scrape) **or an administrator's session**; the JVM's, Hikari's and Spring's meters; the queue and agent gauges from the scheduling tick's snapshot, `NaN` before it; scans' outcome counters | the scrape token only, under Java's names and the chart's mount, read at start; `vectispire_http_requests_total` and `vectispire_http_request_duration_seconds` (route template, method, status), the pool, the requests in flight, `vectispire_scans_queued`/`_running` and `vectispire_agents_enabled`/`_online` under Java's names, counted at the scrape within 2 s and **absent** (with `vectispire_database_counts_up 0`) when not; no outcome counters, no ages, no outbox yet | a session is a browser's credential, and a browser has nothing to do on a monitoring page (see "Metrics" below); Java's names kept where the measure is the same, so its alerts read on after a switch |
+| A deleted account's personal data (12/12/2026; `storage::erasure`, `domain::erasure`, `accounts::delete`, V6) | the account row and what cascades from it deleted; its username, address and display name kept in every audit entry and every `*_by` attribution; `t_sign_in_client` and `t_checklist_contact` left behind | erased **in the deletion's transaction**: audit entries naming the person pseudonymised as `erased:<id>` (the person's own address and agent removed) and marked `erased_by` the deletion's entry; ~50 attribution columns and two free-text columns rewritten; the known clients and contacts deleted | GDPR art. 17; and a username reused by a new account inherited the deleted person's triage and approvals — see "Personal data: erasure and retention" |
+| The deletion's audit entry (`DELETE /api/v1/users/{id}`, SCIM's) | `USER_UPDATED` "Account deleted: alice" (SCIM: `USER_DELETED` "SCIM deleted account: alice") | `USER_DELETED` under an id chosen before the transaction, naming `erased:<id>` and the counts erased — never the name | the erased entries name it, and an entry written after the erasure with the name in it would undo it |
+| The chain's verification (`audit::verify_chain`, `GET /api/v1/audit-log/verify`) | every chained entry's content compared with its hash | an erased entry is linked but not compared, accepted only when its `erased_by` is a chained `USER_DELETED` entry at or after it; counted in `erased`, never in `verified` | erasure must not cost the chain, and must not be a way to hide an edit either |
+| Decided account requests (`retention::purge_account_requests_before`, `housekeeping::purge_account_requests`) | kept for ever, with the proposed username, address and display name | purged hourly past `evidence_retention_days` (0 keeps them); pending ones never | nothing reads a decided request but the history, and the audit log keeps the filing and the decision |
 
 ## Metrics (12/12/2026)
 
@@ -558,6 +562,72 @@ path; `<unmatched>` for the interface's files and the paths nothing serves), one
 code. That bounds the cardinality by the router — an identifier in a path would be a series per id, and a client's
 method its own series — and keeps target, repository and user names out of the monitoring stack. The counters are the
 process's, reset at a restart, which `rate()` reads as one; scrape every replica, not the balancer.
+
+## Personal data: erasure and retention (12/12/2026)
+
+The register for a DPO — what is kept, why, for how long, the erasure and access procedures — is
+[`docs/en/PERSONAL_DATA.md`](../docs/en/PERSONAL_DATA.md) ([`docs/fr/PERSONAL_DATA.fr.md`](../docs/fr/PERSONAL_DATA.fr.md)).
+This section is why the code is as it is.
+
+**The retentions that common sense asks for were already applied**, hourly, by `housekeeping::turn`, which
+`maintenance::JOBS` starts on every instance (`the_maintenance_the_binary_starts_does_the_housekeeping` holds
+the composition): sessions past their absolute lifetime, failed sign-ins past 30 minutes, second-factor
+challenges and rate windows past their expiry, known clients 30 days after their last sign-in
+(`VECTISPIRE_SIGN_IN_KNOWN_CLIENT_RETENTION`), gate verdicts (which hold a pipeline's address) past the
+evidence window, delivered outbox messages past 7 days (`relay::purge`). Rust adds the decided account
+requests past the evidence window. **The audit log has no retention**, deliberately: deleting its oldest
+entries breaks the next one's link, which the verification must read as a deletion, and the log is the
+evidence the frameworks ask for. The person is erased from it instead.
+
+**Erasure is pseudonymisation in place, in the deletion's transaction.** `accounts::delete` calls
+`erasure::erase_in` before it commits: the account is never gone with its names still in the log, nor its
+names gone from an account that stayed. The pseudonym is `erased:<account id>` — one per person, so four-eyes
+stays readable ("one proposed, another approved"), and outside the username grammar, so no later account can
+take it or inherit the person's decisions by taking their username. Names are matched as whole tokens, in any
+case (`domain::erasure::replace_tokens`): `al` must not rewrite `alice` or `total`. Where the person acted,
+their address and agent go; where an administrator acted on them, the administrator's stay.
+
+**The chain stays verifiable by keeping each erased entry's hash and link, and saying who erased it.** An
+erased entry's `entry_hash` and `previous_hash` are not touched, so its successor still links to it and a
+deletion beside it is still caught; its content no longer matches its hash, so it carries `erased_by` — the id
+of the deletion's own `USER_DELETED` entry, chosen before the transaction (`Removal::erasure`,
+`Record::with_id`) and written after it commits. The verification skips the content comparison of an erased
+entry only when that entry exists in the chain, is a `USER_DELETED` and is dated at or after it; anything else
+is a break. So marking a row "erased" by hand to hide an edit is caught, unless an erasure is also appended —
+in the open, in the chain, naming its counts. If the deletion's entry fails to be written after the commit,
+the verification reports the erased entries as unrecorded: a loud failure, never a silent one. The mirror
+compares by hash, which erasure keeps, so it still agrees.
+
+**Rejected:**
+
+- *Rewriting the entries and rebuilding the chain from there* (`audit::rebuild_chain`): every hash after the
+  first erased entry changes, so the mirror disagrees with the whole tail and nothing distinguishes the
+  rebuild from a forger's. The chain would prove nothing about the past any more.
+- *Taking the identity out of the hash for new entries* (a salted commitment over actor, address, agent and
+  description, the salt deleted at erasure): it would prove the operation and the date of an erased entry,
+  but not its content, which is gone by design — the gain is small for a new hash format, a second formula in
+  every verifier and the golden values, and it does nothing for the Java entries converted at the switch,
+  whose hash already covers the names. Possible later as a hash version; the `erased_by` mark would still be
+  needed.
+- *A table of identities the entries point to by a token*: the names are not only in `user_id` but in the
+  resource and in the descriptions of some 170 call sites ("Account alice: role ADMIN"); every sentence would have
+  to carry tokens, and the Java entries would still hold names.
+- *Leaving the audit log out of the erasure* under GDPR art. 17(3): defensible for a while, but not for the
+  life of the installation, which is how long the log is kept. An operator who must keep the identity
+  deactivates the account instead of deleting it (`PERSONAL_DATA.md` §3.4).
+- *Deleting the person's entries*: a deletion is exactly what the chain exists to detect.
+
+**Not reached, and said so in the register**: free text people typed (triage comments, answers), signed
+documents (a rewritten statement no longer verifies), the copies outside the database (mirror, SIEM,
+backups, logs), and accounts deleted under Java before the switch.
+
+**Tested**: `domain::erasure` (tokens, actor, client, widths), `domain::audit` (an erased entry verifies, a
+deletion beside it does not, an erasure no chained `USER_DELETED` records is a break), `storage::erasure`
+(every attribution column is a text column of the baseline); on a database (`--features db-tests`):
+`server/tests/administration.rs` `a_deleted_account_is_erased_and_the_chain_still_verifies` (the deletion
+through the route, no entry naming the person left, the chain intact with `erased` counted, a forged erasure
+caught), `server/tests/scim.rs` (the directory's deletion), `server/tests/housekeeping.rs`
+`decided_account_requests_go_past_the_evidence_window` and the composition.
 
 ## Eight crates, and what each may not do
 

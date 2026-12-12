@@ -205,6 +205,24 @@ async fn purge_build_sbom_batch(db: &Database, cutoff: Instant) -> Result<Batch>
     })
 }
 
+/// The account requests decided before `cutoff`, removed; how many — the evidence window's dial, as for the
+/// gate's verdicts. **Decided ones only**: a pending request is work an administrator has not done yet,
+/// whatever its age. A request holds a person's username, address and display name (its password hash is
+/// already cleared at the decision, `account_requests::approve`), and once decided nothing reads it but the
+/// history; the audit log keeps the filing and the decision. Java kept them for ever. A small table — a
+/// request per account change under four-eyes — so one statement.
+pub async fn purge_account_requests_before(db: &Database, cutoff: Instant) -> Result<u64> {
+    on!(db, |pool, engine| {
+        Ok(sqlx::query(&engine.sql(
+            "delete from t_account_request where status <> 'pending' and decided_at is not null and decided_at < ?",
+        ))
+        .bind(cutoff.offset_date_time())
+        .execute(pool)
+        .await?
+        .rows_affected())
+    })
+}
+
 /// The authentication tables' rows nobody will read again — `SessionCleanupService`'s five purges.
 ///
 /// **Not a security control**: an expired session is already refused on read, an attempt outside the

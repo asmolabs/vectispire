@@ -1,0 +1,12 @@
+-- The erasure of a deleted account's personal data from the audit log (`storage::erasure`).
+--
+-- An entry naming the person is pseudonymised in place — names replaced by `erased:<account id>`, the
+-- person's own address and agent removed — and keeps its `entry_hash` and `previous_hash`: the next entry
+-- still links to it, and a deletion around it is still caught. Its content no longer matches its hash, so
+-- the verification needs to know it was erased, and by what: `erased_by` is the id of the chained
+-- `USER_DELETED` entry that records the erasure, written after it. The verification accepts an erased
+-- entry only when that entry exists in the chain, so marking a row erased by hand to hide an edit still
+-- breaks the chain unless an erasure is appended in the open.
+--
+-- Null on every row written before, and on every Java row: nothing was ever erased from them.
+alter table t_audit_log add column erased_by varchar(36);

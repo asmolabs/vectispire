@@ -260,6 +260,15 @@ agents." for an agent newer than its control plane. The refused agent stops rath
 Stop Vectispire 2 and its agent, restore the backup of step 2 (the Java database, its mirror), start the
 Java control plane and its agent again. Anything done in Vectispire 2 since the switch is not carried back.
 
+## Personal data after the switch
+
+The conversion carries the Java database's personal data as it is — accounts, audit log, attributions.
+From the first start, Vectispire 2 applies the retentions and the erasure described in
+[`PERSONAL_DATA.md`](PERSONAL_DATA.md): deleting an account now erases the person from the audit log and the
+attributions, in one transaction, and keeps the audit chain verifiable; decided account requests leave after
+the evidence window. Accounts deleted under Java before the switch left their names behind: they are not
+erased retroactively. Update your record of processing with that document.
+
 ## Database accounts and their privileges
 
 Vectispire 2 uses two accounts on its database, and the conversion a third on Java's. None needs a

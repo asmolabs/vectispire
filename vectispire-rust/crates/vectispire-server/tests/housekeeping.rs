@@ -1,6 +1,7 @@
 //! The hourly housekeeping against a real server (`VECTISPIRE_TEST_DB_URL`, MySQL or PostgreSQL): Java's
 //! `ScanRetentionTask`, `VerdictRetentionTask`, `BuildSbomRetentionTask`, `SessionCleanupTask`,
-//! `SlaBreachTask`, `RepositoryIdentityTask` and `OrphanedTargetRowsTask` — each behaviour on real rows, and
+//! `SlaBreachTask`, `RepositoryIdentityTask` and `OrphanedTargetRowsTask`, and Rust's purge of the decided
+//! account requests — each behaviour on real rows, and
 //! the composition `main` starts. Fails without the URL: a suite that skips itself reports green having
 //! checked nothing.
 
@@ -696,6 +697,53 @@ async fn the_rows_of_a_deleted_target_are_swept_and_a_living_one_s_kept() {
     );
 }
 
+/// A decided account request past the evidence window goes — its username, address and display name with it
+/// — a decided one inside the window and a pending one of any age stay, and zero keeps them all.
+#[tokio::test]
+async fn decided_account_requests_go_past_the_evidence_window() {
+    let app = App::new("account_requests").await;
+    let administrator = vectispire_storage::users::insert(
+        &app.db,
+        "root",
+        None,
+        vectispire_domain::role::Role::Admin,
+        &vectispire_crypto::hash_password_with("a long enough passphrase", 64, 1, 1).expect("hash"),
+        false,
+        now(),
+    )
+    .await
+    .expect("account");
+    let old = literal(now() - Duration::days(40));
+    let recent = literal(now() - Duration::days(5));
+    for (name, status, decided) in [
+        ("old-approved", "approved", Some(old.as_str())),
+        ("old-rejected", "rejected", Some(old.as_str())),
+        ("recent", "approved", Some(recent.as_str())),
+        ("waiting", "pending", None),
+    ] {
+        app.run(&format!(
+            "insert into t_account_request (kind, status, username, email, display_name, requested_by_id,
+                                            requested_by, requested_at, decided_by, decided_at)
+             values ('create', '{status}', '{name}', '{name}@example.org', 'Somebody', {administrator},
+                     'root', {old}, {}, {})",
+            decided.map_or("null", |_| "'other'"),
+            decided.unwrap_or("null"),
+        ))
+        .await;
+    }
+
+    app.setting("evidence_retention_days", "0").await;
+    assert_eq!(housekeeping::purge_account_requests(&app.state).await, 0);
+
+    app.setting("evidence_retention_days", "30").await;
+    assert_eq!(housekeeping::purge_account_requests(&app.state).await, 2);
+    assert_eq!(
+        app.count("select count(*) from t_account_request where username in ('recent', 'waiting')")
+            .await,
+        2
+    );
+    assert_eq!(app.count("select count(*) from t_account_request").await, 2);
+}
 /// The composition, not the functions: what `main` starts drops an old payload, purges an expired session,
 /// announces a passed deadline and sweeps an orphan — Java's `MaintenanceJobsTest`, the only level at which
 /// a task nobody calls is visible.
@@ -726,6 +774,15 @@ async fn the_maintenance_the_binary_starts_does_the_housekeeping() {
         0
     ))
     .await;
+    // A decided account request past the evidence window (`purge_account_requests`).
+    app.setting("evidence_retention_days", "30").await;
+    app.run(&format!(
+        "insert into t_account_request (kind, status, username, requested_by_id, requested_by, requested_at,
+                                        decided_by, decided_at)
+         values ('create', 'rejected', 'bob', {account}, 'alice', {old_day}, 'carol', {old_day})",
+        old_day = literal(now() - Duration::days(40))
+    ))
+    .await;
     let late = app
         .issue(
             repository,
@@ -753,8 +810,9 @@ async fn the_maintenance_the_binary_starts_does_the_housekeeping() {
             ))
             .await,
             app.count(&format!("select count(*) from t_scan where repo_id = {gone}")).await,
+            app.count("select count(*) from t_account_request").await,
         );
-        if state == (1, 0, 1, 0) {
+        if state == (1, 0, 1, 0, 0) {
             done = true;
             break;
         }

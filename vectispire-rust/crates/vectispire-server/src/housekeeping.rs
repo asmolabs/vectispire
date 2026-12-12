@@ -1,7 +1,8 @@
 //! The hourly housekeeping — Java's maintenance tasks that keep the database what it says it is: the
 //! scans' payloads lightened past their retention (`ScanRetentionTask`), the repository rows keyed
 //! (`RepositoryIdentityTask`), the authentication tables purged (`SessionCleanupTask`), the gate's verdicts
-//! and the build SBOMs past the evidence window (`VerdictRetentionTask`, `BuildSbomRetentionTask`), the rows
+//! and the build SBOMs past the evidence window (`VerdictRetentionTask`, `BuildSbomRetentionTask`), the decided
+//! account requests past it too (Rust's own: Java kept their names and addresses for ever), the rows
 //! of deleted targets swept (`OrphanedTargetRowsTask`) — and the remediation deadlines passed, told to the
 //! SOC (`SlaBreachTask`, run by the triage expiry's turn right after it).
 //!
@@ -162,6 +163,32 @@ pub async fn purge_build_sboms(state: &AppState) -> u64 {
     }
 }
 
+/// The account requests decided before the evidence window — a person's username, address and display name
+/// that only the history read; how many went.
+pub async fn purge_account_requests(state: &AppState) -> u64 {
+    let outcome = async {
+        let Some(cutoff) = evidence_window(state).await? else {
+            return Ok(0);
+        };
+        retention::purge_account_requests_before(&state.db, cutoff).await
+    };
+    match outcome.await {
+        Ok(purged) => {
+            if purged > 0 {
+                tracing::info!(
+                    purged,
+                    "maintenance: decided account request(s) past the evidence window removed"
+                );
+            }
+            purged
+        }
+        Err(error) => {
+            tracing::warn!(%error, "account request purge skipped");
+            0
+        }
+    }
+}
+
 /// The rows of deleted targets.
 pub async fn sweep_orphans(state: &AppState) -> Swept {
     match orphans::sweep(&state.db).await {
@@ -225,6 +252,7 @@ pub async fn turn(state: &AppState) {
     clean_sessions(state).await;
     purge_verdicts(state).await;
     purge_build_sboms(state).await;
+    purge_account_requests(state).await;
     sweep_orphans(state).await;
 }
 

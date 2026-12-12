@@ -130,6 +130,10 @@ pub struct AuditVerification {
     pub total: u64,
     pub verified: u64,
     pub unverifiable: u32,
+    /// Entries pseudonymised when their account was deleted: still linked in the chain, their content no
+    /// longer provable (`erasure`). Absent from a 1.x answer, so read as zero.
+    #[serde(default)]
+    pub erased: u32,
     pub mirrored: bool,
     pub missing_from_mirror: u32,
     pub missing_from_table: u32,
