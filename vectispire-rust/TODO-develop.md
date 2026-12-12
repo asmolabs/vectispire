@@ -217,8 +217,10 @@ exacts de PwC**, qui disent par où commencer.
       `/v3/api-docs`, tenu par `tests/openapi.rs` ; job `api-compat` de `rust.yml` (`scripts/api-compat.sh`,
       exceptions dans `contracts/accepted-breaks.txt`). Reste : typer les 35 réponses `x-vectispire-untyped`, et
       les paramètres de chemin lus en `String`.
-- [ ] Le contrat de l'agent en plage (le plus ancien servi, le courant), et un job `previous-agent` : l'agent
-      de la release précédente contre le plan de contrôle du commit.
+- [x] Le contrat de l'agent en plage (le plus ancien servi, le courant), et un job `previous-agent` : l'agent
+      de la release précédente contre le plan de contrôle du commit. *(12/12 : `agent::served` → `Contract` ou
+      `Refusal`, vérifié au hello et à la réclamation ; `scripts/previous-agent.sh`, qui passe explicitement tant
+      qu'aucune `v2.*` n'est publiée — ARCHITECTURE.md, « The agent's contract is a range ».)*
 - [ ] Un exercice de montée de version Rust → Rust (2.0 → commit courant) : données écrites par l'API,
       relues champ par champ après migration — l'équivalent de `upgrade-drill.sh`.
 

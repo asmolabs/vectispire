@@ -584,8 +584,9 @@ pub struct AgentFixture<'a> {
 pub async fn agent(db: &Database, agent: &AgentFixture<'_>, now: Instant) -> Result<()> {
     on!(db, |pool, engine| {
         sqlx::query(&engine.sql(
-            "insert into t_agent (id, name, kind, credentials_mode, enabled, max_concurrent, api_key_id, signing_public_key, created_at)
-             values (?, ?, 'remote', 'sealed', ?, ?, ?, ?, ?)",
+            "insert into t_agent (id, name, kind, credentials_mode, enabled, max_concurrent, api_key_id, signing_public_key,
+                                  contract_version, created_at)
+             values (?, ?, 'remote', 'sealed', ?, ?, ?, ?, ?, ?)",
         ))
         .bind(agent.id)
         .bind(agent.name)
@@ -593,6 +594,8 @@ pub async fn agent(db: &Database, agent: &AgentFixture<'_>, now: Instant) -> Res
         .bind(agent.max_concurrent)
         .bind(agent.key_id)
         .bind(agent.signing_public_key)
+        // As after its hello: a claim is refused to an agent whose contract was never announced.
+        .bind(vectispire_domain::agent::CURRENT.to_string())
         .bind(now.offset_date_time())
         .execute(pool)
         .await?;

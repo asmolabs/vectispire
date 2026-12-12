@@ -29,6 +29,13 @@
 #   scripts/release-image.sh vectispire-agent                   # the newest release's agent
 #   TAG=v0.11.1 scripts/release-image.sh vectispire             # a given release
 #   TAG=v0.11.1 IMAGE=ghcr.io/asmolabs/vectispire@sha256:… scripts/release-image.sh vectispire
+#   TAG=v2.0.0 RELEASE_WORKFLOW=release-rust.yml scripts/release-image.sh vectispire-agent   # a Rust release
+#
+# **`RELEASE_WORKFLOW` names whose signature is required**: `release.yml` (Java, `v0.*` and `v1.*`, the
+# default) or `release-rust.yml` (Vectispire 2, `v2.*`) — the two workflows of this repository that sign,
+# and nothing else: the identity stays this repository's, only which of its two release files is asked.
+# The Rust `previous-agent` job (`.github/workflows/rust.yml`, `vectispire-rust/scripts/previous-agent.sh`)
+# passes the second with its tag.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -71,7 +78,12 @@ else
   [ -n "$TAG" ] || fail "IMAGE needs TAG: its signature is checked against that tag's release workflow"
 fi
 
-identity="https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/$TAG"
+RELEASE_WORKFLOW="${RELEASE_WORKFLOW:-release.yml}"
+case "$RELEASE_WORKFLOW" in
+  release.yml | release-rust.yml) ;;
+  *) fail "RELEASE_WORKFLOW is release.yml or release-rust.yml, not [$RELEASE_WORKFLOW]" ;;
+esac
+identity="https://github.com/asmolabs/vectispire/.github/workflows/$RELEASE_WORKFLOW@refs/tags/$TAG"
 issuer="https://token.actions.githubusercontent.com"
 err="$(mktemp)"
 trap 'rm -f "$err"' EXIT

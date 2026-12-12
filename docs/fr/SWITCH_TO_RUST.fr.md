@@ -245,6 +245,13 @@ feuille, une AC expirée ou un `VECTISPIRE_AGENT_URL` en HTTP clair à côté ar
 qu'il lance sont ceux de `git`, qui lit `SSL_CERT_FILE` et `SSL_CERT_DIR` pour une forge derrière une AC
 privée.
 
+**Mettre Vectispire 2 à jour ensuite : le plan de contrôle d'abord, puis les agents.** Un plan de contrôle 2.Y
+sert les agents de la 2.Y et de la 2.(Y-1) : les agents peuvent suivre à leur rythme dans une mineure. Un agent
+hors de cette plage est refusé à son hello, et à sa réclamation suivante s'il tournait pendant la mise à jour,
+par un 409 qui dit quel côté mettre à jour : « Update the agent. » pour un agent trop ancien, « Upgrade the
+control plane first, then its agents. » pour un agent plus récent que son plan de contrôle. L'agent refusé
+s'arrête au lieu de réessayer.
+
 ## 6. Revenir en arrière
 
 Arrêtez Vectispire 2 et son agent, restaurez la sauvegarde de l'étape 2 (la base Java, son miroir), puis

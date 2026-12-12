@@ -76,22 +76,12 @@ pub async fn hello(
     caller: AgentCaller,
     Body(body): Body<HelloRequest>,
 ) -> ApiResult<Json<HelloResponse>> {
-    let announced = body.contract_version.as_deref().unwrap_or("");
-    if !agent::is_compatible(announced) {
-        // 409 and not 400: the request is well formed, the two sides disagree about the protocol,
-        // and the fix is a deployment.
-        let shown = if announced.is_empty() {
-            "unknown"
-        } else {
-            announced
-        };
-        return Err(conflict(format!(
-            "This agent speaks contract \"{shown}\" and Vectispire serves contract {}. {}",
-            agent::served(),
-            agent::remedy(announced)
-        )));
-    }
-    let contract = java_trim(announced);
+    // 409 and not 400: the request is well formed, the two sides disagree about the protocol, and
+    // the fix is a deployment — of the agent, or of this control plane first (`Refusal::remedy`).
+    let contract = agent::served(body.contract_version.as_deref())
+        .map_err(|refused| conflict(refused.at_hello()))?;
+    // Recorded as the number it reads, not as sent: the claim reads it back through `agent::served`.
+    let contract = contract.number().to_string();
     // Clipped to the columns, never refused: a refusal would drop the heartbeat over a display field.
     let executors = executors(body.executors).map(|e| e.to_stored());
     let said = Announcement {
@@ -100,7 +90,7 @@ pub async fn hello(
         version: text(body.version.as_deref()),
         scanner_engine: text(body.scanner_engine.as_deref()),
         capabilities: text(body.capabilities.as_deref()),
-        contract_version: contract,
+        contract_version: &contract,
         executors: executors.as_deref(),
     };
     agents::record_heartbeat(&state.db, caller.agent.id, state.clock.now(), &said).await?;
@@ -108,7 +98,7 @@ pub async fn hello(
     Ok(Json(HelloResponse {
         id: agent.id.0,
         name: agent.name,
-        contract_version: contract.to_owned(),
+        contract_version: contract,
         max_concurrent: concurrency::effective(agent.max_concurrent),
         credentials_mode: agent.credentials_mode,
     }))
@@ -512,6 +502,12 @@ pub async fn claim_job(
     caller: AgentCaller,
     Params(query): Params<PollQuery>,
 ) -> ApiResult<Response> {
+    // The number its last hello recorded, checked again here: an agent left running across an upgrade
+    // that raised `OLDEST_SERVED` said hello to the previous release and would be handed a form it
+    // cannot read. Refused before anything is taken from the queue, so no scan is leased to it. Every
+    // number served reads the one task form today; a second form is chosen here from this `Contract`.
+    let _contract = agent::served(caller.agent.contract_version.as_deref())
+        .map_err(|refused| conflict(refused.at_claim()))?;
     let limit = HeaderValue::from(concurrency::effective(caller.agent.max_concurrent));
     let deadline = tokio::time::Instant::now()
         + std::time::Duration::from_secs(

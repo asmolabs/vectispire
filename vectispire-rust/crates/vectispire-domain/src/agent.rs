@@ -6,11 +6,25 @@
 //! raises [`OLDEST_SERVED`] and deletes it. Never both in one release.
 
 use std::collections::BTreeSet;
+use std::ops::RangeInclusive;
 use vectispire_kernel::text::java_trim;
 use vectispire_kernel::wire_enum;
 
+/// The newest contract this control plane speaks — what its own agent announces.
 pub const CURRENT: u32 = 1;
+/// The oldest contract this control plane still serves: the previous release's agent's.
 pub const OLDEST_SERVED: u32 = 1;
+
+// The two-release rule, held where it is written — a build failure, not a test: the range is never
+// empty, never starts at 0 (no number reads as 0), and spans at most two numbers, since a release
+// raises `CURRENT` or `OLDEST_SERVED`, never both.
+const _: () = assert!(
+    OLDEST_SERVED >= 1 && OLDEST_SERVED <= CURRENT && CURRENT <= OLDEST_SERVED + 1,
+    "the agent's contract range is one or two numbers, from 1"
+);
+
+/// The numbers served, oldest first.
+pub const SERVED: RangeInclusive<u32> = OLDEST_SERVED..=CURRENT;
 
 /// The announced number, read strictly: `[1-9][0-9]{0,8}` once trimmed.
 #[must_use]
@@ -22,28 +36,122 @@ pub fn parse(announced: &str) -> Option<u32> {
     well_formed.then(|| trimmed.parse().ok()).flatten()
 }
 
-#[must_use]
-pub fn is_compatible(announced: &str) -> bool {
-    parse(announced).is_some_and(|n| (OLDEST_SERVED..=CURRENT).contains(&n))
+/// A contract this control plane serves: the number an agent announced, inside [`SERVED`]. What a
+/// task or an answer is shaped by when two forms live side by side — the only way to get one is
+/// [`served`], so no form is ever chosen from a number nobody checked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Contract(u32);
+
+impl Contract {
+    #[must_use]
+    pub const fn number(self) -> u32 {
+        self.0
+    }
+}
+
+/// Why an announced contract is not served. Each has its own remedy, because each has its own
+/// operator: an agent left behind is updated, a control plane left behind is upgraded first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refusal {
+    /// Nothing announced — or, at a claim, no hello ever recorded one.
+    Absent,
+    /// Announced, but not a number this protocol writes.
+    Unreadable(String),
+    /// Older than [`OLDEST_SERVED`]: the agent is more than one release behind.
+    Older(u32),
+    /// Newer than [`CURRENT`]: the agent was upgraded before its control plane.
+    Newer(u32),
+}
+
+impl Refusal {
+    /// What the operator of the refused agent should do.
+    #[must_use]
+    pub const fn remedy(&self) -> &'static str {
+        match self {
+            Self::Newer(_) => "Upgrade the control plane first, then its agents.",
+            Self::Absent | Self::Unreadable(_) | Self::Older(_) => "Update the agent.",
+        }
+    }
+
+    /// The number as the refusal shows it.
+    #[must_use]
+    pub fn shown(&self) -> String {
+        match self {
+            Self::Absent => "unknown".to_owned(),
+            Self::Unreadable(text) => text.chars().take(32).collect(),
+            Self::Older(n) | Self::Newer(n) => n.to_string(),
+        }
+    }
+
+    /// The hello's sentence — an operator's first diagnostic, so it names both sides and the fix.
+    #[must_use]
+    pub fn at_hello(&self) -> String {
+        format!(
+            "This agent speaks contract \"{}\" and Vectispire serves contract {}. {}",
+            self.shown(),
+            served_range(),
+            self.remedy()
+        )
+    }
+
+    /// The claim's sentence: the number is the one the agent's last hello recorded, since a claim
+    /// announces none. Reached by an agent left running across an upgrade that dropped its contract.
+    #[must_use]
+    pub fn at_claim(&self) -> String {
+        match self {
+            Self::Absent => format!(
+                "This agent never announced its contract, and Vectispire serves contract {}: it says hello \
+                 before it claims work. {}",
+                served_range(),
+                self.remedy()
+            ),
+            _ => format!(
+                "This agent last announced contract \"{}\" and Vectispire serves contract {}, so no work is \
+                 handed to it. {}",
+                self.shown(),
+                served_range(),
+                self.remedy()
+            ),
+        }
+    }
+}
+
+/// The contract an agent's announcement names, when this control plane serves it.
+pub fn served(announced: Option<&str>) -> Result<Contract, Refusal> {
+    served_within(announced, &SERVED)
+}
+
+/// [`served`] against any range — what the tests hold to a range wider than one number.
+fn served_within(
+    announced: Option<&str>,
+    range: &RangeInclusive<u32>,
+) -> Result<Contract, Refusal> {
+    let Some(text) = announced.map(java_trim).filter(|t| !t.is_empty()) else {
+        return Err(Refusal::Absent);
+    };
+    let Some(n) = parse(text) else {
+        return Err(Refusal::Unreadable(text.to_owned()));
+    };
+    if n < *range.start() {
+        Err(Refusal::Older(n))
+    } else if n > *range.end() {
+        Err(Refusal::Newer(n))
+    } else {
+        Ok(Contract(n))
+    }
 }
 
 /// The range served, as an error message names it.
 #[must_use]
-pub fn served() -> String {
-    if OLDEST_SERVED == CURRENT {
-        CURRENT.to_string()
-    } else {
-        format!("{OLDEST_SERVED} to {CURRENT}")
-    }
+pub fn served_range() -> String {
+    range_text(&SERVED)
 }
 
-/// What the operator of a refused agent should do.
-#[must_use]
-pub fn remedy(announced: &str) -> &'static str {
-    if parse(announced).is_some_and(|n| n > CURRENT) {
-        "Upgrade the control plane first, then its agents."
+fn range_text(range: &RangeInclusive<u32>) -> String {
+    if range.start() == range.end() {
+        range.end().to_string()
     } else {
-        "Update the agent."
+        format!("{} to {}", range.start(), range.end())
     }
 }
 
@@ -54,16 +162,115 @@ mod tests {
     #[test]
     fn the_number_is_read_strictly() {
         assert_eq!(parse(" 1 "), Some(1));
+        assert_eq!(parse("123456789"), Some(123_456_789));
         assert_eq!(parse("01"), None);
         assert_eq!(parse("+1"), None);
+        assert_eq!(parse("0"), None);
         assert_eq!(parse("1234567890"), None);
-        assert!(is_compatible("1"));
-        assert!(!is_compatible("2"));
+        assert_eq!(parse(""), None);
+    }
+
+    /// A range of two, as a release that keeps the old form beside the new serves.
+    const TWO: RangeInclusive<u32> = 3..=4;
+
+    #[test]
+    fn inside_the_range_the_announced_number_is_the_contract() {
+        assert_eq!(served_within(Some("3"), &TWO).map(Contract::number), Ok(3));
         assert_eq!(
-            remedy("2"),
+            served_within(Some(" 4 "), &TWO).map(Contract::number),
+            Ok(4)
+        );
+    }
+
+    #[test]
+    fn below_the_range_the_agent_is_told_to_update() {
+        let refused = served_within(Some("2"), &TWO).expect_err("older");
+        assert_eq!(refused, Refusal::Older(2));
+        assert_eq!(refused.remedy(), "Update the agent.");
+    }
+
+    #[test]
+    fn above_the_range_the_control_plane_is_upgraded_first() {
+        let refused = served_within(Some("5"), &TWO).expect_err("newer");
+        assert_eq!(refused, Refusal::Newer(5));
+        assert_eq!(
+            refused.remedy(),
             "Upgrade the control plane first, then its agents."
         );
-        assert_eq!(remedy("x"), "Update the agent.");
+    }
+
+    #[test]
+    fn absent_or_unreadable_is_refused_never_read_as_the_oldest() {
+        for absent in [None, Some(""), Some("   ")] {
+            assert_eq!(
+                served_within(absent, &TWO),
+                Err(Refusal::Absent),
+                "{absent:?}"
+            );
+        }
+        assert_eq!(
+            served_within(Some(" 03 "), &TWO),
+            Err(Refusal::Unreadable("03".to_owned()))
+        );
+        assert_eq!(Refusal::Absent.remedy(), "Update the agent.");
+        assert_eq!(
+            Refusal::Unreadable("x".into()).remedy(),
+            "Update the agent."
+        );
+    }
+
+    #[test]
+    fn the_range_is_named_as_a_range_once_it_is_one() {
+        assert_eq!(range_text(&TWO), "3 to 4");
+        assert_eq!(range_text(&(2..=2)), "2");
+    }
+
+    /// The agent built from this tree is one the control plane built from it serves, and so is the
+    /// oldest — the range's shape itself is a compile-time assertion beside the constants.
+    #[test]
+    fn this_release_serves_its_own_agent_and_at_most_the_previous_one() {
+        assert_eq!(
+            served(Some(&CURRENT.to_string())).map(Contract::number),
+            Ok(CURRENT)
+        );
+        assert_eq!(
+            served(Some(&OLDEST_SERVED.to_string())).map(Contract::number),
+            Ok(OLDEST_SERVED)
+        );
+        assert_eq!(
+            served(Some(&(CURRENT + 1).to_string())),
+            Err(Refusal::Newer(CURRENT + 1))
+        );
+    }
+
+    #[test]
+    fn the_sentences_name_both_sides_and_the_fix() {
+        assert_eq!(
+            Refusal::Newer(2).at_hello(),
+            format!(
+                "This agent speaks contract \"2\" and Vectispire serves contract {}. Upgrade the control plane \
+                 first, then its agents.",
+                served_range()
+            )
+        );
+        assert_eq!(
+            Refusal::Absent.at_hello(),
+            format!(
+                "This agent speaks contract \"unknown\" and Vectispire serves contract {}. Update the agent.",
+                served_range()
+            )
+        );
+        assert!(
+            Refusal::Older(1)
+                .at_claim()
+                .starts_with("This agent last announced contract \"1\"")
+        );
+        assert!(
+            Refusal::Absent
+                .at_claim()
+                .contains("it says hello before it claims work")
+        );
+        assert_eq!(Refusal::Unreadable("y".repeat(40)).shown().len(), 32);
     }
 
     #[test]

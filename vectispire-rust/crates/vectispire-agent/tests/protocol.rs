@@ -833,6 +833,35 @@ async fn a_refused_key_stops_the_agent_once_its_running_scans_are_handed_back() 
     );
 }
 
+#[tokio::test]
+async fn a_contract_no_longer_served_at_a_claim_stops_the_agent_rather_than_polling_for_ever() {
+    let plane = Plane::new();
+    let detail = "This agent last announced contract \"1\" and Vectispire serves contract 2 to 3, so no work is \
+                  handed to it. Update the agent.";
+    plane.queue(Reply {
+        status: StatusCode::CONFLICT,
+        body: Some(json!({"detail": detail})),
+        limit: None,
+    });
+    let url = start(&plane).await;
+    let agent = Agent::new(
+        &config(&url, None),
+        Scripted::answering(Ok(found_nothing())),
+        1,
+    )
+    .expect("agent");
+    let stopped = serve(&agent, &plane, |_| false).await;
+    assert!(
+        matches!(stopped, Err(ProtocolError::ContractMismatch(ref d)) if d == detail),
+        "{stopped:?}"
+    );
+    assert_eq!(
+        plane.count(&Method::GET, "/api/v1/agent/jobs"),
+        1,
+        "refused once, never polled again"
+    );
+}
+
 // ---- The executors' reports. ----
 
 /// An executor whose availability a test switches.

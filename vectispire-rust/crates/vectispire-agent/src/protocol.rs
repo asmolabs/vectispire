@@ -457,6 +457,13 @@ impl Client {
             });
         }
         answer.refuse_if_unauthorized()?;
+        // The contract its hello recorded is no longer served — the control plane was upgraded under
+        // this agent. Fatal as at the hello: polling again would be refused again, for ever.
+        if answer.status == StatusCode::CONFLICT {
+            return Err(ProtocolError::ContractMismatch(
+                answer.message_or("Incompatible contract."),
+            ));
+        }
         if answer.status == StatusCode::PRECONDITION_FAILED {
             return Err(ProtocolError::CredentialWithheld(answer.message_or(
                 "A delegated credential was withheld: the control plane holds no verified sealing key for this agent.",

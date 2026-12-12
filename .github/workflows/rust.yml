@@ -23,6 +23,8 @@ on:
       - 'docs/architecture/security/**'
       - '.github/workflows/rust.yml'
       - 'scripts/pull-pinned-image.sh'
+      # The previous release's image, resolved and verified for the `previous-agent` job.
+      - 'scripts/release-image.sh'
       # The chart's Role, which the `kubernetes` job's suite runs under.
       - 'deploy/helm/vectispire/templates/agents/scans-role.yaml'
 
@@ -534,3 +536,36 @@ jobs:
         run: docker build -f vectispire-rust/Dockerfile.agent -t vectispire-rust-agent:ci .
       - name: both started, against MySQL
         run: ./vectispire-rust/scripts/test-image.sh vectispire-rust:ci vectispire-rust-agent:ci
+
+  # **The previous release's agent against this commit's control plane** (decision 0043 §2, as Java's `previous-agent`
+  # in ci.yml): the control plane serves an agent of its own minor and of the previous one, so
+  # `vectispire_domain::agent` holds a range, `OLDEST_SERVED` to `CURRENT`, and a change that agent would not
+  # understand is made in two releases (vectispire-rust/ARCHITECTURE.md). Unit tests hold the range; only the released
+  # agent, unmodified, says whether this commit still speaks its contract. scripts/previous-agent.sh takes the newest
+  # `v2.*` release's agent image by digest, verified with cosign against `release-rust.yml`'s identity at that tag
+  # (scripts/release-image.sh, the Java checks' one copy), starts this commit's image on MySQL 9.4 with its worker
+  # off, queues an image scan, and fails unless that agent claims it, completes it and reports the release's version.
+  # **Before the first `v2.*` release there is no previous agent**: the script says so — a notice and the job's
+  # summary — and passes explicitly; it is never skipped by a condition here, where a skipped job would read as
+  # nothing at all. The matcher's database comes from the `docker` job's weekly cache, restored only.
+  previous-agent:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The tags: the previous release is the newest `v2.*` this commit descends from.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: this week
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/vectispire-vulnerability-db
+          key: rust-docker-grype-db-${{ steps.week.outputs.week }}
+          restore-keys: rust-docker-grype-db-
+      - name: this commit's control plane image
+        run: docker build -f vectispire-rust/Dockerfile -t vectispire-rust:previous-agent .
+      - name: the previous release's agent claims and completes a scan
+        run: ./vectispire-rust/scripts/previous-agent.sh vectispire-rust:previous-agent
