@@ -323,7 +323,9 @@ pub fn Settings() -> Element {
                         })}
                     }
                     if administers {
-                        input { r#type: "password", autocomplete: "off",
+                        // Named by the credential it replaces: four password fields side by side, none
+                        // otherwise labelled, all read as "password, edit text".
+                        input { r#type: "password", autocomplete: "off", aria_label: title.get(l),
                             value: typed().get(&credential).cloned().unwrap_or_default(),
                             oninput: move |e| { typed.write().insert(credential, e.value()); } }
                         button { r#type: "button",

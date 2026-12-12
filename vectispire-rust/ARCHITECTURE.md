@@ -889,6 +889,14 @@ docker build -f vectispire-rust/Dockerfile.agent -t vectispire-agent:2 .
 vectispire-rust/scripts/test-image.sh vectispire:2 vectispire-agent:2
 ```
 
+The interface in a browser, as the `browser` job runs it — axe-core and the keyboard (Docker, Node not needed):
+
+```bash
+# from vectispire-rust/, after the browser build above
+cargo build -p vectispire-server
+scripts/test-browser.sh target/dx/vectispire-ui/release/web/public target/debug/vectispire
+```
+
 **The browser build**, as run on 08/12/2026 (dx 0.7.10, rustc 1.99.1): `index.html` (521 bytes), the loader
 (35 KB) and the module (5.8 MB, 2.0 MB gzipped). Four things it depends on, each the cause of a failure seen:
 
@@ -977,3 +985,13 @@ system font stack, no CDN.
   its token then 401, this one ended as a sign-out; a session aged ten minutes in the database refused to end
   another ("asks for a recent sign-in"), **Sign in again** keeping `/account/sessions`, then every other session
   ended; no CSP refusal, the console's errors the provoked `403` and a `429` of the script's own sign-ins.
+- **Accessibility, on every push** (12/12/2026; WCAG 2.1 AA, `docs/{en,fr}/ACCESSIBILITY_RUST*`): the `browser`
+  job runs `scripts/test-browser.sh` — MySQL 9.4, the control plane serving the build, one repository and one
+  issue seeded in SQL, the bootstrap administrator's password changed and second factor enrolled through the API
+  (the cases sign in with its backup codes: a TOTP code is refused twice in its window) — and the Playwright suite
+  of `e2e/` in Playwright's image by digest. axe-core (WCAG 2.0/2.1 A and AA) on fifteen screens, the sign-in's
+  second step and a dialog, light and dark, failing on any violation `e2e/axe-exceptions.txt` does not list with
+  its reason (and on an exception that matched nothing); the keyboard's paths axe cannot see. The shell's side is
+  `page.rs`: `<html lang>` from the reader's language, the title "*screen* — Vectispire" from the menu's word
+  (`page::screen_name`, `tests/page.rs`), and a screen change moving the focus to `main` and naming the screen in
+  a polite live region; the phone's menu closes on Escape and makes `main` `inert` while open.

@@ -256,8 +256,14 @@ exacts de PwC**, qui disent par où commencer.
 **Qualité perçue**
 - [ ] Un test de charge : backlog de 100 000 issues (liste, filtres, exports à `MAX_EXPORTED`), 50 agents en
       attente longue, temps de réponse cibles écrits.
-- [ ] Accessibilité au-delà des contrastes : navigation au clavier et lecteur d'écran vérifiés (axe-core
-      dans le job navigateur), objectif WCAG 2.1 AA.
+- [x] Accessibilité au-delà des contrastes : navigation au clavier et lecteur d'écran vérifiés (axe-core
+      dans le job navigateur), objectif WCAG 2.1 AA. — `scripts/test-browser.sh` dans le job `browser` : axe-core
+      (WCAG 2.0/2.1 A et AA) sur quinze écrans, la seconde étape de connexion et un dialogue, clair et sombre,
+      exceptions motivées dans `e2e/axe-exceptions.txt` (vide) ; parcours clavier (ordre, lien d'évitement,
+      changement d'écran titré, focalisé et annoncé, dialogue, menu du téléphone). Corrigés : `lang`, titres,
+      annonce et focus au changement d'écran, noms accessibles (2.5.3), libellés des secrets, focus du second
+      facteur, Échap et `inert` du menu. `docs/{en,fr}/ACCESSIBILITY_RUST*`. **Reste** : le passage au lecteur
+      d'écran par une personne (VoiceOver, NVDA), axe sur les ~30 autres écrans, zoom à 400 %.
 - [x] Données personnelles : ce que l'outil garde sur les personnes (noms, adresses, journal d'audit), combien
       de temps, et comment l'effacer ou l'anonymiser à la suppression d'un compte (RGPD). — registre
       `docs/{en,fr}/PERSONAL_DATA*` ; effacement en transaction à la suppression (journal pseudonymisé, chaîne

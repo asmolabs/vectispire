@@ -5,6 +5,7 @@ use crate::i18n::access::AccessWords;
 use crate::i18n::shell::Words as ShellWords;
 use crate::i18n::{Lang, Text};
 use crate::menu::menu;
+use crate::page::{self, Place};
 use crate::pages::{
     Accounts, Agents, ApiKeys, AuditLog, ChangePassword, Containers, Credentials, Dashboard,
     GatePolicies, IssueDetail, Issues, Login, LoginLanding, NotFound, Repositories, SarifSources,
@@ -148,7 +149,9 @@ pub enum Route {
 pub fn App() -> Element {
     let session = use_context_provider::<SessionSignal>(|| Signal::new(None::<Session>));
     let notice = use_context_provider::<NoticeSignal>(|| Signal::new(None));
-    use_context_provider(|| Signal::new(Lang::default()));
+    let lang = use_context_provider(|| Signal::new(Lang::default()));
+    // `<html lang>` follows the reader's choice: a screen reader reads French with French phonetics.
+    use_effect(move || page::set_lang(lang()));
     // The one client, which signs out the session the server stopped accepting — every screen's calls.
     use_context_provider(|| Api::ending(SessionEnd::new(session, notice)));
     // The theme this browser remembers, applied once at the start; the button changes it from there.
@@ -188,10 +191,13 @@ fn Preferences() -> Element {
                 },
                 span { aria_hidden: "true", {current.glyph()} }
             }
-            button { r#type: "button", class: "secondary", lang: if l == Lang::En { "fr" } else { "en" },
-                aria_label: Text::TopbarLanguage.get(l), title: Text::TopbarLanguage.get(l),
+            // The name a screen reader says starts with what is written on the button (WCAG 2.5.3: "FR" said
+            // by voice control finds it), the other language's code in that language, the purpose after it in
+            // the page's.
+            button { r#type: "button", class: "secondary", title: Text::TopbarLanguage.get(l),
                 onclick: move |_| lang.set(if l == Lang::En { Lang::Fr } else { Lang::En }),
-                if l == Lang::En { "FR" } else { "EN" }
+                span { lang: if l == Lang::En { "fr" } else { "en" }, if l == Lang::En { "FR" } else { "EN" } }
+                span { class: "visually-hidden", {format!(" — {}", Text::TopbarLanguage.get(l))} }
             }
         }
     }
@@ -216,21 +222,44 @@ fn Shell() -> Element {
     // The phone's menu: closed until its button opens it, closed again by the choice of a screen.
     let mut open = use_signal(|| false);
     let current = session.read().clone();
+    // The page's title, and the screen change said aloud: hooks, so before any early return below.
+    let place = match &current {
+        None => Place::SignIn,
+        Some(s) if s.user.must_change_password => Place::PasswordChange,
+        Some(s) if s.user.second_factor_required => Place::SecondFactorEnrolment,
+        Some(_) => Place::Screen(&route),
+    };
+    let title = page::title(lang(), &place);
+    let mut announced = use_signal(String::new);
+    let mut shown = use_signal(|| None::<Route>);
+    use_effect(use_reactive!(|title, route| {
+        page::set_title(&title);
+        // The first screen after the sign-in is not a change the reader asked for; every later one is: the focus
+        // goes to the new content and the polite region says which screen it is.
+        let previous = shown.peek().clone();
+        if previous.as_ref().is_some_and(|p| *p != route) {
+            page::focus_content();
+            announced.set(title.clone());
+        }
+        if previous.as_ref() != Some(&route) {
+            shown.set(Some(route.clone()));
+        }
+    }));
     let Some(signed_in) = current else {
         return rsx! {
-            div { class: "auth-page", Preferences {} Login {} }
+            div { class: "auth-page", role: "main", Preferences {} Login {} }
         };
     };
     if signed_in.user.must_change_password {
         return rsx! {
-            div { class: "auth-page", Preferences {} ChangePassword {} }
+            div { class: "auth-page", role: "main", Preferences {} ChangePassword {} }
         };
     }
     // An administrator signed in without a second factor: its enrolment, then a sign-in with it (ASVS
     // V6.3.3). The server refuses everything else to this session.
     if signed_in.user.second_factor_required {
         return rsx! {
-            div { class: "auth-page", Preferences {} RequiredSecondFactor {} }
+            div { class: "auth-page", role: "main", Preferences {} RequiredSecondFactor {} }
         };
     }
     let l = lang();
@@ -260,7 +289,16 @@ fn Shell() -> Element {
     };
     rsx! {
         a { class: "skip-link", href: "#content", {ShellWords::SkipToContent.get(l)} }
+        // Where a screen change is said: polite, so it waits for what the reader is hearing to end.
+        p { id: "route-announcer", class: "visually-hidden", role: "status", aria_live: "polite", "{announced}" }
         div { class: "layout",
+            // Escape closes the phone's menu and gives the focus back to its button, as a disclosure does.
+            onkeydown: move |event| {
+                if open() && event.key() == Key::Escape {
+                    open.set(false);
+                    page::focus_menu_toggle();
+                }
+            },
             header { class: "topbar",
                 button { r#type: "button", class: "menu-toggle secondary",
                     aria_expanded: if open() { "true" } else { "false" },
@@ -274,7 +312,9 @@ fn Shell() -> Element {
                 }
                 span { class: "spacer" }
                 Preferences {}
-                Link { to: Route::MyAccount {}, class: "user", aria_label: AccessWords::MenuAccount.get(l),
+                // The visible name first, the link's purpose after it (WCAG 2.5.3, label in name).
+                Link { to: Route::MyAccount {}, class: "user",
+                    aria_label: format!("{} — {}", signed_in.user.username, AccessWords::MenuAccount.get(l)),
                     "{signed_in.user.username}" }
                 button { r#type: "button", class: "secondary", onclick: sign_out, {Text::TopbarSignOut.get(l)} }
             }
@@ -291,7 +331,9 @@ fn Shell() -> Element {
                     }
                 }
             }
-            main { id: "content", tabindex: "-1",
+            // Under the phone's open menu the content is covered: out of the keyboard's and the screen reader's
+            // reach until the menu closes, or Tab walks onto controls nobody can see.
+            main { id: "content", tabindex: "-1", inert: open().then_some("true"),
                 if confined { AuditLog {} } else { Outlet::<Route> {} }
             }
         }
