@@ -42,6 +42,7 @@ pub mod pinned;
 pub mod pipeline;
 pub mod posture_digest;
 pub mod prepare;
+pub mod probe;
 pub mod project_export;
 pub mod relay;
 pub mod reminders;

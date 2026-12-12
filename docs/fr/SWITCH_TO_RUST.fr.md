@@ -93,6 +93,37 @@ ou, sans facteur encore, directement vers son enrôlement.
 
 Démarré par erreur sur la base Java, Vectispire 2 la refuse et nomme la commande ci-dessus.
 
+**Les images.** Vectispire 2 a sa propre image pour le plan de contrôle, interface comprise, et une pour l'agent,
+construites depuis la racine du dépôt :
+
+```bash
+docker build -f vectispire-rust/Dockerfile -t vectispire:2 .
+docker build -f vectispire-rust/Dockerfile.agent -t vectispire-agent:2 .
+```
+
+Toutes deux tournent en 1000:1000, comme les images Java, et contiennent `git` et `ssh` : Vectispire 2 clone avec
+eux, là où Java utilisait JGit. La sonde de santé du plan de contrôle est le binaire lui-même
+(`vectispire probe`).
+
+**Vérifier une release.** Chaque release `v2.*` publie les deux images sur `ghcr.io`, signées par leur digest,
+avec un SBOM CycloneDX et la provenance du build attestés ; les binaires Linux et les SBOM sont joints à la release,
+chacun avec son bundle Sigstore. Tout est signé par une seule identité, le workflow de release à ce tag — vérifiez-la
+avant de rien exécuter :
+
+```bash
+cosign verify ghcr.io/<owner>/vectispire@sha256:<digest> \
+  --certificate-identity https://github.com/<owner>/<repo>/.github/workflows/release-rust.yml@refs/tags/v2.0.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+cosign verify-blob --bundle vectispire-agent-2.0.0-linux-x86_64.cosign.bundle \
+  --certificate-identity https://github.com/<owner>/<repo>/.github/workflows/release-rust.yml@refs/tags/v2.0.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com vectispire-agent-2.0.0-linux-x86_64
+gh attestation verify oci://ghcr.io/<owner>/vectispire@sha256:<digest> --repo <owner>/<repo> \
+  --signer-workflow <owner>/<repo>/.github/workflows/release-rust.yml --source-ref refs/tags/v2.0.0
+```
+
+L'identité nomme `release-rust.yml`, pas le `release.yml` de Java : une signature 1.x vérifiée avec elle échoue,
+et l'inverse aussi.
+
 **Dépôts clonés en `git://`.** Vectispire 2 refuse `git://` sauf vers la machine elle-même (`localhost`,
 `127.0.0.0/8`, `[::1]`) : ce transport n'est ni authentifié ni chiffré, et n'importe qui sur le chemin
 pourrait fournir un autre arbre à l'analyse (ASVS V12.3.1). La conversion copie ces dépôts inchangés et

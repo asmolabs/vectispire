@@ -101,6 +101,36 @@ code, or, without a factor yet, straight to its enrolment.
 
 Started on the Java database by mistake, Vectispire 2 refuses it and names the command above.
 
+**The images.** Vectispire 2 has an image of its own for the control plane, with the interface inside it, and one
+for the agent, built from the repository's root:
+
+```bash
+docker build -f vectispire-rust/Dockerfile -t vectispire:2 .
+docker build -f vectispire-rust/Dockerfile.agent -t vectispire-agent:2 .
+```
+
+Both run as 1000:1000, as Java's images do, and carry `git` and `ssh`: Vectispire 2 clones with them, where Java
+used JGit. The control plane's health check is the binary itself (`vectispire probe`).
+
+**Verifying a release.** Each `v2.*` release publishes both images on `ghcr.io`, signed by their digest, with a
+CycloneDX SBOM and build provenance attested; the Linux binaries and the SBOMs are attached to the release with a
+Sigstore bundle each. Everything is signed by one identity, the release workflow at that tag — check it before
+running anything:
+
+```bash
+cosign verify ghcr.io/<owner>/vectispire@sha256:<digest> \
+  --certificate-identity https://github.com/<owner>/<repo>/.github/workflows/release-rust.yml@refs/tags/v2.0.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+cosign verify-blob --bundle vectispire-agent-2.0.0-linux-x86_64.cosign.bundle \
+  --certificate-identity https://github.com/<owner>/<repo>/.github/workflows/release-rust.yml@refs/tags/v2.0.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com vectispire-agent-2.0.0-linux-x86_64
+gh attestation verify oci://ghcr.io/<owner>/vectispire@sha256:<digest> --repo <owner>/<repo> \
+  --signer-workflow <owner>/<repo>/.github/workflows/release-rust.yml --source-ref refs/tags/v2.0.0
+```
+
+The identity names `release-rust.yml`, not Java's `release.yml`: a 1.x signature verified against it fails, and
+the reverse.
+
 **Repositories cloned over `git://`.** Vectispire 2 refuses `git://` except to this machine (`localhost`,
 `127.0.0.0/8`, `[::1]`): the transport is neither authenticated nor encrypted, so anyone on the path could
 hand the scan another tree (ASVS V12.3.1). The conversion copies these repositories unchanged and names

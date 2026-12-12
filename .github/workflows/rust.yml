@@ -492,3 +492,24 @@ jobs:
       # The same script a developer runs; without clamd or the database the suite fails, it never skips.
       - name: the antivirus suite
         run: ./scripts/test-clamav.sh
+
+  # **The images, started before anyone believes them** (vectispire-rust/Dockerfile and Dockerfile.agent): a build that
+  # passes says nothing of a binary missing a library on the runtime image, an interface left out of it, a probe that
+  # never answers or a user that is root. scripts/test-image.sh starts the control plane against MySQL 9.4 — by the
+  # digest test-databases.sh pins —, waits for the image's own HEALTHCHECK, reads the interface from it, signs the
+  # bootstrap account in, and starts the agent beside it to be refused. Every push; on the runner's own daemon, from
+  # the repository's root, which each Dockerfile's ignore list narrows to the Rust tree.
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No job pushes: the token is not left in .git/config for a build script or a test to read.
+          persist-credentials: false
+      - name: the control plane's image
+        run: docker build -f vectispire-rust/Dockerfile -t vectispire-rust:ci .
+      - name: the agent's image
+        run: docker build -f vectispire-rust/Dockerfile.agent -t vectispire-rust-agent:ci .
+      - name: both started, against MySQL
+        run: ./vectispire-rust/scripts/test-image.sh vectispire-rust:ci vectispire-rust-agent:ci

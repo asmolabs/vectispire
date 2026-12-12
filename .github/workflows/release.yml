@@ -32,7 +32,8 @@ name: release
 
 on:
   push:
-    tags: ['v*']
+    # Java's releases. `v2.*` is Vectispire 2's, built by `release-rust.yml`: a tag never runs both.
+    tags: ['v0.*', 'v1.*']
   # Exercises the whole path and publishes nothing — the rehearsal that catches a broken
   # `id-token` permission before it breaks a real release.
   workflow_dispatch:

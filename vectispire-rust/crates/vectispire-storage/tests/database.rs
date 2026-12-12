@@ -1943,8 +1943,11 @@ async fn an_audit_append_dropped_by_its_caller_is_written() {
         () = std::future::ready(()) => {}
     }
     drop(append);
+    // Ten seconds, not two: the detached write waits for a connection like any other, and a campaign running on
+    // the same machine slowed it past two seconds on PostgreSQL 17 (12/12/2026) — the guarantee is that it is
+    // written, not how fast.
     let mut written = 0;
-    for _ in 0..200 {
+    for _ in 0..1_000 {
         written = fixtures::scalar(
             &db,
             "select count(*) from t_audit_log where description = 'detached'",

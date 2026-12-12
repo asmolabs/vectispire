@@ -1,0 +1,11 @@
+# The context of `docker build -f vectispire-rust/Dockerfile .` (and of Dockerfile.agent, whose ignore list is a copy):
+# the repository's root, narrowed to what the Rust build reads — the Rust tree, the licence and the notice. Without
+# it the whole repository is sent to the builder, the Java and Angular trees and `vectispire-rust/target/`, tens of
+# gigabytes, included.
+*
+!LICENSE
+!NOTICE
+!vectispire-rust/
+vectispire-rust/target/
+vectispire-rust/**/node_modules/
+vectispire-rust/status/

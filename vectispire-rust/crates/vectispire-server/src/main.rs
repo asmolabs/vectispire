@@ -1,7 +1,8 @@
 //! `vectispire` — the control plane; `vectispire migrate --from … --to …` converts a Java database
 //! into a Rust one (`vectispire_server::migration`); `vectispire upgrade-schema` applies this version's
 //! migrations to its own database and exits, serving nothing; `vectispire reset-second-factor` clears an
-//! account's second factor when no administrator can from the screen, audited, and exits.
+//! account's second factor when no administrator can from the screen, audited, and exits; `vectispire probe` asks
+//! the running instance's health and exits 0 when it is up.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -25,6 +26,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(RESET_SECOND_FACTOR) => {
             let code = reset_second_factor_command(std::env::args().skip(2)).await;
             std::process::exit(i32::from(code));
+        }
+        Some(PROBE) => {
+            // The port the instance listens on, read as a start reads it; nothing else of the configuration, which
+            // the probe's environment — the container's — holds whole, secrets included.
+            let port = std::env::var("VECTISPIRE_PORT")
+                .ok()
+                .and_then(|p| p.parse().ok())
+                .unwrap_or(3180);
+            let up = vectispire_server::probe::healthy(port).await;
+            std::process::exit(if up { 0 } else { 1 });
         }
         _ => {}
     }
@@ -246,6 +257,9 @@ async fn migrate_command(arguments: impl Iterator<Item = String>) -> u8 {
 /// mistyped one would run the other. "Upgrade" and "schema" are the words the operator's guide uses for the
 /// step, and the log line it waits for is the start's own: `schema up to date`.
 const UPGRADE_SCHEMA: &str = "upgrade-schema";
+
+/// `vectispire probe`: the image's `HEALTHCHECK` ([`vectispire_server::probe`]).
+const PROBE: &str = "probe";
 
 /// `vectispire upgrade-schema`: the start's migration step alone, under the schema owner's account, so that
 /// the account allowed to change the schema never serves a request (`docs/en/SWITCH_TO_RUST.md`, "Database

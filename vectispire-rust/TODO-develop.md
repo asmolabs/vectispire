@@ -8,8 +8,8 @@ et notes de version Java, sans objet ici.
 perdues (décision du 06/12/2026). **La version Java de `develop` est la dernière** (11/12/2026) : son schéma,
 **V106**, est celui de « Java 1.0 finale », et la copie figée de Rust s'arrête là.
 
-**Ordre** : A (fait) → H (fait) → B → C → D → E → F → G. Proposés, à placer : le lot I (adoption par les
-auditeurs), le lot qualité et le lot R (livrer une 2.0.0).
+**Ordre** : A (fait) → H (fait) → **R (en cours, décidé le 12/12/2026)** → B → C → D → E → F → G. Proposés, à
+placer : le lot I (adoption par les auditeurs) et le lot qualité.
 
 ## Lot A — le schéma Java jusqu'à V106 — fait (`9769ee643`)
 
@@ -177,11 +177,15 @@ exacts de PwC**, qui disent par où commencer.
 **Ordre recommandé** : 1 et 2 d'abord (ils répondent directement à la défiance), puis H, F et G qui portent
 3 et 4, enfin le vérificateur hors ligne et la fiche de contrôle.
 
-## Lot R — ce qu'il faut pour livrer une 2.0.0 (relevé du 11/12/2026, proposé)
+## Lot R — ce qu'il faut pour livrer une 2.0.0 (relevé du 11/12/2026, en cours depuis le 12/12/2026)
 
-**Livrer** (rien n'existe encore pour Rust)
-- [ ] Une image du plan de contrôle et une de l'agent pour Rust (il n'y a de Dockerfile que pour Java), non-root,
-      épinglées par digest, démarrées contre une vraie MySQL en CI avant d'y croire.
+**Livrer**
+- [x] Une image du plan de contrôle (interface comprise) et une de l'agent : `vectispire-rust/Dockerfile` et
+      `Dockerfile.agent`, construites depuis la racine (liste d'exclusion à côté de chaque Dockerfile), images de
+      base par digest, `debian:trixie-slim` avec `git` et `ssh`, 1000:1000, `HEALTHCHECK` par `vectispire probe`.
+      `scripts/test-image.sh` les démarre contre MySQL 9.4 (santé, interface servie, connexion, agent refusé) ;
+      job `image` de `rust.yml`. Vérifié en local (arm64) ; **le job n'a pas encore tourné en CI** (rien n'est
+      poussé).
 - [ ] Un pipeline de release Rust : version et tag `v2.*`, images signées (cosign), SBOM joints, notes de
       version fr et en ; le chart Helm et le compose pointent sur les images Rust.
 - [ ] **Une première exécution de la CI** : `rust.yml` n'a jamais tourné (rien n'est poussé) ; ses jobs requis
