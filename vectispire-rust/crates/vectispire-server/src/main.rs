@@ -50,11 +50,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         tracing::error!(%error, "the configuration stops the start");
     })?;
     tracing::info!(?config, "starting");
-    if config.keys.is_empty() {
-        tracing::warn!("ENCRYPTION_KEY is not set: no secret can be stored or read");
-    } else if config.keys.current().is_none() {
-        tracing::warn!(
-            "ENCRYPTION_KEY is not set: the previous keys open what they sealed, but no secret can be stored until it is"
+    // The configuration refused a start with no key that seals (`config::sealing_custody`): without
+    // `ENCRYPTION_KEY` here, Vault Transit seals — said, since it is the one start without the key.
+    if config.keys.current().is_none() {
+        tracing::info!(
+            local_keys_that_open = config.keys.readers().count(),
+            "ENCRYPTION_KEY is not set: Vault Transit seals every new secret; the local keys, if any, only open what they sealed before"
         );
     }
 

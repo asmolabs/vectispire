@@ -51,6 +51,10 @@ database:
   # The server: `max_allowed_packet` at least 160M, `default_time_zone` '+00:00' (decision 0038 §4).
   url: ""
   user: vectispire
+  # Vectispire 2's serving pool (`VECTISPIRE_DB_POOL_SIZE`), 1 to 1000; each pod also opens two connections at its
+  # start for the migrations. Keep replicas × (poolSize + 2) under the server's `max_connections`. The Java
+  # control plane ignores it (Hikari's own default applies).
+  poolSize: 16
   password:
     secretName: ""
     key: password

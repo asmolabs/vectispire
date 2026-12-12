@@ -1,0 +1,17 @@
+# Refused by values.schema.json: a pool of no connection. Vectispire 2 would refuse to start on it
+# (`VECTISPIRE_DB_POOL_SIZE` from 1 to 1000); the chart says so at install, before a pod crash-loops.
+database:
+  url: jdbc:mysql://db.example.org:3306/vectispire
+  poolSize: 0
+  password:
+    secretName: vectispire-database
+secrets:
+  encryptionKey:
+    secretName: vectispire-keys
+trustedProxies: 10.0.0.0/8
+ingress:
+  className: nginx
+  tls:
+    secretName: vectispire-tls
+networkPolicy:
+  enabled: true

@@ -59,6 +59,8 @@ spec:
               value: {{ .Values.database.url | quote }}
             - name: VECTISPIRE_DB_USER
               value: {{ .Values.database.user | quote }}
+            - name: VECTISPIRE_DB_POOL_SIZE
+              value: {{ .Values.database.poolSize | quote }}
             # Through its own `_FILE` setting, which refuses to start on a missing or empty file. The file
             # is not named ENCRYPTION_KEY: the config tree would set that variable too, and both is refused.
             - name: ENCRYPTION_KEY_FILE

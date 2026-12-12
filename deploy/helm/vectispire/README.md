@@ -94,6 +94,8 @@ MySQL, installed and backed up by you:
   `trustCertificateKeyStoreUrl=file:/etc/vectispire/mysql/truststore.p12`. Vectispire 2 (Rust) refuses
   that option — see [Certificate authorities](#certificate-authorities).
 - **Server settings:** `max_allowed_packet` at least `160M`, and `default_time_zone` `'+00:00'`.
+- **Connections (Vectispire 2):** `database.poolSize` (16, from 1 to 1000) per pod, plus two at its start for
+  the migrations — keep replicas × (poolSize + 2) under the server's `max_connections`. Java ignores it.
 - Flyway migrates at startup under a MySQL named lock. **Back up before every upgrade**: there is no
   down migration.
 

@@ -170,9 +170,18 @@ si bien qu'aucun n'est découvert plus tard en production :
   `VECTISPIRE_OIDC_REALM_CONTROLS_USERNAMES=true` : ne le réglez que si seuls les administrateurs du royaume
   fixent les noms (ni inscription libre, ni utilisateur qui modifie le sien). Les comptes déjà liés à leur
   sujet ne sont pas concernés.
-- **Seule `ENCRYPTION_KEY` scelle.** Sans elle, avec `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`, les clés
-  précédentes ouvrent ce qu'elles ont scellé, mais aucun secret ne peut être enregistré tant
-  qu'`ENCRYPTION_KEY` n'est pas réglée.
+- **`ENCRYPTION_KEY` est obligatoire pour servir.** Absente, vide, ou désignée par un `ENCRYPTION_KEY_FILE`
+  illisible, le démarrage s'arrête (en générer une avec `openssl rand -base64 32`) ; Java démarrait et refusait
+  ensuite chaque secret. Le seul démarrage sans elle est sous Vault Transit
+  (`VECTISPIRE_ENCRYPTION_KMS_TYPE=vault`), qui scelle à sa place. **Seule `ENCRYPTION_KEY` scelle** :
+  `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS` ouvrent ce qu'elles ont scellé, rien de plus, et ne suffisent donc pas
+  non plus à démarrer. `vectispire migrate`, `upgrade-schema`, `reset-second-factor` et `probe` n'y sont pas
+  tenus.
+- **`VECTISPIRE_DB_URL` est obligatoire.** Java se rabattait sur `jdbc:mysql://localhost:3306/vectispire` ;
+  Vectispire 2 arrête le démarrage, de même que `upgrade-schema` et `reset-second-factor`.
+- **Le pool est `VECTISPIRE_DB_POOL_SIZE`** — seize connexions sauf indication contraire, de 1 à 1 000 ; le
+  `maximum-pool-size` de Hikari n'est pas lu. Chaque instance en ouvre aussi deux à son démarrage pour les
+  migrations : gardez instances × (pool + 2) sous le `max_connections` du serveur.
 - **Pas de magasin de confiance de la JVM.** `-Djavax.net.ssl.trustStore` (dans `JAVA_TOOL_OPTIONS` ou
   `JDK_JAVA_OPTIONS`), une AC importée dans le `cacerts` de la JVM et les valeurs `trustStore` du chart Helm
   ne sont pas lus. Voir ci-dessous.
