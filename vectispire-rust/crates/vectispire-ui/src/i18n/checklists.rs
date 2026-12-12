@@ -639,6 +639,8 @@ words! {
         PAnsweredBy => "answered by {{who}}, {{at}}", "répondu par {{who}}, {{at}}";
         /// `project_checklist.automatic_tag`
         PAutomaticTag => "Automatic — measured by Vectispire", "Automatique — mesuré par Vectispire";
+        /// `project_checklist.automatic_tag_lapsed`
+        PAutomaticTagLapsed => "Automatic — measured by Vectispire on {{at}}, no data since", "Automatique — mesuré par Vectispire le {{at}}, sans données depuis";
         /// `project_checklist.system_author`
         PSystemAuthor => "Vectispire", "Vectispire";
         /// `project_checklist.automatic_count_one`
@@ -977,6 +979,8 @@ words! {
         PReconciliationContradicted => "Contradicted: yes where the measurement is not met", "Contredit : oui là où la mesure n’est pas atteinte";
         /// `project_checklist.reconciliation_declared_not_measured`
         PReconciliationDeclaredNotMeasured => "Declared, not measured", "Déclaré, non mesuré";
+        /// `project_checklist.reconciliation_measured_before`
+        PReconciliationMeasuredBefore => "Measured before, no data now", "Mesuré auparavant, sans données aujourd’hui";
         /// `project_checklist.reconciliation_understated`
         PReconciliationUnderstated => "Understated: no where the measurement is met", "Sous-déclaré : non là où la mesure est atteinte";
         /// `project_checklist.reconciliation_excluded`

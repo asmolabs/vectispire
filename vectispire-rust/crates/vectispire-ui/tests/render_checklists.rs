@@ -175,6 +175,22 @@ fn line(problems: Vec<LineProblem>, evidence: Vec<EvidenceView>) -> LineView {
     }
 }
 
+/// Line 1 answered no on 11 September, by Vectispire from a measurement or by a person.
+fn answered_by(author: &str) -> LineView {
+    let mut line = line(Vec::new(), Vec::new());
+    if let Some(given) = line.answer.as_mut() {
+        given.answered_by = if author == "system" {
+            "Vectispire"
+        } else {
+            "erin"
+        }
+        .into();
+        given.answered_by_kind = Lenient::read(author);
+        given.answered_at = Instant::utc(2026, 9, 11, 8, 0, 0).expect("instant");
+    }
+    line
+}
+
 fn measurement(outcome: &str, reason: Option<&str>) -> MeasurementView {
     MeasurementView {
         id: 1,
@@ -287,6 +303,19 @@ fn Host(lang: Lang, screen: &'static str, writes: bool) -> Element {
                 refused: Vec::new(), conflict: None,
                 on_act: move |_| {}, on_measured: move |_| {} }
         },
+        "lapsed-system" | "lapsed-person" | "measured-system" => {
+            let (author, outcome, reconciliation) = match screen {
+                "lapsed-system" => ("system", "no_data", "declared_not_measured"),
+                "lapsed-person" => ("person", "no_data", "declared_not_measured"),
+                _ => ("system", "fail", "consistent"),
+            };
+            rsx! { LineCard { lang, words: words(), live: true, editable: writes, busy: false,
+            line: answered_by(author),
+            measured: Some(MeasuredLineView { answer: Some("no".into()), answer_id: Some(1),
+                reconciliation: reconciliation.into(), ..measured(outcome, None) }),
+            refused: Vec::new(), conflict: None,
+            on_act: move |_| {}, on_measured: move |_| {} } }
+        }
         "choice" => {
             let fine = OfferedVersion {
                 template_slug: "release".into(),
@@ -687,6 +716,45 @@ fn a_line_without_data_says_why_and_offers_no_measured_answer() {
     assert!(line.contains("never been examined"), "{line}");
     assert!(!line.contains("as measured"), "{line}");
     assert!(line.contains("Refused for this line:"), "{line}");
+}
+
+/// An answer Vectispire recorded from a measurement, read once that measurement has no data, used to say
+/// "Declared, not measured" beside "Automatic — measured by Vectispire": a person's declaration and a
+/// current measurement, neither true (`f7e9b9dc4`). The answer is dated and the measurement lapsed.
+#[test]
+fn a_lapsed_automatic_answer_is_dated_and_never_read_as_declared() {
+    let lapsed = render(Lang::En, "lapsed-system", true);
+    assert!(
+        lapsed.contains("Automatic — measured by Vectispire on 2026-09-11, no data since"),
+        "{lapsed}"
+    );
+    assert!(lapsed.contains("Measured before, no data now"), "{lapsed}");
+    assert!(!lapsed.contains("Declared, not measured"), "{lapsed}");
+
+    let french = render(Lang::Fr, "lapsed-system", false);
+    assert!(
+        french.contains("Automatique — mesuré par Vectispire le 2026-09-11, sans données depuis"),
+        "{french}"
+    );
+    assert!(
+        french.contains("Mesuré auparavant, sans données aujourd’hui"),
+        "{french}"
+    );
+
+    // A person's answer without data is still declared, and carries no automatic badge.
+    let person = render(Lang::En, "lapsed-person", true);
+    assert!(person.contains("Declared, not measured"), "{person}");
+    assert!(!person.contains("Automatic"), "{person}");
+    assert!(!person.contains("Measured before"), "{person}");
+
+    // Measured now, an automatic answer keeps its plain badge.
+    let current = render(Lang::En, "measured-system", true);
+    assert!(
+        current.contains("Automatic — measured by Vectispire</span>"),
+        "{current}"
+    );
+    assert!(!current.contains("no data since"), "{current}");
+    assert!(!current.contains("Measured before"), "{current}");
 }
 
 #[test]

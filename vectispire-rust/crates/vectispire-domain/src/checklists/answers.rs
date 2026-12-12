@@ -8,6 +8,7 @@ use super::layout::AnswerWords;
 use super::text::clip;
 use time::{Date, Month};
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 use vectispire_kernel::text::java_strip;
 use vectispire_kernel::wire_enum;
 
@@ -222,6 +223,17 @@ impl Reconciliation {
             (Some(_), Some(M::NoData)) => Self::DeclaredNotMeasured,
             (Some(A::No), Some(M::Pass)) => Self::Understated,
         }
+    }
+
+    /// Whether an answer Vectispire recorded from a measurement now stands on one that has lapsed: no data
+    /// today (its newest evidence older than the rule allows), the answer written by the system. The
+    /// reconciliation stays `declared_not_measured` — right for the data, and what the statement of
+    /// applicability records —, but read beside "measured by Vectispire" it would claim a person's
+    /// declaration and a current measurement, neither true (`f7e9b9dc4`). A person's answer without data,
+    /// or an author this version does not know, is still declared.
+    #[must_use]
+    pub fn lapsed(self, author: &Lenient<AnswerAuthor>) -> bool {
+        self == Self::DeclaredNotMeasured && author.is(AnswerAuthor::System)
     }
 }
 
@@ -469,6 +481,30 @@ mod tests {
             Some(date!(2025 - 02 - 28))
         );
         assert_eq!(valid_until(date!(2026 - 05 - 01), None), None);
+    }
+
+    /// Line 3 answered no by Vectispire from a failing measurement, read once its evidence is too old: the
+    /// reconciliation is `declared_not_measured`, but it is a lapsed measurement, not a declaration.
+    #[test]
+    fn an_automatic_answer_without_data_has_lapsed_a_persons_is_declared() {
+        let lapsed =
+            Reconciliation::of(Some(ChecklistAnswer::No), Some(MeasurementOutcome::NoData));
+        assert_eq!(lapsed, Reconciliation::DeclaredNotMeasured);
+        assert!(lapsed.lapsed(&Lenient::read("system")));
+        assert!(!lapsed.lapsed(&Lenient::read("person")));
+        // An author this version does not know is a person's, as it is for the scans.
+        assert!(!lapsed.lapsed(&Lenient::read("robot")));
+        // Measured now, the automatic answer is just that.
+        for other in [
+            Reconciliation::Consistent,
+            Reconciliation::Contradicted,
+            Reconciliation::Understated,
+            Reconciliation::Excluded,
+            Reconciliation::NotMeasuredHere,
+            Reconciliation::Unanswered,
+        ] {
+            assert!(!other.lapsed(&Lenient::read("system")), "{other:?}");
+        }
     }
 
     #[test]

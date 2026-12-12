@@ -34,8 +34,10 @@ placer : le lot I (adoption par les auditeurs) et le lot qualité.
 - [ ] Le nom de l'instance affiché avec sa propre casse dans l'en-tête (`ada2a6d3b`).
 - [ ] Les listes déroulantes des dialogues (projets autorisés d'un utilisateur) sélectionnables
       (`5b085ff99`) : vérifier l'équivalent Dioxus.
-- [ ] Une réponse automatique de checklist échue ne se lit plus comme déclarée (`f7e9b9dc4`) : vérifier
-      `pages/project_checklist.rs`.
+- [x] Une réponse automatique de checklist échue ne se lit plus comme déclarée (`f7e9b9dc4`) : le défaut
+      existait (« Déclaré, non mesuré » à côté de « Automatique — mesuré par Vectispire ») ; la règle est
+      `Reconciliation::lapsed` (domaine), l'écran date le badge et lit « Mesuré auparavant, sans données
+      aujourd’hui ». Réponse de l'API inchangée, pas de régénération du contrat.
 
 ## Lot C — forges : branches et planification de l'import
 
