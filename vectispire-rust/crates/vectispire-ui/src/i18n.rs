@@ -830,7 +830,7 @@ words! {
         /// new, no Angular key
         AdminFederated => "Signs in through the identity provider", "Se connecte par le fournisseur d'identité";
         /// new, no Angular key
-        AdminOtherGrants => "Projects and other grants", "Projets et autres accès";
+        AdminOtherGrants => "Other grants", "Autres accès";
         /// new, no Angular key
         AdminProjectId => "Project id", "Identifiant du projet";
         /// new, no Angular key

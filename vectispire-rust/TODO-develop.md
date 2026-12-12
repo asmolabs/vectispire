@@ -31,9 +31,17 @@ placer : le lot I (adoption par les auditeurs) et le lot qualité.
 - [ ] `GET /api/v1/build` (`e6d42fb30`, `bc0a7e3a7`) : version et commit de construction (`GITHUB_SHA` en CI,
       sinon `git`), anonyme ou non comme Java ; pied de page sur chaque écran, au contraste du jeton atténué
       (`098d82db9`).
-- [ ] Le nom de l'instance affiché avec sa propre casse dans l'en-tête (`ada2a6d3b`).
-- [ ] Les listes déroulantes des dialogues (projets autorisés d'un utilisateur) sélectionnables
-      (`5b085ff99`) : vérifier l'équivalent Dioxus.
+- [x] Le nom de l'instance affiché avec sa propre casse dans l'en-tête (`ada2a6d3b`). Le défaut Rust était
+      autre : l'en-tête écrivait « Vectispire » en dur et `GET /auth/methods` renvoyait `brandName: null`.
+      Le serveur renvoie le nom configuré, l'en-tête l'affiche tel quel (`BrandName`, `page::brand_name`) ;
+      `tests/brand.rs` (rendu et aucune `text-transform` dans les règles de l'en-tête), un test serveur
+      (`password_policy.rs`) et `e2e/tests/header-and-grants.spec.ts` (instance `CloudSecElection`).
+- [x] Les listes déroulantes des dialogues (projets autorisés d'un utilisateur) sélectionnables
+      (`5b085ff99`) : vérifier l'équivalent Dioxus. Pas de défaut de rognage : aucun dialogue Dioxus ne
+      contient de liste déroulante, et la visibilité d'un compte ou d'une équipe est un panneau en flux
+      (`GrantsPanel`) à cases à cocher. Mais un projet ne s'y ajoutait que par son identifiant : il est
+      désormais offert par son nom (« Solution / Projet », `GET /api/v1/projects`), comme en Java. Test de
+      rendu (`the_grant_editor_offers_every_project_by_name`) et cas Playwright (cocher, enregistrer, relire).
 - [ ] Une réponse automatique de checklist échue ne se lit plus comme déclarée (`f7e9b9dc4`) : vérifier
       `pages/project_checklist.rs`.
 

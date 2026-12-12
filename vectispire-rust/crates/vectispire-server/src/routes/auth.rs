@@ -482,7 +482,9 @@ async fn exchanged(state: &AppState, token: &str) -> ApiResult<LoginResponse> {
 }
 
 /// What this deployment accepts as a way in: the password unless it was closed behind a provider, and
-/// the provider's button with its label.
+/// the provider's button with its label — and the installation's name, as `VECTISPIRE_BRAND_NAME` spells it,
+/// which the interface's header shows with that case. Answered to anyone, as Java answers it: a name a
+/// signed-out visitor may read.
 pub async fn methods(State(state): State<AppState>) -> Json<SignInMethods> {
     let methods = state.access.sign_on.methods();
     Json(SignInMethods {
@@ -490,7 +492,7 @@ pub async fn methods(State(state): State<AppState>) -> Json<SignInMethods> {
         configured: methods.single_sign_on(),
         label: state.access.sign_on.label().map(str::to_owned),
         gitlab_url: None,
-        brand_name: None,
+        brand_name: Some(state.documents.brand.as_str().to_owned()),
     })
 }
 

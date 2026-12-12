@@ -9,9 +9,10 @@ use crate::i18n::{Lang, Text};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
-use vectispire_domain::api_key_admin::KeyTargets;
+use vectispire_domain::api_key_admin::{KeyTargetOption, KeyTargets};
 use vectispire_domain::grants::{Grant, GrantKind, TargetGrant};
 use vectispire_domain::role::Role;
+use vectispire_domain::target_admin::ProjectChoice;
 use vectispire_kernel::secret::Secret;
 
 #[must_use]
@@ -126,14 +127,17 @@ pub fn SecretOnce(
 
 /// The picker of grants — a pure component: what is ticked is the caller's, each tick an event.
 ///
-/// Repositories and images are offered by name; a project, which no list here holds, is added by its
-/// id. A grant already held whose target is in no list — a project, a target since deleted — stays
-/// listed under the name the server gave it, so it can be kept or removed rather than silently dropped
-/// by the wholesale replacement.
+/// Repositories, images and projects are offered by name, as checkboxes in the page's flow: no drop-down,
+/// so nothing that opens a list a container could clip — Java's users and teams dialogs offered every
+/// project in a multiselect that opened inside the dialog's scrolling body, cut to a strip nobody could
+/// tick (`5b085ff99`). A project the list does not hold is still added by its id. A grant already held
+/// whose target is in no list — a target since deleted — stays listed under the name the server gave it,
+/// so it can be kept or removed rather than silently dropped by the wholesale replacement.
 #[component]
 pub fn GrantEditor(
     lang: Lang,
     options: KeyTargets,
+    #[props(default)] projects: Vec<ProjectChoice>,
     held: Vec<TargetGrant>,
     chosen: Vec<Grant>,
     on_toggle: EventHandler<Grant>,
@@ -143,7 +147,7 @@ pub fn GrantEditor(
     let offered = |kind: GrantKind, id: i64| match kind {
         GrantKind::Repository => options.repositories.iter().any(|o| o.id == id),
         GrantKind::Container => options.containers.iter().any(|o| o.id == id),
-        GrantKind::Project => false,
+        GrantKind::Project => projects.iter().any(|p| p.id == id),
     };
     // Held or newly added, and in no list: named by the server, or by kind and id when just added.
     let mut others: Vec<(Grant, String)> = held
@@ -156,16 +160,24 @@ pub fn GrantEditor(
             others.push((*grant, format!("#{}", grant.id)));
         }
     }
+    let named = |list: &[KeyTargetOption]| -> Vec<(i64, String)> {
+        list.iter().map(|o| (o.id, o.label.clone())).collect()
+    };
     let lists = [
         (
             GrantKind::Repository,
             Text::UsersTargetRepository,
-            options.repositories.clone(),
+            named(&options.repositories),
         ),
         (
             GrantKind::Container,
             Text::UsersTargetImage,
-            options.containers.clone(),
+            named(&options.containers),
+        ),
+        (
+            GrantKind::Project,
+            Text::UsersTargetProject,
+            projects.iter().map(|p| (p.id, p.name.clone())).collect(),
         ),
     ];
     let already = chosen.clone();
@@ -189,14 +201,14 @@ pub fn GrantEditor(
                     if list.is_empty() {
                         p { {Text::UsersAccessNone.get(l)} }
                     }
-                    for option in list {
+                    for (id, label) in list {
                         {
-                            let grant = Grant { kind, id: option.id };
+                            let grant = Grant { kind, id };
                             rsx! {
-                                label { key: "{option.id}",
+                                label { key: "{id}",
                                     input { r#type: "checkbox", checked: chosen.contains(&grant),
                                         onchange: move |_| on_toggle.call(grant) }
-                                    "{option.label}"
+                                    "{label}"
                                 }
                             }
                         }
@@ -248,12 +260,13 @@ pub fn GrantsPanel(
             Grantee::Team(id) => api.team_grants(&token, id).await,
         }?;
         let options = api.key_targets(&token).await?;
-        Ok::<_, crate::api::ApiFailure>((held, options))
+        let projects = api.projects(&token).await?;
+        Ok::<_, crate::api::ApiFailure>((held, options, projects))
     });
     let mut draft = use_signal(|| None::<Vec<Grant>>);
     let mut error = use_signal(|| None::<String>);
 
-    let content = Loaded::of(l, loaded).lead(Text::UsersAccessReadFailed.get(l)).show(|(held, options)| {
+    let content = Loaded::of(l, loaded).lead(Text::UsersAccessReadFailed.get(l)).show(|(held, options, projects)| {
             let base: Vec<Grant> = held.iter().map(Grant::from).collect();
             let chosen = draft().unwrap_or_else(|| base.clone());
             let toggle = move |grant: Grant| {
@@ -292,7 +305,7 @@ pub fn GrantsPanel(
                 }
             };
             rsx! {
-                GrantEditor { lang: l, options: options.clone(), held: held.clone(), chosen, on_toggle: toggle }
+                GrantEditor { lang: l, options: options.clone(), projects: projects.clone(), held: held.clone(), chosen, on_toggle: toggle }
                 button { r#type: "button", onclick: save, {Text::CommonSave.get(l)} }
             }
         });

@@ -1024,6 +1024,54 @@ fn the_grant_editor_keeps_what_no_list_names() {
     );
 }
 
+/// A user's authorized projects are picked by name (Java `5b085ff99`: the users and teams dialogs offered every
+/// project in a multiselect clipped inside the dialog, so none could be ticked). Here each project is a checkbox
+/// in the editor's own flow — no drop-down to clip —, ticked when held, and a project held is listed once, under
+/// its name, not again among the other grants.
+#[test]
+fn the_grant_editor_offers_every_project_by_name() {
+    use vectispire_domain::api_key_admin::KeyTargets;
+    use vectispire_domain::grants::{Grant, GrantKind, TargetGrant};
+    use vectispire_domain::target_admin::ProjectChoice;
+    use vectispire_ui::pages::GrantEditor;
+
+    #[allow(non_snake_case)]
+    fn Editor(props: LangProps) -> Element {
+        let projects = vec![
+            ProjectChoice {
+                id: 7,
+                name: "Payments / Checkout".into(),
+            },
+            ProjectChoice {
+                id: 8,
+                name: "Payments / Ledger".into(),
+            },
+        ];
+        let held = vec![TargetGrant {
+            kind: GrantKind::Project,
+            id: 7,
+            name: "Checkout".into(),
+        }];
+        let chosen = held.iter().map(Grant::from).collect();
+        rsx! { GrantEditor { lang: props.lang, options: KeyTargets::default(), projects, held, chosen, on_toggle: move |_| {} } }
+    }
+    let en = render_with(Lang::En, Editor);
+    assert!(en.contains("<legend>Project</legend>"), "{en}");
+    for name in ["Payments / Checkout", "Payments / Ledger"] {
+        assert!(en.contains(name), "{name} missing from {en}");
+    }
+    // Checkout ticked, Ledger offered; no <select> anywhere in the editor.
+    assert_eq!(en.matches("checked=true").count(), 1, "{en}");
+    assert_eq!(en.matches(r#"type="checkbox""#).count(), 2, "{en}");
+    assert!(!en.contains("<select"), "{en}");
+    assert!(!en.contains("Project — Checkout"), "listed twice: {en}");
+    let fr = render_with(Lang::Fr, Editor);
+    assert!(
+        fr.contains("<legend>Projet</legend>") && fr.contains("Autres accès"),
+        "{fr}"
+    );
+}
+
 fn repository_rows() -> Vec<vectispire_domain::api::RepositorySummary> {
     serde_json::from_value(serde_json::json!([
         {"id": 7, "url": "https://***@github.com/org/private.git", "branch": "main", "name": "Billing",
