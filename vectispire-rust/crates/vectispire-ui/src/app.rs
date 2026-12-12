@@ -203,6 +203,15 @@ fn Preferences() -> Element {
     }
 }
 
+/// The installation's name in the header, **with the case it was given**: Java's header set it in capitals
+/// (`ada2a6d3b`), so `CloudSecElection` read `CLOUDSECELECTION` there and only there — a name of joined words
+/// loses its word boundaries in capitals, which is the one thing its case carries. Neither the code nor the
+/// stylesheet (`.brand`, `.brand-name`: no `text-transform`, held by `tests/brand.rs`) changes it.
+#[component]
+pub fn BrandName(name: String) -> Element {
+    rsx! { span { class: "brand-name", "{name}" } }
+}
+
 /// Every screen behind it needs a session; signed out, it is the sign-in. Owing a password
 /// change, it is the change and nothing else — the server refuses the rest anyway, and a menu of
 /// screens that all answer 403 is no use to anyone.
@@ -230,6 +239,16 @@ fn Shell() -> Element {
         Some(_) => Place::Screen(&route),
     };
     let title = page::title(lang(), &place);
+    // The installation's name for the header, as the server spells it (`VECTISPIRE_BRAND_NAME`). A hint: unread
+    // or refused, the product's own name stands, and nothing waits on it.
+    let methods = use_resource({
+        let api = api.clone();
+        move || {
+            let api = api.clone();
+            async move { api.sign_in_methods().await.ok() }
+        }
+    });
+    let brand = page::brand_name(methods.read().as_ref().and_then(Option::as_ref));
     let mut announced = use_signal(String::new);
     let mut shown = use_signal(|| None::<Route>);
     use_effect(use_reactive!(|title, route| {
@@ -308,7 +327,7 @@ fn Shell() -> Element {
                 }
                 Link { to: Route::Dashboard {}, class: "brand",
                     span { class: "brand-mark", aria_hidden: "true", "V" }
-                    span { class: "brand-name", "Vectispire" }
+                    BrandName { name: brand }
                 }
                 span { class: "spacer" }
                 Preferences {}

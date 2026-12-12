@@ -1,0 +1,44 @@
+import { expect, test } from '@playwright/test';
+import { navigate, signIn } from '../support/session';
+
+/**
+ * Two defects of the Java interface, checked on the browser build against the data `scripts/test-browser.sh`
+ * seeds: the installation named `CloudSecElection`, two projects of the solution `Payments`, and an account
+ * `grantee` with no grant.
+ */
+test.describe('the shell and the grants', () => {
+    /** Java `ada2a6d3b`: the header set the name in capitals, `CLOUDSECELECTION`, there and only there. */
+    test('the header shows the instance name with the case it was given', async ({ page }) => {
+        await signIn(page);
+        const name = page.locator('header.topbar .brand-name');
+        await expect(name).toHaveText('CloudSecElection');
+        // What is drawn, not only what is in the DOM: a `text-transform` would change this and not the text.
+        expect(await name.evaluate((element) => (element as HTMLElement).innerText)).toBe('CloudSecElection');
+    });
+
+    /**
+     * Java `5b085ff99`: the users screen's visibility dialog offered every project in a drop-down clipped by the
+     * dialog's scrolling body, so none could be ticked. Here the project is ticked as a reader would — the click
+     * refused if anything covers or clips the box —, saved, and read back from the server.
+     */
+    test("a user's authorized project is picked by name and saved", async ({ page }) => {
+        await signIn(page);
+        await navigate(page, '/users');
+        const open = page.getByRole('button', { name: 'Visibility of grantee' });
+        await open.click();
+        const panel = page.getByRole('region', { name: 'Visibility of grantee' });
+        const checkout = panel.getByRole('checkbox', { name: 'Payments / Checkout' });
+        await expect(checkout).not.toBeChecked();
+        await expect(panel.getByRole('checkbox', { name: 'Payments / Ledger' })).toBeVisible();
+        await checkout.click();
+        await expect(checkout).toBeChecked();
+        await panel.getByRole('button', { name: 'Save' }).click();
+        await expect(panel).toHaveCount(0);
+
+        // Opened again, the panel reads the grants from the server: the project is held, and only it.
+        await open.click();
+        const again = page.getByRole('region', { name: 'Visibility of grantee' });
+        await expect(again.getByRole('checkbox', { name: 'Payments / Checkout' })).toBeChecked();
+        await expect(again.getByRole('checkbox', { name: 'Payments / Ledger' })).not.toBeChecked();
+    });
+});

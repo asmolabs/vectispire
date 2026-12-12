@@ -9,9 +9,10 @@
 # What it does, in order:
 # - starts MySQL 9.4 (the pin test-databases.sh and test-image.sh use) in a container of its own;
 # - starts the control plane on this machine with VECTISPIRE_UI_DIR, and waits for `/actuator/health`;
-# - seeds what the screens need to show more than an empty state — a repository and one open issue — straight
-#   into the database: an issue only exists after a scan or an import, and both need scanners or an antivirus
-#   that have nothing to do with what is examined here;
+# - names the installation `CloudSecElection`, a name whose case the header must keep;
+# - seeds what the screens need to show more than an empty state — a repository and one open issue, two projects
+#   and an account to grant them to — straight into the database: an issue only exists after a scan or an
+#   import, and both need scanners or an antivirus that have nothing to do with what is examined here;
 # - runs the Playwright suite in Playwright's own image, by digest (the browsers inside it are the ones its
 #   version was built for), on the host's network so that `localhost` is the control plane.
 #
@@ -88,6 +89,7 @@ VECTISPIRE_DB_URL="jdbc:mysql://127.0.0.1:$db_port/vectispire" \
 VECTISPIRE_DB_USER=vectispire VECTISPIRE_DB_PASSWORD=rust-browser-test \
 ENCRYPTION_KEY="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')" \
 VECTISPIRE_UI_DIR="$ui" \
+VECTISPIRE_BRAND_NAME=CloudSecElection \
 VECTISPIRE_EMBEDDED_WORKER=false \
 VECTISPIRE_BOOTSTRAP_USERNAME=admin VECTISPIRE_BOOTSTRAP_PASSWORD="$password" \
 VECTISPIRE_SECURITY_LOGIN_ATTEMPTS_PER_WINDOW=200 \
@@ -111,6 +113,13 @@ INSERT INTO t_issue (repo_id, fingerprint, type, identifier, package_name, packa
 VALUES (LAST_INSERT_ID(), SHA2('wcag-seed-1', 256), 'vulnerability', 'CVE-2026-0001', 'left-pad', '1.0.0',
         'pkg:npm/left-pad@1.0.0', 'grype', 'Critical', b'1', 9.8, 'fixed', '1.0.1',
         'A seeded issue for the accessibility suite.', NOW(6), NOW(6));
+-- Two projects to grant and an account to grant them to: the users screen's visibility panel offers every
+-- project by name, and a case ticks one and saves it (Java 5b085ff99: none could be ticked there).
+INSERT INTO t_solution (name, created_at) VALUES ('Payments', NOW(6));
+INSERT INTO t_project (solution_id, name, created_at) VALUES (LAST_INSERT_ID(), 'Checkout', NOW(6));
+INSERT INTO t_project (solution_id, name, created_at) SELECT solution_id, 'Ledger', NOW(6) FROM t_project WHERE name = 'Checkout';
+INSERT INTO t_user (username, role, is_active, created_at, updated_at, must_change_password)
+VALUES ('grantee', 'USER', b'1', NOW(6), NOW(6), b'0');
 SQL
 issue="$(docker exec -e MYSQL_PWD=rust-browser-test "$db" mysql -uvectispire -h127.0.0.1 -N -e \
   "SELECT id FROM t_issue WHERE identifier = 'CVE-2026-0001'" vectispire)"

@@ -173,6 +173,23 @@ const REFUSED: [(&str, &str); 6] = [
     ("Vectispire2026!", "password-built-on-product"),
 ];
 
+/// The installation's name reaches the interface as it was configured — `Acme Security`, its case and its
+/// space kept — for the header to show it (Java `ada2a6d3b`: the header had set it in capitals).
+#[tokio::test]
+async fn the_sign_in_methods_name_the_installation_with_its_own_case() {
+    let app = App::new("brand_name").await;
+    let reply = app
+        .call(Method::GET, "/api/v1/auth/methods", None, Value::Null)
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+    assert_eq!(
+        reply.body["brandName"],
+        json!("Acme Security"),
+        "{}",
+        reply.text
+    );
+}
+
 #[tokio::test]
 async fn an_administrators_creation_refuses_common_and_context_passwords() {
     let app = App::new("create").await;

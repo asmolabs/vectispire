@@ -82,6 +82,17 @@ pub fn title(lang: Lang, place: &Place<'_>) -> String {
     }
 }
 
+/// The installation's name the header shows: the server's, exactly as it is spelt — case, spaces and all —, and
+/// the product's own while the server has not said it or said nothing usable.
+#[must_use]
+pub fn brand_name(methods: Option<&vectispire_domain::api::SignInMethods>) -> String {
+    methods
+        .and_then(|m| m.brand_name.as_deref())
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or(BRAND)
+        .to_owned()
+}
+
 /// The `lang` of `<html>`, as BCP 47 spells it.
 #[must_use]
 pub const fn lang_tag(lang: Lang) -> &'static str {
