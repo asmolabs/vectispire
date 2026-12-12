@@ -63,6 +63,7 @@ pub struct Lifespan {
 
 /// One day of the series.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct TrendPoint {
     /// An ISO date, UTC.
@@ -75,6 +76,7 @@ pub struct TrendPoint {
 
 /// `GET /api/v1/dashboard/trends`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Trends {
     pub points: Vec<TrendPoint>,

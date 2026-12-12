@@ -20,7 +20,7 @@ use vectispire_kernel::ids::RepositoryId;
 use vectispire_storage::targets;
 
 /// `limit` and `offset`, read as Spring reads an `Integer` — then held to `ListWindow`'s rule.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ListQuery {
     limit: Option<String>,
     offset: Option<String>,

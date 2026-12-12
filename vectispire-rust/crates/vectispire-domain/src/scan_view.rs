@@ -46,6 +46,7 @@ impl ScanRecord {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ScanSummary {
     pub id: i64,
@@ -96,6 +97,7 @@ impl ScanSummary {
 
 /// One finding a scan recorded.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct FindingView {
     pub id: i64,
@@ -118,6 +120,7 @@ pub struct FindingView {
 
 /// What became of one plugin in a scan, as `t_scan.plugin_steps` holds it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct PluginOutcome {
     #[serde(default)]
@@ -174,6 +177,7 @@ pub fn examined_types(column: Option<&str>) -> Option<Vec<String>> {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ScanDetail {
     pub scan: ScanSummary,
@@ -215,6 +219,7 @@ impl ScanDetail {
 
 /// A scan just queued: what the scan triggers answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct QueuedScan {
     pub id: i64,
     /// Computed, not read: a trigger queues, and says `pending`.

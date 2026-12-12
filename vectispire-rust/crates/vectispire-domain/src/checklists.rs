@@ -94,6 +94,7 @@ wire_enum! {
 
 /// A line kept from a submission or a sign-off, with what keeps it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct IncompleteLine {
     pub item_id: i64,
@@ -104,6 +105,7 @@ pub struct IncompleteLine {
 /// A line whose measurement refused the write: its answer, what the rule finds now and, for a sign-off,
 /// what it found at the submission.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct MeasuredLine {
     pub item_id: i64,
@@ -117,6 +119,7 @@ pub struct MeasuredLine {
 
 /// A cell a sign-off writes that carries a formula other cells depend on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct UnrenderableCell {
     pub cell: String,

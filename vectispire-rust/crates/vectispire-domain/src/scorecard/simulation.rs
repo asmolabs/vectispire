@@ -18,6 +18,7 @@ const MAX_PARAMETER: f64 = 1_000_000.0;
 
 /// The weights a request asks for; each one left out is the production one.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SimulationQuery {
     pub exploited: Option<f64>,
@@ -75,6 +76,7 @@ impl TryFrom<SimulationQuery> for Weights {
 
 /// The parameters the simulation ran with.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ScoreSimulationWeights {
     pub exploited: f64,
@@ -102,6 +104,7 @@ impl From<Weights> for ScoreSimulationWeights {
 
 /// One target under both formulas.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ScoreSimulationTarget {
     pub target_kind: String,
@@ -123,6 +126,7 @@ pub struct ScoreSimulationTarget {
 
 /// The target a scope's weakest-link score is read from — listed among the response's `targets`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ScoreSimulationWeakestTarget {
     pub target_kind: String,
@@ -132,6 +136,7 @@ pub struct ScoreSimulationWeakestTarget {
 
 /// One project or solution under both formulas, over the targets of it the caller sees.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ScoreSimulationScope {
     pub kind: String,
@@ -163,6 +168,7 @@ pub struct ScoreSimulationScope {
 
 /// How many of the listed targets read this grade under each formula.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ScoreSimulationGrade {
     pub grade: SecurityGrade,
@@ -171,6 +177,7 @@ pub struct ScoreSimulationGrade {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ScoreSimulation {
     pub weights: ScoreSimulationWeights,

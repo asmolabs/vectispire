@@ -53,6 +53,7 @@ pub struct HistoryEntry {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ExceptionEntry {
     pub issue_id: i64,
@@ -127,6 +128,7 @@ impl ExceptionEntry {
 
 /// The register's figures, over everything the reader may see.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct RegisterCounts {
     /// Exemptions in force.
@@ -140,6 +142,7 @@ pub struct RegisterCounts {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Register {
     pub entries: Vec<ExceptionEntry>,
@@ -160,6 +163,7 @@ wire_enum! {
 
 /// `POST /api/v1/exceptions/{issueId}/reviews`'s body.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ReviewRequest {
     pub outcome: Option<String>,

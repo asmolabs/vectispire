@@ -22,6 +22,7 @@ pub const BOM_FORMAT: &str = "CycloneDX";
 pub const SPEC_VERSION: &str = "1.5";
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct CycloneDxDocument {
     pub bom_format: &'static str,
@@ -36,6 +37,7 @@ pub struct CycloneDxDocument {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Metadata {
     pub timestamp: Instant,
     pub tools: Vec<Tool>,
@@ -46,6 +48,7 @@ pub struct Metadata {
 
 /// A name-value pair in Vectispire's namespace (`vectispire:…`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Property {
     pub name: &'static str,
     pub value: String,
@@ -53,12 +56,14 @@ pub struct Property {
 
 /// What the document claims of its own completeness: `complete` or `incomplete`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Composition {
     pub aggregate: &'static str,
     pub assemblies: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Tool {
     pub vendor: &'static str,
     pub name: &'static str,
@@ -67,6 +72,7 @@ pub struct Tool {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Component {
     #[serde(rename = "bom-ref")]
     pub bom_ref: String,
@@ -86,6 +92,7 @@ pub struct Component {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Vulnerability {
     #[serde(rename = "bom-ref")]
     pub bom_ref: String,
@@ -102,12 +109,14 @@ pub struct Vulnerability {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Source {
     pub name: &'static str,
     pub url: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Rating {
     pub source: Source,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -117,6 +126,7 @@ pub struct Rating {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Analysis {
     pub state: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -127,6 +137,7 @@ pub struct Analysis {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Affects {
     #[serde(rename = "ref")]
     pub reference: String,

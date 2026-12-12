@@ -18,6 +18,7 @@ pub const TYPE: &str = "siem_event";
 /// `message`, `extensions` in their order, `cefSeverity` — in that order, `null`s written. The outbox
 /// appends `message_id`, which a reader ignores.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct QueuedEvent {
     /// The type's constant name.

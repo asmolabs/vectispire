@@ -35,6 +35,7 @@ pub struct TargetResolutions {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct DailyPosturePoint {
     pub date: Day,
@@ -46,6 +47,7 @@ pub struct DailyPosturePoint {
 
 /// One target of the maturity ranking: its card's score and grade, and the counts beside them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct TargetMaturityScore {
     pub target_id: i64,
@@ -66,6 +68,7 @@ pub struct TargetMaturityScore {
 
 /// `GET /api/v1/dashboard/posture-analytics`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct PostureTrendAnalytics {
     pub window_days: u32,

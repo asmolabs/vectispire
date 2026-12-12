@@ -52,6 +52,9 @@ const API_KEY_HEADER: &str = "x-api-key";
 
 /// What a route requires of its caller's role.
 pub trait Requirement: Send + Sync + 'static {
+    /// Its name in the API's contract (`x-vectispire-requirement`): a route's requirement changed is a change
+    /// of who may call it, and the contract's diff shows it.
+    const NAME: &'static str;
     fn admits(role: Role) -> bool;
     /// Whether an account that owes a password change may call it — Java's `@PasswordChangeGate`:
     /// who am I, sign out, change the password. Nothing else.
@@ -74,6 +77,7 @@ macro_rules! requirement {
         #[derive(Debug)]
         pub struct $name;
         impl Requirement for $name {
+            const NAME: &'static str = stringify!($name);
             fn admits($role: Role) -> bool { $admits }
             $(const DURING_PASSWORD_CHANGE: bool = $during;)?
             $(const DURING_SECOND_FACTOR_ENROLMENT: bool = $enrolling;)?

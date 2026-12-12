@@ -295,6 +295,7 @@ pub fn refusal_description(
 /// What a delivery that was read answers — `TicketingWebhookController.WebhookSyncResult`, its names
 /// and its `null`s Java's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct WebhookSyncResult {
     pub matched: bool,

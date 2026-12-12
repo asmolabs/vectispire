@@ -67,7 +67,7 @@ impl From<ReviewFailure> for ApiError {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RegisterParams {
     limit: Option<String>,

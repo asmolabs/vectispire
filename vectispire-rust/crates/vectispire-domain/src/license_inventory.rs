@@ -18,6 +18,7 @@ use vectispire_kernel::wire_enum;
 
 wire_enum! {
     /// Whose an entry is.
+    #[cfg_attr(feature = "schema", schemars(rename = "LicenseTargetKind"))]
     pub enum TargetKind {
         Repository => "repository",
         Container => "container",
@@ -28,6 +29,7 @@ wire_enum! {
 
 /// One dependency's licence in one target, judged by the policy in force.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct LicenseEntry {
     pub package_name: Option<String>,
@@ -144,6 +146,7 @@ pub fn ordered(mut entries: Vec<LicenseEntry>) -> Vec<LicenseEntry> {
 
 /// Counts over an inventory.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct LicenseSummary {
     pub total_dependencies: u64,
@@ -197,6 +200,7 @@ wire_enum! {
 
 /// A dependency whose licence is not simply compatible with the target's release.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct LicenseConflict {
     pub package_name: Option<String>,
@@ -264,6 +268,7 @@ wire_enum! {
 
 /// One cell of the standard compatibility matrix.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct CompatibilityCell {
     pub target_license_type: String,
@@ -347,6 +352,7 @@ pub fn matrix() -> Vec<CompatibilityCell> {
 
 /// The policy as the screen reads and sends it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct LicensePolicyView {
     pub disallowed_categories: Vec<LicenseRiskCategory>,
@@ -356,6 +362,7 @@ pub struct LicensePolicyView {
 
 /// `PUT /api/v1/licenses/policy`: every member optional — absent is empty, a `null` entry dropped.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct LicensePolicyRequest {
     #[serde(default)]

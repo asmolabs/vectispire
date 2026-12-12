@@ -70,6 +70,7 @@ fn bounded(requested: i32) -> Result<i32, AgentInputError> {
 
 /// `POST /api/v1/admin/agents`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct DeclareRequest {
     #[serde(default)]
@@ -130,6 +131,7 @@ impl TryFrom<&DeclareRequest> for Declaration {
 /// `PATCH /api/v1/admin/agents/{id}`: each field absent when the caller leaves it as it was — the
 /// enable toggle sends only `enabled`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ChangeRequest {
     #[serde(default)]
@@ -209,6 +211,7 @@ pub fn is_online(last_seen_at: Option<Instant>, as_of: Instant) -> bool {
 
 /// One agent as the administration screen lists it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct AgentSummary {
     pub id: uuid::Uuid,
@@ -238,6 +241,7 @@ pub struct AgentSummary {
 
 /// A declared agent, with **the only occurrence of its key in the clear**.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct DeclaredAgent {
     pub id: uuid::Uuid,
@@ -248,6 +252,7 @@ pub struct DeclaredAgent {
 /// `PUT /api/v1/admin/agents/{id}/signing-key`: a base64 Ed25519 public key, `"generate"`, or blank
 /// to remove the one pinned.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SigningKeyRequest {
     #[serde(default)]
@@ -256,6 +261,7 @@ pub struct SigningKeyRequest {
 
 /// What pinning did; `private_key` only when the pair was generated here — shown once.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct PinnedSigningKey {
     pub id: uuid::Uuid,

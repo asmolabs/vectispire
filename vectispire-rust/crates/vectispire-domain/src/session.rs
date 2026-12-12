@@ -148,6 +148,7 @@ pub struct LiveSession {
 
 /// `GET /api/v1/me/sessions`: a live session, and whether it is the one asking.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SessionView {
     pub id: SessionId,
@@ -177,6 +178,7 @@ impl SessionView {
 /// `DELETE /api/v1/me/sessions?others=true`: which sessions — `others` must be said, so that a bare
 /// `DELETE` of the collection is not read as "every one, this one too".
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct EndSessionsQuery {
     #[serde(default)]
     pub others: Option<bool>,
@@ -200,6 +202,7 @@ impl EndSessionsQuery {
 
 /// `DELETE /api/v1/me/sessions?others=true`'s answer: how many were ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SessionsEnded {
     pub ended: u64,

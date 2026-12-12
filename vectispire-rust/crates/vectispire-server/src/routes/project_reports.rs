@@ -31,7 +31,7 @@ use vectispire_domain::report_runs::{
 use vectispire_domain::siem::SecurityEventType;
 use vectispire_storage::report_runs as store;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ReportRequest {
     plugin_id: Option<String>,

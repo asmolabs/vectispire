@@ -19,6 +19,7 @@ pub const DEFAULT_MIN_SEVERITY: Severity = Severity::High;
 /// until the outbox stamps it (`@JsonInclude(NON_NULL)`); an absent number reads as zero, as Jackson reads a
 /// missing primitive.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Payload {
     /// First, so chat receivers that read only this field still show something readable.
     pub text: String,
@@ -45,6 +46,7 @@ pub struct Payload {
 
 /// One named issue. Every member is written, `null` included (`@JsonInclude(ALWAYS)`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Detail {
     #[serde(default)]
     pub id: i64,

@@ -25,7 +25,7 @@ const MAX_HISTORY: i32 = 200;
 /// would let a restricted reader enumerate every scan of the deployment.
 const SCAN_NOT_FOUND: &str = "Scan not found.";
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct HistoryQuery {
     repo_id: Option<String>,
     container_id: Option<String>,

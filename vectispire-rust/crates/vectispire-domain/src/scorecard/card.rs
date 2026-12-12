@@ -152,6 +152,7 @@ impl Coverage {
 /// The target a scope's or the portfolio's weakest link is — one the caller sees, graded as its own card
 /// grades it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct WeakestTarget {
     /// `repository` or `container`.
@@ -179,6 +180,7 @@ impl WeakestTarget {
 
 /// Java's `SecurityScorecard`, field for field.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SecurityScorecard {
     pub target_id: Option<i64>,
@@ -522,6 +524,7 @@ pub fn scope_card(scope: &Scope, reads: &ScopeReads) -> SecurityScorecard {
 
 /// How many of the caller's targets read one grade.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct GradeCount {
     pub grade: SecurityGrade,
@@ -530,6 +533,7 @@ pub struct GradeCount {
 
 /// Java's `PortfolioScorecard`: the estate a reader sees, **with no grade of its own** (decision 0036).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct PortfolioScorecard {
     pub total_targets: usize,

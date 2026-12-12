@@ -168,6 +168,7 @@ fn optional(value: &str, field: Bounded) -> Result<Option<String>, TargetInputEr
 
 /// `POST` and `PATCH /api/v1/repositories…`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RepositoryRequest {
     #[serde(default)]
@@ -200,6 +201,7 @@ pub struct RepositoryRequest {
 
 /// `POST` and `PATCH /api/v1/containers…`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ContainerRequest {
     #[serde(default)]
@@ -365,6 +367,7 @@ fn credential_id(
 /// choose by, and a token's host, which decides where it may be sent. The form's choices, and what a
 /// submitted identifier is checked against.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct CredentialChoices {
     pub ssh_keys: Vec<SshKeyChoice>,
@@ -372,6 +375,7 @@ pub struct CredentialChoices {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SshKeyChoice {
     pub id: Uuid,
@@ -379,6 +383,7 @@ pub struct SshKeyChoice {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct HttpsTokenChoice {
     pub id: Uuid,
@@ -418,6 +423,7 @@ impl CredentialChoices {
 /// A project a target may be filed into, as the targets screen offers it: its id and `Solution / Project`
 /// — a project's name is unique only within its solution.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectChoice {
     pub id: i64,

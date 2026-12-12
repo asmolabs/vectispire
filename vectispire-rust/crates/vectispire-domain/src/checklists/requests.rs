@@ -11,6 +11,7 @@ use vectispire_kernel::wire_enum;
 
 /// `POST /api/v1/projects/{id}/checklists`: open — or move to — the template version named.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OpenRequest {
     pub template: Option<String>,
@@ -21,6 +22,7 @@ pub struct OpenRequest {
 
 /// A write that names only the edition its writer read.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EditionRequest {
     pub edition: Option<i64>,
@@ -28,6 +30,7 @@ pub struct EditionRequest {
 
 /// `POST …/items/{item}/answers`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AnswerRequest {
     pub value: Option<String>,
@@ -39,6 +42,7 @@ pub struct AnswerRequest {
 
 /// A measured line the person was shown, by the digest of the evidence they read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ShownMeasurement {
     pub item_id: Option<i64>,
@@ -47,6 +51,7 @@ pub struct ShownMeasurement {
 
 /// `POST …/answers/as-measured`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AsMeasuredRequest {
     pub edition: Option<i64>,
@@ -55,6 +60,7 @@ pub struct AsMeasuredRequest {
 
 /// A line the one-act answer answered "yes", resting on its measurement.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct MeasuredAnswered {
     pub item_id: i64,
@@ -83,6 +89,7 @@ wire_enum! {
 
 /// A measured line the one-act answer did not answer, and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct MeasuredSkipped {
     pub item_id: i64,
@@ -96,6 +103,7 @@ pub struct MeasuredSkipped {
 
 /// What the one-act answer did, and the checklist after it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct AsMeasuredView {
     pub checklist: ChecklistView,
@@ -105,7 +113,9 @@ pub struct AsMeasuredView {
 
 /// `POST …/items/{item}/evidence/links`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "schema", schemars(rename = "ChecklistLinkRequest"))]
 pub struct LinkRequest {
     pub link: Option<String>,
     /// `yyyy-MM-dd`.
@@ -115,6 +125,7 @@ pub struct LinkRequest {
 
 /// `POST …/items/{item}/evidence/files?name=&performedOn=&edition=`: the query; the file is the body.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FileQuery {
     pub name: Option<String>,
@@ -124,6 +135,7 @@ pub struct FileQuery {
 
 /// `POST …/return`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ReturnRequest {
     pub reason: Option<String>,
@@ -132,6 +144,7 @@ pub struct ReturnRequest {
 
 /// `PUT …/checklists/contacts/{profile}`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ContactRequest {
     pub account_id: Option<i64>,

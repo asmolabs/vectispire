@@ -7,7 +7,12 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# Each wire type's JSON Schema, for the control plane's published API contract (`vectispire_server::openapi`).
+schema = ["dep:schemars", "vectispire-kernel/schema"]
+
 [dependencies]
+schemars = { workspace = true, optional = true }
 base64.workspace = true
 time.workspace = true
 crc32fast.workspace = true

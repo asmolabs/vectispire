@@ -237,6 +237,8 @@ http-body.workspace = true
 lettre.workspace = true
 reqwest.workspace = true
 serde.workspace = true
+# The published API contract (`openapi`): the wire types' schemas, derived in the libraries under `schema`.
+schemars.workspace = true
 serde_json.workspace = true
 # The breached-password list (`breached_passwords`): Have I Been Pwned's SHA-1 lines.
 hex.workspace = true
@@ -258,8 +260,8 @@ uuid = { workspace = true, features = ["v4"] }
 # tests/isolation.rs, deny.toml's wrappers).
 vectispire-scanning.workspace = true
 vectispire-crypto.workspace = true
-vectispire-domain.workspace = true
-vectispire-kernel.workspace = true
+vectispire-domain = { workspace = true, features = ["schema"] }
+vectispire-kernel = { workspace = true, features = ["schema"] }
 vectispire-storage.workspace = true
 webpki-roots.workspace = true
 zeroize.workspace = true

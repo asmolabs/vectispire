@@ -36,6 +36,7 @@ pub fn no_schema(major: i64) -> String {
 pub const CARRIES_TITLE: [&str; 3] = ["vulnerability", "license", "eol"];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ProjectExport {
     pub schema: &'static str,
     pub schema_version: &'static str,
@@ -51,6 +52,7 @@ pub struct ProjectExport {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct About {
     pub id: String,
     pub generated_at: Instant,
@@ -61,18 +63,21 @@ pub struct About {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Person {
     pub account_id: Option<i64>,
     pub display_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Installation {
     pub name: String,
     pub public_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Target {
     pub kind: &'static str,
     pub id: i64,
@@ -94,6 +99,7 @@ impl From<crate::target::ScanTarget> for Target {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Project {
     pub id: i64,
     pub name: String,
@@ -105,12 +111,14 @@ pub struct Project {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Solution {
     pub id: i64,
     pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Repository {
     pub id: i64,
     pub name: String,
@@ -120,6 +128,7 @@ pub struct Repository {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Container {
     pub id: i64,
     pub registry: Option<String>,
@@ -128,12 +137,14 @@ pub struct Container {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct TargetScan {
     pub target: Target,
     pub scan: Option<Scan>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Scan {
     pub id: i64,
     pub queued_at: Instant,
@@ -160,6 +171,7 @@ impl Scan {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct PluginStep {
     pub plugin_id: Option<String>,
     pub manifest_digest: Option<String>,
@@ -187,12 +199,14 @@ impl From<&crate::scan_view::PluginOutcome> for PluginStep {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct TargetVerdict {
     pub target: Target,
     pub verdict: Option<Verdict>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Verdict {
     pub passed: bool,
     pub decided_at: Instant,
@@ -209,6 +223,7 @@ pub struct Verdict {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Issue {
     pub id: i64,
     pub target: Target,
@@ -233,6 +248,7 @@ pub struct Issue {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Component {
     pub name: Option<String>,
     pub version: Option<String>,
@@ -240,6 +256,7 @@ pub struct Component {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Triage {
     pub status: Option<String>,
     pub justification: Option<String>,
@@ -250,12 +267,14 @@ pub struct Triage {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Remediation {
     pub due_at: Instant,
     pub state: &'static str,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct IssueCount {
     #[serde(rename = "type")]
     pub kind: String,
@@ -266,6 +285,7 @@ pub struct IssueCount {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Inventory {
     pub complete: bool,
     pub targets: Vec<InventoryTarget>,
@@ -273,6 +293,7 @@ pub struct Inventory {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct InventoryTarget {
     pub target: Target,
     pub scan_id: Option<i64>,
@@ -281,6 +302,7 @@ pub struct InventoryTarget {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct InventoryComponent {
     pub name: String,
     pub version: Option<String>,
@@ -328,6 +350,7 @@ impl From<&crate::exports::cyclonedx::ConsolidatedInventory> for Inventory {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Compliance {
     pub monitored_targets: i32,
     pub observed_targets: i32,
@@ -336,6 +359,7 @@ pub struct Compliance {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Framework {
     pub id: String,
     pub title: String,
@@ -345,6 +369,7 @@ pub struct Framework {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Control {
     pub id: String,
     pub name: String,
@@ -355,6 +380,7 @@ pub struct Control {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Checklist {
     pub draft: bool,
     pub document_sha256: Option<String>,

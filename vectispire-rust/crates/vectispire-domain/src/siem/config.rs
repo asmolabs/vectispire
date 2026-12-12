@@ -197,6 +197,7 @@ wire_enum! {
 
 /// `PUT /api/v1/siem/config`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SiemConfigRequest {
     #[serde(default)]
@@ -470,6 +471,7 @@ pub fn audit_description(saved: &StoredConfig, notice: &str) -> String {
 /// public, with its first subject and earliest expiry — read without the dates, so a lapsed one is shown to
 /// be replaced, and `null` for a stored text that no longer reads.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SiemConfigView {
     pub enabled: bool,
@@ -524,6 +526,7 @@ impl From<&StoredConfig> for SiemConfigView {
 /// `POST /api/v1/siem/test`. `protocol` absent tests the stored one — so the button tests what the export
 /// will use, a protocol changed on screen and not saved included.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SiemTestRequest {
     pub protocol: Option<String>,
@@ -575,7 +578,9 @@ impl SiemTestRequest {
 /// The connection test's outcome: delivered, refused by the policy, not delivered. `statusCode` is 200
 /// for a webhook that took the event, 0 otherwise.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema", schemars(rename = "SiemTestResult"))]
 pub struct TestResult {
     pub success: bool,
     pub message: String,

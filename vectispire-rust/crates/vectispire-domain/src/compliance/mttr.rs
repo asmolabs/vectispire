@@ -45,6 +45,7 @@ pub struct ResolvedIssue {
 /// The averages. Java's map is a `Map.copyOf`, whose order changes at each JVM start; here it is the
 /// severities' declaration order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct MttrResult {
     pub mttr_by_severity_days: BTreeMap<SeverityKey, f64>,

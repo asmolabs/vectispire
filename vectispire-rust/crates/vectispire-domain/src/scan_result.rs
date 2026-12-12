@@ -148,6 +148,7 @@ pub fn plugin_steps(steps: &[PluginStep]) -> Option<String> {
 /// One element of `plugin_steps` — Java's `PluginOutcome` record, its components in order, every one
 /// written (`null` included): a newer state's member is `null` on an older one's line.
 #[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 struct PluginOutcome<'a> {
     plugin_id: Option<&'a str>,

@@ -23,6 +23,7 @@ pub const KNOWN_KEYS: &str = "internal.document_signing_keys";
 /// A public half this deployment has signed with, as `GET /api/v1/crypto/public-keys` answers it —
 /// Java's `PublishedKeyResponse`, `null`s written.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct PublishedKey {
     pub key_id: String,
@@ -52,6 +53,7 @@ pub fn publication_order(keys: &mut [PublishedKey]) {
 
 /// `POST /api/v1/crypto/verify`'s body, every member optional as Jackson reads a record.
 #[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct VerifyRequest {
     pub payload: Option<String>,
@@ -157,6 +159,7 @@ impl Verification {
 
 /// `POST /api/v1/crypto/verify`'s answer — Java's `VerifyResponse`, `null`s written.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct VerifyResponse {
     pub valid: bool,
@@ -182,6 +185,7 @@ impl From<Verification> for VerifyResponse {
 
 /// `GET /api/v1/crypto/cosign-cli-helper` — Java's map, its keys and texts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct CosignCliHelper {
     pub key_id: String,
@@ -193,6 +197,7 @@ pub struct CosignCliHelper {
 /// `--insecure-ignore-tlog=true` on every cosign command: Vectispire signs with its own key and uploads
 /// nothing to Rekor, and cosign 2 looks a signature up in the transparency log by default.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct CosignCommands {
     pub cosign_verify_manifest: String,

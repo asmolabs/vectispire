@@ -15,6 +15,15 @@ narrowed, a type changed ([decision 0043](../../architecture/en/decisions/0043-w
 notes. New response fields and new enum values are not breaks: a client ignores a field it does not
 know and shows a value it does not know as sent.
 
+**Vectispire 2 (the Rust implementation) has a contract of its own**, generated from its handlers:
+[`vectispire-rust/contracts/openapi.json`](../../../vectispire-rust/contracts/openapi.json), OpenAPI 3.1, served
+by the control plane at `GET /v3/api-docs` to any signed-in account (never anonymously). The same rule holds
+against the last `v2.*` release — the `api-compat` job of `.github/workflows/rust.yml` — and a break accepted on
+purpose is listed in
+[`vectispire-rust/contracts/accepted-breaks.txt`](../../../vectispire-rust/contracts/accepted-breaks.txt). An
+operation's `x-vectispire-requirement` names the role it asks, `x-vectispire-api-key-scope` the scope an API key
+needs; an answer marked `x-vectispire-untyped` (a file, a PDF, a redirect) is one the contract does not describe.
+
 ---
 
 ## 🔒 Security & Authentication

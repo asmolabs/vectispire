@@ -33,6 +33,7 @@ pub const REFUSAL_LIST_CAP: usize = 2_000;
 
 /// One bundled file, as the manifest lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct EvidenceFileEntry {
     pub path: String,
@@ -43,6 +44,7 @@ pub struct EvidenceFileEntry {
 
 /// A section the archive leaves out, and the reason a reader of the manifest is given.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct WithheldSection {
     pub path: String,
@@ -51,6 +53,7 @@ pub struct WithheldSection {
 
 /// Java's `EvidenceBundleManifest`, field for field.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct EvidenceBundleManifest {
     pub version: String,
@@ -141,6 +144,7 @@ impl Bundle {
 /// declaration order, with the bundle's mapper: one pretty-printed document per entry, each followed by a
 /// line feed. The same trail produces the same bytes it did under Java (JVM-proven).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct AuditLine {
     pub id: uuid::Uuid,
@@ -174,6 +178,7 @@ pub fn audit_lines(entries: &[AuditLine]) -> serde_json::Result<Vec<u8>> {
 
 /// What a section covers, said beside it — `ProcessEvidenceService.Coverage`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SectionCoverage {
     /// Narrowed to a restricted reader's targets.
     pub scoped: bool,
@@ -220,6 +225,7 @@ pub fn retention_note(days: i64) -> String {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct MonthlyActivity {
     pub month: String,
     pub total: u64,
@@ -228,6 +234,7 @@ pub struct MonthlyActivity {
 
 /// A refusal's counts, in a fixed order — Java's `Map.of` keeps none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SeverityCounts {
     pub critical: i64,
     pub high: i64,
@@ -236,6 +243,7 @@ pub struct SeverityCounts {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Refusal {
     pub id: String,
     pub target_kind: Option<String>,
@@ -253,6 +261,7 @@ pub struct Refusal {
 
 /// Section 09: every answer the gate returned — monthly continuity, totals, each refusal in full.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct GateEvidence {
     pub coverage: SectionCoverage,
     pub retention_days: i64,
@@ -352,6 +361,7 @@ pub fn gate_evidence(
 
 /// Section 11: remediation timeliness over the longest window.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct TimelinessEvidence {
     pub coverage: SectionCoverage,
     pub window_days: u32,
@@ -360,6 +370,7 @@ pub struct TimelinessEvidence {
 
 /// Section 12: what the analysis was able to find.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CoverageEvidence {
     pub freshness_days: i32,
     pub rule_coverage: crate::rule_set::Coverage,

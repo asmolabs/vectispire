@@ -41,6 +41,7 @@ const NAMED_IN_DETAIL: usize = 10;
 
 /// An upload as the screen sends it: JSON, never an archive — nothing to extract server-side.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct UploadRequest {
     #[serde(default)]
     pub name: Option<String>,
@@ -50,6 +51,7 @@ pub struct UploadRequest {
 
 /// One uploaded file: the operator's name — recorded, displayed, never a path — and its content.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct UploadedFile {
     #[serde(default)]
     pub name: Option<String>,
@@ -278,6 +280,7 @@ pub fn bundled_rule_ids() -> Vec<String> {
 
 /// What a change of the active set would do to the backlog.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct TriageImpact {
     /// Rule ids holding open issues and absent from the new set, sorted.
@@ -424,6 +427,7 @@ pub fn accepted_loss(accepted: &TriageImpact) -> String {
 
 /// `POST /api/v1/rule-sets/{id}/activate`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ActivateRequest {
     /// What the operator was shown when they confirmed.
@@ -435,6 +439,7 @@ pub struct ActivateRequest {
 
 /// `POST /api/v1/rule-sets/deactivate`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct DeactivateRequest {
     #[serde(default)]
@@ -460,6 +465,7 @@ pub fn activation_note(note: Option<&str>) -> Result<Option<String>, InvalidRule
 
 /// A stored set as the screen lists it — everything but the rules themselves.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct RuleSetSummary {
     pub id: i64,
@@ -477,6 +483,7 @@ pub struct RuleSetSummary {
 
 /// `POST /api/v1/rule-sets`'s answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Uploaded {
     pub id: i64,
@@ -487,6 +494,7 @@ pub struct Uploaded {
 
 /// `POST /api/v1/rule-sets/{id}/activate`'s answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Activated {
     pub id: i64,
@@ -515,6 +523,7 @@ wire_enum! {
 
 /// `GET /api/v1/rule-sets/coverage`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Coverage {
     pub state: CoverageState,

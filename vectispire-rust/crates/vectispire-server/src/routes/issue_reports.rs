@@ -22,7 +22,7 @@ use vectispire_domain::report::issues as report;
 use vectispire_domain::target::ScanTarget;
 use vectispire_storage::issues;
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CompleteQuery {
     /// `open`, `resolved`, or `all` (the default): which issues.

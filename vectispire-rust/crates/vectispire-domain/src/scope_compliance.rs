@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 /// `GET /api/v1/projects/{id}/compliance` and `GET /api/v1/solutions/{id}/compliance` (CI/CD contracts).
 /// Both halves are computed over the scope's visible targets and nothing else.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ScopeCompliance {
     pub kind: ScopeKind,

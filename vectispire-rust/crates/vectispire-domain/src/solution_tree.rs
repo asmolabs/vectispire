@@ -30,6 +30,7 @@ use vectispire_kernel::wire_enum;
 /// Unresolved issues by severity, settled triage left out; `total` the sum of the six, so a screen does
 /// not add them itself and disagree.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct OpenIssues {
     pub critical: i64,
     pub high: i64,
@@ -71,6 +72,7 @@ impl OpenIssues {
 
 /// A repository or an image as the tree lists it: `RepositoryRef` and `ContainerRef`, one shape.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct TargetRef {
     pub id: i64,
     pub name: String,
@@ -78,6 +80,7 @@ pub struct TargetRef {
 
 /// A project as the tree shows it to one reader.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectNode {
     pub id: i64,
@@ -102,6 +105,7 @@ pub struct ProjectNode {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SolutionNode {
     pub id: i64,
@@ -118,6 +122,7 @@ pub struct SolutionNode {
 
 /// The repositories and images in no project that this reader may see.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Unfiled {
     pub repository_count: usize,
@@ -128,6 +133,7 @@ pub struct Unfiled {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SolutionTree {
     pub solutions: Vec<SolutionNode>,
     pub unfiled: Unfiled,
@@ -136,6 +142,7 @@ pub struct SolutionTree {
 /// The solution a project read on its own is in, named — `null` only were the row unreadable, never an
 /// invented name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SolutionRef {
     pub id: i64,
     pub name: Option<String>,
@@ -143,6 +150,7 @@ pub struct SolutionRef {
 
 /// A project read on its own: its node, field for field, with its solution named beside it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectDetail {
     pub id: i64,
@@ -533,6 +541,7 @@ pub fn project_detail(
 
 /// A target as a merged component names its carriers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ComponentTarget {
     /// `repository` or `container`.
     pub kind: TargetKind,
@@ -563,6 +572,7 @@ impl From<InventoryState> for InventoryWire {
 
 /// One visible target of the project and what the merge read of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct TargetInventoryView {
     pub kind: TargetKind,
@@ -578,6 +588,7 @@ pub struct TargetInventoryView {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct MergedComponentView {
     pub name: String,
     pub version: Option<String>,
@@ -591,6 +602,7 @@ pub struct MergedComponentView {
 
 /// `GET /api/v1/projects/{id}/components` — Java's `ConsolidatedInventory` record.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ProjectComponents {
     /// `project`: a solution's is not offered.
     pub kind: String,

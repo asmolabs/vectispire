@@ -18,6 +18,7 @@ pub use crate::problem::Problem;
 // ---- access -------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct LoginRequest {
     #[serde(default)]
     pub username: Option<String>,
@@ -28,6 +29,7 @@ pub struct LoginRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct UserSummary {
     pub username: String,
@@ -43,6 +45,7 @@ pub struct UserSummary {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct LoginResponse {
     /// The session's bearer token, the only time it is sent.
     #[serde(default)]
@@ -61,6 +64,7 @@ pub struct LoginResponse {
 /// sent without the current password "Current password is incorrect", a 401 and a try of the throttle's
 /// budget; here it is the 400 of a body that is not this route's shape.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ChangePasswordRequest {
     pub current_password: Secret,
@@ -68,6 +72,7 @@ pub struct ChangePasswordRequest {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct PasswordChanged {
     pub must_change_password: bool,
@@ -76,6 +81,7 @@ pub struct PasswordChanged {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SignInMethods {
     pub password: bool,
@@ -91,6 +97,7 @@ pub struct SignInMethods {
 // ---- audit --------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct AuditEntryView {
     pub id: uuid::Uuid,
@@ -106,6 +113,7 @@ pub struct AuditEntryView {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Page<T> {
     pub items: Vec<T>,
     pub total: u64,
@@ -114,6 +122,7 @@ pub struct Page<T> {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct AuditVerification {
     pub intact: bool,
@@ -135,6 +144,7 @@ pub use crate::target_view::{LastScan, RepositorySummary};
 // ---- gate ---------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct GateRequest {
     pub repository_id: Option<i64>,
     pub container_id: Option<i64>,
@@ -147,6 +157,7 @@ pub struct GateRequest {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct AppliedPolicy {
     pub fail_on_severity: Option<String>,
@@ -162,6 +173,7 @@ pub struct AppliedPolicy {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ViolationView {
     pub rule: String,
@@ -175,6 +187,7 @@ pub struct ViolationView {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct GateResponse {
     pub passed: bool,
     pub violations: Vec<ViolationView>,
@@ -198,6 +211,7 @@ wire_enum! {
 /// screen's own type — not a contract another program reads — so it is spelled as every other
 /// screen type is, in camel case, where Java's mixed snake case.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct GatePolicyView {
     pub kind: PolicyKind,
@@ -217,6 +231,7 @@ pub struct GatePolicyView {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct PoliciesResponse {
     pub policies: Vec<GatePolicyView>,
@@ -224,6 +239,7 @@ pub struct PoliciesResponse {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct PolicyRequest {
     pub fail_on_severity: Option<String>,
@@ -242,6 +258,7 @@ use crate::agent::Executor;
 
 /// `POST /api/v1/agent/hello`. Snake case, as the agent has always sent it.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct HelloRequest {
     #[serde(default)]
     pub contract_version: Option<String>,
@@ -265,6 +282,7 @@ pub struct HelloRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct HelloResponse {
     pub id: uuid::Uuid,
@@ -276,6 +294,7 @@ pub struct HelloResponse {
 
 /// `PUT /api/v1/agent/executors`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ExecutorsReport {
     #[serde(default)]
     pub executors: Option<Vec<Option<Executor>>>,
@@ -283,6 +302,7 @@ pub struct ExecutorsReport {
 
 /// `POST /api/v1/agent/jobs/{scanId}/failure`, the body the signature covers.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct FailureReportRequest {
     #[serde(default)]
     pub attempt: Option<i32>,
@@ -293,6 +313,7 @@ pub struct FailureReportRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct FailureReportResponse {
     pub retried: bool,
@@ -305,6 +326,7 @@ pub struct FailureReportResponse {
 // ---- health -------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Health {
     pub status: String,
 }
@@ -312,6 +334,7 @@ pub struct Health {
 /// `POST /api/v1/agent/sealing-key`: the agent's X25519 key (base64 SPKI), when it made it (epoch
 /// milliseconds) and the signature of its pinned key over both.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SealingKeyRequest {
     #[serde(default)]
     pub public_key: Option<String>,

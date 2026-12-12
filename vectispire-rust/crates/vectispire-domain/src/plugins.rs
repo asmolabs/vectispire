@@ -70,6 +70,7 @@ impl fmt::Display for ManifestDigest {
 /// so, every `null` written, languages in declaration order (an `EnumSet`), exit codes ascending (a
 /// `TreeSet`). The digest is not a field.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(from = "ManifestFields")]
 pub struct PluginManifest {
     id: Option<String>,
@@ -91,6 +92,7 @@ pub struct PluginManifest {
 /// Read as Jackson 2 reads the record: an absent field and a `null` alike, an unknown field ignored,
 /// a language by its wire name trimmed and in any case (`Language.fromJson`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ManifestFields {
     #[serde(default)]
     pub id: Option<String>,
@@ -330,6 +332,7 @@ fn languages_as_java_reads_them<'de, D: Deserializer<'de>>(
 /// Who a plugin's image must be signed by — Java's `PluginSignature`: keyless (an identity and its
 /// OIDC issuer) or a PEM public key. Part of the manifest, hence of its digest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(from = "SignatureFields")]
 pub struct PluginSignature {
     identity: Option<String>,
@@ -339,6 +342,7 @@ pub struct PluginSignature {
 
 /// A signature's components as written, before normalization.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SignatureFields {
     #[serde(default)]
     pub identity: Option<String>,

@@ -146,6 +146,7 @@ pub const BUNDLED_SEMGREP: &str = include_str!("../../../rules/semgrep/python/da
 /// One file of a stored rule set, as `t_semgrep_rule_set.files` holds it (a JSON array) and as the
 /// agent fetches it — Java's `RuleSet.StoredFile`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct StoredFile {
     /// `rule-0001.yaml`: generated, never the upload's.
@@ -159,6 +160,7 @@ pub struct StoredFile {
 
 /// `GET /api/v1/agent/rules/{hash}`: a set by the hash a task carried. **An external contract.**
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct RuleSetResponse {
     pub content_hash: String,

@@ -135,6 +135,7 @@ pub fn github_expiry(value: &str) -> Option<Instant> {
 
 /// Whose token an alert is about — `TokenAlert.Credential`, by its constant's name in the payload.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Credential {
     #[serde(rename = "TRACKER_TOKEN")]
     TrackerToken,

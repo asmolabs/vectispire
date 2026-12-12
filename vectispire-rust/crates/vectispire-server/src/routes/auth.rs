@@ -511,7 +511,7 @@ pub async fn change_password(
     State(state): State<AppState>,
     caller: Caller<OwnAccount>,
     Body(body): Body<ChangePasswordRequest>,
-) -> ApiResult<impl IntoResponse> {
+) -> ApiResult<Json<PasswordChanged>> {
     // Before the throttle: an empty current password is a form sent unfilled, not a guess.
     let current = CurrentPassword::parse(body.current_password)?;
     let next = body.new_password;

@@ -35,6 +35,7 @@ pub mod mail;
 pub mod maintenance;
 pub mod migration;
 pub mod notify;
+pub mod openapi;
 pub mod outbound;
 pub mod owasp;
 pub mod pdf;

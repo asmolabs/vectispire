@@ -107,6 +107,17 @@ impl From<vectispire_storage::StorageError> for ImportError {
     }
 }
 
+/// A problem, as every fallible route's — the 415 one too, with the `Accept` it names.
+impl<T: crate::openapi::Responds> crate::openapi::Responds for ImportResult<T> {
+    fn describe(
+        operation: &mut crate::openapi::Operation,
+        schemas: &mut crate::openapi::Generators,
+    ) {
+        T::describe(operation, schemas);
+        operation.refusals(schemas);
+    }
+}
+
 impl IntoResponse for ImportError {
     fn into_response(self) -> Response {
         match self {
@@ -195,9 +206,7 @@ pub async fn declared_within<const LIMIT: usize>(request: Request, next: Next) -
 /// An import's `POST`, its ceiling set twice: the declared length refused before anything else
 /// ([`declared_within`]), and the body counted as it is read (the route's `DefaultBodyLimit`, which
 /// [`RawBody`] answers in Java's words).
-pub fn bounded<const LIMIT: usize>(
-    route: axum::routing::MethodRouter<AppState>,
-) -> axum::routing::MethodRouter<AppState> {
+pub(super) fn bounded<const LIMIT: usize>(route: super::Endpoint) -> super::Endpoint {
     route
         .layer(axum::extract::DefaultBodyLimit::max(LIMIT))
         .layer(axum::middleware::from_fn(declared_within::<LIMIT>))
@@ -415,7 +424,7 @@ pub async fn import_sarif(
 }
 
 /// A history's window: `limit` and `offset` as Spring converts them, then `ListWindow.requested`.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct HistoryQuery {
     limit: Option<String>,
     offset: Option<String>,
@@ -453,7 +462,7 @@ pub async fn sarif_history(
 // ------------------------------------------------------------------------------------ the reports
 
 /// The pipeline's word, and the coverage format, from the query string.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ReportQuery {
     format: Option<String>,
     commit: Option<String>,

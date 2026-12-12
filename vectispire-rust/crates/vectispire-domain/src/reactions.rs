@@ -63,11 +63,13 @@ impl Switches {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 struct ChecklistAnswer {
     repository_id: i64,
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 struct OwaspReport {
     repository_id: i64,
     scan_id: i64,

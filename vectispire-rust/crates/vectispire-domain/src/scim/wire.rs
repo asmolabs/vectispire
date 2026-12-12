@@ -14,6 +14,7 @@ pub const SCHEMA_ERROR: &str = "urn:ietf:params:scim:api:messages:2.0:Error";
 
 /// `meta`, the same four members on both resources.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Meta {
     pub resource_type: &'static str,
@@ -25,12 +26,14 @@ pub struct Meta {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Name {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub formatted: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Email {
     pub value: String,
     #[serde(rename = "type")]
@@ -39,6 +42,7 @@ pub struct Email {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RoleEntry {
     pub value: String,
     pub primary: bool,
@@ -47,6 +51,7 @@ pub struct RoleEntry {
 /// A user: `name` always present (`{}` without a display name), the address only when it is not blank, the
 /// role always.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct User {
     pub schemas: [&'static str; 1],
@@ -104,6 +109,7 @@ impl From<&ProvisionedAccount> for User {
 /// A member of a group: its account id, its username (the id again when the account is gone) and its
 /// address — under `ref`, the record component's own name, not RFC 7643's `$ref`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Member {
     pub value: String,
     pub display: String,
@@ -112,6 +118,7 @@ pub struct Member {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Group {
     pub schemas: [&'static str; 1],
@@ -152,7 +159,9 @@ impl From<&ProvisionedGroup> for Group {
 /// `ListResponse`: `itemsPerPage` the resources it holds, `totalResults` every resource the request
 /// matched — the figure a client pages against.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema", schemars(rename = "ListResponse_{T}"))]
 pub struct ListResponse<T> {
     pub schemas: [&'static str; 1],
     pub total_results: usize,
@@ -177,6 +186,7 @@ impl<T> ListResponse<T> {
 
 /// RFC 7644 §3.12's error: `status` a **string**, `scimType` only where the RFC names one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Error {
     pub schemas: [&'static str; 1],

@@ -106,6 +106,7 @@ wire_enum! {
 
 /// The selection table's filters as a request spells them; blank is each one's default.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SelectionFilters {
     #[serde(default)]
@@ -375,6 +376,7 @@ impl Placement {
 
 /// A change to the proposed mapping, per namespace (and below) or per repository.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MappingRule {
     #[serde(default)]
@@ -663,6 +665,7 @@ pub fn rows(
 
 /// One repository as the selection table shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ForgeCandidate {
     pub repository: ForgeRepositoryView,
@@ -678,6 +681,7 @@ pub struct ForgeCandidate {
 
 /// One page of the table.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ForgeCandidatePage {
     pub discovery_id: i64,
@@ -746,6 +750,7 @@ wire_enum! {
 
 /// A change to the selection.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SelectionChange {
     #[serde(default)]
@@ -760,6 +765,7 @@ pub struct SelectionChange {
 
 /// The selection after a change, in the table's order; `dropped` the ids that may not stay ticked.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ForgeSelection {
     pub discovery_id: i64,
@@ -907,6 +913,7 @@ pub fn select(
 
 /// The credential for the repositories cloned from one host.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CredentialChoice {
     #[serde(default)]
@@ -919,6 +926,7 @@ pub struct CredentialChoice {
 
 /// What a preview and an import are given — the same body for both.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ImportRequest {
     #[serde(default)]
@@ -948,6 +956,7 @@ wire_enum! {
 
 /// A clone credential as the preview and the result name it — never the secret.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ForgeCredentialView {
     pub kind: CredentialUse,
@@ -957,6 +966,7 @@ pub struct ForgeCredentialView {
 
 /// The credential applied to one host.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ForgeHostCredential {
     pub host: String,
@@ -968,6 +978,7 @@ pub struct ForgeHostCredential {
 
 /// One target the import creates.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ForgePlannedTarget {
     pub forge_id: String,
@@ -986,6 +997,7 @@ pub struct ForgePlannedTarget {
 
 /// A repository asked for and not imported, and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ForgeSkippedImport {
     pub forge_id: String,
@@ -996,6 +1008,7 @@ pub struct ForgeSkippedImport {
 
 /// A repository the import would refuse — the form's refusal, or a mapping it cannot apply.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ForgeRefusedImport {
     pub forge_id: String,
@@ -1005,6 +1018,7 @@ pub struct ForgeRefusedImport {
 
 /// A solution the import files into: `existingId` when reused.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ForgeSolutionPlan {
     pub name: String,
@@ -1013,6 +1027,7 @@ pub struct ForgeSolutionPlan {
 
 /// A project the import files into: reused with the grants it carries, or created with none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ForgeProjectPlan {
     pub solution: String,
@@ -1025,6 +1040,7 @@ pub struct ForgeProjectPlan {
 
 /// The first scans: one every `spacingSeconds`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ForgeFirstScans {
     pub count: usize,
@@ -1035,6 +1051,7 @@ pub struct ForgeFirstScans {
 
 /// What an import would do, nothing written.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ForgeImportPreview {
     pub connection_id: Uuid,
@@ -1054,6 +1071,7 @@ pub struct ForgeImportPreview {
 
 /// One target an import created.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ForgeImportedTarget {
     pub forge_id: String,
@@ -1068,6 +1086,7 @@ pub struct ForgeImportedTarget {
 
 /// What an import did.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ForgeImportResult {
     pub connection_id: Uuid,

@@ -157,6 +157,7 @@ impl std::ops::AddAssign for Flow {
 
 /// One category in one week.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct WeekCategory {
     pub category: String,
@@ -174,6 +175,7 @@ pub struct WeekCategory {
 
 /// One week, ten categories.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Week {
     /// Its Monday; the week runs to the next Monday at 00:00 UTC, excluded.
@@ -193,6 +195,7 @@ pub struct Week {
 
 /// The weeks, for one reader.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct WeeklyCoverage {
     pub from: String,

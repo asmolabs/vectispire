@@ -128,6 +128,7 @@ pub fn java_uuid(text: &str) -> Option<uuid::Uuid> {
 /// The severity counts, in this order. `Map.of(…)` in Java, whose iteration order is drawn at each JVM
 /// start: Java writes these four keys in an order that changes from one run to the next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CountsBySeverity {
     pub critical: i64,
     pub high: i64,
@@ -137,6 +138,7 @@ pub struct CountsBySeverity {
 
 /// One verdict as the register lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RegisteredVerdict {
     pub id: String,
     /// `REPOSITORY` or `CONTAINER`, none for a verdict naming no target.
@@ -159,6 +161,7 @@ pub struct RegisteredVerdict {
 /// One page: the rows the reader may see, how many of **this page** passed and were refused (not of
 /// the register, which would mean reading all of it), and where the next page starts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct VerdictRegister {
     pub verdicts: Vec<RegisteredVerdict>,
     pub passed: i64,

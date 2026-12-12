@@ -8,6 +8,7 @@ use vectispire_kernel::instant::Instant;
 /// An accepted SARIF import: what was declared, by which source and key, and what it did to the
 /// repository's backlog.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SarifImportView {
     pub id: i64,
@@ -83,6 +84,7 @@ impl From<SarifImportRecord> for SarifImportView {
 
 /// An accepted coverage report: its figures, never the document.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct CoverageImportView {
     pub id: i64,
@@ -107,6 +109,7 @@ pub struct CoverageImportView {
 
 /// An accepted test report: its totals; its suites are kept beside it, not answered.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct TestReportImportView {
     pub id: i64,
@@ -130,6 +133,7 @@ pub struct TestReportImportView {
 
 /// An accepted build SBOM, without its components, with the newest scan it completed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct BuildSbomView {
     pub id: i64,

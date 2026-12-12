@@ -112,6 +112,7 @@ pub fn untagged_reason_of(yaml: &str) -> Option<Untagged> {
 
 /// How many rule files are untagged for one reason.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct UntaggedCount {
     pub reason: Untagged,
@@ -120,6 +121,7 @@ pub struct UntaggedCount {
 
 /// How the installed rule files declare their OWASP category — the rule coverage's `owasp`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct OwaspTagging {
     pub rule_files: i64,

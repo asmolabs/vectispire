@@ -15,6 +15,7 @@ wire_enum! {
 /// A Dead Simple Signing Envelope, as Java's `DsseEnvelope` record is written: `payloadType`, `payload`
 /// (base64), `signatures` of `{keyid, sig}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct DsseEnvelope {
     pub payload_type: String,
@@ -23,6 +24,7 @@ pub struct DsseEnvelope {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct DsseSignature {
     pub keyid: String,
     pub sig: String,

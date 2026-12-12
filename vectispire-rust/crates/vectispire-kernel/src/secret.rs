@@ -110,6 +110,22 @@ impl<'de> Deserialize<'de> for Secret {
     }
 }
 
+/// The contract's shape: the plain string, as `Serialize` writes and `Deserialize` reads it.
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for Secret {
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Secret".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({"type": "string"})
+    }
+}
+
 /// Asserts that `{:?}` of `value` does not contain `secret` — the check every type holding one passes, in its
 /// own crate's tests. Public (not `cfg(test)`) because those tests are other crates': the domain's
 /// `tests/secrets_redacted.rs` (every wire type), crypto's keys and tokens, and the interface's

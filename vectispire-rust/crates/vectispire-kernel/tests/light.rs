@@ -31,7 +31,7 @@ const BANNED: [&str; 12] = [
 
 /// Every crate the kernel's graph may hold (normal and build edges, every feature, every target), grouped by
 /// what brings it. Not a minimum: a crate that leaves the graph may leave the list.
-const KERNEL_GRAPH: [&str; 42] = [
+const KERNEL_GRAPH: [&str; 48] = [
     "vectispire-kernel",
     // serde, and `serde_json` for `jackson_json` and `Secret`'s tests' wire form.
     "serde",
@@ -80,6 +80,15 @@ const KERNEL_GRAPH: [&str; 42] = [
     "subtle",
     // `ids`.
     "uuid",
+    // The `schema` feature only: the wire types' JSON Schemas for the control plane's published contract
+    // (`vectispire_server::openapi`). Optional, enabled by the server alone — the agent and the browser never
+    // compile it.
+    "schemars",
+    "schemars_derive",
+    "serde_derive_internals",
+    "dyn-clone",
+    "ref-cast",
+    "ref-cast-impl",
 ];
 
 #[test]

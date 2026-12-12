@@ -98,6 +98,10 @@ getrandom = { version = "0.4", features = ["sys_rng"] }
 # The ID token's RS256 signature (`vectispire_crypto::oidc`): verification only, on the ring rustls already
 # brings — no RSA crate of its own, and no private-key operation (RUSTSEC-2023-0071 is about those).
 ring = "0.17"
+# The API's contract (`vectispire_server::openapi`): each wire type's JSON Schema derived beside its serde derive,
+# from the same attributes (renames, defaults, flattening, tags), so the published document is the shape serde
+# writes and reads. Behind each library's `schema` feature: the interface's browser build never compiles it.
+schemars = { version = "1", default-features = false, features = ["derive", "std", "uuid1", "preserve_order"] }
 scrypt = { version = "0.12", default-features = false }
 regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "unicode-case", "unicode-gencat"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

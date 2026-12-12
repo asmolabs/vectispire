@@ -106,6 +106,7 @@ impl Integration {
 
 /// One integration as the registry answers it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct IntegrationView {
     pub key: String,
@@ -168,6 +169,7 @@ impl IntegrationView {
 
 /// `PUT /api/v1/integrations/{key}/enabled`'s body: `enabled` is required, never read as off.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct IntegrationEnabled {
     #[serde(default)]

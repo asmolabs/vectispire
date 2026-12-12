@@ -33,6 +33,7 @@ pub const CLAIM: &str = "This installation gave this export, of this project, at
 /// The statement, its subject the output. Every field is one the run recorded; none is filled with a
 /// plausible default.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Provenance {
     #[serde(rename = "_type")]
     kind: &'static str,
@@ -43,6 +44,7 @@ pub struct Provenance {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Subject {
     pub name: String,
     pub digest: Sha256,
@@ -50,11 +52,13 @@ pub struct Subject {
 
 /// `Map.of("sha256", …)`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Sha256 {
     pub sha256: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Predicate {
     pub run: Run,
     pub project: Project,
@@ -68,6 +72,7 @@ pub struct Predicate {
 
 /// The run and the instants §3 names: requested, started (claimed), exported, finished.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Run {
     pub id: i64,
@@ -78,6 +83,7 @@ pub struct Run {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Project {
     pub id: i64,
     pub name: String,
@@ -85,6 +91,7 @@ pub struct Project {
 
 /// The account that asked, as the export names it — by display name, never an e-mail address.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Requester {
     pub account_id: i64,
@@ -92,6 +99,7 @@ pub struct Requester {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Plugin {
     pub id: String,
@@ -104,6 +112,7 @@ pub struct Plugin {
 
 /// Keyless: identity and issuer; by key: the SHA-256 of the key as the manifest holds it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Signer {
     pub identity: Option<String>,
@@ -112,6 +121,7 @@ pub struct Signer {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Export {
     pub schema: String,
@@ -122,6 +132,7 @@ pub struct Export {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Output {
     pub name: String,
@@ -131,6 +142,7 @@ pub struct Output {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Producer {
     /// The Vectispire version that ran it; `None` when the build states none.

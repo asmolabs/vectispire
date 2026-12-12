@@ -244,6 +244,7 @@ pub struct Estate {
 
 /// One target's row of the matrix.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct TargetCompliance {
     pub target_id: String,
@@ -262,6 +263,7 @@ pub struct TargetCompliance {
 
 /// Java's `ComplianceSummary`, field for field.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ComplianceSummary {
     pub evaluations: Vec<ComplianceEvaluation>,

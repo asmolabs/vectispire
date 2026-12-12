@@ -77,6 +77,7 @@ impl ProblemCode {
 
 /// RFC 9457 problem document, the members Vectispire sends.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Problem {
     #[serde(rename = "type", default = "about_blank")]

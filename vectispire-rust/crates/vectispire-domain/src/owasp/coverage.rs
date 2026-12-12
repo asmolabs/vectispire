@@ -247,6 +247,7 @@ wire_enum! {
 
 /// How many of the targets a category applies to were not examined for it, for one reason.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct GapCount {
     pub gap: Gap,
     pub targets: i64,
@@ -255,6 +256,7 @@ pub struct GapCount {
 /// The reason of one line, with the values its sentence is made of — never inside a sentence, where a
 /// translation could not reorder them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CoverageReason {
     pub code: ReasonCode,
     /// The finding types it names, by their wire names, in the order the sentence names them.
@@ -392,6 +394,7 @@ fn wire_names(types: &[FindingType]) -> Vec<String> {
 
 /// One category of one grid.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct CoverageLine {
     pub id: String,
@@ -420,6 +423,7 @@ impl CoverageLine {
 /// The ten lines and their figures. `covered` — how many of the ten any scanner here can speak to at all
 /// — is the figure an assessment starts from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Grid {
     pub lines: Vec<CoverageLine>,
@@ -744,6 +748,7 @@ pub fn across_targets(id: &str, per_target: &[Split]) -> Option<Split> {
 
 /// The project or solution a figure was computed over, as far as the reader sees it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct OwaspScope {
     /// `project` or `solution`.
@@ -769,6 +774,7 @@ impl From<&Scope> for OwaspScope {
 
 /// One line of the grid and what the organisation states about it — `null` when nobody has.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct DeclaredCoverageLine {
     pub id: String,
@@ -783,6 +789,7 @@ pub struct DeclaredCoverageLine {
 /// The grid beside the declarations — what the screen, the CSV and the evidence bundle's section 15 read
 /// (Java's `OwaspGridService.DeclaredGrid`, the bundle's section written field for field).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct DeclaredGrid {
     pub lines: Vec<DeclaredCoverageLine>,

@@ -22,6 +22,7 @@ pub const RECENT_SCANS: u32 = 8;
 
 /// The banner: the gate's counts, and the one figure about time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Posture {
     #[serde(flatten)]
@@ -34,6 +35,7 @@ pub struct Posture {
 /// A target that fails its policy, with the violations the gate names — so there is something to act
 /// on from the home page.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct FailingTarget {
     pub kind: TargetKind,
@@ -62,6 +64,7 @@ impl From<&TargetPosture> for FailingTarget {
 
 /// One of the caller's latest scans, named as the operator knows the target.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct RecentScan {
     pub id: i64,
@@ -110,6 +113,7 @@ impl RecentScan {
 
 /// `GET /api/v1/dashboard`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct DashboardOverview {
     pub posture: Posture,

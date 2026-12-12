@@ -64,7 +64,7 @@ use crate::error::ApiError;
 use crate::state::AppState;
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
-use axum::routing::{MethodRouter, get, post};
+use axum::routing::MethodRouter;
 use std::path::Path;
 use tower_http::services::{ServeDir, ServeFile};
 
@@ -80,30 +80,168 @@ pub const DEFAULT_BODY_LIMIT: usize = 1024 * 1024;
 
 /// The routes as they are declared, each path recorded as it is added: the anonymous-route test reads this
 /// list from the router itself, so a handler added without its `Caller<R>` cannot be missed by a list written
-/// beside it. The only way into the router is [`Routes::route`] and [`Routes::merge`].
+/// beside it, and the API's contract (`crate::openapi`) is read from the same declarations, each method with
+/// its handler. The only way into the router is [`Routes::route`] and [`Routes::merge`]; it needs no state,
+/// so the contract is generated without a database.
 #[derive(Debug)]
 pub struct Routes {
-    router: Router<AppState>,
-    paths: Vec<&'static str>,
+    endpoints: Vec<(&'static str, Endpoint)>,
 }
 
 impl Routes {
     fn new() -> Self {
         Self {
-            router: Router::new(),
-            paths: Vec::new(),
+            endpoints: Vec::new(),
         }
     }
 
-    fn route(mut self, path: &'static str, method: MethodRouter<AppState>) -> Self {
-        self.router = self.router.route(path, method);
-        self.paths.push(path);
+    fn route(mut self, path: &'static str, endpoint: Endpoint) -> Self {
+        self.endpoints.push((path, endpoint));
         self
     }
 
     fn merge(mut self, other: Self) -> Self {
+        self.endpoints.extend(other.endpoints);
+        self
+    }
+
+    /// Each path with the operations it documents.
+    pub(crate) fn entries(&self) -> impl Iterator<Item = (&'static str, &[crate::openapi::Entry])> {
+        self.endpoints
+            .iter()
+            .map(|(path, endpoint)| (*path, endpoint.operations.as_slice()))
+    }
+
+    /// The router, every sign-in door behind its per-address bucket.
+    fn into_router(self, state: &AppState) -> Router<AppState> {
+        self.endpoints
+            .into_iter()
+            .fold(Router::new(), |router, (path, endpoint)| {
+                let method = if endpoint.bucketed {
+                    // Java's `LoginRateLimitFilter`, on the doors that verify a secret: per address, before
+                    // anything runs.
+                    endpoint
+                        .router
+                        .route_layer(axum::middleware::from_fn_with_state(
+                            state.clone(),
+                            crate::sign_in_bucket::sign_in_bucket,
+                        ))
+                } else {
+                    endpoint.router
+                };
+                router.route(path, method)
+            })
+    }
+}
+
+/// One path's methods: axum's `MethodRouter`, and for each method the handler that describes it in the
+/// contract. Built by [`get`], [`post`], [`put`], [`patch`] and [`delete`], which take the handler itself — a
+/// handler whose signature does not describe itself (`crate::openapi::Described`) does not compile.
+pub struct Endpoint {
+    router: MethodRouter<AppState>,
+    operations: Vec<crate::openapi::Entry>,
+    bucketed: bool,
+}
+
+impl std::fmt::Debug for Endpoint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Endpoint")
+            .field("operations", &self.operations)
+            .field("bucketed", &self.bucketed)
+            .finish_non_exhaustive()
+    }
+}
+
+fn entry<H, D>(method: axum::http::Method) -> crate::openapi::Entry
+where
+    H: crate::openapi::Described<D>,
+{
+    crate::openapi::Entry {
+        method,
+        handler: std::any::type_name::<H>(),
+        describe: <H as crate::openapi::Described<D>>::describe,
+    }
+}
+
+macro_rules! endpoint_methods {
+    ($($name:ident => $method:ident),+ $(,)?) => {
+        $(
+            /// The handler for this method, and its description.
+            pub(crate) fn $name<H, T, D>(handler: H) -> Endpoint
+            where
+                H: axum::handler::Handler<T, AppState> + crate::openapi::Described<D>,
+                T: 'static,
+            {
+                Endpoint {
+                    router: axum::routing::$name(handler),
+                    operations: vec![entry::<H, D>(axum::http::Method::$method)],
+                    bucketed: false,
+                }
+            }
+        )+
+
+        impl Endpoint {
+            $(
+                /// Another method on the same path.
+                #[must_use]
+                pub(crate) fn $name<H, T, D>(mut self, handler: H) -> Self
+                where
+                    H: axum::handler::Handler<T, AppState> + crate::openapi::Described<D>,
+                    T: 'static,
+                {
+                    self.router = self.router.$name(handler);
+                    self.operations.push(entry::<H, D>(axum::http::Method::$method));
+                    self
+                }
+            )+
+        }
+    };
+}
+
+endpoint_methods!(get => GET, post => POST, put => PUT, patch => PATCH, delete => DELETE);
+
+impl Endpoint {
+    /// A route the contract does not list: only the catch-all under `/api`, which answers every method of
+    /// every path no other route serves with a 404 problem. `tests/openapi.rs` holds it to that one.
+    fn unlisted(router: MethodRouter<AppState>) -> Self {
+        Self {
+            router,
+            operations: Vec::new(),
+            bucketed: false,
+        }
+    }
+
+    /// Behind the per-address sign-in bucket ([`crate::sign_in_bucket`]): a door that verifies a secret.
+    #[must_use]
+    fn bucketed(mut self) -> Self {
+        self.bucketed = true;
+        self
+    }
+
+    /// A layer on every method of the path (a body ceiling of its own).
+    #[must_use]
+    pub(crate) fn layer<L>(mut self, layer: L) -> Self
+    where
+        L: tower::Layer<axum::routing::Route> + Clone + Send + Sync + 'static,
+        L::Service: tower::Service<axum::extract::Request, Error = std::convert::Infallible>
+            + Clone
+            + Send
+            + Sync
+            + 'static,
+        <L::Service as tower::Service<axum::extract::Request>>::Response:
+            axum::response::IntoResponse + 'static,
+        <L::Service as tower::Service<axum::extract::Request>>::Future: Send + 'static,
+    {
+        self.router = self.router.layer(layer);
+        self
+    }
+
+    /// Another path's methods on this one, each layered as it was.
+    #[must_use]
+    pub(crate) fn merge(mut self, other: Self) -> Self {
         self.router = self.router.merge(other.router);
-        self.paths.extend(other.paths);
+        self.operations.extend(other.operations);
+        self.bucketed |= other.bucketed;
         self
     }
 }
@@ -111,14 +249,20 @@ impl Routes {
 /// Every path the router serves, as `router` declares it — methods are the router's to say (a 405 is a method
 /// it does not serve on that path).
 #[must_use]
-pub fn route_paths(state: &AppState) -> Vec<&'static str> {
-    api(state).paths
+pub fn route_paths() -> Vec<&'static str> {
+    api().endpoints.iter().map(|(path, _)| *path).collect()
+}
+
+/// The API's contract, as the routes declare it (`crate::openapi`).
+#[must_use]
+pub fn contract() -> serde_json::Value {
+    crate::openapi::document(&api())
 }
 
 pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
     let ceiling = state.clone();
     let resolver = state.clone();
-    let api = api(&state).router.with_state(state);
+    let api = api().into_router(&state).with_state(state);
     let app = match ui_dir {
         // The interface's routes are the client's: an unknown path under `/` is the page, which
         // routes it; an unknown path under `/api` is a 404 problem (`api`'s last route).
@@ -193,61 +337,41 @@ async fn ui_cache_control(
 
 /// Every route, unbound to a state.
 #[allow(clippy::too_many_lines)]
-fn api(state: &AppState) -> Routes {
-    // Java's `LoginRateLimitFilter`, on the doors that verify a secret: per address, before anything runs.
-    let doors = state.clone();
-    let bucket = move || {
-        axum::middleware::from_fn_with_state(doors.clone(), crate::sign_in_bucket::sign_in_bucket)
-    };
+fn api() -> Routes {
     Routes::new()
-        .route(
-            "/api/v1/auth/login",
-            post(auth::login).route_layer(bucket()),
-        )
+        .route("/api/v1/auth/login", post(auth::login).bucketed())
         .route("/api/v1/auth/methods", get(auth::methods))
         .route("/api/v1/auth/me", get(auth::me))
-        .route("/api/v1/auth/session", axum::routing::delete(auth::logout))
+        .route("/api/v1/auth/session", delete(auth::logout))
         // A person's own sessions (ASVS V7.5.2): listed, one ended, or every other one.
         .route(
             "/api/v1/me/sessions",
             get(sessions::list).delete(sessions::end_others),
         )
-        .route(
-            "/api/v1/me/sessions/{id}",
-            axum::routing::delete(sessions::end),
-        )
+        .route("/api/v1/me/sessions/{id}", delete(sessions::end))
         .route(
             "/api/v1/auth/change-password",
-            post(auth::change_password).route_layer(bucket()),
+            post(auth::change_password).bucketed(),
         )
         .route("/api/v1/auth/mfa/setup", post(mfa::setup))
         .route("/api/v1/auth/mfa/enable", post(mfa::enable))
-        .route(
-            "/api/v1/auth/mfa/disable",
-            post(mfa::disable).route_layer(bucket()),
-        )
+        .route("/api/v1/auth/mfa/disable", post(mfa::disable).bucketed())
         // One's own factor replaced on proof of the current one: a code is checked here, so bucketed.
-        .route(
-            "/api/v1/auth/mfa/replace",
-            post(mfa::replace).route_layer(bucket()),
-        )
-        .route(
-            "/api/v1/auth/mfa/verify",
-            post(mfa::verify).route_layer(bucket()),
-        )
+        .route("/api/v1/auth/mfa/replace", post(mfa::replace).bucketed())
+        .route("/api/v1/auth/mfa/verify", post(mfa::verify).bucketed())
         .route(
             "/api/v1/auth/session/exchange",
-            post(auth::exchange).route_layer(bucket()),
+            post(auth::exchange).bucketed(),
         )
         // Single sign-on's browser routes, on Spring Security's paths: every realm lists the callback. Bucketed
         // as the other doors: the start is anonymous and holds a request in memory, the callback trades a code.
         .route(
             "/oauth2/authorization/oidc",
-            get(single_sign_on::start).route_layer(bucket()),
+            get(single_sign_on::start).bucketed(),
         )
         .route(
             "/login/oauth2/code/oidc",
-            get(single_sign_on::callback).route_layer(bucket()),
+            get(single_sign_on::callback).bucketed(),
         )
         .route("/api/v1/audit-log", get(audit::page))
         .route(
@@ -265,8 +389,7 @@ fn api(state: &AppState) -> Routes {
         )
         .route(
             "/api/v1/repositories/{id}",
-            axum::routing::patch(target_admin::change_repository)
-                .delete(target_admin::delete_repository),
+            patch(target_admin::change_repository).delete(target_admin::delete_repository),
         )
         .route(
             "/api/v1/repositories/{id}/scan",
@@ -290,8 +413,7 @@ fn api(state: &AppState) -> Routes {
         )
         .route(
             "/api/v1/containers/{id}",
-            axum::routing::patch(target_admin::change_container)
-                .delete(target_admin::delete_container),
+            patch(target_admin::change_container).delete(target_admin::delete_container),
         )
         .route(
             "/api/v1/containers/{id}/scan",
@@ -306,11 +428,11 @@ fn api(state: &AppState) -> Routes {
         .route("/api/v1/compliance/scope", get(compliance::certified_scope))
         .route(
             "/api/v1/compliance/scope/repositories/{id}",
-            axum::routing::put(compliance::scope_repository),
+            put(compliance::scope_repository),
         )
         .route(
             "/api/v1/compliance/scope/containers/{id}",
-            axum::routing::put(compliance::scope_container),
+            put(compliance::scope_container),
         )
         .route("/api/v1/owasp/coverage", get(owasp::coverage))
         .route(
@@ -320,7 +442,7 @@ fn api(state: &AppState) -> Routes {
         .route("/api/v1/owasp/coverage/weekly", get(owasp::weekly_coverage))
         .route(
             "/api/v1/owasp/coverage/{category}/declaration",
-            axum::routing::put(owasp::declare),
+            put(owasp::declare),
         )
         .route(
             "/api/v1/repositories/{id}/owasp-review",
@@ -341,7 +463,7 @@ fn api(state: &AppState) -> Routes {
         )
         .route(
             "/api/v1/compliance/soa/{framework}/{control}",
-            axum::routing::put(compliance::declare),
+            put(compliance::declare),
         )
         .route("/api/v1/scans", get(scans::history))
         .route("/api/v1/scans/{id}", get(scans::detail))
@@ -355,10 +477,7 @@ fn api(state: &AppState) -> Routes {
             "/api/v1/issues/{id}/tickets",
             get(issue_tickets::list).post(issue_tickets::link),
         )
-        .route(
-            "/api/v1/issues/{id}/ticket",
-            axum::routing::put(issue_tickets::attach),
-        )
+        .route("/api/v1/issues/{id}/ticket", put(issue_tickets::attach))
         .route(
             "/api/v1/repositories/{id}/sarif-imports",
             imports::bounded::<{ imports::SARIF_LIMIT }>(post(imports::import_sarif))
@@ -394,10 +513,7 @@ fn api(state: &AppState) -> Routes {
             "/api/v1/agent/sealing-key",
             post(agent::announce_sealing_key),
         )
-        .route(
-            "/api/v1/agent/executors",
-            axum::routing::put(agent::report_executors),
-        )
+        .route("/api/v1/agent/executors", put(agent::report_executors))
         .route(
             "/api/v1/agent/jobs/{scan_id}/heartbeat",
             post(agent::heartbeat),
@@ -412,25 +528,22 @@ fn api(state: &AppState) -> Routes {
         )
         .route(
             "/api/v1/admin/agents/{id}",
-            axum::routing::patch(agents_admin::change).delete(agents_admin::remove),
+            patch(agents_admin::change).delete(agents_admin::remove),
         )
         .route(
             "/api/v1/admin/agents/{id}/signing-key",
-            axum::routing::put(agents_admin::pin_signing_key),
+            put(agents_admin::pin_signing_key),
         )
         .route(
             "/api/v1/admin/agents/{id}/sealing-key",
-            axum::routing::delete(agents_admin::reset_sealing_key),
+            delete(agents_admin::reset_sealing_key),
         )
         .route("/api/v1/gate", post(gate::evaluate))
         .route("/api/v1/gate/policies", get(gate::policies))
-        .route(
-            "/api/v1/gate/policies/global",
-            axum::routing::put(gate::store_global),
-        )
+        .route("/api/v1/gate/policies/global", put(gate::store_global))
         .route(
             "/api/v1/gate/policies/{kind}/{id}",
-            axum::routing::put(gate::store_for_target).delete(gate::clear),
+            put(gate::store_for_target).delete(gate::clear),
         )
         .route("/api/v1/gate/verdicts", get(verdicts::register))
         .route(
@@ -534,13 +647,10 @@ fn api(state: &AppState) -> Routes {
             "/api/v1/plugins/{id}",
             get(plugins::get).put(plugins::update),
         )
-        .route(
-            "/api/v1/plugins/{id}/enabled",
-            axum::routing::put(plugins::set_enabled),
-        )
+        .route("/api/v1/plugins/{id}/enabled", put(plugins::set_enabled))
         .route(
             "/api/v1/plugins/{id}/unsigned-waiver",
-            axum::routing::put(plugins::waive_signature).delete(plugins::revoke_signature_waiver),
+            put(plugins::waive_signature).delete(plugins::revoke_signature_waiver),
         )
         .route("/api/v1/plugins/{id}/projects", get(plugins::projects))
         .route(
@@ -553,7 +663,7 @@ fn api(state: &AppState) -> Routes {
         )
         .route(
             "/api/v1/report-plugins/{id}/enabled",
-            axum::routing::put(report_plugins::set_enabled),
+            put(report_plugins::set_enabled),
         )
         .route(
             "/api/v1/report-plugins/{id}/manifests/{digest}/approval",
@@ -653,8 +763,7 @@ fn api(state: &AppState) -> Routes {
         )
         .route(
             "/api/v1/projects/{id}/plugins/{plugin_id}",
-            axum::routing::put(plugins::activate_for_project)
-                .delete(plugins::deactivate_for_project),
+            put(plugins::activate_for_project).delete(plugins::deactivate_for_project),
         )
         .route(
             "/api/v1/projects/{id}/report-plugins",
@@ -662,7 +771,7 @@ fn api(state: &AppState) -> Routes {
         )
         .route(
             "/api/v1/projects/{id}/report-plugins/{plugin_id}",
-            axum::routing::put(report_plugins::activate_for_project)
+            put(report_plugins::activate_for_project)
                 .delete(report_plugins::deactivate_for_project),
         )
         .route("/api/v1/siem/config", get(siem::config).put(siem::save))
@@ -679,7 +788,7 @@ fn api(state: &AppState) -> Routes {
         )
         .route(
             "/api/v1/forge-connections/{id}/token",
-            axum::routing::put(forges::replace_token),
+            put(forges::replace_token),
         )
         .route(
             "/api/v1/forge-connections/{id}/discoveries",
@@ -707,21 +816,21 @@ fn api(state: &AppState) -> Routes {
         )
         .route(
             "/api/v1/integrations/{key}/enabled",
-            axum::routing::put(integrations::set_enabled),
+            put(integrations::set_enabled),
         )
         .route("/api/v1/siem/test", post(siem::test))
         .route("/api/v1/users", get(accounts::list).post(accounts::create))
         .route(
             "/api/v1/users/{id}",
-            axum::routing::patch(accounts::update).delete(accounts::remove),
+            patch(accounts::update).delete(accounts::remove),
         )
         .route(
             "/api/v1/users/{id}/password-change-requirement",
-            axum::routing::delete(accounts::lift_password_requirement),
+            delete(accounts::lift_password_requirement),
         )
         .route(
             "/api/v1/users/{id}/second-factor",
-            axum::routing::delete(accounts::reset_second_factor),
+            delete(accounts::reset_second_factor),
         )
         .route(
             "/api/v1/users/{id}/targets",
@@ -737,13 +846,10 @@ fn api(state: &AppState) -> Routes {
             post(account_requests::reject),
         )
         .route("/api/v1/teams", get(teams::list).post(teams::create))
-        .route(
-            "/api/v1/teams/{id}/webhook",
-            axum::routing::put(teams::set_webhook),
-        )
+        .route("/api/v1/teams/{id}/webhook", put(teams::set_webhook))
         .route(
             "/api/v1/teams/{id}",
-            axum::routing::patch(teams::change).delete(teams::remove),
+            patch(teams::change).delete(teams::remove),
         )
         .route(
             "/api/v1/teams/{id}/members",
@@ -761,25 +867,19 @@ fn api(state: &AppState) -> Routes {
             "/api/v1/api-keys/targets",
             get(api_keys::restriction_targets),
         )
-        .route(
-            "/api/v1/api-keys/{id}",
-            axum::routing::delete(api_keys::revoke),
-        )
+        .route("/api/v1/api-keys/{id}", delete(api_keys::revoke))
         .route(
             "/api/v1/ssh-keys",
             get(credentials::list_ssh_keys).post(credentials::add_ssh_key),
         )
-        .route(
-            "/api/v1/ssh-keys/{id}",
-            axum::routing::delete(credentials::remove_ssh_key),
-        )
+        .route("/api/v1/ssh-keys/{id}", delete(credentials::remove_ssh_key))
         .route(
             "/api/v1/git-tokens",
             get(credentials::list_git_tokens).post(credentials::add_git_token),
         )
         .route(
             "/api/v1/git-tokens/{id}",
-            axum::routing::delete(credentials::remove_git_token),
+            delete(credentials::remove_git_token),
         )
         .route("/api/v1/projects", get(projects::list))
         // Every route under a project names its variable `{id}`: the router refuses two names at one
@@ -800,7 +900,7 @@ fn api(state: &AppState) -> Routes {
         )
         .route(
             "/api/v1/solutions/{id}",
-            axum::routing::patch(solutions::update).delete(solutions::remove),
+            patch(solutions::update).delete(solutions::remove),
         )
         .route(
             "/api/v1/solutions/{id}/projects",
@@ -808,23 +908,20 @@ fn api(state: &AppState) -> Routes {
         )
         .route(
             "/api/v1/projects/{id}/repositories/{repository_id}",
-            axum::routing::put(projects::file_repository).delete(projects::unfile_repository),
+            put(projects::file_repository).delete(projects::unfile_repository),
         )
         .route(
             "/api/v1/projects/{id}/containers/{container_id}",
-            axum::routing::put(projects::file_container).delete(projects::unfile_container),
+            put(projects::file_container).delete(projects::unfile_container),
         )
         .route(
             "/api/v1/sarif-sources",
             get(sarif_sources::list).post(sarif_sources::declare),
         )
-        .route(
-            "/api/v1/sarif-sources/{id}",
-            axum::routing::delete(sarif_sources::remove),
-        )
+        .route("/api/v1/sarif-sources/{id}", delete(sarif_sources::remove))
         .route(
             "/api/v1/sarif-sources/{id}/enabled",
-            axum::routing::put(sarif_sources::set_enabled),
+            put(sarif_sources::set_enabled),
         )
         .route(
             "/api/v1/tickets/webhook/{provider}",
@@ -883,19 +980,19 @@ fn api(state: &AppState) -> Routes {
         )
         .route(
             "/api/v1/checklist-templates/{slug}/versions/{ordinal}/layout",
-            axum::routing::put(checklist_templates::confirm_layout),
+            put(checklist_templates::confirm_layout),
         )
         .route(
             "/api/v1/checklist-templates/{slug}/versions/{ordinal}/pairs",
-            axum::routing::put(checklist_templates::pair_items),
+            put(checklist_templates::pair_items),
         )
         .route(
             "/api/v1/checklist-templates/{slug}/versions/{ordinal}/evidence",
-            axum::routing::put(checklist_templates::set_evidence),
+            put(checklist_templates::set_evidence),
         )
         .route(
             "/api/v1/checklist-templates/{slug}/versions/{ordinal}/rules",
-            axum::routing::put(checklist_templates::bind_rules),
+            put(checklist_templates::bind_rules),
         )
         .route(
             "/api/v1/checklist-templates/{slug}/versions/{ordinal}/derive",
@@ -923,8 +1020,7 @@ fn api(state: &AppState) -> Routes {
         )
         .route(
             "/api/v1/projects/{id}/checklists/contacts/{profile}",
-            axum::routing::put(project_checklists::link_contact)
-                .delete(project_checklists::unlink_contact),
+            put(project_checklists::link_contact).delete(project_checklists::unlink_contact),
         )
         .route(
             "/api/v1/projects/{id}/checklists/context",
@@ -1036,10 +1132,14 @@ fn api(state: &AppState) -> Routes {
             get(crypto::cosign_cli_helper),
         )
         .merge(posture::routes())
+        .route(crate::openapi::PATH, get(crate::openapi::serve))
         .route("/actuator/health", get(health::health))
         .route("/actuator/encryption", get(health::encryption))
         // An unmapped API path, in Vectispire's words: deny by default.
-        .route("/api/{*rest}", axum::routing::any(no_such_route))
+        .route(
+            "/api/{*rest}",
+            Endpoint::unlisted(axum::routing::any(no_such_route)),
+        )
 }
 
 async fn no_such_route() -> ApiError {
@@ -1060,5 +1160,24 @@ mod ui_cache_tests {
         assert_eq!(ui_cache_policy("/", true), "no-cache");
         assert_eq!(ui_cache_policy("/issues/12", true), "no-cache");
         assert_eq!(ui_cache_policy("/vectispire.css", false), "no-cache");
+    }
+}
+
+#[cfg(test)]
+mod endpoint_tests {
+    /// The sign-in bucket is laid on a whole path (`Endpoint::bucketed`): a door that shared its path with
+    /// another method would put that method behind the bucket too. Every bucketed path is one method.
+    #[test]
+    fn a_bucketed_path_serves_one_method() {
+        let routes = super::api();
+        let bucketed: Vec<_> = routes
+            .endpoints
+            .iter()
+            .filter(|(_, endpoint)| endpoint.bucketed)
+            .collect();
+        assert!(bucketed.len() >= 8, "{} doors bucketed", bucketed.len());
+        for (path, endpoint) in bucketed {
+            assert_eq!(endpoint.operations.len(), 1, "{path}");
+        }
     }
 }

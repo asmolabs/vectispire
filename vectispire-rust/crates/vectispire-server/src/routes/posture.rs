@@ -11,13 +11,13 @@
 //! (`ARCHITECTURE.md`, "Differences with Java").
 
 use super::compliance;
+use super::get;
 use crate::auth::{Administrator, AnyAccount, Caller, GovernanceReader, ReadScope};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Params;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::routing::get;
 use serde::Deserialize;
 use std::collections::BTreeSet;
 use vectispire_domain::compliance::SummaryScope;
@@ -147,7 +147,7 @@ pub async fn dashboard(
     })))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DaysQuery {
     days: Option<i64>,
@@ -353,7 +353,7 @@ pub async fn simulation(
 // --------------------------------------------------------------------------------- the remediation
 
 /// One target to narrow a remediation view to, or none — at most one.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RemediationQuery {
     repository_id: Option<i64>,

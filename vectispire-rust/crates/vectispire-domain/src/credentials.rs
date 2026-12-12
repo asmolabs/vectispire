@@ -31,6 +31,7 @@ pub const TOKEN_LENGTH: usize = 8_192;
 
 /// `POST /api/v1/ssh-keys`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SshKeyRequest {
     pub name: Option<String>,
@@ -40,6 +41,7 @@ pub struct SshKeyRequest {
 
 /// `POST /api/v1/git-tokens`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GitTokenRequest {
     pub name: Option<String>,
@@ -203,6 +205,7 @@ impl TryFrom<&GitTokenRequest> for NewGitToken {
 
 /// A deployment key as the screen lists it — never the private half.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SshKeySummary {
     pub id: Uuid,
@@ -215,6 +218,7 @@ pub struct SshKeySummary {
 
 /// An HTTPS token as the screen lists it — never the token.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct GitTokenSummary {
     pub id: Uuid,

@@ -76,6 +76,7 @@ impl Store {
 
 /// How the values of one store stand — `StoreCensus`, in Java's members.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct StoreCensus {
     pub store: String,
@@ -120,6 +121,7 @@ impl StoreCensus {
 /// `GET /actuator/encryption`: `rotationFinished` when no value of any store still needs a previous key —
 /// it can then leave `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`. The stores by name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct EncryptionReport {
     pub rotation_finished: bool,

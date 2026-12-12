@@ -353,6 +353,7 @@ pub struct Withdrawal {
 
 /// A run, as the screen reads it — Java's `ReportRunView`, its members.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct RunView {
     pub id: i64,
@@ -477,6 +478,7 @@ wire_enum! {
 
 /// One run that produced the document a digest names.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Production {
     /// `package` or `output`: which of the run's two digests matched.
@@ -528,6 +530,7 @@ impl Production {
 
 /// `GET /api/v1/report-documents/{sha256}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct DocumentStatus {
     pub sha256: String,
     pub standing: Standing,

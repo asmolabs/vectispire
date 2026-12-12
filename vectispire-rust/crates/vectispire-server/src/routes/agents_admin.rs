@@ -67,7 +67,7 @@ fn summary(agent: Listed, state: &AppState) -> AgentSummary {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ListQuery {
     limit: Option<i64>,
     offset: Option<i64>,
