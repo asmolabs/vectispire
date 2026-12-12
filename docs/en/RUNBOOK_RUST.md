@@ -25,9 +25,11 @@ A request's `request_id` is the `x-request-id` header of its answer
 
 1. **Configuration** (`Config::from_env`): a variable that is refused stops the start with a sentence naming
    it (`the configuration stops the start`).
-2. **Encryption keys**: without `ENCRYPTION_KEY` the start **does not stop** — it warns
-   (`ENCRYPTION_KEY is not set: no secret can be stored or read`) and every feature that seals a secret then
-   fails. Treat that warning as an error in production.
+2. **Encryption keys**: **a start that serves needs a key that seals** — `ENCRYPTION_KEY` (or `ENCRYPTION_KEY_FILE`, or
+   `/run/secrets/ENCRYPTION_KEY`), or Vault Transit. Without either, the configuration refuses the start and names `ENCRYPTION_KEY`
+   with the command that generates one; `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS` alone opens old values and seals none, so it is refused too
+   (`config.rs`, `sealing_custody`). The one start without `ENCRYPTION_KEY` is under Vault, and the log says so
+   (`ENCRYPTION_KEY is not set: Vault Transit seals every new secret…`, `main.rs`).
 3. **Migrations**, on a connection of their own with no statement timeout; a changed, failed or out-of-order
    migration, a database that is not Vectispire's, or a conversion left unfinished stops the start
    (`crates/vectispire-storage/src/migrate.rs`). The log says `schema up to date` with the number applied.
@@ -42,10 +44,12 @@ A request's `request_id` is the `x-request-id` header of its answer
 
 | Variable | What happens without it | Source |
 |---|---|---|
-| `VECTISPIRE_DB_URL` | **Falls back to `jdbc:mysql://localhost:3306/vectispire`** — it never stops the start by being missing, so an unset one shows up as a connection error | `crates/vectispire-server/src/config.rs` (`configured_database`) |
+| `VECTISPIRE_DB_URL` | **required**: refused at start with a sentence naming it (`is not set: name the database, e.g. jdbc:mysql://db:3306/vectispire…`) — Java's fallback to `localhost:3306` is gone | `crates/vectispire-server/src/config.rs` (`database_url`) |
 | `VECTISPIRE_DB_USER` | defaults to `vectispire` | `config.rs` (`database_url`) |
 | `VECTISPIRE_DB_PASSWORD` | empty | `config.rs` (`database_url`) |
-| `ENCRYPTION_KEY` | start continues, warns, **no secret can be stored or read** (above); a value that is surely a mistake — a template's placeholder (`CHANGE_ME_…`), a password-length passphrase — stops the start naming the setting | `main.rs`, `config.rs` (`encryption_keys`) |
+| `VECTISPIRE_DB_POOL_SIZE` | optional: the serving pool's connections, **16** by default, **1 to 1000** — `0` or above 1000 stops the start | `config.rs` (`pool_size`, `DEFAULT_POOL_SIZE`, `MAX_POOL_SIZE`) |
+| `VECTISPIRE_METRICS_SCRAPE_TOKEN` (or `_FILE`) | optional: without it **nobody** can read `/actuator/prometheus`; with it, at least 32 characters | `config.rs`, `crates/vectispire-server/src/metrics.rs` |
+| `ENCRYPTION_KEY` | **required to serve**, unless Vault Transit seals (above); a value that is surely a mistake — a template's placeholder (`CHANGE_ME_…`), a password-length passphrase — is refused too, naming the setting | `main.rs`, `config.rs` (`encryption_keys`) |
 | `VECTISPIRE_BOOTSTRAP_USERNAME` and `VECTISPIRE_BOOTSTRAP_PASSWORD` | both set: the first administrator is created if none exists; either missing: nothing is created | `config.rs`, `crates/vectispire-server/src/bootstrap.rs` |
 | `VECTISPIRE_PUBLIC_URL` | required once single sign-on is configured (`https://…`; plain `http://` on `localhost` only) | `config.rs`, [`SWITCH_TO_RUST.md`](SWITCH_TO_RUST.md) |
 | `VECTISPIRE_PORT` | defaults to `3180`; the control plane listens on `0.0.0.0` | `config.rs` |
@@ -127,7 +131,7 @@ and **never shed** (`pipeline.rs`, `shed`: an instance at its limit is busy, not
 | Route | Asks | `DOWN` (503) when | Used by |
 |---|---|---|---|
 | `/actuator/health/liveness` | whether only a restart would help | a background job is **stalled**: its next pass is more than 3 times overdue, plus 5 minutes (`LIVENESS_FACTOR`, `LIVENESS_SLACK`, `crates/vectispire-server/src/maintenance.rs`). **Nothing else — the database is not asked**, and a crash-looping job is not a reason (its supervisor restarts it with a back-off) | the chart's `startupProbe` and `livenessProbe` (`deployment.yaml`) |
-| `/actuator/health/readiness` | whether to route requests here | a job is stalled, **or** crash-looping, **or** the database does not answer (`select 1`) | the chart's `readinessProbe` |
+| `/actuator/health/readiness` | whether to route requests here | a job is stalled, **or** crash-looping, **or** Vault refuses the token of the key custody (`health: Vault refuses the token of its custody`, error), **or** the database does not answer (`select 1`) | the chart's `readinessProbe` |
 | `/actuator/health` | the same as readiness — `readiness` is its answer under Kubernetes' name | as readiness | the image's `HEALTHCHECK` (`vectispire probe`), Compose |
 
 Log lines: `health: background jobs have stopped beating — hung on a pass` (error, stalled), `health: background jobs are failing`, `jobs=[…]` (warn,
@@ -138,12 +142,25 @@ What none of them judges — all read `UP`:
 
 - **ClamAV.** The probes do not ask clamd on purpose (`antivirus.rs`, header comment; `vectispire-rust/ARCHITECTURE.md`): an instance whose clamd stopped serves
   everything but uploads.
-- **Vault.** They do not call Vault either; I found no code path that does.
 - **Migrations.** They ran before the listener opened: an answer means they finished, a start that failed never answers.
 - **The agents.** A control plane with no agent connected is `UP`.
 
-Consequence for Kubernetes: a **database outage takes the pod out of the service** (readiness `DOWN`) **without restarting it** (liveness stays `UP`); a job
-hung on an await restarts it. With Compose there is the one health check, so an unhealthy container means any of the three.
+Consequence for Kubernetes: a **database outage, or a Vault token refused, takes the pod out of the service** (readiness `DOWN`) **without restarting it**
+(liveness stays `UP`: a restart fixes neither); a job hung on an await restarts it. With Compose there is the one health check, so an unhealthy container means any of the three.
+
+### Metrics
+
+`GET /actuator/prometheus` (Prometheus text format, `crates/vectispire-server/src/metrics.rs`) is the diagnostic for what the probes do not say. **Only the
+holder of `VECTISPIRE_METRICS_SCRAPE_TOKEN[_FILE]`, sent as a bearer token, can read it** — no session, API key or agent key — and without the
+variable nobody can: the answer is the 401 of any route without a credential. It is never shed. Labels are route templates, never raw paths. Gauges worth
+looking at in an incident: `vectispire_scans_queued` and `vectispire_scans_running` (the queue), `vectispire_agents_known`, `…_enabled` and `…_online`
+(the agents), `vectispire_db_pool_open_connections`, `…_idle_connections` and `…_max_connections` (the pool), `vectispire_http_requests_in_flight` against
+`vectispire_http_max_in_flight` (the shedding bound), `vectispire_http_requests_total` by status and `vectispire_http_request_duration_seconds`
+(latencies). A scan queue that grows while `agents_online` is 0 is [sheet 4.6](#46-an-agent-that-claims-nothing).
+
+```bash
+curl -s -H "Authorization: Bearer $(cat /path/to/scrape-token)" http://localhost:3180/actuator/prometheus | grep -E '^vectispire_(scans|agents|db_pool)'
+```
 
 ## 3. A `503`, and load shedding
 
@@ -153,7 +170,7 @@ A `503` from the control plane is one of five things. The body is `application/p
 | `detail` | Cause | `Retry-After` | Source |
 |---|---|---|---|
 | `The service is at capacity. Try again in a moment.` | **Load shedding**: `VECTISPIRE_MAX_CONCURRENT_REQUESTS` requests (default **1024**) are already in flight | 1 s | `pipeline.rs` (`shed`) |
-| `The service is busy. Try again in a few seconds.` | the database pool (16 connections, `config.rs`) had no free connection | 5 s | `error.rs` (`Busy::PoolExhausted`) |
+| `The service is busy. Try again in a few seconds.` | the database pool (`VECTISPIRE_DB_POOL_SIZE`, 16 by default) had no free connection | 5 s | `error.rs` (`Busy::PoolExhausted`) |
 | `The request needed longer than the database allows one statement, and was stopped.` | a statement ran past `VECTISPIRE_DB_STATEMENT_TIMEOUT` (default: the request deadline; `0` none) | none | `error.rs`, `config.rs` |
 | `The request took longer than 60 seconds and was stopped.` (or `… its answer was abandoned; the change it asked for may still complete. Check before repeating it.`) | the **deadline**: `VECTISPIRE_REQUEST_TIMEOUT` (default 60 s), or `VECTISPIRE_LONG_REQUEST_TIMEOUT` (default 600 s) on the long routes — documents, exports, uploads | none | `pipeline.rs` (`deadline`, `LONG_ROUTES`) |
 | `The request ran past … and was stopped; the change it asked for may be partly applied.` | a detached change ran past **twice** its deadline and was cut (error log `a detached change ran past its bound and was stopped`) | none | `pipeline.rs` (`DETACHED_FACTOR`) |
@@ -186,8 +203,9 @@ Every answered request logs `answered` with `status` and `latency_ms` on its spa
   that exports in a loop, an agent fleet polling (a claim holds a connection-less wait of up to 30 s and a permit),
   or a slow database. Raise `VECTISPIRE_MAX_CONCURRENT_REQUESTS` only after finding the cause — shedding is what keeps
   the instance answering. A burst that clears is shedding working as designed; clients retry after `Retry-After`.
-- *Pool exhausted*: the pool is **16** and not configurable by an environment variable I found (`database_connections: 16`,
-  `config.rs`). A database that is slow holds connections; fix the database first ([sheet 4.3](#43-database-unreachable-or-migrations-failing)).
+- *Pool exhausted*: the pool is `VECTISPIRE_DB_POOL_SIZE` (16 by default, 1 to 1000; `config.rs`). A database that is slow holds connections,
+  so fix the database first ([sheet 4.3](#43-database-unreachable-or-migrations-failing)); raise the size only if the database has headroom for more
+  connections. `vectispire_db_pool_open_connections`, `…_idle_connections` and `…_max_connections` show it ([metrics](#metrics)).
 - *Deadline on an export*: the route is probably not in `LONG_ROUTES`, or the estate is larger than ten minutes allows.
   Raise `VECTISPIRE_LONG_REQUEST_TIMEOUT` (it must be at least `VECTISPIRE_REQUEST_TIMEOUT`, which must exceed the agents'
   30 s long poll, or the start is refused: `config.rs`, `pipeline_settings`).
@@ -216,15 +234,17 @@ Also a start-time stop: `kms-type=vault` with no endpoint or token (`Vault KMS i
 to local encryption`), a `VECTISPIRE_ENCRYPTION_KMS_TYPE` other than `local` or `vault`, and both `…_VAULT_TOKEN` and `…_VAULT_TOKEN_FILE` set
 (`config.rs`, `vault_settings`).
 
-**Running.** The token is **read once, at start** (`VaultSettings`, `config.rs`): I found no renewal and no re-read of
-`VECTISPIRE_ENCRYPTION_VAULT_TOKEN_FILE` in the code. A token that expires or is revoked while the instance runs
-therefore makes every Vault call fail until the instance is restarted with a valid one. The effects:
+**Running.** The token is **tended**: the `vault-token` job (`kms.rs`, `Transit::tend_token`; listed in `maintenance.rs`) looks at it every minute —
+it reads `VECTISPIRE_ENCRYPTION_VAULT_TOKEN_FILE` again and adopts a new token once Vault accepts it (a token in the file that Vault refuses is logged,
+`Vault token: the token now in its file is not accepted by Vault; the one in use is kept`, and the one in use is kept), renews the token at half its life and
+says when it cannot (not renewable, at its maximum TTL). A token **Vault refuses** — expired or revoked — is marked, and:
 
+- **`/actuator/health` and `/actuator/health/readiness` answer `DOWN`** (`health: Vault refuses the token of its custody`, error), **`/actuator/health/liveness`
+  does not** (`routes/health.rs`): the pod leaves the service and is not killed. Vault being *unreachable* does not do this — that is Vault's outage, met by each seal and open as it comes;
 - a save of a secret (a forge connection, a webhook secret, a second factor…): refused with a **503 `unavailable` naming Vault**, the cause in the log only;
   nothing is ever sealed locally instead (`kms.rs`: `Vault did not seal a value; nothing was stored`);
 - a read of a value sealed by Vault: not opened, log `a value sealed by Vault was not opened`; a second factor that cannot be opened counts as a wrong code (sign-in is refused);
-  signing a document is refused;
-- `/actuator/health` stays `UP` (it does not call Vault).
+  signing a document is refused.
 
 **Confirm.**
 
@@ -239,13 +259,14 @@ curl -s -H "X-Vault-Token: $T" https://vault:8200/v1/transit/keys/vectispire   #
 1. Fix the cause on Vault's side: reach (network, `VECTISPIRE_ENCRYPTION_VAULT_ENDPOINT`, TLS — a private CA is
    `VECTISPIRE_ENCRYPTION_VAULT_CA`, PEM), a valid token whose policy allows the Transit key (read the key, encrypt, decrypt),
    the key and mount names.
-2. Put the new token where the instance reads it (`VECTISPIRE_ENCRYPTION_VAULT_TOKEN_FILE` or the variable) and **restart** the instance — a
-   restart is the only way the code picks a new token up.
-3. Use a token that does not expire in the instance's lifetime (a periodic token renewed outside the process, or one
-   long enough), since nothing renews it here.
+2. Put the new token where the instance reads it. **From a file** (`VECTISPIRE_ENCRYPTION_VAULT_TOKEN_FILE`, or `/run/secrets/VECTISPIRE_ENCRYPTION_VAULT_TOKEN`), the
+   `vault-token` job adopts it within a minute once Vault accepts it — **no restart**, and readiness returns to `UP`. From the variable, restart the instance:
+   a restart reads the token afresh, and one that still holds a dead token stops at start.
+3. Keep the token alive: a renewable token is renewed by the job at half its life; one that cannot be renewed (non-renewable, at its maximum TTL) needs
+   replacing before it ends — the log says how long it has left. The procedure, and what goes wrong, are in [`KEY_ROTATION_RUST.md`](KEY_ROTATION_RUST.md#the-vault-token).
 4. Do **not** set `…KMS_TYPE=local` to get started again: values sealed by Vault stay unreadable and the next saves would be sealed under a local
    key (`config.rs` comment on `vault_settings`). If the Vault itself is lost, the sealed values are lost with it
-   ([`KEY_ROTATION.md`](KEY_ROTATION.md)).
+   ([`KEY_ROTATION_RUST.md`](KEY_ROTATION_RUST.md#under-vaults-custody)).
 
 A key that is not `derived` is accepted at start with an **error** log and seals nothing new (`kms.rs`): create it with `derived=true`.
 
@@ -306,7 +327,7 @@ a migration that fails, changed after having been applied, or out of order stops
 cases the process exits non-zero and Compose/Kubernetes restarts it: the log shows the same sentence at each
 attempt, no `listening` line. A conversion `vectispire migrate` left **unfinished** is refused by name, as is a
 Java database (the sentence names `vectispire migrate`) — see [`SWITCH_TO_RUST.md`](SWITCH_TO_RUST.md#3-convert).
-An unset `VECTISPIRE_DB_URL` is not an error: it points at `localhost:3306` ([variables](#variables-a-start-needs)).
+An unset `VECTISPIRE_DB_URL` is refused at start, naming it ([variables](#variables-a-start-needs)).
 
 **Running**, the database going away does not stop the process:
 
@@ -412,9 +433,13 @@ nothing is for it. 204 for a long time is not a fault in itself — read the cau
   nothing to take.
 
 **Why an agent stops for good** — `is_fatal` errors end the agent's process (`protocol.rs`): the control plane **refused its key** (401:
-`Check VECTISPIRE_AGENT_TOKEN`), **does not serve its contract** (the agent's announced contract is outside the range the control plane serves; I did not trace the Rust
-range itself), or the link's certificate is untrusted (`VECTISPIRE_TLS_CA_BUNDLE`). Other errors are a lost turn, logged
-`could not claim: …`, retried after `VECTISPIRE_AGENT_RETRY_DELAY`.
+`Check VECTISPIRE_AGENT_TOKEN`), **does not serve its contract**, or the link's certificate is untrusted (`VECTISPIRE_TLS_CA_BUNDLE`). The contract is a
+**range**: the control plane serves the agents from `OLDEST_SERVED` to `CURRENT` (`crates/vectispire-domain/src/agent.rs`; **1 to 1** in this tree, so one number,
+and a change the previous agent would not understand is made in two releases). An agent outside it is answered **409** `conflict`, at two places: at the **hello**
+(`This agent speaks contract "…" and Vectispire serves contract …`) and, for an agent left running across an upgrade, at the **claim** (`This agent last announced
+contract "…" … so no work is handed to it`; refused before anything leaves the queue, so no scan is leased to it). Both end the agent. The sentence names the
+fix: *Update the agent* when it is older (or never announced), *Upgrade the control plane first, then its agents* when it is newer (`Refusal::remedy`).
+Other errors are a lost turn, logged `could not claim: …`, retried after `VECTISPIRE_AGENT_RETRY_DELAY`.
 
 A scan whose agent died goes back to the queue: the `lease-reclaim` job puts it back or fails it once its attempts are spent, and the
 agent's heartbeat renews the lease (`POST /api/v1/agent/jobs/{id}/heartbeat`, 409 when the lease was taken over). If that
@@ -432,17 +457,23 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $AGENT_TOKEN"
 Treat `$AGENT_TOKEN` as a secret: this claim takes a scan if one is waiting. Prefer reading the agents screen.
 
 **Remedy.** 401 → give the agent the key the control plane knows (the registration, then `VECTISPIRE_AGENT_TOKEN[_FILE]`). Contract
-mismatch → bring the agent and the control plane to compatible releases. Executor down → fix the executor (the Docker daemon, or the Kubernetes
+mismatch (409) → do what the sentence says: update the agent, or upgrade the control plane first. Executor down → fix the executor (the Docker daemon, or the Kubernetes
 executor's namespace); the agent claims again at the next probe of its executors. Labels or concurrency → adjust them (the limit reaches the agent in `x-vectispire-max-concurrent`).
 `lease-reclaim` failing → find its error in the control plane's log, restart the control plane if it is stalled.
 After a stop, the agent waits `VECTISPIRE_AGENT_DRAIN_TIMEOUT` for running scans and reports the rest as transient failures: they requeue by
 themselves.
 
+## 5. Rotating the keys, and personal data
+
+- **Rotating `ENCRYPTION_KEY`**: put the new key in `ENCRYPTION_KEY`, the old one in `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`, count what is left, run
+  `vectispire reseal-secrets` (`--check` counts without writing; it seals every value a previous key still opens under the current one, and under
+  Vault's custody moves local values into Vault), then remove the old key. A value no key opens is said and never touched. The whole
+  procedure is [`KEY_ROTATION_RUST.md`](KEY_ROTATION_RUST.md); `GET /actuator/encryption` (administrator session) tells whether it is finished.
+- **The Vault token**: [sheet 4.1](#41-vault-unreachable-or-its-token-refused) and [`KEY_ROTATION_RUST.md`](KEY_ROTATION_RUST.md#the-vault-token).
+- **Personal data** — what is kept about people, for how long, and how an account's data is erased when it is deleted without breaking the audit chain:
+  [`PERSONAL_DATA.md`](PERSONAL_DATA.md).
+
 ## Known gaps between the documentation and the code
 
-Met while writing this page. In each, the code is right.
-
-1. **`ENCRYPTION_KEY` is not required by the Rust start** — it warns. `docker-compose.yml` makes it required (`:?`), which is the safer
-   rule; for a Rust start outside that file nothing stops an instance without a key.
-2. **`VECTISPIRE_DB_URL` has a default** (`localhost:3306`, Java's), so a missing variable becomes a connection error instead of a configuration error.
-3. **The pool size is fixed at 16** (`config.rs`: `database_connections: 16`) — I found no environment variable for it.
+None known at the time of writing. The earlier ones — the probes and the compose overlay, then the key and the database URL that were not required,
+the pool's fixed size and the missing metrics — were corrected in the code; where the code and this page disagree, the code is right: say so.
