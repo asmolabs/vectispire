@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 12/12/2026, `13d3dbf9f` sur `rust-2` + 2 fichier(s) non commités.
+État au 12/12/2026, `40b7cff1f` sur `rust-2` + 1 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -20,8 +20,8 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | Contrats externes (agent, CI/CD, entrants) | 70 / 70 | ████████████████████ 100 % |
 | Exigences ASVS niveau 2 implémentées | 178 / 201 applicables | ██████████████████░░ 89 % |
 | Exigences ASVS partielles / à faire | 16 / 0 | |
-| Tests (déclarés) | 2270 | |
-| Lignes de Rust (`src/`) | 236926 | |
+| Tests (déclarés) | 2277 | |
+| Lignes de Rust (`src/`) | 237268 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -263,12 +263,12 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 |---|---|---|
 | `agent` | 48 | 2675 |
 | `crypto` | 58 | 3519 |
-| `domain` | 1024 | 100994 |
+| `domain` | 1025 | 101070 |
 | `kernel` | 16 | 1392 |
 | `scanning` | 121 | 13540 |
 | `server` | 733 | 51661 |
-| `storage` | 130 | 36616 |
-| `ui` | 140 | 26529 |
+| `storage` | 132 | 36676 |
+| `ui` | 144 | 26735 |
 
 _Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
 <!-- /generated:tests -->
@@ -326,6 +326,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-11 | `306b27b98+` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2190 (+12) | 230937 (+1608) |
 | 2026-12-12 | `c9aca3944+` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2192 (+2) | 231032 (+95) |
 | 2026-12-12 | `13d3dbf9f+` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2270 (+78) | 236926 (+5894) |
+| 2026-12-12 | `40b7cff1f` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2277 (+7) | 237268 (+342) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -333,6 +334,14 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-12 | `40b7cff1f` | Merge claude/r-charge-2a5252: lot R |
+| 2026-12-12 | `d1dba4173` | Merge claude/r-wcag-65b01a: lot R |
+| 2026-12-12 | `67c8ff2c3` | test(rust): a load test — 100,000 issues, exports at MAX_EXPORTED, 50 waiting agents, written targets |
+| 2026-12-12 | `62491c0e5` | perf(rust): the backlog's order indexed, EPSS re-scored a page per statement, the dashboard's violations bounded |
+| 2026-12-12 | `8f2d986a3` | feat(rust): backup and restore — the procedure, and a drill that restores with and without the keys |
+| 2026-12-12 | `664c0867e` | docs(rust): accessibility — what the browser job checks, what was fixed, what a person still has to check |
+| 2026-12-12 | `34c1c3bb0` | test(rust): axe-core and the keyboard in the browser job, and the interface fixed to WCAG 2.1 AA |
+| 2026-12-12 | `eaed91ded` | docs(rust): dashboard — the lot R merged: metrics, OpenAPI contract, agent range, rotation, personal data, strict start |
 | 2026-12-12 | `13d3dbf9f` | test(rust): two database tests the merged lot R had not run yet |
 | 2026-12-12 | `91c3ee6d3` | fix(rust): the compliance integrity check reads every audit column, and counts no erasure as a modification |
 | 2026-12-12 | `81b023165` | feat(rust): the merged lot R in one contract — the metrics route described, the probes and strict bodies in openapi.json |
@@ -355,12 +364,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-12 | `4c192d585` | build(rust): a 2.x release never moves latest; 2.Y and 2 follow the highest release of their line |
 | 2026-12-12 | `d143ec227` | docs(rust): dashboard — the Rust images and the v2 release pipeline |
 | 2026-12-12 | `c9aca3944` | feat(rust): images for the control plane and the agent, started in CI; a signed v2 release pipeline |
-| 2026-12-11 | `819224b89` | docs(rust): dashboard — the issues' tool, page and complete exports |
-| 2026-12-11 | `306b27b98` | feat(rust): the tool on every issue, a fuller issue page, complete exports of a target |
-| 2026-12-11 | `3bd65a151` | docs(rust): dashboard — Java's final schema V106; the TODO grows the auditor, quality and release lots |
-| 2026-12-11 | `9769ee643` | feat(rust): Java's schema to V106, its final version — a Java 1.0 final database converted whole |
-| 2026-12-11 | `16a8bed79` | docs(rust): dashboard — MySQL 1615 rerun, develop's additions planned |
-| 2026-12-11 | `135280a24` | fix(rust): a write refused by MySQL 1615 is run again, through one helper |
-| 2026-12-11 | `3601bc228` | docs(rust): dashboard — AUDIT_READER, the MySQL 1615 instability explained |
-| 2026-12-11 | `432dd48ab` | feat(rust): AUDIT_READER, a role that reads the audit log and nothing else |
 <!-- /generated:commits -->
