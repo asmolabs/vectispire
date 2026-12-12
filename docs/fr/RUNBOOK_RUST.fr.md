@@ -4,7 +4,7 @@ Pour qui est d'astreinte sur une installation de Vectispire 2. Cette page dit co
 variables il lui faut, ce que juge chaque sonde, ce que veut dire un `503` et — une fiche chacune — que faire pour les
 pannes déjà rencontrées : Vault, ClamAV, la base, l'erreur 1615 de MySQL, un disque plein, un agent qui ne réclame rien.
 Pour convertir une installation Java, voir [`SWITCH_TO_RUST.fr.md`](SWITCH_TO_RUST.fr.md) ; pour les sauvegardes et la
-clé de chiffrement, [`BACKUP_AND_RESTORE.fr.md`](BACKUP_AND_RESTORE.fr.md) et [`KEY_ROTATION.fr.md`](KEY_ROTATION.fr.md).
+clé de chiffrement, [`BACKUP_AND_RESTORE_RUST.fr.md`](BACKUP_AND_RESTORE_RUST.fr.md) et [`KEY_ROTATION_RUST.fr.md`](KEY_ROTATION_RUST.fr.md).
 
 **Comment cette page a été écrite.** Chaque affirmation a été lue dans le code ou la configuration, et le fichier est
 nommé à côté (chemins depuis la racine du dépôt). Ce qui n'a pas été trouvé est dit comme tel, et les endroits où la
@@ -345,8 +345,10 @@ docker compose exec control-plane vectispire probe; echo $?   # 0 debout, 1 à l
   propriétaire, qui applique ce qui manque, puis démarrez (`SWITCH_TO_RUST.fr.md`, « Upgrading »). Le statut de sortie `1` est une connexion ou une migration échouée,
   `2` un réglage refusé.
 - Une migration **échouée à mi-chemin** : ne modifiez pas la table d'historique. Restaurez la sauvegarde faite avant la montée de version
-  ([`BACKUP_AND_RESTORE.fr.md`](BACKUP_AND_RESTORE.fr.md)) et signalez le nom de la migration et le journal.
-- La chaîne d'audit est dans la base ; une restauration doit ramener avec elle le fichier du miroir d'audit (`VECTISPIRE_AUDIT_MIRROR`).
+  ([`BACKUP_AND_RESTORE_RUST.fr.md`](BACKUP_AND_RESTORE_RUST.fr.md)) et signalez le nom de la migration et le journal.
+- La chaîne d'audit est dans la base ; une restauration ramène la base **avec les clés du jour de la sauvegarde** et **laisse le miroir
+  d'audit vivant en place** (`VECTISPIRE_AUDIT_MIRROR`) : restaurés ensemble, le miroir et la table s'accordent par construction et ce que la
+  restauration a perdu ne laisse aucune trace ([`BACKUP_AND_RESTORE_RUST.fr.md`](BACKUP_AND_RESTORE_RUST.fr.md#4-vérifier-une-restauration)).
 
 ### 4.4 Erreur MySQL 1615 sous un cache de définitions de tables trop petit
 
@@ -401,7 +403,7 @@ docker compose logs control-plane | grep -E 'could not be mirrored|No space left
 **Remède.** Libérez d'abord de la place sur le volume (`docker image prune`, vieilles images, journaux tournés), puis redémarrez ce qui s'est arrêté. Les entrées
 qui n'ont pas pu être miroitées pendant que le disque était plein **ne sont pas réécrites** (le code journalise et passe : je n'ai trouvé aucun rejeu), donc après
 un tel incident conservez les lignes de journal avec leurs identifiants d'entrée et vérifiez ensuite la chaîne d'audit ; puis faites une sauvegarde neuve de la base et du
-miroir ([`BACKUP_AND_RESTORE.fr.md`](BACKUP_AND_RESTORE.fr.md)). Sur le volume MySQL lui-même, ne supprimez pas de fichiers du répertoire de données à la main.
+miroir ([`BACKUP_AND_RESTORE_RUST.fr.md`](BACKUP_AND_RESTORE_RUST.fr.md)). Sur le volume MySQL lui-même, ne supprimez pas de fichiers du répertoire de données à la main.
 
 ### 4.6 Un agent qui ne réclame plus rien
 

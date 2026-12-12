@@ -87,7 +87,9 @@ and restart the instances. Nothing names a store at start any more, and `/actuat
 
 **Keep the old key with the backups taken before the rotation**, for as long as they are kept: a database
 restored from one holds values only the old key opens. Restored, it needs the old key in
-`VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS` and a `vectispire reseal-secrets` again.
+`VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS` and a `vectispire reseal-secrets` again. Kept in your secret store, never inside
+the backup: [`BACKUP_AND_RESTORE_RUST.md`](BACKUP_AND_RESTORE_RUST.md) says what to keep apart, and what a restore
+without it does.
 
 ### What it does not touch
 

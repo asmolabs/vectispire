@@ -238,8 +238,13 @@ exacts de PwC**, qui disent par où commencer.
       Pourquoi un jeton et pas un port séparé : `ARCHITECTURE.md`, « Metrics ».
 - [x] Des sondes séparées vivant / prêt pour Kubernetes (12/12/2026) : `/actuator/health/liveness` (une tâche
       bloquée seulement) et `/readiness` (la base, une tâche en échec ou bloquée), jamais délestées.
-- [ ] Sauvegarde et restauration : procédure documentée et exercice en CI (restaurer, démarrer, relire),
-      y compris la clé de chiffrement — sans elle une sauvegarde est illisible.
+- [x] Sauvegarde et restauration : procédure documentée et exercice en CI (restaurer, démarrer, relire),
+      y compris la clé de chiffrement — sans elle une sauvegarde est illisible (12/12/2026).
+      `docs/{en,fr}/BACKUP_AND_RESTORE_RUST*` (quoi sauvegarder, quoi garder séparé, la restauration, Vault, ce que
+      donne une restauration sans la bonne clé) ; `scripts/restore-drill.sh` sur MySQL et PostgreSQL, job `restore`
+      de `rust.yml` : données par l'API sous deux clés, dump, base neuve, relecture champ par champ, chaîne et miroir
+      vérifiés, connexion TOTP ; puis mauvaise clé (dit, rien d'effacé, aucun administrateur ne peut se connecter),
+      sans clé précédente, sans clé (refusé).
 - [x] Rotation de la clé de chiffrement et du jeton Vault : procédure écrite et testée —
       `vectispire reseal-secrets [--check]` (idempotent, reprenable, audité, codes de sortie), la tâche
       `vault-token` (fichier relu, `renew-self` à mi-vie, jeton refusé ⇒ santé `DOWN`),

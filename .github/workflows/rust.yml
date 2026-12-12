@@ -537,6 +537,31 @@ jobs:
       - name: both started, against MySQL
         run: ./vectispire-rust/scripts/test-image.sh vectispire-rust:ci vectispire-rust-agent:ci
 
+  # **The restore, executed** (docs/en/BACKUP_AND_RESTORE_RUST.md): Java's nightly `restore` for Vectispire 2, and
+  # the half Java's drill named as its gap — the keys. scripts/restore-drill.sh writes data through the API under two
+  # keys (one value sealed before a rotation), dumps the running database, loses audited actions after the dump,
+  # restores into an empty one, starts this commit's image and reads every field back, the chain verified and the live
+  # mirror counting what the restore lost, a TOTP sign-in opening a sealed secret; then the same restore without the
+  # previous key, with the wrong key — said in the log and the census, the sealed columns byte for byte untouched —
+  # with the right keys again, and with none, refused. On every push rather than nightly: `nightly.yml` lives on
+  # `main`, which the Rust tree is not on yet, and a drill that never fires is the belief it was written to replace.
+  restore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [mysql, postgres]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No job pushes: the token is not left in .git/config for a build script or a test to read.
+          persist-credentials: false
+      - name: the control plane's image
+        run: docker build -f vectispire-rust/Dockerfile -t vectispire-rust:restore .
+      - name: backed up, restored, read back — with and without the keys, on ${{ matrix.engine }}
+        run: ./vectispire-rust/scripts/restore-drill.sh vectispire-rust:restore ${{ matrix.engine }}
+
   # **The previous release's agent against this commit's control plane** (decision 0043 §2, as Java's `previous-agent`
   # in ci.yml): the control plane serves an agent of its own minor and of the previous one, so
   # `vectispire_domain::agent` holds a range, `OLDEST_SERVED` to `CURRENT`, and a change that agent would not
