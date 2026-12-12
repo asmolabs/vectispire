@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 12/12/2026, `40b7cff1f` sur `rust-2` + 1 fichier(s) non commités.
+État au 12/12/2026, `e3c3b35f3` sur `rust-2` + 1 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -20,8 +20,8 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | Contrats externes (agent, CI/CD, entrants) | 70 / 70 | ████████████████████ 100 % |
 | Exigences ASVS niveau 2 implémentées | 178 / 201 applicables | ██████████████████░░ 89 % |
 | Exigences ASVS partielles / à faire | 16 / 0 | |
-| Tests (déclarés) | 2277 | |
-| Lignes de Rust (`src/`) | 237268 | |
+| Tests (déclarés) | 2285 | |
+| Lignes de Rust (`src/`) | 237455 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -263,12 +263,12 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 |---|---|---|
 | `agent` | 48 | 2675 |
 | `crypto` | 58 | 3519 |
-| `domain` | 1025 | 101070 |
+| `domain` | 1026 | 101122 |
 | `kernel` | 16 | 1392 |
 | `scanning` | 121 | 13540 |
-| `server` | 733 | 51661 |
+| `server` | 735 | 51691 |
 | `storage` | 132 | 36676 |
-| `ui` | 144 | 26735 |
+| `ui` | 149 | 26840 |
 
 _Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
 <!-- /generated:tests -->
@@ -327,6 +327,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-12 | `c9aca3944+` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2192 (+2) | 231032 (+95) |
 | 2026-12-12 | `13d3dbf9f+` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2270 (+78) | 236926 (+5894) |
 | 2026-12-12 | `40b7cff1f` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2277 (+7) | 237268 (+342) |
+| 2026-12-12 | `e3c3b35f3` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2285 (+8) | 237455 (+187) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -334,6 +335,14 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-12 | `e3c3b35f3` | Merge claude/b-checklist-8a89f5: lot B |
+| 2026-12-12 | `f68cdb7d4` | Merge claude/b-ecrans-a37ee3: lot B |
+| 2026-12-12 | `8027f4a28` | feat(rust): GET /api/v1/build and the build line in every screen's footer |
+| 2026-12-12 | `6835a7bde` | fix(rust): the header shows the instance name with its own case, and a user's projects are granted by name |
+| 2026-12-12 | `ce062ef82` | fix(rust): a lapsed automatic checklist answer no longer reads as declared |
+| 2026-12-12 | `154af4bb1` | Merge claude/r-montee-5f97f4: lot R |
+| 2026-12-12 | `2e26c62cd` | docs(rust): dashboard — backup and restore, accessibility and the load test merged |
+| 2026-12-12 | `c1691cd89` | feat(rust): the upgrade drill — the previous control plane's data, read back field by field after migration |
 | 2026-12-12 | `40b7cff1f` | Merge claude/r-charge-2a5252: lot R |
 | 2026-12-12 | `d1dba4173` | Merge claude/r-wcag-65b01a: lot R |
 | 2026-12-12 | `67c8ff2c3` | test(rust): a load test — 100,000 issues, exports at MAX_EXPORTED, 50 waiting agents, written targets |
@@ -356,12 +365,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-12 | `dc415d98a` | feat(rust): an OpenAPI 3.1 contract generated from the handlers, served at /v3/api-docs, and an api-compat job against the last v2.* tag |
 | 2026-12-12 | `cbe80eef1` | fix(rust): a start needs its database URL and a key that seals; the pool is VECTISPIRE_DB_POOL_SIZE |
 | 2026-12-12 | `42490c92c` | test(rust): the metrics test's second agent no longer shares the first one's key id |
-| 2026-12-12 | `53b90f904` | Merge branch 'refs/heads/claude/r-runbook-b2cfe2' into rust-2 |
-| 2026-12-12 | `8f091e04f` | Merge claude/r-metriques-4da2b2: feat(rust): a Prometheus endpoint read with its scrape token only, never shed |
-| 2026-12-12 | `988619797` | feat(rust): a compose overlay and a Helm chart for the Rust images; probes split; writes retried past an eviction burst |
-| 2026-12-12 | `d202ab2ec` | feat(rust): a Prometheus endpoint read with its scrape token only, never shed |
-| 2026-12-12 | `7759254c0` | docs(rust): operating runbook for Vectispire 2 (fr, en) — start, probes, 503 and shedding, known failures |
-| 2026-12-12 | `4c192d585` | build(rust): a 2.x release never moves latest; 2.Y and 2 follow the highest release of their line |
-| 2026-12-12 | `d143ec227` | docs(rust): dashboard — the Rust images and the v2 release pipeline |
-| 2026-12-12 | `c9aca3944` | feat(rust): images for the control plane and the agent, started in CI; a signed v2 release pipeline |
 <!-- /generated:commits -->
