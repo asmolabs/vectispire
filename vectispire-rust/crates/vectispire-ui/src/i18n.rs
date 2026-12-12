@@ -1534,7 +1534,7 @@ words! {
         /// `solutions.aria_unfile`
         SolutionsAriaUnfile => "Remove {{name}} from its project", "Retirer {{name}} de son projet";
         /// `solutions.aria_file`
-        SolutionsAriaFile => "File {{name}} into a project", "Ranger {{name}} dans un projet";
+        SolutionsAriaFile => "File into project: {{name}}", "Ranger dans un projet : {{name}}";
         /// `solutions.file`
         SolutionsFile => "File into project", "Ranger dans un projet";
         /// `solutions.header_new_solution`
@@ -1570,7 +1570,7 @@ words! {
         /// `solutions.move_project_btn`
         SolutionsMoveProjectBtn => "Move to…", "Déplacer vers…";
         /// `solutions.aria_move_project`
-        SolutionsAriaMoveProject => "Move {{name}} to another solution", "Déplacer {{name}} vers une autre solution";
+        SolutionsAriaMoveProject => "Move to another solution: {{name}}", "Déplacer vers une autre solution : {{name}}";
         /// `solutions.header_move_project`
         SolutionsHeaderMoveProject => "Move {{name}}", "Déplacer {{name}}";
         /// `solutions.choose_solution`

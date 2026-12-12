@@ -9,6 +9,7 @@ pub mod app;
 pub mod focus;
 pub mod i18n;
 pub mod menu;
+pub mod page;
 pub mod pages;
 pub mod session;
 pub mod theme;

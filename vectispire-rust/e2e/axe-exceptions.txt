@@ -1,0 +1,7 @@
+# axe-core violations accepted on the Rust interface, each with its reason (tests/accessibility.spec.ts).
+#
+#   <rule id> <screen path, or *> <reason — required, and the line is refused without one>
+#
+# A line that matched nothing in the run fails it too: an exception outlives its cause only by being
+# forgotten, and this list only shrinks. The rules run are axe's WCAG 2.0 and 2.1 levels A and AA
+# (`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`); its best practices are not run, so they need no line here.

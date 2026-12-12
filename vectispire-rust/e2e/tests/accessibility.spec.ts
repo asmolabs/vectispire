@@ -1,0 +1,89 @@
+import { expect, test, type Page } from '@playwright/test';
+import { describe, exceptions, violations, type Found } from '../support/axe';
+import { administratorWithCode } from '../support/account';
+import { navigate, settled } from '../support/session';
+
+/**
+ * WCAG 2.1 AA on the main screens, in both themes, as axe-core sees it: the sign-in, the dashboard, the backlog,
+ * an issue, the targets, the administration — and a confirmation dialog open over a screen. A violation fails
+ * unless `axe-exceptions.txt` lists it with its reason, and an exception that matched nothing fails as well.
+ *
+ * What axe cannot see — where the focus goes, what a reader hears when a screen changes — is `keyboard.spec.ts`'s,
+ * and what neither sees is in docs/{en,fr}/ACCESSIBILITY*.
+ */
+const ISSUE = process.env['VECTISPIRE_E2E_ISSUE'] ?? '';
+
+const SCREENS = [
+    // The dashboard, the backlog and an issue; the targets; the administration and one's own account.
+    '/',
+    '/issues',
+    `/issues/${ISSUE}`,
+    '/repositories',
+    '/containers',
+    '/solutions',
+    '/scans',
+    '/users',
+    '/teams',
+    '/api-keys',
+    '/agents',
+    '/credentials',
+    '/settings',
+    '/audit-log',
+    '/account',
+];
+
+async function examine(page: Page, screen: string, found: Found[]): Promise<void> {
+    found.push(...(await violations(page, screen)));
+}
+
+test.describe('accessibility', () => {
+    test('the main screens meet WCAG 2.1 AA in the light and the dark theme', async ({ page }) => {
+        expect(ISSUE, 'VECTISPIRE_E2E_ISSUE names the seeded issue').toMatch(/^\d+$/);
+        const found: Found[] = [];
+        for (const scheme of ['light', 'dark'] as const) {
+            await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+            if (scheme === 'light') {
+                // Signed out: the sign-in, and the second step's form after the password.
+                await page.goto('/');
+                await settled(page);
+                await examine(page, `[${scheme}] /login`, found);
+                const { admin, code } = administratorWithCode();
+                await page.getByLabel('Username').fill(admin.username);
+                await page.getByLabel('Password').fill(admin.password);
+                await page.getByRole('button', { name: 'Sign in' }).click();
+                await expect(page.getByLabel('Authentication Code')).toBeVisible();
+                await examine(page, `[${scheme}] /login (second factor)`, found);
+                await page.getByLabel('Authentication Code').fill(code);
+                await page.getByRole('button', { name: 'Verify' }).click();
+                await expect(page.locator('main#content')).toBeVisible();
+                await settled(page);
+            }
+            for (const path of SCREENS) {
+                await navigate(page, path);
+                await examine(page, `[${scheme}] ${path === `/issues/${ISSUE}` ? '/issues/{id}' : path}`, found);
+            }
+            // A question over a screen: the repositories' deletion, cancelled.
+            await navigate(page, '/repositories');
+            await page.getByRole('button', { name: /^Delete/ }).first().click();
+            await expect(page.getByRole('alertdialog')).toBeVisible();
+            await examine(page, `[${scheme}] /repositories (dialog)`, found);
+            await page.keyboard.press('Escape');
+            await expect(page.getByRole('alertdialog')).toHaveCount(0);
+        }
+
+        const accepted = exceptions();
+        const used = new Set<number>();
+        const refused = found.filter((f) => {
+            const screen = f.screen.replace(/^\[\w+\] /, '');
+            const match = accepted.find((e) => e.rule === f.rule && (e.screen === '*' || e.screen === screen));
+            if (match) used.add(match.line);
+            return !match;
+        });
+        const stale = accepted.filter((e) => !used.has(e.line));
+        const report = [
+            ...refused.map(describe),
+            ...stale.map((e) => `axe-exceptions.txt:${e.line}: ${e.rule} ${e.screen} matched nothing — remove it`),
+        ];
+        expect(report, report.join('\n')).toEqual([]);
+    });
+});

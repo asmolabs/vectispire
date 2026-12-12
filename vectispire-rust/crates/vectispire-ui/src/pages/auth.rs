@@ -447,8 +447,14 @@ pub fn SecondStepForm(
             form { onsubmit: move |e| on_submit.call(e),
                 label { r#for: "mfa-code", {AccessWords::MfaCodeLabel.get(l)} }
                 // A backup code is `xxxx-xxxx`: the field takes text, not only digits.
+                // The field takes the focus as the step appears: the button the reader pressed is gone with the
+                // password form, and the focus would otherwise fall to `<body>`, the next Tab from the top.
                 input { id: "mfa-code", autocomplete: "one-time-code", inputmode: "text", required: true,
-                    maxlength: "16", value: "{code}", oninput: move |e| on_code.call(e.value()) }
+                    maxlength: "16", value: "{code}", oninput: move |e| on_code.call(e.value()),
+                    onmounted: move |mounted: Event<MountedData>| async move {
+                        // Best effort: a renderer without focus (the tests' SSR) leaves it where it was.
+                        let _ = mounted.set_focus(true).await;
+                    } }
                 if let Some(message) = error {
                     p { class: "error", role: "alert", "{message}" }
                 }

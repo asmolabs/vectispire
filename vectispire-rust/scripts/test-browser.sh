@@ -1,0 +1,129 @@
+#!/bin/sh
+# The interface in a real browser: axe-core on the main screens and the keyboard's paths (e2e/), against the
+# browser build served by the control plane on MySQL 9.4 — the page an installation serves, not a development
+# server.
+#
+#   scripts/test-browser.sh <browser build directory> <control plane binary>
+#   (rust.yml's `browser` job: target/dx/vectispire-ui/release/web/public and target/debug/vectispire)
+#
+# What it does, in order:
+# - starts MySQL 9.4 (the pin test-databases.sh and test-image.sh use) in a container of its own;
+# - starts the control plane on this machine with VECTISPIRE_UI_DIR, and waits for `/actuator/health`;
+# - seeds what the screens need to show more than an empty state — a repository and one open issue — straight
+#   into the database: an issue only exists after a scan or an import, and both need scanners or an antivirus
+#   that have nothing to do with what is examined here;
+# - runs the Playwright suite in Playwright's own image, by digest (the browsers inside it are the ones its
+#   version was built for), on the host's network so that `localhost` is the control plane.
+#
+# The containers are this script's own, `$VECTISPIRE_BROWSER_TEST_PREFIX-*` (`vectispire-rust-test-browser` by
+# default), removed at the end whatever the outcome; it never touches another. The control plane is stopped by its
+# process id. It fails without Docker; it never skips.
+set -eu
+ui="${1:?usage: test-browser.sh <browser build directory> <control plane binary>}"
+server="${2:?usage: test-browser.sh <browser build directory> <control plane binary>}"
+here="$(cd "$(dirname "$0")/.." && pwd)"
+ui="$(cd "$ui" && pwd)"
+case "$server" in /*) ;; *) server="$PWD/$server" ;; esac
+[ -f "$ui/index.html" ] || { echo "test-browser.sh: $ui has no index.html" >&2; exit 2; }
+[ -x "$server" ] || { echo "test-browser.sh: $server is not an executable" >&2; exit 2; }
+
+mysql="mysql:9.4.0@sha256:135bc87cce147c3d28cecb9ad270b814cb52805af7ddeea83bfcaf157d05a6b2"
+# **Must match `@playwright/test` in e2e/package-lock.json** (checked below): Playwright refuses a browser it did
+# not build. The same image and digest as ci.yml's `e2e` job.
+playwright="mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea"
+prefix="${VECTISPIRE_BROWSER_TEST_PREFIX:-vectispire-rust-test-browser}"
+db="$prefix-mysql"
+suite="$prefix-playwright"
+port="${VECTISPIRE_BROWSER_TEST_PORT:-3197}"
+work="$(mktemp -d)"
+pid=
+
+cleanup() {
+  status=$?
+  if [ -n "$pid" ]; then
+    kill "$pid" 2> /dev/null || true
+    wait "$pid" 2> /dev/null || true
+  fi
+  if [ "$status" -ne 0 ] && [ -f "$work/server.log" ]; then
+    # Its warnings and errors: one INFO line per request answered would bury them.
+    echo "--- control plane log (warnings and errors, last 40)" >&2
+    grep -v '"level":"INFO"' "$work/server.log" | tail -40 >&2
+  fi
+  [ -f "$work/server.log" ] && cp "$work/server.log" "$here/e2e/test-results/control-plane.log" 2> /dev/null || true
+  docker rm -f "$suite" "$db" > /dev/null 2>&1 || true
+  rm -rf "$work"
+  exit "$status"
+}
+trap cleanup EXIT INT TERM
+
+fail() {
+  echo "test-browser.sh: $*" >&2
+  exit 1
+}
+
+want="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["packages"]["node_modules/@playwright/test"]["version"])' \
+  "$here/e2e/package-lock.json")"
+case "$playwright" in
+  *":v$want-noble@"*) ;;
+  *) fail "the Playwright image ($playwright) does not match @playwright/test $want in e2e/package-lock.json" ;;
+esac
+
+docker rm -f "$suite" "$db" > /dev/null 2>&1 || true
+docker run -d --name "$db" -p 127.0.0.1::3306 \
+  -e MYSQL_ROOT_PASSWORD=rust-browser-test -e MYSQL_DATABASE=vectispire \
+  -e MYSQL_USER=vectispire -e MYSQL_PASSWORD=rust-browser-test \
+  "$mysql" > /dev/null
+echo "test-browser.sh: waiting for MySQL"
+i=0
+until docker exec -e MYSQL_PWD=rust-browser-test "$db" mysql -uvectispire -h127.0.0.1 -e 'select 1' vectispire > /dev/null 2>&1; do
+  i=$((i + 1))
+  [ "$i" -le 90 ] || fail "MySQL did not answer in 3 minutes"
+  sleep 2
+done
+db_port="$(docker port "$db" 3306/tcp | head -1 | sed 's/.*://')"
+
+password="Browser-test-only-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
+VECTISPIRE_PORT="$port" \
+VECTISPIRE_DB_URL="jdbc:mysql://127.0.0.1:$db_port/vectispire" \
+VECTISPIRE_DB_USER=vectispire VECTISPIRE_DB_PASSWORD=rust-browser-test \
+ENCRYPTION_KEY="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')" \
+VECTISPIRE_UI_DIR="$ui" \
+VECTISPIRE_EMBEDDED_WORKER=false \
+VECTISPIRE_BOOTSTRAP_USERNAME=admin VECTISPIRE_BOOTSTRAP_PASSWORD="$password" \
+VECTISPIRE_SECURITY_LOGIN_ATTEMPTS_PER_WINDOW=200 \
+  "$server" > "$work/server.log" 2>&1 &
+pid=$!
+echo "test-browser.sh: waiting for the control plane on :$port"
+i=0
+until curl -sf "http://127.0.0.1:$port/actuator/health" 2> /dev/null | grep -q '"UP"'; do
+  kill -0 "$pid" 2> /dev/null || fail "the control plane stopped"
+  i=$((i + 1))
+  [ "$i" -le 90 ] || fail "the control plane was not healthy in 3 minutes"
+  sleep 2
+done
+
+# One repository and one open issue on it, critical and on the KEV list: the backlog, the dashboard's counts and
+# the issue's screen then draw their tables, badges and facts rather than their empty states.
+docker exec -i -e MYSQL_PWD=rust-browser-test "$db" mysql -uvectispire -h127.0.0.1 vectispire <<'SQL'
+INSERT INTO t_repository (url, branch, name) VALUES ('https://git.example.test/shop/checkout.git', 'main', 'checkout');
+INSERT INTO t_issue (repo_id, fingerprint, type, identifier, package_name, package_version, purl, source, severity,
+                     is_kev, cvss_score, fix_state, fix_versions, description, first_seen_at, last_seen_at)
+VALUES (LAST_INSERT_ID(), SHA2('wcag-seed-1', 256), 'vulnerability', 'CVE-2026-0001', 'left-pad', '1.0.0',
+        'pkg:npm/left-pad@1.0.0', 'grype', 'Critical', b'1', 9.8, 'fixed', '1.0.1',
+        'A seeded issue for the accessibility suite.', NOW(6), NOW(6));
+SQL
+issue="$(docker exec -e MYSQL_PWD=rust-browser-test "$db" mysql -uvectispire -h127.0.0.1 -N -e \
+  "SELECT id FROM t_issue WHERE identifier = 'CVE-2026-0001'" vectispire)"
+[ -n "$issue" ] || fail "the seeded issue is not in the database"
+
+mkdir -p "$here/e2e/test-results"
+# As the invoking user, so that what the suite writes into e2e/ (node_modules, its reports) is not root's; HOME in
+# the container's /tmp for npm's cache. The browsers under /ms-playwright are readable by anyone.
+docker run --rm --name "$suite" --network host --ipc host \
+  --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI="${CI:-}" \
+  -e VECTISPIRE_BASE_URL="http://localhost:$port" \
+  -e VECTISPIRE_E2E_USERNAME=admin -e VECTISPIRE_E2E_PASSWORD="$password" \
+  -e VECTISPIRE_E2E_ISSUE="$issue" \
+  -v "$here/e2e:/work" -w /work \
+  "$playwright" sh -c 'npm ci --no-audit --no-fund --ignore-scripts && npx playwright test'
+echo "test-browser.sh: axe-core and the keyboard's paths passed on the browser build"

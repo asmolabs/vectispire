@@ -226,9 +226,15 @@ jobs:
   # pins (Cargo.lock's — dx refuses another); binaryen and esbuild are the releases dx 0.7.10 itself would fetch
   # (`wasm_opt.rs`: version_127, `esbuild.rs`: 0.27.3), each checked against its digest here — the publisher's own
   # (binaryen's `.sha256`, npm's sha512 integrity), taken 2026-12-08. Moving dx in tools.txt means checking these.
+  #
+  # **Then the interface in a browser** (scripts/test-browser.sh): the build served by the control plane on MySQL,
+  # axe-core on the main screens in both themes — any WCAG 2.0/2.1 A or AA violation fails unless
+  # e2e/axe-exceptions.txt lists it with its reason — and the keyboard's paths axe cannot see: the sign-in's order,
+  # the skip link, a screen change's title, focus and announcement, a dialog's trap and Escape, the phone's menu.
+  # In Playwright's image by digest, the one ci.yml's `e2e` pins, on the runner's network.
   browser:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     defaults:
       run:
         working-directory: vectispire-rust
@@ -336,6 +342,25 @@ jobs:
           name: rust-ui
           path: vectispire-rust/target/dx/vectispire-ui/release/web/public/
           retention-days: 30
+      # The control plane that serves the build — the debug profile: what is examined is the interface, and the
+      # release profile's optimisation would double the job for nothing it checks.
+      - name: the control plane, to serve the build
+        run: cargo build -p vectispire-server --locked
+      - name: the images the browser suite runs, pulled with retries
+        run: |
+          ../scripts/pull-pinned-image.sh \
+            mysql@sha256:135bc87cce147c3d28cecb9ad270b814cb52805af7ddeea83bfcaf157d05a6b2 \
+            mcr.microsoft.com/playwright@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea
+      - name: axe-core and the keyboard on the main screens (WCAG 2.1 AA)
+        run: ./scripts/test-browser.sh target/dx/vectispire-ui/release/web/public target/debug/vectispire
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: rust-browser-report
+          path: |
+            vectispire-rust/e2e/playwright-report/
+            vectispire-rust/e2e/test-results/
+          retention-days: 7
 
   databases:
     runs-on: ubuntu-24.04
