@@ -235,7 +235,9 @@ exacts de PwC**, qui disent par où commencer.
 - [ ] Sauvegarde et restauration : procédure documentée et exercice en CI (restaurer, démarrer, relire),
       y compris la clé de chiffrement — sans elle une sauvegarde est illisible.
 - [ ] Rotation de la clé de chiffrement et du jeton Vault : procédure écrite et testée.
-- [ ] Un runbook d'exploitation (fr, en) : démarrage, pannes connues (Vault, ClamAV, base), 503 et délestage.
+- [x] Un runbook d'exploitation (fr, en) : démarrage, pannes connues (Vault, ClamAV, base), 503 et délestage.
+      `docs/en/RUNBOOK_RUST.md`, `docs/fr/RUNBOOK_RUST.fr.md` — et les écarts doc/code qu'il relève (sondes du chart,
+      pas de compose Rust).
 
 **Qualité perçue**
 - [ ] Un test de charge : backlog de 100 000 issues (liste, filtres, exports à `MAX_EXPORTED`), 50 agents en

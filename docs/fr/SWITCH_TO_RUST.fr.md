@@ -93,6 +93,9 @@ ou, sans facteur encore, directement vers son enrôlement.
 
 Démarré par erreur sur la base Java, Vectispire 2 la refuse et nomme la commande ci-dessus.
 
+Une fois en marche, [`RUNBOOK_RUST.fr.md`](RUNBOOK_RUST.fr.md) est le runbook d'exploitation : démarrage et arrêt, la sonde de santé, ce que
+veulent dire un `503` et le délestage, et une fiche par panne connue (Vault, ClamAV, la base, l'erreur 1615 de MySQL, un disque plein, un agent qui ne réclame rien).
+
 **Les images.** Vectispire 2 a sa propre image pour le plan de contrôle, interface comprise, et une pour l'agent,
 construites depuis la racine du dépôt :
 
