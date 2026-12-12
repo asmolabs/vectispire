@@ -58,52 +58,45 @@ Every secret can be given as the variable, as `<NAME>_FILE` naming a file, or as
 
 ### With Docker Compose
 
-**There is no Compose file for Vectispire 2 in the repository.** Neither `vectispire-rust/docker-compose.rust.yml`
-nor any other is tracked (`git ls-files` finds `docker-compose.yml` at the root only). That file's
-control plane is the **Java** image (`ghcr.io/asmolabs/vectispire:1.0.0-rc.1`), with Java-shaped settings
-(`jdbc:mysql://…`). Its `clamav` service and `VECTISPIRE_CLAMAV_ADDRESS` are the ones Vectispire 2 reads
-(the file says so, `docker-compose.yml`), and its secrets are handed over as `/run/secrets/…` files, which
-Vectispire 2 reads too (`ENCRYPTION_KEY_FILE`, `VECTISPIRE_BOOTSTRAP_PASSWORD`…).
-
-To run Vectispire 2 with it, replace the `control-plane` image with the Rust image
-([`SWITCH_TO_RUST.md`](SWITCH_TO_RUST.md#4-start-vectispire-2): `vectispire:2`, built from
-`vectispire-rust/Dockerfile`) and, **before** the first start, convert or create the database as that page says.
-Nothing in this repository shows that composition tested as a whole: say so in your change record.
+Vectispire 2 runs through an **overlay** on the root composition: `vectispire-rust/docker-compose.rust.yml` replaces the Java
+images with the Rust ones (`ghcr.io/asmolabs/vectispire:2.0.0`, `ghcr.io/asmolabs/vectispire-agent:2.0.0`) and drops what only a JVM
+reads (`JDK_JAVA_OPTIONS`, `SPRING_CONFIG_IMPORT`). Everything else of `docker-compose.yml` — the secrets as files, the socket proxies,
+the database's own network, the `clamav` service, the agent's TLS link — holds for both. The overlay's header gives the commands; it needs
+Compose 2.24 or later (`!reset`).
 
 ```bash
-docker compose up -d                       # starts what the file declares; Compose refuses to render without the three required secrets
-docker compose logs -f control-plane       # the JSON log
-docker compose ps                          # `healthy` is the image's HEALTHCHECK, below
-docker compose stop control-plane          # SIGTERM, see "Stopping"
+docker compose -f docker-compose.yml -f vectispire-rust/docker-compose.rust.yml up -d
+docker compose -f docker-compose.yml -f vectispire-rust/docker-compose.rust.yml --profile with-agent up -d   # with the agent
+docker compose -f docker-compose.yml -f vectispire-rust/docker-compose.rust.yml logs -f control-plane        # the JSON log
+docker compose -f docker-compose.yml -f vectispire-rust/docker-compose.rust.yml ps                           # `healthy` is the HEALTHCHECK, below
+docker compose -f docker-compose.yml -f vectispire-rust/docker-compose.rust.yml stop control-plane           # SIGTERM, see "Stopping"
 ```
 
-The image's health check is the binary asking itself: `HEALTHCHECK --interval=30s --timeout=5s --start-period=40s
-CMD ["vectispire", "probe"]` (`vectispire-rust/Dockerfile`). `vectispire probe` requests `GET /actuator/health`
-on `127.0.0.1:$VECTISPIRE_PORT` (3180 by default), waits 4 seconds at most, exits `0` on a `200` and `1` otherwise
-(`crates/vectispire-server/src/probe.rs`). The image has no `curl` and no `wget` on purpose; from outside, use your
-own client on the published port.
+(The rest of this page writes `docker compose …` for brevity; add the two `-f` of the first line.) **Convert first**: started on a Java database,
+the control plane refuses and names `vectispire migrate` ([`SWITCH_TO_RUST.md`](SWITCH_TO_RUST.md#3-convert)). The overlay sets `TMPDIR` and
+`HOME` to `${VECTISPIRE_WORK_DIR:-/var/lib/vectispire/work}`: the scans' workspaces are created there and handed to the Docker daemon as binds.
+The root file makes `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `ENCRYPTION_KEY` and `VECTISPIRE_BOOTSTRAP_PASSWORD` required (`:?`): Compose
+refuses to render without them.
+
+The image's health check is the binary asking itself: `HEALTHCHECK --interval=30s --timeout=5s --start-period=40s CMD ["vectispire", "probe"]`
+(`vectispire-rust/Dockerfile`; the overlay repeats it for the service). `vectispire probe` requests `GET /actuator/health` on
+`127.0.0.1:$VECTISPIRE_PORT` (3180 by default), waits 4 seconds at most, exits `0` on a `200` and `1` otherwise
+(`crates/vectispire-server/src/probe.rs`). The image has no `curl` and no `wget` on purpose; from outside, use your own client on the published port.
+**Not shown by anything in this repository: this composition run as a whole in production** — say so in your change record.
 
 ### With Helm
 
-The chart (`deploy/helm/vectispire/`) **deploys the Java images**: its `values.yaml` says so
-(`tag: "1.0.0-rc.1"`) and its README says the chart "renders nothing" for the Rust-only commands.
-Using it for Vectispire 2 means overriding the image (`image.repository`, `image.digest` — the chart refuses
-to render without one) and handling the three differences below. None of this was exercised by a complete
-chart install in this repository (`vectispire-rust/TODO-develop.md`, "La bascule réelle").
+The chart (`deploy/helm/vectispire/`) runs **either line's images**, chosen by `image` and `agents.image`; its default is still Java's `1.0.0-rc.1`
+(`values.yaml`). For Vectispire 2, point them at the 2.0.0 images **by digest** (the chart refuses to render without one). Both lines answer the
+chart's three probes (section 2). The chart's own pieces for Vectispire 2: `database.caCert` (the database's CA as PEM, mounted and named by
+`VECTISPIRE_DB_SSL_ROOT_CERT`), `agents.caBundle` (`VECTISPIRE_TLS_CA_BUNDLE`), and the secret files under the names the Rust binaries read. The mail
+relay's and the OIDC provider's CA go in `extraEnv`. A complete chart install with the Rust images is **not** shown by this repository
+(`vectispire-rust/TODO-develop.md`, "La bascule réelle").
 
-1. **Schema first.** Run `vectispire upgrade-schema` under the schema owner's account as a `pre-install,pre-upgrade`
-   hook Job before the control plane starts; the example is in `deploy/helm/vectispire/README.md` ("the schema owner
-   migrates"). A failed hook stops `helm upgrade` before the pod is replaced.
-2. **The probes do not match** — see [Known gaps](#known-gaps-between-the-documentation-and-the-code), the first one.
-   The chart's `startupProbe`, `livenessProbe` and `readinessProbe` call `/actuator/health/liveness` and
-   `/actuator/health/readiness` (`deploy/helm/vectispire/templates/deployment.yaml`). The Rust control plane serves
-   `/actuator/health` only. Until the chart is changed, override the probes to `/actuator/health` (e.g. through
-   the chart's values, or a post-render patch).
-3. **Trust stores are the JVM's.** A private CA is given to Vectispire 2 as PEM (`VECTISPIRE_DB_SSL_ROOT_CERT`,
-   `VECTISPIRE_TLS_CA_BUNDLE`…), see `deploy/helm/vectispire/README.md`, "Certificate authorities".
+**Schema first.** The chart renders no hook for `vectispire upgrade-schema`: run it under the schema owner's account as a `pre-install,pre-upgrade`
+hook Job before the control plane starts; the example is in `deploy/helm/vectispire/README.md`. A failed hook stops `helm upgrade` before the pod is replaced.
 
-Where the chart's own file states a Rust figure, it is the stop grace: `terminationGracePeriodSeconds` is
-set to cover the Rust stop (`deploy/helm/vectispire/values.yaml`, "How long Kubernetes waits between SIGTERM and SIGKILL").
+The stop grace is set to cover the Rust stop: `terminationGracePeriodSeconds` (`values.yaml`, "How long Kubernetes waits between SIGTERM and SIGKILL").
 
 ### Stopping
 
@@ -126,40 +119,31 @@ the instances ([`SWITCH_TO_RUST.md`](SWITCH_TO_RUST.md#database-accounts-and-the
 
 ## 2. The probes
 
-**There is one probe: `GET /actuator/health`.** It is registered in `crates/vectispire-server/src/routes/mod.rs`
-beside `/actuator/encryption`, it is anonymous (`ANONYMOUS`, `crates/vectispire-server/src/auth.rs`) and it
-never reaches the request limiter (below). `/actuator/health/liveness`, `/actuator/health/readiness` and
-`/liveness`, `/readiness` **do not exist in the Rust control plane**: no route of that name is registered, and
-`vectispire-rust/TODO-develop.md` lists "separate live / ready probes" among the work still to do. They exist in the
-Java control plane only. I did not run the Rust server to see what it answers on those paths; what is certain is
-that nothing serves them.
+Three, all `GET`, all anonymous (`ANONYMOUS`, `crates/vectispire-server/src/auth.rs`), registered in `crates/vectispire-server/src/routes/mod.rs`
+and **never shed** (`pipeline.rs`, `shed`: an instance at its limit is busy, not down, and a shed probe would have it killed). The answer is
+`{"status":"UP"}` with 200 or `{"status":"DOWN"}` with 503, nothing else: **what failed is in the log, never in the answer**
+(`crates/vectispire-server/src/routes/health.rs`).
 
-What `/actuator/health` judges (`crates/vectispire-server/src/routes/health.rs`), in this order:
+| Route | Asks | `DOWN` (503) when | Used by |
+|---|---|---|---|
+| `/actuator/health/liveness` | whether only a restart would help | a background job is **stalled**: its next pass is more than 3 times overdue, plus 5 minutes (`LIVENESS_FACTOR`, `LIVENESS_SLACK`, `crates/vectispire-server/src/maintenance.rs`). **Nothing else — the database is not asked**, and a crash-looping job is not a reason (its supervisor restarts it with a back-off) | the chart's `startupProbe` and `livenessProbe` (`deployment.yaml`) |
+| `/actuator/health/readiness` | whether to route requests here | a job is stalled, **or** crash-looping, **or** the database does not answer (`select 1`) | the chart's `readinessProbe` |
+| `/actuator/health` | the same as readiness — `readiness` is its answer under Kubernetes' name | as readiness | the image's `HEALTHCHECK` (`vectispire probe`), Compose |
 
-| Check | `DOWN` (HTTP 503) when | Log line |
-|---|---|---|
-| A job is **crash-looping** (`JobHealth::failing`) | a supervised background job keeps panicking or returning | `health: background jobs are failing`, `jobs=[…]` (warn) |
-| A job is **stalled** (`JobHealth::stalled`) | its next pass is more than 3 times overdue, plus 5 minutes (`LIVENESS_FACTOR`, `LIVENESS_SLACK`, `crates/vectispire-server/src/maintenance.rs`) | `health: background jobs have stopped beating — hung on a pass` (error) |
-| The **database** | `select 1` fails | `health: the database does not answer` with the cause (warn) |
+Log lines: `health: background jobs have stopped beating — hung on a pass` (error, stalled), `health: background jobs are failing`, `jobs=[…]` (warn,
+crash-looping), `health: the database does not answer` with the cause (warn). The jobs supervised are `outbox-relay`, `lease-reclaim`,
+`triage-expiry`, `housekeeping`, `scan-scheduler`, `ticket-sweep` and others (`maintenance.rs`, `JOBS`); the name in the line is the one to look for.
 
-The answer is `{"status":"UP"}` with 200 or `{"status":"DOWN"}` with 503, nothing else: **what failed is in the log,
-never in the answer.** The jobs supervised are `outbox-relay`, `lease-reclaim`, `triage-expiry`, `housekeeping`,
-`scan-scheduler`, `ticket-sweep` and others (`maintenance.rs`, `JOBS`); the name in the log line is the one to look for.
+What none of them judges — all read `UP`:
 
-What it does **not** judge — all four read `UP`:
-
-- **ClamAV.** `/actuator/health` does not ask clamd on purpose (`antivirus.rs`, header comment; `vectispire-rust/ARCHITECTURE.md`):
-  an instance whose clamd stopped serves everything but uploads.
-- **Vault.** The probe does not call Vault either. I found no code path that does.
-- **Migrations.** They ran before the listener opened; a health answer means they finished, a start that failed
-  never answers.
+- **ClamAV.** The probes do not ask clamd on purpose (`antivirus.rs`, header comment; `vectispire-rust/ARCHITECTURE.md`): an instance whose clamd stopped serves
+  everything but uploads.
+- **Vault.** They do not call Vault either; I found no code path that does.
+- **Migrations.** They ran before the listener opened: an answer means they finished, a start that failed never answers.
 - **The agents.** A control plane with no agent connected is `UP`.
 
-The readiness a Kubernetes pod needs ("database reachable and migrations applied") is the **same** question here:
-the listener opens after the migrations, and the probe pings the database. What is missing is a *liveness*
-that does not depend on the database: with `/actuator/health` as the liveness probe, a database outage restarts
-every pod, which does not help. Use it for readiness, and use a TCP probe on the port as the liveness until the
-split exists.
+Consequence for Kubernetes: a **database outage takes the pod out of the service** (readiness `DOWN`) **without restarting it** (liveness stays `UP`); a job
+hung on an await restarts it. With Compose there is the one health check, so an unhealthy container means any of the three.
 
 ## 3. A `503`, and load shedding
 
@@ -179,7 +163,7 @@ Also a 503, from other causes: `antivirus-unavailable` ([ClamAV](#42-clamav-abse
 
 **How shedding works** (`pipeline.rs`). Every request takes a permit before its route. When none is left, the answer is the
 503 above *at once* — there is no queue, because a queue that grows ends with every request timing out.
-`GET /actuator/health` is never shed: an overloaded instance still says it is alive. A request that
+The three probes are never shed: an overloaded instance still says it is alive. A request that
 may change something (any method but `GET`, `HEAD`, `OPTIONS`, `TRACE`) runs in a task of its own and **keeps its
 permit until the work ends**, not until its answer is sent — so a client that posts and disconnects over and over
 fills the bound with abandoned changes and is shed like any other. A shed request writes
@@ -356,14 +340,15 @@ docker compose exec control-plane vectispire probe; echo $?   # 0 up, 1 down
 
 **Symptom.** A write fails with a 500 that nothing about the request explains. The cause is MySQL's error **1615**,
 "Prepared statement needs to be re-prepared": a table definition was evicted from the server's cache between a statement's
-preparation and its execution; MySQL re-prepares three times, then gives up (`crates/vectispire-storage/src/eviction.rs`).
+preparation and its execution; MySQL itself re-prepares three times, then gives up (`crates/vectispire-storage/src/eviction.rs`).
 It happens when the server's `table_definition_cache` is smaller than its working set — a server shared with many schemas, or a
 write that opens a table and every table whose foreign keys name it (nine name `t_user`, one `t_api_key`).
 
-**What the code does.** Every write that can meet it is run again, **three attempts in all**, as a whole transaction
-(`rerun_on_eviction`, `ATTEMPTS = 3`; nothing of the statement ran when 1615 is raised). The target's deletion sends its statements as text
-rather than prepared, to avoid it (`target_admin.rs`). So an occasional 1615 is absorbed; a 500 that reaches the user means the three
-attempts all met it.
+**What the code does.** Every write that can meet it is run again, **six attempts in all**, as a whole transaction, with a pause that doubles from 25 ms to 400 ms between
+them, each drawn at random between half and all of its step so that writes meeting the same burst do not return together (`rerun_on_eviction`, `ATTEMPTS = 6`,
+`FIRST_PAUSE`; nothing of the statement ran when 1615 is raised). The target's deletion sends its statements as text
+rather than prepared, to avoid it (`target_admin.rs`). So an occasional 1615 is absorbed; a 500 that reaches the user means the six
+attempts, spread over most of a second, all met it.
 
 **Confirm.**
 
@@ -389,7 +374,7 @@ installation and its neighbours hold. Give Vectispire a server of its own where 
 |---|---|---|
 | **The database's volume** | writes fail; the database stops answering or refuses them → section [4.3](#43-database-unreachable-or-migrations-failing), `/actuator/health` `DOWN`, 503/500 | MySQL, not this code |
 | **The audit mirror** (`VECTISPIRE_AUDIT_MIRROR`, one JSON line per entry, opened at each append) | the entry is **in the table but not in the file**: log `an audit entry could not be mirrored` at **error** level, the request still succeeds; the chain's verification then shows the entry as missing from the mirror | `crates/vectispire-server/src/audit_mirror.rs` |
-| **The temporary directory** (clones, the SBOM and census working directories are under `std::env::temp_dir()`) | the built-in worker's and the agent's clones and scans fail | `crates/vectispire-scanning/src/clone.rs`, `dependencies.rs` |
+| **The temporary directory** (clones, the SBOM and census working directories are under `std::env::temp_dir()`; `TMPDIR` is `VECTISPIRE_WORK_DIR` in the Compose overlay, `/tmp` in the chart) | the built-in worker's and the agent's clones and scans fail | `crates/vectispire-scanning/src/clone.rs`, `dependencies.rs` |
 | **clamd's signature volume** (`vectispire_clamav_db`) | freshclam cannot update: the signatures age silently ([4.2](#42-clamav-absent-or-its-signatures-stale)) | `docker-compose.yml` |
 | **The container engine's disk** (scanner images, 3 GB of vulnerability database on first use) | scans fail to pull or to run | `vectispire-rust/scripts/test-docker.sh` (comment) |
 
@@ -398,7 +383,7 @@ installation and its neighbours hold. Give Vectispire a server of its own where 
 ```bash
 df -h                                          # on the host, and on each volume's mount
 docker system df                               # images, containers, volumes
-docker compose exec control-plane df -h /tmp   # the clone directory — the Helm chart gives it a 1Gi `tmp` volume (`tmpSize`)
+docker compose exec control-plane df -h /var/lib/vectispire/work   # the clone directory (`VECTISPIRE_WORK_DIR`); with Helm it is `/tmp`, a 1Gi volume (`tmpSize`)
 docker compose logs control-plane | grep -E 'could not be mirrored|No space left'
 ```
 
@@ -433,7 +418,7 @@ range itself), or the link's certificate is untrusted (`VECTISPIRE_TLS_CA_BUNDLE
 
 A scan whose agent died goes back to the queue: the `lease-reclaim` job puts it back or fails it once its attempts are spent, and the
 agent's heartbeat renews the lease (`POST /api/v1/agent/jobs/{id}/heartbeat`, 409 when the lease was taken over). If that
-job is crash-looping or stalled, **`/actuator/health` is `DOWN`** (section 2): a stuck scan with a `DOWN` probe starts there.
+job is crash-looping, **readiness (`/actuator/health`) is `DOWN`**, and if it is stalled liveness is too (section 2): a stuck scan with a `DOWN` probe starts there.
 
 **Confirm.**
 
@@ -455,21 +440,12 @@ themselves.
 
 ## Known gaps between the documentation and the code
 
-These were met while writing this page. In each, the code is right.
+Met while writing this page. In each, the code is right.
 
-1. **The Helm chart's probes point at routes the Rust control plane does not serve.**
-   `deploy/helm/vectispire/templates/deployment.yaml` calls `/actuator/health/liveness` and `/actuator/health/readiness`;
-   the Rust router registers `/actuator/health` and `/actuator/encryption` only (`crates/vectispire-server/src/routes/mod.rs`). Those paths belong to
-   the Java control plane (the Spring Boot probes). The task that ordered this runbook named `/liveness` and `/readiness`; they do not exist
-   in the Rust code either. The Rust-side fix is on `vectispire-rust/TODO-develop.md` (separate probes); until then override the probes.
-2. **No Docker Compose file exists for Vectispire 2.** `vectispire-rust/docker-compose.rust.yml`, which the brief of this page named, is not
-   in the repository. The root `docker-compose.yml` runs the Java 1.0.0-rc.1 image.
-3. **`docker-compose.yml` and the chart's `values.yaml` still name the Java images** while parts of their comments (ClamAV, the stop grace) describe
-   Vectispire 2.
-4. **`ENCRYPTION_KEY` is not required by the Rust start** — it warns. `docker-compose.yml` makes it required (`:?`), which is the safer
+1. **`ENCRYPTION_KEY` is not required by the Rust start** — it warns. `docker-compose.yml` makes it required (`:?`), which is the safer
    rule; for a Rust start outside that file nothing stops an instance without a key.
-5. **`VECTISPIRE_DB_URL` has a default** (`localhost:3306`), so a missing variable becomes a connection error instead of a configuration error.
-6. **The pool size is fixed at 16** (`config.rs`: `database_connections: 16`) — I found no environment variable for it, although the
+2. **`VECTISPIRE_DB_URL` has a default** (`localhost:3306`, Java's), so a missing variable becomes a connection error instead of a configuration error.
+3. **The pool size is fixed at 16** (`config.rs`: `database_connections: 16`) — I found no environment variable for it, although the
    TODO lists "pool SQL" among the metrics still to write.
-7. **No metrics endpoint.** The only introspection is `/actuator/health` (and `/actuator/encryption`, administrator only);
+4. **No metrics endpoint.** The only introspection is the three probes and `/actuator/encryption` (administrator only);
    `vectispire-rust/TODO-develop.md` lists Prometheus metrics as not done.

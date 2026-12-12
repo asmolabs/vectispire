@@ -58,50 +58,42 @@ Chaque secret peut être donné comme variable, comme `<NOM>_FILE` désignant un
 
 ### Avec Docker Compose
 
-**Il n'existe pas de fichier Compose pour Vectispire 2 dans le dépôt.** Ni `vectispire-rust/docker-compose.rust.yml` ni aucun
-autre n'est suivi (`git ls-files` ne trouve que `docker-compose.yml`, à la racine). Le plan de contrôle de ce fichier est l'image
-**Java** (`ghcr.io/asmolabs/vectispire:1.0.0-rc.1`), avec des réglages à la forme Java (`jdbc:mysql://…`). Son service `clamav` et
-`VECTISPIRE_CLAMAV_ADDRESS` sont ceux que lit Vectispire 2 (le fichier le dit, `docker-compose.yml`), et ses secrets sont remis en
-fichiers `/run/secrets/…`, que Vectispire 2 lit aussi (`ENCRYPTION_KEY_FILE`, `VECTISPIRE_BOOTSTRAP_PASSWORD`…).
-
-Pour y faire tourner Vectispire 2, remplacez l'image de `control-plane` par l'image Rust (`vectispire:2`, construite depuis
-`vectispire-rust/Dockerfile`, voir [`SWITCH_TO_RUST.fr.md`](SWITCH_TO_RUST.fr.md)) et, **avant** le premier démarrage, convertissez
-ou créez la base comme cette page le décrit. Rien dans ce dépôt ne montre cette composition testée en entier : dites-le dans votre
-fiche de changement.
+Vectispire 2 tourne par une **surcouche** de la composition de la racine : `vectispire-rust/docker-compose.rust.yml` remplace les images Java par les images
+Rust (`ghcr.io/asmolabs/vectispire:2.0.0`, `ghcr.io/asmolabs/vectispire-agent:2.0.0`) et retire ce que seule une JVM lit (`JDK_JAVA_OPTIONS`,
+`SPRING_CONFIG_IMPORT`). Tout le reste de `docker-compose.yml` — les secrets en fichiers, les mandataires de socket, le réseau propre de la base, le service
+`clamav`, le lien TLS de l'agent — vaut pour les deux. L'en-tête de la surcouche donne les commandes ; elle demande Compose 2.24 ou plus (`!reset`).
 
 ```bash
-docker compose up -d                       # démarre ce que le fichier déclare ; Compose refuse de se rendre sans les trois secrets obligatoires
-docker compose logs -f control-plane       # le journal JSON
-docker compose ps                          # `healthy` est le HEALTHCHECK de l'image, ci-dessous
-docker compose stop control-plane          # SIGTERM, voir « Arrêter »
+docker compose -f docker-compose.yml -f vectispire-rust/docker-compose.rust.yml up -d
+docker compose -f docker-compose.yml -f vectispire-rust/docker-compose.rust.yml --profile with-agent up -d   # avec l'agent
+docker compose -f docker-compose.yml -f vectispire-rust/docker-compose.rust.yml logs -f control-plane        # le journal JSON
+docker compose -f docker-compose.yml -f vectispire-rust/docker-compose.rust.yml ps                           # `healthy` est le HEALTHCHECK, ci-dessous
+docker compose -f docker-compose.yml -f vectispire-rust/docker-compose.rust.yml stop control-plane           # SIGTERM, voir « Arrêter »
 ```
 
-Le contrôle de santé de l'image, c'est le binaire qui s'interroge lui-même : `HEALTHCHECK --interval=30s --timeout=5s
---start-period=40s CMD ["vectispire", "probe"]` (`vectispire-rust/Dockerfile`). `vectispire probe` demande `GET /actuator/health` sur
-`127.0.0.1:$VECTISPIRE_PORT` (3180 par défaut), attend 4 secondes au plus, sort en `0` sur un `200` et en `1` sinon
-(`crates/vectispire-server/src/probe.rs`). L'image n'a ni `curl` ni `wget`, exprès ; de l'extérieur, servez-vous de votre client sur le
-port publié.
+(Le reste de cette page écrit `docker compose …` par brièveté ; ajoutez les deux `-f` de la première ligne.) **Convertissez d'abord** : démarré sur une base Java,
+le plan de contrôle refuse et nomme `vectispire migrate` ([`SWITCH_TO_RUST.fr.md`](SWITCH_TO_RUST.fr.md)). La surcouche pose `TMPDIR` et `HOME` à
+`${VECTISPIRE_WORK_DIR:-/var/lib/vectispire/work}` : les espaces de travail des scans y sont créés et remis au démon Docker en montages. Le fichier de la racine
+rend `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `ENCRYPTION_KEY` et `VECTISPIRE_BOOTSTRAP_PASSWORD` obligatoires (`:?`) : Compose refuse de se rendre sans eux.
+
+Le contrôle de santé de l'image, c'est le binaire qui s'interroge lui-même : `HEALTHCHECK --interval=30s --timeout=5s --start-period=40s CMD ["vectispire", "probe"]`
+(`vectispire-rust/Dockerfile` ; la surcouche le répète pour le service). `vectispire probe` demande `GET /actuator/health` sur `127.0.0.1:$VECTISPIRE_PORT` (3180 par
+défaut), attend 4 secondes au plus, sort en `0` sur un `200` et en `1` sinon (`crates/vectispire-server/src/probe.rs`). L'image n'a ni `curl` ni `wget`, exprès ; de
+l'extérieur, servez-vous de votre client sur le port publié. **Rien dans ce dépôt ne montre cette composition exécutée en entier en production** : dites-le dans votre fiche de changement.
 
 ### Avec Helm
 
-Le chart (`deploy/helm/vectispire/`) **déploie les images Java** : son `values.yaml` le dit (`tag: "1.0.0-rc.1"`) et son README dit
-qu'il « ne rend rien » pour les commandes propres à Rust. L'utiliser pour Vectispire 2 revient à surcharger l'image (`image.repository`,
-`image.digest` — le chart refuse de se rendre sans un condensat) et à gérer les trois différences ci-dessous. Aucune installation
-complète du chart n'a été exercée dans ce dépôt (`vectispire-rust/TODO-develop.md`, « La bascule réelle »).
+Le chart (`deploy/helm/vectispire/`) fait tourner les images de **l'une ou l'autre version**, au choix de `image` et `agents.image` ; son défaut reste le `1.0.0-rc.1` Java
+(`values.yaml`). Pour Vectispire 2, pointez-les sur les images 2.0.0 **par condensat** (le chart refuse de se rendre sans un). Les deux versions répondent aux trois sondes du
+chart (section 2). Les pièces du chart propres à Vectispire 2 : `database.caCert` (l'AC de la base en PEM, montée et nommée par `VECTISPIRE_DB_SSL_ROOT_CERT`),
+`agents.caBundle` (`VECTISPIRE_TLS_CA_BUNDLE`), et les fichiers de secrets sous les noms que lisent les binaires Rust. L'AC du relais de messagerie et celle du fournisseur
+OIDC vont dans `extraEnv`. Une installation complète du chart avec les images Rust **n'est pas** montrée par ce dépôt (`vectispire-rust/TODO-develop.md`, « La bascule réelle »).
 
-1. **Le schéma d'abord.** Lancez `vectispire upgrade-schema` sous le compte propriétaire du schéma, en Job de crochet
-   `pre-install,pre-upgrade`, avant que le plan de contrôle démarre ; l'exemple est dans `deploy/helm/vectispire/README.md`
-   (« the schema owner migrates »). Un crochet en échec arrête `helm upgrade` avant le remplacement du pod.
-2. **Les sondes ne correspondent pas** — voir [Écarts connus](#écarts-connus-entre-la-documentation-et-le-code), le premier.
-   Les `startupProbe`, `livenessProbe` et `readinessProbe` du chart appellent `/actuator/health/liveness` et
-   `/actuator/health/readiness` (`deploy/helm/vectispire/templates/deployment.yaml`). Le plan de contrôle Rust ne sert que
-   `/actuator/health`. Tant que le chart n'est pas changé, surchargez les sondes vers `/actuator/health`
-   (par les valeurs du chart, ou un correctif après rendu).
-3. **Les magasins de confiance sont ceux de la JVM.** Une CA privée se donne à Vectispire 2 en PEM (`VECTISPIRE_DB_SSL_ROOT_CERT`,
-   `VECTISPIRE_TLS_CA_BUNDLE`…), voir `deploy/helm/vectispire/README.md`, « Certificate authorities ».
+**Le schéma d'abord.** Le chart ne rend aucun crochet pour `vectispire upgrade-schema` : lancez-le sous le compte propriétaire du schéma, en Job de crochet
+`pre-install,pre-upgrade`, avant que le plan de contrôle démarre ; l'exemple est dans `deploy/helm/vectispire/README.md`. Un crochet en échec arrête `helm upgrade` avant le
+remplacement du pod.
 
-Là où le fichier du chart énonce un chiffre Rust, c'est le délai d'arrêt : `terminationGracePeriodSeconds` est réglé pour couvrir
-l'arrêt Rust (`deploy/helm/vectispire/values.yaml`, « How long Kubernetes waits between SIGTERM and SIGKILL »).
+Le délai d'arrêt est réglé pour couvrir l'arrêt Rust : `terminationGracePeriodSeconds` (`values.yaml`, « How long Kubernetes waits between SIGTERM and SIGKILL »).
 
 ### Arrêter
 
@@ -124,38 +116,30 @@ instances ([`SWITCH_TO_RUST.fr.md`](SWITCH_TO_RUST.fr.md)).
 
 ## 2. Les sondes
 
-**Il n'y a qu'une sonde : `GET /actuator/health`.** Elle est enregistrée dans `crates/vectispire-server/src/routes/mod.rs` à côté de
-`/actuator/encryption`, elle est anonyme (`ANONYMOUS`, `crates/vectispire-server/src/auth.rs`) et n'atteint jamais le délestage
-(ci-dessous). `/actuator/health/liveness`, `/actuator/health/readiness` et `/liveness`, `/readiness` **n'existent pas dans le plan de
-contrôle Rust** : aucune route de ce nom n'est enregistrée, et `vectispire-rust/TODO-develop.md` range « des sondes séparées vivant / prêt »
-parmi ce qui reste à faire. Elles n'existent que dans le plan de contrôle Java. Je n'ai pas lancé le serveur Rust pour voir ce qu'il répond
-sur ces chemins ; ce qui est sûr, c'est que rien ne les sert.
+Trois, toutes en `GET`, toutes anonymes (`ANONYMOUS`, `crates/vectispire-server/src/auth.rs`), enregistrées dans `crates/vectispire-server/src/routes/mod.rs` et **jamais
+délestées** (`pipeline.rs`, `shed` : une instance à sa limite est occupée, pas morte, et une sonde délestée la ferait tuer). La réponse est `{"status":"UP"}` en 200 ou
+`{"status":"DOWN"}` en 503, rien d'autre : **ce qui a échoué est dans le journal, jamais dans la réponse** (`crates/vectispire-server/src/routes/health.rs`).
 
-Ce que juge `/actuator/health` (`crates/vectispire-server/src/routes/health.rs`), dans cet ordre :
+| Route | Demande | `DOWN` (503) quand | Utilisée par |
+|---|---|---|---|
+| `/actuator/health/liveness` | si seul un redémarrage aiderait | une tâche de fond est **bloquée** : sa prochaine passe a plus de 3 fois son retard, plus 5 minutes (`LIVENESS_FACTOR`, `LIVENESS_SLACK`, `crates/vectispire-server/src/maintenance.rs`). **Rien d'autre — la base n'est pas interrogée**, et une tâche qui boucle en panne n'en est pas un motif (son superviseur la relance avec un délai croissant) | le `startupProbe` et le `livenessProbe` du chart (`deployment.yaml`) |
+| `/actuator/health/readiness` | s'il faut router des requêtes ici | une tâche est bloquée, **ou** boucle en panne, **ou** la base ne répond pas (`select 1`) | le `readinessProbe` du chart |
+| `/actuator/health` | la même chose que la disponibilité — `readiness` est sa réponse sous le nom de Kubernetes | comme la disponibilité | le `HEALTHCHECK` de l'image (`vectispire probe`), Compose |
 
-| Contrôle | `DOWN` (HTTP 503) quand | Ligne de journal |
-|---|---|---|
-| Une tâche **boucle en panne** (`JobHealth::failing`) | une tâche de fond supervisée panique ou rend la main sans cesse | `health: background jobs are failing`, `jobs=[…]` (warn) |
-| Une tâche est **bloquée** (`JobHealth::stalled`) | sa prochaine passe a plus de 3 fois son retard, plus 5 minutes (`LIVENESS_FACTOR`, `LIVENESS_SLACK`, `crates/vectispire-server/src/maintenance.rs`) | `health: background jobs have stopped beating — hung on a pass` (error) |
-| La **base** | `select 1` échoue | `health: the database does not answer` avec la cause (warn) |
+Lignes de journal : `health: background jobs have stopped beating — hung on a pass` (error, bloquée), `health: background jobs are failing`, `jobs=[…]` (warn, en panne
+répétée), `health: the database does not answer` avec la cause (warn). Les tâches supervisées sont `outbox-relay`, `lease-reclaim`, `triage-expiry`, `housekeeping`,
+`scan-scheduler`, `ticket-sweep` et d'autres (`maintenance.rs`, `JOBS`) ; le nom dans la ligne est celui à chercher.
 
-La réponse est `{"status":"UP"}` en 200 ou `{"status":"DOWN"}` en 503, rien d'autre : **ce qui a échoué est dans le journal, jamais dans la
-réponse.** Les tâches supervisées sont `outbox-relay`, `lease-reclaim`, `triage-expiry`, `housekeeping`, `scan-scheduler`, `ticket-sweep`
-et d'autres (`maintenance.rs`, `JOBS`) ; le nom dans la ligne de journal est celui à chercher.
+Ce qu'aucune ne juge — toutes disent `UP` :
 
-Ce qu'elle ne juge **pas** — les quatre disent `UP` :
-
-- **ClamAV.** `/actuator/health` n'interroge pas clamd, exprès (`antivirus.rs`, commentaire d'en-tête ; `vectispire-rust/ARCHITECTURE.md`) :
-  une instance dont clamd s'est arrêté sert tout sauf les téléversements.
-- **Vault.** La sonde n'appelle pas Vault non plus. Je n'ai trouvé aucun chemin de code qui le fasse.
-- **Les migrations.** Elles ont tourné avant l'ouverture de l'écoute ; une réponse de santé veut dire qu'elles ont fini, un démarrage échoué
-  ne répond jamais.
+- **ClamAV.** Les sondes n'interrogent pas clamd, exprès (`antivirus.rs`, commentaire d'en-tête ; `vectispire-rust/ARCHITECTURE.md`) : une instance dont clamd s'est arrêté sert tout
+  sauf les téléversements.
+- **Vault.** Elles n'appellent pas Vault non plus ; je n'ai trouvé aucun chemin de code qui le fasse.
+- **Les migrations.** Elles ont tourné avant l'ouverture de l'écoute : une réponse veut dire qu'elles ont fini, un démarrage échoué ne répond jamais.
 - **Les agents.** Un plan de contrôle sans agent connecté est `UP`.
 
-La disponibilité (« prêt ») qu'un pod Kubernetes demande — « base joignable et migrations appliquées » — est ici la **même** question :
-l'écoute s'ouvre après les migrations, et la sonde interroge la base. Ce qui manque, c'est une *vivacité* qui ne dépende pas de la base : avec
-`/actuator/health` comme sonde de vivacité, une panne de base redémarre tous les pods, ce qui n'aide pas. Servez-vous-en pour la disponibilité,
-et prenez une sonde TCP sur le port pour la vivacité tant que la séparation n'existe pas.
+Conséquence sous Kubernetes : une **panne de base retire le pod du service** (disponibilité `DOWN`) **sans le redémarrer** (la vivacité reste `UP`) ; une tâche figée sur une attente le
+redémarre. Avec Compose il n'y a que le contrôle de santé, donc un conteneur `unhealthy` veut dire l'un des trois.
 
 ## 3. Un `503`, et le délestage
 
@@ -175,7 +159,7 @@ Aussi un 503, d'autres causes : `antivirus-unavailable` ([ClamAV](#42-clamav-abs
 
 **Comment fonctionne le délestage** (`pipeline.rs`). Chaque requête prend un permis avant sa route. Quand il n'en reste aucun, la réponse est
 le 503 ci-dessus *aussitôt* — il n'y a pas de file, parce qu'une file qui grossit finit avec toutes les requêtes en délai dépassé.
-`GET /actuator/health` n'est jamais délestée : une instance surchargée dit encore qu'elle est vivante. Une requête qui peut changer quelque
+Les trois sondes ne sont jamais délestées : une instance surchargée dit encore qu'elle est vivante. Une requête qui peut changer quelque
 chose (toute méthode sauf `GET`, `HEAD`, `OPTIONS`, `TRACE`) s'exécute dans une tâche à part et **garde son permis jusqu'à la fin du travail**,
 pas jusqu'à l'envoi de sa réponse — de sorte qu'un client qui poste puis se déconnecte en boucle remplit la borne de changements abandonnés
 et est délesté comme les autres. Une requête délestée écrit `a request was shed: the instance is at its limit` (warn, avec `limit`).
@@ -346,14 +330,15 @@ docker compose exec control-plane vectispire probe; echo $?   # 0 debout, 1 à l
 ### 4.4 Erreur MySQL 1615 sous un cache de définitions de tables trop petit
 
 **Symptôme.** Une écriture échoue par un 500 que rien dans la requête n'explique. La cause est l'erreur **1615** de MySQL, « Prepared statement needs to be
-re-prepared » : une définition de table a été évincée du cache du serveur entre la préparation d'une requête et son exécution ; MySQL prépare de nouveau trois
+re-prepared » : une définition de table a été évincée du cache du serveur entre la préparation d'une requête et son exécution ; MySQL prépare lui-même de nouveau trois
 fois, puis renonce (`crates/vectispire-storage/src/eviction.rs`). Cela arrive quand le `table_definition_cache` du serveur est plus petit que son ensemble de
 travail — un serveur partagé entre beaucoup de schémas, ou une écriture qui ouvre une table et toutes celles dont les clés étrangères la nomment (neuf nomment
 `t_user`, une `t_api_key`).
 
-**Ce que fait le code.** Toute écriture qui peut la rencontrer est rejouée, **trois tentatives en tout**, en transaction entière (`rerun_on_eviction`,
-`ATTEMPTS = 3` ; rien de la requête n'a tourné quand 1615 est levée). La suppression d'une cible envoie ses requêtes en texte plutôt que préparées, pour
-l'éviter (`target_admin.rs`). Un 1615 occasionnel est donc absorbé ; un 500 qui atteint l'utilisateur veut dire que les trois tentatives l'ont toutes rencontrée.
+**Ce que fait le code.** Toute écriture qui peut la rencontrer est rejouée, **six tentatives en tout**, en transaction entière, avec une pause qui double de 25 ms à 400 ms entre elles,
+tirée au hasard entre la moitié et la totalité de son pas pour que des écritures qui ont rencontré la même rafale ne reviennent pas ensemble (`rerun_on_eviction`, `ATTEMPTS = 6`,
+`FIRST_PAUSE` ; rien de la requête n'a tourné quand 1615 est levée). La suppression d'une cible envoie ses requêtes en texte plutôt que préparées, pour
+l'éviter (`target_admin.rs`). Un 1615 occasionnel est donc absorbé ; un 500 qui atteint l'utilisateur veut dire que les six tentatives, étalées sur presque une seconde, l'ont toutes rencontrée.
 
 **Confirmer.**
 
@@ -379,7 +364,7 @@ Vectispire un serveur à lui là où c'est possible.
 |---|---|---|
 | **Le volume de la base** | les écritures échouent ; la base cesse de répondre ou les refuse → section [4.3](#43-base-injoignable-ou-migrations-en-échec), `/actuator/health` `DOWN`, 503/500 | MySQL, pas ce code |
 | **Le miroir d'audit** (`VECTISPIRE_AUDIT_MIRROR`, une ligne JSON par entrée, ouvert à chaque ajout) | l'entrée est **dans la table mais pas dans le fichier** : journal `an audit entry could not be mirrored` au niveau **error**, la requête réussit quand même ; la vérification de la chaîne montre ensuite l'entrée absente du miroir | `crates/vectispire-server/src/audit_mirror.rs` |
-| **Le répertoire temporaire** (les clones, les répertoires de travail du SBOM et du recensement sont sous `std::env::temp_dir()`) | les clones et analyses du worker intégré et de l'agent échouent | `crates/vectispire-scanning/src/clone.rs`, `dependencies.rs` |
+| **Le répertoire temporaire** (les clones, les répertoires de travail du SBOM et du recensement sont sous `std::env::temp_dir()` ; `TMPDIR` vaut `VECTISPIRE_WORK_DIR` dans la surcouche Compose, `/tmp` dans le chart) | les clones et analyses du worker intégré et de l'agent échouent | `crates/vectispire-scanning/src/clone.rs`, `dependencies.rs` |
 | **Le volume des signatures de clamd** (`vectispire_clamav_db`) | freshclam ne peut plus mettre à jour : les signatures vieillissent sans bruit ([4.2](#42-clamav-absent-ou-signatures-périmées)) | `docker-compose.yml` |
 | **Le disque du moteur de conteneurs** (images de scanners, 3 Go de base de vulnérabilités au premier usage) | les scans ne peuvent plus tirer ni lancer | `vectispire-rust/scripts/test-docker.sh` (commentaire) |
 
@@ -388,7 +373,7 @@ Vectispire un serveur à lui là où c'est possible.
 ```bash
 df -h                                          # sur l'hôte, et sur le point de montage de chaque volume
 docker system df                               # images, conteneurs, volumes
-docker compose exec control-plane df -h /tmp   # le répertoire des clones — le chart Helm lui donne un volume `tmp` de 1Gi (`tmpSize`)
+docker compose exec control-plane df -h /var/lib/vectispire/work   # le répertoire des clones (`VECTISPIRE_WORK_DIR`) ; avec Helm c'est `/tmp`, un volume de 1Gi (`tmpSize`)
 docker compose logs control-plane | grep -E 'could not be mirrored|No space left'
 ```
 
@@ -421,8 +406,7 @@ elle-même), ou le certificat du lien n'est pas de confiance (`VECTISPIRE_TLS_CA
 `VECTISPIRE_AGENT_RETRY_DELAY`.
 
 Un scan dont l'agent est mort retourne dans la file : la tâche `lease-reclaim` le remet ou le fait échouer une fois ses tentatives épuisées, et le battement de l'agent
-renouvelle le bail (`POST /api/v1/agent/jobs/{id}/heartbeat`, 409 si le bail a été repris). Si cette tâche boucle en panne ou est bloquée, **`/actuator/health` est
-`DOWN`** (section 2) : un scan coincé avec une sonde `DOWN` commence là.
+renouvelle le bail (`POST /api/v1/agent/jobs/{id}/heartbeat`, 409 si le bail a été repris). Si cette tâche boucle en panne, **la disponibilité (`/actuator/health`) est `DOWN`**, et si elle est bloquée la vivacité aussi (section 2) : un scan coincé avec une sonde `DOWN` commence là.
 
 **Confirmer.**
 
@@ -445,18 +429,10 @@ en échec transitoire : ils se remettent en file d'eux-mêmes.
 
 Rencontrés en écrivant cette page. Dans chacun, le code a raison.
 
-1. **Les sondes du chart Helm visent des routes que le plan de contrôle Rust ne sert pas.**
-   `deploy/helm/vectispire/templates/deployment.yaml` appelle `/actuator/health/liveness` et `/actuator/health/readiness` ; le routeur Rust n'enregistre que
-   `/actuator/health` et `/actuator/encryption` (`crates/vectispire-server/src/routes/mod.rs`). Ces chemins sont ceux du plan de contrôle Java (les sondes Spring Boot).
-   La tâche qui a commandé ce runbook nommait `/liveness` et `/readiness` ; ils n'existent pas non plus dans le code Rust. Le correctif côté Rust est dans
-   `vectispire-rust/TODO-develop.md` (sondes séparées) ; d'ici là, surchargez les sondes.
-2. **Aucun fichier Docker Compose n'existe pour Vectispire 2.** `vectispire-rust/docker-compose.rust.yml`, que nommait l'énoncé de cette page, n'est pas dans le dépôt.
-   Le `docker-compose.yml` de la racine fait tourner l'image Java 1.0.0-rc.1.
-3. **`docker-compose.yml` et le `values.yaml` du chart nomment encore les images Java** alors que certains de leurs commentaires (ClamAV, le délai d'arrêt) décrivent Vectispire 2.
-4. **`ENCRYPTION_KEY` n'est pas exigée par le démarrage Rust** — il avertit. `docker-compose.yml` la rend obligatoire (`:?`), règle plus sûre ; pour un démarrage Rust hors de ce
+1. **`ENCRYPTION_KEY` n'est pas exigée par le démarrage Rust** — il avertit. `docker-compose.yml` la rend obligatoire (`:?`), règle plus sûre ; pour un démarrage Rust hors de ce
    fichier, rien n'arrête une instance sans clé.
-5. **`VECTISPIRE_DB_URL` a une valeur par défaut** (`localhost:3306`) : une variable manquante devient une erreur de connexion plutôt qu'une erreur de configuration.
-6. **La taille du pool est fixée à 16** (`config.rs` : `database_connections: 16`) — je n'ai trouvé aucune variable d'environnement pour elle, bien que la TODO range « pool SQL »
+2. **`VECTISPIRE_DB_URL` a une valeur par défaut** (`localhost:3306`, celle de Java) : une variable manquante devient une erreur de connexion plutôt qu'une erreur de configuration.
+3. **La taille du pool est fixée à 16** (`config.rs` : `database_connections: 16`) — je n'ai trouvé aucune variable d'environnement pour elle, bien que la TODO range « pool SQL »
    parmi les métriques à écrire.
-7. **Pas d'endpoint de métriques.** La seule introspection est `/actuator/health` (et `/actuator/encryption`, administrateur seul) ; `vectispire-rust/TODO-develop.md` range les
+4. **Pas d'endpoint de métriques.** La seule introspection est les trois sondes et `/actuator/encryption` (administrateur seul) ; `vectispire-rust/TODO-develop.md` range les
    métriques Prometheus parmi ce qui n'est pas fait.
