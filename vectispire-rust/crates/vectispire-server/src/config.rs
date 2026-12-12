@@ -38,6 +38,7 @@ impl std::fmt::Debug for ConfigError {
 pub struct Config {
     pub listen: SocketAddr,
     pub database_url: String,
+    /// `VECTISPIRE_DB_POOL_SIZE`: the serving pool's connections, 16 by default ([`pool_size`]).
     pub database_connections: u32,
     /// `VECTISPIRE_DB_STATEMENT_TIMEOUT`: the longest one statement of the serving pool may run (the request
     /// deadline, `VECTISPIRE_REQUEST_TIMEOUT`, by default; `0` none). Never applied to the migrations, which run on
@@ -164,10 +165,11 @@ impl Config {
             .unwrap_or(3180);
 
         let database_url = database_url(env, read_file)?;
-        let outbound = outbound_settings(env, &configured_database(env))?;
+        let outbound = outbound_settings(env, &configured_database(env)?)?;
 
         let keys = encryption_keys(&secret)?;
         let vault = vault_settings(env, &secret, read_file)?;
+        sealing_custody(env, &keys, vault.as_ref())?;
 
         let bootstrap = match (
             env("VECTISPIRE_BOOTSTRAP_USERNAME").map(|u| u.trim().to_owned()),
@@ -183,7 +185,7 @@ impl Config {
         Ok(Self {
             listen: SocketAddr::from(([0, 0, 0, 0], port)),
             database_url,
-            database_connections: 16,
+            database_connections: pool_size(env)?,
             database_statement_timeout: statement_timeout(env, pipeline.deadline)?,
             pipeline,
             keys,
@@ -250,9 +252,55 @@ impl Config {
     }
 }
 
-/// `VECTISPIRE_DB_URL` as written, Java's default when unset.
-fn configured_database(env: &dyn Fn(&str) -> Option<String>) -> String {
-    env("VECTISPIRE_DB_URL").unwrap_or_else(|| "jdbc:mysql://localhost:3306/vectispire".to_owned())
+/// `VECTISPIRE_DB_URL` as written. **Required**: Java fell back on `jdbc:mysql://localhost:3306/vectispire`, and
+/// so did this port — a container started without the variable then spent its start retrying a database that
+/// is never on its own loopback, and the log said "connection refused" where the cause was a missing setting.
+/// Every shipped deployment names it (the compose, the chart, the image test, the drills).
+///
+/// # Errors
+/// [`ConfigError::Invalid`] naming the variable, when it is unset or blank.
+fn configured_database(env: &dyn Fn(&str) -> Option<String>) -> Result<String, ConfigError> {
+    env(DB_URL)
+        .filter(|url| !url.chars().all(is_java_whitespace))
+        .ok_or_else(|| ConfigError::Invalid {
+            name: DB_URL,
+            reason: "is not set: name the database, e.g. jdbc:mysql://db:3306/vectispire, with VECTISPIRE_DB_USER and VECTISPIRE_DB_PASSWORD (or VECTISPIRE_DB_PASSWORD_FILE)".to_owned(),
+        })
+}
+
+const DB_URL: &str = "VECTISPIRE_DB_URL";
+
+/// The serving pool's default size — what it was before the variable existed.
+pub const DEFAULT_POOL_SIZE: u32 = 16;
+/// The largest pool accepted. A server's own ceiling is far below it (MySQL's `max_connections` is 151 by default,
+/// PostgreSQL's 100) and every instance takes its pool *plus* the migrations' two: a value above this is a typo
+/// (a missing separator, a byte count), not a sizing.
+pub const MAX_POOL_SIZE: u32 = 1000;
+
+/// `VECTISPIRE_DB_POOL_SIZE`: how many connections the serving pool holds at most; [`DEFAULT_POOL_SIZE`] unset.
+/// The pool was fixed at sixteen, so an estate whose requests and nineteen jobs queued on it (503 after ten
+/// seconds without a free connection) could only be helped by a rebuild, and one sharing a small server could not
+/// shrink it. **0 and anything above [`MAX_POOL_SIZE`] stop the start**: a pool of none answers every request 503,
+/// and a size the server refuses fails at the first busy hour, not at the start where the operator is watching.
+///
+/// # Errors
+/// [`ConfigError::Invalid`] naming the variable.
+pub fn pool_size(env: &dyn Fn(&str) -> Option<String>) -> Result<u32, ConfigError> {
+    const NAME: &str = "VECTISPIRE_DB_POOL_SIZE";
+    let Some(written) = env(NAME) else {
+        return Ok(DEFAULT_POOL_SIZE);
+    };
+    written
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|size| (1..=MAX_POOL_SIZE).contains(size))
+        .ok_or_else(|| ConfigError::Invalid {
+            name: NAME,
+            reason: format!(
+                "{written:?} is not a number of connections from 1 to {MAX_POOL_SIZE} (unset: {DEFAULT_POOL_SIZE})"
+            ),
+        })
 }
 
 /// The URL sqlx connects with: `VECTISPIRE_DB_URL`, `VECTISPIRE_DB_USER` and `VECTISPIRE_DB_PASSWORD`, the TLS
@@ -265,7 +313,7 @@ pub fn database_url(
     env: &dyn Fn(&str) -> Option<String>,
     read_file: &dyn Fn(&str) -> Option<String>,
 ) -> Result<String, ConfigError> {
-    let configured_database = configured_database(env);
+    let configured_database = configured_database(env)?;
     let user = env("VECTISPIRE_DB_USER").unwrap_or_else(|| "vectispire".to_owned());
     let password = read_secret("VECTISPIRE_DB_PASSWORD", env, read_file).unwrap_or_default();
     let ssl_mode = env("VECTISPIRE_DB_SSL_MODE");
@@ -832,6 +880,49 @@ pub fn encryption_keys(secret: &dyn Fn(&str) -> Option<String>) -> Result<Keyrin
     Ok(Keyring::new(current, previous))
 }
 
+/// **A start that serves needs a key that seals**: `ENCRYPTION_KEY`, or Vault Transit
+/// (`VECTISPIRE_ENCRYPTION_KMS_TYPE=vault`), which seals in its place.
+///
+/// Without either the start went on with a warning, and every route that stores a secret — a deployment key, a
+/// forge token, a second factor, the document signing key — answered `encryption-key-missing` for as long as
+/// nobody read the log; the shipped compose already refused to start without the key, so the binary was the
+/// one place the omission passed. An empty value (`ENCRYPTION_KEY=`, an empty file) is the same omission, and a
+/// `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS` alone opens the old values but seals none: refused too.
+///
+/// **The one start without `ENCRYPTION_KEY` is under Vault**, legitimate and said in the log by `main`: Transit
+/// seals, and the local keys, when set, only open what they sealed before the move. The subcommands are not held
+/// to this: `vectispire migrate` opens with whatever keys it is given and seals nothing new under a key it lacks,
+/// `upgrade-schema` and `reset-second-factor` read the database settings only, `probe` the port.
+///
+/// # Errors
+/// [`ConfigError::Invalid`] naming `ENCRYPTION_KEY`, with the command that generates one.
+pub fn sealing_custody(
+    env: &dyn Fn(&str) -> Option<String>,
+    keys: &Keyring,
+    vault: Option<&crate::kms::VaultSettings>,
+) -> Result<(), ConfigError> {
+    if keys.current().is_some() || vault.is_some() {
+        return Ok(());
+    }
+    const HOW: &str = "generate one with `openssl rand -base64 32` and set it (or ENCRYPTION_KEY_FILE, or the file \
+        /run/secrets/ENCRYPTION_KEY), or seal with Vault Transit (VECTISPIRE_ENCRYPTION_KMS_TYPE=vault). Without a \
+        key that seals, no secret can be stored";
+    let named_file = env("ENCRYPTION_KEY_FILE").filter(|path| !path.is_empty());
+    let why = if env("ENCRYPTION_KEY").is_some() {
+        "is empty".to_owned()
+    } else if let Some(path) = named_file {
+        format!("ENCRYPTION_KEY_FILE names {path:?}, which cannot be read or is empty")
+    } else if !keys.is_empty() {
+        "is not set: VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS only open what they sealed, they seal nothing".to_owned()
+    } else {
+        "is not set".to_owned()
+    };
+    Err(ConfigError::Invalid {
+        name: "ENCRYPTION_KEY",
+        reason: format!("{why}: {HOW}"),
+    })
+}
+
 /// `vectispire.encryption.kms-type` and `vault-*` (Java's `EncryptionProperties`, under the names Spring's
 /// relaxed binding reads them from). Unset, blank or `local`: no Vault. `vault`: the endpoint and the token are
 /// required — **the start stops without them**, never falling back to the local key (Java's refusal) — and the
@@ -1065,7 +1156,20 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
 
+    /// A key in the recommended form: 32 bytes, base64.
+    const KEY: &str = "QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=";
+    const LOCAL_DB: &str = "jdbc:mysql://localhost:3306/vectispire";
+
+    /// The configuration with what every start requires — a database and a key — unless the test names its own.
     fn config(vars: &[(&str, &str)], files: &[(&str, &str)]) -> Result<Config, ConfigError> {
+        let mut with_required = vec![("VECTISPIRE_DB_URL", LOCAL_DB), ("ENCRYPTION_KEY", KEY)];
+        with_required.retain(|(name, _)| !vars.iter().any(|(n, _)| n == name));
+        with_required.extend_from_slice(vars);
+        bare_config(&with_required, files)
+    }
+
+    /// The configuration from exactly these variables and files.
+    fn bare_config(vars: &[(&str, &str)], files: &[(&str, &str)]) -> Result<Config, ConfigError> {
         let vars: HashMap<String, String> = vars
             .iter()
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
@@ -1437,7 +1541,181 @@ mod tests {
             "mysql://v:p%40ss%3Aw%2Frd@db:3306/vectispire?ssl-mode=DISABLED"
         );
         assert_eq!(c.listen.port(), 3180);
-        assert!(c.keys.is_empty());
+        assert_eq!(c.database_connections, DEFAULT_POOL_SIZE);
+    }
+
+    /// `VECTISPIRE_DB_URL` is required: no `localhost:3306` the container never has.
+    #[test]
+    fn the_database_url_is_required() {
+        for absent in [
+            &[][..],
+            &[("VECTISPIRE_DB_URL", "")][..],
+            &[("VECTISPIRE_DB_URL", " \t")][..],
+        ] {
+            let mut vars = vec![("ENCRYPTION_KEY", KEY)];
+            vars.extend_from_slice(absent);
+            match bare_config(&vars, &[]) {
+                Err(ConfigError::Invalid {
+                    name: "VECTISPIRE_DB_URL",
+                    reason,
+                }) => assert!(
+                    reason.starts_with("is not set: name the database"),
+                    "{reason}"
+                ),
+                other => panic!("{absent:?}: {other:?}"),
+            }
+            // What `vectispire upgrade-schema` and `reset-second-factor` read refuses it the same way.
+            let only = |name: &str| {
+                absent
+                    .iter()
+                    .find(|(n, _)| *n == name)
+                    .map(|(_, v)| (*v).to_owned())
+            };
+            assert!(matches!(
+                database_url(&only, &|_| None),
+                Err(ConfigError::Invalid {
+                    name: "VECTISPIRE_DB_URL",
+                    ..
+                })
+            ));
+        }
+        // Malformed: refused by the URL's own reading, naming the variable.
+        assert!(matches!(
+            bare_config(
+                &[("ENCRYPTION_KEY", KEY), ("VECTISPIRE_DB_URL", "localhost")],
+                &[]
+            ),
+            Err(ConfigError::Invalid {
+                name: "VECTISPIRE_DB_URL",
+                ..
+            })
+        ));
+        let named = bare_config(
+            &[
+                ("ENCRYPTION_KEY", KEY),
+                ("VECTISPIRE_DB_URL", "jdbc:mysql://db:3306/v"),
+            ],
+            &[],
+        )
+        .expect("valid");
+        assert!(
+            named
+                .database_url
+                .starts_with("mysql://vectispire:@db:3306/v"),
+            "{}",
+            named.database_url
+        );
+    }
+
+    /// `VECTISPIRE_DB_POOL_SIZE`: 16 unset, refused at 0, above the ceiling and when it is no number.
+    #[test]
+    fn the_pool_size_is_read_and_bounded() {
+        let size = |value: &str| {
+            config(&[("VECTISPIRE_DB_POOL_SIZE", value)], &[]).map(|c| c.database_connections)
+        };
+        assert_eq!(config(&[], &[]).expect("valid").database_connections, 16);
+        assert_eq!(size("1").ok(), Some(1));
+        assert_eq!(size(" 48 ").ok(), Some(48));
+        assert_eq!(size("1000").ok(), Some(1000));
+        for refused in ["", "  ", "0", "1001", "-4", "16k", "4294967296", "sixteen"] {
+            match size(refused) {
+                Err(ConfigError::Invalid {
+                    name: "VECTISPIRE_DB_POOL_SIZE",
+                    reason,
+                }) => assert!(reason.contains("from 1 to 1000"), "{reason}"),
+                other => panic!("{refused:?}: {other:?}"),
+            }
+        }
+    }
+
+    /// A start that serves needs a key that seals: `ENCRYPTION_KEY`, or Vault in its place.
+    #[test]
+    fn a_start_without_a_key_that_seals_is_refused() {
+        let db = ("VECTISPIRE_DB_URL", LOCAL_DB);
+        let refusal = |vars: &[(&str, &str)], files: &[(&str, &str)]| {
+            let mut with_db = vec![db];
+            with_db.extend_from_slice(vars);
+            match bare_config(&with_db, files) {
+                Err(ConfigError::Invalid {
+                    name: "ENCRYPTION_KEY",
+                    reason,
+                }) => reason,
+                other => panic!("{vars:?}: {other:?}"),
+            }
+        };
+        let how = "generate one with `openssl rand -base64 32`";
+        let absent = refusal(&[], &[]);
+        assert!(absent.starts_with("is not set: generate one"), "{absent}");
+        for empty in ["", "   "] {
+            let reason = refusal(&[("ENCRYPTION_KEY", empty)], &[]);
+            assert!(
+                reason.starts_with("is empty: ") && reason.contains(how),
+                "{reason}"
+            );
+        }
+        let unreadable = refusal(&[("ENCRYPTION_KEY_FILE", "/run/keys/absent")], &[]);
+        assert!(
+            unreadable.starts_with("ENCRYPTION_KEY_FILE names \"/run/keys/absent\"")
+                && unreadable.contains(how),
+            "{unreadable}"
+        );
+        let empty_file = refusal(
+            &[("ENCRYPTION_KEY_FILE", "/run/keys/k")],
+            &[("/run/keys/k", "\n")],
+        );
+        assert!(
+            empty_file.starts_with("ENCRYPTION_KEY_FILE names"),
+            "{empty_file}"
+        );
+        let only_previous = refusal(&[("VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS", KEY)], &[]);
+        assert!(
+            only_previous.contains("they seal nothing") && only_previous.contains(how),
+            "{only_previous}"
+        );
+        // Malformed: a placeholder or a short passphrase, refused for what it is.
+        for malformed in ["CHANGE_ME_generate_with_openssl_rand", "hunter2"] {
+            let reason = refusal(&[("ENCRYPTION_KEY", malformed)], &[]);
+            assert!(!reason.contains(malformed), "never quoted: {reason}");
+            assert!(!reason.starts_with("is "), "{reason}");
+        }
+
+        // Valid: the variable, its file, the compose's secret.
+        let current = |vars: &[(&str, &str)], files: &[(&str, &str)]| {
+            let mut with_db = vec![db];
+            with_db.extend_from_slice(vars);
+            bare_config(&with_db, files).map(|c| c.keys.current().is_some())
+        };
+        assert_eq!(current(&[("ENCRYPTION_KEY", KEY)], &[]).ok(), Some(true));
+        assert_eq!(
+            current(
+                &[("ENCRYPTION_KEY_FILE", "/run/keys/k")],
+                &[("/run/keys/k", &format!("{KEY}\n"))]
+            )
+            .ok(),
+            Some(true)
+        );
+        assert_eq!(
+            current(&[], &[("/run/secrets/ENCRYPTION_KEY", KEY)]).ok(),
+            Some(true)
+        );
+
+        // The one start without it: Vault seals, the previous local keys only open.
+        let vault = [
+            ("VECTISPIRE_ENCRYPTION_KMS_TYPE", "vault"),
+            (
+                "VECTISPIRE_ENCRYPTION_VAULT_ENDPOINT",
+                "https://vault.internal:8200",
+            ),
+            ("VECTISPIRE_ENCRYPTION_VAULT_TOKEN", "hvs.secret"),
+        ];
+        assert_eq!(current(&vault, &[]).ok(), Some(false));
+        let mut with_previous = vault.to_vec();
+        with_previous.push(("VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS", KEY));
+        let keys = bare_config(&[&[db][..], &with_previous].concat(), &[])
+            .expect("valid")
+            .keys;
+        assert!(keys.current().is_none());
+        assert_eq!(keys.readers().count(), 1);
     }
 
     /// The database's TLS beside its URL: `VECTISPIRE_DB_SSL_MODE` and `VECTISPIRE_DB_SSL_ROOT_CERT` reach the
@@ -1484,11 +1762,21 @@ mod tests {
     fn a_previous_key_is_never_the_sealing_one() {
         let current = "Q".repeat(43) + "=";
         let previous = "P".repeat(43) + "=";
-        let only_previous = config(
-            &[(
-                "VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS",
-                &format!(" {previous} ,"),
-            )],
+        // Under Vault, the one custody that starts without `ENCRYPTION_KEY`.
+        let only_previous = bare_config(
+            &[
+                ("VECTISPIRE_DB_URL", LOCAL_DB),
+                ("VECTISPIRE_ENCRYPTION_KMS_TYPE", "vault"),
+                (
+                    "VECTISPIRE_ENCRYPTION_VAULT_ENDPOINT",
+                    "https://vault.internal:8200",
+                ),
+                ("VECTISPIRE_ENCRYPTION_VAULT_TOKEN", "hvs.secret"),
+                (
+                    "VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS",
+                    &format!(" {previous} ,"),
+                ),
+            ],
             &[],
         )
         .expect("valid")
@@ -1585,7 +1873,7 @@ mod tests {
                 "localhost:3306 the database",
                 "localhost:33060 the database"
             ],
-            "the default database, no daemon over the network, no cluster"
+            "the database alone, no daemon over the network, no cluster"
         );
         assert!(!defaults.outbound.git_hosts.restricts());
     }

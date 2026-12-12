@@ -160,8 +160,17 @@ none is found later in production:
   `VECTISPIRE_OIDC_REALM_CONTROLS_USERNAMES=true`: set it only when the realm's administrators alone set
   usernames (no self-registration, no user editing their own). Accounts already bound to their subject are
   not affected.
-- **Only `ENCRYPTION_KEY` seals.** With it unset and `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS` set, the previous
-  keys open what they sealed, but no secret can be saved until `ENCRYPTION_KEY` is set.
+- **`ENCRYPTION_KEY` is required to serve.** Unset, empty, or named by an `ENCRYPTION_KEY_FILE` that cannot be
+  read, the start stops (generate one with `openssl rand -base64 32`); Java started and refused every secret.
+  The one start without it is under Vault Transit (`VECTISPIRE_ENCRYPTION_KMS_TYPE=vault`), which seals in its
+  place. **Only `ENCRYPTION_KEY` seals**: `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS` open what they sealed, never more,
+  so they alone do not start it either. `vectispire migrate`, `upgrade-schema`, `reset-second-factor` and `probe`
+  are not held to this.
+- **`VECTISPIRE_DB_URL` is required.** Java fell back on `jdbc:mysql://localhost:3306/vectispire`; Vectispire 2
+  stops the start, and so do `upgrade-schema` and `reset-second-factor`.
+- **The pool is `VECTISPIRE_DB_POOL_SIZE`** — sixteen connections unless it says otherwise, from 1 to 1,000;
+  Hikari's `maximum-pool-size` is not read. Each instance also opens two at its start for the migrations: keep
+  instances × (pool + 2) under the server's `max_connections`.
 - **No JVM trust store.** `-Djavax.net.ssl.trustStore` (in `JAVA_TOOL_OPTIONS` or `JDK_JAVA_OPTIONS`), a CA
   imported into the JVM's `cacerts`, and the Helm chart's `trustStore` values are not read. See below.
 
