@@ -1,0 +1,17 @@
+# Values a migration rewrites on purpose, read by scripts/upgrade-drill.sh (the Rust drill; Java's list is
+# ci/upgrade/accepted-rewrites.txt).
+#
+# The drill writes data through the previous control plane's API, upgrades, and fails on any field that does not read
+# back the same. A migration that changes a value deliberately — a backfill, a new default applied to existing rows —
+# is declared here, one line per field the drill reads, four fields separated by " | ":
+#
+#   <from> | <field path, as the drill prints it> | <migration> | <why the new value is right>
+#
+# `<from>` is what the drill starts from, as it prints it: the release tag (`v2.0.0`) or, before the first v2
+# release, the fallback commit's twelve-digit abbreviation. For instance:
+#
+#   v2.0.0 | repositories[12].scanIntervalMinutes | V7 | the interval moves from hours to minutes, the value with it
+#
+# **The list only shrinks.** A line for another starting point fails the run, and so does a line no difference used:
+# once the next release carries the migration, there is nothing left to accept. It is empty at every release, and the
+# release notes name the rewrite.
