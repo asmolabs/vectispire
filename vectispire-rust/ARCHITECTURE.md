@@ -115,6 +115,34 @@ off, and the job fails unless that agent claims and completes a scan and reports
 the first `v2.*` release there is no previous agent: the job says so, in a notice and its summary, and passes
 explicitly.
 
+### The upgrade drill: the previous release's data, read back by this commit (12/12/2026)
+
+The migrations are tested on an empty schema (`test-databases.sh`); an installation never meets one. **The upgrade
+drill does what an operator does** (`scripts/upgrade-drill.sh`, the `upgrade-drill` job of `rust.yml`; Java's
+`scripts/upgrade-drill.sh` is the model): the previous control plane migrates an empty MySQL 9.4 or PostgreSQL 17,
+writes through its API — the bootstrap password rotated, a second account, a solution and a project, a repository
+holding a sealed HTTPS token and an image, an SSH key, the webhook secret, two settings, a read key and an
+integration key, a SARIF source and a report imported with that key, a queued scan, two triage decisions, a declared
+CRA control —, is stopped, and this commit's image starts on the same database: its migrations, then health. Every
+list and detail read before is read again with the session the old release issued, and compared field by field
+(`scripts/upgrade_drill_compare.py`, its tests beside it): lists by their elements' identity, a member or an element
+the new release adds allowed — the API is additive —, one that changed or vanished a failure unless
+`upgrade/accepted-rewrites.txt` declares it for that starting point, with the migration and why. The sealed values
+must still read `current`, both passwords and both keys must still work, the same SARIF report imported again must
+create nothing (the fingerprints held), the audit chain must verify with no entry lost, and a repository created
+after must get the next id.
+
+**Where it starts from**: the newest `v2.*` release by digest, verified with cosign against `release-rust.yml`
+(`scripts/release-image.sh`). **Before the first one, an explicit fallback**, said on the output, as a warning and
+in the job's summary: the image built at the parent of the newest commit that changed `schema/`, so the newest
+migration runs on rows — or `FROM_COMMIT`, `FROM_IMAGE` (refused unless its `vectispire.commit` label names that
+commit). Never a silent pass. The job runs on the pushes and pull requests that changed the schema, the storage
+crate, the drill or the workflow — Rust has no nightly, a schedule fires only from the default branch — and a run
+with nothing to check says so.
+
+Run from 4c192d585 (schema V5) to eaed91ded (V6, `audit_erasure`, applied on rows) on 12/12/2026, on MySQL 9.4 and
+PostgreSQL 17: 1,403 values identical; a value altered in the database between the two images is caught.
+
 ## The switch: a Java database becomes a Rust database (decided 06/12, made concrete 08/12/2026)
 
 **The requirement is the user's, and it is absolute: a Java installation's database migrates to a Rust

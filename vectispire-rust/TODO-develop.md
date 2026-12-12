@@ -221,8 +221,16 @@ exacts de PwC**, qui disent par où commencer.
       de la release précédente contre le plan de contrôle du commit. *(12/12 : `agent::served` → `Contract` ou
       `Refusal`, vérifié au hello et à la réclamation ; `scripts/previous-agent.sh`, qui passe explicitement tant
       qu'aucune `v2.*` n'est publiée — ARCHITECTURE.md, « The agent's contract is a range ».)*
-- [ ] Un exercice de montée de version Rust → Rust (2.0 → commit courant) : données écrites par l'API,
-      relues champ par champ après migration — l'équivalent de `upgrade-drill.sh`.
+- [x] Un exercice de montée de version Rust → Rust (12/12/2026) : `scripts/upgrade-drill.sh`, job `upgrade-drill` de
+      `rust.yml` (MySQL et PostgreSQL, sur les poussées qui touchent le schéma, le crate de stockage ou l'exercice). La
+      version précédente écrit par l'API — comptes et seconds facteurs, solution et projet, dépôt et image, secrets
+      scellés, clés, source et import SARIF (ses issues), scan en file, triage, déclaration CRA, journal d'audit —,
+      l'image du commit démarre sur la même base (migrations puis santé) et relit chaque champ
+      (`scripts/upgrade_drill_compare.py`, ses tests) ; une différence non déclarée dans
+      `upgrade/accepted-rewrites.txt` échoue. Part de la dernière `v2.*` par digest vérifiée par cosign ; sans release,
+      d'un repli dit à voix haute : le parent du dernier commit qui a changé le schéma. Lancé le 12/12 de 4c192d585
+      (V5) à eaed91ded (V6 `audit_erasure` appliquée sur des lignes) : 1 403 valeurs identiques, sur MySQL 9.4 et
+      PostgreSQL 17 ; une valeur altérée en base entre les deux images est bien rattrapée.
 
 **La bascule réelle**
 - [ ] Une répétition de `vectispire migrate` sur une **copie d'une vraie base Java** de production : durée,

@@ -120,6 +120,11 @@ transient failure, which puts it back in the queue at once (`values.yaml`, `agen
 
 **Upgrading** a version: stop every instance, run `vectispire upgrade-schema` with the owner's account, start
 the instances ([`SWITCH_TO_RUST.md`](SWITCH_TO_RUST.md#database-accounts-and-their-privileges)).
+That path is drilled before a release goes out: `vectispire-rust/scripts/upgrade-drill.sh` (the `upgrade-drill` job of
+`.github/workflows/rust.yml`) has the previous release write accounts, targets, sealed secrets, keys, imported
+issues, triage decisions and audit entries through its API, starts the new image on the same database, and fails
+on any field that does not read back the same — unless `vectispire-rust/upgrade/accepted-rewrites.txt` declares
+the migration that rewrites it, which the release notes then name.
 
 ## 2. The probes
 

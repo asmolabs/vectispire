@@ -619,3 +619,66 @@ jobs:
         run: docker build -f vectispire-rust/Dockerfile -t vectispire-rust:previous-agent .
       - name: the previous release's agent claims and completes a scan
         run: ./vectispire-rust/scripts/previous-agent.sh vectispire-rust:previous-agent
+
+  # **The upgrade drill** (Java's `upgrade` in nightly.yml, for Vectispire 2): the previous control plane writes data
+  # through its API — accounts, a solution and a project, targets, sealed secrets, keys, a SARIF import and its issues,
+  # a queued scan, triage decisions, a declared control, the audit trail —, this commit's image starts on the same
+  # database, migrates it, becomes healthy and reads every field back unchanged, unless
+  # vectispire-rust/upgrade/accepted-rewrites.txt declares the migration that rewrites it
+  # (vectispire-rust/scripts/upgrade-drill.sh). It starts from the newest `v2.*` release by digest, verified with
+  # cosign against `release-rust.yml`'s identity; **before the first one, from an explicit fallback** — the image
+  # built at the parent of the newest commit that changed the schema, which the run names in a warning and in the
+  # job's summary.
+  #
+  # **On the pushes and pull requests that moved its ground**: the schema, the storage crate that reads it, the drill
+  # itself or this file. Rust has no nightly — a scheduled workflow runs from the default branch only, where this file
+  # does not live — and the job builds two images, so it does not run on every push; a run that has nothing to check
+  # says so in its summary and passes, never skipped by a condition that would read as nothing at all. A range that
+  # cannot be resolved (a force push, a new branch) counts as moved. The other ground — a reader in the server that no
+  # longer understands a stored value — is the reason the fallback starts one schema back rather than at HEAD's.
+  upgrade-drill:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [mysql, postgresql]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The tags and the history: the release, or the fallback's commit, is found in them.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: the comparison's own tests
+        working-directory: vectispire-rust/scripts
+        run: python3 -m unittest -v test_upgrade_drill_compare
+      - name: did the drill's ground move
+        id: ground
+        env:
+          BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          paths=(vectispire-rust/crates/vectispire-storage vectispire-rust/upgrade
+                 vectispire-rust/scripts/upgrade-drill.sh vectispire-rust/scripts/upgrade_drill_compare.py
+                 .github/workflows/rust.yml scripts/release-image.sh)
+          if [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2> /dev/null \
+             || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then
+            echo "the range cannot be resolved: counted as moved"
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet "$BEFORE" HEAD -- "${paths[@]}"; then
+            said="Nothing the upgrade drill reads changed since ${BEFORE:0:12} (the schema, the storage crate, the drill, this workflow): not run."
+            echo "::notice title=upgrade-drill::$said"
+            printf '### upgrade-drill (%s)\n\n%s\n' "$ENGINE" "$said" >> "$GITHUB_STEP_SUMMARY"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            git diff --stat "$BEFORE" HEAD -- "${paths[@]}"
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: this commit's control plane image
+        if: steps.ground.outputs.run == 'true'
+        run: docker build -f vectispire-rust/Dockerfile -t vectispire-rust:upgrade-drill .
+      - name: the previous control plane's data, read back after the upgrade on ${{ matrix.engine }}
+        if: steps.ground.outputs.run == 'true'
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: ./vectispire-rust/scripts/upgrade-drill.sh vectispire-rust:upgrade-drill

@@ -117,6 +117,12 @@ jusqu'à `VECTISPIRE_AGENT_DRAIN_TIMEOUT` et déclare chacun de ceux qui restent
 
 **Monter de version** : arrêtez toutes les instances, lancez `vectispire upgrade-schema` avec le compte propriétaire, démarrez les
 instances ([`SWITCH_TO_RUST.fr.md`](SWITCH_TO_RUST.fr.md)).
+Ce chemin est exercé avant chaque version : `vectispire-rust/scripts/upgrade-drill.sh` (le job `upgrade-drill` de
+`.github/workflows/rust.yml`) fait écrire par la version précédente, à travers son API, des comptes, des cibles, des
+secrets scellés, des clés, des issues importées, des décisions de triage et des entrées d'audit, démarre la nouvelle
+image sur la même base, et échoue sur tout champ qui ne se relit pas à l'identique — sauf si
+`vectispire-rust/upgrade/accepted-rewrites.txt` déclare la migration qui le réécrit, que les notes de version
+nomment alors.
 
 ## 2. Les sondes
 
