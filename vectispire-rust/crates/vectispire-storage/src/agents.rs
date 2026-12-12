@@ -24,6 +24,9 @@ pub struct Agent {
     pub executors: Option<Executors>,
     /// The X25519 key the agent announced and its pinned key vouched for: what credentials are sealed for.
     pub sealing_public_key: Option<String>,
+    /// The contract its last hello announced, as written; `None` before its first hello. A claim is
+    /// checked against it, since a claim announces nothing.
+    pub contract_version: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -38,6 +41,7 @@ struct AgentRow {
     labels: Option<String>,
     executors: Option<String>,
     sealing_public_key: Option<String>,
+    contract_version: Option<String>,
 }
 
 impl TryFrom<AgentRow> for Agent {
@@ -58,6 +62,7 @@ impl TryFrom<AgentRow> for Agent {
             labels: agent::labels(row.labels.as_deref()),
             executors: Executors::read(row.executors.as_deref()),
             sealing_public_key: row.sealing_public_key.filter(|k| !k.trim().is_empty()),
+            contract_version: row.contract_version,
         })
     }
 }
@@ -135,7 +140,7 @@ async fn mark_key_used_once(db: &Database, key_id: &str, at: Instant) -> Result<
 pub async fn agent_for_key(db: &Database, key_id: &str) -> Result<Option<Agent>> {
     let row: Option<AgentRow> = on!(db, |pool, engine| {
         let sql = format!(
-            "select id, name, {} as enabled, max_concurrent, credentials_mode, signing_public_key, last_seen_at, labels, executors, sealing_public_key
+            "select id, name, {} as enabled, max_concurrent, credentials_mode, signing_public_key, last_seen_at, labels, executors, sealing_public_key, contract_version
                from t_agent where api_key_id = ?",
             engine.flag("enabled")
         );

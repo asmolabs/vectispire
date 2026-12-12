@@ -201,8 +201,10 @@ exacts de PwC**, qui disent par où commencer.
 **Ne pas casser les clients après la 2.0.0**
 - [ ] Un contrat OpenAPI de l'API Rust, généré depuis le code et publié, et un job `api-compat` contre le
       dernier tag `v2.*` (Java avait les deux ; Rust a ses propres contrats et aucun garde-fou).
-- [ ] Le contrat de l'agent en plage (le plus ancien servi, le courant), et un job `previous-agent` : l'agent
-      de la release précédente contre le plan de contrôle du commit.
+- [x] Le contrat de l'agent en plage (le plus ancien servi, le courant), et un job `previous-agent` : l'agent
+      de la release précédente contre le plan de contrôle du commit. *(12/12 : `agent::served` → `Contract` ou
+      `Refusal`, vérifié au hello et à la réclamation ; `scripts/previous-agent.sh`, qui passe explicitement tant
+      qu'aucune `v2.*` n'est publiée — ARCHITECTURE.md, « The agent's contract is a range ».)*
 - [ ] Un exercice de montée de version Rust → Rust (2.0 → commit courant) : données écrites par l'API,
       relues champ par champ après migration — l'équivalent de `upgrade-drill.sh`.
 

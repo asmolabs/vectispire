@@ -26,6 +26,51 @@ Today the routes and the stored values are still Java's — proven so by `contra
 of where 2.0.0 started. **Changing one is now allowed and must be deliberate**: say why in "Differences
 with Java", update its test, and, for a stored value, say how the migration converts it.
 
+### The agent's contract is a range, and a break takes two releases (12/12/2026)
+
+**A 2.Y control plane serves the agent of 2.Y and the agent of 2.(Y-1)** — decision 0043 §2, applied again
+between Rust releases. So `vectispire_domain::agent` holds a range, `OLDEST_SERVED..=CURRENT` (`SERVED`), and
+never a single number: an installation upgrades its control plane first, and its agents keep working until
+they are upgraded in turn.
+
+**The agent announces its number at its hello** (`contract_version`, `agent::CURRENT` of the tree it was built
+from), and the control plane records it on the agent's row. `agent::served` reads it strictly and answers a
+`Contract` or a `Refusal`:
+
+| Announced | Answer | At the hello | At a claim (`GET /api/v1/agent/jobs`) |
+|---|---|---|---|
+| inside the range | `Contract(n)` | 200, the number echoed and recorded | the task, in the form `n` reads |
+| below `OLDEST_SERVED` | `Refusal::Older` | 409 — "… Update the agent." | 409 — same remedy |
+| above `CURRENT` | `Refusal::Newer` | 409 — "… Upgrade the control plane first, then its agents." | 409 — same remedy |
+| absent, blank | `Refusal::Absent` | 409, shown as `"unknown"` — "Update the agent." | 409 — "never announced its contract … says hello before it claims work" |
+| not `[1-9][0-9]{0,8}` | `Refusal::Unreadable` | 409 — "Update the agent." | 409 — same remedy |
+
+**The claim checks again** because a claim announces nothing: an agent left running across an upgrade that
+raised `OLDEST_SERVED` said hello to the previous release and would otherwise be handed a form it cannot read.
+It is refused before anything is taken from the queue, so no scan is leased to it, and the agent treats that
+409 as it treats the hello's — `ProtocolError::ContractMismatch`, fatal: polling again would be refused again.
+(An agent of 2.0.0 reads that 409 as a failed claim and retries with its message logged; from the release that
+ships this, the agent stops.) A missing number is never read as the oldest served: "I do not know what this
+agent reads" is not "it reads the old form".
+
+**A change the previous agent would not understand is made in two releases** — a new envelope, a new mandatory
+field, a step the agent must now run, a task form changed:
+
+1. the first release raises `CURRENT`, keeps the old form beside the new, and hands each agent the one its
+   `Contract` reads (the claim is where the task's form is chosen; there is one form today);
+2. the next raises `OLDEST_SERVED` and deletes the old form.
+
+Never both in one release, and never the new form without the number — Java's 0.11.0 sealed credentials in an
+envelope 0.10 agents could not open and left the contract at 1, so the old agent was accepted, then failed on
+its work. An optional field an agent may ignore is not a break. `agent::tests` holds the range to at most two
+numbers (`CURRENT - OLDEST_SERVED <= 1`); **the `previous-agent` job decides which one a change is**
+(`.github/workflows/rust.yml`, `scripts/previous-agent.sh`): the newest `v2.*` release's agent image, by digest,
+verified with cosign against `release-rust.yml`'s identity at that tag (`scripts/release-image.sh` with
+`RELEASE_WORKFLOW=release-rust.yml`), runs against the control plane built at the commit, on MySQL, its worker
+off, and the job fails unless that agent claims and completes a scan and reports the release's version. Before
+the first `v2.*` release there is no previous agent: the job says so, in a notice and its summary, and passes
+explicitly.
+
 ## The switch: a Java database becomes a Rust database (decided 06/12, made concrete 08/12/2026)
 
 **The requirement is the user's, and it is absolute: a Java installation's database migrates to a Rust

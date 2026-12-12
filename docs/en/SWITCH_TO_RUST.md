@@ -201,6 +201,12 @@ certificates, trusted for its link to the control plane alone in place of the pu
 certificate, a lapsed CA or a plain-HTTP `VECTISPIRE_AGENT_URL` beside it stops the start. The clones it runs
 are `git`'s, which reads `SSL_CERT_FILE` and `SSL_CERT_DIR` for a forge behind a private CA.
 
+**Upgrading Vectispire 2 later: the control plane first, then the agents.** A 2.Y control plane serves the
+agents of 2.Y and of 2.(Y-1), so agents may follow at their own pace within one minor. An agent outside that
+range is refused at its hello, and at its next claim if it was left running across the upgrade, with a 409
+saying which side to update: "Update the agent." for an agent too old, "Upgrade the control plane first, then its
+agents." for an agent newer than its control plane. The refused agent stops rather than polling.
+
 ## 6. Going back
 
 Stop Vectispire 2 and its agent, restore the backup of step 2 (the Java database, its mirror), start the

@@ -2143,6 +2143,55 @@ impl App {
     }
 }
 
+/// A claim announces no contract: it is held to the one the agent's last hello recorded. An agent left
+/// running across an upgrade that dropped that contract is refused — 409, the fix named — before a
+/// scan is taken for it, and one served again claims again.
+#[tokio::test]
+async fn a_claim_is_refused_when_the_contract_its_hello_recorded_is_not_served() {
+    let app = App::new("agent_claim_contract").await;
+    let key = app.agent(AGENT, "edge-1", None).await;
+    let scan = app.image_scan("team/api", 10, None).await;
+    let recorded =
+        |value: &str| format!("update t_agent set contract_version = {value} where id = '{AGENT}'");
+
+    for (stored, fix) in [
+        (
+            "'99'",
+            "so no work is handed to it. Upgrade the control plane first, then its agents.",
+        ),
+        ("'0'", "so no work is handed to it. Update the agent."),
+        (
+            "null",
+            "it says hello before it claims work. Update the agent.",
+        ),
+    ] {
+        fixtures::execute(&app.db, &recorded(stored))
+            .await
+            .expect("contract");
+        let (status, limit, problem) = app.poll(&key, "0").await;
+        assert_eq!(status, StatusCode::CONFLICT, "{stored}: {problem}");
+        assert_eq!(problem["code"], "conflict", "{problem}");
+        let detail = problem["detail"].as_str().expect("detail");
+        assert!(detail.ends_with(fix), "{stored}: {detail}");
+        assert_eq!(limit, None, "refused before the answer is shaped");
+        assert_eq!(app.status_of(scan).await, "pending", "nothing taken for it");
+    }
+
+    // Its hello records a served number again, and the claim goes through.
+    let (status, _) = app
+        .send(
+            Method::POST,
+            "/api/v1/agent/hello",
+            &[("authorization", bearer(&key).as_str())],
+            br#"{"contract_version": "1"}"#,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, task) = app.poll(&key, "0").await;
+    assert_eq!(status, StatusCode::OK, "{task}");
+    assert_eq!(task["scanId"], scan);
+}
+
 #[tokio::test]
 async fn a_claim_hands_an_image_task_within_the_agent_s_limit() {
     let app = App::new("agent_claim").await;
