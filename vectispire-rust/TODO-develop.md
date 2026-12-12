@@ -213,8 +213,11 @@ exacts de PwC**, qui disent par où commencer.
       contre une vraie forge, l'agent Rust contre un plan de contrôle Java démarré.
 
 **Exploitation**
-- [ ] Des métriques (endpoint Prometheus : requêtes, latences, file des scans, agents, pool SQL) — il n'y a
-      aujourd'hui que `/actuator/health`.
+- [x] Des métriques (12/12/2026) : `GET /actuator/prometheus` (`server::metrics`), lu par le seul jeton
+      `VECTISPIRE_METRICS_SCRAPE_TOKEN[_FILE]` (noms de Java et montage du chart), jamais délesté ; requêtes par
+      gabarit de route, méthode et statut, histogramme des latences, requêtes en vol, pool SQL, `vectispire_scans_queued`
+      / `_running`, agents connus / activés / en ligne — absents, jamais zéro, si la base ne répond pas en 2 s.
+      Pourquoi un jeton et pas un port séparé : `ARCHITECTURE.md`, « Metrics ».
 - [ ] Des sondes séparées vivant / prêt pour Kubernetes (prêt = base joignable et migrations appliquées).
 - [ ] Sauvegarde et restauration : procédure documentée et exercice en CI (restaurer, démarrer, relire),
       y compris la clé de chiffrement — sans elle une sauvegarde est illisible.

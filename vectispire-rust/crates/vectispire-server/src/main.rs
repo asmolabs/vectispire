@@ -100,6 +100,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .signing(config.signing)
         .sign_on(sign_on)
+        .metrics_token(config.metrics_token)
         .sign_in_bucket(vectispire_server::sign_in_bucket::SignInBucket::new(
             config.sign_in_attempts.0,
             config.sign_in_attempts.1,
@@ -124,6 +125,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if state.access.trusted_proxies.none() {
         tracing::info!(
             "No trusted proxies configured — X-Forwarded-For is ignored. Set VECTISPIRE_TRUSTED_PROXIES when running behind a reverse proxy or a load balancer."
+        );
+    }
+    // Said, since the endpoint itself says nothing: it refuses everybody alike, configured or not.
+    if state.access.metrics_token.is_some() {
+        tracing::info!(
+            path = vectispire_server::metrics::PATH,
+            "metrics endpoint enabled"
+        );
+    } else {
+        tracing::info!(
+            "No metrics token configured (VECTISPIRE_METRICS_SCRAPE_TOKEN): the metrics endpoint refuses every request."
         );
     }
     match &state.audit_mirror {

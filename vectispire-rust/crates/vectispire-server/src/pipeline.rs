@@ -11,11 +11,14 @@
 //! 2. **The trace**: one span a request — method, matched route (never the raw path of an unmatched one),
 //!    request id, the caller once its credential is resolved (`crate::auth`), status and latency.
 //! 3. The security headers (`crate::headers`), on every answer below — a panic's and a deadline's included.
-//! 4. **A panic** is answered as a 500 problem with its correlation id; the cause goes to the log.
+//! 4. **The count** (`crate::metrics`): the request by method, route template and status, and its latency —
+//!    around everything below that may answer in the route's stead. Then **a panic**, answered as a 500 problem
+//!    with its correlation id; the cause goes to the log.
 //! 5. The client address and the bearer ceiling (`crate::client_address`, `crate::bearer_ceiling`).
 //! 6. **Load shedding**: at most [`PipelineSettings::max_in_flight`] requests at once; past it, 503 with
 //!    `Retry-After` at once rather than a queue that grows until every request times out. The health probe
-//!    is never shed: an overloaded instance is still alive. **The permit is the work's, not the answer's**: a
+//!    and the metrics (`crate::metrics`) are never shed: an overloaded instance is still alive, and its numbers
+//!    are wanted most then. **The permit is the work's, not the answer's**: a
 //!    detached change takes it into its task (8.), so a client that posts and disconnects, again and again,
 //!    is shed like any other once its abandoned changes fill the bound — before, the permit came back with
 //!    the dropped answer and the changes piled up behind it, unbounded.
@@ -153,6 +156,8 @@ pub struct Pipeline {
     settings: PipelineSettings,
     in_flight: Arc<Semaphore>,
     tasks: TaskTracker,
+    /// The requests answered, for the metrics endpoint ([`crate::metrics`]).
+    requests: Arc<crate::metrics::Requests>,
 }
 
 impl Default for Pipeline {
@@ -175,6 +180,7 @@ impl Pipeline {
             settings,
             in_flight: Arc::new(Semaphore::new(settings.max_in_flight.max(1))),
             tasks,
+            requests: Arc::default(),
         }
     }
 
@@ -189,6 +195,21 @@ impl Pipeline {
     pub fn detached_bound(&self, method: &Method, route: Option<&str>) -> Duration {
         self.deadline_of(method, route)
             .saturating_mul(DETACHED_FACTOR)
+    }
+
+    /// The requests answered since start, by route template and status.
+    #[must_use]
+    pub fn requests(&self) -> &crate::metrics::Requests {
+        &self.requests
+    }
+
+    /// The requests holding a load permit now — detached changes still running included.
+    #[must_use]
+    pub fn in_flight(&self) -> usize {
+        self.settings
+            .max_in_flight
+            .max(1)
+            .saturating_sub(self.in_flight.available_permits())
     }
 
     #[must_use]
@@ -233,6 +254,12 @@ pub fn layered(
         .layer(from_fn_with_state(pipeline.clone(), shed));
     guards(router)
         .layer(CatchPanicLayer::custom(panic_response))
+        // Outside the panic catcher, the load bound and the deadline: a request answered by any of them is counted
+        // with the status it was answered.
+        .layer(from_fn_with_state(
+            Arc::clone(&pipeline.requests),
+            crate::metrics::count,
+        ))
         .layer(from_fn(crate::headers::security_headers))
         .layer(from_fn(scope_request_id))
         .layer(
@@ -346,7 +373,12 @@ fn panic_response(payload: Box<dyn std::any::Any + Send + 'static>) -> Response 
 struct InFlight(#[allow(dead_code)] Arc<OwnedSemaphorePermit>);
 
 async fn shed(State(pipeline): State<Pipeline>, mut request: Request, next: Next) -> Response {
-    if request.uri().path() == "/actuator/health" {
+    // The probe and the metrics are never shed: an overloaded instance is still alive, and its numbers are wanted
+    // most when it is at its limit.
+    if matches!(
+        request.uri().path(),
+        "/actuator/health" | crate::metrics::PATH
+    ) {
         return next.run(request).await;
     }
     let Ok(permit) = Arc::clone(&pipeline.in_flight).try_acquire_owned() else {

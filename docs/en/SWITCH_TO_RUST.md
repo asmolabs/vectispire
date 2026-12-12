@@ -165,6 +165,28 @@ none is found later in production:
 - **No JVM trust store.** `-Djavax.net.ssl.trustStore` (in `JAVA_TOOL_OPTIONS` or `JDK_JAVA_OPTIONS`), a CA
   imported into the JVM's `cacerts`, and the Helm chart's `trustStore` values are not read. See below.
 
+**Monitoring.** `/actuator/prometheus` keeps its path and its token — `VECTISPIRE_METRICS_SCRAPE_TOKEN`, or the file
+`VECTISPIRE_METRICS_SCRAPE_TOKEN_FILE` names (it wins over the variable; an unreadable or empty one stops the start),
+or the Helm chart's `secrets.metricsScrapeToken` — and still refuses a token shorter than 32 characters. Three things
+change:
+
+- **The token is the only way in.** An administrator's session no longer opens the page, and without a token nobody
+  reads it: a session is a person's credential at the interface, not a monitoring system's.
+- **The token is read at start**, not at each scrape: restart after rotating it.
+- **The series.** Kept under Java's names, measured the same way: `vectispire_scans_queued` and
+  `vectispire_scans_running` (without the `kind` label: sum Java's over it to compare), `vectispire_agents_enabled`,
+  `vectispire_agents_online`. They are counted at the scrape, within 2 seconds; when the database does not answer in
+  time they are **absent**, and `vectispire_database_counts_up` reads 0 — never a zero that would read as an empty
+  queue. New: `vectispire_agents_known`, `vectispire_http_requests_total` and `vectispire_http_request_duration_seconds`
+  (by route template, method and status — never the raw path), `vectispire_http_requests_in_flight` and
+  `vectispire_http_max_in_flight`, `vectispire_db_pool_open_connections`, `_idle_connections` and
+  `_max_connections`, `vectispire_build_info`. Gone: the JVM's, Hikari's and Spring's meters (`jvm_*`,
+  `hikaricp_*`, `http_server_requests_seconds`), the scans' outcome counters, the ages
+  (`vectispire_scans_queued_oldest_age_seconds`, `vectispire_agents_last_seen_age_seconds`), the outbox and
+  `vectispire_metrics_snapshot_age_seconds`. Rewrite the alerts that read them.
+
+The Helm chart can now render the `ServiceMonitor` for you: `metrics.serviceMonitor.enabled`.
+
 ### Certificate authorities
 
 The Java control plane trusted its JVM's `cacerts`, or whatever keystore `-Djavax.net.ssl.trustStore`

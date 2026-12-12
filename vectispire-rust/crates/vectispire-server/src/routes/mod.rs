@@ -1037,6 +1037,8 @@ fn api(state: &AppState) -> Routes {
         )
         .merge(posture::routes())
         .route("/actuator/health", get(health::health))
+        // The metrics token's own route ([`crate::metrics`]): no session, no key, refused like any route without one.
+        .route(crate::metrics::PATH, get(crate::metrics::scrape))
         .route("/actuator/encryption", get(health::encryption))
         // An unmapped API path, in Vectispire's words: deny by default.
         .route("/api/{*rest}", axum::routing::any(no_such_route))

@@ -85,7 +85,9 @@ secrets:
     secretName: ""
     key: mail-password
   # Optional: the token a Prometheus server scrapes `/actuator/prometheus` with, at least 32 characters.
-  # Unset, the page answers an administrator's session only. Read as `vectispire.metrics.scrape-token`.
+  # Read as `vectispire.metrics.scrape-token`. Unset, the Java control plane's page answers an administrator's
+  # session only, and Vectispire 2's answers nobody: it reads this token and no session (`metrics` below).
+  # Generate one with `openssl rand -base64 32`.
   metricsScrapeToken:
     secretName: ""
     key: metrics-scrape-token
@@ -160,6 +162,21 @@ auditMirror:
   storageClassName: ""
   # ReadWriteOnce for one replica. Two replicas need ReadWriteMany, each pod writing its own file.
   accessMode: ReadWriteOnce
+
+# **Prometheus, through the Operator** — off by default: a ServiceMonitor needs the Prometheus Operator's resource
+# definitions, which not every cluster has; the chart refuses to render one on a cluster that does not serve them.
+# Its scrape authenticates with `secrets.metricsScrapeToken`, required with it — the page answers that token and
+# nothing else, so annotations (`prometheus.io/scrape`), which carry no credential, are not offered. With
+# `networkPolicy.enabled`, add Prometheus's namespace to `networkPolicy.ingressFrom`, or the scrape never reaches
+# port 3180. Scrape every replica, as this does: each counts its own requests.
+metrics:
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    # Under the interval. The page answers within the request deadline, its database counts within 2 s.
+    scrapeTimeout: 10s
+    # Labels your Prometheus selects ServiceMonitors by (its `serviceMonitorSelector`), e.g. `release: prometheus`.
+    labels: {}
 
 service:
   type: ClusterIP
