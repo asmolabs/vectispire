@@ -101,6 +101,9 @@ code, or, without a factor yet, straight to its enrolment.
 
 Started on the Java database by mistake, Vectispire 2 refuses it and names the command above.
 
+Once it runs, [`RUNBOOK_RUST.md`](RUNBOOK_RUST.md) is the operating runbook: start and stop, the health probe, what a `503` and load
+shedding mean, and a sheet for each known failure (Vault, ClamAV, the database, MySQL error 1615, a full disk, an agent that claims nothing).
+
 **The images.** Vectispire 2 has an image of its own for the control plane, with the interface inside it, and one
 for the agent, built from the repository's root:
 
