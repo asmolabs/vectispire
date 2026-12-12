@@ -459,7 +459,8 @@ impl StoredEntry {
     }
 }
 
-const COLUMNS: &str = "id, `timestamp`, operation_type, resource_id, description, user_id, ip_address, user_agent, previous_hash, entry_hash, erased_by";
+/// Every column of [`StoredEntry`]: a reader that lists them itself misses the next one added (`erased_by` did).
+pub(crate) const COLUMNS: &str = "id, `timestamp`, operation_type, resource_id, description, user_id, ip_address, user_agent, previous_hash, entry_hash, erased_by";
 
 /// The same columns read from a Java database, which has no erasure (`vectispire migrate` compares its
 /// chain's verdict with the converted one's).

@@ -806,6 +806,14 @@ async fn a_deleted_account_is_erased_and_the_chain_still_verifies() {
     assert_eq!(verified.status, StatusCode::OK, "{}", verified.text);
     assert_eq!(verified.body["intact"], true, "{}", verified.text);
     assert_eq!(verified.body["erased"], erased, "{}", verified.text);
+    // The compliance control that the newest entries still hash to what they store counts no erasure as a
+    // modification: otherwise every account deletion would fail it.
+    assert!(
+        vectispire_storage::compliance::recent_entries_match_their_hashes(&app.db)
+            .await
+            .expect("integrity"),
+        "an erasure read as a modification"
+    );
 
     // An entry marked erased by hand, with no erasure to name, breaks the chain.
     fixtures::execute(

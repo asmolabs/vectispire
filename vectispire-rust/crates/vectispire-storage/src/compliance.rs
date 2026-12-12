@@ -368,19 +368,24 @@ struct RecentEntry {
 
 /// `AuditLogService.recentEntriesMatchTheirHashes`: the newest entries each still hash to what they
 /// store — the modification case. An entry from before the chaining (no hash) is skipped.
-async fn recent_entries_match_their_hashes(db: &Database) -> Result<bool> {
+pub async fn recent_entries_match_their_hashes(db: &Database) -> Result<bool> {
     let rows: Vec<RecentEntry> = on!(db, |pool, engine| {
-        sqlx::query_as::<_, RecentEntry>(&engine.sql(
-            "select id, `timestamp`, operation_type, resource_id, description, user_id, ip_address, user_agent,
-                    previous_hash, entry_hash
-               from t_audit_log order by `timestamp` desc, id desc limit ?",
-        ))
+        sqlx::query_as::<_, RecentEntry>(&engine.sql(&format!(
+            "select {} from t_audit_log order by `timestamp` desc, id desc limit ?",
+            crate::audit::COLUMNS
+        )))
         .bind(RECENT_INTEGRITY_WINDOW)
         .fetch_all(pool)
         .await?
     });
     Ok(rows.iter().all(|row| {
         let verifiable = row.entry.verifiable();
+        // An erased entry no longer hashes to what it stores, by design: its personal data was pseudonymised after
+        // it was hashed. Whether that erasure is genuine — recorded in the chain, at or before it — is
+        // `audit::verify_chain`'s to say; counted here, every account deletion would fail the control.
+        if verifiable.erased_by.is_some() {
+            return true;
+        }
         match verifiable.entry_hash.as_deref() {
             None => true,
             Some(stored) if stored.chars().all(is_java_whitespace) => true,
