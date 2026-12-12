@@ -85,6 +85,8 @@
 #   AGENT_WORK_DIR_IMAGE=alpine@sha256:… MODE=agent AGENT_IMAGE=vs-rs-agent …  # an agent image with no shell
 #   MODE=agent AGENT_IMAGE=ghcr.io/…@sha256:… EXPECT_AGENT_VERSION=0.11.2 …  # the previous release's agent
 #   DAEMON_DIR=/somewhere scripts/composition-scan-check.sh  # the scans' directories, on the daemon's host
+#   OVERLAY=vectispire-rust/docker-compose.rust.yml CONTROL_PLANE_IMAGE=… AGENT_IMAGE=… …  # Vectispire 2's images
+#     (DIALECT=rust follows from OVERLAY; DIALECT=java|rust says it outright)
 #   KEEP=1 scripts/composition-scan-check.sh                 # leave it up to poke at
 set -euo pipefail
 [ -z "${TRACE:-}" ] || set -x
@@ -97,6 +99,16 @@ MODE="${MODE:-embedded}"
 PROJECT="${PROJECT:-vectispire-scan-check}"
 CONTROL_PLANE_IMAGE="${CONTROL_PLANE_IMAGE:-vectispire:latest}"
 AGENT_IMAGE="${AGENT_IMAGE:-vectispire-agent:latest}"
+# A compose file laid over the shipped one before this script's own override — Vectispire 2's
+# (`vectispire-rust/docker-compose.rust.yml`), which takes away what only a JVM reads. Empty: the root file alone.
+OVERLAY="${OVERLAY:-}"
+# **Which control plane answers: `java` (Vectispire 1) or `rust` (Vectispire 2)** — the overlay's, unless a run
+# says. The composition, the fixture and every assertion are the same; what differs is how the screen routes
+# spell their bodies (Rust's are camelCase and refuse a member they do not know), the administrator's second
+# factor Rust requires before anything else, and how the agent says it ran a scan. Each difference is one
+# `rust)` arm below, beside the reason, and each is a row of `vectispire-rust/ARCHITECTURE.md`'s
+# "Differences with Java".
+DIALECT="${DIALECT:-$([ -n "$OVERLAY" ] && echo rust || echo java)}"
 # The image `agent-work-dir` prepares the agent's directory with: the agent's own by default, as the
 # composition has it. The Rust port's image is a lone static binary with no shell to run that `chmod`,
 # so its runs name another image here (any with `sh`, e.g. the fixture's base).
@@ -118,8 +130,13 @@ FIXTURE_IMAGE="$PROJECT-fixture:local"
 BASE_IMAGE="$(sed -n 's/^FROM //p' "$fixture_dir/Dockerfile")"
 # The matcher the product runs, read where the product pins it: the fixture database is imported by
 # the very binary that will match against it.
-GRYPE_IMAGE="$(grep -o 'anchore/grype@sha256:[0-9a-f]\{64\}' \
-  "$root/vectispire-java/vectispire-common/src/main/java/com/asmolabs/vectispire/common/scanning/scanners/ScannerImages.java")"
+# Each control plane's own pin: Vectispire 2's is in its scanning crate, and Java's tree will be gone.
+case "$DIALECT" in
+  java) pins="$root/vectispire-java/vectispire-common/src/main/java/com/asmolabs/vectispire/common/scanning/scanners/ScannerImages.java" ;;
+  rust) pins="$root/vectispire-rust/crates/vectispire-scanning/src/images.rs" ;;
+esac
+GRYPE_IMAGE="$(grep -o 'anchore/grype@sha256:[0-9a-f]\{64\}' "$pins" | head -1)"
+[ -n "$GRYPE_IMAGE" ] || { echo "no pinned matcher in $pins" >&2; exit 2; }
 PORT="${PORT:-3189}"
 # The one the executors run as: `work-dir` hands the directory to it, and the images run as it.
 EXECUTOR_USER=1000:1000
@@ -132,6 +149,10 @@ case "$MODE" in
   embedded | agent) ;;
   *) echo "MODE is embedded or agent, not \"$MODE\"" >&2; exit 2 ;;
 esac
+case "$DIALECT" in
+  java | rust) ;;
+  *) echo "DIALECT is java or rust, not \"$DIALECT\"" >&2; exit 2 ;;
+esac
 
 work="$(mktemp -d)"
 if [ -n "${DAEMON_DIR:-}" ]; then
@@ -142,8 +163,20 @@ elif [ "$(docker info --format '{{.OperatingSystem}}' 2>/dev/null)" = "Docker De
 else
   daemon_dir="$work"
 fi
+executor=control-plane; executor_dir="$daemon_dir/scans"
+[ "$MODE" = agent ] && { executor=agent; executor_dir="$daemon_dir/agent-scans"; }
+# **Where the plain clone reaches `git daemon`.** Java clones `git://` from anywhere, so the fixture is a
+# host of the composition's network. Vectispire 2 refuses `git://` past loopback — the transport has neither
+# authentication nor encryption, and anyone on the path could hand the scan another tree ("Differences with
+# Java", a repository URL in `git://`) — so its daemon runs in the executor's own network namespace and is
+# reached at 127.0.0.1, which is what that rule leaves usable: a local `git daemon`. The tree, the clone and
+# the scanners are the same; only the address moves.
+case "$DIALECT" in
+  java) git_host=fixture ;;
+  rust) git_host=127.0.0.1 ;;
+esac
 compose=(docker compose --project-directory "$root" -p "$PROJECT" -f "$root/docker-compose.yml"
-         -f "$work/override.yml" --env-file "$work/.env" --profile with-agent)
+         ${OVERLAY:+-f "$root/$OVERLAY"} -f "$work/override.yml" --env-file "$work/.env" --profile with-agent)
 
 cleanup() {
   local status=$?
@@ -243,6 +276,12 @@ git clone -q --bare "$work/fixture/src" "$work/fixture/srv/fixture.git"
 chmod -R a+rX "$work/fixture/srv"
 
 # ── The override: local images, and no name that could be a real installation's.
+case "$DIALECT" in
+  java) fixture_network="    networks:
+      - vectispire-net
+      - vectispire-agent" ;;
+  rust) fixture_network="    network_mode: \"service:$executor\"" ;;
+esac
 cat > "$work/override.yml" <<EOF
 services:
   db:
@@ -256,6 +295,8 @@ services:
     image: $CONTROL_PLANE_IMAGE
   keycloak:
     container_name: !reset null
+  clamav:
+    container_name: !reset null
   agent:
     image: $AGENT_IMAGE
     container_name: !reset null
@@ -268,9 +309,7 @@ services:
     image: $FIXTURE_IMAGE
     volumes:
       - $work/fixture/srv:/srv:ro
-    networks:
-      - vectispire-net
-      - vectispire-agent
+$fixture_network
   # The same repository over SSH. HOST_KEY picks which of the two host keys it presents;
   # changing it recreates the container, which is the fixture's way of being another server.
   sshfixture:
@@ -345,8 +384,11 @@ publish_matcher_database() { # executor directory, on the daemon's host
     sh "$generation"
 }
 
-echo "── starting the composition ($MODE)"
-"${compose[@]}" up -d --no-build --pull missing db docker-proxy work-dir control-plane fixture sshfixture >/dev/null
+echo "── starting the composition ($MODE, $DIALECT)"
+# Vectispire 2's daemon lives in the executor's namespace: the agent's is started with the agent, below.
+fixture=fixture
+[ "$DIALECT:$MODE" = rust:agent ] && fixture=
+"${compose[@]}" up -d --no-build --pull missing db docker-proxy work-dir control-plane $fixture sshfixture >/dev/null
 deadline=$(( $(date +%s) + 300 ))
 until curl -sf "$base/actuator/health" > /dev/null 2>&1; do
   [ "$(date +%s)" -lt "$deadline" ] || fail "the control plane did not become healthy in 300s"
@@ -357,11 +399,46 @@ login() {
   body "{\"username\":\"admin\",\"password\":\"$1\"}" \
     | curl -sf -K - -X POST -H 'Content-Type: application/json' "$base/api/v1/auth/login" | json 'd["token"]'
 }
+# RFC 6238's code of a Base32 secret, for a given 30-second step: what an authenticator app shows.
+totp() { # secret, step
+  python3 -c '
+import base64, hashlib, hmac, struct, sys
+secret = sys.argv[1].strip().replace(" ", "").upper()
+key = base64.b32decode(secret + "=" * (-len(secret) % 8))
+digest = hmac.new(key, struct.pack(">Q", int(sys.argv[2])), hashlib.sha1).digest()
+offset = digest[-1] & 15
+print("%06d" % ((struct.unpack(">I", digest[offset:offset + 4])[0] & 0x7FFFFFFF) % 1000000))' "$1" "$2"
+}
+step() { echo $(( $(date +%s) / 30 )); }
 rotated="Rotated-$(openssl rand -hex 12)!"
 first="$(login "$password")"
-{ bearer "$first"; body "{\"current_password\":\"$password\",\"new_password\":\"$rotated\"}"; } \
+# Java's route reads snake_case; Rust's is a screen's, camelCase like every other ("Differences with Java":
+# the password change's body, both members required).
+case "$DIALECT" in
+  java) change="{\"current_password\":\"$password\",\"new_password\":\"$rotated\"}" ;;
+  rust) change="{\"currentPassword\":\"$password\",\"newPassword\":\"$rotated\"}" ;;
+esac
+{ bearer "$first"; body "$change"; } \
   | curl -sf -K - -o /dev/null -X POST -H 'Content-Type: application/json' "$base/api/v1/auth/change-password"
 session="$(login "$rotated")"
+# **Vectispire 2's administrator proves a second factor before anything else** ("Differences with Java", an
+# administrator's second factor, ASVS V6.3.3): a session that proved none only enrols one, the enrolment ends
+# it, and the next sign-in is the password and then a code. Enrolled here as a person would — the secret
+# `/mfa/setup` hands out, the current password and a first code — and the code that signs in is of a later
+# step than the enrolment's, since a step once used opens nothing after.
+if [ "$DIALECT" = rust ]; then
+  mfa_secret="$(bearer "$session" | curl -sf -K - -X POST "$base/api/v1/auth/mfa/setup" | json 'd["secret"]')"
+  enrolled_at="$(step)"
+  enrolled="$({ bearer "$session"; body "{\"password\":\"$rotated\",\"secret\":\"$mfa_secret\",\"code\":\"$(totp "$mfa_secret" "$enrolled_at")\"}"; } \
+    | curl -s -K - -X POST -H 'Content-Type: application/json' "$base/api/v1/auth/mfa/enable")"
+  [ "$(printf '%s' "$enrolled" | json 'd["success"] and d["signInAgain"]' 2>/dev/null)" = True ] \
+    || fail "the administrator's second factor could not be enrolled: $enrolled"
+  until [ "$(step)" -gt "$enrolled_at" ]; do sleep 1; done
+  challenge="$(body "{\"username\":\"admin\",\"password\":\"$rotated\"}" \
+    | curl -sf -K - -X POST -H 'Content-Type: application/json' "$base/api/v1/auth/login" | json 'd["mfa_token"]')"
+  session="$(body "{\"mfa_token\":\"$challenge\",\"code\":\"$(totp "$mfa_secret" "$(step)")\"}" \
+    | curl -sf -K - -X POST -H 'Content-Type: application/json' "$base/api/v1/auth/mfa/verify" | json 'd["token"]')"
+fi
 # The SAST step is off on a fresh installation (`sast_enabled`), and the dispatcher leaves it off the
 # task: without this the engine never starts, and no step fails to say so.
 sast="$({ bearer "$session"; body '{"sast_enabled":"true"}'; } \
@@ -373,21 +450,26 @@ if [ "$MODE" = agent ]; then
   # `delegated`, with a signing key pinned before it starts: that is the only way a managed key
   # reaches an agent (sealed for its process, decision 0031), and the SSH scan below needs one. The
   # repository without a credential goes to it all the same.
-  declared="$({ bearer "$session"; body '{"name":"scan-check","credentials_mode":"delegated"}'; } \
+  # Screen routes: snake_case for Java, camelCase for Rust, which refuses the other spelling rather than
+  # reading it as absent — an absent mode is `local`, an absent key removes the one pinned.
+  case "$DIALECT" in
+    java) declare='{"name":"scan-check","credentials_mode":"delegated"}'; pin='{"public_key":"generate"}' ;;
+    rust) declare='{"name":"scan-check","credentialsMode":"delegated"}'; pin='{"publicKey":"generate"}' ;;
+  esac
+  declared="$({ bearer "$session"; body "$declare"; } \
     | curl -sf -K - -X POST -H 'Content-Type: application/json' "$base/api/v1/admin/agents")"
   agent_id="$(printf '%s' "$declared" | json 'd["id"]')"
-  signing="$({ bearer "$session"; body '{"public_key":"generate"}'; } \
+  signing="$({ bearer "$session"; body "$pin"; } \
     | curl -sf -K - -X PUT -H 'Content-Type: application/json' "$base/api/v1/admin/agents/$agent_id/signing-key" \
     | json 'd["privateKey"]')"
   # From the environment rather than the `.env`: the process's own variables win over the file. The TLS
   # front is named, though `agent` depends on it: the agent reaches the control plane only through
   # `agent-tls`, over TLS with the private CA `agent-tls-init` makes, as the composition ships it.
   VECTISPIRE_AGENT_TOKEN="$(printf '%s' "$declared" | json 'd["secret"]')" VECTISPIRE_AGENT_SIGNING_KEY="$signing" \
-    "${compose[@]}" up -d --no-build --pull missing agent-tls-init agent-tls agent-docker-proxy agent-work-dir agent >/dev/null
+    "${compose[@]}" up -d --no-build --pull missing agent-tls-init agent-tls agent-docker-proxy agent-work-dir agent \
+    $([ -n "$fixture" ] || echo fixture) >/dev/null
 fi
 
-executor=control-plane; executor_dir="$daemon_dir/scans"
-[ "$MODE" = agent ] && { executor=agent; executor_dir="$daemon_dir/agent-scans"; }
 # After `work-dir` handed the directory over, before anything is queued.
 publish_matcher_database "$executor_dir"
 echo "── ready in $(elapsed "$started_at")"
@@ -409,7 +491,7 @@ register() { # body -> repository id
 # waiting is the same examination of the same tree, so it is followed exactly as if it had been queued
 # here, and judged the same way. Matched on the refusal itself — a 409, with no type of its own, and
 # `ScanTriggerService`'s sentence, which `ErrorResponsesTest` pins — and not on the status alone: any
-# other refusal still fails the check.
+# other refusal still fails the check. Vectispire 2's problems carry a `code` as well, and it is held too.
 already_queued='A scan of this target is already queued.'
 queue() { # repository id -> scan id
   local response code answer scan_id
@@ -418,11 +500,12 @@ queue() { # repository id -> scan id
   if [ "$code" = 200 ]; then
     scan_id="$(printf '%s' "$answer" | json 'd["id"]')"
     echo "── scan $scan_id queued" >&2
-  elif [ "$code" = 409 ] && printf '%s' "$answer" | ALREADY="$already_queued" python3 -c '
+  elif [ "$code" = 409 ] && printf '%s' "$answer" | ALREADY="$already_queued" DIALECT="$DIALECT" python3 -c '
 import json, os, sys
 d = json.load(sys.stdin)
 sys.exit(not (d.get("status") == 409 and d.get("type", "about:blank") == "about:blank"
-              and d.get("detail") == os.environ["ALREADY"]))' 2>/dev/null; then
+              and d.get("detail") == os.environ["ALREADY"]
+              and (os.environ["DIALECT"] == "java" or d.get("code") == "already-queued")))' 2>/dev/null; then
     # Through the history the session already reads, under the same visibility. Pending or already
     # claimed — the refusal and this read are two requests, and an executor may take it in between;
     # the newest, should a scan still be running behind the waiting one.
@@ -503,9 +586,31 @@ if problems:
 claimed_by_the_agent() {
   [ "$MODE" = agent ] || return 0
   local logs row
-  logs="$("${compose[@]}" logs --no-color agent 2>/dev/null)"
-  case "$logs" in *"Scan $scanned: "*) ;; *) fail "the agent's log never names scan $scanned: it did not claim it" ;; esac
-  case "$logs" in *"Scan $scanned submitted."*) ;; *) fail "the agent's log never says scan $scanned was submitted" ;; esac
+  logs="$("${compose[@]}" logs --no-color --no-log-prefix agent 2>/dev/null)"
+  case "$DIALECT" in
+    java)
+      case "$logs" in *"Scan $scanned: "*) ;; *) fail "the agent's log never names scan $scanned: it did not claim it" ;; esac
+      case "$logs" in *"Scan $scanned submitted."*) ;; *) fail "the agent's log never says scan $scanned was submitted" ;; esac
+      ;;
+    rust)
+      # Vectispire 2's agent logs JSON events, the scan a field of each: read as events, not searched as
+      # text, where `"scan":12` would also be found in `"scan":123`.
+      said() { # message -> whether the agent logged it for this scan
+        printf '%s\n' "$logs" | MESSAGE="$1" SCAN="$scanned" python3 -c '
+import json, os, sys
+for line in sys.stdin:
+    try:
+        fields = json.loads(line).get("fields", {})
+    except ValueError:
+        continue
+    if fields.get("message") == os.environ["MESSAGE"] and str(fields.get("scan")) == os.environ["SCAN"]:
+        sys.exit(0)
+sys.exit(1)'
+      }
+      said "scan claimed" || fail "the agent's log never names scan $scanned: it did not claim it"
+      said "result submitted" || fail "the agent's log never says scan $scanned was submitted"
+      ;;
+  esac
   row="$(bearer "$session" | curl -sf -K - "$base/api/v1/admin/agents" \
     | AGENT_ID="$agent_id" python3 -c '
 import json, os, sys
@@ -519,7 +624,7 @@ print("" if row is None else (row["version"] or "?") + " " + (row["contractVersi
 }
 
 # Assigned before use: a registration refused inside `scan "$(…)"` would not stop the script.
-plain_repo="$(register '{"url":"git://fixture/fixture.git","branch":"main","name":"scan-check"}')"
+plain_repo="$(register "{\"url\":\"git://$git_host/fixture.git\",\"branch\":\"main\",\"name\":\"scan-check\"}")"
 scan "$plain_repo"
 scanned_the_tree
 claimed_by_the_agent
@@ -529,8 +634,11 @@ echo "✓ the composition scans: the tree reached every scanner, and each read i
 echo "── the same repository over SSH, with a deployment key registered through the API"
 # The private key was piped already; it now shares stdin with the session, as one `data-raw` line —
 # `json.dumps` writes its line breaks as `\n`, so the body has none of its own.
-key_id="$({ bearer "$session"; body "$(python3 -c 'import json, sys; print(json.dumps({"name": "scan-check",
-    "private_key": open(sys.argv[1]).read(), "public_key": open(sys.argv[2]).read().strip()}))' \
+# The members are snake_case for Java, camelCase for Rust's screen route, which refuses the other spelling.
+key_id="$({ bearer "$session"; body "$(DIALECT="$DIALECT" python3 -c 'import json, os, sys
+private, public = ("private_key", "public_key") if os.environ["DIALECT"] == "java" else ("privateKey", "publicKey")
+print(json.dumps({"name": "scan-check",
+    private: open(sys.argv[1]).read(), public: open(sys.argv[2]).read().strip()}))' \
     "$work/ssh/deploy" "$work/ssh/deploy.pub")"; } \
   | curl -sf -K - -X POST -H 'Content-Type: application/json' "$base/api/v1/ssh-keys" | json 'd["id"]')"
 ssh_repo="$(register "{\"url\":\"ssh://git@sshfixture/srv/fixture.git\",\"branch\":\"main\",\"name\":\"scan-check-ssh\",\"sshKeyId\":\"$key_id\"}")"
@@ -544,10 +652,14 @@ printf '%s\n' "$recorded" | grep -qF "$(cut -d' ' -f2 "$work/ssh/host_a.pub")" \
   || fail "the fixture's host key was not written to the executor's known_hosts: $recorded"
 # Captured, then searched: `logs | grep -q` stops reading at the first match, `logs` dies of SIGPIPE,
 # and under `pipefail` the pipeline reads as "not found" — a check that passes by breaking.
-logs="$("${compose[@]}" logs --no-color "$executor" 2>/dev/null)"
-case "$logs" in
-  *"Creating directories for"*) fail "the executor has no writable home: JGit could not create its configuration directory" ;;
-esac
+# JGit's own words, so Java's alone: Vectispire 2 clones with git, under a home private to each clone, and a
+# known-hosts file it could not prepare fails the clone itself — which the scan above would have shown.
+if [ "$DIALECT" = java ]; then
+  logs="$("${compose[@]}" logs --no-color "$executor" 2>/dev/null)"
+  case "$logs" in
+    *"Creating directories for"*) fail "the executor has no writable home: JGit could not create its configuration directory" ;;
+  esac
+fi
 echo "✓ an SSH clone with a managed key reads the tree, and the host's key is written down"
 
 echo "── the fixture changes its host key: the next scan must be refused, not accepted"
@@ -594,11 +706,11 @@ first_attempt() {
 
 # ── A repository that is not there: failed at once, and why.
 echo "── a repository the fixture does not serve: failed at its first attempt, nothing scheduled"
-missing_repo="$(register '{"url":"git://fixture/missing.git","branch":"main","name":"scan-check-missing"}')"
+missing_repo="$(register "{\"url\":\"git://$git_host/missing.git\",\"branch\":\"main\",\"name\":\"scan-check-missing\"}")"
 missing_scan="$(queue "$missing_repo")"
 first_attempt "$missing_scan"
-printf '%s' "$detail" | python3 -c '
-import json, sys
+printf '%s' "$detail" | MISSING="git://$git_host/missing.git could not be found." python3 -c '
+import json, os, sys
 s = json.load(sys.stdin)["scan"]; error = s["error"] or ""
 problems = []
 if s["status"] != "failed":
@@ -607,7 +719,7 @@ if s["attempts"] != 1:
     problems.append("it took " + str(s["attempts"]) + " attempts: a missing repository was retried")
 if s["notBefore"] is not None:
     problems.append("a retry is scheduled for " + s["notBefore"])
-if "another attempt would meet the same refusal" not in error or "git://fixture/missing.git could not be found." not in error:
+if "another attempt would meet the same refusal" not in error or os.environ["MISSING"] not in error:
     problems.append("the reason is not that the repository could not be found: " + error)
 if problems:
     print("\n".join("✗ " + p for p in problems), file=sys.stderr); sys.exit(1)'
@@ -615,7 +727,13 @@ echo "✓ a missing repository fails at its first attempt, and says it could not
 
 # ── A host that cannot be reached: back in the queue, a minute later.
 echo "── a host that does not resolve: back in the queue, not before a minute after the failure"
-unreachable_repo="$(register '{"url":"git://unreachable.invalid/fixture.git","branch":"main","name":"scan-check-unreachable"}')"
+# Over `git://` for Java; over https for Vectispire 2, where `git://` names loopback only — a name that does
+# not resolve fails the same way on either transport, and is read as the same kind.
+case "$DIALECT" in
+  java) unreachable_url=git://unreachable.invalid/fixture.git ;;
+  rust) unreachable_url=https://unreachable.invalid/fixture.git ;;
+esac
+unreachable_repo="$(register "{\"url\":\"$unreachable_url\",\"branch\":\"main\",\"name\":\"scan-check-unreachable\"}")"
 queued_at=$(date +%s)
 unreachable_scan="$(queue "$unreachable_repo")"
 first_attempt "$unreachable_scan"

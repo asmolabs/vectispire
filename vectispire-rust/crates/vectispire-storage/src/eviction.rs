@@ -12,9 +12,16 @@
 
 use crate::{Result, StorageError};
 use std::future::Future;
+use std::time::Duration;
 
-/// How many times a write is attempted in all before its 1615 is answered.
-const ATTEMPTS: u32 = 3;
+/// How many times a write is attempted in all before its 1615 is answered. Three, back to back, was not
+/// enough: the evictions come in bursts — a server opening a thousand schemas at once — and the three
+/// attempts of a password change fell inside one burst, 6 ms apart, about once a suite run.
+const ATTEMPTS: u32 = 6;
+
+/// The pause before the second attempt; each later one doubles it (25, 50, 100, 200, 400 ms), so the last
+/// attempt comes most of a second after the first — past a burst, and still short for a write a person waits on.
+const FIRST_PAUSE: Duration = Duration::from_millis(25);
 
 /// Whether `error` is MySQL's 1615.
 pub(crate) fn needs_preparing_again(error: &StorageError) -> bool {
@@ -25,18 +32,52 @@ pub(crate) fn needs_preparing_again(error: &StorageError) -> bool {
 }
 
 /// Runs `once` — a whole transaction, or a single statement — and runs it again while it fails with 1615,
-/// [`ATTEMPTS`] times in all. Any other outcome, success or error, is answered as it came.
-pub(crate) async fn rerun_on_eviction<T, F>(mut once: impl FnMut() -> F) -> Result<T>
+/// [`ATTEMPTS`] times in all, pausing between attempts. Any other outcome, success or error, is answered as
+/// it came.
+pub(crate) async fn rerun_on_eviction<T, F>(once: impl FnMut() -> F) -> Result<T>
 where
     F: Future<Output = Result<T>>,
+{
+    rerun_while(once, needs_preparing_again, |pause| {
+        tokio::time::sleep(pause)
+    })
+    .await
+}
+
+/// The loop, with what counts as an eviction and how a pause is waited given, so it is tested without a
+/// MySQL error, which only the driver can make.
+async fn rerun_while<T, F, P>(
+    mut once: impl FnMut() -> F,
+    evicted: impl Fn(&StorageError) -> bool,
+    mut wait: impl FnMut(Duration) -> P,
+) -> Result<T>
+where
+    F: Future<Output = Result<T>>,
+    P: Future<Output = ()>,
 {
     let mut attempt = 1;
     loop {
         match once().await {
-            Err(error) if attempt < ATTEMPTS && needs_preparing_again(&error) => attempt += 1,
+            Err(error) if attempt < ATTEMPTS && evicted(&error) => {
+                wait(pause_after(attempt, jitter())).await;
+                attempt += 1;
+            }
             outcome => return outcome,
         }
     }
+}
+
+/// The pause after the `attempt`-th attempt: half its step plus `jitter` (0 to 1) of the other half, so
+/// writes that met the same burst do not come back together.
+fn pause_after(attempt: u32, jitter: f64) -> Duration {
+    let step = FIRST_PAUSE * 2u32.pow(attempt - 1);
+    step / 2 + (step / 2).mul_f64(jitter)
+}
+
+/// A fraction from 0 to 1, from a v4 UUID's random bits — the crate's random source already; a pause
+/// needs no stronger one.
+fn jitter() -> f64 {
+    f64::from(uuid::Uuid::new_v4().as_u128() as u16) / f64::from(u16::MAX)
 }
 
 #[cfg(test)]
@@ -66,5 +107,69 @@ mod tests {
         .await;
         assert_eq!(outcome.unwrap(), 7);
         assert_eq!(calls.get(), 1);
+    }
+
+    fn evicted() -> StorageError {
+        StorageError::Corrupt("evicted".into())
+    }
+
+    fn is_evicted(error: &StorageError) -> bool {
+        matches!(error, StorageError::Corrupt(m) if m == "evicted")
+    }
+
+    #[tokio::test]
+    async fn an_eviction_that_outlasts_three_attempts_is_waited_out() {
+        let calls = Cell::new(0);
+        let waited = std::cell::RefCell::new(Vec::new());
+        let outcome = rerun_while(
+            || {
+                calls.set(calls.get() + 1);
+                let n = calls.get();
+                async move { if n < 5 { Err(evicted()) } else { Ok(n) } }
+            },
+            is_evicted,
+            |pause| {
+                waited.borrow_mut().push(pause);
+                async {}
+            },
+        )
+        .await;
+        assert_eq!(outcome.unwrap(), 5);
+        let waited = waited.into_inner();
+        assert_eq!(
+            waited.len(),
+            4,
+            "a pause before each attempt after the first"
+        );
+        assert!(
+            waited.windows(2).all(|w| w[1] >= w[0]),
+            "the pauses grow: {waited:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_eviction_that_never_ends_is_answered_after_every_attempt() {
+        let calls = Cell::new(0);
+        let outcome: Result<()> = rerun_while(
+            || {
+                calls.set(calls.get() + 1);
+                async { Err(evicted()) }
+            },
+            is_evicted,
+            |_| async {},
+        )
+        .await;
+        assert!(outcome.as_ref().is_err_and(is_evicted));
+        assert_eq!(calls.get(), ATTEMPTS);
+    }
+
+    #[test]
+    fn the_pauses_double_and_stay_within_their_step() {
+        assert_eq!(pause_after(1, 0.0), Duration::from_micros(12_500));
+        assert_eq!(pause_after(1, 1.0), Duration::from_millis(25));
+        assert_eq!(pause_after(2, 0.0), Duration::from_millis(25));
+        assert_eq!(pause_after(5, 1.0), Duration::from_millis(400));
+        let fraction = jitter();
+        assert!((0.0..=1.0).contains(&fraction));
     }
 }

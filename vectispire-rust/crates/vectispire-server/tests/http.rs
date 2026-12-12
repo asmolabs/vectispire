@@ -40,6 +40,11 @@ impl App {
     }
 
     async fn with_outbound(name: &str, outbound: vectispire_server::outbound::Outbound) -> Self {
+        // The server's own log, shown with a failing test only: a 500 says nothing of its cause to the caller.
+        let _ = tracing_subscriber::fmt()
+            .with_test_writer()
+            .with_env_filter("warn")
+            .try_init();
         let url = std::env::var("VECTISPIRE_TEST_DB_URL")
             .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
         let db = fixtures::migrated_database(&url, &format!("vectispire_rust_http_{name}"))
@@ -3693,6 +3698,24 @@ async fn an_administrator_declares_changes_pins_and_removes_an_agent() {
             Some("max_concurrent must be between 1 and 16, not 17.")
         )
     );
+    // Java's `credentials_mode` is refused, not read as absent: it declared a `local` agent where a
+    // `delegated` one was asked for, and nothing was declared here.
+    let (status, _, problem) = app
+        .call(
+            Method::POST,
+            "/api/v1/admin/agents",
+            Some(&admin),
+            Some(json!({"name": "e", "credentials_mode": "delegated"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{problem}");
+    assert_eq!(
+        fixtures::scalar(&app.db, "select count(*) from t_agent where name = 'e'")
+            .await
+            .expect("agents"),
+        0,
+        "the refused declaration declared nothing"
+    );
 
     // Declared: the key appears once, and it is an agent's key.
     let (status, _, declared) = app
@@ -3841,6 +3864,27 @@ async fn an_administrator_declares_changes_pins_and_removes_an_agent() {
     assert_eq!(
         public,
         [vectispire_crypto::attestation::public_key(seed).expect("public")]
+    );
+    // Java's spelling is refused, not read as "no key": an absent member removes the one pinned, and Java's
+    // `public_key` read leniently took the key away with a 200.
+    let (status, _, problem) = app
+        .call(
+            Method::PUT,
+            &format!("{path}/signing-key"),
+            Some(&admin),
+            Some(json!({"public_key": "generate"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{problem}");
+    assert_eq!(
+        fixtures::texts(
+            &app.db,
+            &format!("select signing_public_key from t_agent where id = '{id}'")
+        )
+        .await
+        .expect("kept"),
+        public,
+        "the refused body left the pinned key in place"
     );
     let (status, _, removed) = app
         .call(
@@ -4163,9 +4207,25 @@ async fn the_pipeline_wraps_the_router_the_binary_serves() {
         (status, body),
         (StatusCode::SERVICE_UNAVAILABLE, json!({"status": "DOWN"}))
     );
+    // Not ready, but alive: its supervisor restarts the job, and killing the process would not.
+    let (status, _, body) = app
+        .call(Method::GET, "/actuator/health/readiness", None, None)
+        .await;
+    assert_eq!(
+        (status, body),
+        (StatusCode::SERVICE_UNAVAILABLE, json!({"status": "DOWN"}))
+    );
+    let (status, _, body) = app
+        .call(Method::GET, "/actuator/health/liveness", None, None)
+        .await;
+    assert_eq!((status, body), (StatusCode::OK, json!({"status": "UP"})));
     stop.cancel();
     supervisor.await.expect("the supervisor stops");
     let (status, _, body) = app.call(Method::GET, "/actuator/health", None, None).await;
+    assert_eq!((status, body), (StatusCode::OK, json!({"status": "UP"})));
+    let (status, _, body) = app
+        .call(Method::GET, "/actuator/health/readiness", None, None)
+        .await;
     assert_eq!((status, body), (StatusCode::OK, json!({"status": "UP"})));
 }
 

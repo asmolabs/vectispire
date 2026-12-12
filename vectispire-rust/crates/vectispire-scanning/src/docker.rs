@@ -168,17 +168,7 @@ impl Docker {
                 .await?,
         )
         .await?;
-        let volumes = json(
-            self.api
-                .call(
-                    Method::GET,
-                    &format!("/volumes?filters={filters}"),
-                    None,
-                    &[200],
-                )
-                .await?,
-        )
-        .await?;
+        let volumes = self.labelled_volumes(&filters).await?;
         let mine = self.worker.get();
         let prefix = format!("{host}/");
         Ok(containers
@@ -187,7 +177,8 @@ impl Docker {
             .flatten()
             .chain(
                 volumes
-                    .get("Volumes")
+                    .as_ref()
+                    .and_then(|volumes| volumes.get("Volumes"))
                     .and_then(serde_json::Value::as_array)
                     .into_iter()
                     .flatten(),
@@ -281,19 +272,10 @@ impl Docker {
                 .await?;
         }
         // A holder's volume outlives a container removed without `v`, and a crash between the two.
-        let volumes = json(
-            self.api
-                .call(
-                    Method::GET,
-                    &format!("/volumes?filters={filters}"),
-                    None,
-                    &[200],
-                )
-                .await?,
-        )
-        .await?;
+        let volumes = self.labelled_volumes(&filters).await?;
         for name in volumes
-            .get("Volumes")
+            .as_ref()
+            .and_then(|volumes| volumes.get("Volumes"))
             .and_then(serde_json::Value::as_array)
             .into_iter()
             .flatten()
@@ -311,6 +293,35 @@ impl Docker {
                 .await;
         }
         Ok(ids.len())
+    }
+
+    /// The volumes `filters` (already encoded) lists, or `None` where the daemon's endpoint refuses `/volumes`.
+    ///
+    /// **A socket proxy closing that section is the shipped composition's choice** (`VOLUMES: 0`, both proxies):
+    /// listing every volume on the host is not this process's to do. It answered 403, and the listing's error
+    /// threw away the containers already listed — the built-in worker's leftovers were never swept through the
+    /// composition (12/12/2026). The containers carry the identities and their removal with `v` takes their
+    /// anonymous volumes; what a refusal leaves is a crashed holder's volume, said here.
+    async fn labelled_volumes(
+        &self,
+        filters: &str,
+    ) -> Result<Option<serde_json::Value>, DockerError> {
+        let response = self
+            .api
+            .call(
+                Method::GET,
+                &format!("/volumes?filters={filters}"),
+                None,
+                &[200, 403],
+            )
+            .await?;
+        if response.status() == http::StatusCode::FORBIDDEN {
+            tracing::debug!(
+                "the daemon's endpoint refuses /volumes: the scanners' volumes are not swept here"
+            );
+            return Ok(None);
+        }
+        Ok(Some(json(response).await?))
     }
 
     /// Every label a container or volume of this executor carries: the scanner's mark, and the agent's id
@@ -1039,7 +1050,83 @@ impl Containers for Docker {
 
 #[cfg(test)]
 mod tests {
-    use super::{AGENT_LABEL, SCANNER_LABEL, split_reference, sweep_filters};
+    use super::{AGENT_LABEL, SCANNER_LABEL, WORKER_LABEL, split_reference, sweep_filters};
+
+    /// A daemon behind a proxy that closes `/volumes`, as the shipped composition's do: one leftover container of
+    /// a dead built-in worker, its removal accepted, every volume request answered 403. Hands back the requests.
+    async fn proxy_without_volumes() -> (String, tokio::task::JoinHandle<Vec<String>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("a port");
+        let address = format!("tcp://{}", listener.local_addr().expect("its address"));
+        let served = tokio::spawn(async move {
+            let mut asked = Vec::new();
+            while let Ok(Ok((mut stream, _))) =
+                tokio::time::timeout(std::time::Duration::from_secs(2), listener.accept()).await
+            {
+                let mut head = vec![0; 8192];
+                let read = stream.read(&mut head).await.unwrap_or(0);
+                let line = String::from_utf8_lossy(&head[..read])
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned();
+                let (status, body) = if line.contains("/volumes") {
+                    ("403 Forbidden", r#"{"message":"forbidden"}"#.to_owned())
+                } else if line.starts_with("GET /containers/json") {
+                    let listed = serde_json::json!([{ "Id": "c0ffee", "Labels": {
+                        SCANNER_LABEL: "x", WORKER_LABEL: "node-1/dead0001" } }]);
+                    ("200 OK", listed.to_string())
+                } else if line.starts_with("DELETE /containers/c0ffee") {
+                    ("204 No Content", String::new())
+                } else {
+                    ("404 Not Found", r#"{"message":"no"}"#.to_owned())
+                };
+                let answer = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(answer.as_bytes()).await;
+                asked.push(line);
+            }
+            asked
+        });
+        (address, served)
+    }
+
+    #[tokio::test]
+    async fn a_proxy_refusing_volumes_still_lets_the_leftover_containers_be_listed_and_swept() {
+        let (address, served) = proxy_without_volumes().await;
+        let docker = super::Docker::from_env(
+            &|name| (name == "DOCKER_HOST").then(|| address.clone()),
+            super::Limits::default_for_host(),
+        )
+        .expect("a daemon address");
+        let leftovers = docker.built_in_leftovers("node-1").await.expect("listed");
+        assert_eq!(
+            leftovers.into_iter().collect::<Vec<_>>(),
+            vec!["node-1/dead0001"]
+        );
+        assert_eq!(
+            docker
+                .sweep_built_in("node-1/dead0001")
+                .await
+                .expect("swept"),
+            1
+        );
+        let asked = served.await.expect("the stub");
+        assert!(
+            asked
+                .iter()
+                .any(|line| line.starts_with("DELETE /containers/c0ffee")),
+            "{asked:?}"
+        );
+        assert!(
+            asked.iter().any(|line| line.contains("/volumes")),
+            "{asked:?}"
+        );
+    }
 
     #[test]
     fn a_sweep_lists_only_this_agent_s_scanner_containers() {

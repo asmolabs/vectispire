@@ -136,7 +136,8 @@
             "key": { "$ref": "#/definitions/secretKey" },
             "mountPath": { "$ref": "#/definitions/absolutePath" }
           }
-        }
+        },
+        "caCert": { "$ref": "#/definitions/secretRef" }
       }
     },
     "secrets": {
@@ -260,6 +261,7 @@
         "token": { "$ref": "#/definitions/secretRef" },
         "signingKey": { "$ref": "#/definitions/secretRef" },
         "trustStore": { "$ref": "#/definitions/secretRef" },
+        "caBundle": { "$ref": "#/definitions/secretRef" },
         "knownHosts": { "type": "string" },
         "pluginRegistry": { "type": "string" },
         "pluginSignatureRequired": { "type": "boolean" },

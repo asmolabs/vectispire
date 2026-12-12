@@ -191,10 +191,22 @@ exacts de PwC**, qui disent par où commencer.
       poussées, signées par digest, SBOM et provenance attestés, binaires joints, notes 2.0.0 fr et en. **Jamais
       exécuté** (rien n'est poussé) ; noms d'images gardés (`vectispire`, `vectispire-agent`) ; **`latest` reste sur la 1.0** (décidé le 12/12/2026),
       la 2 publiée sous `2.Y.Z`, `2.Y` et `2`, chacune déplacée seulement vers la plus haute release de sa ligne.
-- [ ] Le compose et le chart Helm sur les images Rust (`JDK_JAVA_OPTIONS` → `TMPDIR`/`HOME`, sonde
-      `vectispire probe`), puis une vraie analyse à travers le compose (`scripts/composition-scan-check.sh`).
-- [ ] Un 500 intermittent de `POST /api/v1/auth/change-password` vu une fois sur MySQL 8.4 sous charge
-      (`sign_in_then_the_password_change_gate`, 12/12/2026), non reproduit seul : à instrumenter.
+- [x] Le compose et le chart Helm sur les images Rust (12/12/2026). Compose : surcouche
+      `vectispire-rust/docker-compose.rust.yml` sur le compose racine (images, `TMPDIR`/`HOME`, `vectispire probe`,
+      plus d'arbre de configuration), à replier dans le compose racine le jour où l'arbre Java part. Analyse réelle
+      à travers le compose (`OVERLAY=… scripts/composition-scan-check.sh`, dialecte `rust`), **verte en mode intégré
+      et en mode agent** : chaque scanner lit l'arbre, clone SSH à clé gérée, clé d'hôte changée refusée, dépôt
+      absent en échec immédiat, hôte injoignable relancé une minute après. Elle a trouvé trois défauts, corrigés :
+      le répertoire du miroir d'audit absent de l'image (chaque entrée refusée par le miroir), les corps
+      d'administration des agents qui ignoraient un champ inconnu (`credentials_mode` déclarait un agent `local`,
+      `public_key` retirait la clé de signature) et le balayage des restes du worker intégré abandonné sur le 403 de
+      `/volumes` du proxy. Chart : les deux lignes d'images selon les valeurs, `database.caCert` et
+      `agents.caBundle` en PEM, `_FILE`, `TMPDIR`/`HOME` pour l'agent Rust ; rendu et lint verts sur toutes les
+      formes de la CI. **Pas encore installé dans un vrai cluster** avec les images Rust.
+- [x] Un 500 intermittent de `POST /api/v1/auth/change-password` sous charge (12/12/2026) : l'erreur MySQL 1615
+      sur `users::change_own_password`, dont les trois essais tombaient dans la même rafale d'évictions, à 6 ms
+      d'écart. `rerun_on_eviction` fait maintenant six essais, espacés de 25 à 400 ms avec un aléa ; douze
+      passages de la suite `http` sur MySQL 9.4 sans échec, contre un sur trois ou quatre avant.
 - [ ] **Une première exécution de la CI** : `rust.yml` n'a jamais tourné (rien n'est poussé) ; ses jobs requis
       à réinscrire dans la règle de la branche.
 
@@ -215,7 +227,8 @@ exacts de PwC**, qui disent par où commencer.
 **Exploitation**
 - [ ] Des métriques (endpoint Prometheus : requêtes, latences, file des scans, agents, pool SQL) — il n'y a
       aujourd'hui que `/actuator/health`.
-- [ ] Des sondes séparées vivant / prêt pour Kubernetes (prêt = base joignable et migrations appliquées).
+- [x] Des sondes séparées vivant / prêt pour Kubernetes (12/12/2026) : `/actuator/health/liveness` (une tâche
+      bloquée seulement) et `/readiness` (la base, une tâche en échec ou bloquée), jamais délestées.
 - [ ] Sauvegarde et restauration : procédure documentée et exercice en CI (restaurer, démarrer, relire),
       y compris la clé de chiffrement — sans elle une sauvegarde est illisible.
 - [ ] Rotation de la clé de chiffrement et du jeton Vault : procédure écrite et testée.

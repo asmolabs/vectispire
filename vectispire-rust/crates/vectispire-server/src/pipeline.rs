@@ -346,7 +346,11 @@ fn panic_response(payload: Box<dyn std::any::Any + Send + 'static>) -> Response 
 struct InFlight(#[allow(dead_code)] Arc<OwnedSemaphorePermit>);
 
 async fn shed(State(pipeline): State<Pipeline>, mut request: Request, next: Next) -> Response {
-    if request.uri().path() == "/actuator/health" {
+    // The probes are never shed: an instance at its limit is busy, not down, and a shed probe would have it killed.
+    if matches!(
+        request.uri().path(),
+        "/actuator/health" | "/actuator/health/liveness" | "/actuator/health/readiness"
+    ) {
         return next.run(request).await;
     }
     let Ok(permit) = Arc::clone(&pipeline.in_flight).try_acquire_owned() else {

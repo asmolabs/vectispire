@@ -117,6 +117,18 @@ line (`2.0`, `2`), each moved only to the highest release of its line. **`latest
 installation following it does not switch without deciding to. Once converted, replace `latest` with `2`, or better
 with the release's digest.
 
+**With the shipped composition**, lay Vectispire 2's overlay over it: it swaps the images and drops what only a JVM
+read (`JDK_JAVA_OPTIONS`, Spring's configuration tree), keeping the secrets as files, the socket proxies, the work
+directories and the agent's TLS link as they are. The same `.env` serves.
+
+```bash
+docker compose -f docker-compose.yml -f vectispire-rust/docker-compose.rust.yml up -d
+```
+
+**With the Helm chart**, point `image` and `agents.image` at Vectispire 2's images by their digests; the chart renders
+both lines' settings and each reads its own. Replace the PKCS12 `database.trustStore` and `agents.trustStore` with
+PEM files: `database.caCert` and `agents.caBundle`. The probes are the same paths.
+
 **Verifying a release.** Each `v2.*` release publishes both images on `ghcr.io`, signed by their digest, with a
 CycloneDX SBOM and build provenance attested; the Linux binaries and the SBOMs are attached to the release with a
 Sigstore bundle each. Everything is signed by one identity, the release workflow at that tag — check it before

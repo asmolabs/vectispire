@@ -85,6 +85,11 @@ spec:
             # A pod that lost its database stops receiving traffic rather than answering 500.
             - name: MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE
               value: readinessState,db
+            {{- if .Values.database.caCert.secretName }}
+            # Vectispire 2's trust for the database, in place of the public roots; Java reads the truststore.
+            - name: VECTISPIRE_DB_SSL_ROOT_CERT
+              value: /etc/vectispire/mysql-ca/{{ .Values.database.caCert.key }}
+            {{- end }}
             {{- if .Values.oidc.issuer }}
             - name: VECTISPIRE_OIDC_ISSUER
               value: {{ .Values.oidc.issuer | quote }}
@@ -156,8 +161,9 @@ spec:
             - name: secrets
               mountPath: /run/secrets
               readOnly: true
-            # The image's root is read-only; these two are what the process writes: java.io.tmpdir and
-            # the home. Started this way against MySQL before the chart said so (decision 0038 §6).
+            # The image's root is read-only; these two are what the process writes: the temporary directory
+            # (java.io.tmpdir, Vectispire 2's `TMPDIR` left at /tmp) and the home (both images' user's,
+            # /home/vectispire). Started this way against MySQL before the chart said so (decision 0038 §6).
             - name: tmp
               mountPath: /tmp
             - name: home
@@ -169,6 +175,11 @@ spec:
             {{- if .Values.database.trustStore.secretName }}
             - name: mysql-trust
               mountPath: {{ .Values.database.trustStore.mountPath }}
+              readOnly: true
+            {{- end }}
+            {{- if .Values.database.caCert.secretName }}
+            - name: mysql-ca
+              mountPath: /etc/vectispire/mysql-ca
               readOnly: true
             {{- end }}
       volumes:
@@ -218,12 +229,15 @@ spec:
               {{- with .Values.secrets.mailPassword }}
               {{- if .secretName }}
               # Named after the property, not the variable: a config-tree file binds by its name, and
-              # `vectispire.mail.password` is the name the application reads.
+              # `vectispire.mail.password` is the name the Java application reads. Vectispire 2 reads the
+              # variable's name, `/run/secrets/VECTISPIRE_MAIL_PASSWORD`: the same key under both.
               - secret:
                   name: {{ .secretName }}
                   items:
                     - key: {{ .key }}
                       path: vectispire.mail.password
+                    - key: {{ .key }}
+                      path: VECTISPIRE_MAIL_PASSWORD
               {{- end }}
               {{- end }}
               {{- end }}
@@ -265,6 +279,15 @@ spec:
             items:
               - key: {{ .Values.database.trustStore.key }}
                 path: {{ .Values.database.trustStore.key }}
+        {{- end }}
+        {{- if .Values.database.caCert.secretName }}
+        - name: mysql-ca
+          secret:
+            secretName: {{ .Values.database.caCert.secretName }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.database.caCert.key }}
+                path: {{ .Values.database.caCert.key }}
         {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:

@@ -10,6 +10,8 @@
 # - the interface is in the image and served on the API's origin: `index.html` with its stylesheet, the module
 #   as `application/wasm`, an unknown screen path answered by the page;
 # - it runs as 1000:1000, not root;
+# - the audit mirror writes into a fresh named volume, as the composition mounts one — the directory's owner is
+#   what an empty volume inherits;
 # - the bootstrap account signs in through the API;
 # - the agent's binary starts, reaches the control plane and is refused for a key it does not hold — the refusal
 #   seen in the control plane's log, so the request did arrive.
@@ -25,6 +27,7 @@ network="$prefix-net"
 db="$prefix-mysql"
 plane="$prefix-plane"
 agent="$prefix-agent"
+audit="$prefix-audit"
 
 cleanup() {
   status=$?
@@ -35,6 +38,7 @@ cleanup() {
     docker logs "$agent" 2>&1 | tail -20 >&2 || true
   fi
   docker rm -f "$agent" "$plane" "$db" > /dev/null 2>&1 || true
+  docker volume rm "$audit" > /dev/null 2>&1 || true
   docker network rm "$network" > /dev/null 2>&1 || true
   exit "$status"
 }
@@ -46,6 +50,7 @@ fail() {
 }
 
 docker rm -f "$agent" "$plane" "$db" > /dev/null 2>&1 || true
+docker volume rm "$audit" > /dev/null 2>&1 || true
 docker network rm "$network" > /dev/null 2>&1 || true
 docker network create "$network" > /dev/null
 
@@ -68,6 +73,7 @@ docker run -d --name "$plane" --network "$network" -p 127.0.0.1::3180 \
   -e VECTISPIRE_DB_USER=vectispire -e VECTISPIRE_DB_PASSWORD=rust-image-test \
   -e ENCRYPTION_KEY="$key" \
   -e VECTISPIRE_EMBEDDED_WORKER=false \
+  -e VECTISPIRE_AUDIT_MIRROR=/var/lib/vectispire/audit/audit-mirror.ndjson -v "$audit:/var/lib/vectispire/audit" \
   -e VECTISPIRE_BOOTSTRAP_USERNAME=admin -e VECTISPIRE_BOOTSTRAP_PASSWORD=Image-test-only-1 \
   --health-interval 2s \
   "$image" > /dev/null
@@ -111,6 +117,9 @@ curl -sS -o "$work/login.json" -w '%{http_code}' -H 'Content-Type: application/j
   -d '{"username":"admin","password":"Image-test-only-1"}' "$base/api/v1/auth/login" > "$work/login.status"
 [ "$(cat "$work/login.status")" = 200 ] || fail "the bootstrap account did not sign in: $(cat "$work/login.status") $(cat "$work/login.json")"
 grep -q '"token"' "$work/login.json" || fail "the sign-in answered no token"
+# The sign-in is audited: its entry must be in the mirror as well as in the table.
+docker exec "$plane" grep -q . /var/lib/vectispire/audit/audit-mirror.ndjson 2>/dev/null \
+  || fail "the audit mirror wrote nothing to its volume: $(docker logs "$plane" 2>&1 | grep -m1 'could not be mirrored')"
 
 # In the control plane's network namespace, so that its address is loopback: the agent refuses `http://` anywhere
 # else. A key of the agent's shape that no agent holds — the control plane must refuse it, and say so.

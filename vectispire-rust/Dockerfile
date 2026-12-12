@@ -106,6 +106,11 @@ RUN apt-get update \
 
 # **1000:1000**, the user Java's published image runs as: the composition hands its scan directory to that id.
 RUN groupadd --gid 1000 vectispire && useradd --uid 1000 --gid 1000 --no-create-home --shell /usr/sbin/nologin vectispire
+# **The audit mirror's directory, owned by that user.** The composition mounts a named volume there, and an empty
+# volume takes the owner of the directory it lands on: missing from the image, it arrived root's, and every entry
+# was written to the table and refused by the mirror ("Permission denied"), seen through the composition on
+# 12/12/2026 — the deletion the mirror exists to reveal would have gone unseen.
+RUN install -d -o 1000 -g 1000 -m 0750 /var/lib/vectispire/audit
 
 WORKDIR /app
 COPY --from=build /vectispire /usr/local/bin/vectispire

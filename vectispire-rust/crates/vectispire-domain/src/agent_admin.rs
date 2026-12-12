@@ -68,9 +68,11 @@ fn bounded(requested: i32) -> Result<i32, AgentInputError> {
     }
 }
 
-/// `POST /api/v1/admin/agents`.
+/// `POST /api/v1/admin/agents`. **An unknown member is refused**, as on every request of this screen: every
+/// member is optional, so Java's `credentials_mode` read as absent declared a `local` agent where a `delegated`
+/// one was asked for — and the managed key it was declared for was then never handed to it.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DeclareRequest {
     #[serde(default)]
     pub name: Option<String>,
@@ -128,9 +130,10 @@ impl TryFrom<&DeclareRequest> for Declaration {
 }
 
 /// `PATCH /api/v1/admin/agents/{id}`: each field absent when the caller leaves it as it was — the
-/// enable toggle sends only `enabled`.
+/// enable toggle sends only `enabled`. An unknown member is refused: read as absent, `max_concurrent` would
+/// leave the limit as it was and answer 200.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ChangeRequest {
     #[serde(default)]
     pub enabled: Option<bool>,
@@ -246,9 +249,10 @@ pub struct DeclaredAgent {
 }
 
 /// `PUT /api/v1/admin/agents/{id}/signing-key`: a base64 Ed25519 public key, `"generate"`, or blank
-/// to remove the one pinned.
+/// to remove the one pinned. **An unknown member is refused**: absent means "remove", so Java's
+/// `{"public_key": "generate"}` read leniently took the agent's key away and answered 200.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SigningKeyRequest {
     #[serde(default)]
     pub public_key: Option<String>,
@@ -312,6 +316,39 @@ mod tests {
                 .labels,
             None
         );
+    }
+
+    /// A member spelt otherwise is not read as absent: each of these, read leniently, did something other than
+    /// what was asked — a `local` agent, a limit left as it was, a signing key removed.
+    #[test]
+    fn a_member_this_screen_does_not_know_is_refused_not_ignored() {
+        let refused = |result: Result<(), serde_json::Error>| {
+            assert!(
+                result
+                    .as_ref()
+                    .is_err_and(|e| e.to_string().contains("unknown field")),
+                "{result:?}"
+            );
+        };
+        refused(
+            serde_json::from_value::<DeclareRequest>(
+                serde_json::json!({"name": "e", "credentials_mode": "delegated"}),
+            )
+            .map(drop),
+        );
+        refused(
+            serde_json::from_value::<ChangeRequest>(serde_json::json!({"max_concurrent": 4}))
+                .map(drop),
+        );
+        refused(
+            serde_json::from_value::<SigningKeyRequest>(
+                serde_json::json!({"public_key": "generate"}),
+            )
+            .map(drop),
+        );
+        let pinned: SigningKeyRequest =
+            serde_json::from_value(serde_json::json!({"publicKey": "generate"})).unwrap();
+        assert_eq!(pinned.public_key.as_deref(), Some("generate"));
     }
 
     #[test]

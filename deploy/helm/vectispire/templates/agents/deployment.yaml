@@ -220,6 +220,23 @@ spec:
                 -Djavax.net.ssl.trustStore=/etc/vectispire/trust/{{ .Values.agents.trustStore.key }}
                 -Djavax.net.ssl.trustStoreType=PKCS12
                 {{- end }}
+            # **The Rust agent's equivalents**, which the JVM ignores as it ignores theirs: the same two files through
+            # their `_FILE` variables, the work directory as the temporary one and the home under it.
+            - name: VECTISPIRE_AGENT_TOKEN_FILE
+              value: /etc/vectispire/secrets/VECTISPIRE_AGENT_TOKEN
+            {{- if .Values.agents.signingKey.secretName }}
+            # Only when mounted: a `_FILE` naming a missing file stops the agent rather than run it unsigned.
+            - name: VECTISPIRE_AGENT_SIGNING_KEY_FILE
+              value: /etc/vectispire/secrets/VECTISPIRE_AGENT_SIGNING_KEY
+            {{- end }}
+            - name: TMPDIR
+              value: {{ $work | quote }}
+            - name: HOME
+              value: {{ printf "%s/home" $work | quote }}
+            {{- if .Values.agents.caBundle.secretName }}
+            - name: VECTISPIRE_TLS_CA_BUNDLE
+              value: /etc/vectispire/ca/{{ .Values.agents.caBundle.key }}
+            {{- end }}
             # The Rust agent's drain, from the value the pod's grace is computed from; Java's ignores it.
             - name: VECTISPIRE_AGENT_DRAIN_TIMEOUT
               value: {{ printf "%ds" (int .Values.agents.shutdown.drainTimeoutSeconds) | quote }}
@@ -253,6 +270,11 @@ spec:
             {{- if .Values.agents.trustStore.secretName }}
             - name: trust
               mountPath: /etc/vectispire/trust
+              readOnly: true
+            {{- end }}
+            {{- if .Values.agents.caBundle.secretName }}
+            - name: ca-bundle
+              mountPath: /etc/vectispire/ca
               readOnly: true
             {{- end }}
             {{- if and $pods .Values.agents.kubernetes.registryCredentials.secretName }}
@@ -310,6 +332,15 @@ spec:
             items:
               - key: {{ .Values.agents.trustStore.key }}
                 path: {{ .Values.agents.trustStore.key }}
+        {{- end }}
+        {{- if .Values.agents.caBundle.secretName }}
+        - name: ca-bundle
+          secret:
+            secretName: {{ .Values.agents.caBundle.secretName }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.agents.caBundle.key }}
+                path: {{ .Values.agents.caBundle.key }}
         {{- end }}
         {{- if and $pods .Values.agents.kubernetes.registryCredentials.secretName }}
         # A kubernetes.io/dockerconfigjson Secret, in the agents' namespace: read as a Docker configuration.

@@ -788,6 +788,9 @@ impl KeyBudget {
 /// that answers an anonymous request with anything but 401 and is not here.
 pub const ANONYMOUS: &[(Method, &str)] = &[
     (Method::GET, "/actuator/health"),
+    // Kubernetes' two probes, as anonymous as the first: a probe holds no session.
+    (Method::GET, "/actuator/health/liveness"),
+    (Method::GET, "/actuator/health/readiness"),
     // A tracker calling back holds no session: the webhook secret is its whole authentication.
     (Method::POST, "/api/v1/tickets/webhook/{provider}"),
     // A README's image is fetched by a browser with no session: the token is the reader's allowance.

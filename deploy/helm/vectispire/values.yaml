@@ -9,14 +9,21 @@
 # pod has no Docker daemon, and the report plugins that would need one answer 409 until an executor can
 # reach a remote daemon (decision 0038, option A). Every scan runs on an agent.
 #
-# **The images are the Java control plane's and the Java agent's (1.0).** The trust settings below —
-# `database.trustStore` and `agents.trustStore`, PKCS12 files handed to Connector/J and to the JVM — are
-# theirs. Vectispire 2, the Rust control plane and agent, has no JVM and reads no keystore: it trusts the
-# public roots it carries (webpki), and in their place, for one destination at a time, a PEM file of CA
-# certificates — the database's `VECTISPIRE_DB_SSL_ROOT_CERT`, the mail relay's `VECTISPIRE_MAIL_CA[_FILE]`,
-# the OIDC provider's `VECTISPIRE_OIDC_CA[_FILE]`, the agent's link to the control plane
-# `VECTISPIRE_TLS_CA_BUNDLE`; a tracker's, a forge's and a SIEM collector's CA are set in the interface.
-# docs/en/SWITCH_TO_RUST.md, "Certificate authorities", lists them.
+# **The chart runs either line's images**, chosen by `image` and `agents.image` below: Java's 1.0 (the default
+# until Vectispire 2's images are published with a digest to pin) or Vectispire 2's, the Rust control plane and
+# agent (`ghcr.io/asmolabs/vectispire:2.0.0` and `vectispire-agent:2.0.0`, by the digests the release names).
+# Each reads its own settings and ignores the other's: the JVM's flags and config tree on one side, `TMPDIR`,
+# `HOME` and the `_FILE` variables on the other, both rendered. Switch only after `vectispire migrate`
+# (docs/en/SWITCH_TO_RUST.md): started on a Java database, Vectispire 2 refuses it. Both answer the probes
+# below, `/actuator/health/liveness` and `/readiness`.
+#
+# **The trust settings are per line.** `database.trustStore` and `agents.trustStore` are PKCS12 files handed to
+# Connector/J and to the JVM. Vectispire 2 reads no keystore: it trusts the public roots it carries (webpki), and
+# in their place, for one destination at a time, a PEM file of CA certificates — the database's
+# `database.caCert` (`VECTISPIRE_DB_SSL_ROOT_CERT`), the agent's link to the control plane `agents.caBundle`
+# (`VECTISPIRE_TLS_CA_BUNDLE`), the mail relay's `VECTISPIRE_MAIL_CA[_FILE]` and the OIDC provider's
+# `VECTISPIRE_OIDC_CA[_FILE]` in `extraEnv`; a tracker's, a forge's and a SIEM collector's CA are set in the
+# interface. docs/en/SWITCH_TO_RUST.md, "Certificate authorities", lists them.
 
 image:
   repository: ghcr.io/asmolabs/vectispire
@@ -54,6 +61,12 @@ database:
     secretName: ""
     key: truststore.p12
     mountPath: /etc/vectispire/mysql
+  # The MySQL server's CA as a PEM file, for Vectispire 2: mounted at /etc/vectispire/mysql-ca and named by
+  # `VECTISPIRE_DB_SSL_ROOT_CERT`, in place of the public roots for that connection alone. Set
+  # `VECTISPIRE_DB_SSL_MODE` in `extraEnv` to say how strictly it is verified. The Java control plane ignores it.
+  caCert:
+    secretName: ""
+    key: ca.pem
 
 # Each secret reaches the pod as a file under /run/secrets — the config tree the application imports —
 # never as an environment variable. Create the Secrets yourself (see the chart's README).
@@ -185,7 +198,8 @@ ingress:
     nginx.ingress.kubernetes.io/proxy-send-timeout: "120"
     nginx.ingress.kubernetes.io/proxy-body-size: "256m"
 
-# Starting values; measure. The heap is 75 % of the limit (`-XX:MaxRAMPercentage=75` in the image).
+# Starting values; measure. Java's heap is 75 % of the limit (`-XX:MaxRAMPercentage=75` in its image); Vectispire 2
+# has no heap to size and needs far less.
 resources:
   requests:
     cpu: 500m
@@ -287,6 +301,11 @@ agents:
   trustStore:
     secretName: ""
     key: truststore.p12
+  # The Rust agent's: a PEM file of the CA certificates it trusts for its link to the control plane — the
+  # Ingress's private CA — named by `VECTISPIRE_TLS_CA_BUNDLE`. The Java agent ignores it.
+  caBundle:
+    secretName: ""
+    key: ca.pem
   # The forges' SSH host keys, pinned: a read-only known_hosts is only matched against, never written.
   # Without it the first contact records them, and the pod forgets them at every restart.
   knownHosts: ""

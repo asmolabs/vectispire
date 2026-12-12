@@ -1037,6 +1037,8 @@ fn api(state: &AppState) -> Routes {
         )
         .merge(posture::routes())
         .route("/actuator/health", get(health::health))
+        .route("/actuator/health/liveness", get(health::liveness))
+        .route("/actuator/health/readiness", get(health::readiness))
         .route("/actuator/encryption", get(health::encryption))
         // An unmapped API path, in Vectispire's words: deny by default.
         .route("/api/{*rest}", axum::routing::any(no_such_route))
