@@ -1,0 +1,34 @@
+{{- if .Values.metrics.serviceMonitor.enabled }}
+{{- if not .Values.secrets.metricsScrapeToken.secretName }}
+{{- fail "metrics.serviceMonitor needs secrets.metricsScrapeToken.secretName: the metrics page answers its token and nothing else, so a ServiceMonitor without it would scrape a 401 every interval." -}}
+{{- end }}
+{{- if not (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1/ServiceMonitor") }}
+{{- fail "metrics.serviceMonitor needs the Prometheus Operator's ServiceMonitor resource (monitoring.coreos.com/v1), which this cluster does not serve. Install the operator, or scrape /actuator/prometheus from your own Prometheus configuration." -}}
+{{- end }}
+# Prometheus reads the scrape token from the very Secret the control plane does: one secret, rotated in one place.
+# The Secret must sit in the release's namespace, beside this resource — the operator reads it from there.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "vectispire.fullname" . }}
+  labels:
+    {{- include "vectispire.labels" . | nindent 4 }}
+    app.kubernetes.io/component: control-plane
+    {{- with .Values.metrics.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "vectispire.selector" . | nindent 6 }}
+  endpoints:
+    - port: http
+      path: /actuator/prometheus
+      interval: {{ .Values.metrics.serviceMonitor.interval }}
+      scrapeTimeout: {{ .Values.metrics.serviceMonitor.scrapeTimeout }}
+      authorization:
+        type: Bearer
+        credentials:
+          name: {{ .Values.secrets.metricsScrapeToken.secretName }}
+          key: {{ .Values.secrets.metricsScrapeToken.key }}
+{{- end }}

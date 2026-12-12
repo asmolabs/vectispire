@@ -385,6 +385,46 @@ Deliberate, each with its reason; a difference not written here is a bug.
 | The repository and image lists (`GET /api/v1/repositories`, `GET /api/v1/containers`; `storage::targets`, `narrowing::{repositories_in, containers_in}`) and the one-target answers of filing and changing (`targets::repository_summary`, `container_summary`) | every row of the table read, filtered by the visibility, then cut; the latest scans and open counts read for the estate on every page; one target answered by running the whole list and keeping its row | the visibility, the order (`id`) and `limit ? offset ?` in one statement; the open counts, latest scans, languages and project names read for the page's ids only (batched `in (…)`, never empty); one target read by its id once its visibility allows it, through the same row-to-summary code; the duplicates screen reads only its page's repositories. Same answers, same order (`tests/targets.rs` `a_restricted_reader_pages_through_what_it_sees_and_nothing_else`, storage `target_lists_page_after_the_visibility_and_aggregate_the_page_only`) | each page and each filing cost several reads of the whole estate — `t_repository`, `t_issue`, `t_scan` — growing with history rather than with the page |
 | A stored vocabulary compared where it is used (11/12/2026; `storage::{gate, agent_activity, account_requests, compliance_history, exceptions, visibility, owasp, checklists, api_key_admin}`, `server::{owasp, checklists}`, the domain's checklists, `owasp::review`, `api_inventory`, `in_toto`, `posture::remediation`, `license_policy`, `failure`; the screens that read the same views) | a column read as a `String` and compared with a literal or `wire_name()` — `state == "open"`, `status == "scanning"`, `kind == "project"` | the row typed once where it is read — `#[sqlx(try_from = "String")] Lenient<T>` (`Lenient: From<String>`), `T::from_wire(…) == Some(…)` where the text must stay a `String` (a signed or hashed document) — and the views the screens read carry the same type (`ApiKeySummary.scopes`/`targetKind`, `AgentSummary.credentialsMode`, `RevisionSummary`/`MeasurementsView.status`, `AnswerView.value`/`answeredByKind`, `VersionSummary.status`, `EndpointView.visibility`); computed ones are their enum (`GatePolicyView.kind` as `api::PolicyKind`, `TargetCompliance.overallStatus` as `Status`, `BacklogEntry`/`IssueDetail.targetKind` and the project's targets as `TargetKind`), and `target_visibility` is read once by `visibility::VisibilityMode::of`. Every decision is the one the text comparison made: only the exact spelling is a variant, an unknown one is kept and written back byte for byte (a carried answer) and equals nothing. The gate's verdict proved unchanged on MySQL, whose collation lets `OPEN` and `öpen` through `state = 'open'` (`http.rs` `only_an_exactly_open_issue_reaches_the_verdict`); the JSON unchanged (`tests/wire_vocabularies.rs`) | a literal typo or a renamed variant compared false for ever and no compiler said so; one rule per vocabulary, not one per call site. Left as text: the settings' `"true"` (no enum: a setting's own catalogue), a forge's `"gitlab"` in the change-review evidence (`ForgeKind` would close a `checklists` ↔ `forges` cycle), and inputs from outside (VEX, SARIF, a model's answer, OAuth scopes) |
 | The integration keys' list (`GET /api/v1/api-keys`; `storage::api_key_admin::integration_keys`, `targets::names_of`) | — (Java paged its own query) | the agents' keys left out **in the statement** — the scopes split on commas, each member Java-trimmed, exactly `agent`: `regexp_like(…, 'c')` on MySQL, `~` on PostgreSQL, the pattern bound —, then `limit ? offset ?`; only the page's restricted targets named (`in (…)`, no statement for none). The same pages, rows and members as the in-memory cut it replaces (`administration.rs` `the_key_list_pages_past_the_agents_keys_as_one_list`); the SQL predicate held equal to `AdministeredKey::is_agents` on hostile columns — case, neighbours, NBSP, DEL, U+0000 on MySQL — on both engines (`database.rs` `the_integration_keys_are_paged_in_sql_without_exactly_the_agents_keys`) | the Rust start read every key and every target's name on each page, growing with the estate and the fleet; no schema change was needed, the predicate being exact |
+| The metrics (`GET /actuator/prometheus`; `server::metrics`, `storage::metrics`) | Micrometer: the scrape token (`VECTISPIRE_METRICS_SCRAPE_TOKEN[_FILE]`, re-read at each scrape) **or an administrator's session**; the JVM's, Hikari's and Spring's meters; the queue and agent gauges from the scheduling tick's snapshot, `NaN` before it; scans' outcome counters | the scrape token only, under Java's names and the chart's mount, read at start; `vectispire_http_requests_total` and `vectispire_http_request_duration_seconds` (route template, method, status), the pool, the requests in flight, `vectispire_scans_queued`/`_running` and `vectispire_agents_enabled`/`_online` under Java's names, counted at the scrape within 2 s and **absent** (with `vectispire_database_counts_up 0`) when not; no outcome counters, no ages, no outbox yet | a session is a browser's credential, and a browser has nothing to do on a monitoring page (see "Metrics" below); Java's names kept where the measure is the same, so its alerts read on after a switch |
+
+## Metrics (12/12/2026)
+
+`GET /actuator/prometheus` (`server::metrics`) serves Prometheus' text format: the requests by route template, method
+and status, their latency as a histogram (to the answer's head, up to the ten-minute deadline), the requests holding a
+load permit and the bound, the pool's open, idle and maximum connections, the scans `pending` and `scanning`, and the
+agents declared, enabled and online — the administration screen's two-minute rule, one function's worth of SQL in
+`storage::metrics`.
+
+**Who reads it: the bearer of `VECTISPIRE_METRICS_SCRAPE_TOKEN`, and nobody else.** At least 32 characters or the start
+stops; compared in constant time by the one extractor only this route takes (`Scraper`), so it opens nothing else and
+nothing else opens it. Unset, nobody reads the metrics. A refusal is the 401 `authentication-required` every route
+answers without a credential, configured or not, so a prober learns nothing of the deployment; a refused token counts
+against the bearer ceiling, a right one does not. Rejected:
+
+- **anonymous on the public port** — the page names the routes served, the fleet's size and the queue's depth: a map
+  for whoever reaches the Ingress, and nothing the health probe needs;
+- **a browser session**, which Java accepted from an administrator — a session is the credential of a person at the
+  interface, with its CSRF and idle rules, and Prometheus is not one; an administrator wanting a look uses the
+  monitoring stack, which is where the history is;
+- **an API key** — it belongs to an account and carries that account's visibility, which a count over the whole
+  installation has no use for, and a monitoring system would then hold a credential that also reaches the API;
+- **a separate port**, anonymous — the isolation would be the network's: on a Kubernetes cluster without a policy every
+  pod reaches every port, the scan agents' included, and the chart cannot promise a policy (`networkPolicy` is off by
+  default). A second listener is also a second thing to bind, probe and shut down. The token works the same on a laptop,
+  behind compose and in a cluster, and Prometheus and the Operator's `ServiceMonitor` send it natively.
+
+**Never shed.** The scrape passes the load bound as the health probe does (`pipeline::shed`): the instance at its limit
+is when its numbers matter, and a gap there reads as "no traffic". It takes no permit (`vectispire_http_requests_in_flight`
+does not count it). The deadline still applies; the database counts are bounded at 2 s, under the pool's acquire wait,
+so a scrape answers with every connection taken — the pool's numbers, read without a connection, are then the useful
+ones — and the counts it could not read are **absent, never zero** (`vectispire_database_counts_up 0`): a queue said
+empty because it was not read would silence the alert on a backed-up one.
+
+**No account's data in a label.** A label is a route *template* as the router matched it (`MatchedPath`, never the raw
+path; `<unmatched>` for the interface's files and the paths nothing serves), one of seven methods or `other`, a status
+code. That bounds the cardinality by the router — an identifier in a path would be a series per id, and a client's
+method its own series — and keeps target, repository and user names out of the monitoring stack. The counters are the
+process's, reset at a restart, which `rate()` reads as one; scrape every replica, not the balancer.
 
 ## Eight crates, and what each may not do
 

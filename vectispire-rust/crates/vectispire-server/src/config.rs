@@ -63,6 +63,10 @@ pub struct Config {
     /// SCIM provisioning: its token (`VECTISPIRE_SCIM_ENABLED`, `VECTISPIRE_SCIM_TOKEN[_FILE]`) and whether
     /// the directory may bind a privileged account (`VECTISPIRE_OIDC_LINK_PRIVILEGED_ACCOUNTS`).
     pub scim: crate::scim_auth::ScimSettings,
+    /// `VECTISPIRE_METRICS_SCRAPE_TOKEN[_FILE]`: the bearer token the metrics endpoint is read with
+    /// ([`crate::metrics`]), at least 32 characters or the start stops; unset, nobody reads it. `Debug` never shows
+    /// it.
+    pub metrics_token: Option<crate::metrics::MetricsToken>,
     /// Single sign-on (`VECTISPIRE_OIDC_*`, `VECTISPIRE_PASSWORD_LOGIN`): the provider when an issuer is set,
     /// the linking switches, the federated second factor. `Debug` never shows the client's secret.
     pub sign_on: crate::single_sign_on::SignOnSettings,
@@ -122,6 +126,7 @@ impl std::fmt::Debug for Config {
             .field("ui_dir", &self.ui_dir)
             .field("outbound", &self.outbound)
             .field("scim", &self.scim)
+            .field("metrics_token", &self.metrics_token)
             .field("sign_on", &self.sign_on)
             .field("sign_in_attempts", &self.sign_in_attempts)
             .field("bearer_failures", &self.bearer_failures)
@@ -202,6 +207,7 @@ impl Config {
             },
             outbound,
             scim: scim_settings(env, read_file)?,
+            metrics_token: metrics_token(env, read_file)?,
             sign_on: sign_on_settings(env, &secret, read_file)?,
             sign_in_attempts: sign_in_attempts(env)?,
             bearer_failures: bearer_failures(env)?,
@@ -541,6 +547,51 @@ fn scim_settings(
         token,
         link_privileged_accounts,
     })
+}
+
+/// `VECTISPIRE_METRICS_SCRAPE_TOKEN`, under Java 1.0's names so that a switch keeps its configuration: the file
+/// `VECTISPIRE_METRICS_SCRAPE_TOKEN_FILE` names wins over the variable and stops the start when it cannot be read or
+/// is empty — a token the operator meant to set, silently missing, is a monitoring that never authenticates —; then
+/// the variable, `/run/secrets/VECTISPIRE_METRICS_SCRAPE_TOKEN`, and the file the Helm chart mounts, named after
+/// Java's property (`/run/secrets/vectispire.metrics.scrape-token`). Trimmed; blank is unset; one too short to be
+/// left in a deployment stops the start rather than being accepted until somebody guesses it.
+fn metrics_token(
+    env: &dyn Fn(&str) -> Option<String>,
+    read_file: &dyn Fn(&str) -> Option<String>,
+) -> Result<Option<crate::metrics::MetricsToken>, ConfigError> {
+    const NAME: &str = "VECTISPIRE_METRICS_SCRAPE_TOKEN";
+    const FILE: &str = "VECTISPIRE_METRICS_SCRAPE_TOKEN_FILE";
+    let token = match env(FILE)
+        .map(|p| p.trim().to_owned())
+        .filter(|p| !p.is_empty())
+    {
+        Some(path) => {
+            let content = read_file(&path).ok_or_else(|| ConfigError::Invalid {
+                name: FILE,
+                reason: format!("{path} cannot be read"),
+            })?;
+            let token = vectispire_kernel::text::java_trim(&content).to_owned();
+            if token.is_empty() {
+                return Err(ConfigError::Invalid {
+                    name: FILE,
+                    reason: format!("{path} is empty"),
+                });
+            }
+            Some(token)
+        }
+        None => env(NAME)
+            .or_else(|| read_file(&format!("/run/secrets/{NAME}")))
+            .or_else(|| read_file("/run/secrets/vectispire.metrics.scrape-token"))
+            .map(|token| vectispire_kernel::text::java_trim(&token).to_owned())
+            .filter(|token| !token.is_empty()),
+    };
+    token
+        .map(crate::metrics::MetricsToken::new)
+        .transpose()
+        .map_err(|short| ConfigError::Invalid {
+            name: NAME,
+            reason: short.to_string(),
+        })
 }
 
 /// `OidcProperties`, from the variables Spring's relaxed binding reads them from. **Present only with an
@@ -987,6 +1038,78 @@ fn derive(name: &'static str, secret: &str) -> Result<EncryptionKey, ConfigError
 
 #[cfg(test)]
 mod tests {
+    /// Java 1.0's names and order — its file, which wins, then the variable, then the chart's mount —, blank is none,
+    /// and a short token, an unreadable or an empty file stop the start.
+    #[test]
+    fn the_metrics_token_is_read_under_java_names_and_32_characters_at_least() {
+        let long = "t".repeat(crate::metrics::MIN_TOKEN_LENGTH);
+        let other = "o".repeat(crate::metrics::MIN_TOKEN_LENGTH);
+        let token_of = |vars: &[(&'static str, &str)], files: &[(&'static str, &str)]| {
+            let vars: Vec<(&str, String)> =
+                vars.iter().map(|(n, v)| (*n, (*v).to_owned())).collect();
+            let files: Vec<(&str, String)> =
+                files.iter().map(|(n, v)| (*n, (*v).to_owned())).collect();
+            let env = move |name: &str| {
+                vars.iter()
+                    .find(|(n, _)| *n == name)
+                    .map(|(_, v)| v.clone())
+            };
+            let read_file = move |path: &str| {
+                files
+                    .iter()
+                    .find(|(p, _)| *p == path)
+                    .map(|(_, v)| v.clone())
+            };
+            super::metrics_token(&env, &read_file)
+        };
+        let reads = |result: Result<Option<crate::metrics::MetricsToken>, super::ConfigError>,
+                     expected: &str| {
+            result
+                .ok()
+                .flatten()
+                .is_some_and(|token| token.matches(expected))
+        };
+        const VAR: &str = "VECTISPIRE_METRICS_SCRAPE_TOKEN";
+        const FILE: &str = "VECTISPIRE_METRICS_SCRAPE_TOKEN_FILE";
+        assert!(matches!(token_of(&[], &[]), Ok(None)));
+        assert!(matches!(token_of(&[(VAR, "  ")], &[]), Ok(None)));
+        assert!(reads(token_of(&[(VAR, &long)], &[]), &long));
+        let with_line_break = format!("{long}\n");
+        // The file wins over the variable, as Java's did.
+        assert!(reads(
+            token_of(
+                &[(VAR, &other), (FILE, "/run/m")],
+                &[("/run/m", &with_line_break)]
+            ),
+            &long
+        ));
+        // The chart's mount, named after Java's property.
+        assert!(reads(
+            token_of(
+                &[],
+                &[(
+                    "/run/secrets/vectispire.metrics.scrape-token",
+                    &with_line_break
+                )]
+            ),
+            &long
+        ));
+        assert!(matches!(
+            token_of(&[(FILE, "/run/missing")], &[]),
+            Err(super::ConfigError::Invalid { name: FILE, .. })
+        ));
+        assert!(matches!(
+            token_of(&[(FILE, "/run/m")], &[("/run/m", "\n")]),
+            Err(super::ConfigError::Invalid { name: FILE, .. })
+        ));
+        let short = token_of(&[(VAR, &"t".repeat(31))], &[]);
+        assert!(
+            matches!(&short, Err(super::ConfigError::Invalid { name: VAR, reason }) if reason.contains("31 characters")),
+            "{:?}",
+            short.err()
+        );
+    }
+
     #[test]
     fn the_pipeline_and_the_statement_timeout_are_bounded_sanely() {
         use std::time::Duration;

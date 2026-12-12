@@ -260,10 +260,15 @@ so a request that reaches the API server is anonymous.
 
 ## Prometheus
 
-`/actuator/prometheus` answers an administrator's session, or the token `secrets.metricsScrapeToken`
-names, as a bearer — never an anonymous scrape. The chart ships no `ServiceMonitor`: it would need the
-Prometheus Operator's CRD on every cluster that renders the chart, and CI's kubeconform has no schema for
-it. The user guide gives one to apply beside the release, pointing at the same secret
+`/actuator/prometheus` answers the token `secrets.metricsScrapeToken` names, as a bearer — never an anonymous
+scrape. The Java control plane also answers an administrator's session; Vectispire 2 answers the token and nothing
+else, so without it nobody reads its metrics (`vectispire-rust/ARCHITECTURE.md`, "Metrics").
+
+`metrics.serviceMonitor.enabled` renders a `ServiceMonitor` for the Prometheus Operator, scraping every replica with
+the same Secret the control plane reads. Off by default: it needs the operator's resource definitions, which the
+chart refuses to render it without (`helm template` needs `--api-versions monitoring.coreos.com/v1/ServiceMonitor`),
+and CI's kubeconform has no schema for it, so no CI values file turns it on. Set `metrics.serviceMonitor.labels` to
+what your Prometheus selects. Without the operator, the user guide's scrape configuration applies
 (`docs-site/administration/monitoring.md`). With `networkPolicy.enabled`, add the Prometheus namespace to
 `networkPolicy.ingressFrom`, or the scrape never reaches port 3180.
 

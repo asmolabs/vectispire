@@ -33,6 +33,7 @@ pub mod key_cache;
 pub mod kms;
 pub mod mail;
 pub mod maintenance;
+pub mod metrics;
 pub mod migration;
 pub mod notify;
 pub mod outbound;

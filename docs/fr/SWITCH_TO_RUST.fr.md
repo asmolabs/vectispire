@@ -174,6 +174,28 @@ si bien qu'aucun n'est découvert plus tard en production :
   `JDK_JAVA_OPTIONS`), une AC importée dans le `cacerts` de la JVM et les valeurs `trustStore` du chart Helm
   ne sont pas lus. Voir ci-dessous.
 
+**Supervision.** `/actuator/prometheus` garde son chemin et son jeton — `VECTISPIRE_METRICS_SCRAPE_TOKEN`, ou le
+fichier que nomme `VECTISPIRE_METRICS_SCRAPE_TOKEN_FILE` (il l'emporte sur la variable ; illisible ou vide, il arrête
+le démarrage), ou le `secrets.metricsScrapeToken` du chart Helm — et refuse toujours un jeton de moins de
+32 caractères. Trois choses changent :
+
+- **Le jeton est la seule entrée.** La session d'un administrateur n'ouvre plus la page, et sans jeton personne ne
+  la lit : une session est l'accréditation d'une personne devant l'interface, pas celle d'un système de supervision.
+- **Le jeton est lu au démarrage**, pas à chaque collecte : redémarrez après l'avoir changé.
+- **Les séries.** Gardées sous les noms de Java, mesurées de même : `vectispire_scans_queued` et
+  `vectispire_scans_running` (sans le label `kind` : sommez celles de Java dessus pour comparer),
+  `vectispire_agents_enabled`, `vectispire_agents_online`. Elles sont comptées à la collecte, en 2 secondes au plus ;
+  quand la base ne répond pas à temps elles sont **absentes**, et `vectispire_database_counts_up` vaut 0 — jamais un
+  zéro qui se lirait comme une file vide. Nouvelles : `vectispire_agents_known`, `vectispire_http_requests_total` et
+  `vectispire_http_request_duration_seconds` (par gabarit de route, méthode et statut — jamais le chemin brut),
+  `vectispire_http_requests_in_flight` et `vectispire_http_max_in_flight`, `vectispire_db_pool_open_connections`,
+  `_idle_connections` et `_max_connections`, `vectispire_build_info`. Disparues : les mesures de la JVM, de Hikari
+  et de Spring (`jvm_*`, `hikaricp_*`, `http_server_requests_seconds`), les compteurs d'issue des scans, les âges
+  (`vectispire_scans_queued_oldest_age_seconds`, `vectispire_agents_last_seen_age_seconds`), l'outbox et
+  `vectispire_metrics_snapshot_age_seconds`. Réécrivez les alertes qui les lisaient.
+
+Le chart Helm peut désormais rendre le `ServiceMonitor` pour vous : `metrics.serviceMonitor.enabled`.
+
 ### Autorités de certification
 
 Le plan de contrôle Java faisait confiance au `cacerts` de sa JVM, ou au magasin que

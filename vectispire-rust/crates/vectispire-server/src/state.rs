@@ -67,6 +67,9 @@ pub struct Access {
     pub trusted_proxies: vectispire_domain::client_address::TrustedProxies,
     /// SCIM provisioning's token and its binding rule ([`crate::scim_auth`]).
     pub scim: crate::scim_auth::ScimSettings,
+    /// `VECTISPIRE_METRICS_SCRAPE_TOKEN`: the only credential that reads the metrics ([`crate::metrics`]); `None`, nobody
+    /// does.
+    pub metrics_token: Option<crate::metrics::MetricsToken>,
     /// Single sign-on: the provider, what was learnt of it, the authorization requests waiting for their
     /// callback, and which doors are open ([`crate::single_sign_on`]).
     pub sign_on: Arc<crate::single_sign_on::SingleSignOn>,
@@ -268,6 +271,7 @@ pub struct Builder {
     http: Option<Arc<dyn JsonPost>>,
     calls: Option<crate::pinned::OutboundHttp>,
     scim: crate::scim_auth::ScimSettings,
+    metrics_token: Option<crate::metrics::MetricsToken>,
     bearer_ceiling: vectispire_domain::bearer_ceiling::FailureCeiling,
     controls: Option<crate::controls::Controls>,
     signing: crate::signing::SigningSettings,
@@ -308,6 +312,7 @@ impl AppState {
             http: None,
             calls: None,
             scim: crate::scim_auth::ScimSettings::default(),
+            metrics_token: None,
             bearer_ceiling: vectispire_domain::bearer_ceiling::FailureCeiling::default(),
             controls: None,
             signing: crate::signing::SigningSettings::default(),
@@ -430,6 +435,12 @@ impl Builder {
         self
     }
 
+    /// The token the metrics endpoint is read with.
+    pub fn metrics_token(mut self, token: Option<crate::metrics::MetricsToken>) -> Self {
+        self.metrics_token = token;
+        self
+    }
+
     /// The request pipeline's bounds.
     pub fn pipeline(mut self, settings: crate::pipeline::PipelineSettings) -> Self {
         self.pipeline = Some(settings);
@@ -537,6 +548,7 @@ impl Builder {
                 key_budget: crate::auth::KeyBudget::new(controls.api_key_requests_per_minute),
                 trusted_proxies: controls.trusted_proxies,
                 scim: self.scim,
+                metrics_token: self.metrics_token,
                 sign_on: Arc::new(
                     self.sign_on
                         .map(crate::single_sign_on::SingleSignOn::new)

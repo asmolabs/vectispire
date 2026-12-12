@@ -372,7 +372,11 @@ async fn the_audit_reader_reaches_the_trail_and_its_own_account_only() {
             }
             // The agents' and the directory's doors read their own credential and refuse every session alike,
             // whatever its role: they tell the audit reader nothing a plain account would not learn.
-            if pattern.starts_with("/api/v1/agent/") || pattern.starts_with("/scim/v2/") {
+            // The metrics door reads its own token alike, and refuses every session.
+            if pattern.starts_with("/api/v1/agent/")
+                || pattern.starts_with("/scim/v2/")
+                || *pattern == vectispire_server::metrics::PATH
+            {
                 assert!(
                     matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN),
                     "{method} {pattern}: {status} {problem}"
@@ -4274,4 +4278,136 @@ async fn a_change_whose_client_went_away_still_leaves_its_audit_entry() {
             .expect("sessions"),
         1
     );
+}
+
+/// The metrics are read with their token and nothing else — not without one configured, not with an administrator's
+/// session —, never shed, and say counts only: a route's template, never the identifier in the path.
+#[tokio::test]
+async fn the_metrics_are_read_with_their_token_only() {
+    const METRICS: &str = vectispire_server::metrics::PATH;
+    let token = "m".repeat(vectispire_server::metrics::MIN_TOKEN_LENGTH);
+    // Configured with none, it refuses everybody, an administrator included, as any route refuses no credential.
+    let bare = App::new("metrics_off").await;
+    bare.account("root", Role::Admin, false).await;
+    let session = bare.token("root").await;
+    for credential in [None, Some(session.as_str()), Some(token.as_str())] {
+        let (status, headers, problem) = bare.call(Method::GET, METRICS, credential, None).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::UNAUTHORIZED, Some("authentication-required")),
+            "{credential:?}"
+        );
+        assert_eq!(headers[header::CONTENT_TYPE], "application/problem+json");
+    }
+
+    let app = App::new("metrics").await;
+    let state = AppState::builder(app.db.clone(), app.clock.clone(), vec![test_key()])
+        .metrics_token(Some(
+            vectispire_server::metrics::MetricsToken::new(token.clone()).expect("token"),
+        ))
+        // A bound of its own, read back below; a scrape that took a permit would read itself in flight.
+        .pipeline(vectispire_server::pipeline::PipelineSettings {
+            max_in_flight: 4,
+            ..vectispire_server::pipeline::PipelineSettings::default()
+        })
+        .build()
+        .expect("state");
+    let metered = App {
+        router: router(state.clone(), None)
+            .layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242)))),
+        db: app.db.clone(),
+        clock: app.clock.clone(),
+        state,
+    };
+    metered.account("root", Role::Admin, false).await;
+    let session = metered.token("root").await;
+    let wrong = format!("{token}x");
+    for credential in [None, Some(session.as_str()), Some(wrong.as_str())] {
+        let (status, _, problem) = metered.call(Method::GET, METRICS, credential, None).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::UNAUTHORIZED, Some("authentication-required")),
+            "{credential:?}"
+        );
+    }
+
+    // What the gauges count: one scan waiting, one held; two agents, one heard from a minute ago.
+    let repository = fixtures::repository(&metered.db, "https://git.example/m.git", "m")
+        .await
+        .expect("repository");
+    fixtures::scan(&metered.db, repository, "pending", metered.clock.now())
+        .await
+        .expect("pending");
+    fixtures::scan(&metered.db, repository, "scanning", metered.clock.now())
+        .await
+        .expect("scanning");
+    fixtures::scan(&metered.db, repository, "completed", metered.clock.now())
+        .await
+        .expect("completed");
+    metered.agent(AGENT, "edge-1", None).await;
+    metered
+        .agent("6f1c1a52-6a0e-4a35-9a43-0d3c2b1a0002", "edge-2", None)
+        .await;
+    fixtures::execute(
+        &metered.db,
+        &format!("update t_agent set last_seen_at = '2026-06-01 11:59:00' where id = '{AGENT}'"),
+    )
+    .await
+    .expect("seen");
+    fixtures::execute(
+        &metered.db,
+        "update t_agent set last_seen_at = '2026-06-01 11:50:00' where id = '6f1c1a52-6a0e-4a35-9a43-0d3c2b1a0002'",
+    )
+    .await
+    .expect("seen long ago");
+    // A request naming an identifier, refused: counted under its template.
+    metered
+        .call(Method::GET, "/api/v1/repositories/987654/apis", None, None)
+        .await;
+
+    let request = Request::builder()
+        .method(Method::GET)
+        .uri(METRICS)
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::empty())
+        .expect("request");
+    let response = metered
+        .router
+        .clone()
+        .oneshot(request)
+        .await
+        .expect("answer");
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        vectispire_server::metrics::CONTENT_TYPE
+    );
+    let page = String::from_utf8(
+        response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes()
+            .to_vec(),
+    )
+    .expect("utf-8");
+    for line in [
+        "vectispire_database_counts_up 1",
+        "vectispire_scans_queued 1",
+        "vectispire_scans_running 1",
+        "vectispire_agents_known 2",
+        "vectispire_agents_enabled 2",
+        "vectispire_agents_online 1",
+        "vectispire_http_max_in_flight 4",
+        // The scrape took no load permit: it is never shed, the bound full or not.
+        "vectispire_http_requests_in_flight 0",
+        "vectispire_http_requests_total{method=\"GET\",route=\"/api/v1/repositories/{id}/apis\",status=\"401\"} 1",
+    ] {
+        assert!(page.lines().any(|l| l == line), "{line} missing:\n{page}");
+    }
+    assert!(page.contains("\nvectispire_db_pool_max_connections "));
+    for leaked in ["987654", "edge-1", "git.example", "root"] {
+        assert!(!page.contains(leaked), "{leaked} reached the metrics");
+    }
 }

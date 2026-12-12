@@ -52,6 +52,7 @@ pub mod java_import;
 pub mod java_schema;
 pub mod licenses;
 pub mod login_attempts;
+pub mod metrics;
 pub mod mfa;
 pub mod migrate;
 pub(crate) mod narrowing;
@@ -194,6 +195,17 @@ impl PoolSettings {
             statement_timeout: None,
         }
     }
+}
+
+/// The serving pool's connections at one moment ([`Database::pool_state`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PoolState {
+    /// Open, in use or idle.
+    pub open: u32,
+    /// Open and free.
+    pub idle: u32,
+    /// The most it opens.
+    pub max: u32,
 }
 
 /// The engine a database runs on.
@@ -451,6 +463,29 @@ impl Database {
         match self.pool {
             Pool::MySql(_) => Engine::MySql,
             Pool::Postgres(_) => Engine::Postgres,
+        }
+    }
+
+    /// The pool's connections now — what the metrics endpoint reports. Read from the pool itself, no statement: it
+    /// answers when every connection is taken, which is when it is wanted.
+    #[must_use]
+    pub fn pool_state(&self) -> PoolState {
+        let (open, idle, max) = match &self.pool {
+            Pool::MySql(pool) => (
+                pool.size(),
+                pool.num_idle(),
+                pool.options().get_max_connections(),
+            ),
+            Pool::Postgres(pool) => (
+                pool.size(),
+                pool.num_idle(),
+                pool.options().get_max_connections(),
+            ),
+        };
+        PoolState {
+            open,
+            idle: u32::try_from(idle).unwrap_or(u32::MAX),
+            max,
         }
     }
 
