@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 11/12/2026, `306b27b98` sur `rust-2` + 3 fichier(s) non commités.
+État au 12/12/2026, `c9aca3944` sur `rust-2` + 2 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -20,8 +20,8 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | Contrats externes (agent, CI/CD, entrants) | 70 / 70 | ████████████████████ 100 % |
 | Exigences ASVS niveau 2 implémentées | 178 / 201 applicables | ██████████████████░░ 89 % |
 | Exigences ASVS partielles / à faire | 16 / 0 | |
-| Tests (déclarés) | 2190 | |
-| Lignes de Rust (`src/`) | 230937 | |
+| Tests (déclarés) | 2192 | |
+| Lignes de Rust (`src/`) | 231032 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -266,7 +266,7 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 | `domain` | 1000 | 99627 |
 | `kernel` | 16 | 1332 |
 | `scanning` | 120 | 13453 |
-| `server` | 686 | 47985 |
+| `server` | 688 | 48080 |
 | `storage` | 125 | 35970 |
 | `ui` | 140 | 26529 |
 
@@ -324,6 +324,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-11 | `135280a24+` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2178 (+2) | 229329 (+223) |
 | 2026-12-11 | `9769ee643+` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2178 (+0) | 229329 (+0) |
 | 2026-12-11 | `306b27b98+` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2190 (+12) | 230937 (+1608) |
+| 2026-12-12 | `c9aca3944+` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2192 (+2) | 231032 (+95) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -331,6 +332,8 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-12 | `c9aca3944` | feat(rust): images for the control plane and the agent, started in CI; a signed v2 release pipeline |
+| 2026-12-11 | `819224b89` | docs(rust): dashboard — the issues' tool, page and complete exports |
 | 2026-12-11 | `306b27b98` | feat(rust): the tool on every issue, a fuller issue page, complete exports of a target |
 | 2026-12-11 | `3bd65a151` | docs(rust): dashboard — Java's final schema V106; the TODO grows the auditor, quality and release lots |
 | 2026-12-11 | `9769ee643` | feat(rust): Java's schema to V106, its final version — a Java 1.0 final database converted whole |
@@ -359,6 +362,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-10 | `9f4bba4ad` | docs(rust): dashboard — wave 2, first half |
 | 2026-12-10 | `4f803ef86` | feat(rust): ClamAV on every upload, a second factor for administrators, my sessions, TLS to the agent in compose |
 | 2026-12-10 | `56ef77eb9` | docs(rust): dashboard — wave 1 of the architecture review done |
-| 2026-12-10 | `27187b955` | fix(rust): supervised jobs, uncancellable changes and audit, the request pipeline, crash-safe agent, the interface's data layer |
-| 2026-12-09 | `419e2e91a` | docs(rust): dashboard — Vault, k3s, HTTPS agent, ASVS annexes; the architecture review's three waves |
 <!-- /generated:commits -->

@@ -186,8 +186,14 @@ exacts de PwC**, qui disent par où commencer.
       `scripts/test-image.sh` les démarre contre MySQL 9.4 (santé, interface servie, connexion, agent refusé) ;
       job `image` de `rust.yml`. Vérifié en local (arm64) ; **le job n'a pas encore tourné en CI** (rien n'est
       poussé).
-- [ ] Un pipeline de release Rust : version et tag `v2.*`, images signées (cosign), SBOM joints, notes de
-      version fr et en ; le chart Helm et le compose pointent sur les images Rust.
+- [x] Un pipeline de release Rust (`c9aca3944`) : `release-rust.yml` sur `v2.*` (`release.yml` garde `v0.*` et
+      `v1.*`), tag = version du workspace, pas de migration dans un correctif, images démarrées avant d'être
+      poussées, signées par digest, SBOM et provenance attestés, binaires joints, notes 2.0.0 fr et en. **Jamais
+      exécuté** (rien n'est poussé) ; noms d'images gardés (`vectispire`, `vectispire-agent`, `latest` passe à 2.0).
+- [ ] Le compose et le chart Helm sur les images Rust (`JDK_JAVA_OPTIONS` → `TMPDIR`/`HOME`, sonde
+      `vectispire probe`), puis une vraie analyse à travers le compose (`scripts/composition-scan-check.sh`).
+- [ ] Un 500 intermittent de `POST /api/v1/auth/change-password` vu une fois sur MySQL 8.4 sous charge
+      (`sign_in_then_the_password_change_gate`, 12/12/2026), non reproduit seul : à instrumenter.
 - [ ] **Une première exécution de la CI** : `rust.yml` n'a jamais tourné (rien n'est poussé) ; ses jobs requis
       à réinscrire dans la règle de la branche.
 
