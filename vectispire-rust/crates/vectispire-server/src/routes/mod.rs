@@ -13,6 +13,7 @@ mod attestations;
 mod audit;
 mod auth;
 mod badges;
+mod build;
 mod checklist_templates;
 mod compliance;
 mod containers;
@@ -342,6 +343,8 @@ fn api() -> Routes {
         .route("/api/v1/auth/login", post(auth::login).bucketed())
         .route("/api/v1/auth/methods", get(auth::methods))
         .route("/api/v1/auth/me", get(auth::me))
+        // Which build this is, for the footer of every screen: any signed-in account, never the anonymous.
+        .route("/api/v1/build", get(build::identity))
         .route("/api/v1/auth/session", delete(auth::logout))
         // A person's own sessions (ASVS V7.5.2): listed, one ended, or every other one.
         .route(

@@ -20,6 +20,9 @@ words! {
         ThemeDark => "Theme: dark (change)", "Thème : sombre (changer)";
         Loading => "Loading…", "Chargement…";
         Retry => "Try again", "Réessayer";
+        FooterVersion => "Version", "Version";
+        FooterCommit => "commit", "commit";
+        FooterCommitTitle => "Built from commit", "Construit à partir du commit";
         SessionExpired => "Your session has expired. Sign in again to return to the page you were on.",
             "Votre session a expiré. Reconnectez-vous pour revenir à la page où vous étiez.";
     }

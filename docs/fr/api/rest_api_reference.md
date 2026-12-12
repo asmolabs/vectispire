@@ -65,6 +65,7 @@ nature qui décide de qui est l'appelant.
 |---|---|---|---|---|
 | **Auth** | `POST` | `/api/v1/auth/login` | Public | Authentification utilisateur (identifiants / mot de passe). |
 | **Auth** | `GET` | `/api/v1/auth/methods` | Public | Découverte des méthodes d'authentification (Password, SSO OIDC). |
+| **Build** | `GET` | `/api/v1/build` | Compte | Le build en service : `version` et le `commit` complet dont il est issu (`null` quand le build n'a pas pu le dire — une image construite sans `--build-arg GITHUB_SHA`). Pas anonyme : le build exact désigne les défauts publiés qu'un serveur porte encore. Le pied de page de chaque écran le lit. |
 | **Auth** | `POST` | `/api/v1/auth/session/exchange` | Public | Échange du cookie de redirection SSO contre un token de session. |
 | **Auth** | `POST` | `/api/v1/auth/mfa/verify` | Public | Validation du challenge MFA / TOTP. |
 | **Auth** | `POST` | `/api/v1/auth/mfa/setup` | Compte | Initialisation de la double authentification (génération du secret TOTP). |

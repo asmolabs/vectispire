@@ -724,6 +724,47 @@ async fn sessions_expire_idle_and_absolute() {
     assert_eq!(left, 0, "an idle session is deleted, not merely refused");
 }
 
+/// What the checkout holds, where the build reads it (`build.rs`, Java's `bc0a7e3a7`): `GITHUB_SHA` on a runner,
+/// whose container may have no `.git`, then `git rev-parse HEAD`. Checked against the source rather than a literal: a
+/// literal would pass on a build that stopped freezing the commit, which is the wiring this route exists to show.
+fn checked_out_commit() -> String {
+    if let Ok(sha) = std::env::var("GITHUB_SHA") {
+        return sha.trim().to_ascii_lowercase();
+    }
+    let out = std::process::Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .expect("git");
+    assert!(out.status.success(), "git rev-parse HEAD: {out:?}");
+    String::from_utf8_lossy(&out.stdout).trim().to_owned()
+}
+
+/// `GET /api/v1/build` (Java's `BuildRoutesTest`): any signed-in account reads the version and the full commit,
+/// the auditor as the user; the anonymous is told nothing — the exact build names the published defects a server
+/// still carries.
+#[tokio::test]
+async fn any_account_reads_the_build_and_the_anonymous_nothing() {
+    let app = App::new("build").await;
+    for (name, role) in [("dave", Role::User), ("auditor", Role::Auditor)] {
+        app.account(name, role, false).await;
+        let token = app.token(name).await;
+        let (status, _, build) = app
+            .call(Method::GET, "/api/v1/build", Some(&token), None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{name}: {build}");
+        assert_eq!(
+            build,
+            json!({ "version": env!("CARGO_PKG_VERSION"), "commit": checked_out_commit() }),
+            "{name}"
+        );
+    }
+    let (status, _, problem) = app.call(Method::GET, "/api/v1/build", None, None).await;
+    assert_eq!(
+        (status, problem["code"].as_str()),
+        (StatusCode::UNAUTHORIZED, Some("authentication-required"))
+    );
+}
+
 #[tokio::test]
 async fn a_role_marker_is_not_authorization() {
     let app = App::new("visibility").await;

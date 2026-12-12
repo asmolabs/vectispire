@@ -105,7 +105,7 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           echo "NAMESPACE=$NAMESPACE" >> "$GITHUB_ENV"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          docker build --no-cache --pull -f vectispire-rust/Dockerfile -t "$NAMESPACE/vectispire:$VERSION" .
+          docker build --no-cache --pull --build-arg GITHUB_SHA -f vectispire-rust/Dockerfile -t "$NAMESPACE/vectispire:$VERSION" .
           docker build --no-cache --pull -f vectispire-rust/Dockerfile.agent -t "$NAMESPACE/vectispire-agent:$VERSION" .
 
       # **Started before it is signed**: what is published is what this step saw answer — the control plane on a

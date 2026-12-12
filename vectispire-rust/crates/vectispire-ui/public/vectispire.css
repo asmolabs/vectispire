@@ -370,10 +370,11 @@ summary {
 .layout {
   display: grid;
   grid-template-columns: var(--menu-width) minmax(0, 1fr);
-  grid-template-rows: var(--topbar-height) minmax(0, 1fr);
+  grid-template-rows: var(--topbar-height) minmax(0, 1fr) auto;
   grid-template-areas:
     "top top"
-    "menu main";
+    "menu main"
+    "menu foot";
   min-height: 100vh;
   min-height: 100dvh;
   /* The menu's column drawn the page's whole height, however far the page scrolls past the sticky menu. */
@@ -524,6 +525,24 @@ main > * {
   max-width: var(--content-width);
 }
 
+/* Which build this is, under every screen. The muted token alone, never dimmed further: it is already at the
+   contrast floor, and Java's line at opacity 0.8 failed WCAG 1.4.3 in the light theme (098d82db9). */
+.footer {
+  grid-area: foot;
+  padding: 0 var(--space-6) var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+.footer p {
+  margin: 0;
+}
+
+.select-all {
+  user-select: all;
+}
+
 /* The preferences — language and theme — on the top bar and on the sign-in. */
 .preferences {
   display: inline-flex;
@@ -542,7 +561,8 @@ main > * {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
       "top"
-      "main";
+      "main"
+      "foot";
   }
 
   .menu-toggle {

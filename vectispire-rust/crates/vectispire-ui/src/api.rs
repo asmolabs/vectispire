@@ -28,8 +28,8 @@ use vectispire_domain::agent_admin::{
 };
 use vectispire_domain::api::PoliciesResponse;
 use vectispire_domain::api::{
-    AuditEntryView, AuditVerification, ChangePasswordRequest, LoginRequest, LoginResponse, Page,
-    PasswordChanged, Problem, RepositorySummary, SignInMethods, UserSummary,
+    AuditEntryView, AuditVerification, BuildIdentity, ChangePasswordRequest, LoginRequest,
+    LoginResponse, Page, PasswordChanged, Problem, RepositorySummary, SignInMethods, UserSummary,
 };
 use vectispire_domain::api_key_admin::{ApiKeySummary, IssuedKey, KeyRequest, KeyTargets};
 use vectispire_domain::credentials::{
@@ -393,6 +393,11 @@ impl Api {
 
     pub async fn me(&self, token: &Bearer) -> ApiResult<UserSummary> {
         self.get("/api/v1/auth/me", token).await
+    }
+
+    /// Which build the server runs, for the footer: signed in only, as the route is.
+    pub async fn build(&self, token: &Bearer) -> ApiResult<BuildIdentity> {
+        self.get("/api/v1/build", token).await
     }
 
     pub async fn logout(&self, token: &Bearer) -> ApiResult<()> {

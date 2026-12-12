@@ -2364,6 +2364,32 @@
         "x-vectispire-requirement": "AnyAccount"
       }
     },
+    "/api/v1/build": {
+      "get": {
+        "operationId": "build_identity",
+        "tags": [
+          "build"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildIdentity"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "AnyAccount"
+      }
+    },
     "/api/v1/checklist-templates": {
       "get": {
         "operationId": "checklist_templates_list",
@@ -19985,6 +20011,28 @@
           "label",
           "count"
         ]
+      },
+      "BuildIdentity": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "The version this installation states about itself."
+          },
+          "commit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The full commit it was built from; `null` when the build could not tell — an image built from a context\nwithout `.git` and without the commit handed to it. Never guessed.",
+            "default": null
+          }
+        },
+        "required": [
+          "version",
+          "commit"
+        ],
+        "description": "`GET /api/v1/build`: which build an installation runs, for the footer of every screen — Java's `BuildIdentity`.\nThe version alone does not say it: every build between two releases states the same one."
       },
       "BuildSbomView": {
         "type": "object",
