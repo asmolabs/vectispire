@@ -194,6 +194,17 @@ pub struct ForgeRepositoryView {
     pub visibility: Option<String>,
     pub last_activity_at: Option<Instant>,
     pub language: Option<String>,
+    /// Which of the tracked branches the last reading found, sorted; empty when it found none of them, `None`
+    /// when the forge did not answer for every one or they were never read — unknown, never none. The default
+    /// branch is present whatever this says.
+    pub tracked_branches: Option<Vec<String>>,
+    /// The tracked names that reading asked about, as the column holds them: the discovery's bookkeeping, which
+    /// qualifies `trackedBranches` and is not published.
+    #[serde(skip)]
+    pub branches_asked: Option<String>,
+    /// The repository's last activity when its branches were read: a later one asks them again. Not published.
+    #[serde(skip)]
+    pub branches_read_activity_at: Option<Instant>,
     pub size_bytes: Option<i64>,
     pub http_url: Option<String>,
     pub ssh_url: Option<String>,

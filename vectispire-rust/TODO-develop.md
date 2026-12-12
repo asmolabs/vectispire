@@ -52,13 +52,18 @@ placer : le lot I (adoption par les auditeurs) et le lot qualité.
 
 ## Lot C — forges : branches et planification de l'import
 
-- [ ] V103/V104 (`6fcd8a114`, `498cd83a0`) : la découverte lit `main`/`master`/`develop`
+- [x] V103/V104 (`6fcd8a114`, `498cd83a0`) : la découverte lit `main`/`master`/`develop`
       (`tracked_branches`, `branches_asked`, `branches_read_activity_at`) ; l'import fait **une cible par branche**
       (la clé unique de `t_forge_import_link` levée) ; l'écran de sélection montre et filtre les branches.
+      Fait sur `claude/c-branches-70a1ee` : **pas de V8**, la base V1 de Rust porte déjà les trois colonnes et la
+      clé levée (V106). Réglage `VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES` ; `branches` répété ou séparé par
+      des virgules sur la sélection ; une ligne `change_review` sans branche lit la branche de sa cible.
 - [ ] L'import donne aux nouvelles cibles un rythme quotidien / hebdomadaire / mensuel (`8f97819e5`) :
       `schedule` dans la requête, `scheduleIntervalMinutes` dans l'aperçu, et chaque cible a son propre instant
       de référence (premier scan, sinon un créneau réparti sur l'intervalle).
-- [ ] Conversion Java des trois colonnes et des liens par branche ; docs fr/en (`docs-site/…/forges`).
+- [x] Conversion Java des trois colonnes et des liens par branche ; docs fr/en (`docs-site/…/forges`).
+      L'import générique les portait déjà ; le test de bascule le prouve (deux cibles `main`/`develop` d'un dépôt,
+      leurs liens et les branches lues).
 
 ## Lot D — checklists
 

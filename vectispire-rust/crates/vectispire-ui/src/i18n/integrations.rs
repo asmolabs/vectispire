@@ -105,6 +105,15 @@ words! {
         SkipNoDefaultBranch => "empty — no default branch", "vide — pas de branche par défaut";
         SkipNoCloneUrl => "no clone URL", "pas d'URL de clonage";
         SkipDuplicate => "the same repository twice in the selection", "le même dépôt deux fois dans la sélection";
+        SkipBranchAbsent => "the branch is not there", "la branche n'existe pas";
+        SkipBranchUnknown => "the forge did not say whether the branch is there", "la forge n'a pas dit si la branche existe";
+        SelectionBranches => "Branches", "Branches";
+        SelectionBranchesNone => "none tracked", "aucune suivie";
+        SelectionBranchFilter => "Only repositories having one of these branches:", "Seulement les dépôts ayant l'une de ces branches :";
+        SelectionBranchUnjudged => "{{count}} left out: the forge did not say which branches they have.", "{{count}} écartés : la forge n'a pas dit quelles branches ils ont.";
+        ImportBranches => "Import, one target per branch each repository has:", "Importer, une cible par branche que chaque dépôt possède :";
+        ImportDefaultBranch => "default branch", "branche par défaut";
+        ImportSkippedBranch => "{{path}} on {{branch}}: {{reason}}", "{{path}} sur {{branch}} : {{reason}}";
         ImportFirstScans => "Queue a first scan of each, one a minute", "Planifier une première analyse de chacun, une par minute";
         ImportPreview => "Preview the import", "Prévisualiser l'import";
         ImportApply => "Import", "Importer";

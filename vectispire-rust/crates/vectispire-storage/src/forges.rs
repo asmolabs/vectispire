@@ -9,8 +9,9 @@
 //! `active_key`, unique while it is pending or running, cleared when it ends.
 
 use crate::{Database, Engine, InTransaction, Pool, Result, StorageError, flag, on, within};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use uuid::Uuid;
+use vectispire_domain::forges::branches::{self, BranchQuestion, LastReading};
 use vectispire_domain::forges::discovery::{
     DiscoveredRepository, DiscoveryReason, DiscoveryState, ForgeDiscoveryView, ForgeRepositoryView,
     UnreadableNamespace,
@@ -715,6 +716,9 @@ struct RepositoryRow {
     change_summary: Option<String>,
     gone_by: Option<i64>,
     gone_at: Option<time::OffsetDateTime>,
+    tracked_branches: Option<String>,
+    branches_asked: Option<String>,
+    branches_read_activity_at: Option<time::OffsetDateTime>,
 }
 
 impl TryFrom<RepositoryRow> for ForgeRepositoryView {
@@ -735,6 +739,10 @@ impl TryFrom<RepositoryRow> for ForgeRepositoryView {
             visibility: row.visibility,
             last_activity_at: row.last_activity_at.map(Instant::from),
             language: row.language,
+            tracked_branches: branches::decode(row.tracked_branches.as_deref())
+                .map(|names| names.into_iter().collect()),
+            branches_asked: row.branches_asked,
+            branches_read_activity_at: row.branches_read_activity_at.map(Instant::from),
             size_bytes: row.size_bytes,
             http_url: row.http_url,
             ssh_url: row.ssh_url,
@@ -755,7 +763,8 @@ fn repository_columns(engine: Engine) -> String {
     format!(
         "select id, connection_id, forge_id, full_path, namespace_path, {} as personal, name, default_branch,
                 {} as archived, {} as fork, visibility, last_activity_at, language, size_bytes, http_url, ssh_url, web_url,
-                first_seen_by, first_seen_at, last_seen_by, last_seen_at, changed_by, change_summary, gone_by, gone_at
+                first_seen_by, first_seen_at, last_seen_by, last_seen_at, changed_by, change_summary, gone_by, gone_at,
+                tracked_branches, branches_asked, branches_read_activity_at
            from t_forge_repository",
         engine.flag("personal"),
         engine.flag("archived"),
@@ -876,6 +885,10 @@ async fn known_in(
 pub struct PageWritten {
     /// The forge ids whose language is worth one more request: new ones, and those active since it was read.
     pub languages_wanted: Vec<String>,
+    /// The repositories whose tracked branches are worth asking about ([`branches::stale`]): new ones, those
+    /// active or given another default branch since their branches were read, those never read under the names
+    /// tracked now.
+    pub branches_wanted: Vec<BranchQuestion>,
 }
 
 /// Writes a page into the snapshot, each repository compared with what it knew — in a transaction that
@@ -889,6 +902,7 @@ pub async fn write_page(
     until: Instant,
     progress: Progress,
     page: &[DiscoveredRepository],
+    tracked_asked: &str,
     now: Instant,
 ) -> Result<Option<PageWritten>> {
     on!(db, |pool, _engine| {
@@ -900,7 +914,7 @@ pub async fn write_page(
             owner,
             until,
             progress,
-            page,
+            (page, tracked_asked),
             now,
         )
         .await?;
@@ -919,7 +933,7 @@ async fn write_page_in(
     owner: &str,
     until: Instant,
     progress: Progress,
-    page: &[DiscoveredRepository],
+    (page, tracked_asked): (&[DiscoveredRepository], &str),
     now: Instant,
 ) -> Result<Option<PageWritten>> {
     if !renew_in(tx, discovery, owner, until, progress).await? {
@@ -932,6 +946,7 @@ async fn write_page_in(
         match known.get(&repository.forge_id) {
             None => {
                 written.languages_wanted.push(repository.forge_id.clone());
+                written.branches_wanted.push(question(repository));
                 insert_repository_in(tx, connection, discovery, repository, now).await?;
             }
             Some(row) => {
@@ -953,11 +968,33 @@ async fn write_page_in(
                 {
                     written.languages_wanted.push(repository.forge_id.clone());
                 }
+                let last = LastReading {
+                    asked: row.branches_asked.as_deref(),
+                    activity: row.branches_read_activity_at,
+                    default_branch: row.default_branch.as_deref(),
+                };
+                if branches::stale(
+                    &last,
+                    tracked_asked,
+                    repository.last_activity_at,
+                    repository.default_branch.as_deref(),
+                ) {
+                    written.branches_wanted.push(question(repository));
+                }
                 update_repository_in(tx, row.id, discovery, repository, &changes, now).await?;
             }
         }
     }
     Ok(Some(written))
+}
+
+fn question(repository: &DiscoveredRepository) -> BranchQuestion {
+    BranchQuestion {
+        forge_id: repository.forge_id.clone(),
+        full_path: repository.full_path.clone(),
+        default_branch: repository.default_branch.clone(),
+        activity: repository.last_activity_at,
+    }
 }
 
 async fn insert_repository_in(
@@ -1059,6 +1096,32 @@ pub async fn set_language(
             "update t_forge_repository set language = ? where connection_id = ? and forge_id = ?",
         ))
         .bind(language)
+        .bind(connection.to_string())
+        .bind(forge_id)
+        .execute(pool)
+        .await?;
+    });
+    Ok(())
+}
+
+/// The tracked branches a run read after listing — `present` `None` when the forge did not answer for every
+/// name — with what the reading asked and the activity it was read at.
+pub async fn set_tracked_branches(
+    db: &Database,
+    connection: Uuid,
+    forge_id: &str,
+    present: Option<&str>,
+    asked: &str,
+    activity: Option<Instant>,
+) -> Result<()> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql(
+            "update t_forge_repository set tracked_branches = ?, branches_asked = ?, branches_read_activity_at = ?
+              where connection_id = ? and forge_id = ?",
+        ))
+        .bind(present)
+        .bind(asked)
+        .bind(activity.map(Instant::offset_date_time))
         .bind(connection.to_string())
         .bind(forge_id)
         .execute(pool)
@@ -1247,18 +1310,54 @@ async fn mark_gone_in(
 
 // ------------------------------------------------------------------------------------------- imports
 
-/// The targets this connection imported, by forge id.
-pub async fn import_links(db: &Database, connection: Uuid) -> Result<HashMap<String, i64>> {
-    let rows: Vec<(String, i64)> =
-        on!(db, |pool, engine| {
-            sqlx::query_as(&engine.sql(
-                "select forge_id, repository_id from t_forge_import_link where connection_id = ?",
-            ))
-            .bind(connection.to_string())
-            .fetch_all(pool)
-            .await?
+/// The targets this connection imported, by forge id, sorted — several for a repository imported one target
+/// per branch.
+pub async fn import_links(db: &Database, connection: Uuid) -> Result<HashMap<String, Vec<i64>>> {
+    let rows: Vec<(String, i64)> = on!(db, |pool, engine| {
+        sqlx::query_as(&engine.sql(
+            "select forge_id, repository_id from t_forge_import_link where connection_id = ? order by repository_id",
+        ))
+        .bind(connection.to_string())
+        .fetch_all(pool)
+        .await?
+    });
+    let mut links: HashMap<String, Vec<i64>> = HashMap::new();
+    for (forge_id, repository) in rows {
+        links.entry(forge_id).or_default().push(repository);
+    }
+    Ok(links)
+}
+
+/// The branch each of these targets scans — `None` for one that names none and clones the remote's default —
+/// so that an import naming branches skips only the branches a target already scans, and a change review
+/// naming no branch reads the one its target scans. A target missing from the answer no longer exists.
+pub async fn target_branches(db: &Database, ids: &[i64]) -> Result<HashMap<i64, Option<String>>> {
+    let ids: Vec<i64> = ids
+        .iter()
+        .copied()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let mut branches = HashMap::new();
+    for batch in ids.chunks(500) {
+        let text = format!(
+            "select id, branch from t_repository where id in ({})",
+            vec!["?"; batch.len()].join(", ")
+        );
+        let rows: Vec<(i64, Option<String>)> = on!(db, |pool, engine| {
+            let sql = engine.sql(&text);
+            let mut query = sqlx::query_as(&sql);
+            for id in batch {
+                query = query.bind(*id);
+            }
+            query.fetch_all(pool).await?
         });
-    Ok(rows.into_iter().collect())
+        branches.extend(
+            rows.into_iter()
+                .map(|(id, branch)| (id, branch.filter(|b| !b.trim().is_empty()))),
+        );
+    }
+    Ok(branches)
 }
 
 /// The targets filing each identity, whatever their branch and sub-path — read from the stored

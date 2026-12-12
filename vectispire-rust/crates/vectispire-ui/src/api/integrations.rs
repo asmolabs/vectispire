@@ -8,6 +8,7 @@ use uuid::Uuid;
 use vectispire_domain::api_inventory::RepositoryApis;
 use vectispire_domain::duplicates::DuplicateTarget;
 use vectispire_domain::forges::discovery::{ForgeDiscoveryView, RepositoryPage};
+use vectispire_domain::forges::listing::path_segment;
 use vectispire_domain::forges::selection::{
     ForgeCandidatePage, ForgeImportPreview, ForgeImportResult, ForgeSelection, ImportRequest,
     SelectionChange,
@@ -135,9 +136,16 @@ impl Api {
         id: Uuid,
         discovery: i64,
         offset: u32,
+        branches: &[String],
     ) -> ApiResult<ForgeCandidatePage> {
+        // A tracked name holds no comma; each is encoded as the one segment it is.
+        let filter: String = branches
+            .iter()
+            .filter_map(|name| path_segment(name))
+            .map(|name| format!("&branches={name}"))
+            .collect();
         self.get(
-            &format!("/api/v1/forge-connections/{id}/discoveries/{discovery}/selection?limit=100&offset={offset}"),
+            &format!("/api/v1/forge-connections/{id}/discoveries/{discovery}/selection?limit=100&offset={offset}{filter}"),
             token,
         )
         .await

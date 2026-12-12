@@ -106,6 +106,10 @@ pub struct Config {
     pub mail: Option<crate::mail::Relay>,
     /// `VECTISPIRE_VEX_AUTHOR`: the author a VEX document names when the caller names none; unset, the brand.
     pub vex_author: Option<String>,
+    /// `VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES` (Java's `vectispire.forges.discovery.tracked-branches`): the
+    /// branch names a forge discovery asks every repository about, comma-separated — `main,master,develop` unset.
+    /// A name no branch could carry, or more than ten, stops the start.
+    pub tracked_branches: vectispire_domain::forges::branches::TrackedBranches,
     /// `VECTISPIRE_BREACHED_PASSWORDS_FILE`: Have I Been Pwned's SHA-1 list, opened and checked by `main`
     /// ([`crate::breached_passwords`]); `None`: no breached-password check.
     pub breached_passwords: Option<std::path::PathBuf>,
@@ -140,6 +144,7 @@ impl std::fmt::Debug for Config {
             .field("threat_feeds", &self.threat_feeds)
             .field("mail", &self.mail)
             .field("vex_author", &self.vex_author)
+            .field("tracked_branches", &self.tracked_branches)
             .field("breached_passwords", &self.breached_passwords)
             .finish_non_exhaustive()
     }
@@ -250,12 +255,23 @@ impl Config {
                 vectispire_kernel::instant::Instant::now(),
             )?,
             vex_author: env("VECTISPIRE_VEX_AUTHOR"),
+            tracked_branches: tracked_branches(env)?,
             breached_passwords: env("VECTISPIRE_BREACHED_PASSWORDS_FILE")
                 .map(|path| path.trim().to_owned())
                 .filter(|path| !path.is_empty())
                 .map(std::path::PathBuf::from),
         })
     }
+}
+
+/// `VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES`, checked whole: a list silently narrowed would read as "no
+/// repository has trunk".
+fn tracked_branches(
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<vectispire_domain::forges::branches::TrackedBranches, ConfigError> {
+    const NAME: &str = "VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES";
+    vectispire_domain::forges::branches::TrackedBranches::parse(env(NAME).as_deref())
+        .map_err(|reason| ConfigError::Invalid { name: NAME, reason })
 }
 
 /// `VECTISPIRE_DB_URL` as written. **Required**: Java fell back on `jdbc:mysql://localhost:3306/vectispire`, and
@@ -1343,6 +1359,33 @@ mod tests {
         assert!(unset.mail.is_none());
         assert_eq!(unset.vex_author, None);
         assert_eq!(unset.breached_passwords, None);
+        assert_eq!(
+            unset.tracked_branches.names(),
+            ["main", "master", "develop"]
+        );
+        let tracked = config(
+            &[(
+                "VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES",
+                "trunk, release",
+            )],
+            &[],
+        )
+        .expect("configured");
+        assert_eq!(tracked.tracked_branches.names(), ["trunk", "release"]);
+        let untrackable = config(
+            &[(
+                "VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES",
+                "main,default",
+            )],
+            &[],
+        )
+        .map(drop)
+        .map_err(|e| e.to_string())
+        .expect_err("refused");
+        assert!(
+            untrackable.contains("VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES"),
+            "{untrackable}"
+        );
         let refused = config(&[("VECTISPIRE_KEV_ALLOW_PRIVATE", "perhaps")], &[])
             .map(drop)
             .map_err(|e| e.to_string());

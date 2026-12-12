@@ -686,8 +686,15 @@ pub struct CandidatesQuery {
     path: Option<String>,
     personal: Option<String>,
     present: Option<String>,
+    /// Tracked branch names, repeated or comma-separated: repositories having any one of them.
+    #[schemars(with = "Option<Vec<String>>")]
+    branches: Option<String>,
     limit: Option<i64>,
     offset: Option<i64>,
+}
+
+impl crate::extract::ListedParams for CandidatesQuery {
+    const LISTS: &'static [&'static str] = &["branches"];
 }
 
 /// `GET …/discoveries/{discoveryId}/selection`: a page of the table the filters match.
@@ -695,7 +702,7 @@ pub async fn candidates(
     State(state): State<AppState>,
     _caller: Caller<Administrator>,
     Path((id, discovery)): Path<(String, String)>,
-    Params(query): Params<CandidatesQuery>,
+    crate::extract::ListParams(query): crate::extract::ListParams<CandidatesQuery>,
 ) -> ApiResult<Json<ForgeCandidatePage>> {
     let connection = require(&state, &id).await?;
     let discovery = source(
@@ -704,23 +711,31 @@ pub async fn candidates(
         vectispire_domain::query_param::path_id(&discovery)?,
     )
     .await?;
-    let filter = SelectionFilter::parse(&SelectionFilters {
-        archived: query.archived,
-        forks: query.forks,
-        inactive_days: query.inactive_days,
-        language: query.language,
-        visibility: query.visibility,
-        namespace: query.namespace,
-        path: query.path,
-        personal: query.personal,
-        present: query.present,
-    })?;
+    let tracked = &state.work.tracked_branches;
+    let filter = SelectionFilter::parse(
+        &SelectionFilters {
+            archived: query.archived,
+            forks: query.forks,
+            inactive_days: query.inactive_days,
+            language: query.language,
+            visibility: query.visibility,
+            namespace: query.namespace,
+            path: query.path,
+            personal: query.personal,
+            present: query.present,
+            branches: query
+                .branches
+                .map(|listed| listed.split(',').map(str::to_owned).collect()),
+        },
+        tracked,
+    )?;
     let window = ListWindow::with_default(query.limit, query.offset, 100)?;
     let rows = rows(&state, &connection, discovery).await?;
     Ok(Json(selection::candidates(
         discovery,
         &rows,
         &filter,
+        tracked,
         window,
         state.clock.now(),
     )))
@@ -745,6 +760,7 @@ pub async fn select(
         discovery,
         &rows,
         &body,
+        &state.work.tracked_branches,
         state.clock.now(),
     )?))
 }
@@ -777,6 +793,8 @@ async fn plan(
             }
         }
     }
+    let scanned =
+        store::target_branches(&state.db, &selection::targets_to_read(&rows, request)).await?;
     Ok(selection::plan(
         &PlanInputs {
             connection_id: connection.id,
@@ -787,6 +805,8 @@ async fn plan(
             credentials: &credentials,
             estate: &estate,
             host_refusals: &host_refusals,
+            tracked: &state.work.tracked_branches,
+            scanned: &scanned,
             now: state.clock.now(),
         },
         request,
@@ -892,9 +912,14 @@ pub async fn import(
                 AuditOperation::SettingUpdated,
                 repository.to_string(),
                 format!(
-                    "Repository added: {}{origin}, forge id {}{filed}",
+                    "Repository added: {}{origin}, forge id {}{}{filed}",
                     redact_url(&target.settings.url),
-                    target.view.forge_id
+                    target.view.forge_id,
+                    if plan.per_branch {
+                        format!(", branch {}", target.view.branch)
+                    } else {
+                        String::new()
+                    }
                 ),
             ))
             .await;
@@ -907,6 +932,7 @@ pub async fn import(
             project: target.view.project.clone(),
             first_scan_id: *scan,
             first_scan_not_before: target.view.first_scan_not_before,
+            branch: target.view.branch.clone(),
         });
     }
     let summary = selection::applied_description(

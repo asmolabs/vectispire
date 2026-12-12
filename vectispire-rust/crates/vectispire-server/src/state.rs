@@ -140,6 +140,9 @@ pub struct Work {
     /// The built-in worker ([`crate::worker`]): off by default — the state a test starts from; `main` composes
     /// it from `VECTISPIRE_EMBEDDED_WORKER`.
     pub worker: crate::worker::BuiltInWorker,
+    /// The branch names a forge discovery reads of each repository (`VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES`),
+    /// which the selection filters on and an import names.
+    pub tracked_branches: vectispire_domain::forges::branches::TrackedBranches,
     /// The supervised background jobs' states ([`crate::maintenance`]), read by the health probe.
     pub jobs: Arc<crate::maintenance::JobHealth>,
     /// Cancelled when the process stops: the supervised jobs end with it.
@@ -291,6 +294,7 @@ pub struct Builder {
     mail: Option<crate::mail::Relay>,
     brand: vectispire_domain::brand::Brand,
     vex_author: Option<String>,
+    tracked_branches: vectispire_domain::forges::branches::TrackedBranches,
     antivirus: crate::antivirus::Antivirus,
     instance: Instance,
     breached_passwords: Option<Arc<crate::breached_passwords::BreachedPasswords>>,
@@ -332,6 +336,7 @@ impl AppState {
             mail: None,
             brand: vectispire_domain::brand::Brand::default(),
             vex_author: None,
+            tracked_branches: vectispire_domain::forges::branches::TrackedBranches::default(),
             antivirus: crate::antivirus::Antivirus::Off,
             instance: Instance::default(),
             breached_passwords: None,
@@ -511,6 +516,15 @@ impl Builder {
         self
     }
 
+    /// The branch names a forge discovery reads (`VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES`).
+    pub fn tracked_branches(
+        mut self,
+        tracked: vectispire_domain::forges::branches::TrackedBranches,
+    ) -> Self {
+        self.tracked_branches = tracked;
+        self
+    }
+
     /// This process among the instances (`HOSTNAME`).
     pub fn instance(mut self, instance: Instance) -> Self {
         self.instance = instance;
@@ -593,6 +607,7 @@ impl Builder {
                 owasp_reports: self.owasp_reports,
                 reports: self.reports,
                 worker: self.worker,
+                tracked_branches: self.tracked_branches,
                 jobs: Arc::default(),
                 shutdown: tokio_util::sync::CancellationToken::new(),
                 tasks,

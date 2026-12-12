@@ -113,6 +113,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ))
         .brand(config.brand)
         .vex_author(config.vex_author)
+        .tracked_branches(config.tracked_branches)
         .controls(config.controls)
         .threat_feeds(config.threat_feeds)
         .mail(config.mail)

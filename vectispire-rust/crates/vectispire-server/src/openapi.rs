@@ -507,6 +507,12 @@ impl<T: JsonSchema> Extracts for crate::extract::Params<T> {
     }
 }
 
+impl<T: JsonSchema> Extracts for crate::extract::ListParams<T> {
+    fn describe(operation: &mut Operation, schemas: &mut Generators) {
+        operation.query(schemas.inlined::<T>());
+    }
+}
+
 impl<T: JsonSchema> Extracts for crate::extract::Body<T> {
     fn describe(operation: &mut Operation, schemas: &mut Generators) {
         operation.body("application/json", schemas.read::<T>(), true);

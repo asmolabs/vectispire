@@ -8,7 +8,10 @@
 //! to them; a reading no line asks for any more is deleted. Each is read again once older than the bounds'
 //! refresh, or narrower than the window now asked. **Which forge**: the connection that imported the target, else
 //! one whose snapshot lists a repository with the target's URL identity, by the forge's id; neither, the reading
-//! says `unlinked`.
+//! says `unlinked`. **Which branch, when the line names none**: the one the target scans, and the default branch
+//! the forge names only for a target that names none. An import may make one target per branch of a repository
+//! (decision 0037 §5), filed in one project and so measured by the same line: reading the default branch for each
+//! would vouch for `develop` with the reviews of `master`. The row stays keyed by the line's branch.
 //!
 //! **One instance reads each**: a reading is claimed by a conditional update first, and only the instance that
 //! changed the row calls the forge. **No transaction around a forge**. **A reading that did not happen leaves the
@@ -137,6 +140,7 @@ async fn turn(
     }
     // Only once a reading is due: matching by URL walks every snapshot, and most turns read nothing.
     let mut linked: Option<HashMap<i64, Link>> = None;
+    let mut scanned: Option<HashMap<i64, Option<String>>> = None;
     let mut suspended: BTreeSet<ForgeKind> = BTreeSet::new();
     let (mut written, mut skipped) = (0, 0);
     for want in &wanted {
@@ -174,8 +178,24 @@ async fn turn(
             Some(links) => links,
             None => linked.insert(links(state, &wanted).await?),
         };
-        let link = links.get(&want.repository_id);
-        match read(state, bounds, id, want, link, &mut suspended, turn_ends).await {
+        let link = links.get(&want.repository_id).cloned();
+        let branch = match &want.branch {
+            Some(branch) => Some(branch.clone()),
+            None => {
+                let scanned = match &scanned {
+                    Some(scanned) => scanned,
+                    None => scanned.insert(scanned_branches(state, &wanted).await?),
+                };
+                scanned.get(&want.repository_id).cloned().flatten()
+            }
+        };
+        let claimed = Claimed {
+            id,
+            want,
+            branch: branch.as_deref(),
+            link: link.as_ref(),
+        };
+        match read(state, bounds, &claimed, &mut suspended, turn_ends).await {
             Outcome::Written => written += 1,
             Outcome::Suspended => skipped += 1,
             Outcome::LetGo => {}
@@ -189,6 +209,28 @@ async fn turn(
         );
     }
     Ok(written)
+}
+
+/// The branch each target asked about with no branch of the line's scans, for those that name one.
+async fn scanned_branches(
+    state: &AppState,
+    wanted: &[Wanted],
+) -> Result<HashMap<i64, Option<String>>, vectispire_storage::StorageError> {
+    let ids: Vec<i64> = wanted
+        .iter()
+        .filter(|w| w.branch.is_none())
+        .map(|w| w.repository_id)
+        .collect();
+    vectispire_storage::forges::target_branches(&state.db, &ids).await
+}
+
+/// One claimed row and what to read for it: the branch — the line's, else the target's, else `None` for the
+/// forge's default — and the forge it is read through.
+struct Claimed<'a> {
+    id: i64,
+    want: &'a Wanted,
+    branch: Option<&'a str>,
+    link: Option<&'a Link>,
 }
 
 /// Deletes the readings of the repositories no line asks about — unbound, filed out of the project, or deleted.
@@ -248,13 +290,12 @@ async fn links(
 async fn read(
     state: &AppState,
     bounds: &ReviewBounds,
-    id: i64,
-    want: &Wanted,
-    link: Option<&Link>,
+    claimed: &Claimed<'_>,
     suspended: &mut BTreeSet<ForgeKind>,
     turn_ends: Instant,
 ) -> Outcome {
-    match attempt(state, bounds, id, want, link, suspended, turn_ends).await {
+    let (id, want) = (claimed.id, claimed.want);
+    match attempt(state, bounds, claimed, suspended, turn_ends).await {
         Ok(outcome) => outcome,
         Err(error) => {
             tracing::error!(repository = want.repository_id, %error, "change-review reading failed unexpectedly");
@@ -267,12 +308,11 @@ async fn read(
 async fn attempt(
     state: &AppState,
     bounds: &ReviewBounds,
-    id: i64,
-    want: &Wanted,
-    link: Option<&Link>,
+    claimed: &Claimed<'_>,
     suspended: &mut BTreeSet<ForgeKind>,
     turn_ends: Instant,
 ) -> Result<Outcome, vectispire_storage::StorageError> {
+    let (id, want, link) = (claimed.id, claimed.want, claimed.link);
     let now = state.clock.now();
     let write = |kind: ReviewState,
                  link: Option<&Link>,
@@ -348,7 +388,7 @@ async fn attempt(
         &target,
         token,
         &link.forge_id,
-        want.branch.as_deref(),
+        claimed.branch,
         Window {
             since,
             days: want.window_days,

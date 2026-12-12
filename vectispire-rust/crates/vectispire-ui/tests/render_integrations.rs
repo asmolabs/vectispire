@@ -98,6 +98,9 @@ fn repository(forge_id: &str, path: &str, personal: bool) -> ForgeRepositoryView
         visibility: Some("private".into()),
         last_activity_at: Some(at()),
         language: None,
+        tracked_branches: None,
+        branches_asked: None,
+        branches_read_activity_at: None,
         size_bytes: None,
         http_url: None,
         ssh_url: None,
@@ -152,9 +155,13 @@ fn Host(props: HostProps) -> Element {
                 discovery_id: 7,
                 items: vec![
                     ForgeCandidate {
-                        repository: repository("1", "acme/api", false),
+                        repository: ForgeRepositoryView {
+                            tracked_branches: Some(vec!["develop".into(), "main".into()]),
+                            ..repository("1", "acme/api", false)
+                        },
                         present_as: vec![],
                         imported_as: None,
+                        imported_targets: vec![],
                         selectable: true,
                         not_selectable: None,
                         offered: true,
@@ -165,6 +172,7 @@ fn Host(props: HostProps) -> Element {
                         repository: repository("2", "acme/old", false),
                         present_as: vec![4],
                         imported_as: None,
+                        imported_targets: vec![],
                         selectable: false,
                         not_selectable: Some(ImportSkip::AlreadyPresent),
                         offered: false,
@@ -177,6 +185,7 @@ fn Host(props: HostProps) -> Element {
                 offset: 0,
                 listed: 2,
                 unjudged: Default::default(),
+                tracked_branches: vec!["main".into(), "master".into(), "develop".into()],
             };
             rsx! { CandidateTable { lang, page, selected: vec!["1".into()], on_toggle: move |_| {} } }
         }
@@ -283,6 +292,9 @@ fn the_selection_says_why_a_repository_may_not_be_ticked() {
     assert!(en.contains("already a target"));
     assert!(en.contains("acme / api"));
     assert_eq!(en.matches("type=\"checkbox\"").count(), 1, "{en}");
+    // The default branch marked, the tracked ones found beside it, and a reading the forge never gave said so.
+    assert!(en.contains("main ★, develop"), "{en}");
+    assert!(en.contains("main ★, + unknown"), "{en}");
     let fr = render(Lang::Fr, "candidates", false);
     assert!(fr.contains("déjà une cible"));
     assert!(

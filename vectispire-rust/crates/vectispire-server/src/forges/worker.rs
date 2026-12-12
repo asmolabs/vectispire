@@ -12,6 +12,13 @@
 //! refused address, a forge that does not answer end it `failed`; a next page elsewhere or an address the guard
 //! refuses ends it failed **and** is recorded `FORGE_CONNECTION_REFUSED` (`VECTI-SEC-036`) in the requester's
 //! name — how a forge pointing the token elsewhere, or a name rebound to the internal network, shows itself.
+//!
+//! **The tracked branches are read after the listing** ([`read_branches`]), of the repositories new, active or
+//! given another default branch since their last reading: a request per name but the default branch. A rate
+//! limit, the run's time bound or a forge that stops answering ends that reading, **not the run** — the listing is
+//! whole by then, and up to ten requests per repository would otherwise turn a discovery of thousands into a
+//! partial one, run after run, marking nothing gone. The repositories left keep what they had and are asked at
+//! the next run; the run's detail says how many.
 
 use super::pager::{Pager, PagerFailure, Renewal};
 use super::probe::Target;
@@ -23,6 +30,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use uuid::Uuid;
 use vectispire_crypto::Context;
 use vectispire_domain::audit::AuditOperation;
+use vectispire_domain::forges::branches::{self, Answer, BranchQuestion};
 use vectispire_domain::forges::discovery::{
     CANDIDATES, DiscoveredRepository, DiscoveryReason, DiscoveryState, LANGUAGE_LENGTH, LEASE,
     MAX_ATTEMPTS, MAX_DURATION, MAX_REPOSITORIES, UnreadableNamespace, detail_column,
@@ -77,6 +85,10 @@ struct Run<'a> {
     unreadable: Vec<(String, UnreadableNamespace)>,
     withheld: Vec<UnreadableNamespace>,
     languages: Vec<String>,
+    /// The repositories whose tracked branches are to be read, in the order listed.
+    branches: Vec<BranchQuestion>,
+    /// Why the reading of branches stopped short, and how many repositories it left.
+    branches_left: Option<String>,
 }
 
 impl Run<'_> {
@@ -145,6 +157,7 @@ impl Run<'_> {
             now + LEASE,
             self.pager.progress(),
             &storable,
+            &self.state.work.tracked_branches.asked(),
             now,
         )
         .await?
@@ -153,6 +166,15 @@ impl Run<'_> {
         for id in written.languages_wanted {
             if !self.languages.contains(&id) {
                 self.languages.push(id);
+            }
+        }
+        for question in written.branches_wanted {
+            if !self
+                .branches
+                .iter()
+                .any(|q| q.forge_id == question.forge_id)
+            {
+                self.branches.push(question);
             }
         }
         if over {
@@ -412,6 +434,108 @@ async fn walk_github(
     Ok(())
 }
 
+/// Where one branch of one repository is asked about. GitLab addresses a project by its id and the name as one
+/// segment — `release/2.x` is `release%2F2.x`; GitHub by owner and name, which the listing gave as the full path.
+/// `None` when a part cannot be carried by a path: no answer, so unknown.
+fn branch_url(kind: ForgeKind, api: &str, question: &BranchQuestion, name: &str) -> Option<String> {
+    let branch = path_segment(name)?;
+    match kind {
+        ForgeKind::Gitlab => {
+            let project = path_segment(&question.forge_id)?;
+            Some(format!(
+                "{api}/projects/{project}/repository/branches/{branch}"
+            ))
+        }
+        ForgeKind::Github => {
+            let (owner, repository) = question.full_path.split_once('/')?;
+            Some(format!(
+                "{api}/repos/{}/{}/branches/{branch}",
+                path_segment(owner)?,
+                path_segment(repository)?
+            ))
+        }
+    }
+}
+
+/// Which tracked branches each repository the listing wants read has, asked of the forge but the default branch,
+/// which it already named. A 404 is "no such branch" — the repository was listed by this very run; a 403 (a
+/// GitLab Guest, who may not read the code), a redirect (a repository renamed between the listing and the
+/// question) or any other status is no answer, and one unknown answer makes the repository's whole reading
+/// unknown: its other names are not asked, nothing would be stored of them. A rejected token fails the run.
+async fn read_branches(run: &mut Run<'_>, api: &str, kind: ForgeKind) -> Result<(), Stop> {
+    let tracked = run.state.work.tracked_branches.clone();
+    if tracked.names().is_empty() {
+        return Ok(());
+    }
+    let asked = tracked.asked();
+    let wanted = std::mem::take(&mut run.branches);
+    for (done, question) in wanted.iter().enumerate() {
+        let mut present: Vec<&str> = Vec::new();
+        let mut unknown = false;
+        for name in tracked.names() {
+            let answer = if question.default_branch.as_deref() == Some(name.as_str()) {
+                Answer::Present
+            } else if let Some(url) = branch_url(kind, api, question, name) {
+                match run.pager.get(&url).await {
+                    Ok(response) => match response.status {
+                        200 => Answer::Present,
+                        404 => Answer::Absent,
+                        401 => {
+                            return Err(rejected(match kind {
+                                ForgeKind::Gitlab => "GitLab",
+                                ForgeKind::Github => "GitHub",
+                            }));
+                        }
+                        _ => Answer::Unknown,
+                    },
+                    Err(
+                        stopped @ (PagerFailure::RateLimited { .. }
+                        | PagerFailure::Deadline(_)
+                        | PagerFailure::Unavailable(_)),
+                    ) => {
+                        let left = wanted.len() - done;
+                        let why = match stopped {
+                            PagerFailure::RateLimited { .. } => {
+                                "a rate limit longer than the run waits"
+                            }
+                            PagerFailure::Deadline(_) => "the run's time bound",
+                            _ => "the forge stopped answering",
+                        };
+                        tracing::info!(
+                            discovery = run.pager.renewal.discovery,
+                            "Forge discovery: the tracked branches of {left} repositories left for the next run ({why})."
+                        );
+                        run.branches_left = Some(branches::left_sentence(left, why));
+                        return Ok(());
+                    }
+                    Err(other) => return Err(other.into()),
+                }
+            } else {
+                Answer::Unknown
+            };
+            match answer {
+                Answer::Present => present.push(name),
+                Answer::Absent => {}
+                Answer::Unknown => {
+                    unknown = true;
+                    break;
+                }
+            }
+        }
+        let read = (!unknown).then(|| branches::encode(Some(&present)).unwrap_or_default());
+        store::set_tracked_branches(
+            &run.state.db,
+            run.connection,
+            &question.forge_id,
+            read.as_deref(),
+            &asked,
+            question.activity,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 /// Carries out the run `owner` claimed, to its end — or to the moment it learns the run is no longer its.
 #[allow(clippy::too_many_lines)]
 pub async fn execute(state: &AppState, id: i64, owner: &str) {
@@ -483,11 +607,18 @@ pub async fn execute(state: &AppState, id: i64, owner: &str) {
         unreadable: Vec::new(),
         withheld: Vec::new(),
         languages: Vec::new(),
+        branches: Vec::new(),
+        branches_left: None,
     };
     let api = target.address.api_root.clone();
-    let listed = match target.address.edition.kind() {
+    let kind = target.address.edition.kind();
+    let listed = match kind {
         ForgeKind::Gitlab => list_gitlab(&mut run, &api).await,
         ForgeKind::Github => list_github(&mut run, &api, target.owner.as_deref()).await,
+    };
+    let listed = match listed {
+        Ok(()) => read_branches(&mut run, &api, kind).await,
+        stopped => stopped,
     };
     run.sync_progress();
     let progress = run.pager.progress();
@@ -495,6 +626,7 @@ pub async fn execute(state: &AppState, id: i64, owner: &str) {
         namespaces: run.namespaces.iter().map(|n| n.to_lowercase()).collect(),
         unreadable: run.unreadable.clone(),
         withheld: run.withheld.clone(),
+        branches_left: run.branches_left.clone(),
     };
     let stop = match listed {
         Ok(()) => None,
@@ -562,6 +694,7 @@ struct Read {
     namespaces: Vec<String>,
     unreadable: Vec<(String, UnreadableNamespace)>,
     withheld: Vec<UnreadableNamespace>,
+    branches_left: Option<String>,
 }
 
 impl Read {
@@ -587,7 +720,12 @@ async fn finish_completed(
     let ending = Ending {
         state: DiscoveryState::Completed,
         reason: None,
-        detail: unreadable_detail(&recorded).map(|d| detail_column(&d)),
+        detail: match (&read.branches_left, unreadable_detail(&recorded)) {
+            (None, detail) => detail,
+            (Some(left), None) => Some(left.clone()),
+            (Some(left), Some(detail)) => Some(format!("{left} {detail}")),
+        }
+        .map(|d| detail_column(&d)),
         rate_limit_reset_at: None,
         gone_within: (!read.withheld.is_empty()).then(|| {
             read.namespaces
