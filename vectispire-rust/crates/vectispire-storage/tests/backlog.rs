@@ -1601,3 +1601,95 @@ async fn an_import_folds_again_after_a_triage_and_keeps_it() {
         "counted once, by the fold that committed"
     );
 }
+
+/// The EPSS file re-scores the open backlog a page at a time, **one statement a page** — it was one `update`
+/// per issue, 20,030 round trips and commits for the load test's backlog. Over three pages (1,203 issues):
+/// a known score replaces the stored one, an unchanged one is neither written nor counted, a CVE the file
+/// does not score keeps its figure, a resolved issue is not touched.
+#[tokio::test]
+async fn the_epss_file_rescores_the_open_backlog_a_page_at_a_time() {
+    use vectispire_domain::threat_intel::EpssScore;
+    use vectispire_storage::threat_feeds;
+    let (db, one, _) = estate("epss_rescore").await;
+    let generation = 7;
+    let mut rows = Vec::new();
+    let mut scores = Vec::new();
+    for n in 0..1203_i64 {
+        // A third already carries the file's score, a third another, a third a CVE the file does not know.
+        let (stored, scored) = match n % 3 {
+            0 => ("0.5", Some(0.5)),
+            1 => ("0.1", Some(0.25)),
+            _ => ("0.9", None),
+        };
+        let state = if n % 10 == 9 { "resolved" } else { "open" };
+        rows.push(format!(
+            "({}, 'fp-epss-{n}', 'vulnerability', 'cve-2026-{n:05}', '{state}', {stored}, '2026-12-01 00:00:00', '2026-12-01 00:00:00')",
+            one.id()
+        ));
+        if let Some(score) = scored {
+            scores.push(EpssScore {
+                cve: format!("CVE-2026-{n:05}"),
+                score,
+                percentile: 0.5,
+            });
+        }
+    }
+    fixtures::execute(
+        &db,
+        &format!(
+            "insert into t_issue (repo_id, fingerprint, type, identifier, state, epss_score, first_seen_at, last_seen_at) values {}",
+            rows.join(", ")
+        ),
+    )
+    .await
+    .expect("issues");
+    for batch in scores.chunks(500) {
+        threat_feeds::epss_insert(&db, generation, batch)
+            .await
+            .expect("scores");
+    }
+
+    let rescored = threat_feeds::epss_rescore(&db, generation)
+        .await
+        .expect("rescored");
+
+    // n % 3 == 1 and open: 401 of them, less the resolved ones among them (n % 10 == 9 and n % 3 == 1: 40).
+    assert_eq!(rescored, 361);
+    assert_eq!(
+        fixtures::scalar(
+            &db,
+            "select count(*) from t_issue where epss_score = 0.25 and state = 'open'"
+        )
+        .await
+        .unwrap(),
+        361
+    );
+    assert_eq!(
+        fixtures::scalar(&db, "select count(*) from t_issue where epss_score = 0.1")
+            .await
+            .unwrap(),
+        40,
+        "resolved: untouched"
+    );
+    assert_eq!(
+        fixtures::scalar(&db, "select count(*) from t_issue where epss_score = 0.9")
+            .await
+            .unwrap(),
+        401,
+        "not scored: kept"
+    );
+    assert_eq!(
+        fixtures::scalar(&db, "select count(*) from t_issue where epss_score = 0.5")
+            .await
+            .unwrap(),
+        401,
+        "unchanged"
+    );
+    assert_eq!(
+        threat_feeds::epss_rescore(&db, generation)
+            .await
+            .expect("again"),
+        0,
+        "nothing left to change"
+    );
+}

@@ -101,6 +101,7 @@ fn Host(props: HostProps) -> Element {
                     fix_versions: None,
                     reason: "actively exploited vulnerability (CISA KEV catalog)".into(),
                 }],
+                violation_count: 13,
             }];
             rsx! {
                 PostureBanner { lang: l, posture }
@@ -167,6 +168,12 @@ fn the_dashboard_says_its_figures_in_both_languages() {
     );
     assert!(fr.contains("critique"));
     assert!(fr.contains("à part (ils ne bloquent rien) : 9"));
+    // One violation carried of thirteen: the rest said, not dropped silently.
+    assert!(en.contains("… and 12 more, on the security screen"), "{en}");
+    assert!(
+        fr.contains("… et 12 autres, sur l&#39;écran sécurité"),
+        "{fr}"
+    );
 }
 
 #[test]

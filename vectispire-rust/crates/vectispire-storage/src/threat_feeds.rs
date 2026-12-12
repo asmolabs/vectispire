@@ -757,27 +757,53 @@ pub async fn epss_rescore(db: &Database, generation: i64) -> Result<i64> {
         after = last;
         let ids: Vec<String> = page.iter().map(|p| p.1.clone()).collect();
         let known = scores_of(db, generation, &ids).await?;
-        for (id, identifier, current) in &page {
-            let Some(score) =
-                known.get(&vectispire_kernel::text::java_trim(identifier).to_uppercase())
-            else {
-                continue;
-            };
-            if Some(score.score) != *current {
-                on!(db, |pool, engine| {
-                    sqlx::query(&engine.sql("update t_issue set epss_score = ? where id = ?"))
-                        .bind(score.score)
-                        .bind(*id)
-                        .execute(pool)
-                        .await?;
-                });
-                rescored += 1;
-            }
-        }
+        let changed: Vec<(i64, f64)> = page
+            .iter()
+            .filter_map(|(id, identifier, current)| {
+                let score =
+                    known.get(&vectispire_kernel::text::java_trim(identifier).to_uppercase())?;
+                (Some(score.score) != *current).then_some((*id, score.score))
+            })
+            .collect();
+        rescore_page(db, &changed).await?;
+        rescored += i64::try_from(changed.len()).unwrap_or(i64::MAX);
         if i64::try_from(page.len()).unwrap_or(0) < BACKLOG_PAGE {
             return Ok(rescored);
         }
     }
+}
+
+/// One page's new scores in **one** statement — `update … set epss_score = case id when … end where id in (…)`.
+/// It was one `update` per issue, each its own commit: the 2.0 load test's EPSS file re-scored 20,030 of
+/// 100,000 issues as 20,030 round trips and commits, some fifty seconds on MySQL while the backlog was being
+/// read, every daily file. At most a page ([`BACKLOG_PAGE`]) of rows, so three binds a row stay far inside
+/// either engine's limit. Not cached as a prepared statement: its text is as long as its page.
+async fn rescore_page(db: &Database, changed: &[(i64, f64)]) -> Result<()> {
+    if changed.is_empty() {
+        return Ok(());
+    }
+    on!(db, |pool, engine| {
+        // PostgreSQL types a bare parameter in a `case` arm as text; MySQL takes it as it is bound.
+        let score = match engine {
+            crate::Engine::MySql => "?",
+            crate::Engine::Postgres => "cast(? as double precision)",
+        };
+        let text = format!(
+            "update t_issue set epss_score = case id {} end where id in ({})",
+            vec![format!("when ? then {score}"); changed.len()].join(" "),
+            vec!["?"; changed.len()].join(", ")
+        );
+        let sql = engine.sql(&text);
+        let mut query = sqlx::query(&sql).persistent(false);
+        for (id, value) in changed {
+            query = query.bind(*id).bind(*value);
+        }
+        for (id, _) in changed {
+            query = query.bind(*id);
+        }
+        query.execute(pool).await?;
+    });
+    Ok(())
 }
 
 // ------------------------------------------------------------------------------------------- the reads

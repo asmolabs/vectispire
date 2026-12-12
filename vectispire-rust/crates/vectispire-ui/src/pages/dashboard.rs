@@ -165,6 +165,12 @@ pub fn FailingTargets(lang: Lang, rows: Vec<FailingTarget>) -> Element {
                                 small { "{violation.reason}" }
                             }
                         }
+                        // The server carries the first few; the rest are the security screen's.
+                        if row.violation_count > row.violations.len() {
+                            li { class: "more",
+                                {fill(Words::MoreViolations.get(l), &[("count", &(row.violation_count - row.violations.len()).to_string())])}
+                            }
+                        }
                     }
                 }
             }

@@ -563,6 +563,19 @@ code. That bounds the cardinality by the router — an identifier in a path woul
 method its own series — and keeps target, repository and user names out of the monitoring stack. The counters are the
 process's, reset at a restart, which `rate()` reads as one; scrape every replica, not the balancer.
 
+## Load (12/12/2026)
+
+**A load test with written targets**: [`docs/en/LOAD_TEST_RUST.md`](../docs/en/LOAD_TEST_RUST.md)
+([`docs/fr/LOAD_TEST_RUST.fr.md`](../docs/fr/LOAD_TEST_RUST.fr.md)), replayed by [`load/`](load/README.md) — a
+100,000-issue backlog seeded by SQL, people reading and exporting it while 50 agents long-poll, k6 against the
+release build on MySQL. Measured on a shared machine: orders of magnitude, not a sizing. Three defects it found
+are fixed and held by tests — the backlog's order is an index's (`t_issue.severity_rank`, V7), the EPSS file
+re-scores a page per statement, the dashboard carries ten violations per failing target and their count — and
+three are listed with their measurements: the filtered list's total reads the open backlog, the dashboard
+evaluates every target's gate per call, and the load shedding's bound (1,024) sits far above the pool (16)
+while an agent's long poll holds a permit for its whole wait. Not a CI job: its figures need a machine to
+itself.
+
 ## Personal data: erasure and retention (12/12/2026)
 
 The register for a DPO — what is kept, why, for how long, the erasure and access procedures — is

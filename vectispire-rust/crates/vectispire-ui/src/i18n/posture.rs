@@ -34,6 +34,7 @@ words! {
         QualityApart => "Quality findings, apart (they block nothing): {{count}}", "Constats qualité, à part (ils ne bloquent rien) : {{count}}";
         FailingTitle => "Targets failing their policy", "Cibles en échec de politique";
         NotObserved => "not observed", "non observée";
+        MoreViolations => "… and {{count}} more, on the security screen", "… et {{count}} autres, sur l'écran sécurité";
         RecentScansTitle => "Latest scans", "Dernières analyses";
         TrendTitle => "Open backlog over time", "Backlog ouvert dans le temps";
         TrendDays => "{{days}} days", "{{days}} jours";

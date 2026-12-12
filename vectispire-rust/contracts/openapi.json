@@ -23050,7 +23050,14 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ViolationView"
-            }
+            },
+            "description": "The first [`DASHBOARD_VIOLATIONS`], in the gate's order."
+          },
+          "violationCount": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0,
+            "description": "Every violation the gate names for the target, those not carried included."
           }
         },
         "required": [
@@ -23058,9 +23065,10 @@
           "targetId",
           "name",
           "observed",
-          "violations"
+          "violations",
+          "violationCount"
         ],
-        "description": "A target that fails its policy, with the violations the gate names — so there is something to act\non from the home page."
+        "description": "A target that fails its policy, with the first violations the gate names — so there is something to act\non from the home page — and how many it names in all."
       },
       "FailureReportResponse": {
         "type": "object",
