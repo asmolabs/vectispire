@@ -156,7 +156,9 @@ si bien qu'aucun n'est découvert plus tard en production :
   sujet ne sont pas concernés.
 - **Seule `ENCRYPTION_KEY` scelle.** Sans elle, avec `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`, les clés
   précédentes ouvrent ce qu'elles ont scellé, mais aucun secret ne peut être enregistré tant
-  qu'`ENCRYPTION_KEY` n'est pas réglée.
+  qu'`ENCRYPTION_KEY` n'est pas réglée. Une rotation se termine par `vectispire reseal-secrets`, qui
+  rescelle toutes les valeurs sous la nouvelle clé ; la procédure, et le renouvellement du jeton Vault, sont dans
+  [`KEY_ROTATION_RUST.fr.md`](KEY_ROTATION_RUST.fr.md).
 - **Pas de magasin de confiance de la JVM.** `-Djavax.net.ssl.trustStore` (dans `JAVA_TOOL_OPTIONS` ou
   `JDK_JAVA_OPTIONS`), une AC importée dans le `cacerts` de la JVM et les valeurs `trustStore` du chart Helm
   ne sont pas lus. Voir ci-dessous.

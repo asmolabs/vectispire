@@ -1,7 +1,7 @@
 //! The container probe. Anonymous by design: a probe holds no session. It says up or down and
 //! nothing else — a metrics page names internal structure and is not for whoever reaches the port. Down when
-//! the database does not answer, when a background job is crash-looping, and when one has stopped beating — hung
-//! on a pass (`maintenance::JobHealth`).
+//! the database does not answer, when a background job is crash-looping, when one has stopped beating — hung
+//! on a pass (`maintenance::JobHealth`) — and when Vault refuses the token of its custody (`kms::Kms::token_refused`).
 
 use crate::state::{AppState, Work};
 use axum::Json;
@@ -16,6 +16,7 @@ use vectispire_domain::api::Health;
 pub async fn health(
     State(db): State<vectispire_storage::Database>,
     State(work): State<std::sync::Arc<Work>>,
+    State(keys): State<crate::kms::Kms>,
 ) -> (StatusCode, Json<Health>) {
     let down = || {
         (
@@ -36,6 +37,12 @@ pub async fn health(
     if !stalled.is_empty() {
         // Hung on an await: from outside, a job that never ends its pass looks like one that runs.
         tracing::error!(jobs = ?stalled, "health: background jobs have stopped beating — hung on a pass");
+        return down();
+    }
+    if keys.token_refused() {
+        // Expired or revoked: no secret is sealed or opened — second factors, deploy keys, integrations. A restart
+        // reads the token afresh; one that still holds a dead token stops at start, loudly.
+        tracing::error!("health: Vault refuses the token of its custody");
         return down();
     }
     match db.ping().await {

@@ -61,6 +61,10 @@ name = "second_factor_reset"
 required-features = ["db-tests"]
 
 [[test]]
+name = "key_rotation"
+required-features = ["db-tests"]
+
+[[test]]
 name = "threat_schedule"
 required-features = ["db-tests"]
 

@@ -47,6 +47,7 @@ pub mod project_export;
 pub mod relay;
 pub mod reminders;
 pub mod reports;
+pub mod reseal;
 pub mod results;
 pub mod routes;
 pub mod scheduler;

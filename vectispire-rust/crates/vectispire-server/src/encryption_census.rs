@@ -15,11 +15,11 @@ use vectispire_domain::settings::Setting;
 use vectispire_kernel::text::java_trim;
 use vectispire_storage::sealed_values::{self, SealedColumn};
 use vectispire_storage::signing::{self as signing_rows, Row};
-use vectispire_storage::{Result, settings};
+use vectispire_storage::{Database, Result, settings};
 
 /// `EncryptionService.sealOf`: what a stored value is sealed under, without handing out what it holds. Under
 /// Vault's custody a value a local key opens is `PreviousKey` ([`Kms::open`]): one still to move into Vault.
-async fn seal_of(keys: &Kms, stored: Option<&str>, context: &Context) -> Seal {
+pub(crate) async fn seal_of(keys: &Kms, stored: Option<&str>, context: &Context) -> Seal {
     let value = java_trim(stored.unwrap_or_default());
     if value.is_empty() {
         return Seal::Empty;
@@ -34,12 +34,35 @@ async fn seal_of(keys: &Kms, stored: Option<&str>, context: &Context) -> Seal {
     }
 }
 
-/// Every store, its values counted against the configured keys.
-pub async fn take(state: &AppState) -> Result<Vec<StoreCensus>> {
-    let keys = &state.keys;
-    let db = &state.db;
-    let mut census = Vec::with_capacity(12);
+/// Where one sealed value lives — what a re-seal writes back to ([`crate::reseal`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Place {
+    /// A row of a table holding one sealed column, by the id its context names.
+    Column(SealedColumn, String),
+    /// An account's TOTP secret.
+    TotpSecret(i64),
+    /// An account's backup codes.
+    BackupCodes(i64),
+    /// A sealed setting of `t_setting`.
+    Setting(Setting),
+    /// One of the document signing key's rows.
+    Signing(Row),
+}
 
+/// One stored value of a sealed store: where it is, what the column holds as read, and the context it is sealed for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SealedValue {
+    pub store: Store,
+    pub place: Place,
+    pub stored: Option<String>,
+    pub context: Context,
+}
+
+/// **Every sealed value, store by store — the one enumeration** the census counts and `vectispire reseal-secrets`
+/// re-seals, so a store the census knows is a store the rotation moves. A store with no row has no value here and
+/// still its line in the census ([`census`]).
+pub async fn values(db: &Database) -> Result<Vec<SealedValue>> {
+    let mut values = Vec::new();
     for (store, column, context) in [
         (
             Store::SshKeys,
@@ -62,36 +85,33 @@ pub async fn take(state: &AppState) -> Result<Vec<StoreCensus>> {
             |_: &str| Context::siem_auth_header(),
         ),
     ] {
-        let rows = sealed_values::rows(db, column).await?;
-        let mut seals = Vec::with_capacity(rows.len());
-        for row in &rows {
-            seals.push(seal_of(keys, row.sealed.as_deref(), &context(&row.id)).await);
+        for row in sealed_values::rows(db, column).await? {
+            values.push(SealedValue {
+                store,
+                context: context(&row.id),
+                place: Place::Column(column, row.id),
+                stored: row.sealed,
+            });
         }
-        census.push(StoreCensus::of(store, seals));
     }
 
     let factors = sealed_values::second_factors(db).await?;
-    let (mut secrets, mut codes) = (Vec::new(), Vec::new());
     for factor in &factors {
-        secrets.push(
-            seal_of(
-                keys,
-                factor.totp_secret.as_deref(),
-                &Context::totp_secret(factor.id),
-            )
-            .await,
-        );
-        codes.push(
-            seal_of(
-                keys,
-                factor.mfa_backup_codes.as_deref(),
-                &Context::mfa_backup_codes(factor.id),
-            )
-            .await,
-        );
+        values.push(SealedValue {
+            store: Store::TotpSecrets,
+            place: Place::TotpSecret(factor.id),
+            stored: factor.totp_secret.clone(),
+            context: Context::totp_secret(factor.id),
+        });
     }
-    census.push(StoreCensus::of(Store::TotpSecrets, secrets));
-    census.push(StoreCensus::of(Store::TotpBackupCodes, codes));
+    for factor in factors {
+        values.push(SealedValue {
+            store: Store::TotpBackupCodes,
+            place: Place::BackupCodes(factor.id),
+            stored: factor.mfa_backup_codes,
+            context: Context::mfa_backup_codes(factor.id),
+        });
+    }
 
     for (store, setting, context) in [
         (
@@ -115,11 +135,12 @@ pub async fn take(state: &AppState) -> Result<Vec<StoreCensus>> {
             Context::openai_key(),
         ),
     ] {
-        let stored = settings::get(db, setting.key()).await?;
-        census.push(StoreCensus::of(
+        values.push(SealedValue {
             store,
-            [seal_of(keys, stored.as_deref(), &context).await],
-        ));
+            place: Place::Setting(setting),
+            stored: settings::get(db, setting.key()).await?,
+            context,
+        });
     }
 
     for (store, row, context) in [
@@ -134,13 +155,33 @@ pub async fn take(state: &AppState) -> Result<Vec<StoreCensus>> {
             Context::document_signing_keys(),
         ),
     ] {
-        let stored = signing_rows::read(db, row).await?;
-        census.push(StoreCensus::of(
+        values.push(SealedValue {
             store,
-            [seal_of(keys, stored.as_deref(), &context).await],
-        ));
+            place: Place::Signing(row),
+            stored: signing_rows::read(db, row).await?,
+            context,
+        });
+    }
+    Ok(values)
+}
+
+/// Every store, its values counted against `keys` — a line for each of [`Store::ALL`], rows or none.
+pub async fn census(db: &Database, keys: &Kms) -> Result<Vec<StoreCensus>> {
+    let values = values(db).await?;
+    let mut census = Vec::with_capacity(Store::ALL.len());
+    for &store in Store::ALL {
+        let mut seals = Vec::new();
+        for value in values.iter().filter(|value| value.store == store) {
+            seals.push(seal_of(keys, value.stored.as_deref(), &value.context).await);
+        }
+        census.push(StoreCensus::of(store, seals));
     }
     Ok(census)
+}
+
+/// Every store, its values counted against the configured keys.
+pub async fn take(state: &AppState) -> Result<Vec<StoreCensus>> {
+    census(&state.db, &state.keys).await
 }
 
 /// `warnWhileAPreviousKeyIsNeeded`: once, at start. A start is not refused over a report — the route
@@ -157,7 +198,7 @@ pub async fn warn_at_start(state: &AppState) {
     for store in census.iter().filter(|s| s.depends_on_previous_key()) {
         if under_vault {
             tracing::warn!(
-                "{}: {} value(s) are still sealed under a local ENCRYPTION_KEY rather than by Vault; keep that key configured until they are re-sealed — {}.",
+                "{}: {} value(s) are still sealed under a local ENCRYPTION_KEY rather than by Vault; keep that key configured until they are re-sealed — `vectispire reseal-secrets` moves them all, or: {}.",
                 store.store,
                 store.previous_key,
                 store.reseal
@@ -165,7 +206,7 @@ pub async fn warn_at_start(state: &AppState) {
             continue;
         }
         tracing::warn!(
-            "{}: {} value(s) are still sealed under a previous ENCRYPTION_KEY, which must stay in VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS until they are re-sealed — {}.",
+            "{}: {} value(s) are still sealed under a previous ENCRYPTION_KEY, which must stay in VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS until they are re-sealed — `vectispire reseal-secrets` moves them all, or: {}.",
             store.store,
             store.previous_key,
             store.reseal
@@ -173,7 +214,7 @@ pub async fn warn_at_start(state: &AppState) {
     }
     for store in census.iter().filter(|s| s.unreadable > 0) {
         tracing::error!(
-            "{}: {} value(s) cannot be decrypted by any configured key.",
+            "{}: {} value(s) cannot be decrypted by any configured key — the key that sealed them is missing from ENCRYPTION_KEY and VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS, or the value was damaged. Nothing deletes them; enter the secret again once it is known to be lost.",
             store.store,
             store.unreadable
         );

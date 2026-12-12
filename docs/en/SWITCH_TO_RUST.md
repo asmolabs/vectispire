@@ -161,7 +161,9 @@ none is found later in production:
   usernames (no self-registration, no user editing their own). Accounts already bound to their subject are
   not affected.
 - **Only `ENCRYPTION_KEY` seals.** With it unset and `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS` set, the previous
-  keys open what they sealed, but no secret can be saved until `ENCRYPTION_KEY` is set.
+  keys open what they sealed, but no secret can be saved until `ENCRYPTION_KEY` is set. A rotation ends with
+  `vectispire reseal-secrets`, which seals every value again under the new key; the procedure, and how the Vault
+  token is renewed, are in [`KEY_ROTATION_RUST.md`](KEY_ROTATION_RUST.md).
 - **No JVM trust store.** `-Djavax.net.ssl.trustStore` (in `JAVA_TOOL_OPTIONS` or `JDK_JAVA_OPTIONS`), a CA
   imported into the JVM's `cacerts`, and the Helm chart's `trustStore` values are not read. See below.
 

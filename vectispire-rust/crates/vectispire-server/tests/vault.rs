@@ -13,7 +13,9 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use vectispire_crypto::{Context, Decrypted, EncryptionKey, Keyring, SecretState};
 use vectispire_kernel::secret::Secret;
-use vectispire_server::kms::{Kms, SealError, Transit, VaultError, VaultSettings, VaultToken};
+use vectispire_server::kms::{
+    Kms, SealError, TokenFile, TokenState, Transit, VaultError, VaultSettings, VaultToken,
+};
 use vectispire_server::outbound::Outbound;
 
 fn address() -> String {
@@ -62,6 +64,7 @@ fn settings(key: &str, token: &str) -> VaultSettings {
     VaultSettings {
         endpoint: address(),
         token: VaultToken::new(token).expect("token"),
+        token_file: None,
         key_name: key.to_owned(),
         mount_path: "transit".to_owned(),
         ca: None,
@@ -336,4 +339,102 @@ async fn a_value_the_local_key_sealed_still_opens_and_moves_into_vault() {
         kms.open(&moved, &context).await.state(),
         SecretState::Current
     );
+}
+
+/// A token of the test's own, as an operator would create it for Vectispire.
+async fn token(body: Value) -> String {
+    let (status, answer) = admin(reqwest::Method::POST, "auth/token/create", Some(body)).await;
+    assert_eq!(status, 200, "{answer}");
+    answer["auth"]["client_token"]
+        .as_str()
+        .expect("token")
+        .to_owned()
+}
+
+/// The `vault-token` job's look, against Vault itself: a short token renewed, one at its maximum TTL said so, a
+/// new token in the file adopted, and a revoked one marked for the probe.
+#[tokio::test]
+async fn the_token_is_renewed_replaced_from_its_file_and_a_revoked_one_is_marked() {
+    let key = transit_key("renewal", true).await;
+    let no_file = |_: &str| None;
+
+    // Two minutes of life: within three looks of its end, renewed for its TTL again.
+    let short = token(json!({ "policies": ["root"], "ttl": "2m", "renewable": true })).await;
+    let transit = start(settings(&key, &short)).await.expect("started");
+    // A second gone, so the lease granted is longer than what is left.
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    let outcome = transit.tend_token(&no_file).await;
+    assert!(
+        matches!(outcome.state, TokenState::Renewed(lease) if lease.as_secs() > 100),
+        "{outcome:?}"
+    );
+
+    // Capped by its maximum TTL: renewed no further than it had.
+    let capped =
+        token(json!({ "policies": ["root"], "ttl": "2m", "explicit_max_ttl": "2m" })).await;
+    let transit = start(settings(&key, &capped)).await.expect("started");
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    let outcome = transit.tend_token(&no_file).await;
+    assert!(
+        matches!(outcome.state, TokenState::AtMaximum(_)),
+        "{outcome:?}"
+    );
+
+    // A new token written into the file is adopted; the old one revoked changes nothing then.
+    let first = token(json!({ "policies": ["root"], "ttl": "1h" })).await;
+    let next = token(json!({ "policies": ["root"], "ttl": "1h" })).await;
+    let file = std::env::temp_dir().join(format!(
+        "vectispire-vault-token-{}",
+        uuid::Uuid::new_v4().simple()
+    ));
+    std::fs::write(&file, format!("{first}\n")).expect("written");
+    let path = file.to_string_lossy().into_owned();
+    let transit = start(VaultSettings {
+        token_file: Some(path.clone()),
+        ..settings(&key, &first)
+    })
+    .await
+    .expect("started");
+    let read = |p: &str| std::fs::read_to_string(p).ok();
+    assert_eq!(transit.tend_token(&read).await.file, None, "unchanged");
+    std::fs::write(&file, format!("{next}\n")).expect("rewritten");
+    assert_eq!(
+        transit.tend_token(&read).await.file,
+        Some(TokenFile::Adopted(path.clone()))
+    );
+    admin(
+        reqwest::Method::POST,
+        "auth/token/revoke",
+        Some(json!({ "token": first })),
+    )
+    .await;
+    let kms = Kms::Vault {
+        transit: Arc::new(transit),
+        local: Keyring::none(),
+    };
+    let context = Context::ticket_token();
+    let sealed = kms
+        .seal("t", &context)
+        .await
+        .expect("sealed with the new token");
+    assert_eq!(
+        kms.open(&sealed, &context).await.state(),
+        SecretState::Current
+    );
+
+    // Revoked: Vault refuses it, and the probe is told.
+    admin(
+        reqwest::Method::POST,
+        "auth/token/revoke",
+        Some(json!({ "token": next })),
+    )
+    .await;
+    let outcome = kms.transit().expect("vault").tend_token(&read).await;
+    assert!(
+        matches!(outcome.state, TokenState::Refused(_)),
+        "{outcome:?}"
+    );
+    assert!(!format!("{outcome:?}").contains(&next));
+    assert!(kms.token_refused());
+    std::fs::remove_file(&file).ok();
 }

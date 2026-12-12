@@ -435,6 +435,9 @@ pub const JOBS: &[(&str, Start)] = &[
     ("report-run-sweep", crate::reports::spawn_sweep),
     // The exports and documents of report runs past the evidence window, purged hourly.
     ("report-evidence-retention", crate::reports::spawn_retention),
+    // Vault's token looked at each minute: its file read again, renewed at half its life, a refused one put in
+    // the probe. Idle where Vault holds no custody; each instance tends its own token.
+    ("vault-token", crate::kms::spawn_token_watch),
 ];
 
 #[cfg(test)]
@@ -676,6 +679,6 @@ mod tests {
         let names: Vec<&str> = JOBS.iter().map(|(name, _)| *name).collect();
         let distinct: std::collections::BTreeSet<&str> = names.iter().copied().collect();
         assert_eq!(names.len(), distinct.len(), "{names:?}");
-        assert_eq!(names.len(), 19, "{names:?}");
+        assert_eq!(names.len(), 20, "{names:?}");
     }
 }

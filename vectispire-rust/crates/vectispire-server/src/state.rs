@@ -238,6 +238,12 @@ impl FromRef<AppState> for Database {
     }
 }
 
+impl FromRef<AppState> for crate::kms::Kms {
+    fn from_ref(state: &AppState) -> Self {
+        state.keys.clone()
+    }
+}
+
 impl FromRef<AppState> for Clock {
     fn from_ref(state: &AppState) -> Self {
         state.clock.clone()
