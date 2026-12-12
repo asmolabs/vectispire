@@ -20,7 +20,8 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 use vectispire_domain::forges::discovery::{DiscoveryState, ForgeDiscoveryView};
 use vectispire_domain::forges::selection::{
-    ForgeCandidatePage, ForgeImportPreview, ImportRequest, ImportSkip, SelectionChange,
+    ForgeCandidatePage, ForgeImportPreview, ImportRequest, ImportSchedule, ImportSkip,
+    SelectionChange,
 };
 use vectispire_domain::forges::{
     ConnectionState, ForgeConnectionChange, ForgeConnectionRequest, ForgeConnectionView,
@@ -310,6 +311,37 @@ pub fn CandidateTable(
     }
 }
 
+/// The choice of a schedule, in words.
+#[must_use]
+pub fn schedule_choice(lang: Lang, schedule: ImportSchedule) -> &'static str {
+    match schedule {
+        ImportSchedule::Default => Words::ImportScheduleDefault.get(lang),
+        ImportSchedule::Daily => Words::ImportScheduleDaily.get(lang),
+        ImportSchedule::Weekly => Words::ImportScheduleWeekly.get(lang),
+        ImportSchedule::Monthly => Words::ImportScheduleMonthly.get(lang),
+    }
+}
+
+/// The schedule the new targets will run on, as the preview states it — the interval the request gives
+/// them, else the installation's default, else none.
+#[must_use]
+pub fn schedule_summary(lang: Lang, preview: &ForgeImportPreview) -> String {
+    match preview.schedule_interval_minutes {
+        Some(1_440) => Words::ImportScheduledDaily.get(lang).to_owned(),
+        Some(10_080) => Words::ImportScheduledWeekly.get(lang).to_owned(),
+        Some(43_200) => Words::ImportScheduledMonthly.get(lang).to_owned(),
+        Some(minutes) => fill(
+            Words::ImportScheduledMinutes.get(lang),
+            &[("count", &minutes.to_string())],
+        ),
+        None if preview.default_interval_days > 0 => fill(
+            Words::ImportScheduledByDefault.get(lang),
+            &[("days", &preview.default_interval_days.to_string())],
+        ),
+        None => Words::ImportScheduledOnRequest.get(lang).to_owned(),
+    }
+}
+
 /// What an import would do, before it does it.
 #[component]
 pub fn PreviewSummary(lang: Lang, preview: ForgeImportPreview) -> Element {
@@ -364,6 +396,7 @@ pub fn PreviewSummary(lang: Lang, preview: ForgeImportPreview) -> Element {
         div { class: "preview",
             p { strong { "{line}" } }
             p { "{places}" }
+            p { class: "schedule-summary", {schedule_summary(l, &preview)} }
             if let Some(first) = preview.targets.first() {
                 p { small { {fill(Words::ImportVisibleTo.get(l), &[("who", &first.visible_to)])} } }
             }
@@ -388,6 +421,7 @@ struct Importing {
     page: Option<ForgeCandidatePage>,
     selected: Vec<String>,
     first_scan: bool,
+    schedule: ImportSchedule,
     preview: Option<ForgeImportPreview>,
 }
 
@@ -397,6 +431,7 @@ impl Importing {
             discovery_id: Some(self.discovery),
             forge_ids: Some(self.selected.clone()),
             first_scan: Some(self.first_scan),
+            schedule: Some(self.schedule.wire_name().to_owned()),
             ..ImportRequest::default()
         }
     }
@@ -472,6 +507,7 @@ pub fn ForgeConnections() -> Element {
                             page: Some(page),
                             selected: offered,
                             first_scan: false,
+                            schedule: ImportSchedule::Default,
                             preview: None,
                         }));
                     }
@@ -679,6 +715,14 @@ pub fn ForgeConnections() -> Element {
                             onchange: move |e| if let Some(now) = importing() { importing.set(Some(Importing { first_scan: e.checked(), preview: None, ..now })) } }
                         {Words::ImportFirstScans.get(l)}
                     }
+                    label { r#for: "import-schedule", {Words::ImportScheduleLabel.get(l)} }
+                    select { id: "import-schedule", value: current.schedule.wire_name(), aria_describedby: "import-schedule-hint",
+                        onchange: move |e| if let (Some(now), Some(schedule)) = (importing(), ImportSchedule::from_wire(&e.value())) { importing.set(Some(Importing { schedule, preview: None, ..now })) },
+                        for choice in ImportSchedule::ALL.iter().copied() {
+                            option { key: "{choice.wire_name()}", value: choice.wire_name(), selected: choice == current.schedule, {schedule_choice(l, choice)} }
+                        }
+                    }
+                    small { id: "import-schedule-hint", {Words::ImportScheduleHint.get(l)} }
                     button { r#type: "button", onclick: { let preview = preview.clone(); move |_| preview(()) }, {Words::ImportPreview.get(l)} }
                     if let Some(preview) = current.preview.clone() {
                         PreviewSummary { lang: l, preview: preview.clone() }
@@ -690,5 +734,37 @@ pub fn ForgeConnections() -> Element {
             }
             NewConnectionForm { lang: l, on_create: create }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_import_sends_the_schedule_chosen_by_name_default_included() {
+        let importing = |schedule| Importing {
+            connection: Uuid::nil(),
+            discovery: 7,
+            page: None,
+            selected: vec!["1".into()],
+            first_scan: false,
+            schedule,
+            preview: None,
+        };
+        assert_eq!(
+            importing(ImportSchedule::Weekly)
+                .request()
+                .schedule
+                .as_deref(),
+            Some("weekly")
+        );
+        assert_eq!(
+            importing(ImportSchedule::Default)
+                .request()
+                .schedule
+                .as_deref(),
+            Some("default")
+        );
     }
 }

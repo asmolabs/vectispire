@@ -1288,6 +1288,9 @@ pub struct ImportTarget<'a> {
     /// `(solution, project)` names, the project to file it into; `None` for no project.
     pub placement: Option<(&'a str, &'a str)>,
     pub first_scan_not_before: Option<Instant>,
+    /// Stamped as its last scheduled round, which its schedule counts from: the import's instant under
+    /// the default, its first scan or its slot over the interval under one of its own.
+    pub scheduled_from: Instant,
 }
 
 /// What an import created, in the plan's order.
@@ -1306,8 +1309,8 @@ pub struct Imported {
 pub struct Raced;
 
 /// Writes an import **in one transaction** — everything or nothing: the solutions and projects reused by name
-/// (case aside) or created, each target filed with its identity, its project and its first default round at
-/// its own slot after `at`, its provenance link beside it, and its first scan when asked. A target whose
+/// (case aside) or created, each target filed with its identity, its project and the round its schedule counts
+/// from (`scheduled_from`), its provenance link beside it, and its first scan when asked. A target whose
 /// identity another filed meanwhile rolls everything back: the caller plans again from what is committed.
 pub async fn import(
     db: &Database,
@@ -1533,7 +1536,7 @@ async fn import_in(
                 Bound::Text(url_identity.as_deref()),
                 Bound::Text(guard.as_deref()),
                 Bound::Int(project),
-                Bound::At(Some(now)),
+                Bound::At(Some(target.scheduled_from.offset_date_time())),
             ],
         )
         .await?;

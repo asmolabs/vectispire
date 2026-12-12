@@ -81,7 +81,7 @@ pub use exploration::{
 };
 pub use forges::{
     CandidateTable, DiscoverySummary, ForgeAction, ForgeConnectionTable, ForgeConnections,
-    NewConnectionForm, PreviewSummary,
+    NewConnectionForm, PreviewSummary, schedule_choice, schedule_summary,
 };
 pub use gate_policies::{GatePolicies, PolicyTable};
 pub use integrations::{IntegrationTable, Integrations};

@@ -828,6 +828,7 @@ pub async fn import(
                 settings: &t.settings,
                 placement: t.view.solution.as_deref().zip(t.view.project.as_deref()),
                 first_scan_not_before: t.view.first_scan_not_before,
+                scheduled_from: t.scheduled_from,
             })
             .collect();
         match store::import(

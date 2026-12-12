@@ -61,8 +61,9 @@ validité, l'état de chiffrement, la dernière découverte et le nombre de cibl
    noms ou, en cochant *Modifier dépôt par dépôt*, par dépôt : une autre solution, un autre projet, ou
    *Aucun projet* ; les noms existants sont suggérés. L'identifiant de clonage par hôte — la proposition,
    aucun, un jeton HTTPS lié à cet hôte ou une clé SSH. *Analyser chaque nouvelle cible une fois maintenant*
-   (désactivé par défaut) et les secondes entre deux premières analyses (10 à 600). Puis **Aperçu** : cibles
-   créées, dépôts ignorés et pourquoi, dépôts refusés avec la raison du formulaire (l'import est refusé en
+   (désactivé par défaut) et les secondes entre deux premières analyses (10 à 600). Le *Calendrier des
+   réanalyses* de chaque nouvelle cible — le défaut de l'installation, quotidien, hebdomadaire ou mensuel. Puis
+   **Aperçu** : cibles créées, dépôts ignorés et pourquoi, dépôts refusés avec la raison du formulaire (l'import est refusé en
    entier tant qu'il y en a un), solutions et projets réutilisés ou créés, l'identifiant et **qui verra
    chaque cible** — les administrateurs, plus les comptes et équipes ayant accès à un projet réutilisé ; les
    cibles d'un nouveau projet ne sont visibles que des administrateurs. Toute modification après l'aperçu en
@@ -399,7 +400,8 @@ un nouveau projet n'a encore aucun droit, ses cibles sont donc *visibles des seu
 quelqu'un en accorde un — ou, quand la visibilité n'est pas restreinte sur votre installation, de chaque compte
 connecté. Il liste les dépôts écartés et pourquoi, ceux que l'import refuserait avec la raison du formulaire, les
 solutions et projets réutilisés (`existingId`) ou créés, l'identifiant de clonage par hôte, la planification par
-défaut et les premiers scans.
+défaut, l'intervalle donné aux nouvelles cibles (`scheduleIntervalMinutes`, `null` quand elles prennent le défaut) et
+les premiers scans.
 
 **L'import** — `POST …/imports`, le corps de l'aperçu :
 
@@ -425,8 +427,15 @@ défaut et les premiers scans.
   à part importe en HTTPS ; ajoutez un tel dépôt à la main pour le cloner en SSH.
 - **Branche** : la branche par défaut de la forge à la découverte. Un changement ultérieur de branche par défaut
   apparaît comme *changed* à la découverte suivante ; la cible n'est pas modifiée.
-- **Planification** : aucune qui lui soit propre, la planification par défaut de l'installation s'applique donc — et
-  chaque nouvelle cible la prend **à son propre créneau dans la semaine qui vient**, pas toutes au tic suivant.
+- **Planification** (`schedule` : `default`, `daily`, `weekly` ou `monthly` — trente jours ; tout autre mot est
+  refusé) — à l'écran, *Calendrier des réanalyses*, un seul choix pour tout l'import : *Défaut de l'installation*
+  (choisi), *Chaque jour*, *Chaque semaine* ou *Chaque mois (tous les 30 jours)* ; l'écran l'envoie par son nom,
+  `default` compris, et le résumé de l'aperçu dit l'intervalle prévu. Par défaut, aucune qui lui soit propre, la
+  planification par défaut de l'installation s'applique donc — et chaque nouvelle cible la prend **à son propre
+  créneau dans la semaine qui vient**, pas toutes au tic suivant. `daily`, `weekly` ou `monthly` donne à chaque
+  nouvelle cible cet intervalle en propre, comme le ferait le formulaire du dépôt : compté depuis son premier scan
+  quand `firstScan` est actif, et sinon depuis un passage que l'import étale sur l'intervalle qui vient — la
+  *k*-ième de *n* d'abord due à (*k* + 1) / *n* de l'intervalle — jamais toutes à la même minute.
 - **Premier scan** : désactivé par défaut. Avec `firstScan`, le premier scan de chaque nouvelle cible est mis en file
   et retenu pour qu'ils atteignent la forge un par un : le *k*-ième attend *k* × `spacingSeconds` (60 par défaut, de 10
   à 600). Trois cents dépôts au défaut font cinq heures de clonages.
@@ -492,7 +501,7 @@ la clé courante.
 | Une découverte mise en file — jamais une demande refusée parce qu'une autre tourne déjà | `FORGE_DISCOVERY_REQUESTED` (la connexion, l'identifiant de la découverte, le demandeur) | — |
 | Une découverte arrêtée par une page suivante sur une autre origine, ou une adresse que la garde refuse | `FORGE_CONNECTION_REFUSED` | `VECTI-SEC-036` (5, échec) |
 | Un import : chaque cible, solution et projet créé | `SETTING_UPDATED` (*Repository added: … — imported from connection …*), `SOLUTION_UPDATED`, `PROJECT_UPDATED` | — |
-| Un import, une fois, résumé : comptes, dépôts écartés, premiers scans, identifiants par hôte | `FORGE_IMPORT_APPLIED` | `VECTI-SEC-035` (5) quand il a créé quelque chose |
+| Un import, une fois, résumé : comptes, calendrier, dépôts écartés, premiers scans, identifiants par hôte | `FORGE_IMPORT_APPLIED` | `VECTI-SEC-035` (5) quand il a créé quelque chose |
 | Le jeton à quatorze jours de son expiration, expiré, ou remplacé après l'un des deux ([plus haut](#token-expiry)) | `INTEGRATION_TOKEN_EXPIRING`, `_STOPPED`, `_RESTORED` | `VECTI-SEC-038` (4), `039` (7, échec), `040` (2) |
 
 Les entrées nomment la forge, l'adresse, le propriétaire, le type de jeton, ses portées et s'il peut

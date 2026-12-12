@@ -57,7 +57,8 @@ number of targets imported through it.
    *Edit per repository*, per repository: another solution, another project, or *No project*; existing names
    are suggested. The clone credential per host — the proposal, none, an HTTPS token bound to that host or an
    SSH key. *Scan each new target once now* (off by default) and the seconds between two first scans (10 to
-   600). Then **Preview**: targets created, repositories skipped and why, repositories refused with the
+   600). The *Rescan schedule* of every new target — the installation default, daily, weekly or monthly. Then
+   **Preview**: targets created, repositories skipped and why, repositories refused with the
    form's reason (the import is refused whole while one is), solutions and projects reused or created,
    the credential and **who will see each target** — administrators, plus the accounts and teams granted a
    reused project; a new project's targets are visible to administrators only. Any change after the preview
@@ -380,7 +381,8 @@ administrators, plus the accounts and teams granted a reused project, counted; a
 its targets are *visible to administrators only* until somebody makes one — or, when visibility is not restricted
 on your installation, every signed-in account. It lists the repositories skipped and why, those the import would
 refuse with the form's own reason, the solutions and projects reused (`existingId`) or created, the credential per
-host, the default schedule and the first scans.
+host, the default schedule, the interval the new targets are given (`scheduleIntervalMinutes`, `null` when they take
+the default) and the first scans.
 
 **The import** — `POST …/imports`, the preview's body:
 
@@ -407,8 +409,14 @@ host, the default schedule and the first scans.
   imports over HTTPS; add such a repository by hand to clone it over SSH.
 - **Branch**: the forge's default branch at the discovery. A later change of default branch shows as *changed* in the
   next discovery; the target is not altered.
-- **Schedule**: none of its own, so the installation's default applies — and each new target takes it **at its own
-  slot in the coming week**, not all of them at the next tick.
+- **Schedule** (`schedule`: `default`, `daily`, `weekly` or `monthly` — thirty days; any other word is refused) — on
+  the screen, *Rescan schedule*, one choice for the whole import: *Installation default* (chosen), *Daily*, *Weekly*
+  or *Monthly (every 30 days)*; the screen sends it by name, `default` included, and the preview's summary states
+  the interval planned. By default, none of its own, so the installation's default applies — and each new target
+  takes it **at its own slot in the coming week**, not all of them at the next tick. `daily`, `weekly` or `monthly`
+  gives each new target that interval of its own, as the repository form would: counted from its first scan when
+  `firstScan` is on, and otherwise from a round the import spreads over the coming interval — the *k*-th of *n*
+  first due at (*k* + 1) / *n* of it — never all of them in the same minute.
 - **First scan**: off by default. With `firstScan`, each new target's first scan is queued and held back so that
   they reach the forge one at a time: the *k*-th waits *k* × `spacingSeconds` (60 by default, 10 to 600). Three hundred
   repositories at the default are five hours of clones.
@@ -471,7 +479,7 @@ another row does not decrypt. It is never returned by any route, written in the 
 | A discovery queued — never a request refused because one is already running | `FORGE_DISCOVERY_REQUESTED` (the connection, the discovery's id, the requester) | — |
 | A discovery stopped by a next page on another origin, or an address the guard refuses | `FORGE_CONNECTION_REFUSED` | `VECTI-SEC-036` (5, failure) |
 | An import: each target, solution and project created | `SETTING_UPDATED` (*Repository added: … — imported from connection …*), `SOLUTION_UPDATED`, `PROJECT_UPDATED` | — |
-| An import, once, summarised: counts, skipped, first scans, credentials per host | `FORGE_IMPORT_APPLIED` | `VECTI-SEC-035` (5) when it created something |
+| An import, once, summarised: counts, schedule, skipped, first scans, credentials per host | `FORGE_IMPORT_APPLIED` | `VECTI-SEC-035` (5) when it created something |
 | The token within fourteen days of its expiry, expired, or replaced after either ([above](#token-expiry)) | `INTEGRATION_TOKEN_EXPIRING`, `_STOPPED`, `_RESTORED` | `VECTI-SEC-038` (4), `039` (7, failure), `040` (2) |
 
 The entries name the forge, the address, the owner, the kind of token, its scopes and whether it can

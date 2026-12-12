@@ -22,7 +22,8 @@ use std::sync::Arc;
 use tower::ServiceExt as _;
 use vectispire_crypto::{Context, EncryptionKey, open};
 use vectispire_domain::role::Role;
-use vectispire_kernel::instant::Instant;
+use vectispire_domain::target::ScanTarget;
+use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_server::clock::Clock;
 use vectispire_server::outbound::Outbound;
 use vectispire_server::pinned::OutboundHttp;
@@ -862,6 +863,12 @@ async fn the_selection_proposes_previews_and_imports_once() {
         .await;
     assert_eq!(status, StatusCode::OK, "{preview}");
     assert_eq!(preview["targets"].as_array().expect("targets").len(), 2);
+    assert_eq!(preview["defaultIntervalDays"], 7);
+    assert_eq!(
+        preview["scheduleIntervalMinutes"],
+        Value::Null,
+        "no schedule named: the default"
+    );
     assert_eq!(
         preview["solutions"],
         json!([{"name": "acme", "existingId": null}])
@@ -900,7 +907,7 @@ async fn the_selection_proposes_previews_and_imports_once() {
     );
     let applied = app.audited("FORGE_IMPORT_APPLIED").await;
     assert_eq!(applied.len(), 1);
-    assert!(applied[0].starts_with(&format!("Forge import, connection corp, discovery {discovery}: 2 target(s) created, 0 skipped, 1 solution(s) and 2 project(s) created, first scans 2 30 s apart, no grant")), "{}", applied[0]);
+    assert!(applied[0].starts_with(&format!("Forge import, connection corp, discovery {discovery}: 2 target(s) created, schedule default, 0 skipped, 1 solution(s) and 2 project(s) created, first scans 2 30 s apart, no grant")), "{}", applied[0]);
 
     // Replayed: everything is already imported, nothing created.
     let (status, again) = app
@@ -910,6 +917,196 @@ async fn the_selection_proposes_previews_and_imports_once() {
     assert_eq!(again["created"], json!([]));
     assert_eq!(again["skipped"][0]["reason"], "already_imported");
     assert_eq!(app.count("select count(*) from t_repository").await, 2);
+}
+
+/// Every repository's `(interval, cron, manual only, stamp)`, in id order.
+async fn schedules(db: &Database) -> Vec<(Option<i32>, Option<String>, bool, Option<Instant>)> {
+    vectispire_storage::scheduler::schedules(db)
+        .await
+        .expect("schedules")
+        .into_iter()
+        .filter(|row| matches!(row.target, ScanTarget::Repository(_)))
+        .map(|row| {
+            (
+                row.interval_minutes,
+                row.cron,
+                row.manual_only,
+                row.last_scheduled_at,
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_weekly_import_spreads_its_targets_first_rounds_over_the_week() {
+    let app = App::new("weekly").await;
+    let forge = FakeServer::start_tls(gitlab).await;
+    let id = app.connect(&forge, "corp").await;
+    let discovery = app.discover(&id).await["id"].as_i64().expect("id");
+    let base = format!("/api/v1/forge-connections/{id}");
+    let request =
+        json!({"discoveryId": discovery, "forgeIds": ["1", "2", "3"], "schedule": " Weekly "});
+
+    let (status, preview) = app
+        .call(
+            Method::POST,
+            &format!("{base}/imports/preview"),
+            Some(request.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["scheduleIntervalMinutes"], 10_080);
+    assert_eq!(
+        preview["defaultIntervalDays"], 7,
+        "still said, for the targets it no longer applies to"
+    );
+
+    let (status, result) = app
+        .call(Method::POST, &format!("{base}/imports"), Some(request))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(result["created"].as_array().expect("created").len(), 3);
+    // The k-th of three comes due at (k + 1) / 3 of the week: stamped that far before the week's end, so that
+    // three targets stamped with one instant do not come due in the same minute at every round.
+    let week = Duration::days(7);
+    let slot = Duration::hours(56);
+    let mut stamps = Vec::new();
+    for (interval, cron, manual_only, stamp) in schedules(&app.db).await {
+        assert_eq!((interval, cron, manual_only), (Some(10_080), None, false));
+        stamps.push(stamp.expect("stamped"));
+    }
+    stamps.sort();
+    assert_eq!(
+        stamps,
+        [
+            now() - week + slot,
+            now() - week + slot + slot,
+            now() - week + slot + slot + slot
+        ]
+    );
+    let applied = app.audited("FORGE_IMPORT_APPLIED").await;
+    assert!(
+        applied[0].contains("3 target(s) created, schedule weekly, 0 skipped"),
+        "{}",
+        applied[0]
+    );
+
+    // The scheduler counts from those stamps: nothing at the import, then one target at each slot.
+    let tick = |at: Instant| vectispire_server::scheduler::run_once(&app.state, "weekly", at);
+    assert_eq!(tick(now()).await, 0, "no first scan was asked: none now");
+    assert_eq!(tick(now() + slot - Duration::minutes(1)).await, 0);
+    assert_eq!(tick(now() + slot).await, 1);
+    assert_eq!(tick(now() + slot + slot).await, 1);
+    assert_eq!(tick(now() + week).await, 1);
+    assert_eq!(app.count("select count(*) from t_scan").await, 3);
+}
+
+#[tokio::test]
+async fn a_daily_import_with_first_scans_counts_from_each_first_scan() {
+    let app = App::new("daily").await;
+    let forge = FakeServer::start_tls(gitlab).await;
+    let id = app.connect(&forge, "corp").await;
+    let discovery = app.discover(&id).await["id"].as_i64().expect("id");
+    let base = format!("/api/v1/forge-connections/{id}");
+    let request = json!({"discoveryId": discovery, "forgeIds": ["1", "2"], "schedule": "daily", "firstScan": true});
+
+    let (status, preview) = app
+        .call(
+            Method::POST,
+            &format!("{base}/imports/preview"),
+            Some(request.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["scheduleIntervalMinutes"], 1_440);
+    let (status, result) = app
+        .call(Method::POST, &format!("{base}/imports"), Some(request))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    let mut first_scans: Vec<Instant> = result["created"]
+        .as_array()
+        .expect("created")
+        .iter()
+        .map(|c| {
+            Instant::parse(c["firstScanNotBefore"].as_str().expect("not before")).expect("instant")
+        })
+        .collect();
+    first_scans.sort();
+    assert_eq!(first_scans, [now(), now() + Duration::seconds(60)]);
+    let mut stamps = Vec::new();
+    for (interval, _, _, stamp) in schedules(&app.db).await {
+        assert_eq!(interval, Some(1_440));
+        stamps.push(stamp.expect("stamped"));
+    }
+    stamps.sort();
+    assert_eq!(
+        stamps, first_scans,
+        "the interval counts from each first scan"
+    );
+}
+
+#[tokio::test]
+async fn a_schedule_of_no_known_word_is_refused_and_default_is_the_default() {
+    let app = App::new("schedule words").await;
+    let forge = FakeServer::start_tls(gitlab).await;
+    let id = app.connect(&forge, "corp").await;
+    let discovery = app.discover(&id).await["id"].as_i64().expect("id");
+    let base = format!("/api/v1/forge-connections/{id}");
+    let with =
+        |schedule: &str| json!({"discoveryId": discovery, "forgeIds": ["1"], "schedule": schedule});
+
+    let (status, preview) = app
+        .call(
+            Method::POST,
+            &format!("{base}/imports/preview"),
+            Some(with("monthly")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["scheduleIntervalMinutes"], 43_200);
+
+    for path in ["imports/preview", "imports"] {
+        let (status, body) = app
+            .call(
+                Method::POST,
+                &format!("{base}/{path}"),
+                Some(with("0 2 * * *")),
+            )
+            .await;
+        assert_eq!(
+            (status, body["detail"].as_str()),
+            (
+                StatusCode::BAD_REQUEST,
+                Some(
+                    "The schedule of the imported targets is one of default, daily, weekly, monthly; \"0 2 * * *\" is none of them."
+                )
+            )
+        );
+    }
+    assert_eq!(app.count("select count(*) from t_repository").await, 0);
+
+    let (status, preview) = app
+        .call(
+            Method::POST,
+            &format!("{base}/imports/preview"),
+            Some(with("default")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["scheduleIntervalMinutes"], Value::Null);
+    let (status, result) = app
+        .call(
+            Method::POST,
+            &format!("{base}/imports"),
+            Some(with("default")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(
+        schedules(&app.db).await,
+        [(None, None, false, Some(now()))],
+        "no interval of its own, stamped at the import: the default spreads it by itself"
+    );
 }
 
 #[tokio::test]

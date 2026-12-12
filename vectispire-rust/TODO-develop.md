@@ -55,9 +55,11 @@ placer : le lot I (adoption par les auditeurs) et le lot qualité.
 - [ ] V103/V104 (`6fcd8a114`, `498cd83a0`) : la découverte lit `main`/`master`/`develop`
       (`tracked_branches`, `branches_asked`, `branches_read_activity_at`) ; l'import fait **une cible par branche**
       (la clé unique de `t_forge_import_link` levée) ; l'écran de sélection montre et filtre les branches.
-- [ ] L'import donne aux nouvelles cibles un rythme quotidien / hebdomadaire / mensuel (`8f97819e5`) :
+- [x] L'import donne aux nouvelles cibles un rythme quotidien / hebdomadaire / mensuel (`8f97819e5`) :
       `schedule` dans la requête, `scheduleIntervalMinutes` dans l'aperçu, et chaque cible a son propre instant
-      de référence (premier scan, sinon un créneau réparti sur l'intervalle).
+      de référence (premier scan, sinon un créneau réparti sur l'intervalle). Fait : `ImportSchedule`
+      (domaine), `last_scheduled_scan_at` estampillé par cible à l'import — aucune migration, le planificateur
+      compte déjà depuis cette colonne —, le choix et le résumé à l'écran, docs fr/en.
 - [ ] Conversion Java des trois colonnes et des liens par branche ; docs fr/en (`docs-site/…/forges`).
 
 ## Lot D — checklists
