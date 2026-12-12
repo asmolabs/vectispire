@@ -556,7 +556,7 @@ jobs:
           # No job pushes: the token is not left in .git/config for a build script or a test to read.
           persist-credentials: false
       - name: the control plane's image
-        run: docker build -f vectispire-rust/Dockerfile -t vectispire-rust:ci .
+        run: docker build --build-arg GITHUB_SHA -f vectispire-rust/Dockerfile -t vectispire-rust:ci .
       - name: the agent's image
         run: docker build -f vectispire-rust/Dockerfile.agent -t vectispire-rust-agent:ci .
       - name: both started, against MySQL
@@ -583,7 +583,7 @@ jobs:
           # No job pushes: the token is not left in .git/config for a build script or a test to read.
           persist-credentials: false
       - name: the control plane's image
-        run: docker build -f vectispire-rust/Dockerfile -t vectispire-rust:restore .
+        run: docker build --build-arg GITHUB_SHA -f vectispire-rust/Dockerfile -t vectispire-rust:restore .
       - name: backed up, restored, read back — with and without the keys, on ${{ matrix.engine }}
         run: ./vectispire-rust/scripts/restore-drill.sh vectispire-rust:restore ${{ matrix.engine }}
 
@@ -616,7 +616,7 @@ jobs:
           key: rust-docker-grype-db-${{ steps.week.outputs.week }}
           restore-keys: rust-docker-grype-db-
       - name: this commit's control plane image
-        run: docker build -f vectispire-rust/Dockerfile -t vectispire-rust:previous-agent .
+        run: docker build --build-arg GITHUB_SHA -f vectispire-rust/Dockerfile -t vectispire-rust:previous-agent .
       - name: the previous release's agent claims and completes a scan
         run: ./vectispire-rust/scripts/previous-agent.sh vectispire-rust:previous-agent
 
@@ -676,7 +676,7 @@ jobs:
           fi
       - name: this commit's control plane image
         if: steps.ground.outputs.run == 'true'
-        run: docker build -f vectispire-rust/Dockerfile -t vectispire-rust:upgrade-drill .
+        run: docker build --build-arg GITHUB_SHA -f vectispire-rust/Dockerfile -t vectispire-rust:upgrade-drill .
       - name: the previous control plane's data, read back after the upgrade on ${{ matrix.engine }}
         if: steps.ground.outputs.run == 'true'
         env:

@@ -336,6 +336,40 @@ fn Shell() -> Element {
             main { id: "content", tabindex: "-1", inert: open().then_some("true"),
                 if confined { AuditLog {} } else { Outlet::<Route> {} }
             }
+            Footer { token: Bearer::Session(signed_in.token.clone()) }
+        }
+    }
+}
+
+/// Which build this is, on every screen — for an auditor or a defect report: the version alone does not say it,
+/// since every build between two releases states the same one (Java's `e6d42fb30`). The short commit is what fits,
+/// selected whole by one click; the full one is in the title. Nothing before the server answers, nor when it refuses —
+/// the audit reader, confined to the trail, is refused —; the version alone when the build could not tell its commit.
+/// **No opacity**: the line carries the muted token alone, already at the contrast floor — dimmed further, it failed
+/// WCAG 1.4.3 in Java's light theme (`098d82db9`).
+#[component]
+fn Footer(token: Bearer) -> Element {
+    let api = use_context::<Api>();
+    let l = use_lang()();
+    let build = use_resource(use_reactive!(|token| {
+        let api = api.clone();
+        async move { api.build(&token).await.ok() }
+    }));
+    let identity = build.read().clone().flatten();
+    rsx! {
+        footer { class: "footer",
+            if let Some(identity) = identity {
+                p { "data-testid": "footer-build",
+                    span { {format!("{} {}", ShellWords::FooterVersion.get(l), identity.version)} }
+                    if let Some(commit) = identity.commit {
+                        span { aria_hidden: "true", " · " }
+                        span { title: format!("{} {commit}", ShellWords::FooterCommitTitle.get(l)),
+                            {format!("{} ", ShellWords::FooterCommit.get(l))}
+                            code { class: "select-all", {commit.chars().take(12).collect::<String>()} }
+                        }
+                    }
+                }
+            }
         }
     }
 }

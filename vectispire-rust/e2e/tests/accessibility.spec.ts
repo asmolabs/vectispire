@@ -57,6 +57,9 @@ test.describe('accessibility', () => {
                 await page.getByRole('button', { name: 'Verify' }).click();
                 await expect(page.locator('main#content')).toBeVisible();
                 await settled(page);
+                // The footer's build line is on every screen, at the muted token's contrast: waited for here, so
+                // that axe measures it rather than a footer still empty — Java's dimmed line failed 1.4.3 (098d82db9).
+                await expect(page.getByTestId('footer-build')).toHaveText(/^Version \S+ · commit [0-9a-f]{12}$/);
             }
             for (const path of SCREENS) {
                 await navigate(page, path);

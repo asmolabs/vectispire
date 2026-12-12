@@ -87,6 +87,10 @@ FROM ${RUST_IMAGE} AS build
 ENV CARGO_TERM_COLOR=never
 WORKDIR /src
 COPY vectispire-rust/ ./
+# **The commit the binary names** (`GET /api/v1/build`, the footer of every screen): the context has no `.git`, so the
+# build is told it — `--build-arg GITHUB_SHA=…`, which CI and the release pass. Left out, the image says it cannot
+# tell (`commit: null`) rather than failing or guessing; `crates/vectispire-server/build.rs` reads it.
+ARG GITHUB_SHA=
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/src/target,id=vectispire-server-target,sharing=locked \
     cargo build --release --locked -p vectispire-server --bin vectispire \

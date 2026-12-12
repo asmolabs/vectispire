@@ -28,9 +28,12 @@ placer : le lot I (adoption par les auditeurs) et le lot qualité.
 
 ## Lot B — identité du build et petites corrections d'écran
 
-- [ ] `GET /api/v1/build` (`e6d42fb30`, `bc0a7e3a7`) : version et commit de construction (`GITHUB_SHA` en CI,
+- [x] `GET /api/v1/build` (`e6d42fb30`, `bc0a7e3a7`) : version et commit de construction (`GITHUB_SHA` en CI,
       sinon `git`), anonyme ou non comme Java ; pied de page sur chaque écran, au contraste du jeton atténué
-      (`098d82db9`).
+      (`098d82db9`). Tout compte connecté (`AnyAccount`, le lecteur d'audit exclu comme ailleurs), jamais
+      l'anonyme ; `build.rs` du serveur fige `GITHUB_SHA`, sinon `git rev-parse HEAD`, sinon `unknown` (→ `null`) ;
+      l'image le reçoit par `--build-arg GITHUB_SHA` (`rust.yml`, `release-rust.yml`) ; test
+      `any_account_reads_the_build_and_the_anonymous_nothing` (`tests/http.rs`, mutation vérifiée).
 - [ ] Le nom de l'instance affiché avec sa propre casse dans l'en-tête (`ada2a6d3b`).
 - [ ] Les listes déroulantes des dialogues (projets autorisés d'un utilisateur) sélectionnables
       (`5b085ff99`) : vérifier l'équivalent Dioxus.

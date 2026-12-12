@@ -94,6 +94,22 @@ pub struct SignInMethods {
     pub brand_name: Option<String>,
 }
 
+// ---- build ---------------------------------------------------------------------------------
+
+/// `GET /api/v1/build`: which build an installation runs, for the footer of every screen — Java's `BuildIdentity`.
+/// The version alone does not say it: every build between two releases states the same one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct BuildIdentity {
+    /// The version this installation states about itself.
+    pub version: String,
+    /// The full commit it was built from; `null` when the build could not tell — an image built from a context
+    /// without `.git` and without the commit handed to it. Never guessed.
+    #[serde(default)]
+    pub commit: Option<String>,
+}
+
 // ---- audit --------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
