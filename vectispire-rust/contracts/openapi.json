@@ -72,6 +72,74 @@
         "security": []
       }
     },
+    "/actuator/health/liveness": {
+      "get": {
+        "operationId": "health_liveness",
+        "tags": [
+          "health"
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/actuator/health/readiness": {
+      "get": {
+        "operationId": "health_readiness",
+        "tags": [
+          "health"
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/actuator/prometheus": {
+      "get": {
+        "operationId": "metrics_scrape",
+        "tags": [
+          "metrics"
+        ],
+        "responses": {
+          "200": {
+            "description": "The metrics, in Prometheus' text exposition format.",
+            "content": {
+              "text/plain; version=0.0.4; charset=utf-8": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "metricsToken": []
+          }
+        ],
+        "x-vectispire-requirement": "MetricsScraper"
+      }
+    },
     "/api/v1/account-requests": {
       "get": {
         "operationId": "account_requests_list",
@@ -19307,6 +19375,13 @@
             "format": "uint32",
             "minimum": 0
           },
+          "erased": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "Entries pseudonymised when their account was deleted: still linked in the chain, their content no\nlonger provable (`erasure`). Absent from a 1.x answer, so read as zero.",
+            "default": 0
+          },
           "mirrored": {
             "type": "boolean"
           },
@@ -19331,6 +19406,7 @@
           "total",
           "verified",
           "unverifiable",
+          "erased",
           "mirrored",
           "missingFromMirror",
           "missingFromTable",
@@ -20221,6 +20297,7 @@
       },
       "ChangeRequest": {
         "type": "object",
+        "additionalProperties": false,
         "properties": {
           "enabled": {
             "type": [
@@ -20245,7 +20322,7 @@
             "default": null
           }
         },
-        "description": "`PATCH /api/v1/admin/agents/{id}`: each field absent when the caller leaves it as it was — the\nenable toggle sends only `enabled`."
+        "description": "`PATCH /api/v1/admin/agents/{id}`: each field absent when the caller leaves it as it was — the\nenable toggle sends only `enabled`. An unknown member is refused: read as absent, `max_concurrent` would\nleave the limit as it was and answer 200."
       },
       "ChangeType": {
         "type": "string",
@@ -21827,6 +21904,7 @@
       },
       "DeclareRequest": {
         "type": "object",
+        "additionalProperties": false,
         "properties": {
           "name": {
             "type": [
@@ -21865,7 +21943,7 @@
             "default": null
           }
         },
-        "description": "`POST /api/v1/admin/agents`."
+        "description": "`POST /api/v1/admin/agents`. **An unknown member is refused**, as on every request of this screen: every\nmember is optional, so Java's `credentials_mode` read as absent declared a `local` agent where a `delegated`\none was asked for — and the managed key it was declared for was then never handed to it."
       },
       "DeclaredAgent": {
         "type": "object",
@@ -34467,6 +34545,7 @@
       },
       "SigningKeyRequest": {
         "type": "object",
+        "additionalProperties": false,
         "properties": {
           "publicKey": {
             "type": [
@@ -34476,7 +34555,7 @@
             "default": null
           }
         },
-        "description": "`PUT /api/v1/admin/agents/{id}/signing-key`: a base64 Ed25519 public key, `\"generate\"`, or blank\nto remove the one pinned."
+        "description": "`PUT /api/v1/admin/agents/{id}/signing-key`: a base64 Ed25519 public key, `\"generate\"`, or blank\nto remove the one pinned. **An unknown member is refused**: absent means \"remove\", so Java's\n`{\"public_key\": \"generate\"}` read leniently took the agent's key away and answered 200."
       },
       "SlaState": {
         "type": "string",
@@ -37306,6 +37385,11 @@
         "type": "http",
         "scheme": "bearer",
         "description": "The SCIM provisioning token."
+      },
+      "metricsToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "The metrics scrape token (VECTISPIRE_METRICS_SCRAPE_TOKEN), on /actuator/prometheus only."
       }
     }
   }

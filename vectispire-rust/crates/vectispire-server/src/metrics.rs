@@ -388,7 +388,7 @@ pub fn render(requests: &Requests, gauges: &Gauges) -> String {
 }
 
 /// `GET /actuator/prometheus`.
-pub async fn scrape(State(state): State<AppState>, _scraper: Scraper) -> Response {
+pub async fn scrape(State(state): State<AppState>, _scraper: Scraper) -> Exposition {
     let pipeline = &state.access.pipeline;
     let database = read_counts(&state).await;
     let gauges = Gauges {
@@ -397,11 +397,22 @@ pub async fn scrape(State(state): State<AppState>, _scraper: Scraper) -> Respons
         pool: state.db.pool_state(),
         database,
     };
-    let mut response = render(pipeline.requests(), &gauges).into_response();
-    response
-        .headers_mut()
-        .insert(header::CONTENT_TYPE, HeaderValue::from_static(CONTENT_TYPE));
-    response
+    Exposition(render(pipeline.requests(), &gauges))
+}
+
+/// The page in Prometheus' text exposition format: a type of its own, so the API contract publishes its media
+/// type ([`CONTENT_TYPE`]) instead of an untyped body.
+#[derive(Debug)]
+pub struct Exposition(pub String);
+
+impl IntoResponse for Exposition {
+    fn into_response(self) -> Response {
+        let mut response = self.0.into_response();
+        response
+            .headers_mut()
+            .insert(header::CONTENT_TYPE, HeaderValue::from_static(CONTENT_TYPE));
+        response
+    }
 }
 
 async fn read_counts(state: &AppState) -> Option<(ScanQueue, AgentCounts)> {

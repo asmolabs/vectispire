@@ -461,6 +461,11 @@ pub fn document(routes: &Routes) -> Value {
                     "scheme": "bearer",
                     "description": "The SCIM provisioning token.",
                 },
+                "metricsToken": {
+                    "type": "http",
+                    "scheme": "bearer",
+                    "description": "The metrics scrape token (VECTISPIRE_METRICS_SCRAPE_TOKEN), on /actuator/prometheus only.",
+                },
             },
         },
     });
@@ -569,6 +574,13 @@ impl Extracts for crate::agent_auth::AgentCaller {
     }
 }
 
+impl Extracts for crate::metrics::Scraper {
+    fn describe(operation: &mut Operation, _: &mut Generators) {
+        operation.security(&["metricsToken"]);
+        operation.extension("requirement", json!("MetricsScraper"));
+    }
+}
+
 impl Extracts for crate::scim_auth::ScimClient {
     fn describe(operation: &mut Operation, _: &mut Generators) {
         operation.security(&["scimToken"]);
@@ -601,6 +613,16 @@ impl<T: JsonSchema> Responds for (axum::http::StatusCode, axum::Json<T>) {
             "2XX",
             "Done.",
             Some(("application/json", schemas.written::<T>())),
+        );
+    }
+}
+
+impl Responds for crate::metrics::Exposition {
+    fn describe(operation: &mut Operation, _: &mut Generators) {
+        operation.respond(
+            "200",
+            "The metrics, in Prometheus' text exposition format.",
+            Some((crate::metrics::CONTENT_TYPE, json!({ "type": "string" }))),
         );
     }
 }

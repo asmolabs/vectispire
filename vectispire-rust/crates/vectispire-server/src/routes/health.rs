@@ -81,7 +81,9 @@ async fn answer(
     if let Some(verdict) = judged(probe, !stalled.is_empty(), !failing.is_empty()) {
         return up(verdict);
     }
-    let Some((db, keys)) = ready else { return up(true) };
+    let Some((db, keys)) = ready else {
+        return up(true);
+    };
     if keys.token_refused() {
         // Expired or revoked: no secret is sealed or opened — second factors, deploy keys, integrations. A restart
         // reads the token afresh; one that still holds a dead token stops at start, loudly.
