@@ -1,7 +1,7 @@
 //! The container probe. Anonymous by design: a probe holds no session. It says up or down and
 //! nothing else — a metrics page names internal structure and is not for whoever reaches the port. Down when
-//! the database does not answer, when a background job is crash-looping, and when one has stopped beating — hung
-//! on a pass (`maintenance::JobHealth`).
+//! the database does not answer, when a background job is crash-looping, when one has stopped beating — hung
+//! on a pass (`maintenance::JobHealth`) — and when Vault refuses the token of its custody (`kms::Kms::token_refused`).
 
 use crate::state::{AppState, Work};
 use axum::Json;
@@ -17,8 +17,9 @@ use vectispire_domain::api::Health;
 pub async fn health(
     State(db): State<vectispire_storage::Database>,
     State(work): State<std::sync::Arc<Work>>,
+    State(keys): State<crate::kms::Kms>,
 ) -> (StatusCode, Json<Health>) {
-    answer(Probe::Readiness, &work, Some(&db)).await
+    answer(Probe::Readiness, &work, Some((&db, &keys))).await
 }
 
 /// `GET /actuator/health/readiness`: whether to route requests here — [`health`]'s answer, under the name
@@ -26,8 +27,9 @@ pub async fn health(
 pub async fn readiness(
     State(db): State<vectispire_storage::Database>,
     State(work): State<std::sync::Arc<Work>>,
+    State(keys): State<crate::kms::Kms>,
 ) -> (StatusCode, Json<Health>) {
-    answer(Probe::Readiness, &work, Some(&db)).await
+    answer(Probe::Readiness, &work, Some((&db, &keys))).await
 }
 
 /// `GET /actuator/health/liveness`: whether only a restart would help — `DOWN` while a background job is hung on a
@@ -48,7 +50,9 @@ enum Probe {
 async fn answer(
     probe: Probe,
     work: &Work,
-    db: Option<&vectispire_storage::Database>,
+    // What readiness asks besides the jobs; liveness asks neither — a restart fixes neither a database away nor a
+    // token Vault refuses, which the `vault-token` job already reads afresh every minute.
+    ready: Option<(&vectispire_storage::Database, &crate::kms::Kms)>,
 ) -> (StatusCode, Json<Health>) {
     let up = |up: bool| {
         let (status, word) = if up {
@@ -77,7 +81,13 @@ async fn answer(
     if let Some(verdict) = judged(probe, !stalled.is_empty(), !failing.is_empty()) {
         return up(verdict);
     }
-    let Some(db) = db else { return up(true) };
+    let Some((db, keys)) = ready else { return up(true) };
+    if keys.token_refused() {
+        // Expired or revoked: no secret is sealed or opened — second factors, deploy keys, integrations. A restart
+        // reads the token afresh; one that still holds a dead token stops at start, loudly.
+        tracing::error!("health: Vault refuses the token of its custody");
+        return up(false);
+    }
     match db.ping().await {
         Ok(()) => up(true),
         Err(error) => {

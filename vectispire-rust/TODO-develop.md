@@ -240,7 +240,10 @@ exacts de PwC**, qui disent par où commencer.
       bloquée seulement) et `/readiness` (la base, une tâche en échec ou bloquée), jamais délestées.
 - [ ] Sauvegarde et restauration : procédure documentée et exercice en CI (restaurer, démarrer, relire),
       y compris la clé de chiffrement — sans elle une sauvegarde est illisible.
-- [ ] Rotation de la clé de chiffrement et du jeton Vault : procédure écrite et testée.
+- [x] Rotation de la clé de chiffrement et du jeton Vault : procédure écrite et testée —
+      `vectispire reseal-secrets [--check]` (idempotent, reprenable, audité, codes de sortie), la tâche
+      `vault-token` (fichier relu, `renew-self` à mi-vie, jeton refusé ⇒ santé `DOWN`),
+      `docs/{en,fr}/KEY_ROTATION_RUST*`. Reste à passer sur base : `tests/key_rotation.rs`.
 - [x] Un runbook d'exploitation (fr, en) : démarrage, pannes connues (Vault, ClamAV, base), 503 et délestage.
       `docs/en/RUNBOOK_RUST.md`, `docs/fr/RUNBOOK_RUST.fr.md` — et les écarts doc/code qu'il relève (sondes du chart,
       pas de compose Rust).

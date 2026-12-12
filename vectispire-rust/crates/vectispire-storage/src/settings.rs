@@ -36,3 +36,23 @@ pub async fn put(db: &Database, key: &str, value: &str) -> Result<()> {
         Ok(())
     })
 }
+
+/// Replaces `key`'s value only while it still holds `expected` — a sealed setting re-sealed by `vectispire
+/// reseal-secrets`, never over a value saved since it was read; `true` when this call wrote it.
+pub async fn replace(db: &Database, key: &str, expected: &str, value: &str) -> Result<bool> {
+    crate::eviction::rerun_on_eviction(|| async move {
+        on!(db, |pool, engine| {
+            let written = sqlx::query(
+                &engine.sql("update t_setting set value = ? where `key` = ? and value = ?"),
+            )
+            .bind(value)
+            .bind(key)
+            .bind(expected)
+            .execute(pool)
+            .await?
+            .rows_affected();
+            Ok(written == 1)
+        })
+    })
+    .await
+}

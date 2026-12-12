@@ -126,6 +126,79 @@ pub fn key_facts(answer: &str) -> Result<KeyFacts, Malformed> {
     })
 }
 
+/// What `GET /v1/auth/token/lookup-self` says of the token in use: how long it still lives, whether it may be
+/// renewed, and how long it lived when issued. A `ttl` of zero is a token that never expires (a root token, or one
+/// created with no TTL): nothing to renew, nothing to warn about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TokenFacts {
+    pub ttl: std::time::Duration,
+    pub renewable: bool,
+    pub creation_ttl: std::time::Duration,
+}
+
+/// The token's description. `creation_ttl` missing is read as `ttl`: an old Vault, or a token whose life was
+/// never longer than what is left — the renewal is then due at once rather than never.
+///
+/// # Errors
+/// [`Malformed`] when `data.ttl` is not a number or `data.renewable` not a boolean.
+pub fn token_facts(answer: &str) -> Result<TokenFacts, Malformed> {
+    let seconds = |field: &str| {
+        data_field(answer, field)
+            .and_then(|value| value.as_u64())
+            .map(std::time::Duration::from_secs)
+    };
+    let ttl = seconds("ttl").ok_or(Malformed("data.ttl"))?;
+    let renewable = data_field(answer, "renewable")
+        .and_then(|value| value.as_bool())
+        .ok_or(Malformed("data.renewable"))?;
+    Ok(TokenFacts {
+        ttl,
+        renewable,
+        creation_ttl: seconds("creation_ttl").unwrap_or(ttl),
+    })
+}
+
+/// `auth.lease_duration` of `POST /v1/auth/token/renew-self`'s answer: how long the token lives from now.
+///
+/// # Errors
+/// [`Malformed`] when it is missing or not a number.
+pub fn renewed_lease(answer: &str) -> Result<std::time::Duration, Malformed> {
+    serde_json::from_str::<serde_json::Value>(answer)
+        .ok()
+        .and_then(|root| root.get("auth")?.get("lease_duration")?.as_u64())
+        .map(std::time::Duration::from_secs)
+        .ok_or(Malformed("auth.lease_duration"))
+}
+
+/// What to do with the token now, looked at every `cadence`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Renewal {
+    /// It never expires, or has more than half its life ahead and more than three looks.
+    NotYet,
+    /// Renew it now: past half its life — Vault Agent's own rule of thumb is two thirds — or so close to its end
+    /// that the next looks could miss it.
+    Renew,
+    /// Due, and not renewable: it ends in this long, and only a new token (its file rewritten) keeps Vault's custody.
+    Expiring(std::time::Duration),
+}
+
+/// **Renewed at half its life**, so that a renewal that fails leaves as long again to retry and to be said
+/// before the token ends — and at three looks from its end whatever its life, so a short-lived token is not
+/// missed between two of them.
+#[must_use]
+pub fn renewal(facts: TokenFacts, cadence: std::time::Duration) -> Renewal {
+    if facts.ttl.is_zero() {
+        return Renewal::NotYet;
+    }
+    let due =
+        facts.ttl.saturating_mul(2) <= facts.creation_ttl || facts.ttl <= cadence.saturating_mul(3);
+    match (due, facts.renewable) {
+        (false, _) => Renewal::NotYet,
+        (true, true) => Renewal::Renew,
+        (true, false) => Renewal::Expiring(facts.ttl),
+    }
+}
+
 /// Vault's own reasons for a refusal (`{"errors": ["permission denied"]}`), on one line — empty when it gave
 /// none. Vault folds several into one string (`"2 errors occurred:\n\t* permission denied\n\t* invalid
 /// token\n\n"`): each reason is kept, the count and the layout are not.
@@ -186,6 +259,79 @@ mod tests {
                 latest_version: 2
             })
         );
+    }
+
+    #[test]
+    fn the_tokens_description_and_renewal_are_read() {
+        use std::time::Duration;
+        let facts = token_facts(
+            r#"{"data": {"ttl": 1800, "renewable": true, "creation_ttl": 3600, "policies": ["default"]}}"#,
+        );
+        assert_eq!(
+            facts,
+            Ok(TokenFacts {
+                ttl: Duration::from_secs(1800),
+                renewable: true,
+                creation_ttl: Duration::from_secs(3600),
+            })
+        );
+        assert_eq!(
+            token_facts(r#"{"data": {"ttl": 60, "renewable": false}}"#).map(|f| f.creation_ttl),
+            Ok(Duration::from_secs(60)),
+            "no creation_ttl: due at once rather than never"
+        );
+        assert_eq!(
+            token_facts(r#"{"data": {"renewable": true}}"#),
+            Err(Malformed("data.ttl"))
+        );
+        assert_eq!(
+            token_facts(r#"{"data": {"ttl": 5, "renewable": "yes"}}"#),
+            Err(Malformed("data.renewable"))
+        );
+        assert_eq!(
+            renewed_lease(r#"{"auth": {"lease_duration": 3600, "renewable": true}}"#),
+            Ok(Duration::from_secs(3600))
+        );
+        assert_eq!(
+            renewed_lease(r#"{"data": {}}"#),
+            Err(Malformed("auth.lease_duration"))
+        );
+    }
+
+    #[test]
+    fn a_token_is_renewed_at_half_its_life_or_three_looks_from_its_end() {
+        use std::time::Duration;
+        let minute = Duration::from_secs(60);
+        let facts = |ttl: u64, renewable: bool, creation: u64| TokenFacts {
+            ttl: Duration::from_secs(ttl),
+            renewable,
+            creation_ttl: Duration::from_secs(creation),
+        };
+        assert_eq!(
+            renewal(facts(0, true, 0), minute),
+            Renewal::NotYet,
+            "never expires"
+        );
+        assert_eq!(renewal(facts(0, false, 3600), minute), Renewal::NotYet);
+        assert_eq!(renewal(facts(1801, true, 3600), minute), Renewal::NotYet);
+        assert_eq!(
+            renewal(facts(1800, true, 3600), minute),
+            Renewal::Renew,
+            "half its life"
+        );
+        // A month-long token, three looks from its end.
+        let month = 30 * 24 * 3600;
+        assert_eq!(renewal(facts(181, true, 181), minute), Renewal::NotYet);
+        assert_eq!(renewal(facts(180, true, 180), minute), Renewal::Renew);
+        assert_eq!(
+            renewal(facts(month - 1, true, month), minute),
+            Renewal::NotYet
+        );
+        assert_eq!(
+            renewal(facts(1800, false, 3600), minute),
+            Renewal::Expiring(Duration::from_secs(1800))
+        );
+        assert_eq!(renewal(facts(2000, false, 3600), minute), Renewal::NotYet);
     }
 
     #[test]

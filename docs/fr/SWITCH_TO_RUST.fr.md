@@ -182,6 +182,9 @@ si bien qu'aucun n'est découvert plus tard en production :
 - **Le pool est `VECTISPIRE_DB_POOL_SIZE`** — seize connexions sauf indication contraire, de 1 à 1 000 ; le
   `maximum-pool-size` de Hikari n'est pas lu. Chaque instance en ouvre aussi deux à son démarrage pour les
   migrations : gardez instances × (pool + 2) sous le `max_connections` du serveur.
+- **Une rotation se termine par `vectispire reseal-secrets`**, qui rescelle toutes les valeurs sous la nouvelle
+  clé ; la procédure, et le renouvellement du jeton Vault, sont dans
+  [`KEY_ROTATION_RUST.fr.md`](KEY_ROTATION_RUST.fr.md).
 - **Pas de magasin de confiance de la JVM.** `-Djavax.net.ssl.trustStore` (dans `JAVA_TOOL_OPTIONS` ou
   `JDK_JAVA_OPTIONS`), une AC importée dans le `cacerts` de la JVM et les valeurs `trustStore` du chart Helm
   ne sont pas lus. Voir ci-dessous.

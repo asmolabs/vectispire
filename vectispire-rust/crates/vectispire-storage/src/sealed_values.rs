@@ -1,6 +1,11 @@
 //! Every value sealed under `ENCRYPTION_KEY` in a table of its own, with the id its context names — what the
-//! encryption census reads ([`vectispire_domain::encryption_census`]). The settings and the signing rows
-//! are read through `settings` and `signing`. Ciphertexts only: nothing here opens one.
+//! encryption census reads ([`vectispire_domain::encryption_census`]) and `vectispire reseal-secrets` writes
+//! back. The settings and the signing rows are read through `settings` and `signing`. Ciphertexts only: nothing
+//! here opens one.
+//!
+//! **A re-seal is conditional on the value read**, as every re-seal here is: written only while the column still
+//! holds what was opened, so a secret saved in between — by a screen, by the same command run elsewhere — is never
+//! overwritten with the older one re-sealed.
 
 use crate::{Database, Result, on};
 
@@ -27,6 +32,49 @@ impl SealedColumn {
             Self::SiemAuthorization => "select '' as id, auth_header as sealed from t_siem_config",
         }
     }
+}
+
+impl SealedColumn {
+    const fn replacement(self) -> &'static str {
+        match self {
+            Self::SshKeys => {
+                "update t_ssh_key set private_key = ? where id = ? and private_key = ?"
+            }
+            Self::GitTokens => "update t_git_token set token = ? where id = ? and token = ?",
+            Self::ForgeConnections => {
+                "update t_forge_connection set token = ? where id = ? and token = ?"
+            }
+            // One row at most, found by its header alone: no id is bound.
+            Self::SiemAuthorization => {
+                "update t_siem_config set auth_header = ? where auth_header = ?"
+            }
+        }
+    }
+}
+
+/// Writes `replacement` into the row `id` of `column`'s table only while it still holds `expected`; `true` when
+/// this call wrote it, `false` when the value changed since it was read (or the row is gone).
+pub async fn replace(
+    db: &Database,
+    column: SealedColumn,
+    id: &str,
+    expected: &str,
+    replacement: &str,
+) -> Result<bool> {
+    crate::eviction::rerun_on_eviction(|| async move {
+        on!(db, |pool, engine| {
+            let statement = engine.sql(column.replacement());
+            let query = sqlx::query(&statement).bind(replacement);
+            let query = if column == SealedColumn::SiemAuthorization {
+                query
+            } else {
+                query.bind(id)
+            };
+            let done = query.bind(expected).execute(pool).await?;
+            Ok(done.rows_affected() == 1)
+        })
+    })
+    .await
 }
 
 /// A row's id, as its context spells it, and what the column holds.

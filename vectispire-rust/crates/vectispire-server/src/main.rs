@@ -1,8 +1,9 @@
 //! `vectispire` — the control plane; `vectispire migrate --from … --to …` converts a Java database
 //! into a Rust one (`vectispire_server::migration`); `vectispire upgrade-schema` applies this version's
 //! migrations to its own database and exits, serving nothing; `vectispire reset-second-factor` clears an
-//! account's second factor when no administrator can from the screen, audited, and exits; `vectispire probe` asks
-//! the running instance's health and exits 0 when it is up.
+//! account's second factor when no administrator can from the screen, audited, and exits; `vectispire
+//! reseal-secrets` seals every value still under a previous key again under the current one, audited, and exits —
+//! the end of a key rotation; `vectispire probe` asks the running instance's health and exits 0 when it is up.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -25,6 +26,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Some(RESET_SECOND_FACTOR) => {
             let code = reset_second_factor_command(std::env::args().skip(2)).await;
+            std::process::exit(i32::from(code));
+        }
+        Some(RESEAL_SECRETS) => {
+            let code = reseal_secrets_command(std::env::args().skip(2)).await;
             std::process::exit(i32::from(code));
         }
         Some(PROBE) => {
@@ -452,6 +457,164 @@ async fn reset_second_factor_command(arguments: impl Iterator<Item = String>) ->
             2
         }
     }
+}
+
+const RESEAL_SECRETS: &str = "reseal-secrets";
+
+/// `vectispire reseal-secrets [--check]` ([`vectispire_server::reseal`]): every value a previous key still opens
+/// sealed again under `ENCRYPTION_KEY` — or into Vault, under its custody — then the census read back: how many
+/// values remain under a previous key, and how many no key opens. `--check` writes nothing and only counts.
+///
+/// Reads the settings a start reads for its keys — the database, `ENCRYPTION_KEY`,
+/// `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`, Vault's — and the audit mirror's path; serves nothing. Safe beside a
+/// serving instance: every write is conditional on the value read. Its log on standard output, a line per outcome.
+/// Exits 0 when no value depends on a previous key and every value opens, 1 when values remain under a previous
+/// key or the pass failed, 2 when it refused and wrote nothing, 3 when nothing depends on a previous key but values
+/// no configured key opens remain.
+async fn reseal_secrets_command(arguments: impl Iterator<Item = String>) -> u8 {
+    use std::io::Write as _;
+    use vectispire_server::config::{database_url, encryption_keys, read_secret, vault_settings};
+    use vectispire_server::reseal;
+
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()),
+        )
+        .with_writer(std::io::stderr)
+        .init();
+    let mut log = |line: &str| {
+        let at = vectispire_kernel::instant::Instant::now().truncated_to_seconds();
+        let _ = writeln!(
+            std::io::stdout().lock(),
+            "{} {RESEAL_SECRETS}: {line}",
+            at.java_string()
+        );
+    };
+    let arguments: Vec<String> = arguments.collect();
+    let check = match arguments.as_slice() {
+        [] => false,
+        [flag] if flag == "--check" => true,
+        _ => {
+            log(&format!(
+                "{arguments:?} is not understood: nothing was done — usage: vectispire {RESEAL_SECRETS} [--check]"
+            ));
+            return 2;
+        }
+    };
+    let env = |name: &str| std::env::var(name).ok();
+    let files = |path: &str| std::fs::read_to_string(path).ok();
+    let secret = |name: &str| read_secret(name, &env, &files);
+    let settings = database_url(&env, &files).and_then(|url| {
+        Ok((
+            url,
+            encryption_keys(&secret)?,
+            vault_settings(&env, &secret, &files)?,
+        ))
+    });
+    let (url, keys, vault) = match settings {
+        Ok(read) => read,
+        Err(refused) => {
+            log(&format!("{refused}: nothing was done"));
+            return 2;
+        }
+    };
+    let guard = Outbound::unrestricted().guard;
+    let keys = match custody(keys, vault, &guard).await {
+        Ok(keys) => keys,
+        Err(refused) => {
+            log(&format!("{refused}: nothing was done"));
+            return 1;
+        }
+    };
+    let under_vault = keys.transit().is_some();
+    if !check && !keys.can_seal() {
+        log(&format!(
+            "{}: nothing was done",
+            if under_vault {
+                "the Vault Transit key is not derived, so nothing can be sealed into it"
+            } else {
+                "ENCRYPTION_KEY is not set, so there is no key to seal under — set it to the new key, and the old one in VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS"
+            }
+        ));
+        return 2;
+    }
+    let db = match Database::connect(&url, 2).await {
+        Ok(db) => db,
+        Err(failed) => {
+            log(&format!("the database cannot be reached: {failed}"));
+            return 1;
+        }
+    };
+    if !check {
+        let now = Clock::System.now();
+        let moved = match reseal::reseal(&db, &keys, now, &mut log).await {
+            Ok(done) => done.iter().map(|tally| tally.resealed).sum::<u64>(),
+            Err(stopped) => {
+                log(&stopped.to_string());
+                return 1;
+            }
+        };
+        if moved > 0 && !audited(&db, &env, moved, under_vault, now).await {
+            log(&format!(
+                "{moved} value(s) were re-sealed, but the audit entry could not be written: record who ran this, and when"
+            ));
+            return 1;
+        }
+    }
+    let verdict = match vectispire_server::encryption_census::census(&db, &keys).await {
+        Ok(census) => reseal::verdict(&census, under_vault),
+        Err(failed) => {
+            log(&format!("the census could not be read back: {failed}"));
+            return 1;
+        }
+    };
+    for line in &verdict.lines {
+        log(line);
+    }
+    verdict.exit
+}
+
+/// One audit entry for a pass that moved values, under the operating system's user and host — mirrored where the
+/// control plane mirrors its own, or the chain's verification would miss it there.
+async fn audited(
+    db: &Database,
+    env: &dyn Fn(&str) -> Option<String>,
+    moved: u64,
+    under_vault: bool,
+    now: vectispire_kernel::instant::Instant,
+) -> bool {
+    use vectispire_domain::audit::AuditOperation;
+    use vectispire_storage::audit::{AuditWriter, Record};
+    let mirror = vectispire_server::audit_mirror::FileMirror::configured(
+        env("VECTISPIRE_AUDIT_MIRROR").as_deref(),
+    );
+    let audit = match mirror {
+        Some(file) => AuditWriter::mirrored(Arc::new(file)),
+        None => AuditWriter::new(),
+    };
+    let operator = vectispire_server::second_factor_reset::operator(
+        env("USER").or_else(|| env("LOGNAME")).as_deref(),
+        env("HOSTNAME").as_deref(),
+    );
+    let record = Record {
+        user_id: Some(operator),
+        ..Record::new(
+            AuditOperation::SettingUpdated,
+            "encryption",
+            format!(
+                "{moved} sealed value(s) re-sealed {} from the command line (vectispire {RESEAL_SECRETS})",
+                if under_vault {
+                    "into Vault"
+                } else {
+                    "under the current ENCRYPTION_KEY"
+                }
+            ),
+        )
+    };
+    let written = audit.append(db, &record, now).await.is_ok();
+    audit.tasks().close();
+    audit.tasks().wait().await;
+    written
 }
 
 /// The deployment's key custody: the local keys, or Vault Transit beside them — its key read now, and the start

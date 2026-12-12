@@ -186,6 +186,8 @@ none is found later in production:
 - **The pool is `VECTISPIRE_DB_POOL_SIZE`** — sixteen connections unless it says otherwise, from 1 to 1,000;
   Hikari's `maximum-pool-size` is not read. Each instance also opens two at its start for the migrations: keep
   instances × (pool + 2) under the server's `max_connections`.
+- **A rotation ends with `vectispire reseal-secrets`**, which seals every value again under the new key; the
+  procedure, and how the Vault token is renewed, are in [`KEY_ROTATION_RUST.md`](KEY_ROTATION_RUST.md).
 - **No JVM trust store.** `-Djavax.net.ssl.trustStore` (in `JAVA_TOOL_OPTIONS` or `JDK_JAVA_OPTIONS`), a CA
   imported into the JVM's `cacerts`, and the Helm chart's `trustStore` values are not read. See below.
 

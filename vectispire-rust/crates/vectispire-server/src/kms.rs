@@ -12,16 +12,22 @@
 //! answer is an error and nothing is stored; an open Vault does not answer is `Unreadable`, which every
 //! caller already treats as "refuse", never as "send it without".
 //!
+//! **The token is tended, not read once** ([`Transit::tend_token`], the `vault-token` job): its file read again
+//! and a new token adopted once Vault accepts it, and the token renewed at half its life. One Vault refuses —
+//! expired, revoked — puts the probe `DOWN` ([`Kms::token_refused`]): an instance that can neither seal nor open a
+//! secret is not one to route to, and its restart reads the token afresh. Vault not answering does not: that is
+//! Vault's outage, already met by every seal and open as it comes.
+//!
 //! **The token never leaves this module.** It travels in `X-Vault-Token` and nowhere else: `Debug` prints
 //! it redacted, and every sentence built from Vault's answers has it cut out ([`VaultError`]).
 
 use crate::outbound::OutboundGuard;
 use crate::pinned::{Call, Method, OutboundHttp};
 use std::fmt;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
-use vectispire_crypto::transit::{self, KeyFacts};
+use vectispire_crypto::transit::{self, KeyFacts, Renewal, TokenFacts};
 use vectispire_crypto::{Context, Decrypted, EncryptionKey, Keyring};
 use vectispire_domain::outbound::Policy;
 use vectispire_domain::pinned_ca::PinnedCa;
@@ -33,8 +39,9 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 /// What the outbound door's refusals and the log call it — Java's label.
 const LABEL: &str = "Vault KMS";
 
-/// `VECTISPIRE_ENCRYPTION_VAULT_TOKEN[_FILE]`. Printed redacted (its [`Secret`]), compared nowhere.
-#[derive(Debug, Clone)]
+/// `VECTISPIRE_ENCRYPTION_VAULT_TOKEN[_FILE]`. Printed redacted (its [`Secret`]); compared only with the one its
+/// file holds now, to see that it changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VaultToken(Secret);
 
 impl VaultToken {
@@ -53,6 +60,10 @@ pub struct VaultSettings {
     /// `VECTISPIRE_ENCRYPTION_VAULT_ENDPOINT`, an http(s) URL, its trailing slashes dropped (Java's).
     pub endpoint: String,
     pub token: VaultToken,
+    /// The file the token was read from — `VECTISPIRE_ENCRYPTION_VAULT_TOKEN_FILE`, or
+    /// `/run/secrets/VECTISPIRE_ENCRYPTION_VAULT_TOKEN` — read again by the `vault-token` job; `None` when the
+    /// token came from the variable, which a running process cannot see change.
+    pub token_file: Option<String>,
     /// `VECTISPIRE_ENCRYPTION_VAULT_KEY_NAME`, `vectispire` unset.
     pub key_name: String,
     /// `VECTISPIRE_ENCRYPTION_VAULT_MOUNT_PATH`, `transit` unset.
@@ -69,6 +80,11 @@ impl VaultSettings {
             self.endpoint, self.mount_path, self.key_name
         )
     }
+
+    /// `auth/token/{action}`: the token's own endpoints, whichever auth method issued it.
+    fn token_url(&self, action: &str) -> String {
+        format!("{}/v1/auth/token/{action}", self.endpoint)
+    }
 }
 
 /// The exchange that failed, in the sentences.
@@ -77,6 +93,8 @@ pub enum Operation {
     Encrypt,
     Decrypt,
     ReadKey,
+    LookUpToken,
+    RenewToken,
 }
 
 impl fmt::Display for Operation {
@@ -85,6 +103,8 @@ impl fmt::Display for Operation {
             Self::Encrypt => "encryption",
             Self::Decrypt => "decryption",
             Self::ReadKey => "reading of the Transit key",
+            Self::LookUpToken => "lookup of its own token",
+            Self::RenewToken => "renewal of its own token",
         })
     }
 }
@@ -136,6 +156,11 @@ pub struct Transit {
     key: KeyFacts,
     /// Whether the last exchange with Vault succeeded — what the compliance assessment is told.
     answering: AtomicBool,
+    /// The token in use: the start's, until the `vault-token` job adopts the one its file holds now.
+    token: RwLock<VaultToken>,
+    /// Whether Vault refused the token itself — its lookup and the key's reading both answered 403. The probe
+    /// says `DOWN` while it holds.
+    token_refused: AtomicBool,
 }
 
 impl fmt::Debug for Transit {
@@ -162,6 +187,7 @@ impl Transit {
     /// [`VaultError`] naming Vault and what failed.
     pub async fn start(settings: VaultSettings, guard: OutboundGuard) -> Result<Self, VaultError> {
         let http = OutboundHttp::with_timeout(guard, TIMEOUT);
+        let token = RwLock::new(settings.token.clone());
         let mut transit = Self {
             settings,
             http,
@@ -170,6 +196,8 @@ impl Transit {
                 latest_version: 0,
             },
             answering: AtomicBool::new(false),
+            token,
+            token_refused: AtomicBool::new(false),
         };
         transit.key = transit.read_key().await?;
         if !transit.key.derived {
@@ -191,7 +219,13 @@ impl Transit {
     /// `GET /v1/{mount}/keys/{key}`.
     async fn read_key(&self) -> Result<KeyFacts, VaultError> {
         let answer = self
-            .exchange(Method::Get, "keys", None, Operation::ReadKey)
+            .exchange(
+                Method::Get,
+                &self.settings.url("keys"),
+                None,
+                Operation::ReadKey,
+                &self.current_token(),
+            )
             .await?;
         transit::key_facts(&answer).map_err(|missing| self.malformed(Operation::ReadKey, missing))
     }
@@ -210,7 +244,13 @@ impl Transit {
         }
         let body = transit::encrypt_body(plain, context);
         let answer = self
-            .exchange(Method::Post, "encrypt", Some(&body), Operation::Encrypt)
+            .exchange(
+                Method::Post,
+                &self.settings.url("encrypt"),
+                Some(&body),
+                Operation::Encrypt,
+                &self.current_token(),
+            )
             .await?;
         transit::ciphertext_of(&answer)
             .map_err(|missing| self.malformed(Operation::Encrypt, missing))
@@ -223,7 +263,13 @@ impl Transit {
     pub async fn decrypt(&self, ciphertext: &str, context: &Context) -> Result<Secret, VaultError> {
         let body = transit::decrypt_body(ciphertext, context);
         let answer = self
-            .exchange(Method::Post, "decrypt", Some(&body), Operation::Decrypt)
+            .exchange(
+                Method::Post,
+                &self.settings.url("decrypt"),
+                Some(&body),
+                Operation::Decrypt,
+                &self.current_token(),
+            )
             .await?;
         transit::plaintext_of(&answer)
             .map_err(|missing| self.malformed(Operation::Decrypt, missing))
@@ -234,26 +280,133 @@ impl Transit {
         self.read_key().await.is_ok()
     }
 
+    /// The token in use, copied out of its lock so that no exchange holds it across an await.
+    fn current_token(&self) -> VaultToken {
+        self.token
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// `GET /v1/auth/token/lookup-self` with `token`.
+    async fn look_up(&self, token: &VaultToken) -> Result<TokenFacts, VaultError> {
+        let answer = self
+            .exchange(
+                Method::Get,
+                &self.settings.token_url("lookup-self"),
+                None,
+                Operation::LookUpToken,
+                token,
+            )
+            .await?;
+        transit::token_facts(&answer)
+            .map_err(|missing| self.malformed(Operation::LookUpToken, missing))
+    }
+
+    /// `POST /v1/auth/token/renew-self`, no increment asked: Vault grants the token's own TTL, bounded by its
+    /// maximum. The lease it answers.
+    async fn renew(&self, token: &VaultToken) -> Result<Duration, VaultError> {
+        let answer = self
+            .exchange(
+                Method::Post,
+                &self.settings.token_url("renew-self"),
+                Some("{}"),
+                Operation::RenewToken,
+                token,
+            )
+            .await?;
+        transit::renewed_lease(&answer)
+            .map_err(|missing| self.malformed(Operation::RenewToken, missing))
+    }
+
+    /// One look at the token, every [`TOKEN_CADENCE`] — what the `vault-token` job runs:
+    ///
+    /// 1. **its file read again**, when it came from one: a token there that differs from the one in use is
+    ///    adopted once Vault accepts it (its lookup answers), and refused otherwise, the one in use kept — a
+    ///    sidecar writing half a file, or a wrong one, must not end a custody that works;
+    /// 2. **the token renewed at half its life** ([`transit::renewal`]), and said when it cannot be: not renewable,
+    ///    or at its maximum TTL, with how long it has left;
+    /// 3. **a token Vault refuses** — its lookup *and* the key's reading answered 403 — marked for the probe. A
+    ///    lookup refused while the key still reads is a token without the `default` policy: it works, and only its
+    ///    expiry cannot be watched.
+    ///
+    /// Never fails: what went wrong is the outcome, said by the job.
+    pub async fn tend_token(
+        &self,
+        read_file: &(dyn Fn(&str) -> Option<String> + Sync),
+    ) -> TokenOutcome {
+        let adopted = match &self.settings.token_file {
+            None => None,
+            Some(path) => match read_file(path).as_deref().and_then(VaultToken::new) {
+                None => Some(TokenFile::Unreadable(path.clone())),
+                Some(fresh) if fresh == self.current_token() => None,
+                Some(fresh) => Some(match self.look_up(&fresh).await {
+                    Ok(_) => {
+                        *self.token.write().unwrap_or_else(PoisonError::into_inner) = fresh;
+                        TokenFile::Adopted(path.clone())
+                    }
+                    Err(refused) => TokenFile::Refused {
+                        path: path.clone(),
+                        reason: refused,
+                    },
+                }),
+            },
+        };
+        let token = self.current_token();
+        let state = match self.look_up(&token).await {
+            Ok(facts) => {
+                self.token_refused.store(false, Ordering::Relaxed);
+                match transit::renewal(facts, TOKEN_CADENCE) {
+                    Renewal::NotYet => TokenState::Lasts(facts.ttl),
+                    Renewal::Expiring(left) => TokenState::NotRenewable(left),
+                    Renewal::Renew => match self.renew(&token).await {
+                        // Vault grants no more than the maximum TTL: a lease no longer than what was left is a
+                        // token that will end whatever is renewed.
+                        Ok(lease) if lease <= facts.ttl => TokenState::AtMaximum(lease),
+                        Ok(lease) => TokenState::Renewed(lease),
+                        Err(failed) => TokenState::RenewalFailed {
+                            left: facts.ttl,
+                            reason: failed,
+                        },
+                    },
+                }
+            }
+            Err(refused) if refused.status() == Some(403) => match self.read_key().await {
+                Ok(_) => {
+                    self.token_refused.store(false, Ordering::Relaxed);
+                    TokenState::Unwatched
+                }
+                Err(also) if also.status() == Some(403) => {
+                    self.token_refused.store(true, Ordering::Relaxed);
+                    TokenState::Refused(also)
+                }
+                Err(other) => TokenState::Unknown(other),
+            },
+            Err(other) => TokenState::Unknown(other),
+        };
+        TokenOutcome {
+            file: adopted,
+            state,
+        }
+    }
+
     async fn exchange(
         &self,
         method: Method,
-        action: &str,
+        url: &str,
         body: Option<&str>,
         operation: Operation,
+        token: &VaultToken,
     ) -> Result<String, VaultError> {
-        let url = self.settings.url(action);
         let headers = [
-            (
-                "X-Vault-Token".to_owned(),
-                self.settings.token.0.expose().to_owned(),
-            ),
+            ("X-Vault-Token".to_owned(), token.0.expose().to_owned()),
             ("Content-Type".to_owned(), "application/json".to_owned()),
         ];
         let sent = self
             .http
             .call(Call {
                 method,
-                url: &url,
+                url,
                 policy: Policy::InternalAllowed,
                 label: LABEL,
                 headers: &headers,
@@ -265,14 +418,14 @@ impl Transit {
             Err(failure) => Err(VaultError::Unreachable {
                 endpoint: self.settings.endpoint.clone(),
                 operation,
-                reason: self.redacted(&failure.to_string()),
+                reason: self.redacted(&failure.to_string(), token),
             }),
             Ok(answer) if answer.status == 200 => Ok(answer.body),
             Ok(answer) => Err(VaultError::Refused {
                 endpoint: self.settings.endpoint.clone(),
                 operation,
                 status: answer.status,
-                reasons: self.redacted(&transit::errors_of(&answer.body)),
+                reasons: self.redacted(&transit::errors_of(&answer.body), token),
             }),
         };
         self.answering.store(outcome.is_ok(), Ordering::Relaxed);
@@ -287,9 +440,214 @@ impl Transit {
         }
     }
 
-    /// `text` with the token cut out, wherever it appears.
-    fn redacted(&self, text: &str) -> String {
-        text.replace(self.settings.token.0.expose(), "<token>")
+    /// `text` with the token sent and the one in use cut out, wherever they appear.
+    fn redacted(&self, text: &str, sent: &VaultToken) -> String {
+        text.replace(sent.0.expose(), "<token>")
+            .replace(self.current_token().0.expose(), "<token>")
+    }
+}
+
+/// How often the `vault-token` job looks at the token. A minute: a token is renewed at three looks from its end
+/// at the latest, so one living less than that is not one this can keep alive — Vault's own minimum for a
+/// renewable token is far above it.
+pub const TOKEN_CADENCE: Duration = Duration::from_secs(60);
+
+/// What one look at the token found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TokenOutcome {
+    /// What the token file held, when it was read and something was to be said.
+    pub file: Option<TokenFile>,
+    pub state: TokenState,
+}
+
+/// The token file, read again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TokenFile {
+    /// It holds a new token, which Vault accepted: in use from now.
+    Adopted(String),
+    /// It holds a new token, which Vault did not accept: the one in use is kept.
+    Refused { path: String, reason: VaultError },
+    /// It cannot be read, or is blank: the one in use is kept.
+    Unreadable(String),
+}
+
+/// The token in use, as Vault describes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TokenState {
+    /// It lives this long, and its renewal is not due — or it never expires (zero).
+    Lasts(Duration),
+    /// Renewed: it lives this long from now.
+    Renewed(Duration),
+    /// Renewed, but no longer than it had: it has reached its maximum TTL and ends in this long.
+    AtMaximum(Duration),
+    /// Due and not renewable: it ends in this long.
+    NotRenewable(Duration),
+    /// Due, and the renewal failed: it still has this long.
+    RenewalFailed { left: Duration, reason: VaultError },
+    /// It works — the key reads — but may not look itself up: its expiry is not watched.
+    Unwatched,
+    /// Vault refuses it: expired or revoked. Nothing is sealed or opened until a valid one is given.
+    Refused(VaultError),
+    /// Vault did not say: unreachable, or an answer that is not one.
+    Unknown(VaultError),
+}
+
+/// The `vault-token` job: a look at the token every [`TOKEN_CADENCE`] ([`Transit::tend_token`]), said in the log
+/// ([`TokenLog`]). Idle where Vault holds no custody.
+pub fn spawn_token_watch(
+    state: crate::state::AppState,
+    pulse: crate::maintenance::Pulse,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let keys = state.keys.clone();
+        let Some(transit) = keys.transit() else {
+            pulse.idle();
+            return;
+        };
+        let mut log = TokenLog::default();
+        let mut tick = tokio::time::interval(TOKEN_CADENCE);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            pulse.beat(tick.period());
+            let outcome = transit
+                .tend_token(&|path| std::fs::read_to_string(path).ok())
+                .await;
+            log.say(&outcome, tokio::time::Instant::now());
+        }
+    })
+}
+
+/// What the job says of each look. **A trouble is said at once and again every [`TokenLog::REPEAT`] while it
+/// lasts**, not every minute: a log one line a minute long is one nobody reads to the end. Adopting and renewing
+/// are said each time — they are what an operator checks happened.
+#[derive(Debug, Default)]
+pub struct TokenLog {
+    said: std::collections::HashMap<&'static str, tokio::time::Instant>,
+}
+
+impl TokenLog {
+    /// How often a trouble that lasts is said again.
+    pub const REPEAT: Duration = Duration::from_secs(15 * 60);
+
+    /// Whether `kind` is to be said at `now`: never said, or last said [`Self::REPEAT`] ago. A kind that stops
+    /// being met is forgotten, so its return is said at once.
+    fn due(&mut self, kind: &'static str, now: tokio::time::Instant) -> bool {
+        match self.said.get(kind) {
+            Some(last) if now.duration_since(*last) < Self::REPEAT => false,
+            _ => {
+                self.said.insert(kind, now);
+                true
+            }
+        }
+    }
+
+    /// Says `outcome`, the troubles at most once per [`Self::REPEAT`].
+    pub fn say(&mut self, outcome: &TokenOutcome, now: tokio::time::Instant) {
+        let met = Self::kinds(outcome);
+        self.said.retain(|kind, _| met.contains(kind));
+        match &outcome.file {
+            None => {}
+            Some(TokenFile::Adopted(path)) => tracing::info!(
+                file = path,
+                "Vault token: the new token in its file is accepted by Vault and in use from now"
+            ),
+            Some(TokenFile::Refused { path, reason }) => {
+                if self.due("file-refused", now) {
+                    tracing::error!(file = path, %reason, "Vault token: the token now in its file is not accepted by Vault; the one in use is kept");
+                }
+            }
+            Some(TokenFile::Unreadable(path)) if self.due("file-unreadable", now) => {
+                tracing::warn!(
+                    file = path,
+                    "Vault token: its file cannot be read or is blank; the token in use is kept"
+                );
+            }
+            Some(TokenFile::Unreadable(_)) => {}
+        }
+        let hours = |left: &Duration| left.as_secs() / 3600;
+        let minutes = |left: &Duration| left.as_secs() / 60 % 60;
+        match &outcome.state {
+            TokenState::Lasts(_) => {}
+            TokenState::Renewed(lease) => tracing::info!(
+                lease_seconds = lease.as_secs(),
+                "Vault token renewed: valid for {}h{:02} from now",
+                hours(lease),
+                minutes(lease)
+            ),
+            TokenState::AtMaximum(left) => {
+                if self.due("at-maximum", now) {
+                    tracing::error!(
+                        left_seconds = left.as_secs(),
+                        "Vault token: renewed no further than its maximum TTL, it ends in {}h{:02}. Give a new token in its file before then — or restart with one — or nothing will be sealed or opened",
+                        hours(left),
+                        minutes(left)
+                    );
+                }
+            }
+            TokenState::NotRenewable(left) => {
+                if self.due("not-renewable", now) {
+                    tracing::error!(
+                        left_seconds = left.as_secs(),
+                        "Vault token: not renewable, it ends in {}h{:02}. Give a new token in its file before then — or restart with one — or nothing will be sealed or opened",
+                        hours(left),
+                        minutes(left)
+                    );
+                }
+            }
+            TokenState::RenewalFailed { left, reason } => {
+                if self.due("renewal-failed", now) {
+                    tracing::error!(left_seconds = left.as_secs(), %reason, "Vault token: its renewal failed, it ends in {}h{:02} unless a later attempt succeeds", hours(left), minutes(left));
+                }
+            }
+            TokenState::Unwatched => {
+                if self.due("unwatched", now) {
+                    tracing::warn!(
+                        "Vault token: it may not look itself up (auth/token/lookup-self), so its expiry is neither watched nor renewed here. Grant it the default policy, or renew it outside Vectispire"
+                    );
+                }
+            }
+            TokenState::Refused(reason) => {
+                if self.due("refused", now) {
+                    tracing::error!(%reason, "Vault refuses the token — expired or revoked: no secret can be sealed or opened, and the health probe answers DOWN until a valid token is in its file or the instance restarts with one");
+                }
+            }
+            TokenState::Unknown(reason) => {
+                if self.due("unknown", now) {
+                    tracing::warn!(%reason, "Vault token: Vault did not answer its lookup; looked at again in a minute");
+                }
+            }
+        }
+    }
+
+    /// The troubles `outcome` meets, by the names [`Self::due`] remembers.
+    fn kinds(outcome: &TokenOutcome) -> Vec<&'static str> {
+        let file = match &outcome.file {
+            Some(TokenFile::Refused { .. }) => Some("file-refused"),
+            Some(TokenFile::Unreadable(_)) => Some("file-unreadable"),
+            _ => None,
+        };
+        let state = match &outcome.state {
+            TokenState::AtMaximum(_) => Some("at-maximum"),
+            TokenState::NotRenewable(_) => Some("not-renewable"),
+            TokenState::RenewalFailed { .. } => Some("renewal-failed"),
+            TokenState::Unwatched => Some("unwatched"),
+            TokenState::Refused(_) => Some("refused"),
+            TokenState::Unknown(_) => Some("unknown"),
+            TokenState::Lasts(_) | TokenState::Renewed(_) => None,
+        };
+        file.into_iter().chain(state).collect()
+    }
+}
+
+impl VaultError {
+    /// The HTTP status Vault refused with, if it answered.
+    #[must_use]
+    pub const fn status(&self) -> Option<u16> {
+        match self {
+            Self::Refused { status, .. } => Some(*status),
+            _ => None,
+        }
     }
 }
 
@@ -453,6 +811,14 @@ impl Kms {
         }
     }
 
+    /// Whether Vault refused the token itself at the `vault-token` job's last look — expired or revoked: the probe
+    /// answers `DOWN` while it holds. `false` locally, and while Vault is merely unreachable.
+    #[must_use]
+    pub fn token_refused(&self) -> bool {
+        self.transit()
+            .is_some_and(|transit| transit.token_refused.load(Ordering::Relaxed))
+    }
+
     /// Whether the last exchange with Vault succeeded — `false` locally. For a log line; the assessment asks
     /// [`Self::external_custody`].
     #[must_use]
@@ -506,24 +872,32 @@ mod tests {
     /// A Transit engine whose key was read as `derived`, at an address nothing listens on: what is decided
     /// before any call is decided without one.
     fn vault(derived: bool, local: Keyring) -> Kms {
-        let guard = crate::outbound::Outbound::unrestricted().guard;
         Kms::Vault {
-            transit: Arc::new(Transit {
-                settings: VaultSettings {
-                    endpoint: "http://127.0.0.1:9".to_owned(),
-                    token: VaultToken::new("hvs.the-token").expect("token"),
-                    key_name: "vectispire".to_owned(),
-                    mount_path: "transit".to_owned(),
-                    ca: None,
-                },
-                http: OutboundHttp::with_timeout(guard, Duration::from_millis(500)),
-                key: KeyFacts {
-                    derived,
-                    latest_version: 1,
-                },
-                answering: AtomicBool::new(true),
-            }),
+            transit: Arc::new(transit_at("http://127.0.0.1:9", None, derived)),
             local,
+        }
+    }
+
+    fn transit_at(endpoint: &str, token_file: Option<&str>, derived: bool) -> Transit {
+        let guard = crate::outbound::Outbound::unrestricted().guard;
+        let token = VaultToken::new("hvs.the-token").expect("token");
+        Transit {
+            settings: VaultSettings {
+                endpoint: endpoint.to_owned(),
+                token: token.clone(),
+                token_file: token_file.map(str::to_owned),
+                key_name: "vectispire".to_owned(),
+                mount_path: "transit".to_owned(),
+                ca: None,
+            },
+            http: OutboundHttp::with_timeout(guard, Duration::from_millis(500)),
+            key: KeyFacts {
+                derived,
+                latest_version: 1,
+            },
+            answering: AtomicBool::new(true),
+            token: RwLock::new(token),
+            token_refused: AtomicBool::new(false),
         }
     }
 
@@ -584,8 +958,11 @@ mod tests {
             unreachable!("a Vault fixture")
         };
         assert_eq!(
-            transit.redacted("permission denied for hvs.the-token"),
-            "permission denied for <token>"
+            transit.redacted(
+                "permission denied for hvs.the-token, then hvs.sent",
+                &VaultToken::new("hvs.sent").expect("token")
+            ),
+            "permission denied for <token>, then <token>"
         );
         let refused = VaultError::Refused {
             endpoint: "https://vault.internal".to_owned(),
@@ -599,5 +976,313 @@ mod tests {
         );
         assert!(format!("{:?}", transit).contains("vectispire"));
         assert!(!format!("{:?}", transit).contains("the-token"));
+    }
+
+    /// A Vault that knows tokens, answers their lookup and renewal and reads the Transit key — on loopback, for
+    /// what `tend_token` decides from Vault's answers.
+    #[derive(Default)]
+    struct FakeVault {
+        /// token → (ttl, renewable, creation_ttl), in seconds.
+        tokens: std::collections::HashMap<String, (u64, bool, u64)>,
+        /// Tokens that read the key but may not look themselves up — no `default` policy.
+        key_only: std::collections::HashSet<String>,
+        /// The lease a renewal grants.
+        lease: u64,
+        renewals: u32,
+    }
+
+    type Shared = Arc<std::sync::Mutex<FakeVault>>;
+
+    fn token_of(headers: &axum::http::HeaderMap) -> String {
+        headers
+            .get("X-Vault-Token")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_owned()
+    }
+
+    const DENIED: &str = r#"{"errors":["permission denied"]}"#;
+
+    async fn fake_vault(vault: Shared) -> String {
+        use axum::extract::State;
+        use axum::http::{HeaderMap, StatusCode};
+        use axum::routing::{get, post};
+        async fn lookup(State(v): State<Shared>, h: HeaderMap) -> (StatusCode, String) {
+            let v = v.lock().expect("lock");
+            match v.tokens.get(&token_of(&h)) {
+                Some((ttl, renewable, creation)) => (
+                    StatusCode::OK,
+                    format!(
+                        r#"{{"data":{{"ttl":{ttl},"renewable":{renewable},"creation_ttl":{creation}}}}}"#
+                    ),
+                ),
+                None => (StatusCode::FORBIDDEN, DENIED.to_owned()),
+            }
+        }
+        async fn renew(State(v): State<Shared>, h: HeaderMap) -> (StatusCode, String) {
+            let mut v = v.lock().expect("lock");
+            if !v.tokens.contains_key(&token_of(&h)) {
+                return (StatusCode::FORBIDDEN, DENIED.to_owned());
+            }
+            v.renewals += 1;
+            (
+                StatusCode::OK,
+                format!(
+                    r#"{{"auth":{{"lease_duration":{},"renewable":true}}}}"#,
+                    v.lease
+                ),
+            )
+        }
+        async fn key(State(v): State<Shared>, h: HeaderMap) -> (StatusCode, String) {
+            let v = v.lock().expect("lock");
+            let token = token_of(&h);
+            if v.tokens.contains_key(&token) || v.key_only.contains(&token) {
+                (
+                    StatusCode::OK,
+                    r#"{"data":{"derived":true,"latest_version":1}}"#.to_owned(),
+                )
+            } else {
+                (StatusCode::FORBIDDEN, DENIED.to_owned())
+            }
+        }
+        let app = axum::Router::new()
+            .route("/v1/auth/token/lookup-self", get(lookup))
+            .route("/v1/auth/token/renew-self", post(renew))
+            .route("/v1/transit/keys/vectispire", get(key))
+            .with_state(vault);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bound");
+        let address = listener.local_addr().expect("address");
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        format!("http://{address}")
+    }
+
+    fn vault_knowing(tokens: &[(&str, (u64, bool, u64))], lease: u64) -> Shared {
+        Arc::new(std::sync::Mutex::new(FakeVault {
+            tokens: tokens
+                .iter()
+                .map(|(t, facts)| ((*t).to_owned(), *facts))
+                .collect(),
+            lease,
+            ..FakeVault::default()
+        }))
+    }
+
+    const NO_FILE: &(dyn Fn(&str) -> Option<String> + Sync) = &|_| None;
+
+    #[tokio::test]
+    async fn the_token_is_renewed_at_half_its_life_and_said_when_it_cannot_be() {
+        let vault = vault_knowing(&[("hvs.the-token", (3000, true, 3600))], 3600);
+        let transit = transit_at(&fake_vault(Arc::clone(&vault)).await, None, true);
+        let outcome = transit.tend_token(NO_FILE).await;
+        assert_eq!(
+            outcome,
+            TokenOutcome {
+                file: None,
+                state: TokenState::Lasts(Duration::from_secs(3000))
+            }
+        );
+        assert_eq!(vault.lock().expect("lock").renewals, 0, "not due");
+
+        vault
+            .lock()
+            .expect("lock")
+            .tokens
+            .insert("hvs.the-token".to_owned(), (1800, true, 3600));
+        assert_eq!(
+            transit.tend_token(NO_FILE).await.state,
+            TokenState::Renewed(Duration::from_secs(3600))
+        );
+        assert_eq!(vault.lock().expect("lock").renewals, 1);
+
+        // Vault grants no more than what was left: the maximum TTL is reached.
+        vault.lock().expect("lock").lease = 1700;
+        assert_eq!(
+            transit.tend_token(NO_FILE).await.state,
+            TokenState::AtMaximum(Duration::from_secs(1700))
+        );
+        vault
+            .lock()
+            .expect("lock")
+            .tokens
+            .insert("hvs.the-token".to_owned(), (100, false, 3600));
+        assert_eq!(
+            transit.tend_token(NO_FILE).await.state,
+            TokenState::NotRenewable(Duration::from_secs(100))
+        );
+        assert_eq!(
+            vault.lock().expect("lock").renewals,
+            2,
+            "a token that is not renewable is not renewed"
+        );
+        assert!(!transit.token_refused.load(Ordering::Relaxed));
+    }
+
+    /// A token rewritten in its file is adopted once Vault accepts it — and only then.
+    #[tokio::test]
+    async fn a_new_token_in_its_file_is_adopted_once_vault_accepts_it() {
+        let vault = vault_knowing(
+            &[
+                ("hvs.the-token", (0, false, 0)),
+                ("hvs.next", (0, false, 0)),
+            ],
+            0,
+        );
+        let endpoint = fake_vault(Arc::clone(&vault)).await;
+        let transit = transit_at(&endpoint, Some("/run/token"), true);
+        let file = |content: &'static str| {
+            move |path: &str| (path == "/run/token").then(|| content.to_owned())
+        };
+
+        let same = file("hvs.the-token\n");
+        assert_eq!(
+            transit.tend_token(&same).await.file,
+            None,
+            "unchanged: nothing to say"
+        );
+
+        let wrong = file("hvs.unknown");
+        let outcome = transit.tend_token(&wrong).await;
+        assert!(
+            matches!(&outcome.file, Some(TokenFile::Refused { path, reason }) if path == "/run/token" && reason.status() == Some(403)),
+            "{outcome:?}"
+        );
+        assert_eq!(
+            transit.current_token(),
+            VaultToken::new("hvs.the-token").expect("token")
+        );
+        assert_eq!(
+            outcome.state,
+            TokenState::Lasts(Duration::ZERO),
+            "the token in use still works"
+        );
+
+        let blank = file("  \n");
+        assert_eq!(
+            transit.tend_token(&blank).await.file,
+            Some(TokenFile::Unreadable("/run/token".to_owned()))
+        );
+
+        let next = file("hvs.next\n");
+        assert_eq!(
+            transit.tend_token(&next).await.file,
+            Some(TokenFile::Adopted("/run/token".to_owned()))
+        );
+        assert_eq!(
+            transit.current_token(),
+            VaultToken::new("hvs.next").expect("token")
+        );
+        // The old token gone from Vault changes nothing now: the key reads with the new one.
+        vault.lock().expect("lock").tokens.remove("hvs.the-token");
+        assert_eq!(transit.read_key().await.map(|k| k.derived), Ok(true));
+        // A file set aside is no reason to drop a token that works.
+        assert_eq!(
+            transit.tend_token(NO_FILE).await.state,
+            TokenState::Lasts(Duration::ZERO)
+        );
+    }
+
+    /// Refused is the token's lookup and the key's reading both answering 403 — then the probe says DOWN; a token
+    /// that only may not look itself up still works, and Vault unreachable is not the token's fault.
+    #[tokio::test]
+    async fn a_token_vault_refuses_puts_the_probe_down_and_nothing_else_does() {
+        let fake = vault_knowing(&[], 0);
+        let endpoint = fake_vault(Arc::clone(&fake)).await;
+        let kms = Kms::Vault {
+            transit: Arc::new(transit_at(&endpoint, None, true)),
+            local: Keyring::none(),
+        };
+        let transit = kms.transit().expect("vault");
+        assert!(!kms.token_refused());
+        let outcome = transit.tend_token(NO_FILE).await;
+        assert!(
+            matches!(&outcome.state, TokenState::Refused(reason) if reason.status() == Some(403) && !reason.to_string().contains("the-token")),
+            "{outcome:?}"
+        );
+        assert!(kms.token_refused());
+
+        fake.lock()
+            .expect("lock")
+            .key_only
+            .insert("hvs.the-token".to_owned());
+        assert_eq!(
+            transit.tend_token(NO_FILE).await.state,
+            TokenState::Unwatched
+        );
+        assert!(
+            !kms.token_refused(),
+            "it works: only its expiry is not watched"
+        );
+
+        fake.lock()
+            .expect("lock")
+            .tokens
+            .insert("hvs.the-token".to_owned(), (0, false, 0));
+        transit.token_refused.store(true, Ordering::Relaxed);
+        assert_eq!(
+            transit.tend_token(NO_FILE).await.state,
+            TokenState::Lasts(Duration::ZERO)
+        );
+        assert!(!kms.token_refused(), "accepted again: up again");
+
+        let unreachable = vault(true, Keyring::none());
+        let Kms::Vault { transit: away, .. } = &unreachable else {
+            unreachable!("a Vault fixture")
+        };
+        away.token_refused.store(true, Ordering::Relaxed);
+        assert!(matches!(
+            away.tend_token(NO_FILE).await.state,
+            TokenState::Unknown(_)
+        ));
+        assert!(
+            unreachable.token_refused(),
+            "an outage neither marks nor clears the token"
+        );
+        away.token_refused.store(false, Ordering::Relaxed);
+        assert!(matches!(
+            away.tend_token(NO_FILE).await.state,
+            TokenState::Unknown(_)
+        ));
+        assert!(!unreachable.token_refused());
+        assert!(!Kms::default().token_refused());
+    }
+
+    #[test]
+    fn a_lasting_trouble_is_said_again_only_every_quarter_hour() {
+        let mut log = TokenLog::default();
+        let start = tokio::time::Instant::now();
+        assert!(log.due("refused", start));
+        assert!(!log.due("refused", start + Duration::from_secs(60)));
+        assert!(
+            log.due("unknown", start + Duration::from_secs(60)),
+            "each trouble its own"
+        );
+        assert!(!log.due("refused", start + TokenLog::REPEAT - Duration::from_secs(1)));
+        assert!(log.due("refused", start + TokenLog::REPEAT));
+
+        // A trouble that stops is forgotten: its return is said at once.
+        let refused = TokenOutcome {
+            file: None,
+            state: TokenState::Refused(VaultError::Refused {
+                endpoint: "e".to_owned(),
+                operation: Operation::ReadKey,
+                status: 403,
+                reasons: String::new(),
+            }),
+        };
+        let mut log = TokenLog::default();
+        log.say(&refused, start);
+        assert!(log.said.contains_key("refused"));
+        log.say(
+            &TokenOutcome {
+                file: Some(TokenFile::Unreadable("/f".to_owned())),
+                state: TokenState::Lasts(Duration::ZERO),
+            },
+            start + Duration::from_secs(60),
+        );
+        assert!(!log.said.contains_key("refused"));
+        assert!(log.said.contains_key("file-unreadable"));
+        assert!(log.due("refused", start + Duration::from_secs(120)));
     }
 }

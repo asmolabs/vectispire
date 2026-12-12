@@ -1055,6 +1055,13 @@ pub fn vault_settings(
         .as_deref()
         .and_then(VaultToken::new)
         .ok_or_else(|| invalid(TOKEN, missing("token")))?;
+    // Where `read_secret` found it, when not in the variable: the file the `vault-token` job reads again, so a
+    // token rewritten there (Vault Agent's sink, a rotated Kubernetes secret) is taken without a restart.
+    let token_file = env(TOKEN).filter(|v| !v.is_empty()).is_none().then(|| {
+        env(TOKEN_FILE)
+            .filter(|p| !p.is_empty())
+            .unwrap_or_else(|| format!("/run/secrets/{TOKEN}"))
+    });
     let name = |variable: &'static str, default: &str, path: bool| {
         let value = set(variable).unwrap_or_else(|| default.to_owned());
         let value = if path {
@@ -1114,6 +1121,7 @@ pub fn vault_settings(
     Ok(Some(VaultSettings {
         endpoint: endpoint.trim_end_matches('/').to_owned(),
         token,
+        token_file,
         key_name,
         mount_path,
         ca,
@@ -1353,8 +1361,8 @@ mod tests {
                 .map(|c| {
                     c.vault.map(|v| {
                         format!(
-                            "{} {} {} {:?}",
-                            v.endpoint, v.mount_path, v.key_name, v.token
+                            "{} {} {} {:?} {:?}",
+                            v.endpoint, v.mount_path, v.key_name, v.token, v.token_file
                         )
                     })
                 })
@@ -1380,7 +1388,8 @@ mod tests {
                 &[]
             ),
             Ok(Some(
-                "https://vault.internal:8200 transit vectispire VaultToken(<redacted>)".to_owned()
+                "https://vault.internal:8200 transit vectispire VaultToken(<redacted>) None"
+                    .to_owned()
             ))
         );
         assert_eq!(
@@ -1395,7 +1404,7 @@ mod tests {
                 &[("/run/token", "hvs.from-file\n")]
             ),
             Ok(Some(
-                "https://vault.internal:8200 kms/transit estate-key VaultToken(<redacted>)"
+                "https://vault.internal:8200 kms/transit estate-key VaultToken(<redacted>) Some(\"/run/token\")"
                     .to_owned()
             ))
         );
@@ -1404,6 +1413,20 @@ mod tests {
             vault(vars, files).err().unwrap_or_default()
         };
         let asked = ("VECTISPIRE_ENCRYPTION_KMS_TYPE", "vault");
+        // A token mounted as a secret is read again from where it was found.
+        assert_eq!(
+            vault(
+                &[asked, endpoint],
+                &[(
+                    "/run/secrets/VECTISPIRE_ENCRYPTION_VAULT_TOKEN",
+                    "hvs.mounted"
+                )]
+            )
+            .ok()
+            .flatten()
+            .map(|v| v.ends_with("Some(\"/run/secrets/VECTISPIRE_ENCRYPTION_VAULT_TOKEN\")")),
+            Some(true)
+        );
         // Java's refusal, never a fallback to the local key.
         assert!(refused(&[asked, token], &[]).starts_with("VECTISPIRE_ENCRYPTION_VAULT_ENDPOINT: Vault KMS is configured (VECTISPIRE_ENCRYPTION_KMS_TYPE=vault) but no endpoint was provided. Refusing to start rather than falling back to local encryption"));
         assert!(refused(&[asked, endpoint], &[]).starts_with("VECTISPIRE_ENCRYPTION_VAULT_TOKEN: Vault KMS is configured (VECTISPIRE_ENCRYPTION_KMS_TYPE=vault) but no token was provided."));
