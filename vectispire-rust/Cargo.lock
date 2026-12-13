@@ -4688,6 +4688,7 @@ dependencies = [
  "uuid",
  "vectispire-domain",
  "vectispire-kernel",
+ "wasm-bindgen-futures",
  "web-sys",
 ]
 

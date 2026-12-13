@@ -148,6 +148,11 @@ démarre tant que celles en cours ne sont pas repassées sous la limite, et rien
 interrompu. L'agent apprend la nouvelle valeur dans la réponse à sa prochaine interrogation —
 relevée ou abaissée, sans redémarrage.
 
+Dans Vectispire 2.0 (Rust), le bouton **⇉** de la ligne, *Modifier le nombre d'analyses que … mène
+en parallèle*, ouvre une boîte de dialogue sur la limite actuelle ; une valeur hors de 1–16, ou qui
+n'est pas un entier, y est refusée avant d'être envoyée, et la ligne affiche la nouvelle limite une
+fois que le serveur l'a enregistrée.
+
 **Arrêter un agent attend ses analyses.** Sur `SIGTERM` — `docker stop`, une mise à jour progressive
 — il cesse de prendre du travail et attend que les analyses en cours soient rendues. Les abandonner
 coûterait plus cher qu'attendre : le protocole n'a pas d'appel pour rendre une analyse sans l'avoir

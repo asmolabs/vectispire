@@ -92,3 +92,12 @@ a configuration already on one **reads suspended**, with a link to this screen:
 
 The server decides all the same: a form that could not read the registry offers everything, and a disabled
 integration is then refused with 409 `integration-disabled`, naming it.
+
+## The trackers' inbound side (Vectispire 2.0)
+
+In Vectispire 2.0 (Rust) this screen also lists the address each tracker posts its webhooks to —
+`/api/v1/tickets/webhook/{jira,gitlab,github,servicenow}` on the address your browser reached the
+installation by — each with a **Copy** button, and, for an administrator, the state of the **tracker
+CA**: none pinned, pinned with its subject and expiry, or stored and no longer readable, in which case
+no ticket is opened or closed until it is replaced. The CA itself is pasted in [Settings](settings.md)
+as *Tracker CA (PEM)*. See [Tracker tickets](../integrations/ticketing.md).

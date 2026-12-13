@@ -43,6 +43,7 @@ pub mod access;
 pub mod checklists;
 pub mod configuration;
 pub mod exploration;
+pub mod governance;
 pub mod integrations;
 pub mod owasp;
 pub mod posture;

@@ -38,6 +38,18 @@ someone who can. Point it at a path shipped to a log store you can append to but
 Off means the log has one copy — and the verification screen says so, rather than implying
 a guarantee it cannot make.
 
+## Filtering
+
+Three filters narrow the list, and only the list:
+
+- **Operation** — one of the operations the log holds (`GET /api/v1/audit-log/operation-types`);
+- **User** — the account's name, matched exactly;
+- **Search** — words found in the description or the resource, case ignored, at most 200 characters.
+
+The chain's verification above them is **never filtered**: it is the whole log's, so three entries left
+on screen never read as three entries verified. If the list of operations cannot be read, the screen
+says so beside the filter, and the user and the search still work.
+
 ## What to check, and when
 
 - After any unexpected privilege change.

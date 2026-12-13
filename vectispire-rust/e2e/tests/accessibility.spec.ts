@@ -30,6 +30,13 @@ const SCREENS = [
     '/settings',
     '/audit-log',
     '/account',
+    // Governance and administration (lot 3): the gate's policies written, the SIEM export, the trackers' webhooks,
+    // the licences' release switch and the export schema.
+    '/gate-policies',
+    '/siem',
+    '/integrations',
+    '/licenses',
+    '/plugins',
 ];
 
 async function examine(page: Page, screen: string, found: Found[]): Promise<void> {
@@ -65,6 +72,13 @@ test.describe('accessibility', () => {
                 await navigate(page, path);
                 await examine(page, `[${scheme}] ${path === `/issues/${ISSUE}` ? '/issues/{id}' : path}`, found);
             }
+            // The gate's policy form, a dialog of switches with their hints, cancelled.
+            await navigate(page, '/gate-policies');
+            await page.getByRole('button', { name: 'Edit the global policy' }).click();
+            await expect(page.getByRole('alertdialog')).toBeVisible();
+            await examine(page, `[${scheme}] /gate-policies (dialog)`, found);
+            await page.keyboard.press('Escape');
+            await expect(page.getByRole('alertdialog')).toHaveCount(0);
             // A question over a screen: the repositories' deletion, cancelled.
             await navigate(page, '/repositories');
             await page.getByRole('button', { name: /^Delete/ }).first().click();

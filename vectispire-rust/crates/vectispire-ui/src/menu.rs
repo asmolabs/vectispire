@@ -211,6 +211,10 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
                     vec![
                         (Route::RuleSets {}, ConfigurationWords::MenuRuleSets.get(l)),
                         (Route::SarifSources {}, Text::MenuSarifSources.get(l)),
+                        (
+                            Route::Siem {},
+                            crate::i18n::governance::Words::MenuSiem.get(l),
+                        ),
                     ],
                 ),
             ]

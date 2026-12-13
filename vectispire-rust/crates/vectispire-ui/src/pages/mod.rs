@@ -37,11 +37,13 @@ mod scan_evidence;
 mod scans;
 mod sessions;
 mod settings;
+mod siem;
 mod solutions;
 mod target_exports;
 mod targets;
 mod teams;
 mod threats;
+mod ticket_sync;
 mod triage_rules;
 mod words;
 
@@ -51,9 +53,9 @@ pub use account::{
 pub use account_requests::{PendingRequests, RequestAction, RequestTable, described};
 pub use accounts::{AccountAction, AccountTable, Accounts};
 pub use admin::{Confirm, Dialog, GrantEditor, Grantee, GrantsPanel, SecretOnce};
-pub use agents::{AgentAction, AgentTable, Agents};
+pub use agents::{AgentAction, AgentTable, Agents, ConcurrencyForm, concurrency_of};
 pub use api_keys::{ApiKeyTable, ApiKeys, IssueKeyForm};
-pub use audit_log::AuditLog;
+pub use audit_log::{AuditFilters, AuditLog, filter_refusal};
 pub use auth::{
     Arrival, ChangePassword, Login, LoginLanding, ProviderChoice, SecondStep, SecondStepForm,
     SessionNoticeLine, SignOnOutcome, password_offered, provider_start, refusal_words,
@@ -86,7 +88,10 @@ pub use forges::{
     CandidateTable, DiscoverySummary, ForgeAction, ForgeConnectionTable, ForgeConnections,
     NewConnectionForm, PreviewSummary, schedule_choice, schedule_summary,
 };
-pub use gate_policies::{GatePolicies, PolicyTable};
+pub use gate_policies::{
+    DraftError, Editing, GatePolicies, GlobalCards, NOTE_MAX, PolicyAction, PolicyDraft,
+    PolicyForm, PolicyTable, THRESHOLDS, prepared, target_name, target_of,
+};
 pub use integrations::{IntegrationTable, Integrations};
 pub use issue_tickets::{IssueTickets, TicketLinkTable, TicketReference};
 pub use issues::{
@@ -99,7 +104,10 @@ pub use loaded::{
     Asked, Failure, Load, LoadFailed, Loaded, LoadedValue, Pending, answered, use_api, use_api_when,
 };
 pub use owasp::{OwaspCoverage, OwaspGridTable, OwaspReport, ReportBlocks, WeeklyHeatmap};
-pub use plugins::{PluginAction, PluginTable, Plugins, ReportAction, ReportPluginTable};
+pub use plugins::{
+    PluginAction, PluginTable, Plugins, ReportAction, ReportPluginTable, SchemaDownload,
+    SchemaSave, schema_file,
+};
 pub use posture::{
     PostureAnalytics, ProjectCompliance, Quality, QualityLists, ScopeCompliancePanel, Scoreboard,
     ScorecardPanel, Scorecards, Security, SecurityTable, SimulationTable, SolutionCompliance,
@@ -127,6 +135,10 @@ pub use scan_evidence::{
 pub use scans::{FindingTable, ScanDetail, ScanSheet, ScanTable, Scans};
 pub use sessions::{MySessions, SessionTable};
 pub use settings::{Draft, Settings, SettingsCatalogue, changes, token_health};
+pub use siem::{
+    ENDPOINT_MAX, PROTOCOLS, SEVERITIES, Siem, SiemDraft, SiemDraftError, SiemForm, SiemGesture,
+    SiemState,
+};
 pub use solutions::{Listed, SolutionTreeView, Solutions, TreeAction, open_issues_line};
 pub use target_exports::TargetExports;
 pub use targets::{
@@ -139,6 +151,7 @@ pub use threats::{
     ActivityView, AdviceView, ChannelTable, ExceptionTable, Exceptions, FeedStatusPanel,
     NotificationCenter, PrioritiesTable, ScanQueue, ThreatIntel,
 };
+pub use ticket_sync::{Copied, TicketCa, TicketSync, WebhookUrls};
 pub use triage_rules::{
     ProposeRuleForm, RuleDraft, RuleSheet, RuleTable, TriageRuleDetail, TriageRules, gestures,
     rule_state,

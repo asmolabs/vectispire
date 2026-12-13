@@ -113,6 +113,8 @@ pub fn Integrations() -> Element {
             p { {Words::IntegrationsSubtitle.get(l)} }
             if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
             {Loaded::of(l, rows).lead(Words::IntegrationsErrorLoad.get(l)).show(|rows| rsx! { IntegrationTable { lang: l, rows: rows.clone(), may_switch, on_switch: switch } })}
+            // The trackers' inbound side: where each posts, and the CA it is reached through.
+            super::ticket_sync::TicketSync {}
         }
     }
 }

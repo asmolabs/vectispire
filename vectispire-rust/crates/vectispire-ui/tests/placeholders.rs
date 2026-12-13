@@ -42,6 +42,12 @@ fn every_template() -> Vec<(&'static str, String, &'static str, &'static str)> {
         i18n::exploration::Words::ALL,
         i18n::exploration::Words::get,
     ));
+    // Imported as `Gov` where it is used, so its words are told apart from the other screens' `Words`.
+    all.extend(words(
+        "Gov",
+        i18n::governance::Words::ALL,
+        i18n::governance::Words::get,
+    ));
     all.extend(words(
         "Words",
         i18n::integrations::Words::ALL,

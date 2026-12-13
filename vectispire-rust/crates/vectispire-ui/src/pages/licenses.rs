@@ -7,6 +7,7 @@ use super::{Loaded, LoadedValue, use_api};
 use crate::api::{Api, ApiFailure};
 use crate::app::use_lang;
 use crate::i18n::configuration::Words;
+use crate::i18n::governance::Words as Gov;
 use crate::i18n::{Lang, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
@@ -76,7 +77,13 @@ pub fn Licenses() -> Element {
     let mut summary = use_api(move |api, token| async move { api.license_summary(&token).await });
     // A failure here once read "no conflict", an empty matrix, and a policy form left empty for a writer to
     // save over the stored one: each is now said, and asked again.
-    let conflicts = use_api(move |api, token| async move { api.license_conflicts(&token).await });
+    // The release the conflicts are judged for — a proprietary product by default, as the server answers with
+    // no `proprietary`: a strong copyleft is forbidden there, reciprocal under an open licence.
+    let mut proprietary = use_signal(|| true);
+    let conflicts = use_api(move |api, token| {
+        let proprietary = proprietary();
+        async move { api.license_conflicts_for(&token, proprietary).await }
+    });
     let matrix = use_api(move |api, token| async move { api.license_matrix(&token).await });
     let policy = use_api(move |api, token| async move { api.license_policy(&token).await });
     let mut page = use_signal(|| 0_usize);
@@ -145,7 +152,15 @@ pub fn Licenses() -> Element {
                         }
                     }
                 })}
-            h2 { {Words::LicensesConflicts.get(l)} }
+            h2 { {if proprietary() { Words::LicensesConflicts.get(l) } else { Gov::LicensesConflictsOpen.get(l) }} }
+            div { class: "switches",
+                label {
+                    input { r#type: "checkbox", role: "switch", checked: proprietary(),
+                        onchange: move |e| proprietary.set(e.checked()) }
+                    " " {Gov::LicensesProprietary.get(l)}
+                }
+                small { {Gov::LicensesProprietaryHint.get(l)} }
+            }
             {Loaded::of(l, conflicts).refusal(withheld(l)).show(|found| rsx! {
                     if found.is_empty() { p { {Words::LicensesNoConflict.get(l)} } }
                     ul {

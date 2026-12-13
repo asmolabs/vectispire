@@ -45,6 +45,11 @@ Licenses are resolved through a copyleft matrix rather than matched as strings, 
 permissive dependency that acquired a copyleft transitive is visible as such rather than
 as a name nobody recognised.
 
+The conflicts are judged for a **proprietary or commercial product** by default. In Vectispire 2.0
+(Rust) a switch above them judges them for a release under an open licence instead
+(`GET /api/v1/licenses/conflicts?proprietary=false`): a strong copyleft is then reciprocal rather than
+forbidden.
+
 ## SBOM drift and diff
 
 ![The SBOM comparison: a target chosen first, then its own scans offered by date and issue count, with the two most recent already selected.](../assets/screens/en/sbom-comparison.png)
