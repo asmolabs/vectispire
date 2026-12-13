@@ -607,6 +607,20 @@ words! {
         PMovedNotice => "Revision {{revision}} opened on version {{ordinal}}.", "Révision {{revision}} ouverte sur la version {{ordinal}}.";
         /// `project_checklist.lines_title`
         PLinesTitle => "Lines", "Lignes";
+        /// `project_checklist.filter_profiles`
+        PFilterProfiles => "Asked of", "Demandé à";
+        /// `project_checklist.filter_profiles_all`
+        PFilterProfilesAll => "Every profile while none is ticked.", "Tous les profils tant qu'aucun n'est coché.";
+        /// `project_checklist.filter_mine`
+        PFilterMine => "My lines", "Mes lignes";
+        /// `project_checklist.filter_to_fill`
+        PFilterToFill => "Still to fill in only", "À remplir seulement";
+        /// `project_checklist.filter_count`
+        PFilterCount => "{{shown}} of {{total}} lines shown", "{{shown}} lignes sur {{total}} affichées";
+        /// `project_checklist.filter_clear`
+        PFilterClear => "Show every line", "Afficher toutes les lignes";
+        /// `project_checklist.filter_none`
+        PFilterNone => "No line matches this filter.", "Aucune ligne ne correspond à ce filtre.";
         /// `project_checklist.no_domain`
         PNoDomain => "No domain", "Sans domaine";
         /// `project_checklist.no_objective`

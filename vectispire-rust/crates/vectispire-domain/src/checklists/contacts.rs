@@ -43,6 +43,14 @@ pub fn of(contact: &str) -> Vec<Profile> {
     named
 }
 
+/// The keys of the profiles one contact cell names — what a line carries as `profiles`, so that a screen
+/// filters by the reminders' own split and never by one of its own, which would disagree with them on
+/// `PO / BA`, on `Arch` against `ARCH` and on `AUTO`.
+#[must_use]
+pub fn keys_of(contact: &str) -> Vec<String> {
+    of(contact).into_iter().map(|profile| profile.key).collect()
+}
+
 /// The profiles of every line, in their first appearance.
 #[must_use]
 pub fn of_all<'a>(contacts: impl IntoIterator<Item = &'a str>) -> Vec<Profile> {
@@ -132,6 +140,9 @@ pub struct ContactView {
     pub account_id: Option<i64>,
     pub account_name: Option<String>,
     pub warning: Option<String>,
+    /// Whether the account linked is the caller's — an API key's owner as a session's: the lines a screen
+    /// offers as "mine" are this profile's, those the weekly reminder names to the caller.
+    pub mine: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -174,6 +185,9 @@ mod tests {
             ]
         );
         assert_eq!(key_of("a/b"), "");
+        assert_eq!(keys_of("PO / BA"), vec!["PO".to_owned(), "BA".to_owned()]);
+        assert_eq!(keys_of("Arch"), keys_of("ARCH"));
+        assert!(keys_of(" auto ").is_empty());
         assert_eq!(display_name(Some(" Ada "), None).as_deref(), Some("Ada"));
         assert_eq!(display_name(Some("ada@example.org"), None), None);
         assert_eq!(display_name(Some("ADA"), Some("ada")), None);

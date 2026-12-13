@@ -379,6 +379,7 @@ pub async fn view(
                 .collect(),
             edition: editions.get(&item.id).copied().unwrap_or(0),
             problems: problems.get(&item.id).cloned().unwrap_or_default(),
+            profiles: vectispire_domain::checklists::contacts::keys_of(&item.contact),
         })
         .collect();
     let ready = draft && lines.iter().all(|l| l.problems.is_empty());

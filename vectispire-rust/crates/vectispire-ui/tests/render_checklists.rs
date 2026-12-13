@@ -27,10 +27,11 @@ use vectispire_ui::api::Refused;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{
     AnswerDraft, ContactsPanel, EvidenceEdit, HistoryView, ItemsTable, LayoutDraft, LayoutProblem,
-    LineCard, MeasurementsLine, PairingTable, ProofForm, Resting, RevisionHeader, RevisionsTable,
-    RuleReading, SheetGrid, SignOffBlock, TemplateTable, VersionChoice, by_domain,
-    changed_since_submission, checklist_refusal, evidence_changes, performed_day, read_rule,
-    rule_changes, save_href, sign_off_block, skeleton, template_refusal, version_option,
+    LineCard, LineFilter, LineFilterBar, MeasurementsLine, PairingTable, ProofForm, Resting,
+    RevisionHeader, RevisionsTable, RuleReading, SheetGrid, SignOffBlock, TemplateTable,
+    VersionChoice, by_domain, changed_since_submission, checklist_refusal, evidence_changes,
+    filter_lines, my_profiles, performed_day, profile_options, read_rule, rule_changes, save_href,
+    sign_off_block, skeleton, still_to_fill, template_refusal, version_option,
 };
 
 fn at() -> Instant {
@@ -172,6 +173,7 @@ fn line(problems: Vec<LineProblem>, evidence: Vec<EvidenceView>) -> LineView {
         evidence,
         edition: 2,
         problems,
+        profiles: vec!["PO".into()],
     }
 }
 
@@ -375,8 +377,8 @@ fn Host(lang: Lang, screen: &'static str, writes: bool) -> Element {
             ContactsPanel { lang, writes, on_link: move |_| {},
                 candidates: vec![Candidate { account_id: 7, name: Some("Dana".into()) }],
                 contacts: ContactsView { project_id: 9, revision: Some(3), draft: true, profiles: vec![
-                    ContactView { profile: "po".into(), label: "PO".into(), open_lines: 2, account_id: Some(7), account_name: Some("Dana".into()), warning: Some("no_email".into()) },
-                    ContactView { profile: "arch".into(), label: "Arch".into(), open_lines: 0, account_id: None, account_name: None, warning: None },
+                    ContactView { profile: "po".into(), label: "PO".into(), open_lines: 2, account_id: Some(7), account_name: Some("Dana".into()), warning: Some("no_email".into()), mine: false },
+                    ContactView { profile: "arch".into(), label: "Arch".into(), open_lines: 0, account_id: None, account_name: None, warning: None, mine: false },
                 ] } }
         },
         _ => rsx! {
@@ -1017,5 +1019,174 @@ fn the_proof_form_opens_on_a_link_and_warns_when_the_line_asks_for_a_file() {
     assert!(
         free.contains("Un lien") && !free.contains("Cette ligne demande un fichier"),
         "{free}"
+    );
+}
+
+// ---------------------------------------------------------------------------------------------- the lines' filter
+
+/// Five lines as the server splits their contact cells: `PO`, `PO / BA`, `Arch`, `AUTO`, `ARCH`.
+fn asked_lines() -> Vec<LineView> {
+    let cells: [(&[&str], Vec<LineProblem>); 5] = [
+        (&["PO"], vec![LineProblem::Unanswered]),
+        (&["PO", "BA"], Vec::new()),
+        (&["ARCH"], vec![LineProblem::AwaitingConfirmation]),
+        (&[], vec![LineProblem::Unanswered]),
+        (&["ARCH"], vec![LineProblem::EvidenceRequired]),
+    ];
+    cells
+        .into_iter()
+        .zip(1..)
+        .map(|((profiles, problems), n)| LineView {
+            item_id: n,
+            position: n,
+            profiles: profiles.iter().map(|p| (*p).to_owned()).collect(),
+            ..line(problems, Vec::new())
+        })
+        .collect()
+}
+
+fn contact(key: &str, label: &str, mine: bool) -> ContactView {
+    ContactView {
+        profile: key.into(),
+        label: label.into(),
+        open_lines: 0,
+        account_id: mine.then_some(7),
+        account_name: None,
+        warning: None,
+        mine,
+    }
+}
+
+fn asked_contacts() -> ContactsView {
+    ContactsView {
+        project_id: 9,
+        revision: Some(1),
+        draft: true,
+        profiles: vec![
+            contact("PO", "PO", false),
+            contact("ARCH", "Arch", true),
+            contact("OPS", "Ops", true),
+        ],
+    }
+}
+
+fn kept(filter: &LineFilter) -> Vec<i64> {
+    filter_lines(&asked_lines(), filter)
+        .iter()
+        .map(|line| line.item_id)
+        .collect()
+}
+
+#[test]
+fn the_filter_keeps_the_lines_of_the_profiles_chosen_and_those_still_to_fill_in() {
+    let profiles = |keys: &[&str]| LineFilter {
+        profiles: keys.iter().map(|k| (*k).to_owned()).collect(),
+        to_fill: false,
+    };
+    assert_eq!(kept(&LineFilter::default()), vec![1, 2, 3, 4, 5]);
+    assert!(!LineFilter::default().active());
+    // A line of `PO / BA` is both profiles'; a line of `AUTO` is nobody's, hidden once a profile is chosen.
+    assert_eq!(kept(&profiles(&["BA"])), vec![2]);
+    assert_eq!(kept(&profiles(&["PO"])), vec![1, 2]);
+    assert_eq!(kept(&profiles(&["BA", "ARCH"])), vec![2, 3, 5]);
+    // Still to fill in: unanswered or awaiting its confirmation — a line kept back for a proof has its answer.
+    let to_fill = LineFilter {
+        profiles: Vec::new(),
+        to_fill: true,
+    };
+    assert!(to_fill.active());
+    assert_eq!(kept(&to_fill), vec![1, 3, 4]);
+    assert_eq!(
+        kept(&LineFilter {
+            to_fill: true,
+            ..profiles(&["ARCH"])
+        }),
+        vec![3]
+    );
+    assert!(still_to_fill(&asked_lines()[2]) && !still_to_fill(&asked_lines()[4]));
+}
+
+#[test]
+fn the_profiles_offered_are_the_lines_own_in_the_column_s_spelling_and_mine_are_linked_to_me() {
+    let lines = asked_lines();
+    let pairs = |options: Vec<(String, String)>| {
+        options
+            .into_iter()
+            .map(|(key, label)| format!("{key}={label}"))
+            .collect::<Vec<_>>()
+    };
+    // In the order the lines first name them; the key itself while the contacts are not read.
+    assert_eq!(
+        pairs(profile_options(&lines, Some(&asked_contacts()))),
+        vec!["PO=PO", "BA=BA", "ARCH=Arch"]
+    );
+    assert_eq!(
+        pairs(profile_options(&lines, None)),
+        vec!["PO=PO", "BA=BA", "ARCH=ARCH"]
+    );
+    // OPS is linked to me but no line names it: nothing of mine to show for it.
+    assert_eq!(my_profiles(&lines, Some(&asked_contacts())), vec!["ARCH"]);
+    assert!(my_profiles(&lines, None).is_empty());
+}
+
+#[component]
+fn FilterHost(lang: Lang, filter: LineFilter, contacts: Option<ContactsView>) -> Element {
+    rsx! { LineFilterBar { lang, lines: asked_lines(), contacts, filter, on_change: move |_| {} } }
+}
+
+fn render_filter(lang: Lang, filter: LineFilter, contacts: Option<ContactsView>) -> String {
+    let mut dom = VirtualDom::new_with_props(
+        FilterHost,
+        FilterHostProps {
+            lang,
+            filter,
+            contacts,
+        },
+    );
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+#[test]
+fn the_filter_bar_says_how_many_lines_it_shows_and_offers_mine_only_when_linked() {
+    let idle = render_filter(Lang::En, LineFilter::default(), Some(asked_contacts()));
+    assert!(
+        idle.contains("Asked of") && idle.contains("Arch") && idle.contains("BA"),
+        "{idle}"
+    );
+    assert!(
+        idle.contains("My lines") && idle.contains("Still to fill in only"),
+        "{idle}"
+    );
+    assert!(
+        !idle.contains("lines shown") && !idle.contains("Show every line"),
+        "{idle}"
+    );
+
+    let unlinked = render_filter(Lang::En, LineFilter::default(), None);
+    assert!(!unlinked.contains("My lines"), "{unlinked}");
+
+    let narrowed = LineFilter {
+        profiles: vec!["ARCH".into()],
+        to_fill: false,
+    };
+    let shown = render_filter(Lang::En, narrowed, Some(asked_contacts()));
+    assert!(shown.contains("2 of 5 lines shown"), "{shown}");
+    assert!(shown.contains("Show every line"), "{shown}");
+    assert!(!shown.contains("No line matches"), "{shown}");
+
+    let nothing = LineFilter {
+        profiles: vec!["BA".into()],
+        to_fill: true,
+    };
+    let none = render_filter(Lang::Fr, nothing, Some(asked_contacts()));
+    assert!(none.contains("0 lignes sur 5 affichées"), "{none}");
+    assert!(
+        none.contains("Aucune ligne ne correspond à ce filtre."),
+        "{none}"
+    );
+    assert!(
+        none.contains("Demandé à") && none.contains("Mes lignes"),
+        "{none}"
     );
 }
