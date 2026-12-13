@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 13/12/2026, `afd072920` sur `rust-2` + 1 fichier(s) non commités.
+État au 13/12/2026, `9c9df8c23` sur `rust-2` + 1 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -20,8 +20,8 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | Contrats externes (agent, CI/CD, entrants) | 70 / 70 | ████████████████████ 100 % |
 | Exigences ASVS niveau 2 implémentées | 178 / 201 applicables | ██████████████████░░ 89 % |
 | Exigences ASVS partielles / à faire | 16 / 0 | |
-| Tests (déclarés) | 2311 | |
-| Lignes de Rust (`src/`) | 239566 | |
+| Tests (déclarés) | 2399 | |
+| Lignes de Rust (`src/`) | 247921 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -263,12 +263,12 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 |---|---|---|
 | `agent` | 48 | 2675 |
 | `crypto` | 58 | 3519 |
-| `domain` | 1040 | 102389 |
+| `domain` | 1108 | 106911 |
 | `kernel` | 16 | 1392 |
-| `scanning` | 121 | 13540 |
-| `server` | 742 | 52014 |
-| `storage` | 132 | 36778 |
-| `ui` | 154 | 27259 |
+| `scanning` | 121 | 14132 |
+| `server` | 750 | 53084 |
+| `storage` | 133 | 37907 |
+| `ui` | 165 | 28301 |
 
 _Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
 <!-- /generated:tests -->
@@ -330,6 +330,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-12 | `e3c3b35f3` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2285 (+8) | 237455 (+187) |
 | 2026-12-13 | `44f7c79eb` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2303 (+18) | 239366 (+1911) |
 | 2026-12-13 | `afd072920` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2311 (+8) | 239566 (+200) |
+| 2026-12-13 | `9c9df8c23` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2399 (+88) | 247921 (+8355) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -337,7 +338,18 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-13 | `9c9df8c23` | fix(rust): SIEM events in code order after merging lots F and G — 041, 042, 043, then Rust's own 044 |
+| 2026-12-13 | `0b64c9d76` | Merge claude/f-preuves-c70298: lot F |
+| 2026-12-13 | `057c06e88` | Merge claude/g-triage-9e44d6: lot G |
+| 2026-12-13 | `95ee80de0` | Merge claude/e-sbom-3e226f: lot E |
+| 2026-12-13 | `0ed544363` | feat(rust): each scan keeps its evidence and serves it signed |
+| 2026-12-13 | `6e7bb756f` | fix(rust): standing rules' suite gated on db-tests, its paths readable, its absence read alike on both engines |
+| 2026-12-13 | `e90980de5` | docs(rust): dashboard — lot D merged: lines filtered by profile, the OWASP ASVS 5.0.0 workbooks |
+| 2026-12-13 | `349a7c191` | docs(rust): standing triage rules in the guides, the REST reference, the SIEM catalogue and the ASVS register |
+| 2026-12-13 | `533808e1d` | feat(rust): screens for standing triage rules, and the rule named on issues and in the register |
+| 2026-12-13 | `a15da911b` | feat(rust): a repository's latest SBOM from its row, through GET /api/v1/repositories/{id}/sbom/latest |
 | 2026-12-13 | `afd072920` | Merge claude/d-asvs-04df0e: lot D |
+| 2026-12-13 | `c2f796ef2` | feat(rust): standing triage rules decide the new issues they match (ADR 0050) |
 | 2026-12-13 | `877a14257` | feat(rust): filter a checklist's lines by whom they are asked of |
 | 2026-12-13 | `9635f3ff2` | feat(rust): import the OWASP ASVS 5.0.0 workbooks as they are; attach them to the release |
 | 2026-12-13 | `a264e3d7e` | docs(rust): dashboard — lot C merged: tracked branches, one target per branch, an import's schedule |
@@ -356,15 +368,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-12 | `40b7cff1f` | Merge claude/r-charge-2a5252: lot R |
 | 2026-12-12 | `d1dba4173` | Merge claude/r-wcag-65b01a: lot R |
 | 2026-12-12 | `67c8ff2c3` | test(rust): a load test — 100,000 issues, exports at MAX_EXPORTED, 50 waiting agents, written targets |
-| 2026-12-12 | `62491c0e5` | perf(rust): the backlog's order indexed, EPSS re-scored a page per statement, the dashboard's violations bounded |
-| 2026-12-12 | `8f2d986a3` | feat(rust): backup and restore — the procedure, and a drill that restores with and without the keys |
-| 2026-12-12 | `664c0867e` | docs(rust): accessibility — what the browser job checks, what was fixed, what a person still has to check |
-| 2026-12-12 | `34c1c3bb0` | test(rust): axe-core and the keyboard in the browser job, and the interface fixed to WCAG 2.1 AA |
-| 2026-12-12 | `eaed91ded` | docs(rust): dashboard — the lot R merged: metrics, OpenAPI contract, agent range, rotation, personal data, strict start |
-| 2026-12-12 | `13d3dbf9f` | test(rust): two database tests the merged lot R had not run yet |
-| 2026-12-12 | `91c3ee6d3` | fix(rust): the compliance integrity check reads every audit column, and counts no erasure as a modification |
-| 2026-12-12 | `81b023165` | feat(rust): the merged lot R in one contract — the metrics route described, the probes and strict bodies in openapi.json |
-| 2026-12-12 | `06397ae29` | Merge claude/r-rgpd-e827d9: feat(rust): erase a deleted account's personal data, keep the audit chain verifiable |
-| 2026-12-12 | `2cc1ab9b8` | Merge claude/r-rotation-e78635: feat(rust): key rotation ends with `vectispire reseal-secrets`; the Vault token is tended after start |
-| 2026-12-12 | `bf4b48062` | Merge claude/r-agent-plage-0bbb5b: feat(rust): the agent's contract is a range, checked at the hello and the claim; a previous-agent job |
 <!-- /generated:commits -->
