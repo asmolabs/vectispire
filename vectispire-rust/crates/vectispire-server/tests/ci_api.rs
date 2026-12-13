@@ -366,6 +366,8 @@ const ISSUE_VIEW: &[&str] = &[
     "triagedAt",
     "triageExpiresAt",
     "triageRequestedStatus",
+    // The standing triage rule whose decision the issue carries (decision 0050).
+    "triageRuleId",
     "isDirectDependency",
     "line",
     "ticketRef",
@@ -2219,6 +2221,7 @@ async fn an_issue_s_detail_shows_where_it_was_seen_and_what_was_decided() {
             "version",
             "previousResolvedAt",
             "requestedStatus",
+            "ruleId",
         ])
     );
     assert_eq!(

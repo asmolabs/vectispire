@@ -122,6 +122,26 @@ wire_enum! {
         ChecklistContactChanged => "CHECKLIST_CONTACT_CHANGED",
         ChecklistReminderSent => "CHECKLIST_REMINDER_SENT",
         IntegrationEnabledChanged => "INTEGRATION_ENABLED_CHANGED",
+        /// A standing triage rule was proposed (decision 0050 §3), under the rule's id. It waits for a second
+        /// person, or — where its proposer may settle alone and it is not about secrets — it is active at once,
+        /// which the entry says and the SIEM hears.
+        TriageRuleProposed => "TRIAGE_RULE_PROPOSED",
+        /// A second person granted a standing triage rule as proposed: it is active from this entry on.
+        TriageRuleApproved => "TRIAGE_RULE_APPROVED",
+        /// A standing triage rule waiting for approval was turned down by an approver, or withdrawn by its
+        /// proposer.
+        TriageRuleRefused => "TRIAGE_RULE_REFUSED",
+        /// A person stopped a standing triage rule: it decides nothing new, and its issues keep their decision.
+        TriageRuleRetired => "TRIAGE_RULE_RETIRED",
+        /// A person withdrew a standing triage rule: it decides nothing new, and its issues went back under
+        /// review.
+        TriageRuleRevoked => "TRIAGE_RULE_REVOKED",
+        /// A standing triage rule reached its review date and stopped applying; written by the maintenance
+        /// turn, with no actor.
+        TriageRuleLapsed => "TRIAGE_RULE_LAPSED",
+        /// A scan or an import created issues a standing triage rule settled: one entry per scan and rule, with
+        /// the count. No actor: nobody looked at those issues.
+        TriageRuleApplied => "TRIAGE_RULE_APPLIED",
         /// An uploaded file the antivirus found malware in, refused with nothing stored
         /// (`vectispire_server::antivirus`).
         UploadInfected => "UPLOAD_INFECTED",

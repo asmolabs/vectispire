@@ -11,6 +11,7 @@ use crate::i18n::exploration::Words as ExplorationWords;
 use crate::i18n::integrations::Words as IntegrationWords;
 use crate::i18n::posture::Words as PostureWords;
 use crate::i18n::shell::Words;
+use crate::i18n::triage_rules::Words as RuleWords;
 use crate::i18n::{Lang, Text};
 use vectispire_domain::role::Role;
 
@@ -57,6 +58,7 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
                     Route::Exceptions {},
                     ExplorationWords::MenuExceptions.get(l),
                 ),
+                (Route::TriageRules {}, RuleWords::Menu.get(l)),
                 (
                     Route::TriageHistory {},
                     ExplorationWords::MenuHistory.get(l),

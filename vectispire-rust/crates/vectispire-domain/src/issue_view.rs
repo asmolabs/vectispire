@@ -68,6 +68,11 @@ pub struct IssueView {
     /// `checkov:skip: <reason>`) at its latest sighting. The scanners report such a finding instead of
     /// dropping it, so the comment is shown to the person who triages — it decides nothing itself.
     pub suppressed_in_source: Option<String>,
+    /// The standing triage rule whose decision the issue carries (decision 0050): set when a scan or an
+    /// import created the issue and the rule settled it, with `triagedBy` null. `null` on every issue a person
+    /// decided, and once a later decision, an expiry or the rule's revocation replaced it.
+    #[serde(default)]
+    pub triage_rule_id: Option<i64>,
 }
 
 impl IssueView {
@@ -181,6 +186,11 @@ pub struct TriageDecision {
     pub version: Option<String>,
     pub previous_resolved_at: Option<Instant>,
     pub requested_status: Option<Lenient<TriageStatus>>,
+    /// The standing triage rule the entry speaks for: the rule that settled the issue at its creation
+    /// (origin `rule`, actor `null`), or whose decision a revocation (origin `review`) or an expiry took away.
+    /// `null` on every other entry.
+    #[serde(default)]
+    pub rule_id: Option<i64>,
 }
 
 /// One issue, with what a row cannot carry — where it was seen, and what was decided.

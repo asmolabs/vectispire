@@ -52,6 +52,15 @@ wire_enum! {
         /// An uploaded file refused because the antivirus found malware in it: somebody holding a credential
         /// tried to put it where others download or read it.
         MalwareUploadRefused => "MALWARE_UPLOAD_REFUSED",
+        /// A standing triage rule began to apply (decision 0050 §4): approved by a second person, or activated
+        /// by its proposer where one person may settle alone. From then on it settles, without anybody looking,
+        /// the findings it matches that no scan has created yet — which is why a SOC hears of it before the
+        /// first one. Each application is a `VECTI-SEC-005` of its own, once per scan and rule, with its count.
+        TriageRuleActivated => "TRIAGE_RULE_ACTIVATED",
+        /// A standing triage rule stopped applying by a person's gesture: retired — its issues keep their
+        /// decision — or revoked — its issues back under review at once. A lapse is audited, not signalled:
+        /// nothing was decided.
+        TriageRuleEnded => "TRIAGE_RULE_ENDED",
         /// The connection test: sent whatever the severity filter says, since it tests the filter's
         /// destination.
         PingTest => "PING_TEST",
@@ -298,6 +307,18 @@ impl SecurityEventType {
                 8,
                 Detected,
             ),
+            Self::TriageRuleActivated => (
+                "VECTI-SEC-042",
+                "Standing triage rule activated",
+                6,
+                Success,
+            ),
+            Self::TriageRuleEnded => (
+                "VECTI-SEC-043",
+                "Standing triage rule retired or revoked",
+                4,
+                Success,
+            ),
             Self::PingTest => ("VECTI-SEC-999", "SIEM connector health check", 1, Success),
         }
     }
@@ -368,6 +389,9 @@ pub const fn signalled_by(operation: AuditOperation) -> Option<SecurityEventType
         Op::IntegrationTokenStopped => Some(Event::IntegrationTokenStopped),
         Op::IntegrationTokenRestored => Some(Event::IntegrationTokenRestored),
         Op::UploadInfected => Some(Event::MalwareUploadRefused),
+        // A rule granted is the activation; a rule a person stopped or withdrew is its end, either verb.
+        Op::TriageRuleApproved => Some(Event::TriageRuleActivated),
+        Op::TriageRuleRetired | Op::TriageRuleRevoked => Some(Event::TriageRuleEnded),
         Op::ReportPluginRegistered
         | Op::ReportPluginUpdated
         | Op::ReportPluginApproved
@@ -437,6 +461,14 @@ pub const fn signalled_by(operation: AuditOperation) -> Option<SecurityEventType
         | Op::ReportDownloaded
         | Op::ChecklistContactChanged
         | Op::ChecklistReminderSent
+        // A proposal settles nothing until it is active; its writer names VECTI-SEC-042 when one person may
+        // activate it alone and it did. A refusal or a lapse decides nothing.
+        | Op::TriageRuleProposed
+        | Op::TriageRuleRefused
+        | Op::TriageRuleLapsed
+        // A rule's application is signalled in the scan's own transaction, as VECTI-SEC-005 with its count,
+        // before this entry is even written: mapping it here would send it twice.
+        | Op::TriageRuleApplied
         // A defect of this process, said at error level in its log; the entry is for whoever reads the trail
         // past the change it may stand for.
         | Op::RequestCut => None,

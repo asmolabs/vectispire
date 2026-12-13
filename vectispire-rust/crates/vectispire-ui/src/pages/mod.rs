@@ -41,6 +41,7 @@ mod target_exports;
 mod targets;
 mod teams;
 mod threats;
+mod triage_rules;
 mod words;
 
 pub use account::{
@@ -132,6 +133,10 @@ pub use threats::{
     ActivityView, AdviceView, ChannelTable, ExceptionTable, Exceptions, FeedStatusPanel,
     NotificationCenter, PrioritiesTable, ScanQueue, ThreatIntel,
 };
+pub use triage_rules::{
+    ProposeRuleForm, RuleDraft, RuleSheet, RuleTable, TriageRuleDetail, TriageRules, gestures,
+    rule_state,
+};
 
 use crate::api::ApiFailure;
 use crate::app::{Route, use_lang};
@@ -157,5 +162,17 @@ pub fn NotFound(segments: Vec<String>) -> Element {
             p { {Text::AuthNotfoundDesc.get(l)} }
             Link { to: Route::Dashboard {}, {Text::AuthNotfoundBackBtn.get(l)} }
         }
+    }
+}
+
+/// A link to a screen of this interface that also renders outside a router: the router's `Link` where there is
+/// one — a click stays in the page, and the in-memory session with it — and the same `<a href>` where there is
+/// none, as in a pure component's render test, where a `Link` panics and draws nothing.
+#[component]
+pub(crate) fn RouteLink(to: Route, children: Element) -> Element {
+    if try_consume_context::<dioxus::router::RouterContext>().is_some() {
+        rsx! { Link { to, {children} } }
+    } else {
+        rsx! { a { href: "{to}", {children} } }
     }
 }

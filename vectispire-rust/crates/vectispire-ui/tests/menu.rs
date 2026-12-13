@@ -87,8 +87,8 @@ fn the_superuser_is_offered_every_screen_once_and_no_group_is_empty() {
     unique.sort();
     unique.dedup();
     assert_eq!(unique.len(), offered.len(), "a screen listed twice");
-    // The 39 screens the menu reaches (the rest are opened from a row: an issue, a scan, a project).
-    assert_eq!(offered.len(), 39);
+    // The 40 screens the menu reaches (the rest are opened from a row: an issue, a scan, a project, a rule).
+    assert_eq!(offered.len(), 40);
     // An ordinary account's menu has no Administration group at all, rather than an empty heading.
     assert!(
         menu(Lang::En, Some(Role::User))

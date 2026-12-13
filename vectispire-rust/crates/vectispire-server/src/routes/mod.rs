@@ -59,6 +59,7 @@ mod teams;
 mod threat_intel;
 mod tickets;
 mod triage;
+mod triage_rules;
 mod verdicts;
 
 use crate::error::ApiError;
@@ -480,6 +481,31 @@ fn api() -> Routes {
         .route("/api/v1/issues/{id}", get(issues::detail))
         .route("/api/v1/issues/{id}/triage", post(triage::decide))
         .route("/api/v1/issues/triage", post(triage::decide_many))
+        .route(
+            "/api/v1/triage-rules",
+            get(triage_rules::list).post(triage_rules::propose),
+        )
+        .route("/api/v1/triage-rules/{id}", get(triage_rules::get_one))
+        .route(
+            "/api/v1/triage-rules/{id}/matches",
+            get(triage_rules::matches),
+        )
+        .route(
+            "/api/v1/triage-rules/{id}/approve",
+            post(triage_rules::approve),
+        )
+        .route(
+            "/api/v1/triage-rules/{id}/refuse",
+            post(triage_rules::refuse),
+        )
+        .route(
+            "/api/v1/triage-rules/{id}/retire",
+            post(triage_rules::retire),
+        )
+        .route(
+            "/api/v1/triage-rules/{id}/revoke",
+            post(triage_rules::revoke),
+        )
         .route(
             "/api/v1/issues/{id}/tickets",
             get(issue_tickets::list).post(issue_tickets::link),

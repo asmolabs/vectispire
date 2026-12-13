@@ -8,7 +8,9 @@
 
 use crate::state::AppState;
 use std::time::Duration;
-use vectispire_storage::triage;
+use vectispire_domain::audit::AuditOperation;
+use vectispire_storage::audit::Record;
+use vectispire_storage::{triage, triage_rules};
 
 /// Hourly rather than on page load: a dismissal that lapses overnight must stop dismissing in the VEX
 /// document a customer downloads and the verdict a pipeline asks for at three in the morning. The
@@ -35,6 +37,40 @@ pub async fn expire_stale(state: &AppState) -> Vec<i64> {
     }
 }
 
+/// Marks lapsed every standing triage rule whose review date has come (decision 0050 §6) — **before** the
+/// expiry, which then brings back, the same turn, the issues they settled: each took the rule's date as its
+/// own. Audited with no actor, like any lapse; not signalled, since nothing was decided. **Never fails the
+/// tick**: a failure is logged and the next pass tries again. The ids lapsed.
+pub async fn lapse_rules(state: &AppState) -> Vec<i64> {
+    let lapsed = match triage_rules::lapse_due(&state.db, state.clock.now()).await {
+        Ok(lapsed) => lapsed,
+        Err(error) => {
+            tracing::error!(%error, "maintenance: the standing triage rules past their date could not be marked lapsed");
+            return Vec::new();
+        }
+    };
+    for rule in &lapsed {
+        state
+            .audit(Record::new(
+                AuditOperation::TriageRuleLapsed,
+                rule.view.id.to_string(),
+                format!(
+                    "Standing triage rule {} lapsed: its review date passed; the issues it settled come back under review: {}",
+                    rule.view.id,
+                    rule.view.describe()
+                ),
+            ))
+            .await;
+    }
+    if !lapsed.is_empty() {
+        tracing::info!(
+            count = lapsed.len(),
+            "maintenance: standing triage rule(s) lapsed"
+        );
+    }
+    lapsed.iter().map(|rule| rule.view.id).collect()
+}
+
 /// The expiry's tick, for the life of the process. The first pass runs at start: a decision that
 /// lapsed while the control plane was down stops counting at once, not an hour later.
 pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
@@ -44,6 +80,8 @@ pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::
         loop {
             tick.tick().await;
             pulse.beat(tick.period());
+            // Java's `TriageRuleExpiryTask` (`MaintenanceTask.Sequence.TRIAGE_RULE_LAPSE`), before the expiry.
+            lapse_rules(&state).await;
             expire_stale(&state).await;
             // Java's `SlaBreachTask`, right after the expiry (`MaintenanceTask.Sequence.SLA_BREACHES`).
             crate::housekeeping::signal_sla_breaches(&state).await;

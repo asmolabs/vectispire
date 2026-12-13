@@ -105,6 +105,7 @@ fn only_the_newest_decisions_are_listed_and_the_rest_counted() {
         version: None,
         previous_resolved_at: None,
         requested_status: None,
+        rule_id: None,
     };
     let issues = vec![CompleteIssue::of(
         issue(serde_json::json!({})),

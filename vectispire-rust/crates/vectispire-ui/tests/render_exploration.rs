@@ -125,6 +125,7 @@ fn Host(props: HostProps) -> Element {
                 version: None,
                 previous_resolved_at: None,
                 requested_status: None,
+                rule_id: None,
             };
             let dossier = Dossier {
                 repository: RepositoryHistory {
@@ -173,6 +174,7 @@ fn Host(props: HostProps) -> Element {
                     triaged_by: Some("alice".into()),
                     triaged_at: Some(at("2026-01-01T00:00:00Z")),
                     expires_at: Some(at("2026-03-01T00:00:00Z")),
+                    rule_id: None,
                 },
                 &[],
                 at("2026-06-01T00:00:00Z"),
@@ -185,6 +187,7 @@ fn Host(props: HostProps) -> Element {
                     lapsed: 1,
                     never_reviewed: 1,
                 },
+                rules: Vec::new(),
             };
             rsx! { ExceptionTable { lang: l, register, reviews: props.screen == "register-reviews", on_review: |_| {} } }
         }

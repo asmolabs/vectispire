@@ -43,6 +43,8 @@ pub struct IssueRecord {
     pub first_seen_at: Instant,
     pub last_seen_at: Instant,
     pub times_seen: i32,
+    /// The standing triage rule whose decision the issue carries (decision 0050); `None` when a person decided.
+    pub triage_rule_id: Option<i64>,
 }
 
 impl IssueRecord {
@@ -122,6 +124,19 @@ pub struct ExportableIssue {
     pub first_seen_at: Option<Instant>,
     pub last_seen_at: Option<Instant>,
     pub times_seen: Option<i32>,
+    /// The standing triage rule that settled the issue, and who approved it — `None` on an issue a person
+    /// decided. Nobody looked at a ruled issue, so the exports name the rule and its approver where they would
+    /// name a decider, never one invented (decision 0050 §4).
+    pub settled_by_rule: Option<SettledByRule>,
+}
+
+/// The standing triage rule that settled an issue at its creation, as an export names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettledByRule {
+    pub rule_id: i64,
+    /// Who made the rule active — its second person, or its proposer where one person could.
+    pub approved_by: Option<String>,
+    pub approved_at: Option<Instant>,
 }
 
 impl Default for ExportableIssue {
@@ -158,6 +173,7 @@ impl Default for ExportableIssue {
             first_seen_at: None,
             last_seen_at: None,
             times_seen: None,
+            settled_by_rule: None,
         }
     }
 }
@@ -205,6 +221,8 @@ impl From<&IssueRecord> for ExportableIssue {
             first_seen_at: Some(row.first_seen_at),
             last_seen_at: Some(row.last_seen_at),
             times_seen: Some(row.times_seen),
+            // The rule's approver is read beside the row: `IssueRecord` carries the rule's id only.
+            settled_by_rule: None,
         }
     }
 }

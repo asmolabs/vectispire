@@ -102,6 +102,7 @@ pub mod tickets;
 pub mod tracker_token;
 pub mod triage;
 pub mod triage_history;
+pub mod triage_rules;
 pub mod users;
 pub mod visibility;
 

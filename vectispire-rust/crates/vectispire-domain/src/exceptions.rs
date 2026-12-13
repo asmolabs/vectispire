@@ -14,6 +14,7 @@
 use crate::issue::TriageStatus;
 use crate::target::TargetKind;
 use crate::triage::{MAX_COMMENT_LENGTH, MAX_REVIEW_DAYS, TriageOrigin};
+use crate::triage_rules::{TriageRuleState, TriageRuleView};
 use serde::{Deserialize, Serialize};
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::wire_enum;
@@ -41,6 +42,8 @@ pub struct ExceptedIssue {
     pub triaged_by: Option<String>,
     pub triaged_at: Option<Instant>,
     pub expires_at: Option<Instant>,
+    /// The standing triage rule whose decision the issue carries (decision 0050); `None` when a person decided.
+    pub rule_id: Option<i64>,
 }
 
 /// One history entry of an excepted issue, oldest first.
@@ -79,6 +82,10 @@ pub struct ExceptionEntry {
     /// When somebody last revisited it and left it standing; `None` — nobody has — is the interesting value.
     pub last_reviewed_at: Option<Instant>,
     pub last_reviewed_by: Option<String>,
+    /// The standing triage rule whose decision the issue carries, listed among [`Register::rules`] as one
+    /// exception; `None` on an exception a person decided.
+    #[serde(default)]
+    pub rule_id: Option<i64>,
 }
 
 impl ExceptionEntry {
@@ -122,6 +129,7 @@ impl ExceptionEntry {
             lapsed: issue.expires_at.is_some_and(|at| at < now),
             last_reviewed_at: reviewed.map(|r| r.occurred_at),
             last_reviewed_by: reviewed.and_then(|r| r.actor.clone()),
+            rule_id: issue.rule_id,
         }
     }
 }
@@ -147,6 +155,71 @@ pub struct RegisterCounts {
 pub struct Register {
     pub entries: Vec<ExceptionEntry>,
     pub counts: RegisterCounts,
+    /// The standing triage rules, each one exception standing for its issues (decision 0050 §4): on the first
+    /// page only — a later page would list them again — and only those whose scope the reader sees whole,
+    /// since a rule's count covers every target of its scope.
+    #[serde(default)]
+    pub rules: Vec<RuleException>,
+}
+
+/// A standing triage rule as one exception of the register: one decision, approved once, standing for every
+/// issue it settled — each of which is listed too, naming the rule.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RuleException {
+    pub rule_id: i64,
+    /// `active`, `pending_approval`, or `retired` while issues still carry its decision.
+    pub state: String,
+    pub finding_type: String,
+    pub identifier: Option<String>,
+    pub path_glob: String,
+    pub repository_id: Option<i64>,
+    pub project_id: Option<i64>,
+    pub decision: String,
+    pub justification: Option<String>,
+    pub comment: String,
+    pub proposed_by: String,
+    pub approved_by: Option<String>,
+    pub approved_at: Option<Instant>,
+    pub expires_at: Instant,
+    /// How many issues carry the rule's decision now.
+    pub issues: i64,
+}
+
+impl RuleException {
+    /// Whether a rule is an exception now: active, waiting for its second person, or retired while issues it
+    /// settled still carry its decision. A revoked rule took its decisions back; a refused or lapsed one
+    /// stands for nothing.
+    #[must_use]
+    pub fn listed(rule: &TriageRuleView, issues: i64) -> bool {
+        match rule.known_state() {
+            Some(TriageRuleState::Active | TriageRuleState::PendingApproval) => true,
+            Some(TriageRuleState::Retired) => issues > 0,
+            _ => false,
+        }
+    }
+
+    #[must_use]
+    pub fn of(rule: &TriageRuleView, issues: i64) -> Self {
+        Self {
+            rule_id: rule.id,
+            state: rule.state.clone(),
+            finding_type: rule.finding_type.clone(),
+            identifier: rule.identifier.clone(),
+            path_glob: rule.path_glob.clone(),
+            repository_id: rule.repository_id,
+            project_id: rule.project_id,
+            decision: rule.status.clone(),
+            justification: rule.justification.clone(),
+            comment: rule.comment.clone(),
+            proposed_by: rule.proposed_by.clone(),
+            approved_by: rule.approved_by.clone(),
+            approved_at: rule.approved_at,
+            expires_at: rule.expires_at,
+            issues,
+        }
+    }
 }
 
 wire_enum! {
@@ -347,6 +420,7 @@ mod tests {
             triaged_by: Some("alice".into()),
             triaged_at: Some(at(1)),
             expires_at: expires,
+            rule_id: None,
         }
     }
 

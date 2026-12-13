@@ -16,6 +16,7 @@ use super::words::{
 use super::{Loaded, LoadedValue, answered, use_api};
 use crate::api::{Api, ApiFailure, BacklogFilter};
 use crate::app::{Route, use_lang};
+use crate::i18n::triage_rules::Words as RuleWords;
 use crate::i18n::{Lang, Text, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
@@ -646,13 +647,32 @@ fn decision_line(l: Lang, decision: &TriageDecision) -> String {
         ),
         triage_status(l, to)
     );
-    match decision.origin.as_deref() {
-        Some("expiry") => line.push_str(&format!(" — {}", Text::HistoryExpiredAuto.get(l))),
-        Some("reopen") => line.push_str(&format!(" — {}", Text::HistoryReopened.get(l))),
+    match (decision.origin.as_deref(), decision.rule_id) {
+        // A rule's decision has no actor by design (decision 0050 §4): read as an entry without one, it would
+        // say the issue lapsed.
+        (Some("rule"), Some(rule)) => line.push_str(&format!(
+            " — {}",
+            fill(
+                RuleWords::HistoryByRule.get(l),
+                &[("id", &rule.to_string())]
+            )
+        )),
+        (Some("expiry"), _) => line.push_str(&format!(" — {}", Text::HistoryExpiredAuto.get(l))),
+        (Some("reopen"), _) => line.push_str(&format!(" — {}", Text::HistoryReopened.get(l))),
         _ => {}
     }
     if let Some(actor) = &decision.actor {
         line.push_str(&format!(" {} {actor}", Text::HistoryBy.get(l)));
+        // A revocation's review names the rule whose decision it took back, beside the person who revoked it.
+        if let Some(rule) = decision.rule_id {
+            line.push_str(&format!(
+                " · {}",
+                fill(
+                    RuleWords::HistoryAboutRule.get(l),
+                    &[("id", &rule.to_string())]
+                )
+            ));
+        }
     }
     if let Some(reason) = decision
         .justification
@@ -690,7 +710,15 @@ pub fn IssueSheet(lang: Lang, detail: IssueDetailView) -> Element {
         dl { class: "facts",
             dt { {Text::IssuesFilterSeverity.get(l)} } dd { {severity(l, issue.severity.as_ref().map(Lenient::as_str))} }
             dt { {Text::IssuesFilterState.get(l)} } dd { {issue_state(l, issue.state.as_str())} }
-            dt { {Text::HistoryTriage.get(l)} } dd { {triage_cell(l, issue)} }
+            dt { {Text::HistoryTriage.get(l)} }
+            dd {
+                {triage_cell(l, issue)}
+                if let Some(rule) = issue.triage_rule_id {
+                    br {}
+                    super::RouteLink { to: Route::TriageRuleDetail { id: rule },
+                        {fill(RuleWords::SettledByRule.get(l), &[("id", &rule.to_string())])} }
+                }
+            }
             dt { "Fix" } dd { {issue.fix_versions.clone().unwrap_or_else(|| Text::IssuesFixNonePublished.get(l).to_owned())} }
             dt { {Text::IssuesDetectedBy.get(l)} }
             dd {

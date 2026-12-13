@@ -44,6 +44,7 @@ use vectispire_domain::rules::read_files;
 use vectispire_domain::sla::java_parse_int;
 use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::Visibility;
+use vectispire_storage::visibility::Allowance;
 use vectispire_storage::{
     attestation, audit, compliance as compliance_store, compliance_history, exceptions, exports,
     gate_register, issues, licenses, posture, rule_sets, scans, scorecard, settings, targets,
@@ -73,7 +74,7 @@ pub async fn export(
     State(state): State<AppState>,
     caller: Caller<GovernanceReader, ExportScope>,
 ) -> ApiResult<Response> {
-    let visible = caller.allowance(&state).await?.visibility;
+    let allowance = caller.allowance(&state).await?;
     state
         .audit(caller.record(
             AuditOperation::ReportExported,
@@ -81,7 +82,7 @@ pub async fn export(
             "Certified Audit Evidence Bundle exported",
         ))
         .await;
-    let archive = build(&state, &visible, &caller.actor()).await?;
+    let archive = build(&state, &allowance, &caller.actor()).await?;
     let mut response = archive.into_response();
     let headers = response.headers_mut();
     headers.insert(
@@ -96,7 +97,8 @@ pub async fn export(
 }
 
 /// The archive, every section in Java's order.
-async fn build(state: &AppState, visible: &Visibility, generated_by: &str) -> ApiResult<Vec<u8>> {
+async fn build(state: &AppState, allowance: &Allowance, generated_by: &str) -> ApiResult<Vec<u8>> {
+    let visible = &allowance.visibility;
     let whole = matches!(visible, Visibility::Everything);
     let store = Store::from(state);
     let now = state.clock.now();
@@ -250,6 +252,7 @@ async fn build(state: &AppState, visible: &Visibility, generated_by: &str) -> Ap
             .map(|(issue, history)| ExceptionEntry::of(issue, &history, now))
             .collect(),
         counts: exceptions::counts(&state.db, visible, now).await?,
+        rules: super::exceptions::rule_exceptions(state, allowance).await?,
     };
     bundle.add(
         "10_exception_register.json",

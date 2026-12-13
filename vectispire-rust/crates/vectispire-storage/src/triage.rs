@@ -212,6 +212,7 @@ struct HeldRow {
     triage_requested_status: Option<String>,
     triage_expires_at: Option<time::OffsetDateTime>,
     last_seen_scan_id: Option<i64>,
+    triage_rule_id: Option<i64>,
 }
 
 /// An issue as a decision read it, and the revision its write must name.
@@ -223,6 +224,8 @@ struct Held {
     justification: Option<String>,
     expires_at: Option<Instant>,
     last_seen_scan_id: Option<i64>,
+    /// The standing rule whose decision it carries; an expiry names it on its entry.
+    rule_id: Option<i64>,
 }
 
 impl From<HeldRow> for Held {
@@ -238,13 +241,14 @@ impl From<HeldRow> for Held {
             justification: row.triage_justification,
             expires_at: row.triage_expires_at.map(Instant::from),
             last_seen_scan_id: row.last_seen_scan_id,
+            rule_id: row.triage_rule_id,
         }
     }
 }
 
 const HELD_COLUMNS: &str =
     "id, revision, repo_id, container_id, triage_status, triage_justification,
-    triage_requested_status, triage_expires_at, last_seen_scan_id";
+    triage_requested_status, triage_expires_at, last_seen_scan_id, triage_rule_id";
 
 async fn decide_in(
     tx: &mut InTransaction<'_, '_>,
@@ -367,7 +371,8 @@ async fn write(
     let updated = within!(tx, |conn, engine| {
         sqlx::query(&engine.sql(
             "update t_issue set triage_status = ?, triage_justification = ?, triage_comment = ?, triaged_by = ?,
-                    triaged_at = ?, triage_expires_at = ?, triage_requested_status = ?, revision = revision + 1
+                    triaged_at = ?, triage_expires_at = ?, triage_requested_status = ?, triage_rule_id = null,
+                    revision = revision + 1
               where id = ? and revision = ?",
         ))
         .bind(transition.status.wire_name())
@@ -460,7 +465,7 @@ async fn expire_in(tx: &mut InTransaction<'_, '_>, now: Instant) -> Result<Vec<i
         let updated = within!(tx, |conn, engine| {
             sqlx::query(&engine.sql(
                 "update t_issue set triage_status = ?, triage_expires_at = null, triage_requested_status = null,
-                        revision = revision + 1
+                        triage_rule_id = null, revision = revision + 1
                   where id = ? and revision = ?",
             ))
             .bind(TriageStatus::UnderReview.wire_name())
@@ -476,8 +481,8 @@ async fn expire_in(tx: &mut InTransaction<'_, '_>, now: Instant) -> Result<Vec<i
         within!(tx, |conn, engine| {
             sqlx::query(&engine.sql(
                 "insert into t_issue_triage_event (issue_id, from_status, to_status, justification, comment, actor,
-                                                   origin, occurred_at, expires_at, scan_id)
-                 values (?, ?, ?, ?, null, null, ?, ?, null, ?)",
+                                                   origin, occurred_at, expires_at, scan_id, rule_id)
+                 values (?, ?, ?, ?, null, null, ?, ?, null, ?, ?)",
             ))
             .bind(issue.id)
             .bind(issue.current.from_status())
@@ -486,6 +491,9 @@ async fn expire_in(tx: &mut InTransaction<'_, '_>, now: Instant) -> Result<Vec<i
             .bind(TriageOrigin::Expiry.wire_name())
             .bind(now.offset_date_time())
             .bind(issue.last_seen_scan_id)
+            // A standing rule's decision lapses the same way, the same hour as the rule (decision 0050 §6):
+            // the issue took the rule's review date, and this is what brings it back. The entry names the rule.
+            .bind(issue.rule_id)
             .execute(&mut *conn)
             .await?;
         });

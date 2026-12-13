@@ -160,6 +160,7 @@ pub struct EventFacts {
     pub scan_id: Option<i64>,
     pub previous_resolved_at: Option<Instant>,
     pub requested_status: Option<String>,
+    pub rule_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -180,6 +181,11 @@ pub struct Decision {
     pub version: Option<String>,
     pub previous_resolved_at: Option<Instant>,
     pub requested_status: Option<String>,
+    /// The standing triage rule the entry speaks for (decision 0050): the rule that settled the issue at its
+    /// creation (origin `rule`, no actor), or whose decision a revocation (origin `review`) or an expiry took
+    /// away. `None` on every other entry.
+    #[serde(default)]
+    pub rule_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -289,6 +295,7 @@ pub fn scan_rows(
                                 .and_then(|id| versions.get(&id).copied().flatten().cloned()),
                             previous_resolved_at: event.previous_resolved_at,
                             requested_status: event.requested_status.clone(),
+                            rule_id: event.rule_id,
                         })
                         .collect(),
                 })
@@ -323,7 +330,7 @@ pub fn order(rows: &mut [(i64, Option<Instant>)]) {
 
 // ------------------------------------------------------------------------------------------------ the CSV
 
-const HEADER: [&str; 28] = [
+const HEADER: [&str; 29] = [
     "repository",
     "repository_url",
     "scan_id",
@@ -352,6 +359,9 @@ const HEADER: [&str; 28] = [
     "decision_comment",
     "decision_previous_resolved_at",
     "decision_requested_status",
+    // Last again: the standing rule an entry speaks for (decision 0050) — the rule that settled the issue when
+    // origin is `rule`, or whose decision a revocation or an expiry took away.
+    "decision_rule_id",
 ];
 
 /// Every field quoted, quotes doubled — **neutralised before**: the spreadsheet strips the quotes and then
@@ -409,6 +419,7 @@ fn line(
         d(&|d| d.comment.clone()),
         d(&|d| stamp(d.previous_resolved_at)),
         d(&|d| d.requested_status.clone()),
+        d(&|d| d.rule_id.map(|id| id.to_string())),
     ]
     .join(",")
 }

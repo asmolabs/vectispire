@@ -47,6 +47,7 @@ struct Row {
     triaged_by: Option<String>,
     triaged_at: Option<time::OffsetDateTime>,
     triage_expires_at: Option<time::OffsetDateTime>,
+    triage_rule_id: Option<i64>,
 }
 
 /// One page of the register, newest decision first — a decision with no date last on both engines — each
@@ -62,7 +63,8 @@ pub async fn page(
     }
     let text = format!(
         "select i.id, i.identifier, i.severity, i.repo_id, i.container_id, i.triage_status, i.triage_requested_status,
-                i.triage_justification, i.triage_comment, i.triaged_by, i.triaged_at, i.triage_expires_at
+                i.triage_justification, i.triage_comment, i.triaged_by, i.triaged_at, i.triage_expires_at,
+                i.triage_rule_id
            from t_issue i
           where i.triage_status in ({}) and {}
           order by case when i.triaged_at is null then 1 else 0 end, i.triaged_at desc, i.id desc
@@ -108,6 +110,7 @@ pub async fn page(
                 triaged_by: row.triaged_by,
                 triaged_at: row.triaged_at.map(Instant::from),
                 expires_at: row.triage_expires_at.map(Instant::from),
+                rule_id: row.triage_rule_id,
             },
             history
                 .into_iter()
@@ -171,6 +174,7 @@ struct Held {
     triage_justification: Option<String>,
     triage_expires_at: Option<time::OffsetDateTime>,
     last_seen_scan_id: Option<i64>,
+    triage_rule_id: Option<i64>,
 }
 
 /// Why a review was not written.
@@ -205,7 +209,7 @@ pub async fn review(
         let mut tx = pool.begin().await?;
         let held: Option<Held> = sqlx::query_as(&engine.sql(
             "select revision, repo_id, container_id, triage_status, triage_justification, triage_expires_at,
-                    last_seen_scan_id
+                    last_seen_scan_id, triage_rule_id
                from t_issue where id = ?",
         ))
         .bind(issue_id)
@@ -237,8 +241,14 @@ pub async fn review(
             } else {
                 ""
             };
+            // Nor does the issue carry a standing rule's decision once a person revoked it (decision 0050).
+            let rule_clause = if to == TriageStatus::UnderReview {
+                ", triage_rule_id = null"
+            } else {
+                ""
+            };
             let updated = sqlx::query(&engine.sql(&format!(
-                "update t_issue set triage_status = ?, triage_expires_at = ?{request_clause}, revision = revision + 1
+                "update t_issue set triage_status = ?, triage_expires_at = ?{request_clause}{rule_clause}, revision = revision + 1
                   where id = ? and revision = ?"
             )))
             .bind(to.wire_name())
@@ -260,8 +270,8 @@ pub async fn review(
             .unwrap_or_else(|| "under_review".to_owned());
         sqlx::query(&engine.sql(
             "insert into t_issue_triage_event (issue_id, from_status, to_status, justification, comment, actor, origin,
-                                               occurred_at, expires_at, scan_id)
-             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                               occurred_at, expires_at, scan_id, rule_id)
+             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         ))
         .bind(issue_id)
         .bind(from)
@@ -273,6 +283,8 @@ pub async fn review(
         .bind(now.offset_date_time())
         .bind(expires_at.map(Instant::offset_date_time))
         .bind(held.last_seen_scan_id)
+        // Read before the revocation cleared it: the entry says whose decision was reviewed.
+        .bind(held.triage_rule_id)
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;

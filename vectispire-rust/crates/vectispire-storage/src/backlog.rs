@@ -32,6 +32,7 @@ use vectispire_domain::backlog::{
 use vectispire_domain::issue::{FindingType, IssueState, Severity, TriageStatus};
 use vectispire_domain::observation::{Observation, ObservedFinding, Reconciliation};
 use vectispire_domain::target::ScanTarget;
+use vectispire_domain::triage_rules::CreatedBy;
 use vectispire_kernel::instant::Instant;
 
 /// Fingerprints per lookup, and tools per resolution query: far under every engine's ceiling of bind
@@ -179,6 +180,9 @@ async fn fold_sighting(
     let mut existing = read_by_fingerprints(&mut tx, &fingerprints).await?;
 
     let mut new_issues = Vec::new();
+    // Beside each created issue, the finding as the scanner wrote it: a standing rule matches the whole
+    // values, never the columns' clipped copies (decision 0050 §1).
+    let mut created = Vec::new();
     let mut reopened_issues = Vec::new();
     let mut reopenings = Vec::new();
     let mut ids: HashMap<&str, i64> = HashMap::with_capacity(grouped.distinct.len());
@@ -215,11 +219,32 @@ async fn fold_sighting(
                 id: insert(&mut tx, &issue, observation.import_source).await?,
                 issue,
             };
+            created.push(crate::triage_rules::Created {
+                index: new_issues.len(),
+                finding,
+            });
             new_issues.push(filed.clone());
             filed
         };
         ids.insert(fingerprint.as_str(), filed.id);
     }
+    // **A standing rule decides only what this sync created, and only its triage** (decision 0050): after the
+    // insert gave each new issue its number, in this transaction, before the caller's leak events so that each
+    // names the rule that settled it. It hides nothing and filters nothing — the issue is open, counted as
+    // seen and resolved like any other — and it never touches an issue that already existed.
+    let by = match (observation.scan_id, observation.import_source) {
+        (Some(scan), _) => CreatedBy::Scan(scan),
+        (None, source) => CreatedBy::Import(source.unwrap_or("")),
+    };
+    crate::triage_rules::apply_in(
+        &mut tx,
+        observation.target,
+        by,
+        &mut new_issues,
+        &created,
+        now,
+    )
+    .await?;
     // In this transaction, with the issues they describe; nothing for an issue already open.
     for entry in &reopenings {
         insert_history(&mut tx, entry).await?;
@@ -366,7 +391,7 @@ fn columns(engine: Engine) -> String {
          file_path, line, {} as is_direct_dependency, severity, owasp_category, source, epss_score, cvss_score,
          cvss_vector, fix_state, fix_versions, link, {} as is_kev, tool, tool_name, tool_version, description,
          suppressed_in_source, state, first_seen_at, last_seen_at, resolved_at, resolution_seconds, first_seen_scan_id,
-         last_seen_scan_id, times_seen, triage_status, triage_justification, triaged_by, triaged_at",
+         last_seen_scan_id, times_seen, triage_status, triage_justification, triaged_by, triaged_at, triage_rule_id",
         engine.flag("is_direct_dependency"),
         engine.flag("is_kev"),
     )
@@ -434,6 +459,7 @@ struct IssueRow {
     triage_justification: Option<String>,
     triaged_by: Option<String>,
     triaged_at: Option<OffsetDateTime>,
+    triage_rule_id: Option<i64>,
 }
 
 impl TryFrom<IssueRow> for Read {
@@ -499,6 +525,7 @@ impl TryFrom<IssueRow> for Read {
                         justification: row.triage_justification,
                         triaged_by: row.triaged_by,
                         triaged_at: row.triaged_at.map(Instant::from),
+                        rule_id: row.triage_rule_id,
                     },
                 },
             },

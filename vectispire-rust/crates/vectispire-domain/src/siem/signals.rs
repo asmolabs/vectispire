@@ -21,9 +21,14 @@ pub fn secret_leak(filed: &Filed) -> CefEvent {
         .file_path
         .as_deref()
         .map_or_else(String::new, |path| format!(" in {path}"));
+    // Announced whether a standing rule settled it or not (decision 0050 §4–§5): the SOC hears of every
+    // leak, and of the rule that decided it without anybody looking.
+    let ruled = issue.triage.rule_id.map_or_else(String::new, |rule| {
+        format!(", settled by standing rule {rule}")
+    });
     CefEvent::builder(SecurityEventType::SecretLeakDetected, issue.first_seen_at)
         .message(Some(&format!(
-            "Secret matching rule {rule} found{path} (issue {})",
+            "Secret matching rule {rule} found{path} (issue {}{ruled})",
             filed.id
         )))
         .target(Some(&target_of(issue.target)))
