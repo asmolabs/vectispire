@@ -300,6 +300,25 @@ fn the_audit_filters_offer_the_operations_and_say_when_their_list_is_missing() {
             && listed.contains("Toutes les opérations"),
         "{listed}"
     );
+    // Read in words and ordered as they read, filtered by the code: « Connexion réussie » before « Politique… »,
+    // where the codes put GATE_ before LOGIN_. A code this build does not know is offered as it came.
+    let connexion = listed
+        .find(">Connexion réussie<")
+        .expect("LOGIN_SUCCESS in words");
+    let politique = listed
+        .find(">Politique de barrière modifiée<")
+        .expect("GATE_POLICY_UPDATED in words");
+    assert!(connexion < politique, "{listed}");
+    assert!(!listed.contains(">GATE_POLICY_UPDATED<"), "{listed}");
+    let unknown = render(
+        Some(vec!["SOMETHING_NEW_LATER".into()]),
+        AuditFilter::default(),
+    );
+    assert!(
+        unknown.contains(r#"value="SOMETHING_NEW_LATER""#)
+            && unknown.contains(">SOMETHING_NEW_LATER<"),
+        "{unknown}"
+    );
     assert!(listed.contains(r#"role="search""#), "{listed}");
     assert!(
         !listed.contains("Effacer les filtres"),

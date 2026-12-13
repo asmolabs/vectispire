@@ -8,6 +8,7 @@
 use super::{Loaded, use_api};
 use crate::api::AuditFilter;
 use crate::app::use_lang;
+use crate::i18n::audit_operations;
 use crate::i18n::governance::Words as Gov;
 use crate::i18n::{Lang, Text, fill};
 use dioxus::prelude::*;
@@ -25,6 +26,24 @@ pub fn filter_refusal(lang: Lang, filter: &AuditFilter) -> Option<String> {
     })
 }
 
+/// The key an operation's words are ordered by: lower case, the French accents read as their letter, so
+/// « Échec de connexion » sits among the E and not after Z.
+fn reading_order(words: &str) -> String {
+    words
+        .to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'à' | 'â' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'î' | 'ï' => 'i',
+            'ô' | 'ö' => 'o',
+            'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            other => other,
+        })
+        .collect()
+}
+
 /// The filters' form — a pure component. `operations` is `None` when their list could not be read: the other
 /// two still filter, and the log is shown whatever happens to this list.
 #[component]
@@ -35,6 +54,14 @@ pub fn AuditFilters(
     on_apply: EventHandler<AuditFilter>,
 ) -> Element {
     let l = lang;
+    // The value stays the code the server filters on; only what is read is translated — and ordered as it reads,
+    // since the codes' alphabetical order is not the words'.
+    let mut choices: Vec<(String, String)> = operations
+        .iter()
+        .flatten()
+        .map(|name| (name.clone(), audit_operations::of_code(l, name).to_owned()))
+        .collect();
+    choices.sort_by_cached_key(|(_, words)| reading_order(words));
     let mut operation = use_signal(|| applied.operation_type.clone().unwrap_or_default());
     let mut user = use_signal(|| applied.user.clone());
     let mut search = use_signal(|| applied.search.clone());
@@ -59,8 +86,8 @@ pub fn AuditFilters(
                 select { aria_label: Text::AuditLogOperation.get(l), value: "{operation}", disabled: operations.is_none(),
                     onchange: move |e| operation.set(e.value()),
                     option { value: "", {Gov::AuditAllOperations.get(l)} }
-                    for name in operations.iter().flatten() {
-                        option { key: "{name}", value: "{name}", selected: operation() == *name, "{name}" }
+                    for (name, words) in choices {
+                        option { key: "{name}", value: "{name}", selected: operation() == name, "{words}" }
                     }
                 }
                 input { aria_label: Gov::AuditUserLabel.get(l), value: "{user}",
@@ -152,7 +179,7 @@ pub fn AuditLog() -> Element {
                                 for entry in entries.items.iter() {
                                     tr { key: "{entry.id}",
                                         td { class: "when", {entry.timestamp.display_seconds()} }
-                                        td { "{entry.operation_type}" }
+                                        td { title: "{entry.operation_type}", {audit_operations::of_code(l, &entry.operation_type)} }
                                         td { {entry.user_id.clone().unwrap_or_default()} }
                                         td { "{entry.description}" }
                                         td { {entry.ip_address.clone().unwrap_or_default()} }
