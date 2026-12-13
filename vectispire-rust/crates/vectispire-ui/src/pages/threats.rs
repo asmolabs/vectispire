@@ -8,8 +8,9 @@
 use super::failure_text;
 use super::{Loaded, answered, use_api, use_api_when};
 use crate::api::Api;
-use crate::app::use_lang;
+use crate::app::{Route, use_lang};
 use crate::i18n::exploration::{self as words, Words};
+use crate::i18n::triage_rules::Words as RuleWords;
 use crate::i18n::{Lang, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
@@ -351,7 +352,9 @@ pub fn ExceptionTable(
                             td { {entry.target_name.clone().unwrap_or_else(|| "—".to_owned())} }
                             td { "{entry.decision}" if let Some(asked) = &entry.requested_status { " → {asked}" } }
                             td { {entry.justification.clone().unwrap_or_default()} }
-                            td { {entry.actor.clone().unwrap_or_default()} }
+                            // A rule's issue names the rule where a person's names its decider (decision 0050 §4).
+                            td { {entry.rule_id.map_or_else(|| entry.actor.clone().unwrap_or_default(),
+                                |rule| fill(RuleWords::ByRule.get(l), &[("id", &rule.to_string())]))} }
                             td { {when(entry.expires_at)} if entry.lapsed { " (" {Words::Lapsed.get(l)} ")" } }
                             td { {entry.last_reviewed_at.map_or_else(|| Words::NeverReviewed.get(l).to_owned(), Instant::display_seconds)} }
                             if reviews {
@@ -363,6 +366,31 @@ pub fn ExceptionTable(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+        if !register.rules.is_empty() {
+            h2 { {RuleWords::RegisterRulesTitle.get(l)} }
+            p { class: "hint", {RuleWords::RegisterRulesSubtitle.get(l)} }
+            table {
+                thead { tr {
+                    th { {RuleWords::ColRule.get(l)} } th { {RuleWords::ColState.get(l)} } th { {RuleWords::ColMatch.get(l)} }
+                    th { {RuleWords::ColDecision.get(l)} } th { {RuleWords::RegisterRulesIssues.get(l)} }
+                    th { {RuleWords::RegisterRulesApproved.get(l)} } th { {Words::ColExpires.get(l)} }
+                } }
+                tbody {
+                    for rule in register.rules.iter() {
+                        tr { key: "rule-{rule.rule_id}",
+                            td { super::RouteLink { to: Route::TriageRuleDetail { id: rule.rule_id },
+                                {fill(RuleWords::RuleNumber.get(l), &[("id", &rule.rule_id.to_string())])} } }
+                            td { {super::rule_state(l, &rule.state)} }
+                            td { "{rule.finding_type} · {rule.identifier.clone().unwrap_or_else(|| RuleWords::AnyIdentifier.get(l).to_owned())} · {rule.path_glob}" }
+                            td { "{rule.decision}" if let Some(why) = &rule.justification { " ({why})" } }
+                            td { "{rule.issues}" }
+                            td { "{rule.proposed_by} · {rule.approved_by.clone().unwrap_or_else(|| RuleWords::NotApproved.get(l).to_owned())}" }
+                            td { {when(Some(rule.expires_at))} }
                         }
                     }
                 }

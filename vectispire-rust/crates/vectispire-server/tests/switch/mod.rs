@@ -158,6 +158,8 @@ pub struct Installation {
     pub reopenings_since: Option<Instant>,
     /// The targets of `acme/api`, one per branch: `main`, then `develop`.
     pub forge_targets: [i64; 2],
+    /// A standing triage rule (V106) whose decision `issue` carries, with the history entry naming it.
+    pub triage_rule: i64,
 }
 
 /// A Java database on the server `url` names, filled across the main modules.
@@ -289,6 +291,40 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
     .await
     .expect("taken back");
 
+    // A standing triage rule (V106), active, whose decision the issue carries and whose history entry names it:
+    // the conversion carries the rule, the issue's key onto it and the entry's.
+    fixtures::execute(
+        &db,
+        &format!(
+            "insert into t_triage_rule (state, finding_type, identifier, path_glob, tool, repository_id, project_id, status,
+                                        justification, comment, expires_at, proposed_by, proposed_by_id, proposed_at,
+                                        approved_by, approved_at, revision)
+             values ('active', 'vulnerability', 'CVE-2026-1', 'lib/**', null, {repository}, null, 'not_affected',
+                     'component_not_present', 'Shaded out.', '2027-01-15 00:00:00', 'carol', {mfa_account},
+                     '2026-08-01 09:00:00', 'admin', '2026-08-02 10:30:00', 1)"
+        ),
+    )
+    .await
+    .expect("a standing rule");
+    let triage_rule = fixtures::scalar(&db, "select max(id) from t_triage_rule")
+        .await
+        .expect("the rule's id");
+    fixtures::execute(
+        &db,
+        &format!("update t_issue set triage_rule_id = {triage_rule} where id = {issue}"),
+    )
+    .await
+    .expect("the issue names it");
+    fixtures::execute(
+        &db,
+        &format!(
+            "insert into t_issue_triage_event (issue_id, from_status, to_status, origin, occurred_at, rule_id)
+             values ({issue}, 'under_review', 'will_not_fix', 'rule', '2026-08-03 00:00:00', {triage_rule})"
+        ),
+    )
+    .await
+    .expect("the history names it");
+
     // A checklist template with its source document (bytes), and a message waiting in the outbox.
     fixtures::execute(
         &db,
@@ -372,6 +408,7 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
         version: installed.version,
         reopenings_since: installed.reopenings_recorded_since,
         forge_targets,
+        triage_rule,
     }
 }
 
@@ -497,6 +534,54 @@ pub async fn assert_converted(source: &Installation, target: &Database) {
         )
         .await
         .expect("events"),
+        1
+    );
+
+    // The standing rule, field for field, the issue's key onto it and the history entry naming it.
+    assert_eq!(
+        issue.body["triageRuleId"], source.triage_rule,
+        "{}",
+        issue.body
+    );
+    let rule = app
+        .as_admin(
+            Method::GET,
+            &format!("/api/v1/triage-rules/{}", source.triage_rule),
+            &token,
+            None,
+        )
+        .await;
+    assert_eq!(rule.status, StatusCode::OK, "{}", rule.body);
+    for (field, expected) in [
+        ("state", json!("active")),
+        ("findingType", json!("vulnerability")),
+        ("identifier", json!("CVE-2026-1")),
+        ("pathGlob", json!("lib/**")),
+        ("tool", Value::Null),
+        ("projectId", Value::Null),
+        ("status", json!("not_affected")),
+        ("justification", json!("component_not_present")),
+        ("comment", json!("Shaded out.")),
+        ("expiresAt", json!("2027-01-15T00:00:00Z")),
+        ("proposedBy", json!("carol")),
+        ("proposedAt", json!("2026-08-01T09:00:00Z")),
+        ("approvedBy", json!("admin")),
+        ("approvedAt", json!("2026-08-02T10:30:00Z")),
+        ("endedBy", Value::Null),
+    ] {
+        assert_eq!(rule.body[field], expected, "{field}: {}", rule.body);
+    }
+    assert!(rule.body["repositoryId"].is_i64(), "{}", rule.body);
+    assert_eq!(
+        fixtures::scalar(
+            target,
+            &format!(
+                "select count(*) from t_issue_triage_event where issue_id = {} and origin = 'rule' and rule_id = {}",
+                source.issue, source.triage_rule
+            )
+        )
+        .await
+        .expect("the entry naming it"),
         1
     );
 

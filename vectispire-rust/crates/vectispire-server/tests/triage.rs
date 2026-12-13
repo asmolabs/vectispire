@@ -316,7 +316,7 @@ async fn a_decision_is_written_with_its_history_its_audit_and_its_signal() {
                 "justification": "vulnerable_code_not_in_execute_path", "comment": "Behind the gateway.",
                 "actor": "admin", "origin": "manual", "occurredAt": "2026-06-01T12:00:00Z",
                 "expiresAt": "2026-07-01T12:00:00Z", "scanId": scan, "version": null,
-                "previousResolvedAt": null, "requestedStatus": null}])
+                "previousResolvedAt": null, "requestedStatus": null, "ruleId": null}])
     );
     assert_eq!(
         app.audited().await,
@@ -824,7 +824,7 @@ async fn a_decision_past_its_review_date_returns_under_review_on_the_tick() {
         json!({"fromStatus": "not_affected", "toStatus": "under_review",
                "justification": "component_not_present", "comment": null, "actor": null, "origin": "expiry",
                "occurredAt": "2026-06-02T12:00:00Z", "expiresAt": null, "scanId": null, "version": null,
-               "previousResolvedAt": null, "requestedStatus": null})
+               "previousResolvedAt": null, "requestedStatus": null, "ruleId": null})
     );
     assert_eq!(app.status_of(lasting).await.0, "will_not_fix");
     assert_eq!(app.events(reviewing).await, 0);

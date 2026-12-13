@@ -48,6 +48,7 @@ pub mod owasp;
 pub mod posture;
 pub mod setting_words;
 pub mod shell;
+pub mod triage_rules;
 
 /// The interface's language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -26,6 +26,7 @@ use crate::pages::{Licenses, Plugins, RuleSets, Settings};
 use crate::pages::{MyAccount, MySessions, RequiredSecondFactor};
 use crate::pages::{OwaspCoverage, OwaspReport};
 use crate::pages::{ProjectPage, Solutions};
+use crate::pages::{TriageRuleDetail, TriageRules};
 use crate::session::{
     Bearer, NoticeSignal, Session, SessionEnd, SessionSignal, use_notice, use_session,
 };
@@ -130,6 +131,10 @@ pub enum Route {
         HistoryDossier { id: i64 },
         #[route("/exceptions")]
         Exceptions {},
+        #[route("/triage-rules")]
+        TriageRules {},
+        #[route("/triage-rules/:id")]
+        TriageRuleDetail { id: i64 },
         #[route("/threat-intel")]
         ThreatIntel {},
         #[route("/notifications")]

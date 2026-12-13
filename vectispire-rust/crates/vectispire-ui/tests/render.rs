@@ -523,6 +523,50 @@ fn an_issue_reads_with_its_sightings_and_its_history() {
 }
 
 #[test]
+fn an_issue_a_standing_rule_settled_names_the_rule_never_a_lapse() {
+    use vectispire_domain::issue_view::IssueDetail;
+    use vectispire_ui::pages::IssueSheet;
+
+    let mut detail = issue_json(serde_json::json!({
+        "triageStatus": "not_affected", "triageJustification": "component_not_present", "triageRuleId": 42,
+        "triageExpiresAt": "2026-09-01T00:00:00Z"
+    }));
+    detail["sightings"] = serde_json::json!([]);
+    detail["decisions"] = serde_json::json!([
+        {"fromStatus": "under_review", "toStatus": "not_affected", "justification": "component_not_present",
+         "comment": "Shaded out.", "actor": null, "origin": "rule", "occurredAt": "2026-06-01T09:00:00Z",
+         "expiresAt": "2026-09-01T00:00:00Z", "scanId": 2, "version": null, "previousResolvedAt": null,
+         "requestedStatus": null, "ruleId": 42},
+        {"fromStatus": "not_affected", "toStatus": "under_review", "justification": null,
+         "comment": "Standing rule 42 revoked", "actor": "carol", "origin": "review",
+         "occurredAt": "2026-06-02T10:00:00Z", "expiresAt": null, "scanId": null, "version": null,
+         "previousResolvedAt": null, "requestedStatus": null, "ruleId": 42}
+    ]);
+    let detail: IssueDetail = serde_json::from_value(detail).expect("detail");
+    let render =
+        |lang| dioxus_ssr::render_element(rsx! { IssueSheet { lang, detail: detail.clone() } });
+    let en = render(Lang::En);
+    for expected in [
+        "Settled by standing rule #42",
+        "href=\"/triage-rules/42\"",
+        "Under review → Not affected — by standing rule #42 — nobody looked at this issue (Component not present)",
+        "Not affected → Under review by carol · standing rule #42",
+    ] {
+        assert!(en.contains(expected), "{expected} missing from {en}");
+    }
+    // Nobody decided it, and nothing lapsed: the rule's entry is never read as an expiry.
+    assert!(!en.contains("expired automatically"), "{en}");
+    let fr = render(Lang::Fr);
+    assert!(
+        fr.contains("Tranchée par la règle permanente n° 42")
+            && fr.contains(
+                "par la règle permanente n° 42 — personne n’a examiné cette vulnérabilité"
+            ),
+        "{fr}"
+    );
+}
+
+#[test]
 fn a_scan_reads_what_it_observed_in_both_languages() {
     use vectispire_domain::scan_view::{ScanDetail, ScanSummary};
     use vectispire_ui::pages::{ScanSheet, ScanTable};
