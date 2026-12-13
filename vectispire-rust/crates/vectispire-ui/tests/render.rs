@@ -1137,6 +1137,8 @@ fn the_repository_table_names_credentials_and_offers_actions_to_an_administrator
         "Edit Billing",
         "Delete team/api",
         "Run a scan of Billing",
+        "Latest SBOM of Billing",
+        "Latest SBOM of team/api",
     ] {
         assert!(en.contains(expected), "{expected} missing from {en}");
     }
@@ -1147,12 +1149,15 @@ fn the_repository_table_names_credentials_and_offers_actions_to_an_administrator
         "Palier 1 · Vital",
         "1 en cours",
         "Modifier Billing",
+        "Dernier SBOM de Billing",
     ] {
         let expected = expected.replace(" : ", ": ");
         assert!(fr.contains(&expected), "{expected} missing from {fr}");
     }
     let reader = repositories(Lang::En, false);
     assert!(reader.contains("Billing"));
+    // The SBOM is a reader's: it is offered on every row, to whoever sees the repository.
+    assert!(reader.contains("Latest SBOM of team/api"), "{reader}");
     for absent in ["Edit Billing", "Delete team/api", "Run a scan of Billing"] {
         assert!(!reader.contains(absent), "{absent} offered to a reader");
     }

@@ -1,7 +1,7 @@
 //! The repositories the caller sees — the server narrows the list. An administrator files one, changes
 //! it, has it scanned and deletes it, after a confirmation saying what goes with it: what the Angular
 //! screen let one do, minus its CI/CD snippets, imports and scorecard dialogs, which come with their
-//! routes.
+//! routes. A reader opens a repository's latest SBOM from its row.
 
 use super::Confirm;
 use super::failure_text;
@@ -55,6 +55,7 @@ pub fn Repositories() -> Element {
     });
     let mut filing = use_signal(|| None::<i64>);
     let mut exporting = use_signal(|| None::<i64>);
+    let mut sbom = use_signal(|| None::<i64>);
     let mut error = use_signal(|| None::<String>);
     let mut notice = use_signal(|| None::<String>);
     let rows = list
@@ -121,6 +122,7 @@ pub fn Repositories() -> Element {
                 TargetAction::Delete(id) => confirming.set(Some(id)),
                 TargetAction::File(id) => filing.set(Some(id)),
                 TargetAction::Export(id) => exporting.set(Some(id)),
+                TargetAction::Sbom(id) => sbom.set(Some(id)),
                 TargetAction::Apis(id) => {
                     navigator().push(Route::RepositoryApisPage { id });
                 }
@@ -244,6 +246,13 @@ pub fn Repositories() -> Element {
                         target: ScanTarget::Repository(RepositoryId(id)),
                         name: row.display_name.clone(),
                         on_close: move |()| exporting.set(None) }
+                }
+            }
+            if let Some(id) = sbom() {
+                if let Some(row) = rows.iter().find(|r| r.id == id) {
+                    super::LatestSbomPanel { key: "{id}", lang: l, repository: id,
+                        name: row.display_name.clone(),
+                        on_close: move |()| sbom.set(None) }
                 }
             }
             if let Some(id) = filing() {

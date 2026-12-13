@@ -92,6 +92,8 @@ pub enum TargetAction {
     Owasp(i64),
     /// The target's complete exports — a reader's.
     Export(i64),
+    /// The repository's latest SBOM — a reader's.
+    Sbom(i64),
 }
 
 /// Filing a target into a project — an access change, said as one: whoever holds a project's grant sees
@@ -210,7 +212,10 @@ pub fn RepositoryTable(
                                         onclick: move |_| on_action.call(TargetAction::Owasp(id)), "OWASP" }
                                         " " button { r#type: "button", class: "link",
                                         aria_label: fill(Text::ExportsAria.get(l), &[("name", &row.display_name)]),
-                                        onclick: move |_| on_action.call(TargetAction::Export(id)), {Text::ExportsOpen.get(l)} } }
+                                        onclick: move |_| on_action.call(TargetAction::Export(id)), {Text::ExportsOpen.get(l)} }
+                                        " " button { r#type: "button", class: "link",
+                                        aria_label: fill(Text::SbomAria.get(l), &[("name", &row.display_name)]),
+                                        onclick: move |_| on_action.call(TargetAction::Sbom(id)), {Text::SbomOpen.get(l)} } }
                                 }
                                 if let Some(sub) = &row.sub_path { br {} small { "{sub}" } }
                                 if let Some(project) = &row.project_name { br {} small { {Text::RepositoriesProject.get(l)} " {project}" } }

@@ -20,6 +20,7 @@ mod gate_policies;
 mod integrations;
 mod issue_tickets;
 mod issues;
+mod latest_sbom;
 mod licenses;
 mod loaded;
 mod owasp;
@@ -89,6 +90,7 @@ pub use issue_tickets::{IssueTickets, TicketLinkTable, TicketReference};
 pub use issues::{
     IssueAction, IssueDetail, IssueSheet, IssueTable, Issues, TriageDraft, TriageForm,
 };
+pub use latest_sbom::{LatestSbomDialog, LatestSbomPanel, SbomLooking, SbomSave, SbomSource};
 pub use licenses::{LicenseTable, Licenses};
 pub use loaded::{
     Asked, Failure, Load, LoadFailed, Loaded, LoadedValue, Pending, answered, use_api, use_api_when,

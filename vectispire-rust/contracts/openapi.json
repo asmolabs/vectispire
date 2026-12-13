@@ -13037,6 +13037,56 @@
         "x-vectispire-max-body-bytes": 33554432
       }
     },
+    "/api/v1/repositories/{id}/sbom/latest": {
+      "get": {
+        "operationId": "scans_latest_sbom",
+        "tags": [
+          "scans"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LatestSbom"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "x-vectispire-requirement": "AnyAccount",
+        "x-vectispire-api-key-scope": "read"
+      }
+    },
     "/api/v1/repositories/{id}/scan": {
       "post": {
         "operationId": "repositories_trigger_scan",
@@ -26862,6 +26912,44 @@
           "error"
         ],
         "description": "A target's latest scan, as both lists carry it."
+      },
+      "LatestSbom": {
+        "type": "object",
+        "properties": {
+          "scan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScanSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest completed scan that carries an SBOM."
+          },
+          "newerWithoutSbom": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScanSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest completed scan, when it is newer than `scan` and carries no SBOM: the documents then\ncome from an older scan, and the screen says so rather than handing them over as the latest."
+          },
+          "completedExamined": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many completed scans the window held."
+          }
+        },
+        "required": [
+          "scan",
+          "newerWithoutSbom",
+          "completedExamined"
+        ],
+        "description": "A repository's latest SBOM, as `GET /api/v1/repositories/{id}/sbom/latest` answers it: the scan the\ndocuments come from, or why there is none. The documents themselves stay on the scan's own routes\n(`/api/v1/scans/{id}/sbom`, `/api/v1/cyclonedx/scans/{id}/cyclonedx-vex.json`), so one scan saves under\none name whichever way it was reached.\n\nThree answers, told apart without a status word: `scan` names the source; with no `scan`,\n`completedExamined` is 0 when the repository has no completed scan in the window, and the number of\ncompleted scans that carried none otherwise."
       },
       "LayoutForm": {
         "type": "object",

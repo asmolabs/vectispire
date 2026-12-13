@@ -1,4 +1,4 @@
-//! `/api/v1/scans` — the history, one scan's detail and its SBOM. **CI/CD contracts**: Java's paging
+//! `/api/v1/scans` — the history, one scan's detail and its SBOM — and a repository's latest SBOM. **CI/CD contracts**: Java's paging
 //! (`limit` brought within 1–200, an `offset` on a page boundary), names and sentences.
 //!
 //! **The detail is the scan's findings, not the target's backlog**: an issue seen three scans ago and
@@ -15,9 +15,13 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::query_param;
-use vectispire_domain::scan_view::{ScanDetail, ScanRecord, ScanSummary};
+use vectispire_domain::scan_view::{
+    LATEST_SBOM_WINDOW, LatestSbom, ScanDetail, ScanRecord, ScanSummary,
+};
+use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::Visibility;
-use vectispire_storage::{scans, targets};
+use vectispire_kernel::ids::RepositoryId;
+use vectispire_storage::{api_inventory, scans, targets};
 
 /// The history's ceiling: a larger `limit` is brought within, as it always was.
 const MAX_HISTORY: i32 = 200;
@@ -107,4 +111,28 @@ pub async fn sbom(
         document,
     )
         .into_response())
+}
+
+/// `GET /api/v1/repositories/{id}/sbom/latest`: the scan a repository's latest SBOM comes from — the newest
+/// completed scan carrying one among the fifty newest, the CLI's window — or why there is none, in one
+/// answer. Java had no such route: its screen listed the scans, then read their details one by one, five at
+/// most. The documents stay on the scan's routes; this names the scan.
+///
+/// A hidden repository and an absent one are the same 404: a refusal must not confirm the target exists.
+/// A repository without an SBOM is a 200 saying so — it exists, and the caller sees it.
+pub async fn latest_sbom(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount, ReadScope>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<LatestSbom>> {
+    let repository = RepositoryId(query_param::path_id(&id)?);
+    let visible = caller.allowance(&state).await?.visibility;
+    visible.require(ScanTarget::Repository(repository))?;
+    if !api_inventory::repository_exists(&state.db, repository).await? {
+        return Err(ApiError::not_found("Target not found."));
+    }
+    let window = ListWindow::new(LATEST_SBOM_WINDOW, 0)?;
+    let history = scans::history(&state.db, &visible, Some(repository.0), None, window).await?;
+    let names = targets::names(&state.db).await?;
+    Ok(Json(LatestSbom::of(&history, &names)))
 }
