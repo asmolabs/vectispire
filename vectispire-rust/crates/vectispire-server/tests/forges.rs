@@ -912,6 +912,306 @@ async fn the_selection_proposes_previews_and_imports_once() {
     assert_eq!(app.count("select count(*) from t_repository").await, 2);
 }
 
+/// `gitlab`, each project's tracked branches answered: `acme/backend/api` has `develop`, `acme/web`'s are refused
+/// to the token (403, a Guest), `alice/dotfiles` has none but its default — `main`, never asked.
+fn gitlab_with_branches(seen: &Seen) -> Answer {
+    match seen.target.as_str() {
+        "/api/v4/projects/1/repository/branches/develop" => {
+            Answer::json(200, json!({"name": "develop"}))
+        }
+        "/api/v4/projects/2/repository/branches/develop" => {
+            Answer::json(403, json!({"message": "403 Forbidden"}))
+        }
+        t if t.contains("/repository/branches/") => {
+            Answer::json(404, json!({"message": "404 Branch Not Found"}))
+        }
+        _ => gitlab(seen),
+    }
+}
+
+fn branch_requests(forge: &FakeServer) -> Vec<String> {
+    forge
+        .requests()
+        .into_iter()
+        .filter(|r| r.target.contains("/repository/branches/"))
+        .map(|r| r.target)
+        .collect()
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_discovery_reads_the_tracked_branches_and_an_import_makes_one_target_per_branch() {
+    let app = App::new("branches").await;
+    let forge = FakeServer::start_tls(gitlab_with_branches).await;
+    let id = app.connect(&forge, "corp").await;
+    let run = app.discover(&id).await;
+    assert_eq!(run["state"], "completed", "{run}");
+    assert_eq!(run["detail"], Value::Null, "{run}");
+    let discovery = run["id"].as_i64().expect("id");
+    let base = format!("/api/v1/forge-connections/{id}");
+    // The default branch is never asked; an unknown answer stops the project's reading.
+    let mut asked = branch_requests(&forge);
+    asked.sort();
+    assert_eq!(
+        asked,
+        [
+            "/api/v4/projects/1/repository/branches/develop",
+            "/api/v4/projects/1/repository/branches/master",
+            "/api/v4/projects/2/repository/branches/develop",
+            "/api/v4/projects/2/repository/branches/master",
+            "/api/v4/projects/3/repository/branches/develop",
+            "/api/v4/projects/3/repository/branches/master",
+        ]
+    );
+    let (_, page) = app
+        .call(
+            Method::GET,
+            &format!("{base}/discoveries/{discovery}/repositories"),
+            None,
+        )
+        .await;
+    let read = |path: &str| {
+        page["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .find(|r| r["fullPath"] == path)
+            .map(|r| r["trackedBranches"].clone())
+            .expect("listed")
+    };
+    assert_eq!(read("acme/backend/api"), json!(["develop", "main"]));
+    assert_eq!(
+        read("acme/web"),
+        Value::Null,
+        "a refusal is unknown, never none"
+    );
+    assert_eq!(read("alice/dotfiles"), json!(["main"]));
+    assert!(
+        page["items"][0].get("branchesAsked").is_none(),
+        "the bookkeeping is not published: {}",
+        page["items"][0]
+    );
+
+    // A second run asks nothing: no repository was active since its reading.
+    let second = app.discover(&id).await;
+    assert_eq!(second["state"], "completed", "{second}");
+    assert_eq!(branch_requests(&forge).len(), 6);
+    let discovery = second["id"].as_i64().expect("id");
+
+    // The filter: any one of the names; the unread counted apart; repeated or comma-separated.
+    for query in [
+        "branches=develop",
+        "branches=develop&branches=master",
+        "branches=develop,master",
+    ] {
+        let (status, page) = app
+            .call(
+                Method::GET,
+                &format!("{base}/discoveries/{discovery}/selection?{query}"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        assert_eq!(page["total"], 1, "{query}: {page}");
+        assert_eq!(
+            page["items"][0]["repository"]["fullPath"],
+            "acme/backend/api"
+        );
+        assert_eq!(
+            page["unjudged"]["branch"], 1,
+            "acme/web's branches unsaid: {page}"
+        );
+        assert_eq!(
+            page["trackedBranches"],
+            json!(["main", "master", "develop"])
+        );
+    }
+    let (status, refused) = app
+        .call(
+            Method::GET,
+            &format!("{base}/discoveries/{discovery}/selection?branches=trunk"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    let (status, refused) = app
+        .call(
+            Method::GET,
+            &format!("{base}/discoveries/{discovery}/selection?forks=show&forks=hide"),
+            None,
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "another parameter twice is still refused: {refused}"
+    );
+    let (status, selection) = app
+        .call(
+            Method::POST,
+            &format!("{base}/discoveries/{discovery}/selection"),
+            Some(json!({"operation": "all", "filters": {"branches": ["develop"]}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{selection}");
+    assert_eq!(selection["selected"], json!(["1"]));
+
+    let request = json!({"discoveryId": discovery, "forgeIds": ["1", "2"], "branches": ["default", "develop"]});
+    let (status, preview) = app
+        .call(
+            Method::POST,
+            &format!("{base}/imports/preview"),
+            Some(request.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    let planned: Vec<(String, String)> = preview["targets"]
+        .as_array()
+        .expect("targets")
+        .iter()
+        .map(|t| {
+            (
+                t["fullPath"].as_str().expect("path").to_owned(),
+                t["branch"].as_str().expect("branch").to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        planned,
+        [
+            ("acme/backend/api".to_owned(), "main".to_owned()),
+            ("acme/backend/api".to_owned(), "develop".to_owned()),
+            ("acme/web".to_owned(), "main".to_owned()),
+        ]
+    );
+    assert_eq!(
+        preview["skipped"],
+        json!([{"forgeId": "2", "fullPath": "acme/web", "reason": "branch_unknown", "repositoryIds": [], "branch": "develop"}])
+    );
+
+    let (status, result) = app
+        .call(
+            Method::POST,
+            &format!("{base}/imports"),
+            Some(request.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    let created: Vec<&str> = result["created"]
+        .as_array()
+        .expect("created")
+        .iter()
+        .map(|t| t["branch"].as_str().expect("branch"))
+        .collect();
+    assert_eq!(created, ["main", "develop", "main"]);
+    assert_eq!(
+        app.count("select count(*) from t_forge_import_link where forge_id = '1'")
+            .await,
+        2,
+        "one repository, two targets"
+    );
+    assert_eq!(
+        app.count("select count(*) from t_repository where branch = 'develop' and name = 'acme/backend/api (develop)'")
+            .await,
+        1
+    );
+    assert!(
+        app.audited("SETTING_UPDATED")
+            .await
+            .iter()
+            .any(|d| d.contains("forge id 1, branch develop")),
+        "the provenance names the branch"
+    );
+
+    // Replayed: every branch already imported, the unknown one still unknown.
+    let (status, again) = app
+        .call(Method::POST, &format!("{base}/imports"), Some(request))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["created"], json!([]));
+    let reasons: Vec<(&str, &str)> = again["skipped"]
+        .as_array()
+        .expect("skipped")
+        .iter()
+        .map(|s| {
+            (
+                s["reason"].as_str().expect("reason"),
+                s["branch"].as_str().expect("branch"),
+            )
+        })
+        .collect();
+    assert_eq!(
+        reasons,
+        [
+            ("already_imported", "main"),
+            ("already_imported", "develop"),
+            ("already_imported", "main"),
+            ("branch_unknown", "develop"),
+        ]
+    );
+    let (_, page) = app
+        .call(
+            Method::GET,
+            &format!("{base}/discoveries/{discovery}/selection"),
+            None,
+        )
+        .await;
+    let api = page["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .find(|c| c["repository"]["fullPath"] == "acme/backend/api")
+        .cloned()
+        .expect("api");
+    assert_eq!(
+        api["importedTargets"].as_array().map(Vec::len),
+        Some(2),
+        "{api}"
+    );
+    assert_eq!(api["importedAs"], api["importedTargets"][0]);
+}
+
+#[tokio::test]
+async fn a_rate_limit_on_the_branches_ends_their_reading_not_the_run() {
+    let app = App::new("branches_limited").await;
+    let forge = FakeServer::start_tls(|seen| {
+        if seen.target.contains("/repository/branches/") {
+            return Answer::json(429, json!({})).with_header("Retry-After", "3600");
+        }
+        gitlab(seen)
+    })
+    .await;
+    let id = app.connect(&forge, "corp").await;
+    let run = app.discover(&id).await;
+    assert_eq!(run["state"], "completed", "{run}");
+    assert_eq!(
+        run["detail"],
+        "The tracked branches of 3 repositories were not read (a rate limit longer than the run waits); the next discovery asks them."
+    );
+    let (_, page) = app
+        .call(
+            Method::GET,
+            &format!(
+                "/api/v1/forge-connections/{id}/discoveries/{}/repositories",
+                run["id"]
+            ),
+            None,
+        )
+        .await;
+    assert!(
+        page["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .all(|r| r["trackedBranches"].is_null()),
+        "nothing written of a reading that did not happen: {page}"
+    );
+    // Left unread, so asked again by the next run.
+    let before = branch_requests(&forge).len();
+    app.discover(&id).await;
+    assert!(branch_requests(&forge).len() > before);
+}
+
 #[tokio::test]
 async fn a_selection_is_read_from_the_latest_ended_discovery_only() {
     let app = App::new("superseded").await;

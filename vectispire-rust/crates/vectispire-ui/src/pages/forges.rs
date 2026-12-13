@@ -18,9 +18,11 @@ use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use uuid::Uuid;
+use vectispire_domain::forges::branches::DEFAULT_WORD;
 use vectispire_domain::forges::discovery::{DiscoveryState, ForgeDiscoveryView};
 use vectispire_domain::forges::selection::{
-    ForgeCandidatePage, ForgeImportPreview, ImportRequest, ImportSkip, SelectionChange,
+    ForgeCandidate, ForgeCandidatePage, ForgeImportPreview, ImportRequest, ImportSkip, Judged,
+    SelectionChange, SelectionFilters,
 };
 use vectispire_domain::forges::{
     ConnectionState, ForgeConnectionChange, ForgeConnectionRequest, ForgeConnectionView,
@@ -58,6 +60,8 @@ pub fn skip_words(lang: Lang, skip: ImportSkip) -> &'static str {
         ImportSkip::NoDefaultBranch => Words::SkipNoDefaultBranch,
         ImportSkip::NoCloneUrl => Words::SkipNoCloneUrl,
         ImportSkip::DuplicateInSelection => Words::SkipDuplicate,
+        ImportSkip::BranchAbsent => Words::SkipBranchAbsent,
+        ImportSkip::BranchUnknown => Words::SkipBranchUnknown,
     }
     .get(lang)
 }
@@ -257,6 +261,28 @@ pub fn NewConnectionForm(lang: Lang, on_create: EventHandler<ForgeConnectionRequ
     }
 }
 
+/// The branches a row shows: the default branch first, then the tracked ones the discovery found — "unknown"
+/// apart from "none", since the forge not saying is not the branch being absent.
+#[must_use]
+pub fn branch_cell(lang: Lang, candidate: &ForgeCandidate) -> String {
+    let r = &candidate.repository;
+    let mut shown: Vec<String> = r.default_branch.iter().map(|b| format!("{b} ★")).collect();
+    match &r.tracked_branches {
+        Some(found) => shown.extend(
+            found
+                .iter()
+                .filter(|name| r.default_branch.as_ref() != Some(*name))
+                .cloned(),
+        ),
+        None => shown.push(format!("+ {}", Words::SelectionUnknown.get(lang))),
+    }
+    if shown.is_empty() {
+        Words::SelectionBranchesNone.get(lang).to_owned()
+    } else {
+        shown.join(", ")
+    }
+}
+
 /// A page of the selection table: what may be ticked, what is not and why, where each would be filed.
 #[component]
 pub fn CandidateTable(
@@ -274,6 +300,7 @@ pub fn CandidateTable(
                 th { {Words::SelectionRepository.get(l)} }
                 th { {Words::SelectionVisibility.get(l)} }
                 th { {Words::SelectionLanguage.get(l)} }
+                th { {Words::SelectionBranches.get(l)} }
                 th { {Words::SelectionActivity.get(l)} }
                 th { {Words::SelectionProposed.get(l)} }
             } }
@@ -296,6 +323,7 @@ pub fn CandidateTable(
                             if candidate.repository.personal { " " span { class: "badge", {Words::SelectionPersonal.get(l)} } } }
                         td { {candidate.repository.visibility.clone().unwrap_or_else(|| unknown.to_owned())} }
                         td { {candidate.repository.language.clone().unwrap_or_else(|| unknown.to_owned())} }
+                        td { {branch_cell(l, candidate)} }
                         td { {candidate.repository.last_activity_at.map_or_else(|| unknown.to_owned(), day)} }
                         td {
                             match (&candidate.proposed_solution, &candidate.proposed_project) {
@@ -371,9 +399,25 @@ pub fn PreviewSummary(lang: Lang, preview: ForgeImportPreview) -> Element {
                 p { class: "error", {Words::ImportRefusedTitle.get(l)} }
                 ul { for refused in preview.refused.iter() { li { key: "{refused.forge_id}", code { "{refused.full_path}" } " — {refused.refusal}" } } }
             }
+            ul { class: "planned",
+                for target in preview.targets.iter() {
+                    li { key: "{target.forge_id}@{target.branch}", code { "{target.full_path}" } " — {target.branch}" }
+                }
+            }
+            ul {
+                for skip in preview.skipped.iter().filter(|s| s.branch.is_some()) {
+                    li { key: "{skip.forge_id}@{skip.branch.clone().unwrap_or_default()}",
+                        {fill(Words::ImportSkippedBranch.get(l), &[
+                            ("path", &skip.full_path),
+                            ("branch", &skip.branch.clone().unwrap_or_default()),
+                            ("reason", skip_words(l, skip.reason)),
+                        ])}
+                    }
+                }
+            }
             ul {
                 for target in preview.targets.iter().filter(|t| t.warning.is_some()) {
-                    li { key: "{target.forge_id}", class: "warning", code { "{target.full_path}" } " — " {target.warning.clone().unwrap_or_default()} }
+                    li { key: "{target.forge_id}@{target.branch}", class: "warning", code { "{target.full_path}" } " — " {target.warning.clone().unwrap_or_default()} }
                 }
             }
         }
@@ -389,16 +433,47 @@ struct Importing {
     selected: Vec<String>,
     first_scan: bool,
     preview: Option<ForgeImportPreview>,
+    /// The branch filter: tracked names, any one of which a repository shown has.
+    branch_filter: Vec<String>,
+    /// The branches to import of each repository: `default` and tracked names.
+    branches: Vec<String>,
 }
 
 impl Importing {
+    fn filters(&self) -> SelectionFilters {
+        SelectionFilters {
+            branches: (!self.branch_filter.is_empty()).then(|| self.branch_filter.clone()),
+            ..SelectionFilters::default()
+        }
+    }
+
     fn request(&self) -> ImportRequest {
         ImportRequest {
             discovery_id: Some(self.discovery),
             forge_ids: Some(self.selected.clone()),
             first_scan: Some(self.first_scan),
+            branches: import_branches(&self.branches),
             ..ImportRequest::default()
         }
+    }
+}
+
+/// The `branches` an import sends: none when the choice is the default branch alone — `["default"]` would judge
+/// each repository's branch on its own, and change the preview's skips — or nothing at all, which the import
+/// reads as the default branch too.
+#[must_use]
+pub fn import_branches(chosen: &[String]) -> Option<Vec<String>> {
+    (!chosen.is_empty() && chosen != [DEFAULT_WORD]).then(|| chosen.to_vec())
+}
+
+/// `name` added to the list, or taken from it.
+fn toggled(list: &[String], name: &str) -> Vec<String> {
+    if list.iter().any(|n| n == name) {
+        list.iter().filter(|n| *n != name).cloned().collect()
+    } else {
+        let mut list = list.to_vec();
+        list.push(name.to_owned());
+        list
     }
 }
 
@@ -458,7 +533,10 @@ pub fn ForgeConnections() -> Element {
         move |connection: Uuid, discovery: i64| {
             let api = api.clone();
             spawn(async move {
-                match api.candidates(&token(), connection, discovery, 0).await {
+                match api
+                    .candidates(&token(), connection, discovery, 0, &[])
+                    .await
+                {
                     Ok(page) => {
                         let offered = page
                             .items
@@ -473,8 +551,38 @@ pub fn ForgeConnections() -> Element {
                             selected: offered,
                             first_scan: false,
                             preview: None,
+                            branch_filter: Vec::new(),
+                            branches: vec![DEFAULT_WORD.to_owned()],
                         }));
                     }
+                    Err(failure) => refused(&failure),
+                }
+            });
+        }
+    };
+    // The table again under the branch filter; the selection is kept, as the table's filters never change it.
+    let filter_branches = {
+        let api = api.clone();
+        move |name: String| {
+            let api = api.clone();
+            let Some(current) = importing() else { return };
+            let branch_filter = toggled(&current.branch_filter, &name);
+            spawn(async move {
+                match api
+                    .candidates(
+                        &token(),
+                        current.connection,
+                        current.discovery,
+                        0,
+                        &branch_filter,
+                    )
+                    .await
+                {
+                    Ok(page) => importing.set(Some(Importing {
+                        page: Some(page),
+                        branch_filter,
+                        ..current
+                    })),
                     Err(failure) => refused(&failure),
                 }
             });
@@ -568,6 +676,7 @@ pub fn ForgeConnections() -> Element {
                 let change = SelectionChange {
                     selected: Some(current.selected.clone()),
                     operation: Some(operation.to_owned()),
+                    filters: Some(current.filters()),
                     ..SelectionChange::default()
                 };
                 match api
@@ -662,6 +771,21 @@ pub fn ForgeConnections() -> Element {
                     h2 { {fill(Words::SelectionTitle.get(l), &[("id", &current.discovery.to_string())])} }
                     if let Some(page) = current.page.clone() {
                         p { {fill(Words::SelectionCount.get(l), &[("count", &current.selected.len().to_string()), ("listed", &page.listed.to_string())])} }
+                        if !page.tracked_branches.is_empty() {
+                            fieldset { class: "branch-filter",
+                                legend { {Words::SelectionBranchFilter.get(l)} }
+                                for name in page.tracked_branches.clone() {
+                                    label { key: "{name}",
+                                        input { r#type: "checkbox", checked: current.branch_filter.contains(&name),
+                                            onchange: { let filter = filter_branches.clone(); let name = name.clone(); move |_| filter(name.clone()) } }
+                                        " {name}"
+                                    }
+                                }
+                            }
+                        }
+                        if let Some(count) = page.unjudged.get(&Judged::Branch) {
+                            p { small { {fill(Words::SelectionBranchUnjudged.get(l), &[("count", &count.to_string())])} } }
+                        }
                         button { r#type: "button", onclick: { let change = selection_change.clone(); move |_| change("proposed") }, {Words::SelectionProposedButton.get(l)} }
                         button { r#type: "button", onclick: { let change = selection_change.clone(); move |_| change("none") }, {Words::SelectionNone.get(l)} }
                         CandidateTable { lang: l, page, selected: current.selected.clone(),
@@ -670,6 +794,20 @@ pub fn ForgeConnections() -> Element {
                                     if let Some(at) = now.selected.iter().position(|s| *s == id) { now.selected.remove(at); } else { now.selected.push(id); }
                                     now.preview = None;
                                     importing.set(Some(now));
+                                }
+                            }
+                        }
+                    }
+                    if let Some(page) = current.page.as_ref().filter(|p| !p.tracked_branches.is_empty()) {
+                        fieldset { class: "import-branches",
+                            legend { {Words::ImportBranches.get(l)} }
+                            for name in std::iter::once(DEFAULT_WORD.to_owned()).chain(page.tracked_branches.iter().cloned()) {
+                                label { key: "{name}",
+                                    input { r#type: "checkbox", checked: current.branches.contains(&name),
+                                        onchange: { let name = name.clone(); move |_| if let Some(now) = importing() {
+                                            importing.set(Some(Importing { branches: toggled(&now.branches, &name), preview: None, ..now }));
+                                        } } }
+                                    if name == DEFAULT_WORD { " " {Words::ImportDefaultBranch.get(l)} } else { " {name}" }
                                 }
                             }
                         }

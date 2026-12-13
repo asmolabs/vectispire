@@ -14,6 +14,7 @@
 
 use super::ForgeKind;
 use super::FormRefusal;
+use super::branches::{self, Answer, BranchPresence, DEFAULT_WORD, MAX_TRACKED, TrackedBranches};
 use super::discovery::{FORGE_ID_LENGTH, ForgeRepositoryView, LANGUAGE_LENGTH, PATH_LENGTH};
 use crate::paging::ListWindow;
 use crate::repository_url;
@@ -101,6 +102,7 @@ wire_enum! {
         Activity => "activity",
         Language => "language",
         Visibility => "visibility",
+        Branch => "branch",
     }
 }
 
@@ -127,6 +129,11 @@ pub struct SelectionFilters {
     pub personal: Option<String>,
     #[serde(default)]
     pub present: Option<String>,
+    /// Tracked branch names: only repositories having any one of them — not all: "has master or develop" is the
+    /// question a person importing both asks. A repository whose branches the forge did not say is left out and
+    /// counted unjudged, unless one of the names is its default branch, which needs no reading.
+    #[serde(default)]
+    pub branches: Option<Vec<String>>,
 }
 
 /// The filters, parsed.
@@ -141,6 +148,7 @@ pub struct SelectionFilter {
     path: Option<String>,
     personal: Shown,
     present: Shown,
+    branches: BTreeSet<String>,
 }
 
 impl SelectionFilter {
@@ -155,11 +163,15 @@ impl SelectionFilter {
         path: None,
         personal: Shown::Show,
         present: Shown::Show,
+        branches: BTreeSet::new(),
     };
 
+    /// The filters as a request spells them. A branch the installation does not track is refused rather than
+    /// matched against nothing: no discovery reads it, and "no repository has trunk" would be the answer.
+    ///
     /// # Errors
     /// [`FormRefusal`] in Java's words.
-    pub fn parse(raw: &SelectionFilters) -> Result<Self, FormRefusal> {
+    pub fn parse(raw: &SelectionFilters, tracked: &TrackedBranches) -> Result<Self, FormRefusal> {
         if raw
             .inactive_days
             .is_some_and(|days| !(1..=MAX_INACTIVE_DAYS).contains(&days))
@@ -179,6 +191,7 @@ impl SelectionFilter {
             path: optional(raw.path.as_deref(), PATH_LENGTH, "The path pattern")?,
             personal: Shown::parse(raw.personal.as_deref(), Shown::Show, "personal")?,
             present: Shown::parse(raw.present.as_deref(), Shown::Show, "present")?,
+            branches: branch_filter(raw.branches.as_deref(), tracked)?,
         })
     }
 
@@ -230,6 +243,7 @@ impl SelectionFilter {
         if let Some(pattern) = &self.path {
             others &= path_matches(pattern, &r.full_path);
         }
+        judge_branches(&self.branches, &row.branches(), &mut failed, &mut unknown);
         others &= self.personal.shows(r.personal);
         others &= self.present.shows(
             row.not_selectable.is_some()
@@ -245,6 +259,65 @@ impl SelectionFilter {
             }
         }
         (matches, unjudged)
+    }
+}
+
+/// The branch filter's names: blank ones dropped, each one a name a branch could have, at most as many as an
+/// installation tracks, and each tracked here.
+fn branch_filter(
+    raw: Option<&[String]>,
+    tracked: &TrackedBranches,
+) -> Result<BTreeSet<String>, FormRefusal> {
+    let mut names = BTreeSet::new();
+    for value in raw.unwrap_or_default() {
+        let name = java_trim(value);
+        if name.is_empty() {
+            continue;
+        }
+        if let Some(refusal) = branches::refusal(name) {
+            return refused(format!(
+                "\"{}\" is not a branch to filter on: {refusal}.",
+                name.chars().take(40).collect::<String>()
+            ));
+        }
+        names.insert(name.to_owned());
+    }
+    if names.len() > MAX_TRACKED {
+        return refused(format!(
+            "The branch filter names at most {MAX_TRACKED} branches."
+        ));
+    }
+    if let Some(untracked) = names.iter().find(|name| !tracked.contains(name)) {
+        return refused(format!(
+            "\"{}\" is not a tracked branch: discoveries read {}.",
+            untracked.chars().take(60).collect::<String>(),
+            tracked.names().join(", ")
+        ));
+    }
+    Ok(names)
+}
+
+/// Any one of the names present keeps it; all of them absent leaves it out; otherwise it is unjudged, and left out.
+fn judge_branches(
+    wanted: &BTreeSet<String>,
+    presence: &BranchPresence,
+    failed: &mut BTreeSet<Judged>,
+    unknown: &mut BTreeSet<Judged>,
+) {
+    if wanted.is_empty() {
+        return;
+    }
+    let mut unsaid = false;
+    for name in wanted {
+        match presence.of(name) {
+            Answer::Present => return,
+            Answer::Unknown => unsaid = true,
+            Answer::Absent => {}
+        }
+    }
+    failed.insert(Judged::Branch);
+    if unsaid {
+        unknown.insert(Judged::Branch);
     }
 }
 
@@ -575,6 +648,13 @@ wire_enum! {
         NoDefaultBranch => "no_default_branch",
         NoCloneUrl => "no_clone_url",
         DuplicateInSelection => "duplicate_in_selection",
+        /// An import asked for a tracked branch the discovery read as absent from this repository: no target on a
+        /// branch nobody saw.
+        BranchAbsent => "branch_absent",
+        /// An import asked for a tracked branch the forge did not say whether this repository has — a token that
+        /// may not read its branches, an error, a discovery that has not asked yet. Unknown is neither absent nor
+        /// present: no target is created on it until a discovery has seen it.
+        BranchUnknown => "branch_unknown",
     }
 }
 
@@ -586,10 +666,28 @@ pub struct Row {
     pub repository: ForgeRepositoryView,
     /// The targets filing it by identity, sorted.
     pub present_as: Vec<i64>,
-    /// The target an earlier import from this connection made of it.
+    /// The target an earlier import from this connection made of it — the first, when it made one per branch.
     pub imported_as: Option<i64>,
+    /// Every target the imports from this connection made of it, sorted.
+    pub imported_targets: Vec<i64>,
     pub not_selectable: Option<ImportSkip>,
     pub proposed: Placement,
+}
+
+impl Row {
+    /// Which tracked branches the repository has, as its discovery read them.
+    #[must_use]
+    pub fn branches(&self) -> BranchPresence {
+        let r = &self.repository;
+        BranchPresence {
+            default_branch: r.default_branch.clone(),
+            asked: branches::decode(r.branches_asked.as_deref()),
+            present: r
+                .tracked_branches
+                .as_ref()
+                .map(|names| names.iter().cloned().collect()),
+        }
+    }
 }
 
 /// The identities of the forge's two clone URLs — matched through both, the SSH host may differ.
@@ -614,7 +712,7 @@ pub fn identities_of(repository: &ForgeRepositoryView) -> Vec<String> {
 pub fn rows(
     kind: ForgeKind,
     listed: Vec<ForgeRepositoryView>,
-    imported: &HashMap<String, i64>,
+    imported: &HashMap<String, Vec<i64>>,
     present: &HashMap<String, Vec<i64>>,
 ) -> Vec<Row> {
     let mut rows: Vec<Row> = listed
@@ -626,7 +724,17 @@ pub fn rows(
                 .collect::<BTreeSet<i64>>()
                 .into_iter()
                 .collect();
-            let imported_as = imported.get(&repository.forge_id).copied();
+            let imported_targets: Vec<i64> = imported
+                .get(&repository.forge_id)
+                .map(|ids| {
+                    ids.iter()
+                        .copied()
+                        .collect::<BTreeSet<i64>>()
+                        .into_iter()
+                        .collect()
+                })
+                .unwrap_or_default();
+            let imported_as = imported_targets.first().copied();
             let not_selectable = if imported_as.is_some() {
                 Some(ImportSkip::AlreadyImported)
             } else if !present_as.is_empty() {
@@ -648,6 +756,7 @@ pub fn rows(
                 repository,
                 present_as,
                 imported_as,
+                imported_targets,
                 not_selectable,
                 proposed,
             }
@@ -670,7 +779,10 @@ pub fn rows(
 pub struct ForgeCandidate {
     pub repository: ForgeRepositoryView,
     pub present_as: Vec<i64>,
+    /// The first target an import from this connection made of it.
     pub imported_as: Option<i64>,
+    /// Every target the imports from this connection made of it, one per branch imported.
+    pub imported_targets: Vec<i64>,
     pub selectable: bool,
     pub not_selectable: Option<ImportSkip>,
     /// Proposed ticked: selectable, kept by the default filters, not in a personal namespace.
@@ -691,6 +803,9 @@ pub struct ForgeCandidatePage {
     pub offset: u32,
     pub listed: usize,
     pub unjudged: BTreeMap<Judged, usize>,
+    /// The branch names discoveries read on this installation, which the branch filter and an import's
+    /// `branches` may name.
+    pub tracked_branches: Vec<String>,
 }
 
 /// The table's page.
@@ -699,6 +814,7 @@ pub fn candidates(
     discovery_id: i64,
     rows: &[Row],
     filter: &SelectionFilter,
+    tracked: &TrackedBranches,
     window: ListWindow,
     now: Instant,
 ) -> ForgeCandidatePage {
@@ -717,6 +833,7 @@ pub fn candidates(
                 repository: row.repository.clone(),
                 present_as: row.present_as.clone(),
                 imported_as: row.imported_as,
+                imported_targets: row.imported_targets.clone(),
                 selectable: row.not_selectable.is_none(),
                 not_selectable: row.not_selectable,
                 offered,
@@ -733,6 +850,7 @@ pub fn candidates(
         offset: window.offset(),
         listed: rows.len(),
         unjudged,
+        tracked_branches: tracked.names().to_vec(),
     }
 }
 
@@ -829,6 +947,7 @@ pub fn select(
     discovery_id: i64,
     rows: &[Row],
     change: &SelectionChange,
+    tracked: &TrackedBranches,
     now: Instant,
 ) -> Result<ForgeSelection, FormRefusal> {
     let operation = change.operation.as_deref().unwrap_or_default();
@@ -839,7 +958,7 @@ pub fn select(
                 java_trim(operation).chars().take(40).collect::<String>()
             ))
         })?;
-    let filter = SelectionFilter::parse(&change.filters.clone().unwrap_or_default())?;
+    let filter = SelectionFilter::parse(&change.filters.clone().unwrap_or_default(), tracked)?;
     let selected = forge_ids(change.selected.as_deref(), MAX_SELECTION, "A selection")?;
     let named = forge_ids(change.forge_ids.as_deref(), MAX_SELECTION, "A selection")?;
     let names = matches!(operation, Operation::Add | Operation::Remove);
@@ -943,6 +1062,12 @@ pub struct ImportRequest {
     pub spacing_seconds: Option<i32>,
     #[serde(default)]
     pub required_agent_label: Option<String>,
+    /// The branches to import of each repository, one target per branch: `default` for its default branch
+    /// whatever it is called, or a tracked name; one it does not have is skipped `branch_absent`, one the forge
+    /// did not say `branch_unknown`. Absent or empty: one target on the default branch, the repository judged
+    /// whole, as before branches could be named.
+    #[serde(default)]
+    pub branches: Option<Vec<String>>,
 }
 
 wire_enum! {
@@ -1004,6 +1129,9 @@ pub struct ForgeSkippedImport {
     pub full_path: String,
     pub reason: ImportSkip,
     pub repository_ids: Vec<i64>,
+    /// The branch skipped, when the import named branches and judged this one apart; `None` when the whole
+    /// repository is skipped.
+    pub branch: Option<String>,
 }
 
 /// A repository the import would refuse — the form's refusal, or a mapping it cannot apply.
@@ -1082,6 +1210,8 @@ pub struct ForgeImportedTarget {
     pub project: Option<String>,
     pub first_scan_id: Option<i64>,
     pub first_scan_not_before: Option<Instant>,
+    /// The branch the target scans.
+    pub branch: String,
 }
 
 /// What an import did.
@@ -1140,6 +1270,8 @@ pub struct Plan {
     pub preview: ForgeImportPreview,
     pub targets: Vec<PlannedTarget>,
     pub spacing: Option<Duration>,
+    /// The request named branches, each judged apart.
+    pub per_branch: bool,
 }
 
 impl Plan {
@@ -1150,7 +1282,7 @@ impl Plan {
         let mut creations: BTreeSet<String> = self
             .targets
             .iter()
-            .map(|t| format!("repository {}", t.view.forge_id))
+            .map(|t| format!("repository {} on {}", t.view.forge_id, t.view.branch))
             .collect();
         for solution in self
             .preview
@@ -1189,6 +1321,11 @@ pub struct PlanInputs<'a> {
     pub estate: &'a PlanEstate,
     /// The URLs the operator's host list refuses, with the sentence — asked by the server, which resolves.
     pub host_refusals: &'a HashMap<String, String>,
+    /// The branch names discoveries read here.
+    pub tracked: &'a TrackedBranches,
+    /// The branch each target already filing a selected repository scans, `None` for the remote's default —
+    /// read only when the request names branches ([`targets_to_read`]).
+    pub scanned: &'a HashMap<i64, Option<String>>,
     pub now: Instant,
 }
 
@@ -1244,6 +1381,7 @@ pub fn plan(inputs: &PlanInputs<'_>, request: &ImportRequest) -> Result<Plan, Fo
         )
     });
     let choices = choices(request.credentials.as_deref(), inputs.credentials)?;
+    let named = requested_branches(request.branches.as_deref(), inputs.tracked)?;
     let wanted_set: HashSet<&String> = wanted.iter().collect();
     let rows: Vec<&Row> = inputs
         .rows
@@ -1275,14 +1413,26 @@ pub fn plan(inputs: &PlanInputs<'_>, request: &ImportRequest) -> Result<Plan, Fo
 
     for row in rows {
         let r = &row.repository;
-        if let Some(skip) = row.not_selectable {
+        // Named branches are judged one by one against the targets already there, below; the repository whole
+        // only for what no branch changes.
+        let whole = row.not_selectable.filter(|skip| {
+            named.is_empty()
+                || !matches!(
+                    skip,
+                    ImportSkip::AlreadyImported | ImportSkip::AlreadyPresent
+                )
+        });
+        if let Some(skip) = whole {
             skipped.push(ForgeSkippedImport {
                 forge_id: r.forge_id.clone(),
                 full_path: r.full_path.clone(),
                 reason: skip,
-                repository_ids: row
-                    .imported_as
-                    .map_or_else(|| row.present_as.clone(), |id| vec![id]),
+                repository_ids: match skip {
+                    ImportSkip::AlreadyImported => row.imported_targets.clone(),
+                    ImportSkip::AlreadyPresent => row.present_as.clone(),
+                    _ => Vec::new(),
+                },
+                branch: None,
             });
             continue;
         }
@@ -1293,6 +1443,7 @@ pub fn plan(inputs: &PlanInputs<'_>, request: &ImportRequest) -> Result<Plan, Fo
                 full_path: r.full_path.clone(),
                 reason: ImportSkip::DuplicateInSelection,
                 repository_ids: Vec::new(),
+                branch: None,
             });
             continue;
         }
@@ -1318,6 +1469,7 @@ pub fn plan(inputs: &PlanInputs<'_>, request: &ImportRequest) -> Result<Plan, Fo
                 full_path: r.full_path.clone(),
                 reason: ImportSkip::NoCloneUrl,
                 repository_ids: Vec::new(),
+                branch: None,
             });
             continue;
         };
@@ -1337,9 +1489,16 @@ pub fn plan(inputs: &PlanInputs<'_>, request: &ImportRequest) -> Result<Plan, Fo
             continue;
         }
         let credential = credential_view(choice, inputs.credentials);
-        match hosts.iter_mut().find(|(h, ..)| *h == host) {
-            Some(entry) => entry.3 += 1,
-            None => hosts.push((host.clone(), choice, credential.clone(), 1)),
+        let use_at = match hosts.iter().position(|(h, ..)| *h == host) {
+            Some(at) => at,
+            None => {
+                hosts.push((host.clone(), choice, credential.clone(), 0));
+                hosts.len() - 1
+            }
+        };
+        if named.is_empty() {
+            // Counted before the refusal, as it always was: a refused repository refuses the whole import.
+            hosts[use_at].3 += 1;
         }
         let (placement, placement_refusal) = mapping.place(
             inputs.kind,
@@ -1348,61 +1507,71 @@ pub fn plan(inputs: &PlanInputs<'_>, request: &ImportRequest) -> Result<Plan, Fo
             &r.name,
             r.personal,
         );
-        let form = RepositoryRequest {
-            url: Some(url.clone()),
-            branch: r.default_branch.clone(),
-            name: (r.full_path.encode_utf16().count() <= TARGET_NAME_LENGTH)
-                .then(|| r.full_path.clone()),
-            required_agent_label: request.required_agent_label.clone(),
-            ssh_key_id: choice.ssh_key.map(|id| id.to_string()),
-            https_token_id: choice.https_token.map(|id| id.to_string()),
-            ..RepositoryRequest::default()
+        let onto: Vec<String> = if named.is_empty() {
+            r.default_branch.iter().cloned().collect()
+        } else {
+            branches_of(row, &named, inputs.scanned, &mut skipped)
         };
-        let settings = placement_refusal
-            .map(Err)
-            .unwrap_or(Ok(()))
-            .and_then(|()| match inputs.host_refusals.get(&url) {
-                Some(refusal) => Err(refusal.clone()),
-                None => Ok(()),
-            })
-            .and_then(|()| {
-                NewUrl::parse(&url)
-                    .and_then(|url| RepositorySettings::create(url, &form, inputs.credentials))
-                    .map_err(|refused| refused.to_string())
-            });
-        let settings = match settings {
-            Ok(settings) => settings,
-            Err(refusal) => {
-                refusals.push(ForgeRefusedImport {
+        for branch in onto {
+            let form = RepositoryRequest {
+                url: Some(url.clone()),
+                branch: Some(branch.clone()),
+                name: target_name(r, &branch, !named.is_empty()),
+                required_agent_label: request.required_agent_label.clone(),
+                ssh_key_id: choice.ssh_key.map(|id| id.to_string()),
+                https_token_id: choice.https_token.map(|id| id.to_string()),
+                ..RepositoryRequest::default()
+            };
+            let settings = placement_refusal
+                .clone()
+                .map(Err)
+                .unwrap_or(Ok(()))
+                .and_then(|()| match inputs.host_refusals.get(&url) {
+                    Some(refusal) => Err(refusal.clone()),
+                    None => Ok(()),
+                })
+                .and_then(|()| {
+                    NewUrl::parse(&url)
+                        .and_then(|url| RepositorySettings::create(url, &form, inputs.credentials))
+                        .map_err(|refused| refused.to_string())
+                });
+            let settings = match settings {
+                Ok(settings) => settings,
+                Err(refusal) => {
+                    refusals.push(ForgeRefusedImport {
+                        forge_id: r.forge_id.clone(),
+                        full_path: r.full_path.clone(),
+                        refusal,
+                    });
+                    break;
+                }
+            };
+            if !named.is_empty() {
+                hosts[use_at].3 += 1;
+            }
+            let warning = (choice.ssh_key.is_none() && choice.https_token.is_none())
+                .then(|| r.visibility.clone())
+                .and_then(|visibility| match visibility {
+                    Some(v) if v.eq_ignore_ascii_case("public") => None,
+                    Some(v) => Some(format!("This repository is {v} and is imported with no clone credential: its scans will fail with \"requires authentication\" unless it can be cloned anonymously.")),
+                    None => Some("The forge did not say whether this repository is public and is imported with no clone credential: its scans will fail with \"requires authentication\" unless it can be cloned anonymously.".to_owned()),
+                });
+            targets.push((
+                ForgePlannedTarget {
                     forge_id: r.forge_id.clone(),
                     full_path: r.full_path.clone(),
-                    refusal,
-                });
-                continue;
-            }
-        };
-        let warning = (choice.ssh_key.is_none() && choice.https_token.is_none())
-            .then(|| r.visibility.clone())
-            .and_then(|visibility| match visibility {
-                Some(v) if v.eq_ignore_ascii_case("public") => None,
-                Some(v) => Some(format!("This repository is {v} and is imported with no clone credential: its scans will fail with \"requires authentication\" unless it can be cloned anonymously.")),
-                None => Some("The forge did not say whether this repository is public and is imported with no clone credential: its scans will fail with \"requires authentication\" unless it can be cloned anonymously.".to_owned()),
-            });
-        targets.push((
-            ForgePlannedTarget {
-                forge_id: r.forge_id.clone(),
-                full_path: r.full_path.clone(),
-                url: settings.url.clone(),
-                branch: settings.branch.clone(),
-                credential,
-                solution: placement.solution.clone(),
-                project: placement.project.clone(),
-                visible_to: String::new(),
-                first_scan_not_before: None,
-                warning,
-            },
-            settings,
-        ));
+                    url: settings.url.clone(),
+                    branch: settings.branch.clone(),
+                    credential: credential.clone(),
+                    solution: placement.solution.clone(),
+                    project: placement.project.clone(),
+                    visible_to: String::new(),
+                    first_scan_not_before: None,
+                    warning,
+                },
+                settings,
+            ));
+        }
     }
 
     // The solutions and projects, each once, compared case aside, each found existing or not.
@@ -1505,6 +1674,7 @@ pub fn plan(inputs: &PlanInputs<'_>, request: &ImportRequest) -> Result<Plan, Fo
             projects,
             credentials: hosts
                 .into_iter()
+                .filter(|(.., count)| named.is_empty() || *count > 0)
                 .map(
                     |(host, choice, credential, repositories)| ForgeHostCredential {
                         host,
@@ -1526,7 +1696,148 @@ pub fn plan(inputs: &PlanInputs<'_>, request: &ImportRequest) -> Result<Plan, Fo
         },
         targets: planned,
         spacing,
+        per_branch: !named.is_empty(),
     })
+}
+
+/// The targets whose branch an import naming branches compares with: those filing the selected repositories,
+/// by identity or by an earlier import. Empty when the request names no branch — nothing is read then.
+#[must_use]
+pub fn targets_to_read(rows: &[Row], request: &ImportRequest) -> Vec<i64> {
+    if request.branches.as_deref().is_none_or(<[String]>::is_empty) {
+        return Vec::new();
+    }
+    let wanted: HashSet<&str> = request
+        .forge_ids
+        .iter()
+        .flatten()
+        .map(|id| java_trim(id))
+        .collect();
+    rows.iter()
+        .filter(|row| wanted.contains(row.repository.forge_id.as_str()))
+        .flat_map(|row| row.present_as.iter().chain(&row.imported_targets).copied())
+        .collect::<BTreeSet<i64>>()
+        .into_iter()
+        .collect()
+}
+
+/// The branches a request names, distinct and in its order: `default` (case aside) or a tracked name; empty when
+/// it names none, which is the import of one target on the default branch.
+fn requested_branches(
+    raw: Option<&[String]>,
+    tracked: &TrackedBranches,
+) -> Result<Vec<String>, FormRefusal> {
+    let mut names: Vec<String> = Vec::new();
+    for value in raw.unwrap_or_default() {
+        let name = java_trim(value);
+        let name = if name.eq_ignore_ascii_case(DEFAULT_WORD) {
+            DEFAULT_WORD
+        } else if tracked.contains(name) {
+            name
+        } else {
+            return refused(format!(
+                "\"{}\" is not a branch an import can name: {DEFAULT_WORD}, or one of the branches discoveries read — {}.",
+                name.chars().take(60).collect::<String>(),
+                tracked.names().join(", ")
+            ));
+        };
+        if !names.iter().any(|n| n == name) {
+            names.push(name.to_owned());
+        }
+    }
+    Ok(names)
+}
+
+/// The branches of one repository to create a target on, each requested one judged apart — the rest skipped into
+/// `skipped` with its reason and its branch. `default` and the default branch named are one branch.
+fn branches_of(
+    row: &Row,
+    requested: &[String],
+    scanned: &HashMap<i64, Option<String>>,
+    skipped: &mut Vec<ForgeSkippedImport>,
+) -> Vec<String> {
+    let r = &row.repository;
+    let presence = row.branches();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut onto: Vec<String> = Vec::new();
+    for wanted in requested {
+        let branch = if wanted == DEFAULT_WORD {
+            r.default_branch.clone()
+        } else {
+            Some(wanted.clone())
+        };
+        let Some(branch) = branch else {
+            skipped.push(ForgeSkippedImport {
+                forge_id: r.forge_id.clone(),
+                full_path: r.full_path.clone(),
+                reason: ImportSkip::NoDefaultBranch,
+                repository_ids: Vec::new(),
+                branch: Some(DEFAULT_WORD.to_owned()),
+            });
+            continue;
+        };
+        if !seen.insert(branch.clone()) {
+            continue;
+        }
+        let mut skip = match presence.of(&branch) {
+            Answer::Absent => Some((ImportSkip::BranchAbsent, Vec::new())),
+            Answer::Unknown => Some((ImportSkip::BranchUnknown, Vec::new())),
+            Answer::Present => None,
+        };
+        if skip.is_none() {
+            let imported = scanning(&row.imported_targets, &branch, r, scanned);
+            let present = scanning(&row.present_as, &branch, r, scanned);
+            if !imported.is_empty() {
+                skip = Some((ImportSkip::AlreadyImported, imported));
+            } else if !present.is_empty() {
+                skip = Some((ImportSkip::AlreadyPresent, present));
+            }
+        }
+        match skip {
+            Some((reason, repository_ids)) => skipped.push(ForgeSkippedImport {
+                forge_id: r.forge_id.clone(),
+                full_path: r.full_path.clone(),
+                reason,
+                repository_ids,
+                branch: Some(branch),
+            }),
+            None => onto.push(branch),
+        }
+    }
+    onto
+}
+
+/// Those of the targets that scan `branch`: by name, or by naming none when it is the default branch.
+fn scanning(
+    ids: &[i64],
+    branch: &str,
+    repository: &ForgeRepositoryView,
+    scanned: &HashMap<i64, Option<String>>,
+) -> Vec<i64> {
+    ids.iter()
+        .copied()
+        .filter(|id| {
+            scanned.get(id).is_some_and(|scans| {
+                scans.as_deref().or(repository.default_branch.as_deref()) == Some(branch)
+            })
+        })
+        .collect()
+}
+
+/// A new target's name: the repository's full path — with its branch beside it for a branch other than the
+/// default when the import names branches, so that a project's two targets of one repository read apart.
+/// `None`, leaving the name to the URL, past the column's width.
+fn target_name(
+    repository: &ForgeRepositoryView,
+    branch: &str,
+    branches_named: bool,
+) -> Option<String> {
+    let name = if !branches_named || repository.default_branch.as_deref() == Some(branch) {
+        repository.full_path.clone()
+    } else {
+        format!("{} ({branch})", repository.full_path)
+    };
+    (name.encode_utf16().count() <= TARGET_NAME_LENGTH).then_some(name)
 }
 
 /// The credentials the request chose, by host: each host once, one credential each, a token only for its
@@ -1784,5 +2095,336 @@ mod tests {
             .is_err()
         );
         assert_eq!(thousands(20_000), "20,000");
+    }
+
+    fn view(
+        forge_id: &str,
+        path: &str,
+        asked: Option<&str>,
+        found: Option<&[&str]>,
+    ) -> ForgeRepositoryView {
+        let at = Instant::utc(2026, 5, 1, 0, 0, 0).expect("instant");
+        ForgeRepositoryView {
+            id: 1,
+            connection_id: Uuid::nil(),
+            forge_id: forge_id.into(),
+            full_path: path.into(),
+            namespace_path: "acme".into(),
+            personal: false,
+            name: path.rsplit('/').next().unwrap_or(path).into(),
+            default_branch: Some("main".into()),
+            archived: Some(false),
+            fork: Some(false),
+            visibility: Some("public".into()),
+            last_activity_at: Some(at),
+            language: None,
+            tracked_branches: found.map(|names| names.iter().map(|n| (*n).to_owned()).collect()),
+            branches_asked: asked.map(str::to_owned),
+            branches_read_activity_at: None,
+            size_bytes: None,
+            http_url: Some(format!("https://git.example.org/{path}.git")),
+            ssh_url: None,
+            web_url: None,
+            first_seen_by: 1,
+            first_seen_at: at,
+            last_seen_by: 1,
+            last_seen_at: at,
+            changed_by: None,
+            change_summary: None,
+            gone_by: None,
+            gone_at: None,
+        }
+    }
+
+    const ASKED: &str = "develop,main,master";
+
+    #[test]
+    fn the_branch_filter_keeps_any_one_name_present_and_counts_the_unsaid_apart() {
+        let tracked = TrackedBranches::default();
+        let listed = vec![
+            view("1", "acme/both", Some(ASKED), Some(&["develop", "main"])),
+            view("2", "acme/main-only", Some(ASKED), Some(&["main"])),
+            view("3", "acme/unread", None, None),
+        ];
+        let rows = rows(ForgeKind::Gitlab, listed, &HashMap::new(), &HashMap::new());
+        let now = Instant::utc(2026, 6, 1, 0, 0, 0).expect("instant");
+        let filtered = |names: &[&str]| {
+            let filter = SelectionFilter::parse(
+                &SelectionFilters {
+                    branches: Some(names.iter().map(|n| (*n).to_owned()).collect()),
+                    ..SelectionFilters::default()
+                },
+                &tracked,
+            )
+            .expect("filter");
+            candidates(
+                7,
+                &rows,
+                &filter,
+                &tracked,
+                ListWindow::with_default(None, None, 100).expect("window"),
+                now,
+            )
+        };
+        let develop = filtered(&["develop"]);
+        let paths: Vec<&str> = develop
+            .items
+            .iter()
+            .map(|c| c.repository.full_path.as_str())
+            .collect();
+        assert_eq!(paths, ["acme/both"]);
+        assert_eq!(
+            develop.unjudged.get(&Judged::Branch),
+            Some(&1),
+            "the unread one, counted apart"
+        );
+        let either = filtered(&["develop", "master"]);
+        assert_eq!(either.total, 1);
+        // The default branch needs no reading: the unread repository has `main`.
+        let main = filtered(&["main"]);
+        assert_eq!(main.total, 3);
+        assert_eq!(main.unjudged.get(&Judged::Branch), None);
+        assert_eq!(main.tracked_branches, ["main", "master", "develop"]);
+        // A name the installation does not track is refused, not matched against nothing.
+        let untracked = SelectionFilter::parse(
+            &SelectionFilters {
+                branches: Some(vec!["trunk".into()]),
+                ..SelectionFilters::default()
+            },
+            &tracked,
+        )
+        .expect_err("refused");
+        assert!(
+            untracked.0.contains("is not a tracked branch"),
+            "{}",
+            untracked.0
+        );
+        assert!(
+            SelectionFilter::parse(
+                &SelectionFilters {
+                    branches: Some(vec!["a,b".into()]),
+                    ..SelectionFilters::default()
+                },
+                &tracked,
+            )
+            .is_err()
+        );
+    }
+
+    fn inputs<'a>(
+        rows: &'a [Row],
+        estate: &'a PlanEstate,
+        credentials: &'a CredentialChoices,
+        refusals: &'a HashMap<String, String>,
+        tracked: &'a TrackedBranches,
+        scanned: &'a HashMap<i64, Option<String>>,
+    ) -> PlanInputs<'a> {
+        PlanInputs {
+            connection_id: Uuid::nil(),
+            discovery_id: 7,
+            kind: ForgeKind::Gitlab,
+            base_url: "https://git.example.org",
+            rows,
+            credentials,
+            estate,
+            host_refusals: refusals,
+            tracked,
+            scanned,
+            now: Instant::utc(2026, 6, 1, 0, 0, 0).expect("instant"),
+        }
+    }
+
+    #[test]
+    fn an_import_naming_branches_makes_one_target_per_branch_seen() {
+        let tracked = TrackedBranches::default();
+        let (estate, credentials, refusals) = (
+            PlanEstate::default(),
+            CredentialChoices::default(),
+            HashMap::new(),
+        );
+        let mut imported = HashMap::new();
+        // `acme/web` was imported once, on its default branch, as target 40.
+        imported.insert("2".to_owned(), vec![40]);
+        let rows = rows(
+            ForgeKind::Gitlab,
+            vec![
+                view("1", "acme/api", Some(ASKED), Some(&["develop", "main"])),
+                view("2", "acme/web", Some(ASKED), Some(&["develop", "main"])),
+                view("3", "acme/unread", None, None),
+            ],
+            &imported,
+            &HashMap::new(),
+        );
+        let scanned: HashMap<i64, Option<String>> = [(40, None)].into();
+        let request = ImportRequest {
+            forge_ids: Some(vec!["1".into(), "2".into(), "3".into()]),
+            branches: Some(vec![
+                "Default".into(),
+                "develop".into(),
+                "master".into(),
+                "main".into(),
+            ]),
+            ..ImportRequest::default()
+        };
+        assert_eq!(targets_to_read(&rows, &request), [40]);
+        let planned = plan(
+            &inputs(&rows, &estate, &credentials, &refusals, &tracked, &scanned),
+            &request,
+        )
+        .expect("planned");
+        assert!(planned.per_branch);
+        let made: Vec<(&str, &str, Option<&str>)> = planned
+            .targets
+            .iter()
+            .map(|t| {
+                (
+                    t.view.full_path.as_str(),
+                    t.view.branch.as_str(),
+                    t.settings.name.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            made,
+            [
+                ("acme/api", "main", Some("acme/api")),
+                ("acme/api", "develop", Some("acme/api (develop)")),
+                ("acme/unread", "main", Some("acme/unread")),
+                ("acme/web", "develop", Some("acme/web (develop)")),
+            ]
+        );
+        let skips: Vec<(&str, ImportSkip, Option<&str>, &[i64])> = planned
+            .preview
+            .skipped
+            .iter()
+            .map(|s| {
+                (
+                    s.full_path.as_str(),
+                    s.reason,
+                    s.branch.as_deref(),
+                    s.repository_ids.as_slice(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            skips,
+            [
+                (
+                    "acme/api",
+                    ImportSkip::BranchAbsent,
+                    Some("master"),
+                    &[][..]
+                ),
+                (
+                    "acme/unread",
+                    ImportSkip::BranchUnknown,
+                    Some("develop"),
+                    &[][..]
+                ),
+                (
+                    "acme/unread",
+                    ImportSkip::BranchUnknown,
+                    Some("master"),
+                    &[][..]
+                ),
+                (
+                    "acme/web",
+                    ImportSkip::AlreadyImported,
+                    Some("main"),
+                    &[40][..]
+                ),
+                (
+                    "acme/web",
+                    ImportSkip::BranchAbsent,
+                    Some("master"),
+                    &[][..]
+                ),
+            ]
+        );
+        assert_eq!(
+            planned.preview.credentials[0].repositories, 4,
+            "one per target"
+        );
+        assert!(planned.creations().contains("repository 1 on develop"));
+
+        // `default` alone still judges each branch apart; without branches, the repository is judged whole.
+        let whole = plan(
+            &inputs(
+                &rows,
+                &estate,
+                &credentials,
+                &refusals,
+                &tracked,
+                &HashMap::new(),
+            ),
+            &ImportRequest {
+                forge_ids: Some(vec!["2".into()]),
+                ..ImportRequest::default()
+            },
+        )
+        .expect("planned");
+        assert!(!whole.per_branch);
+        assert!(whole.targets.is_empty());
+        assert_eq!(whole.preview.skipped[0].reason, ImportSkip::AlreadyImported);
+        assert_eq!(whole.preview.skipped[0].branch, None);
+
+        let refused = plan(
+            &inputs(&rows, &estate, &credentials, &refusals, &tracked, &scanned),
+            &ImportRequest {
+                forge_ids: Some(vec!["1".into()]),
+                branches: Some(vec!["trunk".into()]),
+                ..ImportRequest::default()
+            },
+        )
+        .expect_err("trunk is not tracked");
+        assert!(
+            refused.0.contains("is not a branch an import can name"),
+            "{}",
+            refused.0
+        );
+    }
+
+    #[test]
+    fn a_target_present_by_identity_on_another_branch_leaves_this_one_to_import() {
+        let tracked = TrackedBranches::default();
+        let (estate, credentials, refusals) = (
+            PlanEstate::default(),
+            CredentialChoices::default(),
+            HashMap::new(),
+        );
+        let identity =
+            repository_url::identity("https://git.example.org/acme/api.git").expect("identity");
+        let present: HashMap<String, Vec<i64>> = [(identity, vec![50])].into();
+        let rows = rows(
+            ForgeKind::Gitlab,
+            vec![view(
+                "1",
+                "acme/api",
+                Some(ASKED),
+                Some(&["develop", "main"]),
+            )],
+            &HashMap::new(),
+            &present,
+        );
+        // Target 50, filed by hand, scans `develop`.
+        let scanned: HashMap<i64, Option<String>> = [(50, Some("develop".to_owned()))].into();
+        let plan = plan(
+            &inputs(&rows, &estate, &credentials, &refusals, &tracked, &scanned),
+            &ImportRequest {
+                forge_ids: Some(vec!["1".into()]),
+                branches: Some(vec!["default".into(), "develop".into()]),
+                ..ImportRequest::default()
+            },
+        )
+        .expect("planned");
+        let made: Vec<&str> = plan
+            .targets
+            .iter()
+            .map(|t| t.view.branch.as_str())
+            .collect();
+        assert_eq!(made, ["main"]);
+        assert_eq!(plan.preview.skipped[0].reason, ImportSkip::AlreadyPresent);
+        assert_eq!(plan.preview.skipped[0].repository_ids, [50]);
+        assert_eq!(plan.preview.skipped[0].branch.as_deref(), Some("develop"));
     }
 }

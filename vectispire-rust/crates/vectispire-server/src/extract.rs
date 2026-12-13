@@ -65,6 +65,51 @@ impl<S: Send + Sync, T: DeserializeOwned> FromRequestParts<S> for Params<T> {
     }
 }
 
+/// The parameters of a query struct a client may give as a list — repeated (`?branches=main&branches=develop`) or
+/// comma-separated (`?branches=main,develop`), as Spring binds a `List<String>`. Each is read as one text, its
+/// values joined by commas, for the route to split.
+pub trait ListedParams {
+    const LISTS: &'static [&'static str];
+}
+
+/// A query string whose [`ListedParams`] may be repeated; any other parameter given twice is still a 400.
+#[derive(Debug)]
+pub struct ListParams<T>(pub T);
+
+impl<S: Send + Sync, T: DeserializeOwned + ListedParams> FromRequestParts<S> for ListParams<T> {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        let unreadable = |reason: String| {
+            ApiError::bad_request(format!("The query string could not be read: {reason}"))
+        };
+        let mut kept: Vec<String> = Vec::new();
+        let mut lists: Vec<(&str, Vec<&str>)> = Vec::new();
+        for pair in parts.uri.query().unwrap_or_default().split('&') {
+            if pair.is_empty() {
+                continue;
+            }
+            let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+            match T::LISTS.iter().find(|listed| **listed == key) {
+                Some(listed) => match lists.iter_mut().find(|(k, _)| k == listed) {
+                    Some((_, values)) => values.push(value),
+                    None => lists.push((listed, vec![value])),
+                },
+                None => kept.push(pair.to_owned()),
+            }
+        }
+        for (key, values) in lists {
+            kept.push(format!("{key}={}", values.join("%2C")));
+        }
+        let uri: axum::http::Uri = format!("/?{}", kept.join("&"))
+            .parse()
+            .map_err(|e: axum::http::uri::InvalidUri| unreadable(e.to_string()))?;
+        Query::<T>::try_from_uri(&uri)
+            .map(|Query(value)| Self(value))
+            .map_err(|rejection| unreadable(rejection.body_text()))
+    }
+}
+
 /// A body read as bytes, as a signature covers it, under a ceiling of `LIMIT` bytes — the same number
 /// the route's `DefaultBodyLimit` sets. Past it, the 413 problem Java's `RequestBodyLimitFilter`
 /// answers, naming the ceiling, rather than axum's plain text.

@@ -29,6 +29,8 @@ use vectispire_storage::{Database, java_schema, mfa, migrate, owasp, users};
 
 pub const PASSWORD: &str = "a long enough passphrase";
 pub const TOTP_SECRET: &str = "JBSWY3DPEHPK3PXP";
+/// The forge connection a discovery listed `acme/api` under, imported as two targets (Java V103/V104).
+pub const FORGE_CONNECTION: &str = "4a7f8f3e-2f1c-4c55-9d39-5b8e1f0c0a01";
 const PEM: &str = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----";
 
 pub fn now() -> Instant {
@@ -154,6 +156,8 @@ pub struct Installation {
     pub highest_account: i64,
     pub version: u32,
     pub reopenings_since: Option<Instant>,
+    /// The targets of `acme/api`, one per branch: `main`, then `develop`.
+    pub forge_targets: [i64; 2],
 }
 
 /// A Java database on the server `url` names, filled across the main modules.
@@ -317,6 +321,44 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
     .await
     .expect("outbox");
 
+    // A discovered repository with the branches its reading found (V103), and the one per-branch import V104
+    // allowed: two targets linked to one forge repository.
+    fixtures::execute(
+        &db,
+        &format!(
+            "insert into t_forge_repository (connection_id, forge_id, full_path, namespace_path, personal, name, default_branch,
+                    last_activity_at, http_url, first_seen_by, first_seen_at, last_seen_by, last_seen_at,
+                    tracked_branches, branches_asked, branches_read_activity_at)
+             values ('{FORGE_CONNECTION}', '42', 'acme/api', 'acme', false, 'api', 'main', '2026-07-30 08:00:00',
+                     'https://git.example.org/acme/api.git', 1, '2026-08-01 10:00:00', 1, '2026-08-01 10:00:00',
+                     'develop,main', 'develop,main,master', '2026-07-30 08:00:00')"
+        ),
+    )
+    .await
+    .expect("a discovered repository");
+    let mut forge_targets = [0; 2];
+    for (at, branch) in ["main", "develop"].into_iter().enumerate() {
+        let target = fixtures::repository(&db, "https://git.example.org/acme/api.git", "acme/api")
+            .await
+            .expect("a target of acme/api");
+        fixtures::execute(
+            &db,
+            &format!("update t_repository set branch = '{branch}' where id = {target}"),
+        )
+        .await
+        .expect("its branch");
+        fixtures::execute(
+            &db,
+            &format!(
+                "insert into t_forge_import_link (repository_id, connection_id, forge_id, discovery_id, imported_at, imported_by)
+                 values ({target}, '{FORGE_CONNECTION}', '42', 1, '2026-08-01 10:00:00', 'admin')"
+            ),
+        )
+        .await
+        .expect("its provenance");
+        forge_targets[at] = target;
+    }
+
     let installed = java_schema::installed(&db).await.expect("a Java database");
     Installation {
         url: fixtures::database_url(url, name).expect("url"),
@@ -329,6 +371,7 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
         highest_account: mfa_account,
         version: installed.version,
         reopenings_since: installed.reopenings_recorded_since,
+        forge_targets,
     }
 }
 
@@ -499,6 +542,36 @@ pub async fn assert_converted(source: &Installation, target: &Database) {
             .await
             .expect("outbox"),
         1
+    );
+
+    // The branches a discovery read, and the one target per branch, as Rust reads them.
+    let connection = uuid::Uuid::parse_str(FORGE_CONNECTION).expect("uuid");
+    let discovered = vectispire_storage::forges::listed_by(target, connection, 1)
+        .await
+        .expect("the snapshot");
+    assert_eq!(discovered.len(), 1);
+    assert_eq!(
+        discovered[0].tracked_branches,
+        Some(vec!["develop".to_owned(), "main".to_owned()])
+    );
+    assert_eq!(
+        discovered[0].branches_asked.as_deref(),
+        Some("develop,main,master")
+    );
+    assert_eq!(
+        discovered[0].branches_read_activity_at,
+        Instant::utc(2026, 7, 30, 8, 0, 0)
+    );
+    let links = vectispire_storage::forges::import_links(target, connection)
+        .await
+        .expect("the links");
+    assert_eq!(links.get("42"), Some(&source.forge_targets.to_vec()));
+    let scanned = vectispire_storage::forges::target_branches(target, &source.forge_targets)
+        .await
+        .expect("their branches");
+    assert_eq!(
+        scanned.get(&source.forge_targets[1]),
+        Some(&Some("develop".to_owned()))
     );
 
     // The next account takes a number after the copied ones.

@@ -5409,6 +5409,21 @@
             }
           },
           {
+            "name": "branches",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "string"
+              },
+              "description": "Tracked branch names, repeated or comma-separated: repositories having any one of them."
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -23433,7 +23448,16 @@
               "integer",
               "null"
             ],
-            "format": "int64"
+            "format": "int64",
+            "description": "The first target an import from this connection made of it."
+          },
+          "importedTargets": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Every target the imports from this connection made of it, one per branch imported."
           },
           "selectable": {
             "type": "boolean"
@@ -23469,6 +23493,7 @@
           "repository",
           "presentAs",
           "importedAs",
+          "importedTargets",
           "selectable",
           "notSelectable",
           "offered",
@@ -23524,6 +23549,11 @@
                 "format": "uint",
                 "minimum": 0
               },
+              "branch": {
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
               "fork": {
                 "type": "integer",
                 "format": "uint",
@@ -23540,6 +23570,13 @@
                 "minimum": 0
               }
             }
+          },
+          "trackedBranches": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The branch names discoveries read on this installation, which the branch filter and an import's\n`branches` may name."
           }
         },
         "required": [
@@ -23549,7 +23586,8 @@
           "limit",
           "offset",
           "listed",
-          "unjudged"
+          "unjudged",
+          "trackedBranches"
         ],
         "description": "One page of the table."
       },
@@ -24205,6 +24243,10 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "branch": {
+            "type": "string",
+            "description": "The branch the target scans."
           }
         },
         "required": [
@@ -24215,7 +24257,8 @@
           "solution",
           "project",
           "firstScanId",
-          "firstScanNotBefore"
+          "firstScanNotBefore",
+          "branch"
         ],
         "description": "One target an import created."
       },
@@ -24413,6 +24456,16 @@
               "null"
             ]
           },
+          "trackedBranches": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Which of the tracked branches the last reading found, sorted; empty when it found none of them, `None`\nwhen the forge did not answer for every one or they were never read — unknown, never none. The default\nbranch is present whatever this says."
+          },
           "sizeBytes": {
             "type": [
               "integer",
@@ -24496,6 +24549,7 @@
           "visibility",
           "lastActivityAt",
           "language",
+          "trackedBranches",
           "sizeBytes",
           "httpUrl",
           "sshUrl",
@@ -24562,13 +24616,21 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The branch skipped, when the import named branches and judged this one apart; `None` when the whole\nrepository is skipped."
           }
         },
         "required": [
           "forgeId",
           "fullPath",
           "reason",
-          "repositoryIds"
+          "repositoryIds",
+          "branch"
         ],
         "description": "A repository asked for and not imported, and why."
       },
@@ -25408,18 +25470,43 @@
               "null"
             ],
             "default": null
+          },
+          "branches": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The branches to import of each repository, one target per branch: `default` for its default branch\nwhatever it is called, or a tracked name; one it does not have is skipped `branch_absent`, one the forge\ndid not say `branch_unknown`. Absent or empty: one target on the default branch, the repository judged\nwhole, as before branches could be named.",
+            "default": null
           }
         },
         "description": "What a preview and an import are given — the same body for both."
       },
       "ImportSkip": {
-        "type": "string",
-        "enum": [
-          "already_imported",
-          "already_present",
-          "no_default_branch",
-          "no_clone_url",
-          "duplicate_in_selection"
+        "oneOf": [
+          {
+            "type": "string",
+            "enum": [
+              "already_imported",
+              "already_present",
+              "no_default_branch",
+              "no_clone_url",
+              "duplicate_in_selection"
+            ]
+          },
+          {
+            "type": "string",
+            "const": "branch_absent",
+            "description": "An import asked for a tracked branch the discovery read as absent from this repository: no target on a\nbranch nobody saw."
+          },
+          {
+            "type": "string",
+            "const": "branch_unknown",
+            "description": "An import asked for a tracked branch the forge did not say whether this repository has — a token that\nmay not read its branches, an error, a discovery that has not asked yet. Unknown is neither absent nor\npresent: no target is created on it until a discovery has seen it."
+          }
         ],
         "description": "Why a discovered repository is not offered, or not imported, as a new target."
       },
@@ -34048,6 +34135,17 @@
               "string",
               "null"
             ],
+            "default": null
+          },
+          "branches": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Tracked branch names: only repositories having any one of them — not all: \"has master or develop\" is the\nquestion a person importing both asks. A repository whose branches the forge did not say is left out and\ncounted unjudged, unless one of the names is its default branch, which needs no reading.",
             "default": null
           }
         },

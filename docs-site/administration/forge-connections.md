@@ -284,6 +284,17 @@ Reporter, no language when the language request is refused, no default branch fo
 *fork* only when GitLab names the source project (it names it only when the token can read it). A repository
 in a user's own namespace is listed and flagged `personal`: the selection will offer it unticked.
 
+**Tracked branches.** Besides the default branch, a discovery asks the forge whether each repository holds the
+branches the installation tracks — `main`, `master` and `develop` unless
+`VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES` names others (comma-separated, at most ten; blank tracks none) — one
+request per repository and branch (GitLab `GET /projects/:id/repository/branches/:branch`, GitHub
+`GET /repos/:owner/:repo/branches/:branch`). A 200 is *present*, a 404 *absent*; any other answer leaves the
+branch **unknown**, never absent. A repository is asked again only when it is new, when its last activity or its
+default branch moved, or when the tracked list changed since it was read; the others keep their answer. A rate
+limit, the run's deadline or a forge that stops answering ends **the reading of branches, not the run**: the run
+completes, its detail says how many repositories were not read, and the next discovery asks them. The table shows
+the branches present, the default one starred (`main ★, develop`), and `+ unknown` when one was not answered.
+
 **Its states.**
 
 | State | Meaning |
@@ -354,7 +365,9 @@ listed whole, and nothing is inferred from what it did not reach.
 **Filters**: `archived` and `forks` (`hide` by default, `show`, `only`), `inactiveDays` (hides a last activity
 older than that), `language`, `visibility`, `namespace` (that group and everything below it), `path` (a pattern —
 `acme/payments/*`, `*` any run of characters, `?` one — or, without either, a search), `personal` and `present`
-(`show` by default, `hide`, `only`). **A filter never judges what GitLab did not say**: one that hides keeps a
+(`show` by default, `hide`, `only`), and `branches` — tracked branch names, repeated or comma-separated, at most
+ten: a repository passes when it holds **any one** of them, and one whose answer is unknown for them is left out and
+counted under `branch` in `unjudged`. **A filter never judges what GitLab did not say**: one that hides keeps a
 repository it cannot judge, one that requires leaves it out, and `unjudged` counts them per filter — GitLab
 names a fork's source only when the token can read it, so most repositories have no fork flag at all, and
 hiding them would hide most of the estate.
@@ -405,8 +418,13 @@ host, the default schedule and the first scans.
   credential of that host is proposed for it: the listing is the forge's answer, and it decides neither where
   Vectispire clones nor which host's token goes there. A GitLab whose SSH clones go through a host of their own
   imports over HTTPS; add such a repository by hand to clone it over SSH.
-- **Branch**: the forge's default branch at the discovery. A later change of default branch shows as *changed* in the
-  next discovery; the target is not altered.
+- **Branch** (`branches`, optional): **one target per branch**. Without it, or with the word `default` alone, each
+  repository is imported on the forge's default branch at the discovery. Naming tracked branches — `default` among
+  them or not — imports each repository on every one of them it holds: a branch the discovery found absent is
+  skipped `branch_absent`, one it could not answer `branch_unknown`, each skip naming its branch. A target that
+  already scans that repository on that branch is skipped as `already_present` or `already_imported`; one on
+  another branch does not stand in for it. A target on a branch other than the default is named `path (branch)`.
+  A later change of default branch shows as *changed* in the next discovery; the target is not altered.
 - **Schedule**: none of its own, so the installation's default applies — and each new target takes it **at its own
   slot in the coming week**, not all of them at the next tick.
 - **First scan**: off by default. With `firstScan`, each new target's first scan is queued and held back so that
@@ -418,8 +436,10 @@ host, the default schedule and the first scans.
 The result lists what was created — each target's id, URL, solution, project and first scan — and what was
 skipped. The connection's `importedTargets` counts the targets imported through it that still exist.
 
-**Provenance.** Each imported target is linked to its connection and the forge's id. Deleting the target deletes the
-link — the repository is offered again; deleting the connection deletes every link and no target.
+**Provenance.** Each imported target is linked to its connection and the forge's id — one link per target, so a
+repository imported on two branches has two. Deleting the target deletes its link — the repository is offered again
+on that branch; deleting the connection deletes every link and no target. The conversion of a Vectispire 1.x
+database (`vectispire migrate`) carries the branches each discovery read and every per-branch link.
 
 ## Change reviews: what the checklists ask the forge
 
@@ -428,7 +448,8 @@ A checklist line bound to a [`change_review` rule](checklist-templates.md#change
 imported the repository, or one whose discovery listed a repository with the same URL. Nobody asks for
 it on screen: an hourly maintenance turn reads the repositories and branches such lines ask about, each
 again once its reading is six hours old, as far back as the widest window bound to it, and keeps what it
-read for the line. A checklist read on screen calls no forge.
+read for the line. A checklist read on screen calls no forge. A line that names no branch reads **the branch its
+target scans**, so a repository imported on `main` and on `develop` is read on each.
 
 | Forge | Requests, per repository and branch | Token |
 |---|---|---|

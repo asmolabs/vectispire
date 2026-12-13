@@ -2085,6 +2085,9 @@ async fn change_review_lines_are_read_from_the_forge_by_the_hourly_turn() {
             t if t.starts_with("/api/v4/projects/43/merge_requests?state=merged&target_branch=trunk&updated_after=") => {
                 Answer::json(200, mr43.clone())
             }
+            t if t.starts_with("/api/v4/projects/42/merge_requests?state=merged&target_branch=develop&updated_after=") => {
+                Answer::json(200, json!([]))
+            }
             "/api/v4/projects/42/merge_requests/5/approvals" => approved(&[8]),
             "/api/v4/projects/42/merge_requests/4/approvals" => approved(&[7, 9]),
             "/api/v4/projects/43/merge_requests/2/approvals" => approved(&[7]),
@@ -2139,8 +2142,15 @@ async fn change_review_lines_are_read_from_the_forge_by_the_hourly_turn() {
     )
     .await
     .expect("import link");
-    // The discovery listed acme/web with this clone URL: the same repository, by its identity.
+    // The discovery listed acme/web with this clone URL: the same repository, by its identity — scanned on its
+    // default branch, trunk, which is the branch a line naming none reads.
     let by_url = repository("https://git.example.org/acme/web.git").await;
+    fixtures::execute(
+        &app.db,
+        &format!("update t_repository set branch = 'trunk' where id = {by_url}"),
+    )
+    .await
+    .expect("on trunk");
 
     let base = format!("/api/v1/projects/{project}/checklists");
     let opened = app
@@ -2215,7 +2225,7 @@ async fn change_review_lines_are_read_from_the_forge_by_the_hourly_turn() {
             .evidence
             .as_deref()
             .is_some_and(|e| e.contains("\"branch\":\"trunk\"")),
-        "the default branch the forge names"
+        "the branch the target scans, the forge's default"
     );
 
     let requests = gitlab.requests().len();
@@ -2317,6 +2327,43 @@ async fn change_review_lines_are_read_from_the_forge_by_the_hourly_turn() {
         .collect();
     assert!(!left.contains(&by_url), "{left:?}");
     assert!(left.contains(&imported) && left.contains(&elsewhere));
+
+    // acme/app imported a second time, on `develop` (decision 0037 §5): the line names no branch, and the
+    // target is read on the branch it scans — never vouched for with the reviews of `main`.
+    let develop = repository("https://example.invalid/imported-develop.git").await;
+    fixtures::execute(
+        &app.db,
+        &format!("update t_repository set branch = 'develop' where id = {develop}"),
+    )
+    .await
+    .expect("on develop");
+    fixtures::execute(
+        &app.db,
+        &format!(
+            "insert into t_forge_import_link (repository_id, connection_id, forge_id, discovery_id, imported_at, imported_by)
+             values ({develop}, '{connection}', '42', 1, '2026-12-01 10:00:00', 'lead')"
+        ),
+    )
+    .await
+    .expect("a second target of acme/app");
+    assert_eq!(read_due(&app.state, &bounds).await, 1);
+    let on_develop = vectispire_storage::forge_reviews::all(&app.db)
+        .await
+        .expect("readings")
+        .into_iter()
+        .find(|r| r.repository_id == develop)
+        .expect("its reading");
+    assert_eq!(
+        on_develop.wanted_branch, "",
+        "keyed by the line's branch, none"
+    );
+    assert!(
+        on_develop
+            .evidence
+            .as_deref()
+            .is_some_and(|e| e.contains("\"branch\":\"develop\"")),
+        "{on_develop:?}"
+    );
 
     let jobs = vectispire_server::maintenance::spawn(&app.state);
     let names: Vec<&str> = jobs.iter().map(|job| job.name).collect();
