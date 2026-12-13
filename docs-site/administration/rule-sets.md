@@ -29,8 +29,9 @@ is on Vectispire redistributing them, not on you running them.
 
 ### From the upstream catalogue
 
-**Fetch from the upstream catalogue** clones `opengrep/opengrep-rules`, shows its licence and how many
-rule files each language holds, and stores the languages you choose as a set — not activated. Choose the
+**Fetch from the upstream catalogue** downloads `opengrep/opengrep-rules` at the head of `main` — through
+the same outbound door as every request this server makes, never a direct clone —, shows the commit, its
+licence and how many rule files each language holds, and stores the languages you choose as a set — not activated. Choose the
 languages you scan: every rule id becomes part of an issue's identity.
 
 ![Reading the upstream catalogue: the languages chosen, the note on the generic rules that duplicate gitleaks with the box to include them anyway, and the licence to accept.](../assets/screens/en/rule-catalogue-import.png)
@@ -62,6 +63,37 @@ goes ahead.
 For a script: `POST /api/v1/rule-sets/catalogue` takes `includeGitleaksDuplicates` (`false` when
 absent), and the preview's `gitleaksDuplicates` is the count it concerns, both groups together. A set
 holding them is named `… with gitleaks duplicates`.
+
+### Audit and low-confidence rules {#audit-and-low-confidence-rules}
+
+**They are left out by default, rule by rule — from an import and from an upload.** The rules' own metadata
+says how far to trust them: `subcategory: audit` points at a construct somebody should look at (a call to
+`exec`, a deserialiser, a template rendered without escaping), not at a flaw the rule has confirmed, and
+`confidence: LOW` is its author saying the match is often wrong. In the upstream catalogue they are about
+half of the rules, and they are what makes most SAST findings false positives.
+
+A file holding several rules is written back with the ones that remain, every kept line as written; a file
+left with none is dropped; a file laid out in a way Vectispire cannot cut safely is kept whole. A rule that
+declares neither field is kept: unknown is not low. No rule id changes.
+
+- **Import**: the preview counts them by language (`auditRules`, `lowConfidenceRules`, rules rather than
+  files), **Include the audit rules** and **Include the low-confidence rules** keep them, and a set holding
+  them is named `… with audit rules`, `… with low-confidence rules`. The rules that duplicate gitleaks come
+  in whole when asked for: every one of them declares `LOW`.
+- **Upload**: **Keep the audit and low-confidence rules** keeps them; otherwise the notice says how many
+  each filter left out.
+
+The audit entry of the import or the upload says, per filter, how many rules it left out or kept on request.
+Re-importing or re-uploading with the defaults is a new set; activating it is guarded like any other, its
+open issues counted by rule before the button goes ahead.
+
+For a script: `POST /api/v1/rule-sets/catalogue` and `POST /api/v1/rule-sets` take `includeAuditRules` and
+`includeLowConfidenceRules` (`false` when absent), and both answer `auditRulesLeftOut` and
+`lowConfidenceRulesLeftOut`.
+
+**An upstream that cannot be reached is said.** The preview and the import answer `502` with the reason —
+the address refused by the outbound policy, a status, a timeout, an archive that is not one, no licence —
+and nothing is stored.
 
 ## OWASP categories {#owasp-categories}
 

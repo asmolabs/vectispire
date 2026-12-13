@@ -52,6 +52,7 @@ pub mod reports;
 pub mod reseal;
 pub mod results;
 pub mod routes;
+pub mod rule_catalogue;
 pub mod scheduler;
 pub mod scim_auth;
 pub mod second_factor_reset;

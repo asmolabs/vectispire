@@ -119,7 +119,7 @@ pub use project_checklist::{
 pub use remediation::{CoverageNote, DebtSummary, DistributionTable, FixesTable, Remediation};
 pub use repositories::Repositories;
 pub use repository_apis::{DuplicateGroups, Duplicates, EndpointTable, RepositoryApisPage};
-pub use rule_sets::{RuleSetTable, RuleSets, coverage_line, impact_line};
+pub use rule_sets::{RuleSetTable, RuleSets, coverage_line, impact_line, uploaded_line};
 pub use sarif_sources::{DeclareSourceForm, SarifSources, SourceAction, SourceTable, usable_keys};
 pub use scan_evidence::{
     EvidenceDownload, EvidenceSave, ProvenanceCard, ScanEvidence, offers_evidence,

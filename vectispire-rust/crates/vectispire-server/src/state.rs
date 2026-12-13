@@ -117,6 +117,8 @@ pub struct Egress {
     /// Where CISA's KEV catalogue and FIRST's EPSS file are read from, and how far each may reach
     /// ([`crate::threat_feeds`]).
     pub threat_feeds: crate::threat_feeds::FeedSources,
+    /// The upstream rule catalogue and the preview it last answered ([`crate::rule_catalogue`]).
+    pub rule_catalogue: Arc<crate::rule_catalogue::RuleCatalogue>,
     /// The mail relay (`VECTISPIRE_MAIL_*`, [`crate::mail`]); `None`: no relay — no mail channel, nothing queued
     /// for one.
     pub mail: Option<Arc<crate::mail::Relay>>,
@@ -291,6 +293,7 @@ pub struct Builder {
     sign_in_bucket: crate::sign_in_bucket::SignInBucket,
     pipeline: Option<crate::pipeline::PipelineSettings>,
     threat_feeds: crate::threat_feeds::FeedSources,
+    rule_catalogue: crate::rule_catalogue::CatalogueSource,
     owasp_reports: crate::owasp::AfterScans,
     reports: crate::reports::Reports,
     worker: crate::worker::BuiltInWorker,
@@ -334,6 +337,7 @@ impl AppState {
             sign_in_bucket: crate::sign_in_bucket::SignInBucket::default(),
             pipeline: None,
             threat_feeds: crate::threat_feeds::FeedSources::default(),
+            rule_catalogue: crate::rule_catalogue::CatalogueSource::default(),
             owasp_reports: crate::owasp::AfterScans::default(),
             reports: crate::reports::Reports::default(),
             worker: crate::worker::BuiltInWorker::off(),
@@ -466,6 +470,12 @@ impl Builder {
     /// Where the threat feeds are read from — the deployment's mirrors, or a test's server.
     pub fn threat_feeds(mut self, sources: crate::threat_feeds::FeedSources) -> Self {
         self.threat_feeds = sources;
+        self
+    }
+
+    /// Where the rule catalogue's archive is read from — a test's server; a deployment keeps the upstream's.
+    pub fn rule_catalogue(mut self, source: crate::rule_catalogue::CatalogueSource) -> Self {
+        self.rule_catalogue = source;
         self
     }
 
@@ -608,6 +618,9 @@ impl Builder {
                     crate::prepare::end_of_life::EndOfLifeLookup::endoflife_date(),
                 ),
                 threat_feeds: self.threat_feeds,
+                rule_catalogue: Arc::new(crate::rule_catalogue::RuleCatalogue::new(
+                    self.rule_catalogue,
+                )),
                 mail: self.mail.map(Arc::new),
                 antivirus: self.antivirus,
             }),

@@ -22,6 +22,7 @@ use vectispire_domain::role::Role;
 use vectispire_kernel::instant::Instant;
 use vectispire_server::clock::Clock;
 use vectispire_server::outbound::{Outbound, OutboundSettings};
+use vectispire_server::rule_catalogue::CatalogueSource;
 use vectispire_server::{AppState, router};
 use vectispire_storage::fixtures;
 use vectispire_storage::{Database, settings, users};
@@ -75,6 +76,15 @@ impl App {
 
     /// An application whose clock stands at `at`.
     async fn at(name: &str, at: Instant) -> Self {
+        Self::built(name, at, None).await
+    }
+
+    /// An application reading the rule catalogue's archive from `source` — a server on this machine.
+    async fn reading_catalogue(name: &str, source: CatalogueSource) -> Self {
+        Self::built(name, now(), Some(source)).await
+    }
+
+    async fn built(name: &str, at: Instant, catalogue: Option<CatalogueSource>) -> Self {
         let url = std::env::var("VECTISPIRE_TEST_DB_URL")
             .expect("VECTISPIRE_TEST_DB_URL is not set: this suite runs against a real MySQL or PostgreSQL and fails without one");
         let db = fixtures::migrated_database(&url, &format!("vectispire_rust_config_{name}"))
@@ -88,6 +98,7 @@ impl App {
                 OutboundSettings::default(),
                 Arc::new(Loopback),
             ))
+            .rule_catalogue(catalogue.unwrap_or_default())
             .build()
             .expect("state");
         let router =
@@ -1247,7 +1258,7 @@ mod rule_set_routes {
     }
 
     #[tokio::test]
-    async fn coverage_reads_the_active_set_and_the_catalogue_fails_closed() {
+    async fn coverage_reads_the_active_set_and_the_catalogue_is_a_security_leads() {
         let app = App::new("rules_coverage").await;
         let ciso = app.token("ciso", Role::Ciso).await;
         let auditor = app.token("auditor", Role::Auditor).await;
@@ -1288,15 +1299,512 @@ mod rule_set_routes {
                 .status,
             StatusCode::FORBIDDEN
         );
-        assert_eq!(
-            app.get("/api/v1/rule-sets/catalogue", &ciso).await.status,
-            StatusCode::SERVICE_UNAVAILABLE
-        );
+        // A malformed request is refused before anything is fetched: this application has no upstream to reach.
         assert_eq!(
             app.post("/api/v1/rule-sets/catalogue", &ciso, json!({}))
                 .await
                 .status,
-            StatusCode::SERVICE_UNAVAILABLE
+            StatusCode::BAD_REQUEST
+        );
+    }
+}
+
+/// The upstream catalogue, read from a server on this machine that serves an archive built here as `git
+/// archive` writes it — no external network.
+mod rule_catalogue_routes {
+    use super::*;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use vectispire_domain::outbound::Policy;
+    use vectispire_domain::scan_evidence::gzip;
+
+    const COMMIT: &str = "f1d2b562b414aaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const LICENCE: &str = "GNU LESSER GENERAL PUBLIC LICENSE, with the Commons Clause.";
+
+    /// A vuln rule, an audit rule and a low-confidence one in one file.
+    const MIXED: &str = "rules:
+- id: py.vuln
+  pattern: eval(...)
+  metadata:
+    subcategory: [vuln]
+    confidence: HIGH
+- id: py.audit
+  pattern: exec(...)
+  metadata:
+    subcategory: [audit]
+- id: py.low
+  pattern: pickle.loads(...)
+  metadata:
+    confidence: LOW
+";
+
+    /// A ustar header block, its checksum computed.
+    fn header(name: &str, size: usize, kind: u8) -> Vec<u8> {
+        let mut block = vec![0_u8; 512];
+        block[..name.len()].copy_from_slice(name.as_bytes());
+        block[100..108].copy_from_slice(b"0000644\0");
+        block[124..136].copy_from_slice(format!("{size:011o}\0").as_bytes());
+        block[156] = kind;
+        block[257..263].copy_from_slice(b"ustar\0");
+        block[263..265].copy_from_slice(b"00");
+        block[148..156].copy_from_slice(b"        ");
+        let sum: u32 = block.iter().map(|&b| u32::from(b)).sum();
+        block[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+        block
+    }
+
+    /// The archive: the commit in a global pax header, then each file under `opengrep-rules-main/`.
+    fn archive(commit: &str, files: &[(&str, &str)]) -> Vec<u8> {
+        let mut tar = Vec::new();
+        let mut entry = |name: &str, kind: u8, content: &[u8]| {
+            tar.extend(header(name, content.len(), kind));
+            tar.extend_from_slice(content);
+            tar.resize(tar.len().div_ceil(512) * 512, 0);
+        };
+        let record = format!(" comment={commit}\n");
+        entry(
+            "pax_global_header",
+            b'g',
+            format!("{}{record}", record.len() + 2).as_bytes(),
+        );
+        for (path, content) in files {
+            entry(
+                &format!("opengrep-rules-main/{path}"),
+                b'0',
+                content.as_bytes(),
+            );
+        }
+        tar.extend(vec![0_u8; 1024]);
+        gzip::compress(&tar)
+    }
+
+    fn catalogue(commit: &str, licence: &str) -> Vec<u8> {
+        archive(
+            commit,
+            &[
+                ("LICENSE", licence),
+                ("python/mixed.yaml", MIXED),
+                (
+                    "java/plain.yaml",
+                    "rules:\n- id: java.plain\n  pattern: x\n",
+                ),
+                (
+                    "generic/secrets/gitleaks/aws.yaml",
+                    "rules:\n- id: aws\n  pattern: x\n  metadata:\n    confidence: LOW\n",
+                ),
+                ("README.md", "# not kept"),
+            ],
+        )
+    }
+
+    /// The upstream on this machine: what it serves can change between requests, and it counts them.
+    struct Upstream {
+        port: u16,
+        answer: Arc<Mutex<(u16, Vec<u8>)>>,
+        asked: Arc<AtomicUsize>,
+        task: tokio::task::JoinHandle<()>,
+    }
+
+    impl Drop for Upstream {
+        fn drop(&mut self) {
+            self.task.abort();
+        }
+    }
+
+    impl Upstream {
+        async fn serving(body: Vec<u8>) -> Self {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind");
+            let port = listener.local_addr().expect("address").port();
+            let answer = Arc::new(Mutex::new((200, body)));
+            let asked = Arc::new(AtomicUsize::new(0));
+            let (served, counted) = (Arc::clone(&answer), Arc::clone(&asked));
+            let task = tokio::spawn(async move {
+                while let Ok((mut stream, _)) = listener.accept().await {
+                    let mut head = Vec::new();
+                    let mut byte = [0_u8; 1];
+                    while !head.ends_with(b"\r\n\r\n") {
+                        if stream.read(&mut byte).await.unwrap_or(0) == 0 {
+                            break;
+                        }
+                        head.push(byte[0]);
+                    }
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    let (status, body) = served.lock().expect("lock").clone();
+                    let reply = format!(
+                        "HTTP/1.1 {status} Status\r\ncontent-type: application/x-gzip\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = stream.write_all(reply.as_bytes()).await;
+                    let _ = stream.write_all(&body).await;
+                }
+            });
+            Self {
+                port,
+                answer,
+                asked,
+                task,
+            }
+        }
+
+        fn source(&self, policy: Policy) -> CatalogueSource {
+            CatalogueSource {
+                url: format!(
+                    "http://127.0.0.1:{}/opengrep-rules/tar.gz/refs/heads/main",
+                    self.port
+                ),
+                policy,
+            }
+        }
+
+        fn serve(&self, status: u16, body: Vec<u8>) {
+            *self.answer.lock().expect("lock") = (status, body);
+        }
+
+        fn asked(&self) -> usize {
+            self.asked.load(Ordering::SeqCst)
+        }
+    }
+
+    async fn app(name: &str, upstream: &Upstream) -> App {
+        App::reading_catalogue(name, upstream.source(Policy::InternalAllowed)).await
+    }
+
+    fn sha256(text: &str) -> String {
+        vectispire_kernel::digest::sha256_hex(text.as_bytes())
+    }
+
+    fn import(languages: &[&str], licence_sha256: &str) -> Value {
+        json!({"commit": COMMIT, "languages": languages, "licence_sha256": licence_sha256})
+    }
+
+    #[tokio::test]
+    async fn the_preview_states_the_terms_and_the_counts_and_is_kept_ten_minutes() {
+        let upstream = Upstream::serving(catalogue(COMMIT, LICENCE)).await;
+        let app = app("catalogue_preview", &upstream).await;
+        let auditor = app.token("auditor", Role::Auditor).await;
+        let ciso = app.token("ciso", Role::Ciso).await;
+
+        assert_eq!(
+            app.get("/api/v1/rule-sets/catalogue", &auditor)
+                .await
+                .status,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(upstream.asked(), 0, "a refused caller costs no download");
+        let preview = app.get("/api/v1/rule-sets/catalogue", &ciso).await;
+        assert_eq!(preview.status, StatusCode::OK, "{}", preview.text);
+        assert_eq!(
+            preview.body,
+            json!({
+                "upstream": "opengrep/opengrep-rules",
+                "commit": COMMIT,
+                "licenceName": "LGPL-2.1 with Commons Clause",
+                "licence": LICENCE,
+                "licence_sha256": sha256(LICENCE),
+                "languages": {"generic": 1, "java": 1, "python": 1},
+                "categories": {},
+                "gitleaksDuplicates": 1,
+                "auditRules": {"python": 1},
+                "lowConfidenceRules": {"python": 1},
+            })
+        );
+        app.get("/api/v1/rule-sets/catalogue", &ciso).await;
+        assert_eq!(upstream.asked(), 1, "the second preview is the first one's");
+    }
+
+    #[tokio::test]
+    async fn the_import_leaves_out_the_audit_and_low_confidence_rules_and_is_audited() {
+        let upstream = Upstream::serving(catalogue(COMMIT, LICENCE)).await;
+        let app = app("catalogue_import", &upstream).await;
+        let ciso = app.token("ciso", Role::Ciso).await;
+
+        let imported = app
+            .post(
+                "/api/v1/rule-sets/catalogue",
+                &ciso,
+                import(&["python", "generic"], &sha256(LICENCE)),
+            )
+            .await;
+        assert_eq!(imported.status, StatusCode::CREATED, "{}", imported.text);
+        assert_eq!(
+            imported.body["ruleCount"], 1,
+            "py.vuln alone: {}",
+            imported.text
+        );
+        assert_eq!(imported.body["fileCount"], 1);
+        assert_eq!(imported.body["auditRulesLeftOut"], 1);
+        assert_eq!(imported.body["lowConfidenceRulesLeftOut"], 1);
+        let id = imported.body["id"].as_i64().expect("id");
+        assert_eq!(
+            app.audited("RULE_SET_UPLOADED").await,
+            vec![(
+                id.to_string(),
+                format!(
+                    "Fetched opengrep/opengrep-rules at commit {COMMIT}: 1 rules. Licence LGPL-2.1 with Commons Clause accepted, sha256 {}. gitleaks duplicates left out. 1 audit rules left out. 1 low-confidence rules left out. Languages: generic, python.",
+                    sha256(LICENCE)
+                )
+                .chars()
+                .take(255)
+                .collect::<String>()
+            )]
+        );
+        // Stored beside the uploads, never activated, the upstream path kept as the file's name.
+        let listed = app.get("/api/v1/rule-sets", &ciso).await;
+        assert_eq!(
+            listed.body[0]["name"],
+            "opengrep/opengrep-rules@f1d2b562b414 (generic, python)"
+        );
+        assert_eq!(listed.body[0]["active"], false);
+        assert_eq!(
+            app.count("select count(*) from t_semgrep_rule_set where files like '%python/mixed.yaml%' and files not like '%py.audit%'")
+                .await,
+            1
+        );
+
+        let everything = app
+            .post(
+                "/api/v1/rule-sets/catalogue",
+                &ciso,
+                json!({
+                    "commit": COMMIT.to_uppercase(),
+                    "languages": ["python"],
+                    "licence_sha256": sha256(LICENCE),
+                    "includeAuditRules": true,
+                    "includeLowConfidenceRules": true,
+                }),
+            )
+            .await;
+        assert_eq!(
+            everything.status,
+            StatusCode::CREATED,
+            "{}",
+            everything.text
+        );
+        assert_eq!(everything.body["ruleCount"], 3);
+        assert_eq!(everything.body["auditRulesLeftOut"], 0);
+        let listed = app.get("/api/v1/rule-sets", &ciso).await;
+        assert_eq!(
+            listed.body[0]["name"],
+            "opengrep/opengrep-rules@f1d2b562b414 (python) with audit rules, low-confidence rules"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_acceptance_of_another_text_or_another_commit_is_refused() {
+        let upstream = Upstream::serving(catalogue(COMMIT, LICENCE)).await;
+        let app = app("catalogue_refusals", &upstream).await;
+        let ciso = app.token("ciso", Role::Ciso).await;
+        let refused = |reply: &Reply, detail: &str| {
+            assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{}", reply.text);
+            assert!(reply.detail().starts_with(detail), "{}", reply.text);
+        };
+
+        let read = sha256(LICENCE);
+        // The licence changed upstream after it was read: what was accepted is not what is fetched.
+        upstream.serve(200, catalogue(COMMIT, "Another licence."));
+        refused(
+            &app.post(
+                "/api/v1/rule-sets/catalogue",
+                &ciso,
+                import(&["python"], &read),
+            )
+            .await,
+            "The licence changed between the preview and this request.",
+        );
+        refused(
+            &app.post(
+                "/api/v1/rule-sets/catalogue",
+                &ciso,
+                json!({"commit": COMMIT, "languages": ["python"]}),
+            )
+            .await,
+            "The licence changed between the preview and this request.",
+        );
+        let moved = "0123456789abcdef0123456789abcdef01234567";
+        upstream.serve(200, catalogue(moved, LICENCE));
+        refused(
+            &app.post(
+                "/api/v1/rule-sets/catalogue",
+                &ciso,
+                import(&["python"], &read),
+            )
+            .await,
+            &format!(
+                "The upstream moved between the preview and this request: you read {COMMIT}, it is now {moved}."
+            ),
+        );
+        let asked = upstream.asked();
+        refused(
+            &app.post(
+                "/api/v1/rule-sets/catalogue",
+                &ciso,
+                json!({"commit": "f1d2b56", "licence_sha256": read}),
+            )
+            .await,
+            "A full 40-character commit SHA is required, not \"f1d2b56\".",
+        );
+        assert_eq!(
+            upstream.asked(),
+            asked,
+            "a malformed commit costs no download"
+        );
+        upstream.serve(200, catalogue(COMMIT, LICENCE));
+        refused(
+            &app.post(
+                "/api/v1/rule-sets/catalogue",
+                &ciso,
+                import(&["cobol"], &read),
+            )
+            .await,
+            "No such language in this tag: cobol.",
+        );
+        refused(
+            &app.post("/api/v1/rule-sets/catalogue", &ciso, import(&[], &read))
+                .await,
+            "Choose at least one language",
+        );
+        assert_eq!(
+            app.count("select count(*) from t_semgrep_rule_set").await,
+            0
+        );
+        assert!(app.audited("RULE_SET_UPLOADED").await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_upstream_that_cannot_be_reached_or_read_is_said_never_silent() {
+        let upstream = Upstream::serving(Vec::new()).await;
+        let app = app("catalogue_unreachable", &upstream).await;
+        let ciso = app.token("ciso", Role::Ciso).await;
+        let failed = |reply: &Reply, detail: &str| {
+            assert_eq!(reply.status, StatusCode::BAD_GATEWAY, "{}", reply.text);
+            assert_eq!(reply.code(), "unavailable", "{}", reply.text);
+            assert!(reply.detail().contains(detail), "{}", reply.text);
+        };
+
+        upstream.serve(500, Vec::new());
+        failed(
+            &app.get("/api/v1/rule-sets/catalogue", &ciso).await,
+            "Could not reach opengrep/opengrep-rules. (The rule catalogue: HTTP 500.)",
+        );
+        upstream.serve(200, b"<html>not an archive</html>".to_vec());
+        failed(
+            &app.get("/api/v1/rule-sets/catalogue", &ciso).await,
+            "The catalogue's archive is not readable",
+        );
+        upstream.serve(
+            200,
+            archive(COMMIT, &[("python/a.yaml", "rules:\n- id: a\n")]),
+        );
+        failed(
+            &app.get("/api/v1/rule-sets/catalogue", &ciso).await,
+            "No LICENSE file at the root of opengrep/opengrep-rules",
+        );
+        failed(
+            &app.post(
+                "/api/v1/rule-sets/catalogue",
+                &ciso,
+                import(&["python"], &sha256(LICENCE)),
+            )
+            .await,
+            "No LICENSE file",
+        );
+        assert_eq!(
+            upstream.asked(),
+            4,
+            "a failure is not kept: each call asks again"
+        );
+
+        // Through the guard: a deployment's policy refuses this machine, and the refusal is what is said.
+        let guarded =
+            App::reading_catalogue("catalogue_guarded", upstream.source(Policy::PublicOnly)).await;
+        let lead = guarded.token("ciso", Role::Ciso).await;
+        let refused = guarded.get("/api/v1/rule-sets/catalogue", &lead).await;
+        assert_eq!(refused.status, StatusCode::BAD_GATEWAY, "{}", refused.text);
+        assert!(
+            refused
+                .detail()
+                .starts_with("Could not reach opengrep/opengrep-rules. (The rule catalogue: "),
+            "{}",
+            refused.text
+        );
+        assert_eq!(upstream.asked(), 4, "nothing was sent past the guard");
+    }
+
+    #[tokio::test]
+    async fn an_upload_leaves_out_the_same_rules_unless_asked_to_keep_them() {
+        let app = App::new("rules_upload_filtered").await;
+        let ciso = app.token("ciso", Role::Ciso).await;
+        let upload = |extra: Value| {
+            let mut body = json!({
+                "name": "mine",
+                "files": [{"name": "mixed.yaml", "content": MIXED}, {"name": "plain.yaml", "content": "- id: legacy\n"}],
+            });
+            if let (Some(body), Some(extra)) = (body.as_object_mut(), extra.as_object()) {
+                body.extend(extra.clone());
+            }
+            body
+        };
+
+        let filtered = app
+            .post("/api/v1/rule-sets", &ciso, upload(json!({})))
+            .await;
+        assert_eq!(filtered.status, StatusCode::CREATED, "{}", filtered.text);
+        assert_eq!(
+            filtered.body["ruleCount"], 2,
+            "py.vuln and legacy: {}",
+            filtered.text
+        );
+        assert_eq!(filtered.body["fileCount"], 2);
+        assert_eq!(filtered.body["auditRulesLeftOut"], 1);
+        assert_eq!(filtered.body["lowConfidenceRulesLeftOut"], 1);
+        let kept = app
+            .post(
+                "/api/v1/rule-sets",
+                &ciso,
+                upload(json!({"includeAuditRules": true, "includeLowConfidenceRules": true})),
+            )
+            .await;
+        assert_eq!(kept.status, StatusCode::CREATED, "{}", kept.text);
+        assert_eq!(kept.body["ruleCount"], 4);
+        assert_eq!(kept.body["auditRulesLeftOut"], 0);
+        assert_eq!(kept.body["lowConfidenceRulesLeftOut"], 0);
+        assert_ne!(kept.body["contentHash"], filtered.body["contentHash"]);
+        let audited = app.audited("RULE_SET_UPLOADED").await;
+        assert_eq!(
+            audited.iter().map(|(_, d)| d.as_str()).collect::<Vec<_>>(),
+            [
+                "Rule set \"mine\" uploaded: 2 files, 2 rules. 1 audit rules left out. 1 low-confidence rules left out.",
+                "Rule set \"mine\" uploaded: 2 files, 4 rules. 1 audit rules included on request. 1 low-confidence rules included on request.",
+            ]
+        );
+
+        let emptied = app
+            .post(
+                "/api/v1/rule-sets",
+                &ciso,
+                json!({"name": "audit only", "files": [{"name": "a.yaml", "content": "rules:\n- id: a\n  metadata:\n    subcategory: audit\n"}]}),
+            )
+            .await;
+        assert_eq!(emptied.status, StatusCode::BAD_REQUEST, "{}", emptied.text);
+        assert!(
+            emptied
+                .detail()
+                .starts_with("These files hold no rule once the audit rules")
+        );
+        // Refused as uploaded before the filters run: a file they would have dropped is still named.
+        let refused = app
+            .post(
+                "/api/v1/rule-sets",
+                &ciso,
+                json!({"name": "x", "files": [{"name": "a.txt", "content": "rules:\n- id: a\n  metadata:\n    confidence: LOW\n"}]}),
+            )
+            .await;
+        assert_eq!(
+            refused.detail(),
+            "\"a.txt\" is not a YAML file. Semgrep rules are .yaml or .yml."
         );
     }
 }
