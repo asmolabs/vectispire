@@ -72,8 +72,17 @@ placer : le lot I (adoption par les auditeurs) et le lot qualité.
 - [ ] Filtrer les lignes d'une checklist par profil interrogé (`cb3bfdea6`) : `profiles` sur chaque ligne (le
       découpage des rappels, `ContactProfiles`), `mine` sur chaque contact, et à l'écran « Demandé à », « Mes
       lignes », « Seulement à remplir ».
-- [ ] OWASP ASVS 5.0.0 en trois classeurs de checklist générés (`3f2fe4639`, `db3f47341`, ADR 0051 §1) :
+- [x] OWASP ASVS 5.0.0 en trois classeurs de checklist générés (`3f2fe4639`, `db3f47341`, ADR 0051 §1) :
       vérifier que l'import Rust des classeurs les accepte tels quels, et les joindre à la release Rust.
+      Les trois classeurs copiés octet pour octet de `develop` dans `docs-site/assets/asvs/` (générés par
+      `AsvsWorkbooks` côté Java ; pas de générateur Rust). **Acceptés tels quels**, aucun correctif d'import :
+      `vectispire-domain/tests/asvs_workbooks.rs` (proposition B–F et Yes/No/Not applicable, puis A en
+      identifiant et G en KPI : 70, 253 et 345 items, chaque ligne — identifiant, chapitre, section, texte,
+      niveau — comparée à l'export d'OWASP `security/asvs/asvs-5.0.0.en.json`) et
+      `vectispire-server/tests/asvs_workbooks.rs` (import, aperçu, disposition, publication par une autre
+      personne, qui rend le classeur ; MySQL 9.4), mutations vérifiées. `release-rust.yml` les joint signés
+      avec leur bundle, chacun comparé au blob que le commit suit ; `rust.yml` se déclenche aussi sur
+      `docs-site/assets/asvs/**`. Guide fr/en (`security-checklists*.md#owasp-asvs`), `NOTICE`.
 - [ ] Le reste de l'ADR 0051 (suggestions d'un modèle qu'une personne accepte, progression et paquet de
       preuves par révision) est **accepté mais pas encore codé en Java** : à suivre, rien à porter aujourd'hui.
 
