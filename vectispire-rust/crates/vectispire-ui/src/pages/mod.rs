@@ -74,8 +74,8 @@ pub use credentials::{
     encryption_words,
 };
 pub use dashboard::{
-    BacklogBySeverity, Dashboard, FailingTargets, GradeDistribution, PostureBanner, RecentScans,
-    TrendChart,
+    BacklogBySeverity, Dashboard, FailingTargets, GradeDistribution, KeyFigures, PostureBanner,
+    RecentScans, TrendChart,
 };
 pub use exploration::{
     AttackPathCard, AttackPaths, AttackSurface, BlastRadius, BlastReportView, ComponentInventory,

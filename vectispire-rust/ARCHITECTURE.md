@@ -1009,7 +1009,15 @@ system font stack, no CDN.
   `button.link` a link-looking action, `aria-busy` a spinner; notices `p.error`/`.warning`/`.notice`/`.ok`, each
   with a glyph so the kind does not rest on colour; badges `.tag`/`.badge` — a severity's word is the badge and
   a shape before it (◆ ▲ ● ▽ ○) ranks it without colour, triage, deadline and scan states tinted by their wire
-  value; `.panel` and `.card` surfaces (the dashboard a two-column grid of cards); `.secret` for a secret shown
+  value; `.panel` and `.card` surfaces; the dashboard four key figures (`.kpis`: the open backlog with its line
+  over the window and its movement, the critical ones with the KEV count, the failing targets as a ring, those
+  past their deadline as a bar), then a three-column grid — the backlog by severity as a ring beside its legend,
+  the open line and the cumulative resolutions over time, the failing targets as a table, the latest scans as
+  recent activity, the grades. `charts` holds their geometry, pure and tested; every chart is SVG drawn by
+  attributes (never a `style`), its colours the marks, its figures written beside it or in its `aria-label`.
+  Shown by the mockup and not here, for want of a source the screen already reads: the next deadline's distance,
+  the share of critical issues with a fix, each failing target's grade and last scan, triage and evidence events
+  in the activity; `.secret` for a secret shown
   once; `dl.facts`/`ul.facts`; `code`/`pre` in the mono stack. Two shared components carry behaviour:
   `pages::Dialog` (the WAI-ARIA modal dialog: a question over a dimmed page, out of the pointer's reach, the focus
   moved into it, Tab and Shift+Tab going round inside it and never onto the page behind, Escape cancelling, the

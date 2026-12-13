@@ -1862,6 +1862,413 @@ form.triage > h2:first-child {
   font-size: var(--text-lg);
 }
 
+/* The dashboard of the visual system: four key figures, then a grid of three columns where the trend and the
+   failing targets take two. Every chart is SVG drawn by attributes; its colours are the marks', measured at 3:1
+   on a card by tests/contrast.rs, and its numbers are always written beside it in words. */
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-5);
+}
+
+.page-head h1,
+.page-head .subtitle {
+  margin-bottom: 0;
+}
+
+.segmented.text > button {
+  width: auto;
+  padding: 0 var(--space-3);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin: 0 0 var(--space-4);
+}
+
+.kpis > .card,
+.dashboard-grid > .card {
+  margin: 0;
+  min-width: 0;
+}
+
+.kpi-label {
+  margin: 0 0 var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.kpi-value {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.kpi-of {
+  color: var(--text-muted);
+  font-size: var(--text-md);
+  font-weight: 500;
+}
+
+.kpi-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.kpi-row.start {
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.kpi-note {
+  margin: var(--space-2) 0 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.delta {
+  font-weight: 650;
+}
+
+.delta.worse {
+  color: var(--danger-ink);
+}
+
+.delta.better {
+  color: var(--success-ink);
+}
+
+svg.spark {
+  width: 6.875rem;
+  height: 2.125rem;
+  flex: none;
+}
+
+svg.spark path {
+  fill: none;
+  stroke: var(--chart-line);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.kpi-ring {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+svg.ring .track {
+  fill: none;
+  stroke: var(--surface-2);
+}
+
+.kpi-ring svg.ring {
+  width: 4rem;
+  height: 4rem;
+  flex: none;
+}
+
+.kpi-ring svg.ring circle {
+  fill: none;
+  stroke-width: 8;
+}
+
+.kpi-ring svg.ring .failing {
+  stroke: var(--mark-critical);
+  stroke-linecap: round;
+}
+
+svg.bar {
+  display: block;
+  width: 100%;
+  height: 0.375rem;
+  margin-top: var(--space-3);
+}
+
+svg.bar .track {
+  fill: var(--surface-2);
+}
+
+svg.bar .grow {
+  fill: var(--chart-line);
+  transform-box: fill-box;
+}
+
+svg.bar .grow.late {
+  fill: var(--mark-critical);
+}
+
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+  align-items: start;
+  margin: 0 0 var(--space-5);
+}
+
+.dashboard-grid > .card.wide {
+  grid-column: span 2;
+}
+
+.dashboard-grid .card > h2:first-child,
+.card-head h2 {
+  font-size: var(--text-lg);
+}
+
+@media (max-width: 1200px) {
+  .kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dashboard-grid > .card.wide {
+    grid-column: auto;
+  }
+}
+
+@media (max-width: 640px) {
+  .kpis {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.card-head h2 {
+  margin: 0;
+}
+
+.more-link {
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.severity-ring {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-5);
+  margin: 0 0 var(--space-3);
+}
+
+.severity-ring svg.ring {
+  width: 8.75rem;
+  height: 8.75rem;
+  flex: none;
+}
+
+.severity-ring .track,
+.severity-ring .segment {
+  fill: none;
+  stroke-width: 18;
+}
+
+.severity-ring .segment {
+  stroke: var(--border-strong);
+}
+
+.severity-ring .segment.severity-critical {
+  stroke: var(--mark-critical);
+}
+
+.severity-ring .segment.severity-high {
+  stroke: var(--mark-high);
+}
+
+.severity-ring .segment.severity-medium {
+  stroke: var(--mark-medium);
+}
+
+.severity-ring .segment.severity-low {
+  stroke: var(--mark-low);
+}
+
+.ring-total {
+  fill: var(--text);
+  font-size: 1.625rem;
+  font-weight: 700;
+}
+
+.ring-word {
+  fill: var(--text-muted);
+  font-size: 0.6875rem;
+}
+
+.severity-ring ul.backlog {
+  flex-direction: column;
+  flex: 1 1 10rem;
+  margin: 0;
+}
+
+figure.trend {
+  margin: 0;
+}
+
+figure.trend svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+figure.trend .grid path {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+figure.trend .axis text {
+  fill: var(--text-muted);
+  font-size: 0.6875rem;
+}
+
+figure.trend .area {
+  fill: var(--accent-soft);
+}
+
+figure.trend .open,
+figure.trend .resolved {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+figure.trend .open {
+  stroke: var(--chart-line);
+}
+
+figure.trend .resolved {
+  stroke: var(--mark-ok);
+  stroke-dasharray: 5 4;
+}
+
+figure.trend .legend {
+  display: flex;
+  gap: var(--space-4);
+  margin: 0 0 var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+figure.trend .key::before {
+  content: "";
+  display: inline-block;
+  width: 1rem;
+  height: 0;
+  margin-right: var(--space-2);
+  vertical-align: middle;
+  border-top: 2px solid var(--chart-line);
+}
+
+figure.trend .key.resolved::before {
+  border-top: 2px dashed var(--mark-ok);
+}
+
+figure.trend figcaption {
+  margin-top: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+table.failing th[scope="row"] {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+table.failing th[scope="row"] small {
+  display: block;
+  font-weight: 400;
+}
+
+ul.violations {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: var(--text-sm);
+}
+
+ul.violations > li + li {
+  margin-top: var(--space-1);
+}
+
+ul.violations small {
+  color: var(--text-muted);
+}
+
+.tag.verdict-failing {
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+}
+
+ol.activity {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+ol.activity > li {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+ol.activity > li:last-child {
+  border-bottom: 0;
+}
+
+ol.activity small {
+  display: block;
+  color: var(--text-muted);
+}
+
+.dot {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-top: 0.4rem;
+  border-radius: 50%;
+  background: var(--border-strong);
+  color: var(--border-strong);
+}
+
+.dot.ok {
+  background: var(--mark-ok);
+  color: var(--mark-ok);
+}
+
+.dot.failed {
+  background: var(--mark-critical);
+  color: var(--mark-critical);
+}
+
+.dot.running {
+  background: var(--chart-line);
+  color: var(--chart-line);
+}
+
 /* An irreversible gesture asked once more: a dialog over the page, the page dimmed and out of reach. */
 .dialog-backdrop {
   position: fixed;
@@ -2150,15 +2557,6 @@ ol.history {
 
 ol.history > li {
   padding: var(--space-1) 0;
-}
-
-.trend svg {
-  width: 100%;
-  height: auto;
-  max-height: 10rem;
-  color: var(--chart-line);
-  background: var(--surface-2);
-  border-radius: var(--radius);
 }
 
 .scorecard {

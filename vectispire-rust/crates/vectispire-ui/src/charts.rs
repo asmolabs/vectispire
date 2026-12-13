@@ -1,0 +1,174 @@
+//! The geometry of the small charts the screens draw in SVG — a sparkline, a line over time, a ring of shares.
+//! **Pure arithmetic on the server's figures**, no figure invented: the dashboard reads its counts and points and
+//! this turns them into coordinates, so that a test can hold the shapes without a browser.
+//!
+//! Every chart is drawn by SVG attributes (`d`, `stroke-dasharray`, `width`), never by an inline style: the CSP's
+//! `style-src` is `'self'`, and a presentation attribute is not a style.
+
+/// A polyline through `values`, scaled into a `width` × `height` box with `pad` units kept clear on every side —
+/// the line's top touches `top` (or the highest value, if larger). Empty for fewer than two points: a single day
+/// is no line.
+#[must_use]
+pub fn line(values: &[u64], width: f64, height: f64, pad: f64, top: u64) -> String {
+    if values.len() < 2 {
+        return String::new();
+    }
+    let top = values.iter().copied().max().unwrap_or(0).max(top).max(1);
+    #[allow(clippy::cast_precision_loss)]
+    let step = 2.0f64.mul_add(-pad, width) / (values.len() - 1) as f64;
+    let inner = 2.0f64.mul_add(-pad, height);
+    values
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            #[allow(clippy::cast_precision_loss)]
+            let (x, y) = (
+                (i as f64).mul_add(step, pad),
+                pad + inner - (*v as f64 / top as f64) * inner,
+            );
+            format!("{}{x:.1} {y:.1}", if i == 0 { "M" } else { "L" })
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The same line closed down to the baseline, for the tint under it.
+#[must_use]
+pub fn area(values: &[u64], width: f64, height: f64, pad: f64, top: u64) -> String {
+    let path = line(values, width, height, pad, top);
+    if path.is_empty() {
+        return path;
+    }
+    let bottom = height - pad;
+    format!(
+        "{path} L{:.1} {bottom:.1} L{pad:.1} {bottom:.1} Z",
+        width - pad
+    )
+}
+
+/// A running total: the day's resolutions summed from the window's start.
+#[must_use]
+pub fn cumulative(values: &[u64]) -> Vec<u64> {
+    values
+        .iter()
+        .scan(0_u64, |sum, v| {
+            *sum += v;
+            Some(*sum)
+        })
+        .collect()
+}
+
+/// A round "top" for an axis: 1, 2 or 5 times a power of ten, at least `max`.
+#[must_use]
+pub fn nice_top(max: u64) -> u64 {
+    let mut unit = 1_u64;
+    loop {
+        for step in [1, 2, 5] {
+            if step * unit >= max.max(1) {
+                return step * unit;
+            }
+        }
+        unit *= 10;
+    }
+}
+
+/// One segment of a ring: where it starts and how long it is, as `stroke-dasharray` and `stroke-dashoffset` on a
+/// circle of `circumference` — the order kept, a gap of `gap` between neighbours.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Arc {
+    pub length: f64,
+    pub offset: f64,
+}
+
+impl Arc {
+    /// `stroke-dasharray`: the segment, then the rest of the circle blank.
+    #[must_use]
+    pub fn dasharray(self, circumference: f64) -> String {
+        format!("{:.2} {:.2}", self.length, circumference - self.length)
+    }
+
+    /// `stroke-dashoffset`: negative, so that each segment starts where the one before it ended.
+    #[must_use]
+    pub fn dashoffset(self) -> String {
+        format!("{:.2}", -self.offset)
+    }
+}
+
+/// The ring's segments for `counts`, in their order; nothing for a zero total. A segment too small to be seen
+/// keeps a visible minimum — its number is in the legend, the ring only orders them.
+#[must_use]
+pub fn ring(counts: &[u64], circumference: f64, gap: f64) -> Vec<Arc> {
+    let total: u64 = counts.iter().sum();
+    if total == 0 {
+        return Vec::new();
+    }
+    let shown = counts.iter().filter(|c| **c > 0).count();
+    #[allow(clippy::cast_precision_loss)]
+    let gaps = if shown > 1 { gap * shown as f64 } else { 0.0 };
+    let usable = circumference - gaps;
+    let mut offset = 0.0;
+    counts
+        .iter()
+        .map(|count| {
+            #[allow(clippy::cast_precision_loss)]
+            let length = if *count == 0 {
+                0.0
+            } else {
+                (*count as f64 / total as f64 * usable).max(2.0)
+            };
+            let arc = Arc { length, offset };
+            if *count > 0 {
+                offset += length + if shown > 1 { gap } else { 0.0 };
+            }
+            arc
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_spans_its_box_and_the_top_value_touches_the_top() {
+        let d = line(&[0, 5, 10], 100.0, 50.0, 5.0, 0);
+        assert_eq!(d, "M5.0 45.0 L50.0 25.0 L95.0 5.0");
+        assert_eq!(line(&[3], 100.0, 50.0, 0.0, 0), "");
+        // A higher top leaves room above the line.
+        assert_eq!(line(&[0, 10], 10.0, 20.0, 0.0, 20), "M0.0 20.0 L10.0 10.0");
+    }
+
+    #[test]
+    fn the_area_closes_on_the_baseline() {
+        assert_eq!(
+            area(&[0, 10], 10.0, 20.0, 0.0, 0),
+            "M0.0 20.0 L10.0 0.0 L10.0 20.0 L0.0 20.0 Z"
+        );
+    }
+
+    #[test]
+    fn resolutions_are_summed_from_the_start() {
+        assert_eq!(cumulative(&[1, 0, 2, 3]), [1, 1, 3, 6]);
+    }
+
+    #[test]
+    fn an_axis_tops_at_one_two_or_five() {
+        assert_eq!(
+            [0, 1, 3, 7, 12, 44, 101].map(nice_top),
+            [1, 1, 5, 10, 20, 50, 200]
+        );
+    }
+
+    #[test]
+    fn a_ring_keeps_the_order_and_closes_with_its_gaps() {
+        let arcs = ring(&[2, 0, 6], 100.0, 2.0);
+        assert_eq!(arcs.len(), 3);
+        assert!((arcs[0].length - 24.0).abs() < 1e-9);
+        assert!((arcs[1].length).abs() < 1e-9);
+        assert!((arcs[2].offset - 26.0).abs() < 1e-9);
+        assert!((arcs[2].length - 72.0).abs() < 1e-9);
+        assert!(ring(&[0, 0], 100.0, 2.0).is_empty());
+        // One share alone is the whole ring, without a gap.
+        assert!((ring(&[4], 100.0, 2.0)[0].length - 100.0).abs() < 1e-9);
+    }
+}

@@ -1,18 +1,27 @@
-//! The home page: where the estate the reader sees stands — the gate's banner, the open backlog by
-//! severity (quality apart), the backlog over time, the targets failing their policy and the latest scans,
-//! and the grades' distribution. **No figure is computed here**: each is the server's, narrowed to the
-//! reader, so the home page and the detail screens cannot disagree.
+//! The home page: where the estate the reader sees stands — four key figures, the open backlog by severity as a
+//! ring, the backlog over time, the targets failing their policy, the latest scans as recent activity, and the
+//! grades' distribution. **No figure is computed here** beyond sums and shares of the server's own: each is the
+//! server's, narrowed to the reader, so the home page and the detail screens cannot disagree.
+//!
+//! **What the visual system's sheet shows and this page does not**, for want of a source the page already reads
+//! (no route was invented for it): the next deadline's distance, the share of critical issues with a fix, each
+//! target's grade and last scan in the targets' table, and triage or evidence events in the activity. They are
+//! listed in the interface's row of ARCHITECTURE.md.
 
 use super::{Loaded, use_api};
 use crate::app::{Route, use_lang};
+use crate::charts;
 use crate::i18n::posture::{self as words, Words};
 use crate::i18n::{Lang, fill};
 use dioxus::prelude::*;
 use std::collections::BTreeMap;
 use vectispire_domain::api::ViolationView;
 use vectispire_domain::issue::Severity;
-use vectispire_domain::posture::dashboard::{FailingTarget, Posture, RecentScan};
-use vectispire_domain::posture::trends::{TrendPoint, Trends};
+use vectispire_domain::posture::dashboard::{
+    DashboardOverview, FailingTarget, Posture, RecentScan,
+};
+use vectispire_domain::posture::trends::Trends;
+use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::scorecard::PortfolioScorecard;
 use vectispire_domain::target::TargetKind;
 
@@ -34,6 +43,16 @@ pub(crate) fn rule_word(lang: Lang, violation: &ViolationView) -> String {
         other => other.to_owned(),
     }
 }
+
+/// The severities a ring and a legend show, worst first: the security backlog's four, then what is left.
+const RING: [Severity; 6] = [
+    Severity::Critical,
+    Severity::High,
+    Severity::Medium,
+    Severity::Low,
+    Severity::Negligible,
+    Severity::Unknown,
+];
 
 /// The gate's banner and the one figure about time — a pure component.
 #[component]
@@ -58,22 +77,184 @@ pub fn PostureBanner(lang: Lang, posture: Posture) -> Element {
     }
 }
 
-/// The open, unsettled backlog by severity, worst first; a severity nobody has is not listed.
+/// The open backlog's total: the sum of the server's counts by severity.
+fn open_total(counts: &BTreeMap<String, i64>) -> u64 {
+    counts
+        .values()
+        .map(|n| u64::try_from(*n).unwrap_or(0))
+        .sum()
+}
+
+/// The four key figures: the open backlog with its line over the window, the critical ones and the actively
+/// exploited, the targets failing their policy as a ring, those past their deadline.
+#[component]
+pub fn KeyFigures(
+    lang: Lang,
+    overview: DashboardOverview,
+    trends: Option<Trends>,
+    days: u32,
+) -> Element {
+    let l = lang;
+    let open = open_total(&overview.backlog_by_severity);
+    let critical = overview
+        .backlog_by_severity
+        .get(Severity::Critical.wire_name())
+        .copied()
+        .unwrap_or(0);
+    let c = overview.posture.counts;
+    let opens: Vec<u64> = trends
+        .as_ref()
+        .map(|t| t.points.iter().map(|p| p.open).collect())
+        .unwrap_or_default();
+    let spark = charts::line(&opens, 110.0, 34.0, 2.0, 0);
+    // The window's movement: the last day's open count against the first's, both the server's.
+    let delta = match (opens.first(), opens.last()) {
+        (Some(first), Some(last)) if opens.len() > 1 => {
+            Some(i128::from(*last) - i128::from(*first))
+        }
+        _ => None,
+    };
+    #[allow(clippy::cast_precision_loss)]
+    let failing_share = if c.total_count == 0 {
+        0.0
+    } else {
+        c.failing_count as f64 / c.total_count as f64
+    };
+    let overdue = u64::try_from(overview.posture.overdue_count).unwrap_or(0);
+    #[allow(clippy::cast_precision_loss)]
+    let overdue_share = if open == 0 {
+        0.0
+    } else {
+        (overdue as f64 / open as f64).min(1.0)
+    };
+    rsx! {
+        div { class: "kpis",
+            div { class: "card kpi",
+                p { class: "kpi-label", {Words::KpiOpen.get(l)} }
+                div { class: "kpi-row",
+                    p { class: "kpi-value", "{open}" }
+                    if !spark.is_empty() {
+                        svg { class: "spark", view_box: "0 0 110 34", "aria-hidden": "true",
+                            path { class: "draw", d: spark, "pathLength": "1" }
+                        }
+                    }
+                }
+                if let Some(delta) = delta {
+                    p { class: "kpi-note",
+                        span { class: if delta > 0 { "delta worse" } else if delta < 0 { "delta better" } else { "delta" },
+                            {if delta > 0 { format!("+{delta}") } else { delta.to_string() }}
+                        }
+                        " " {fill(Words::KpiOpenWindow.get(l), &[("days", &days.to_string())])}
+                    }
+                }
+            }
+            div { class: "card kpi",
+                p { class: "kpi-label", {Words::KpiCritical.get(l)} }
+                div { class: "kpi-row start",
+                    p { class: "kpi-value", "{critical}" }
+                    if c.kev_count > 0 {
+                        span { class: "tag severity-critical",
+                            {fill(Words::KpiKev.get(l), &[("count", &c.kev_count.to_string())])}
+                        }
+                    }
+                }
+                p { class: "kpi-note", {Words::KpiCriticalNote.get(l)} }
+            }
+            div { class: "card kpi kpi-ring",
+                svg { class: "ring", view_box: "0 0 64 64", "aria-hidden": "true",
+                    circle { class: "track", cx: "32", cy: "32", r: "26" }
+                    if c.failing_count > 0 {
+                        circle { class: "fade failing", cx: "32", cy: "32", r: "26", "pathLength": "1",
+                            stroke_dasharray: format!("{failing_share:.4} 1"),
+                            transform: "rotate(-90 32 32)" }
+                    }
+                }
+                div {
+                    p { class: "kpi-label", {Words::KpiFailing.get(l)} }
+                    p { class: "kpi-value",
+                        "{c.failing_count}"
+                        span { class: "kpi-of", {format!(" / {}", c.total_count)} }
+                    }
+                    p { class: "kpi-note", {fill(Words::KpiFailingNote.get(l), &[
+                        ("never", &c.never_scanned_count.to_string()),
+                        ("failed", &c.last_scan_failed_count.to_string()),
+                    ])} }
+                }
+            }
+            div { class: "card kpi",
+                p { class: "kpi-label", {Words::PostureOverdue.get(l)} }
+                p { class: "kpi-value", "{overdue}" }
+                svg { class: "bar", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
+                    rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }
+                    rect { class: if overdue > 0 { "grow late" } else { "grow" }, x: "0", y: "0",
+                        width: format!("{:.1}", overdue_share * 100.0), height: "6", rx: "3" }
+                }
+                p { class: "kpi-note", {fill(Words::KpiOverdueNote.get(l), &[("open", &open.to_string())])} }
+            }
+        }
+    }
+}
+
+/// The open, unsettled backlog by severity, worst first, as a ring and its legend; a severity nobody has is not
+/// listed. The ring says nothing the legend does not: each count is written beside its shape and its word.
 #[component]
 pub fn BacklogBySeverity(lang: Lang, counts: BTreeMap<String, i64>, quality: i64) -> Element {
     let l = lang;
-    let rows: Vec<(Severity, i64)> = Severity::ALL
+    let rows: Vec<(Severity, i64)> = RING
         .iter()
         .filter_map(|s| counts.get(s.wire_name()).map(|n| (*s, *n)))
         .collect();
+    let total = open_total(&counts);
+    let values: Vec<u64> = rows
+        .iter()
+        .map(|(_, n)| u64::try_from(*n).unwrap_or(0))
+        .collect();
+    let circumference = 2.0 * std::f64::consts::PI * 54.0;
+    let arcs = charts::ring(&values, circumference, 3.0);
+    let label = fill(
+        Words::RingLabel.get(l),
+        &[
+            ("total", &total.to_string()),
+            (
+                "parts",
+                &rows
+                    .iter()
+                    .map(|(s, n)| format!("{n} {}", words::severity(l, *s)))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            ),
+        ],
+    );
     rsx! {
         h2 { {Words::BacklogTitle.get(l)} }
         if rows.is_empty() { p { {Words::Nothing.get(l)} } }
-        ul { class: "backlog",
-            for (severity, count) in rows {
-                li { key: "{severity}", class: "severity-{severity}",
-                    {words::severity(l, severity)}
-                    ": " strong { "{count}" }
+        div { class: "severity-ring",
+            if !rows.is_empty() {
+                svg { class: "ring", view_box: "0 0 140 140", role: "img", "aria-label": label,
+                    defs {
+                        mask { id: "severity-ring-sweep",
+                            circle { class: "sweep", cx: "70", cy: "70", r: "54", fill: "none", stroke: "#fff",
+                                stroke_width: "24", "pathLength": "1", stroke_dasharray: "1 1",
+                                transform: "rotate(-90 70 70)" }
+                        }
+                    }
+                    circle { class: "track", cx: "70", cy: "70", r: "54" }
+                    g { mask: "url(#severity-ring-sweep)", transform: "rotate(-90 70 70)",
+                        for ((severity, _), arc) in rows.iter().zip(arcs.iter()) {
+                            circle { key: "{severity}", class: "segment severity-{severity}", cx: "70", cy: "70", r: "54",
+                                stroke_dasharray: arc.dasharray(circumference), stroke_dashoffset: arc.dashoffset() }
+                        }
+                    }
+                    text { class: "ring-total", x: "70", y: "70", text_anchor: "middle", "{total}" }
+                    text { class: "ring-word", x: "70", y: "90", text_anchor: "middle", {Words::RingOpen.get(l)} }
+                }
+            }
+            ul { class: "backlog",
+                for (severity, count) in rows {
+                    li { key: "{severity}", class: "severity-{severity}",
+                        {words::severity(l, severity)}
+                        ": " strong { "{count}" }
+                    }
                 }
             }
         }
@@ -82,53 +263,80 @@ pub fn BacklogBySeverity(lang: Lang, counts: BTreeMap<String, i64>, quality: i64
     }
 }
 
-/// The open backlog over the window, as a line: drawn from the server's points, no number invented.
+/// The open backlog over the window, and the resolutions summed over it, as two lines: drawn from the server's
+/// points, no number invented. The figure's name says what the lines show, for a reader who does not see them.
 #[component]
 pub fn TrendChart(lang: Lang, trends: Trends) -> Element {
     let l = lang;
-    let width = 600.0_f64;
-    let height = 120.0_f64;
-    let top = trends
-        .points
-        .iter()
-        .map(|p| p.open)
-        .max()
-        .unwrap_or(0)
-        .max(1);
-    #[allow(clippy::cast_precision_loss)]
-    let step = width / (trends.points.len().max(2) - 1) as f64;
-    #[allow(clippy::cast_precision_loss)]
-    let line: Vec<String> = trends
-        .points
-        .iter()
-        .enumerate()
-        .map(|(i, p)| {
-            format!(
-                "{:.1},{:.1}",
-                i as f64 * step,
-                height - (p.open as f64 / top as f64) * height
-            )
-        })
-        .collect();
+    let (w, h, pad) = (640.0_f64, 190.0_f64, 0.0_f64);
+    let left = 36.0;
+    let opens: Vec<u64> = trends.points.iter().map(|p| p.open).collect();
+    let resolved =
+        charts::cumulative(&trends.points.iter().map(|p| p.resolved).collect::<Vec<_>>());
+    let top = charts::nice_top(
+        opens
+            .iter()
+            .chain(resolved.iter())
+            .copied()
+            .max()
+            .unwrap_or(0),
+    );
+    let plot = w - left;
+    let open_line = charts::line(&opens, plot, h, pad, top);
+    let open_area = charts::area(&opens, plot, h, pad, top);
+    let resolved_line = charts::line(&resolved, plot, h, pad, top);
     let first = trends
         .points
         .first()
-        .map(|p: &TrendPoint| p.day.to_string())
+        .map(|p| p.day.to_string())
         .unwrap_or_default();
     let last = trends
         .points
         .last()
         .map(|p| p.day.to_string())
         .unwrap_or_default();
+    let label = fill(
+        Words::TrendLabel.get(l),
+        &[
+            ("from", &opens.first().copied().unwrap_or(0).to_string()),
+            ("to", &opens.last().copied().unwrap_or(0).to_string()),
+            ("first", &first),
+            ("last", &last),
+            (
+                "resolved",
+                &resolved.last().copied().unwrap_or(0).to_string(),
+            ),
+        ],
+    );
     rsx! {
         figure { class: "trend",
-            svg { view_box: "0 0 600 120", width: "600", height: "120", role: "img",
-                "aria-label": Words::TrendTitle.get(l),
-                polyline { fill: "none", stroke: "currentColor", stroke_width: "2", points: line.join(" ") }
+            p { class: "legend", "aria-hidden": "true",
+                span { class: "key open", {Words::TrendOpen.get(l)} }
+                span { class: "key resolved", {Words::TrendResolved.get(l)} }
+            }
+            // The axis' top figure sits above the plot's first line: the box starts above zero so it is not cut.
+            svg { view_box: "0 -8 640 222", role: "img", "aria-label": label,
+                g { class: "grid",
+                    for i in 0..=4_u32 {
+                        path { key: "{i}", d: format!("M{left} {:.1}H640", f64::from(i) * h / 4.0) }
+                    }
+                }
+                g { class: "axis",
+                    for i in 0..=4_u32 {
+                        text { key: "{i}", x: "28", y: format!("{:.1}", f64::from(i).mul_add(h / 4.0, 4.0)), text_anchor: "end",
+                            {(top - u64::from(i) * top / 4).to_string()}
+                        }
+                    }
+                    text { x: "{left}", y: "210", "{first}" }
+                    text { x: "640", y: "210", text_anchor: "end", "{last}" }
+                }
+                g { transform: format!("translate({left} 0)"),
+                    path { class: "area fade", d: open_area }
+                    path { class: "open draw", d: open_line, "pathLength": "1" }
+                    path { class: "resolved fade", d: resolved_line }
+                }
             }
             figcaption {
-                "{first} — {last} · max {top}"
-                br {}
                 match trends.mean_days_to_resolve {
                     Some(mean) => rsx! { {fill(Words::TrendMean.get(l), &[
                         ("days", &format!("{mean:.1}")),
@@ -145,30 +353,53 @@ pub fn TrendChart(lang: Lang, trends: Trends) -> Element {
     }
 }
 
-/// The targets failing their policy, each with what the gate names.
+/// The targets failing their policy, as a table: each with what the gate names first.
 #[component]
 pub fn FailingTargets(lang: Lang, rows: Vec<FailingTarget>) -> Element {
     let l = lang;
     rsx! {
-        h2 { {Words::FailingTitle.get(l)} }
-        if rows.is_empty() { p { {Words::Nothing.get(l)} } }
-        ul { class: "failing",
-            for row in rows {
-                li { key: "{row.kind.wire_name()}-{row.target_id}",
-                    strong { "{row.name}" } " (" {kind_word(l, row.kind)} ")"
-                    if !row.observed { " — " em { {Words::NotObserved.get(l)} } }
-                    ul {
-                        for (i, violation) in row.violations.iter().enumerate() {
-                            li { key: "{i}", class: "rule-{violation.rule}",
-                                {rule_word(l, violation)} ": "
-                                {violation.identifier.clone().unwrap_or_default()} " "
-                                small { "{violation.reason}" }
-                            }
-                        }
-                        // The server carries the first few; the rest are the security screen's.
-                        if row.violation_count > row.violations.len() {
-                            li { class: "more",
-                                {fill(Words::MoreViolations.get(l), &[("count", &(row.violation_count - row.violations.len()).to_string())])}
+        div { class: "card-head",
+            h2 { {Words::FailingTitle.get(l)} }
+            Link { to: Route::Security {}, class: "more-link", {Words::AllTargets.get(l)} }
+        }
+        if rows.is_empty() {
+            p { {Words::Nothing.get(l)} }
+        } else {
+            div { class: "table-flush",
+                table { class: "failing",
+                    thead { tr {
+                        th { scope: "col", {Words::ColTarget.get(l)} }
+                        th { scope: "col", {Words::ColVerdict.get(l)} }
+                        th { scope: "col", {Words::ColViolations.get(l)} }
+                    } }
+                    tbody {
+                        for row in rows {
+                            tr { key: "{row.kind.wire_name()}-{row.target_id}",
+                                th { scope: "row",
+                                    "{row.name}"
+                                    small { class: "muted", {kind_word(l, row.kind)} }
+                                }
+                                td {
+                                    span { class: "tag verdict-failing", {Words::Fails.get(l)} }
+                                    if !row.observed { " " em { {Words::NotObserved.get(l)} } }
+                                }
+                                td {
+                                    ul { class: "violations",
+                                        for (i, violation) in row.violations.iter().take(3).enumerate() {
+                                            li { key: "{i}", class: "rule-{violation.rule}",
+                                                {rule_word(l, violation)} " "
+                                                if let Some(id) = violation.identifier.clone() { code { "{id}" } " " }
+                                                small { "{violation.reason}" }
+                                            }
+                                        }
+                                        // The server carries the first few; the rest are the security screen's.
+                                        if row.violation_count > row.violations.len().min(3) {
+                                            li { class: "more",
+                                                {fill(Words::MoreViolations.get(l), &[("count", &(row.violation_count - row.violations.len().min(3)).to_string())])}
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -178,26 +409,42 @@ pub fn FailingTargets(lang: Lang, rows: Vec<FailingTarget>) -> Element {
     }
 }
 
-/// The reader's latest scans, named as they know the target.
+/// A scan's state as a dot's class: done, failed, running (it breathes), waiting.
+fn dot(status: Option<ScanStatus>) -> &'static str {
+    match status {
+        Some(ScanStatus::Completed) => "dot ok",
+        Some(ScanStatus::Failed) => "dot failed",
+        Some(ScanStatus::Scanning) => "dot running pulse",
+        _ => "dot waiting",
+    }
+}
+
+/// The reader's latest scans, as the recent activity: what happened to which target, and when.
 #[component]
 pub fn RecentScans(lang: Lang, rows: Vec<RecentScan>) -> Element {
     let l = lang;
     rsx! {
         h2 { {Words::RecentScansTitle.get(l)} }
-        table {
-            thead { tr {
-                th { {Words::ColTarget.get(l)} }
-                th { {Words::ColStatus.get(l)} }
-                th { {Words::ColFindings.get(l)} }
-                th { {Words::ColDate.get(l)} }
-            } }
-            tbody {
-                for scan in rows {
-                    tr { key: "{scan.id}",
-                        td { Link { to: Route::ScanDetail { id: scan.id }, "{scan.target_name}" } }
-                        td { class: "status-{scan.status}", "{scan.status}" }
-                        td { "{scan.findings_count}" }
-                        td { {scan.created_at.display_seconds()} }
+        if rows.is_empty() { p { {Words::Nothing.get(l)} } }
+        ol { class: "activity",
+            for scan in rows {
+                li { key: "{scan.id}",
+                    span { class: dot(scan.status.known()), "aria-hidden": "true" }
+                    div {
+                        Link { to: Route::ScanDetail { id: scan.id },
+                            {fill(Words::ActivityScan.get(l), &[
+                                ("status", &super::words::scan_status(l, scan.status.as_str())),
+                                ("target", &scan.target_name),
+                            ])}
+                        }
+                        small {
+                            {super::words::minute(scan.created_at)}
+                            " · "
+                            match scan.error.as_deref() {
+                                Some(error) if !error.is_empty() => rsx! { "{error}" },
+                                _ => rsx! { {fill(Words::ActivityFindings.get(l), &[("count", &scan.findings_count.to_string())])} },
+                            }
+                        }
                     }
                 }
             }
@@ -242,41 +489,51 @@ pub fn Dashboard() -> Element {
         async move { api.trends(&token, days).await }
     });
     let portfolio = use_api(move |api, token| async move { api.portfolio(&token).await });
+    let window = trends
+        .read()
+        .as_ref()
+        .and_then(|r| r.as_ref().ok())
+        .cloned();
     rsx! {
-        section {
-            h1 { {crate::i18n::Text::MenuDashboard.get(l)} }
-            p { class: "subtitle", {Words::DashboardSubtitle.get(l)} }
-            {Loaded::of(l, overview).lead(Words::LoadFailed.get(l)).show(|overview| rsx! {
-                    PostureBanner { lang: l, posture: overview.posture }
-                    div { class: "cards",
-                        div { class: "card",
-                            BacklogBySeverity { lang: l, counts: overview.backlog_by_severity.clone(), quality: overview.quality_total }
-                            Link { to: Route::Issues {}, {crate::i18n::Text::MenuIssues.get(l)} " \u{2192}" }
-                        }
-                        div { class: "card",
-                            h2 { {Words::ScorecardsTitle.get(l)} }
-                            {Loaded::of(l, portfolio).show(|portfolio| rsx! { GradeDistribution { lang: l, portfolio: portfolio.clone() } })}
-                        }
-                        div { class: "card wide",
-                            h2 { {Words::TrendTitle.get(l)} }
-                            nav { class: "window",
-                                for choice in [30_u32, 90, 365] {
-                                    button { key: "{choice}", r#type: "button", aria_pressed: days() == choice,
-                                        onclick: move |_| days.set(choice),
-                                        {fill(Words::TrendDays.get(l), &[("days", &choice.to_string())])}
-                                    }
-                                }
-                            }
-                            {Loaded::of(l, trends).show(|trends| rsx! { TrendChart { lang: l, trends: trends.clone() } })}
-                        }
-                        div { class: "card",
-                            FailingTargets { lang: l, rows: overview.failing.clone() }
-                        }
-                        div { class: "card",
-                            RecentScans { lang: l, rows: overview.recent_scans.clone() }
+        section { class: "dashboard",
+            div { class: "page-head",
+                div {
+                    h1 { {crate::i18n::Text::MenuDashboard.get(l)} }
+                    p { class: "subtitle", {Words::DashboardSubtitle.get(l)} }
+                }
+                div { class: "segmented text", role: "group", aria_label: Words::TrendWindow.get(l),
+                    for choice in [30_u32, 90, 365] {
+                        button { key: "{choice}", r#type: "button",
+                            aria_pressed: if days() == choice { "true" } else { "false" },
+                            onclick: move |_| days.set(choice),
+                            {fill(Words::TrendDays.get(l), &[("days", &choice.to_string())])}
                         }
                     }
-                })}
+                }
+            }
+            {Loaded::of(l, overview).lead(Words::LoadFailed.get(l)).show(|overview| rsx! {
+                KeyFigures { lang: l, overview: overview.clone(), trends: window.clone(), days: days() }
+                div { class: "dashboard-grid",
+                    div { class: "card",
+                        BacklogBySeverity { lang: l, counts: overview.backlog_by_severity.clone(), quality: overview.quality_total }
+                        Link { to: Route::Issues {}, class: "more-link", {crate::i18n::Text::MenuIssues.get(l)} " \u{2192}" }
+                    }
+                    div { class: "card wide",
+                        h2 { {Words::TrendTitle.get(l)} }
+                        {Loaded::of(l, trends).show(|trends| rsx! { TrendChart { lang: l, trends: trends.clone() } })}
+                    }
+                    div { class: "card wide",
+                        FailingTargets { lang: l, rows: overview.failing.clone() }
+                    }
+                    div { class: "card",
+                        RecentScans { lang: l, rows: overview.recent_scans.clone() }
+                    }
+                    div { class: "card",
+                        h2 { {Words::ScorecardsTitle.get(l)} }
+                        {Loaded::of(l, portfolio).show(|portfolio| rsx! { GradeDistribution { lang: l, portfolio: portfolio.clone() } })}
+                    }
+                }
+            })}
         }
     }
 }
