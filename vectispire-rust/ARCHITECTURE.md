@@ -907,6 +907,13 @@ scripts/test-databases.sh mysql --features vectispire-server/agent-docker-tests 
 # all of the above at once, as rust.yml's `docker` job runs them (`scanning` or `server` for one half)
 scripts/test-docker.sh
 
+# the coverage per crate, as rust.yml's `coverage` job measures it — never a threshold before 2.0.0; the steps
+# are in docs/en/CI_RUST.md, and the instrumented build is a second target directory: check the disk first
+eval "$(cargo llvm-cov show-env --export-prefix)" && cargo llvm-cov clean --workspace
+cargo test --workspace && scripts/test-databases.sh mysql
+cargo llvm-cov report --ignore-filename-regex '/(tests|benches|examples)/|/tests\.rs$' --json --summary-only \
+  --output-path coverage/summary.json && python3 scripts/coverage-summary.py coverage/summary.json
+
 # the server — `jdbc:mysql://…` or `jdbc:postgresql://…`, as for the Java control plane
 # (both required: the start refuses without a database or without a key that seals)
 VECTISPIRE_DB_URL=jdbc:mysql://127.0.0.1:3317/vectispire VECTISPIRE_DB_USER=root VECTISPIRE_DB_PASSWORD=… \
