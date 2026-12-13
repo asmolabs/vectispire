@@ -15,15 +15,35 @@ use vectispire_domain::target_admin::{
 };
 use vectispire_domain::target_view::{ContainerSummary, ScheduleInForce};
 
-/// The schedule in force, in words: `manual only`, `cron 0 2 * * *`, `every 60 min`, `… (default)`.
+/// An interval in the largest unit that divides it whole: `every week`, `every 3 days`, `every hour`, `every 90
+/// min`. A reader asked to read "every 10080 min" does the division the screen should have done.
+#[must_use]
+pub fn every(lang: Lang, minutes: i64) -> String {
+    const HOUR: i64 = 60;
+    const DAY: i64 = 24 * HOUR;
+    const WEEK: i64 = 7 * DAY;
+    let say = |word: Text, n: i64| fill(word.get(lang), &[("n", &n.to_string())]);
+    match minutes {
+        m if m > 0 && m % WEEK == 0 => match m / WEEK {
+            1 => Text::ScheduleEveryWeek.get(lang).to_owned(),
+            n => say(Text::ScheduleEveryWeeks, n),
+        },
+        m if m > 0 && m % DAY == 0 => match m / DAY {
+            1 => Text::ScheduleEveryDay.get(lang).to_owned(),
+            n => say(Text::ScheduleEveryDays, n),
+        },
+        m if m > 0 && m % HOUR == 0 => match m / HOUR {
+            1 => Text::ScheduleEveryHour.get(lang).to_owned(),
+            n => say(Text::ScheduleEveryHours, n),
+        },
+        m => say(Text::ScheduleEveryMinutes, m),
+    }
+}
+
+/// The schedule in force, in words: `manual only`, `cron 0 2 * * *`, `every week`, `… (default)`.
 #[must_use]
 pub fn schedule_label(lang: Lang, schedule: &ScheduleInForce, cron: Option<&str>) -> String {
-    let every = |minutes: i64| {
-        fill(
-            Text::ScheduleEveryMinutes.get(lang),
-            &[("n", &minutes.to_string())],
-        )
-    };
+    let every = |minutes: i64| every(lang, minutes);
     match schedule.mode {
         ScheduleMode::Manual => Text::ScheduleLabelManual.get(lang).to_owned(),
         ScheduleMode::Cron => fill(
@@ -49,6 +69,16 @@ pub fn tier_label(lang: Lang, tier: &str) -> String {
         "TIER_2_BUSINESS_OPERATIONAL" => Text::RepositoriesTier2Badge.get(lang).to_owned(),
         "TIER_3_INTERNAL" => Text::RepositoriesTier3Badge.get(lang).to_owned(),
         other => other.to_owned(),
+    }
+}
+
+/// The last scan's state as its tag, in the reader's words — never the wire's `pending` — or nothing for a target
+/// never scanned.
+fn last_scan(lang: Lang, status: Option<&str>) -> Element {
+    rsx! {
+        if let Some(status) = status {
+            span { class: "tag scan-{status}", {super::words::scan_status(lang, status)} }
+        }
     }
 }
 
@@ -225,9 +255,8 @@ pub fn RepositoryTable(
                             td { {tier_label(l, &row.tier)} }
                             td { {schedule_label(l, &row.schedule, row.scan_cron.as_deref())} }
                             td { {credential(row)} }
-                            td {
-                                {row.last_scan.as_ref().map(|s| s.status.clone()).unwrap_or_default()}
-                                br {}
+                            td { class: "last-scan",
+                                {last_scan(l, row.last_scan.as_ref().map(|s| s.status.as_str()))}
                                 small { {outstanding(l, row.open_issues)} }
                             }
                             if administers {
@@ -303,9 +332,8 @@ pub fn ContainerTable(
                             td { {tier_label(l, &row.tier)} }
                             td { {schedule_label(l, &row.schedule, row.scan_cron.as_deref())} }
                             td { {row.required_agent_label.clone().unwrap_or_else(|| "—".to_owned())} }
-                            td {
-                                {row.last_scan.as_ref().map(|s| s.status.clone()).unwrap_or_default()}
-                                br {}
+                            td { class: "last-scan",
+                                {last_scan(l, row.last_scan.as_ref().map(|s| s.status.as_str()))}
                                 small { {outstanding(l, row.open_issues)} }
                             }
                             if administers {

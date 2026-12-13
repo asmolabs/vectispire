@@ -32,6 +32,12 @@ words! {
         Download => "Download evidence", "Télécharger les preuves";
         DownloadHint => "A zip signed by the platform’s key: this provenance, the scan’s SBOM and each scanner’s kept output, never a secret’s value. VERIFY.txt inside says how to check the signature.",
             "Un zip signé par la clé de la plateforme : cette provenance, le SBOM du scan et la sortie gardée de chaque scanner, jamais la valeur d’un secret. Le VERIFY.txt qu’il contient dit comment vérifier la signature.";
+        Timeline => "Each scanner's run, from the scan's first start", "L’exécution de chaque scanner, depuis le premier départ du scan";
+        TimelineLabel => "{{count}} scanner run(s) over {{total}}: {{runs}}", "{{count}} exécution(s) de scanner en {{total}} : {{runs}}";
+        TimelineRun => "{{tool}} {{duration}}, {{exit}}", "{{tool}} {{duration}}, {{exit}}";
+        TimelineHint => "A bar's colour follows its exit code: zero, another code, or stopped before it exited. Another code is not a failure by itself — a scanner may exit with 1 when it finds something.", "La couleur d’une barre suit son code de sortie : zéro, un autre code, ou arrêté avant sa sortie. Un autre code n’est pas un échec en soi — un scanner peut sortir avec 1 quand il trouve quelque chose.";
+        Exit => "exit {{code}}", "sortie {{code}}";
+        EvidenceTitle => "Evidence", "Preuves";
         DownloadFailed => "The download failed:", "Le téléchargement a échoué :";
     }
 }

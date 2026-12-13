@@ -41,6 +41,24 @@ words! {
         TrendMean => "Mean time to resolve in the window: {{days}} days, over {{count}} resolution(s).", "Délai moyen de résolution sur la période : {{days}} jours, sur {{count}} résolution(s).";
         TrendNoMean => "Nothing was resolved in the window.", "Rien n'a été résolu sur la période.";
         TrendFormulaChanged => "The grades changed formula on {{day}} (decision 0036).", "Les notes ont changé de formule le {{day}} (décision 0036).";
+        TrendWindow => "Window of the figures", "Période des chiffres";
+        TrendLabel => "Open issues went from {{from}} to {{to}} between {{first}} and {{last}}; {{resolved}} resolved over the window.", "Les problèmes ouverts sont passés de {{from}} à {{to}} entre le {{first}} et le {{last}} ; {{resolved}} résolus sur la période.";
+        TrendOpen => "Open", "Ouverts";
+        TrendResolved => "Resolved (cumulative)", "Résolus (cumul)";
+        KpiOpen => "Open issues", "Problèmes ouverts";
+        KpiOpenWindow => "over {{days}} days", "sur {{days}} jours";
+        KpiCritical => "Critical issues", "Problèmes critiques";
+        KpiKev => "{{count}} KEV", "{{count}} KEV";
+        KpiCriticalNote => "Open, unsettled, in the security backlog", "Ouverts, non tranchés, dans le backlog sécurité";
+        KpiFailing => "Targets failing their policy", "Cibles en échec de politique";
+        KpiFailingNote => "{{never}} never scanned · {{failed}} last scan failed", "{{never}} jamais analysées · {{failed}} dernière analyse en échec";
+        KpiOverdueNote => "Of {{open}} open issues", "Sur {{open}} problèmes ouverts";
+        RingLabel => "{{total}} open issues: {{parts}}", "{{total}} problèmes ouverts : {{parts}}";
+        RingOpen => "open", "ouverts";
+        AllTargets => "All targets", "Toutes les cibles";
+        Fails => "Fails", "Échoue";
+        ActivityScan => "Scan {{status}} — {{target}}", "Analyse {{status}} — {{target}}";
+        ActivityFindings => "{{count}} findings", "{{count}} constats";
 
         ColTarget => "Target", "Cible";
         ColKind => "Kind", "Type";

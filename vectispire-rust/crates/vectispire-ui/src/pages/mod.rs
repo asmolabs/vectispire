@@ -74,8 +74,8 @@ pub use credentials::{
     encryption_words,
 };
 pub use dashboard::{
-    BacklogBySeverity, Dashboard, FailingTargets, GradeDistribution, PostureBanner, RecentScans,
-    TrendChart,
+    BacklogBySeverity, Dashboard, FailingTargets, GradeDistribution, KeyFigures, PostureBanner,
+    RecentScans, TrendChart,
 };
 pub use exploration::{
     AttackPathCard, AttackPaths, AttackSurface, BlastRadius, BlastReportView, ComponentInventory,
@@ -90,7 +90,8 @@ pub use gate_policies::{GatePolicies, PolicyTable};
 pub use integrations::{IntegrationTable, Integrations};
 pub use issue_tickets::{IssueTickets, TicketLinkTable, TicketReference};
 pub use issues::{
-    IssueAction, IssueDetail, IssueSheet, IssueTable, Issues, TriageDraft, TriageForm,
+    IssueAction, IssueDetail, IssuePreview, IssueSheet, IssueTable, Issues, TriageDraft,
+    TriageForm, View, deadline_share,
 };
 pub use latest_sbom::{LatestSbomDialog, LatestSbomPanel, SbomLooking, SbomSave, SbomSource};
 pub use licenses::{LicenseTable, Licenses};
@@ -102,7 +103,7 @@ pub use plugins::{PluginAction, PluginTable, Plugins, ReportAction, ReportPlugin
 pub use posture::{
     PostureAnalytics, ProjectCompliance, Quality, QualityLists, ScopeCompliancePanel, Scoreboard,
     ScorecardPanel, Scorecards, Security, SecurityTable, SimulationTable, SolutionCompliance,
-    recommendations,
+    ViolationGroup, recommendations, violation_groups_in,
 };
 pub use project::{
     ComponentTable, ProjectHeader, ProjectPage, TargetInventoryList, filtered, inventory_words,
@@ -130,7 +131,8 @@ pub use solutions::{Listed, SolutionTreeView, Solutions, TreeAction, open_issues
 pub use target_exports::TargetExports;
 pub use targets::{
     ContainerTable, CredentialKind, ImageDraft, ImageForm, ProjectFiling, RepositoryDraft,
-    RepositoryForm, RepositoryTable, ScheduleDraft, TargetAction, deletion_body, schedule_label,
+    RepositoryForm, RepositoryTable, ScheduleDraft, TargetAction, deletion_body, every,
+    schedule_label,
 };
 pub use teams::{ChannelPanel, TeamAction, TeamTable, Teams, deletion_consequence};
 pub use threats::{

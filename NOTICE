@@ -116,6 +116,24 @@ MIT
                                             as `static/licenses/sparked/LICENSE.md`
 
 --------------------------------------------------------------------------------
+The fonts of the interfaces
+--------------------------------------------------------------------------------
+
+Both interfaces — the Angular one (`vectispire-angular/public/fonts/`) and the
+Rust one (`vectispire-rust/crates/vectispire-ui/public/fonts/`, served by the
+control plane as `/fonts/`) — ship the same two subsets of Inter, unmodified:
+
+SIL Open Font License 1.1
+  Inter                                     Copyright (c) 2016 The Inter Project
+                                            Authors (https://github.com/rsms/inter)
+                                            — full text in `fonts/LICENSE.txt`,
+                                            beside the font files and shipped
+                                            with them
+
+The OFL lets the font be bundled and redistributed with software, provided its
+licence travels with it and the font is not sold on its own.
+
+--------------------------------------------------------------------------------
 The container images
 --------------------------------------------------------------------------------
 

@@ -145,15 +145,23 @@ pub fn focus_content() {
 
 /// The phone's menu closed by Escape: the focus back on the button that opened it.
 pub fn focus_menu_toggle() {
+    focus_selector("button.menu-toggle");
+}
+
+/// The focus on the first element `selector` matches — a disclosure's button when Escape closes what it opened.
+/// Best effort: nothing outside a browser, nothing when no element matches.
+pub fn focus_selector(selector: &str) {
     #[cfg(target_arch = "wasm32")]
     {
         use web_sys::wasm_bindgen::JsCast;
-        if let Some(toggle) = web_sys::window()
+        if let Some(element) = web_sys::window()
             .and_then(|w| w.document())
-            .and_then(|d| d.query_selector("button.menu-toggle").ok().flatten())
+            .and_then(|d| d.query_selector(selector).ok().flatten())
             .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
         {
-            let _ = toggle.focus();
+            let _ = element.focus();
         }
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = selector;
 }

@@ -266,7 +266,7 @@ fn issue_json(overrides: serde_json::Value) -> serde_json::Value {
 fn backlog_rows() -> Vec<vectispire_domain::issue_view::BacklogEntry> {
     serde_json::from_value(serde_json::json!([
         issue_json(serde_json::json!({
-            "isKev": true, "slaState": "overdue", "slaDays": -3,
+            "isKev": true, "slaState": "overdue", "slaDays": -3, "slaDueAt": "2026-05-29T08:00:00Z",
             "triageStatus": "pending_approval", "triageRequestedStatus": "will_not_fix",
             "triagedBy": "dev", "triagedAt": "2026-06-01T12:00:00Z", "triageExpiresAt": "2026-08-30T12:00:00Z",
             "ticketRef": "SEC-12", "ticketUrl": "javascript:alert(1)"
@@ -349,10 +349,22 @@ fn the_backlog_reads_in_both_languages_and_offers_what_the_role_may_do() {
     let approver = backlog(Lang::En, true, true);
     assert!(approver.contains(">Triage<") && !approver.contains("Send for approval"));
 
-    // An account that decides nothing is offered nothing to decide with.
+    // An account that decides nothing is offered nothing to decide with — only the preview, which reads.
     let reader = backlog(Lang::En, false, false);
     assert!(
-        !reader.contains(r#"type="checkbox""#) && !reader.contains("<button"),
+        !reader.contains(r#"type="checkbox""#)
+            && !reader.contains("Send for approval")
+            && !reader.contains(">Triage</button>"),
+        "{reader}"
+    );
+    assert_eq!(reader.matches("<button").count(), 2, "{reader}");
+    assert!(
+        reader.contains(r#"aria-label="Preview CVE-2026-1""#),
+        "{reader}"
+    );
+    // The overdue row's deadline bar is full: the window is gone.
+    assert!(
+        reader.contains(r#"class="grow sla-overdue" x="0" y="0" width="100.0""#),
         "{reader}"
     );
 
@@ -365,6 +377,86 @@ fn the_backlog_reads_in_both_languages_and_offers_what_the_role_may_do() {
     ] {
         assert!(fr.contains(expected), "{expected} missing from {fr}");
     }
+}
+
+#[derive(Props, Clone, PartialEq)]
+struct PreviewProps {
+    lang: Lang,
+    can_triage: bool,
+}
+
+#[allow(non_snake_case)]
+fn Preview(props: PreviewProps) -> Element {
+    use vectispire_ui::pages::IssuePreview;
+    let entry = backlog_rows().remove(0);
+    rsx! {
+        IssuePreview { lang: props.lang, entry, can_triage: props.can_triage, can_approve: false,
+            on_close: move |()| {}, on_triage: move |_| {}, on_open: move |_| {} }
+    }
+}
+
+fn preview(lang: Lang, can_triage: bool) -> String {
+    let mut dom = VirtualDom::new_with_props(Preview, PreviewProps { lang, can_triage });
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+#[test]
+fn the_preview_says_the_row_and_leads_to_the_whole_issue() {
+    let en = preview(Lang::En, true);
+    for expected in [
+        r#"aria-label="Issue preview""#,
+        "CVE-2026-1",
+        "KEV",
+        "High",
+        "A flaw.",
+        "payments",
+        "openssl",
+        "3.0.1",
+        "none published",
+        "3 days late",
+        r#"href="/issues/7""#,
+        "Open the issue",
+        "Send for approval",
+        r#"aria-label="Close the preview""#,
+    ] {
+        assert!(en.contains(expected), "{expected} missing from {en}");
+    }
+    // Whoever does not decide reads it, and is offered no decision.
+    assert!(!preview(Lang::En, false).contains("Send for approval"));
+    let fr = preview(Lang::Fr, true);
+    assert!(
+        fr.contains("Aperçu du constat") && fr.contains("Ouvrir le constat"),
+        "{fr}"
+    );
+}
+
+#[test]
+fn a_view_is_a_whole_filter_and_a_filter_changed_by_hand_is_none() {
+    use vectispire_ui::pages::View;
+    for view in View::ALL {
+        assert_eq!(View::of(&view.filter()), Some(view));
+    }
+    let mut hand = View::Open.filter();
+    hand.severity = Some("critical".into());
+    assert_eq!(View::of(&hand), None);
+    assert!(View::Exploited.filter().only_kev && View::Exploited.filter().state == "open");
+}
+
+#[test]
+fn the_deadline_bar_is_the_window_gone_by() {
+    use vectispire_ui::pages::deadline_share;
+    let mut row = backlog_rows().remove(1);
+    // First seen on 1 May, due on 31 May, ten days left: two thirds of the window gone.
+    row.sla_due_at =
+        Some(vectispire_kernel::instant::Instant::parse("2026-05-31T08:00:00Z").expect("due"));
+    row.sla_days = Some(10);
+    let share = deadline_share(&row).expect("a deadline");
+    assert!((share - 20.0 / 30.0).abs() < 1e-9, "{share}");
+    row.sla_days = Some(-2);
+    assert_eq!(deadline_share(&row), Some(1.0));
+    row.sla_due_at = None;
+    assert_eq!(deadline_share(&row), None);
 }
 
 #[derive(Props, Clone, PartialEq)]
@@ -1270,7 +1362,8 @@ fn the_image_table_reads_in_both_languages() {
         {"id": 3, "registry": "ghcr.io", "imageName": "org/app", "tag": "1.0", "reference": "ghcr.io/org/app:1.0",
          "displayName": "org/app:1.0", "scanIntervalMinutes": 60, "scanCron": null, "scanManualOnly": false,
          "schedule": {"mode": "interval", "intervalMinutes": 60}, "requiredAgentLabel": null, "lastScheduledScanAt": null,
-         "lastScan": null, "openIssues": 2, "tier": "TIER_2_BUSINESS_OPERATIONAL", "projectId": null, "projectName": null}
+         "lastScan": {"id": 9, "status": "pending", "createdAt": "2026-06-01T08:00:00Z", "error": null},
+         "openIssues": 2, "tier": "TIER_2_BUSINESS_OPERATIONAL", "projectId": null, "projectName": null}
     ]))
     .expect("rows");
     #[derive(Props, Clone, PartialEq)]
@@ -1298,21 +1391,89 @@ fn the_image_table_reads_in_both_languages() {
     let en = render(Lang::En, true);
     for expected in [
         "ghcr.io/org/app:1.0",
-        "every 60 min",
+        "every hour",
         "2 outstanding",
+        // The last scan's state in words, as a tag, in a cell that does not wrap — never the wire's `pending`.
+        r#"<td class="last-scan"><span class="tag scan-pending">Queued</span><small>2 outstanding</small></td>"#,
         "Edit org/app:1.0",
         "Tier 2 · Operational",
     ] {
         assert!(en.contains(expected), "{expected} missing from {en}");
     }
     let fr = render(Lang::Fr, false);
-    for expected in ["toutes les 60 min", "2 en cours", "Palier 2 · Opérationnel"] {
+    for expected in ["chaque heure", "2 en cours", "Palier 2 · Opérationnel"] {
         assert!(fr.contains(expected), "{expected} missing from {fr}");
     }
     assert!(!fr.contains("Modifier org/app:1.0"));
     assert!(
         vectispire_ui::pages::deletion_body(Lang::En, "org/app:1.0", 1)
             .contains("1 outstanding issue —")
+    );
+}
+
+#[test]
+fn an_interval_is_said_in_the_largest_unit_that_divides_it() {
+    use vectispire_ui::pages::every;
+    let en: Vec<String> = [10_080, 20_160, 1_440, 4_320, 60, 180, 90, 5]
+        .into_iter()
+        .map(|m| every(Lang::En, m))
+        .collect();
+    assert_eq!(
+        en,
+        [
+            "every week",
+            "every 2 weeks",
+            "every day",
+            "every 3 days",
+            "every hour",
+            "every 3 hours",
+            "every 90 min",
+            "every 5 min"
+        ]
+    );
+    assert_eq!(every(Lang::Fr, 10_080), "chaque semaine");
+    assert_eq!(every(Lang::Fr, 2_880), "tous les 2 jours");
+}
+
+#[test]
+fn a_verdict_s_violations_are_grouped_by_rule_with_their_count() {
+    use vectispire_domain::api::ViolationView;
+    use vectispire_ui::pages::violation_groups_in;
+    let violation = |rule: &str, id: Option<&str>| ViolationView {
+        rule: rule.into(),
+        issue_id: None,
+        identifier: id.map(Into::into),
+        severity: None,
+        package_name: None,
+        fix_versions: None,
+        reason: String::new(),
+    };
+    let groups = violation_groups_in(
+        Lang::En,
+        &[
+            violation("severity", Some("CVE-1")),
+            violation("kev", Some("CVE-9")),
+            violation("severity", Some("CVE-2")),
+            violation("severity", Some("CVE-3")),
+            violation("severity", Some("CVE-4")),
+            violation("coverage", None),
+        ],
+    );
+    let said: Vec<(&str, usize, Vec<String>)> = groups
+        .iter()
+        .map(|g| (g.word.as_str(), g.count, g.identifiers.clone()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (
+                "Severity",
+                4,
+                vec!["CVE-1".into(), "CVE-2".into(), "CVE-3".into()]
+            ),
+            ("KEV", 1, vec!["CVE-9".into()]),
+            ("Coverage", 1, vec![]),
+        ]
     );
 }
 

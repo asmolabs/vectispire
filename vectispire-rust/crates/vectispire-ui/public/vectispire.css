@@ -19,125 +19,173 @@
 :root {
   color-scheme: light dark;
 
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  /* Inter, served by the control plane itself (`public/fonts/`, `font-src 'self'`): tabular figures for columns
+     of CVSS, counts and dates. JetBrains Mono where the reader's system has it — no file of it ships yet — and the
+     system's monospace otherwise. */
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    "Noto Sans", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono",
+    monospace;
   --text-xs: 0.75rem;
-  --text-sm: 0.875rem;
-  --text-md: 1rem;
-  --text-lg: 1.125rem;
-  --text-xl: 1.375rem;
-  --text-2xl: 1.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.875rem;
+  --text-lg: 1rem;
+  --text-xl: 1.125rem;
+  --text-2xl: 1.5rem;
   --leading: 1.5;
 
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
   --space-4: 1rem;
-  --space-5: 1.5rem;
-  --space-6: 2rem;
+  --space-5: 1.25rem;
+  --space-6: 1.75rem;
   --space-7: 3rem;
 
-  --radius-sm: 4px;
-  --radius: 8px;
-  --radius-lg: 12px;
+  --radius-sm: 6px;
+  --radius: 9px;
+  --radius-lg: 14px;
   --radius-pill: 999px;
 
   --menu-width: 15.5rem;
-  --topbar-height: 3.5rem;
+  --topbar-height: 3.75rem;
   --content-width: 88rem;
   --field-width: 34rem;
 
-  --shadow: 0 1px 2px rgb(16 24 40 / 0.06), 0 1px 3px rgb(16 24 40 / 0.1);
-  --shadow-lg: 0 12px 32px rgb(16 24 40 / 0.22);
-  --transition: 120ms ease;
+  --shadow: 0 1px 2px rgb(16 24 40 / 0.05), 0 1px 3px rgb(16 24 40 / 0.08);
+  --shadow-hover: 0 8px 24px rgb(10 14 20 / 0.1);
+  --shadow-lg: 0 16px 40px rgb(10 14 20 / 0.18);
 
-  /* Light theme (the default). */
-  --bg: #f5f6f8;
+  /* Motion explains, it does not decorate: the exit curve (fast, then settling) for everything, 120 ms for a
+     hover or a focus, 200–320 ms for a panel, 400 ms for a screen's arrival. `prefers-reduced-motion` stops it
+     all (the end of this file) and nothing is lost: no information is carried by a movement. */
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --transition: 120ms var(--ease);
+  --panel-in: 240ms var(--ease);
+
+  /* Light theme (the default). Neutral surfaces; the accent is the only colour an action wears. */
+  --bg: #f6f7f9;
   --surface: #ffffff;
-  --surface-2: #eef0f3;
-  --surface-hover: #e6e9ee;
-  --border: #d5d9e0;
+  --surface-2: #f0f2f5;
+  --surface-hover: #edf0f3;
+  --border: #e3e7ec;
   --border-strong: #7a8493;
-  --text: #1a1f26;
-  --text-muted: #525c69;
-  --accent: #1d4fc4;
-  --accent-hover: #173f9e;
-  --accent-text: #ffffff;
-  --accent-soft: #e5ecfb;
-  --focus: #1d4fc4;
+  --text: #14181f;
+  --text-muted: #5b6472;
 
-  --danger: #b3261e;
-  --danger-hover: #8f1e18;
+  /* The accent, of the reader's choice among a closed list (`theme::Accent`): each one declares its two themes'
+     values as `-light` and `-dark` sources, and the theme picks one set. The default, indigo, is this block's. */
+  --accent-light: #3b5bdb;
+  --accent-hover-light: #2f4ac0;
+  --accent-text-light: #ffffff;
+  --accent-soft-light: #eef1fd;
+  --accent-dark: #8ea2ff;
+  --accent-hover-dark: #b3c0ff;
+  --accent-text-dark: #0b0e13;
+  --accent-soft-dark: #1b2140;
+  --accent: var(--accent-light);
+  --accent-hover: var(--accent-hover-light);
+  --accent-text: var(--accent-text-light);
+  --accent-soft: var(--accent-soft-light);
+  --focus: var(--accent);
+  --chart-line: var(--accent);
+
+  --danger: #d92d20;
+  --danger-hover: #b42318;
   --danger-text: #ffffff;
-  --danger-soft: #fdecea;
-  --danger-ink: #8f1e18;
-  --warning-soft: #fff3d6;
-  --warning-ink: #6e4a00;
-  --warning-line: #b07c00;
-  --success-soft: #e3f4e8;
-  --success-ink: #19612f;
-  --success-line: #2e8b4a;
-  --info-soft: #e5ecfb;
-  --info-ink: #173f9e;
-  --info-line: #1d4fc4;
+  --danger-soft: #fee4e2;
+  --danger-ink: #912018;
+  --warning-soft: #fef0c7;
+  --warning-ink: #7a2e0e;
+  --warning-line: #b54708;
+  --success-soft: #dcfae6;
+  --success-ink: #067647;
+  --success-line: #079455;
+  --info-soft: #e0eaff;
+  --info-ink: #1e3a8a;
+  --info-line: #1570ef;
 
-  --sev-critical-bg: #7a1212;
-  --sev-critical-ink: #ffffff;
-  --sev-high-bg: #fde3dc;
-  --sev-high-ink: #8a2108;
-  --sev-medium-bg: #fff0c7;
-  --sev-medium-ink: #6b4700;
-  --sev-low-bg: #e3edf9;
-  --sev-low-ink: #1f4d84;
-  --sev-none-bg: #eceef1;
+  /* A severity's badge: its word on a tint. Whatever the accent, the same four. */
+  --sev-critical-bg: #fee4e2;
+  --sev-critical-ink: #912018;
+  --sev-high-bg: #feebd6;
+  --sev-high-ink: #93370d;
+  --sev-medium-bg: #fef7c3;
+  --sev-medium-ink: #713b12;
+  --sev-low-bg: #e0eaff;
+  --sev-low-ink: #1e3a8a;
+  --sev-none-bg: #eef0f3;
   --sev-none-ink: #48515d;
 
-  --chart-line: #1d4fc4;
+  /* A severity's or a state's mark — a chart's segment, a status dot, a bar — on a surface, at 3:1. The sheet's
+     orange and yellow (#f79009, #eaab08) reached 2.4:1 and 2.1:1 on white: darkened here until they pass. */
+  --mark-critical: #d92d20;
+  --mark-high: #dc6803;
+  --mark-medium: #a87a00;
+  --mark-low: #1570ef;
+  --mark-ok: #079455;
+
+  /* Each accent's own colour, for its swatch in the picker: the same value as its `--accent-light` (or `-dark`
+     below), held equal by tests/contrast.rs. */
+  --swatch-indigo: #3b5bdb;
+  --swatch-azur: #1b72a6;
+  --swatch-teal: #0f766e;
+  --swatch-violet: #6d4ad8;
+  --swatch-graphite: #374151;
 }
 
 /* Dark: the system's choice unless the reader pinned light, or pinned dark whatever the system says. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0f1318;
-    --surface: #171c23;
-    --surface-2: #1e242d;
-    --surface-hover: #262d38;
-    --border: #2f3743;
+    --bg: #0b0e13;
+    --surface: #12161d;
+    --surface-2: #1a1f28;
+    --surface-hover: #222833;
+    --border: #252b36;
     --border-strong: #6f7a8a;
-    --text: #e7eaef;
-    --text-muted: #a3adbb;
-    --accent: #8cb0ff;
-    --accent-hover: #adc7ff;
-    --accent-text: #0b1530;
-    --accent-soft: #1b2a4d;
-    --focus: #8cb0ff;
-    --danger: #ff8f86;
-    --danger-hover: #ffb3ac;
-    --danger-text: #3a0906;
-    --danger-soft: #3a1714;
-    --danger-ink: #ffb3ac;
-    --warning-soft: #362a0d;
-    --warning-ink: #f5cf73;
+    --text: #e6e9ee;
+    --text-muted: #9aa3b2;
+    --accent: var(--accent-dark);
+    --accent-hover: var(--accent-hover-dark);
+    --accent-text: var(--accent-text-dark);
+    --accent-soft: var(--accent-soft-dark);
+    --danger: #f97066;
+    --danger-hover: #fda29b;
+    --danger-text: #0b0e13;
+    --danger-soft: #3d1512;
+    --danger-ink: #fda29b;
+    --warning-soft: #352b0b;
+    --warning-ink: #f5d46b;
     --warning-line: #c99a2e;
-    --success-soft: #11301c;
-    --success-ink: #8fdca8;
-    --success-line: #4caf6e;
-    --info-soft: #1b2a4d;
-    --info-ink: #b4cbff;
-    --info-line: #8cb0ff;
-    --sev-critical-bg: #ff8f86;
-    --sev-critical-ink: #2b0503;
-    --sev-high-bg: #4a1d12;
-    --sev-high-ink: #ffb8a3;
-    --sev-medium-bg: #3e3110;
-    --sev-medium-ink: #f5d27a;
-    --sev-low-bg: #172b48;
-    --sev-low-ink: #a9c8f2;
-    --sev-none-bg: #262c35;
+    --success-soft: #0e2b1d;
+    --success-ink: #75e0a7;
+    --success-line: #32d583;
+    --info-soft: #15223f;
+    --info-ink: #a4bcfd;
+    --info-line: #84adff;
+    --sev-critical-bg: #3d1512;
+    --sev-critical-ink: #fda29b;
+    --sev-high-bg: #3a2210;
+    --sev-high-ink: #fdb872;
+    --sev-medium-bg: #352b0b;
+    --sev-medium-ink: #f5d46b;
+    --sev-low-bg: #15223f;
+    --sev-low-ink: #a4bcfd;
+    --sev-none-bg: #1a1f28;
     --sev-none-ink: #b6bfcc;
-    --chart-line: #8cb0ff;
+    --mark-critical: #f97066;
+    --mark-high: #fdb022;
+    --mark-medium: #fac515;
+    --mark-low: #84adff;
+    --mark-ok: #32d583;
+    --swatch-indigo: #8ea2ff;
+    --swatch-azur: #5db4e2;
+    --swatch-teal: #4fd1c5;
+    --swatch-violet: #b09cff;
+    --swatch-graphite: #c8ced8;
     --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
-    --shadow-lg: 0 12px 32px rgb(0 0 0 / 0.6);
+    --shadow-hover: 0 8px 24px rgb(0 0 0 / 0.45);
+    --shadow-lg: 0 16px 40px rgb(0 0 0 / 0.6);
   }
 }
 
@@ -147,49 +195,128 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0f1318;
-  --surface: #171c23;
-  --surface-2: #1e242d;
-  --surface-hover: #262d38;
-  --border: #2f3743;
+  --bg: #0b0e13;
+  --surface: #12161d;
+  --surface-2: #1a1f28;
+  --surface-hover: #222833;
+  --border: #252b36;
   --border-strong: #6f7a8a;
-  --text: #e7eaef;
-  --text-muted: #a3adbb;
-  --accent: #8cb0ff;
-  --accent-hover: #adc7ff;
-  --accent-text: #0b1530;
-  --accent-soft: #1b2a4d;
-  --focus: #8cb0ff;
-  --danger: #ff8f86;
-  --danger-hover: #ffb3ac;
-  --danger-text: #3a0906;
-  --danger-soft: #3a1714;
-  --danger-ink: #ffb3ac;
-  --warning-soft: #362a0d;
-  --warning-ink: #f5cf73;
+  --text: #e6e9ee;
+  --text-muted: #9aa3b2;
+  --accent: var(--accent-dark);
+  --accent-hover: var(--accent-hover-dark);
+  --accent-text: var(--accent-text-dark);
+  --accent-soft: var(--accent-soft-dark);
+  --danger: #f97066;
+  --danger-hover: #fda29b;
+  --danger-text: #0b0e13;
+  --danger-soft: #3d1512;
+  --danger-ink: #fda29b;
+  --warning-soft: #352b0b;
+  --warning-ink: #f5d46b;
   --warning-line: #c99a2e;
-  --success-soft: #11301c;
-  --success-ink: #8fdca8;
-  --success-line: #4caf6e;
-  --info-soft: #1b2a4d;
-  --info-ink: #b4cbff;
-  --info-line: #8cb0ff;
-  --sev-critical-bg: #ff8f86;
-  --sev-critical-ink: #2b0503;
-  --sev-high-bg: #4a1d12;
-  --sev-high-ink: #ffb8a3;
-  --sev-medium-bg: #3e3110;
-  --sev-medium-ink: #f5d27a;
-  --sev-low-bg: #172b48;
-  --sev-low-ink: #a9c8f2;
-  --sev-none-bg: #262c35;
+  --success-soft: #0e2b1d;
+  --success-ink: #75e0a7;
+  --success-line: #32d583;
+  --info-soft: #15223f;
+  --info-ink: #a4bcfd;
+  --info-line: #84adff;
+  --sev-critical-bg: #3d1512;
+  --sev-critical-ink: #fda29b;
+  --sev-high-bg: #3a2210;
+  --sev-high-ink: #fdb872;
+  --sev-medium-bg: #352b0b;
+  --sev-medium-ink: #f5d46b;
+  --sev-low-bg: #15223f;
+  --sev-low-ink: #a4bcfd;
+  --sev-none-bg: #1a1f28;
   --sev-none-ink: #b6bfcc;
-  --chart-line: #8cb0ff;
+  --mark-critical: #f97066;
+  --mark-high: #fdb022;
+  --mark-medium: #fac515;
+  --mark-low: #84adff;
+  --mark-ok: #32d583;
+  --swatch-indigo: #8ea2ff;
+  --swatch-azur: #5db4e2;
+  --swatch-teal: #4fd1c5;
+  --swatch-violet: #b09cff;
+  --swatch-graphite: #c8ced8;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
-  --shadow-lg: 0 12px 32px rgb(0 0 0 / 0.6);
+  --shadow-hover: 0 8px 24px rgb(0 0 0 / 0.45);
+  --shadow-lg: 0 16px 40px rgb(0 0 0 / 0.6);
+}
+
+/* The other accents: their sources replace indigo's, the theme blocks above pick the set. Graphite is nearly
+   neutral — an accent for a reader who wants none. */
+:root[data-accent="azur"] {
+  --accent-light: #1b72a6;
+  --accent-hover-light: #165e89;
+  --accent-text-light: #ffffff;
+  --accent-soft-light: #e8f2f8;
+  --accent-dark: #5db4e2;
+  --accent-hover-dark: #8acbec;
+  --accent-text-dark: #0b0e13;
+  --accent-soft-dark: #11293a;
+}
+
+:root[data-accent="teal"] {
+  --accent-light: #0f766e;
+  --accent-hover-light: #0b5f58;
+  --accent-text-light: #ffffff;
+  --accent-soft-light: #e6f4f2;
+  --accent-dark: #4fd1c5;
+  --accent-hover-dark: #86e1d8;
+  --accent-text-dark: #0b0e13;
+  --accent-soft-dark: #0f2e2b;
+}
+
+:root[data-accent="violet"] {
+  --accent-light: #6d4ad8;
+  --accent-hover-light: #5a3ac0;
+  --accent-text-light: #ffffff;
+  --accent-soft-light: #f1edfc;
+  --accent-dark: #b09cff;
+  --accent-hover-dark: #cbbdff;
+  --accent-text-dark: #0b0e13;
+  --accent-soft-dark: #241c40;
+}
+
+:root[data-accent="graphite"] {
+  --accent-light: #374151;
+  --accent-hover-light: #1f2937;
+  --accent-text-light: #ffffff;
+  --accent-soft-light: #eef0f3;
+  --accent-dark: #c8ced8;
+  --accent-hover-dark: #e2e6ec;
+  --accent-text-dark: #0b0e13;
+  --accent-soft-dark: #232831;
 }
 
 /* ---------------------------------------------------------------- base */
+
+/* Inter, the two subsets the Angular interface already shipped (same files, SIL OFL 1.1 in `fonts/LICENSE.txt`,
+   listed in NOTICE): `unicode-range` downloads the extended one only for a page that shows one of its characters.
+   A file the page asked for and the server did not have would be answered by `index.html`, so both are in
+   `public/` and copied into every build. */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url("/fonts/inter-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url("/fonts/inter-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
 
 *,
 *::before,
@@ -210,6 +337,15 @@ body {
   font-size: var(--text-md);
   line-height: var(--leading);
   -webkit-font-smoothing: antialiased;
+  /* Inter's tabular figures and its slashed zero: columns of CVSS and counts line up, 0 and O differ. */
+  font-feature-settings: "tnum" 1, "zero" 1, "cv11" 1;
+}
+
+/* A line icon (`icons.rs`): the colour of its text, sized by its context. */
+.icon {
+  width: 1.125rem;
+  height: 1.125rem;
+  flex: none;
 }
 
 h1,
@@ -223,7 +359,8 @@ h4 {
 
 h1 {
   font-size: var(--text-2xl);
-  letter-spacing: -0.01em;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
 h2 {
@@ -393,8 +530,8 @@ summary {
   z-index: 20;
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: 0 var(--space-4);
+  gap: var(--space-3);
+  padding: 0 var(--space-5);
   background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
@@ -410,6 +547,7 @@ summary {
   text-decoration: none;
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius);
+  transition: background var(--transition);
 }
 
 .brand:hover {
@@ -422,11 +560,26 @@ summary {
   place-items: center;
   width: 1.75rem;
   height: 1.75rem;
-  border-radius: var(--radius);
+  border-radius: 7px;
   background: var(--accent);
   color: var(--accent-text);
   font-size: var(--text-sm);
   font-weight: 800;
+}
+
+/* Where the reader is: the menu's group, then the screen. */
+.crumb {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.crumb-here {
+  color: var(--text);
+  font-weight: 500;
 }
 
 .spacer {
@@ -443,6 +596,7 @@ summary {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition: background var(--transition);
 }
 
 .topbar .user:hover {
@@ -461,29 +615,113 @@ summary {
   height: calc(100vh - var(--topbar-height));
   height: calc(100dvh - var(--topbar-height));
   overflow-y: auto;
-  padding: var(--space-3) var(--space-2) var(--space-6);
+  padding: var(--space-4) var(--space-3) var(--space-6);
   background: var(--surface);
   border-right: 1px solid var(--border);
 }
 
-.menu-group + .menu-group {
-  margin-top: var(--space-3);
+/* "Search or go to…": the menu's filter, at its top. */
+.menu-search {
+  position: relative;
+  margin-bottom: var(--space-3);
 }
 
+.menu-search > .icon {
+  position: absolute;
+  left: 0.625rem;
+  top: 50%;
+  width: 1rem;
+  height: 1rem;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.menu-search input {
+  width: 100%;
+  max-width: none;
+  min-height: 2.25rem;
+  padding-left: 2rem;
+  background: var(--bg);
+  font-size: var(--text-sm);
+}
+
+.menu-empty {
+  padding: var(--space-2) var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.menu-group + .menu-group {
+  margin-top: var(--space-2);
+}
+
+/* A group's heading folds it: a button, its word in small capitals, the chevron turning with it. */
 .menu-heading {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 2rem;
   margin: 0;
-  padding: var(--space-2) var(--space-3) var(--space-1);
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  font: inherit;
   font-size: var(--text-xs);
-  font-weight: 700;
+  font-weight: 650;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-muted);
+  cursor: pointer;
+  text-align: left;
+  transition: background var(--transition), color var(--transition);
+}
+
+.menu-heading:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+/* While the reader searches, every group is open and its heading folds nothing: shown as it is, not dimmed — its
+   word is still the group's name. */
+.menu-heading:disabled {
+  cursor: default;
+  background: none;
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.menu-heading > .icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+.menu-heading-word {
+  flex: 1;
+}
+
+.menu-heading > .chevron {
+  width: 0.875rem;
+  height: 0.875rem;
+  transform: rotate(90deg);
+  transition: transform var(--panel-in);
+}
+
+.menu-heading[aria-expanded="false"] > .chevron {
+  transform: none;
 }
 
 .menu ul {
   list-style: none;
-  margin: 0;
+  margin: 0 0 var(--space-1);
   padding: 0;
+}
+
+.menu ul[hidden] {
+  display: none;
 }
 
 .menu li + li {
@@ -491,12 +729,15 @@ summary {
 }
 
 .menu a {
-  display: block;
-  padding: 0.35rem var(--space-3);
+  display: flex;
+  align-items: center;
+  min-height: 2.125rem;
+  padding: 0.3rem var(--space-3) 0.3rem 2.25rem;
   border-radius: var(--radius);
   color: var(--text);
   text-decoration: none;
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
+  transition: background var(--transition), color var(--transition);
 }
 
 .menu a:hover {
@@ -507,8 +748,7 @@ summary {
 .menu a.active {
   background: var(--accent-soft);
   color: var(--accent);
-  font-weight: 650;
-  box-shadow: inset 3px 0 0 var(--accent);
+  font-weight: 600;
 }
 
 main {
@@ -543,16 +783,161 @@ main > * {
   user-select: all;
 }
 
-/* The preferences — language and theme — on the top bar and on the sign-in. */
+/* The preferences — language, theme and accent — on the top bar and on the sign-in. */
 .preferences {
   display: inline-flex;
-  gap: var(--space-1);
+  align-items: center;
+  gap: var(--space-2);
 }
 
-.preferences button,
+.preferences > button,
 .topbar > button {
   min-height: 2.25rem;
   white-space: nowrap;
+}
+
+/* The theme: three pressed-or-not buttons in one frame, the chosen one raised. */
+.segmented {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.segmented > button {
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 1.875rem;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition), box-shadow var(--transition);
+}
+
+.segmented > button:hover {
+  color: var(--text);
+}
+
+.segmented > button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow), inset 0 0 0 1px var(--border-strong);
+}
+
+.segmented .icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+/* The accent: a disclosure, its list a panel under it. */
+.accent-picker {
+  position: relative;
+}
+
+.accent-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2.25rem;
+  white-space: nowrap;
+}
+
+.swatch {
+  display: inline-block;
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+  border-radius: 50%;
+}
+
+.swatch-current {
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--accent);
+}
+
+.swatch-indigo {
+  background: var(--swatch-indigo);
+}
+
+.swatch-azur {
+  background: var(--swatch-azur);
+}
+
+.swatch-teal {
+  background: var(--swatch-teal);
+}
+
+.swatch-violet {
+  background: var(--swatch-violet);
+}
+
+.swatch-graphite {
+  background: var(--swatch-graphite);
+}
+
+.accent-list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.5rem);
+  z-index: 40;
+  width: 14.5rem;
+  padding: var(--space-2);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  animation: rise var(--panel-in) both;
+}
+
+.accent-list-heading {
+  margin: 0;
+  padding: var(--space-1) var(--space-2) var(--space-2);
+  font-size: var(--text-xs);
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.accent-list > button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 2.25rem;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--transition);
+}
+
+.accent-list > button:hover,
+.accent-list > button[aria-pressed="true"] {
+  background: var(--surface-2);
+}
+
+.accent-list .swatch {
+  width: 1rem;
+  height: 1rem;
+}
+
+.accent-list .check {
+  margin-left: auto;
+  width: 1rem;
+  height: 1rem;
 }
 
 @media (max-width: 860px) {
@@ -612,12 +997,51 @@ main > * {
   }
 
   .topbar > button,
-  .preferences button {
+  .preferences > button {
     padding: 0.375rem 0.625rem;
   }
 
-  .brand-name {
+  .brand-name,
+  .crumb,
+  .accent-name {
     display: none;
+  }
+
+  .topbar {
+    gap: var(--space-1);
+  }
+}
+
+/* On a phone the bar holds the menu, the mark, the three themes, the accent, the language, the account and the
+   way out: each control a little narrower, so that the account's name is not the one squeezed to nothing. */
+@media (max-width: 480px) {
+  .segmented {
+    padding: 2px;
+  }
+
+  .segmented > button {
+    width: 1.625rem;
+  }
+
+  .preferences {
+    gap: var(--space-1);
+  }
+
+  .accent-toggle {
+    padding: 0 0.4rem;
+  }
+
+  .topbar > button,
+  .preferences > button {
+    padding: 0.375rem 0.5rem;
+  }
+
+  .topbar .user {
+    min-width: 2.5rem;
+    max-width: 4.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 
@@ -1028,7 +1452,7 @@ table {
   border-spacing: 0;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   margin: 0 0 var(--space-4);
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
@@ -1045,31 +1469,30 @@ td {
   /* A word too long for its column breaks rather than pushing the row's actions out of the page; an address
      or a path (`.path`, `code`) may break anywhere, so that its column can narrow below its longest part. */
   overflow-wrap: break-word;
-  padding: 0.5rem 0.75rem;
+  padding: 0.625rem 0.75rem;
   text-align: left;
   vertical-align: top;
   border-bottom: 1px solid var(--border);
+  transition: background var(--transition);
 }
 
 thead th {
   position: sticky;
   top: var(--topbar-height);
   z-index: 1;
-  background: var(--surface-2);
+  background: var(--surface);
   color: var(--text-muted);
   font-size: var(--text-xs);
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-weight: 500;
   white-space: nowrap;
 }
 
 thead th:first-child {
-  border-top-left-radius: var(--radius);
+  border-top-left-radius: var(--radius-lg);
 }
 
 thead th:last-child {
-  border-top-right-radius: var(--radius);
+  border-top-right-radius: var(--radius-lg);
 }
 
 tbody tr:last-child > * {
@@ -1112,7 +1535,7 @@ p.empty {
   max-height: 75vh;
   margin: 0 0 var(--space-4);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   background: var(--surface);
 }
 
@@ -1472,6 +1895,780 @@ form.triage > h2:first-child {
   font-size: var(--text-lg);
 }
 
+/* The dashboard of the visual system: four key figures, then a grid of three columns where the trend and the
+   failing targets take two. Every chart is SVG drawn by attributes; its colours are the marks', measured at 3:1
+   on a card by tests/contrast.rs, and its numbers are always written beside it in words. */
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-5);
+}
+
+.page-head h1,
+.page-head .subtitle {
+  margin-bottom: 0;
+}
+
+.segmented.text > button {
+  width: auto;
+  padding: 0 var(--space-3);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin: 0 0 var(--space-4);
+}
+
+.kpis > .card,
+.dashboard-grid > .card {
+  margin: 0;
+  min-width: 0;
+}
+
+.kpi-label {
+  margin: 0 0 var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.kpi-value {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.kpi-of {
+  color: var(--text-muted);
+  font-size: var(--text-md);
+  font-weight: 500;
+}
+
+.kpi-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.kpi-row.start {
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.kpi-note {
+  margin: var(--space-2) 0 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.delta {
+  font-weight: 650;
+}
+
+.delta.worse {
+  color: var(--danger-ink);
+}
+
+.delta.better {
+  color: var(--success-ink);
+}
+
+svg.spark {
+  width: 6.875rem;
+  height: 2.125rem;
+  flex: none;
+}
+
+svg.spark path {
+  fill: none;
+  stroke: var(--chart-line);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.kpi-ring {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+svg.ring .track {
+  fill: none;
+  stroke: var(--surface-2);
+}
+
+.kpi-ring svg.ring {
+  width: 4rem;
+  height: 4rem;
+  flex: none;
+}
+
+.kpi-ring svg.ring circle {
+  fill: none;
+  stroke-width: 8;
+}
+
+.kpi-ring svg.ring .failing {
+  stroke: var(--mark-critical);
+  stroke-linecap: round;
+}
+
+svg.bar {
+  display: block;
+  width: 100%;
+  height: 0.375rem;
+  margin-top: var(--space-3);
+}
+
+svg.bar .track {
+  fill: var(--surface-2);
+}
+
+svg.bar .grow {
+  fill: var(--chart-line);
+  transform-box: fill-box;
+}
+
+svg.bar .grow.late {
+  fill: var(--mark-critical);
+}
+
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+  align-items: start;
+  margin: 0 0 var(--space-5);
+}
+
+.dashboard-grid > .card.wide {
+  grid-column: span 2;
+}
+
+.dashboard-grid .card > h2:first-child,
+.card-head h2 {
+  font-size: var(--text-lg);
+}
+
+@media (max-width: 1200px) {
+  .kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dashboard-grid > .card.wide {
+    grid-column: auto;
+  }
+}
+
+@media (max-width: 640px) {
+  .kpis {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.card-head h2 {
+  margin: 0;
+}
+
+.more-link {
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.severity-ring {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-5);
+  margin: 0 0 var(--space-3);
+}
+
+.severity-ring svg.ring {
+  width: 8.75rem;
+  height: 8.75rem;
+  flex: none;
+}
+
+.severity-ring .track,
+.severity-ring .segment {
+  fill: none;
+  stroke-width: 18;
+}
+
+.severity-ring .segment {
+  stroke: var(--border-strong);
+}
+
+.severity-ring .segment.severity-critical {
+  stroke: var(--mark-critical);
+}
+
+.severity-ring .segment.severity-high {
+  stroke: var(--mark-high);
+}
+
+.severity-ring .segment.severity-medium {
+  stroke: var(--mark-medium);
+}
+
+.severity-ring .segment.severity-low {
+  stroke: var(--mark-low);
+}
+
+.ring-total {
+  fill: var(--text);
+  font-size: 1.625rem;
+  font-weight: 700;
+}
+
+.ring-word {
+  fill: var(--text-muted);
+  font-size: 0.6875rem;
+}
+
+.severity-ring ul.backlog {
+  flex-direction: column;
+  flex: 1 1 10rem;
+  margin: 0;
+}
+
+figure.trend {
+  margin: 0;
+}
+
+figure.trend svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+figure.trend .grid path {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+figure.trend .axis text {
+  fill: var(--text-muted);
+  font-size: 0.6875rem;
+}
+
+figure.trend .area {
+  fill: var(--accent-soft);
+}
+
+figure.trend .open,
+figure.trend .resolved {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+figure.trend .open {
+  stroke: var(--chart-line);
+}
+
+figure.trend .resolved {
+  stroke: var(--mark-ok);
+  stroke-dasharray: 5 4;
+}
+
+figure.trend .legend {
+  display: flex;
+  gap: var(--space-4);
+  margin: 0 0 var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+figure.trend .key::before {
+  content: "";
+  display: inline-block;
+  width: 1rem;
+  height: 0;
+  margin-right: var(--space-2);
+  vertical-align: middle;
+  border-top: 2px solid var(--chart-line);
+}
+
+figure.trend .key.resolved::before {
+  border-top: 2px dashed var(--mark-ok);
+}
+
+figure.trend figcaption {
+  margin-top: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+table.failing th[scope="row"] {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+table.failing th[scope="row"] small {
+  display: block;
+  font-weight: 400;
+}
+
+ul.violations {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: var(--text-sm);
+}
+
+ul.violations > li + li {
+  margin-top: var(--space-1);
+}
+
+ul.violations small {
+  color: var(--text-muted);
+}
+
+ul.violations code {
+  margin-left: var(--space-1);
+}
+
+/* A moment to the second is read whole: split at its space it reads as two values. */
+td.when {
+  white-space: nowrap;
+}
+
+/* A target's last scan: its state as a tag and its open issues under it, each on one line. */
+td.last-scan {
+  white-space: nowrap;
+}
+
+td.last-scan small {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--text-muted);
+}
+
+.tag.verdict-failing {
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+}
+
+.tag.verdict-passing {
+  background: var(--success-soft);
+  color: var(--success-ink);
+}
+
+ol.activity {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+ol.activity > li {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+ol.activity > li:last-child {
+  border-bottom: 0;
+}
+
+ol.activity small {
+  display: block;
+  color: var(--text-muted);
+}
+
+.dot {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-top: 0.4rem;
+  border-radius: 50%;
+  background: var(--border-strong);
+  color: var(--border-strong);
+}
+
+.dot.ok {
+  background: var(--mark-ok);
+  color: var(--mark-ok);
+}
+
+.dot.failed {
+  background: var(--mark-critical);
+  color: var(--mark-critical);
+}
+
+.dot.running {
+  background: var(--chart-line);
+  color: var(--chart-line);
+}
+
+/* The backlog: views as tabs, filters as chips, the table beside a preview of one row, and the selection's bar
+   held at the bottom of the screen. */
+.views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.views > button {
+  --button-bg: transparent;
+  --button-fg: var(--text-muted);
+  --button-border: transparent;
+  margin: 0 0 -1px;
+  min-height: 2.5rem;
+  padding: 0 var(--space-3);
+  border-width: 0 0 2px;
+  border-radius: 0;
+  font-weight: 500;
+  box-shadow: none;
+}
+
+.views > button:hover {
+  --button-fg: var(--text);
+  --button-bg: transparent;
+}
+
+.views > button[aria-pressed="true"] {
+  --button-fg: var(--text);
+  --button-border: var(--accent);
+  font-weight: 650;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+}
+
+.chip {
+  --button-bg: var(--surface);
+  --button-fg: var(--text-muted);
+  --button-border: var(--border-strong);
+  margin: 0;
+  min-height: 1.875rem;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.chip[aria-pressed="true"] {
+  --button-bg: var(--accent-soft);
+  --button-fg: var(--text);
+  --button-border: var(--accent);
+}
+
+.chip.severity-critical::before {
+  content: "\25C6" / "";
+}
+
+.chip.severity-high::before {
+  content: "\25B2" / "";
+}
+
+.chip.severity-medium::before {
+  content: "\25CF" / "";
+}
+
+.chip.severity-low::before {
+  content: "\25BD" / "";
+}
+
+.chip.severity-negligible::before,
+.chip.severity-unknown::before {
+  content: "\25CB" / "";
+}
+
+.tag.kev {
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+  border-color: var(--danger);
+}
+
+svg.bar.deadline {
+  width: 5.5rem;
+  height: 0.25rem;
+  margin-top: var(--space-1);
+}
+
+svg.bar .grow.sla-overdue {
+  fill: var(--mark-critical);
+}
+
+svg.bar .grow.sla-due_soon {
+  fill: var(--mark-high);
+}
+
+svg.bar .grow.sla-on_track,
+svg.bar .grow.sla-within {
+  fill: var(--mark-ok);
+}
+
+td.row-actions {
+  white-space: nowrap;
+}
+
+td.row-actions > button {
+  min-height: 1.875rem;
+  padding: 0 var(--space-3);
+  font-size: var(--text-sm);
+}
+
+/* An identifier is read whole: broken across three lines it is no longer one. */
+.issues tbody td:first-child > a {
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+tr.previewed > td {
+  background: var(--surface-hover);
+}
+
+tr.previewed > td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.issues-layout.with-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20rem;
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.issues-main {
+  min-width: 0;
+}
+
+aside.preview {
+  position: sticky;
+  top: calc(var(--topbar) + var(--space-4));
+  max-height: calc(100vh - var(--topbar) - var(--space-6));
+  overflow: auto;
+  padding: var(--space-4) var(--space-5);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-hover);
+  animation: slide-in var(--panel-in) both;
+}
+
+.preview-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.preview-head h2 {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+}
+
+button.icon-only {
+  width: 2rem;
+  min-height: 2rem;
+  padding: 0;
+  flex: none;
+}
+
+.preview-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: var(--space-3) 0;
+}
+
+.preview-description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  line-clamp: 6;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+aside.preview dl.facts {
+  font-size: var(--text-sm);
+}
+
+.preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.preview-actions > * {
+  margin: 0;
+}
+
+@media (max-width: 1100px) {
+  .issues-layout.with-preview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  aside.preview {
+    position: static;
+    max-height: none;
+  }
+}
+
+.issues .bulk {
+  position: sticky;
+  bottom: var(--space-3);
+  z-index: 5;
+  margin: var(--space-3) 0 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-hover);
+  animation: rise var(--panel-in) both;
+}
+
+.bulk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.bulk-actions > button {
+  margin: 0;
+}
+
+/* A scan's page: its state beside its title, its counts as figures, its scanners' runs on a timeline, and the
+   evidence apart in a card of its own. */
+.scan-state {
+  margin: 0;
+}
+
+.scan-state .tag {
+  font-size: var(--text-sm);
+  padding: 0.2rem 0.75rem;
+}
+
+dl.scan-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: var(--space-4);
+  margin: 0 0 var(--space-5);
+}
+
+dl.scan-figures > div {
+  margin: 0;
+  padding: var(--space-4) var(--space-5);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+
+dl.scan-figures dt {
+  margin: 0 0 var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+dl.scan-figures dd {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+dl.scan-figures dd.version {
+  font-family: var(--font-mono);
+  font-size: var(--text-lg);
+}
+
+figure.timeline {
+  margin: var(--space-4) 0;
+}
+
+figure.timeline svg {
+  display: block;
+  width: 100%;
+  max-width: 48rem;
+  height: auto;
+}
+
+figure.timeline .lane {
+  fill: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+
+figure.timeline .took,
+figure.timeline .axis {
+  fill: var(--text-muted);
+  font-size: 0.6875rem;
+}
+
+figure.timeline .track {
+  fill: var(--surface-2);
+}
+
+figure.timeline .run {
+  transform-box: fill-box;
+}
+
+figure.timeline .exit-zero {
+  fill: var(--mark-ok);
+}
+
+figure.timeline .exit-other {
+  fill: var(--chart-line);
+}
+
+figure.timeline .exit-stopped {
+  fill: var(--mark-critical);
+}
+
+.card.evidence h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.card.evidence h2 .icon {
+  color: var(--accent);
+}
+
 /* An irreversible gesture asked once more: a dialog over the page, the page dimmed and out of reach. */
 .dialog-backdrop {
   position: fixed;
@@ -1498,6 +2695,15 @@ form.triage > h2:first-child {
   border-radius: var(--radius-lg);
   padding: var(--space-5);
   box-shadow: var(--shadow-lg);
+}
+
+/* The question comes in from where it was asked: the page dims, the dialog rises — 240 ms, then still. */
+.dialog-backdrop {
+  animation: fade 200ms ease both;
+}
+
+.confirm {
+  animation: rise 240ms var(--ease) both;
 }
 
 .confirm:focus {
@@ -1753,15 +2959,6 @@ ol.history > li {
   padding: var(--space-1) 0;
 }
 
-.trend svg {
-  width: 100%;
-  height: auto;
-  max-height: 10rem;
-  color: var(--chart-line);
-  background: var(--surface-2);
-  border-radius: var(--radius);
-}
-
 .scorecard {
   border-left: 4px solid var(--border-strong);
 }
@@ -1892,14 +3089,157 @@ ol.history > li {
 
 /* ---------------------------------------------------------------- motion */
 
+/* A screen arrives in a cascade: its blocks rise one after the other, 60 ms apart, 400 ms each — the order the
+   eye should read them in. The data arriving later replays it for what it brings, which is the point: the reader
+   sees what changed. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+/* A chart is drawn once, as it arrives: a line traced (`pathLength="1"` on the path), a ring swept, a bar grown. */
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes grow {
+  from {
+    transform: scaleX(0);
+  }
+
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* Work in progress: a dot that breathes. */
+@keyframes pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 55%, transparent);
+  }
+
+  70% {
+    box-shadow: 0 0 0 7px transparent;
+  }
+
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+main > section > *,
+.cards > * {
+  animation: rise 400ms var(--ease) both;
+}
+
+main > section > :nth-child(2),
+.cards > :nth-child(2) {
+  animation-delay: 60ms;
+}
+
+main > section > :nth-child(3),
+.cards > :nth-child(3) {
+  animation-delay: 120ms;
+}
+
+main > section > :nth-child(4),
+.cards > :nth-child(4) {
+  animation-delay: 180ms;
+}
+
+main > section > :nth-child(5),
+.cards > :nth-child(5) {
+  animation-delay: 240ms;
+}
+
+main > section > :nth-child(n + 6),
+.cards > :nth-child(n + 6) {
+  animation-delay: 300ms;
+}
+
+/* A card under the pointer lifts by 2 px: it says "this is one thing", not "click me" — a card that is a link
+   says that by its link. */
+.card {
+  transition: transform 200ms var(--ease), box-shadow 200ms var(--ease);
+}
+
+.card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-hover);
+}
+
+svg .draw {
+  stroke-dasharray: 1;
+  animation: draw 1.1s var(--ease) both;
+}
+
+svg .sweep {
+  animation: draw 0.9s var(--ease) 150ms both;
+}
+
+svg .fade,
+.fade {
+  animation: fade 600ms ease 400ms both;
+}
+
+.grow {
+  transform-origin: left;
+  animation: grow 700ms var(--ease) 200ms both;
+}
+
+.pulse {
+  animation: pulse 1.8s ease-out infinite;
+}
+
+/* "Reduce motion" stops everything, and loses nothing: every animation ends where the static page would be. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  .card:hover {
+    transform: none;
   }
 }
 

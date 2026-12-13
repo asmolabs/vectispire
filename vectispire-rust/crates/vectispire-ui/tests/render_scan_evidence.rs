@@ -114,6 +114,30 @@ fn each_scanner_run_is_shown_with_what_it_ran_on() {
 }
 
 #[test]
+fn the_timeline_draws_each_run_from_its_recorded_times_and_says_them() {
+    let en = card(
+        Lang::En,
+        provenance("repository", true, &[grype(), gitleaks()]),
+    );
+    // Its name is every run with its duration and its exit, from the first start to the last end.
+    assert!(
+        en.contains(r#"aria-label="2 scanner run(s) over 10 min 37 s: grype 36 s, exit 1; gitleaks 10 min, stopped before it exited""#),
+        "{en}"
+    );
+    // Another exit code is not drawn as a failure; a run stopped before it exited is.
+    assert!(en.contains(r#"class="run exit-other grow""#), "{en}");
+    assert!(en.contains(r#"class="run exit-stopped grow""#), "{en}");
+    assert!(!en.contains("style="), "{en}");
+    let fr = card(Lang::Fr, provenance("repository", true, &[grype()]));
+    assert!(
+        fr.contains("1 exécution(s) de scanner en 36 s : grype 36 s, sortie 1"),
+        "{fr}"
+    );
+    // Nothing reported, no timeline drawn.
+    assert!(!card(Lang::En, provenance("repository", false, &[])).contains("<svg"));
+}
+
+#[test]
 fn an_image_scan_names_the_digest_pulled() {
     let en = card(Lang::En, provenance("container", true, &[grype()]));
     assert!(

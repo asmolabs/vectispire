@@ -190,14 +190,24 @@ pub fn ScanSheet(lang: Lang, detail: ScanDetailView) -> Element {
     let l = lang;
     let scan = &detail.scan;
     rsx! {
-        h1 { {Text::ScansScanTitle.get(l)} " #{scan.id}" }
-        p { class: "muted", "{scan.target_name} · {scan.branch} · {minute(scan.created_at)}" }
-        dl { class: "facts",
-            dt { {Text::ScansState.get(l)} } dd { {scan_status(l, scan.status.as_str())} }
-            dt { {Text::ScansIssues.get(l)} } dd { "{scan.findings_count}" }
-            dt { {Text::ScansNewIssues.get(l)} } dd { "{scan.new_issues_count}" }
-            dt { {Text::ScansResolvedIssues.get(l)} } dd { "{scan.resolved_issues_count}" }
-            if let Some(version) = &detail.project_version { dt { {Text::HistoryVersion.get(l)} } dd { "{version}" } }
+        div { class: "page-head",
+            div {
+                h1 { {Text::ScansScanTitle.get(l)} " #{scan.id}" }
+                p { class: "subtitle", "{scan.target_name} · {scan.branch} · {minute(scan.created_at)}" }
+            }
+            p { class: "scan-state",
+                span { class: "visually-hidden", {Text::ScansState.get(l)} " " }
+                span { class: "tag scan-{scan.status.as_str()}", {scan_status(l, scan.status.as_str())} }
+            }
+        }
+        // The scan's three counts as figures, each with its word: what it found, what was new, what it resolved.
+        dl { class: "scan-figures",
+            div { dt { {Text::ScansIssues.get(l)} } dd { "{scan.findings_count}" } }
+            div { dt { {Text::ScansNewIssues.get(l)} } dd { "{scan.new_issues_count}" } }
+            div { dt { {Text::ScansResolvedIssues.get(l)} } dd { "{scan.resolved_issues_count}" } }
+            if let Some(version) = &detail.project_version {
+                div { dt { {Text::HistoryVersion.get(l)} } dd { class: "version", "{version}" } }
+            }
         }
         if let Some(error) = &scan.error { p { class: "error", "{error}" } }
         if let (Some(at), true) = (scan.not_before, scan.status.is(ScanStatus::Pending)) {

@@ -11,19 +11,20 @@ use vectispire_domain::api::ViolationView;
 use vectispire_domain::compliance::Framework;
 use vectispire_domain::compliance::engine::Status;
 use vectispire_domain::compliance::history::{self, ComplianceSnapshot};
+use vectispire_domain::day::Day;
 use vectispire_domain::issue::Severity;
-use vectispire_domain::posture::dashboard::{FailingTarget, Posture};
+use vectispire_domain::posture::dashboard::{DashboardOverview, FailingTarget, Posture};
 use vectispire_domain::posture::remediation::{self, Open, OpenFamily, RemediationCoverage};
 use vectispire_domain::posture::security::OverviewCounts;
-use vectispire_domain::posture::trends::WindowDays;
+use vectispire_domain::posture::trends::{TrendPoint, Trends, WindowDays};
 use vectispire_domain::scorecard::{SecurityGrade, SecurityScorecard};
 use vectispire_domain::sla::RemediationSla;
 use vectispire_domain::target::TargetKind;
 use vectispire_kernel::instant::Instant;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{
-    BacklogBySeverity, CoverageNote, DistributionTable, FailingTargets, HistorySeries,
-    PostureBanner, ScorecardPanel, recommendations,
+    BacklogBySeverity, CoverageNote, DistributionTable, FailingTargets, HistorySeries, KeyFigures,
+    PostureBanner, ScorecardPanel, TrendChart, recommendations,
 };
 
 fn card(score: Option<i64>, observed: usize, total: usize) -> SecurityScorecard {
@@ -109,6 +110,59 @@ fn Host(props: HostProps) -> Element {
                 FailingTargets { lang: l, rows: failing }
             }
         }
+        "figures" => {
+            let day = Day::of(Instant::EPOCH);
+            let points = vec![
+                TrendPoint {
+                    day,
+                    open: 10,
+                    opened: 0,
+                    resolved: 1,
+                },
+                TrendPoint {
+                    day: day.next(),
+                    open: 7,
+                    opened: 0,
+                    resolved: 2,
+                },
+                TrendPoint {
+                    day: day.next().next(),
+                    open: 6,
+                    opened: 0,
+                    resolved: 3,
+                },
+            ];
+            let trends = Trends {
+                points,
+                mean_days_to_resolve: None,
+                resolved_in_window: 6,
+                score_formula_changed_on: None,
+            };
+            let overview = DashboardOverview {
+                posture: Posture {
+                    counts: OverviewCounts {
+                        failing_count: 2,
+                        total_count: 5,
+                        kev_count: 1,
+                        never_scanned_count: 1,
+                        last_scan_failed_count: 0,
+                    },
+                    overdue_count: 3,
+                },
+                backlog_by_severity: BTreeMap::from([
+                    ("critical".to_owned(), 2),
+                    ("high".to_owned(), 4),
+                ]),
+                quality_total: 0,
+                failing: Vec::new(),
+                recent_scans: Vec::new(),
+            };
+            rsx! {
+                KeyFigures { lang: l, overview: overview.clone(), trends: Some(trends.clone()), days: 30 }
+                BacklogBySeverity { lang: l, counts: overview.backlog_by_severity, quality: 0 }
+                TrendChart { lang: l, trends }
+            }
+        }
         "card" => rsx! {
             ScorecardPanel { lang: l, card: card(None, 0, 2) }
             ScorecardPanel { lang: l, card: card(Some(50), 1, 2) }
@@ -172,6 +226,34 @@ fn the_dashboard_says_its_figures_in_both_languages() {
     assert!(en.contains("… and 12 more, on the security screen"), "{en}");
     assert!(
         fr.contains("… et 12 autres, sur l&#39;écran sécurité"),
+        "{fr}"
+    );
+}
+
+#[test]
+fn the_key_figures_are_the_server_s_and_every_chart_is_said_in_words() {
+    let en = render(Lang::En, "figures");
+    // The open total is the sum of the counts by severity, the movement the window's last day against its first.
+    assert!(en.contains(">6</p>"), "{en}");
+    assert!(en.contains("-4") && en.contains("over 30 days"), "{en}");
+    assert!(en.contains("1 KEV"), "{en}");
+    assert!(en.contains("1 never scanned · 0 last scan failed"), "{en}");
+    assert!(en.contains("Of 6 open issues"), "{en}");
+    // A chart is an image with a name a screen reader reads: the ring's counts, the trend's ends.
+    assert!(
+        en.contains(r#"aria-label="6 open issues: 2 critical, 4 high""#),
+        "{en}"
+    );
+    assert!(en.contains("Open issues went from 10 to 6 between 1970-01-01 and 1970-01-03; 6 resolved over the window."), "{en}");
+    // Drawn by attributes, never by an inline style: the CSP forbids one.
+    assert!(!en.contains("style="), "{en}");
+    let fr = render(Lang::Fr, "figures");
+    assert!(
+        fr.contains("sur 30 jours") && fr.contains("Sur 6 problèmes ouverts"),
+        "{fr}"
+    );
+    assert!(
+        fr.contains("Les problèmes ouverts sont passés de 10 à 6"),
         "{fr}"
     );
 }

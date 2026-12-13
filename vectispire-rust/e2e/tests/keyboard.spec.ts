@@ -37,21 +37,44 @@ test.describe('the keyboard', () => {
         await expect(page.locator('html')).toHaveAttribute('lang', 'en');
         await expect(page).toHaveTitle(/^Sign in — Vectispire$/);
 
-        // The sign-in, in the order it reads: the preferences, then the form, then its button.
+        // The sign-in, in the order it reads: the preferences — the theme's three buttons, the accent, the
+        // language —, then the form, then its button.
         const order: string[] = [];
-        for (let i = 0; i < 5; i++) {
+        for (let i = 0; i < 8; i++) {
             await page.keyboard.press('Tab');
             order.push(await focused(page));
         }
         expect(order).toEqual([
-            expect.stringMatching(/^button:.*theme/i),
+            'button:System theme',
+            'button:Light theme',
+            'button:Dark theme',
+            'button:Indigo — Accent colour',
             'button:FR — Language',
             'input:Username',
             'input:Password',
             'button:Sign in',
         ]);
-        await page.keyboard.press('Shift+Tab');
-        await page.keyboard.press('Shift+Tab');
+
+        // The theme is pressed, not cycled: the dark one chosen by the keyboard says so and pins the page.
+        await page.getByRole('button', { name: 'Dark theme' }).focus();
+        await page.keyboard.press('Enter');
+        await expect(page.getByRole('button', { name: 'Dark theme' })).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+        // The accent's list opens by Enter, closes by Escape, and gives the focus back to its button.
+        const accent = page.getByRole('button', { name: /Accent colour/ });
+        await accent.focus();
+        await page.keyboard.press('Enter');
+        await expect(accent).toHaveAttribute('aria-expanded', 'true');
+        await page.getByRole('button', { name: 'Teal' }).click();
+        await expect(page.locator('html')).toHaveAttribute('data-accent', 'teal');
+        await expect(accent).toBeFocused();
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Escape');
+        await expect(accent).toHaveAttribute('aria-expanded', 'false');
+        await expect(accent).toBeFocused();
+        await page.getByRole('button', { name: 'System theme' }).click();
+        await expect(page.locator('html')).not.toHaveAttribute('data-theme', /.*/);
+        await page.getByLabel('Username').focus();
         expect(await focused(page)).toBe('input:Username');
         await page.keyboard.type(admin.username);
         await page.keyboard.press('Tab');
@@ -85,6 +108,16 @@ test.describe('the keyboard', () => {
         await expect(page.locator('main#content')).toBeFocused();
         await expect(page.locator('#route-announcer')).toHaveText(/Issues/);
         await expect(page.locator('nav#menu a[aria-current="page"]')).toHaveText('Issues');
+
+        // "Search or go to…": what is typed narrows the menu to what matches, Enter opens the first one left.
+        const search = page.getByLabel('Search the menu');
+        await search.focus();
+        await page.keyboard.type('audit log');
+        await expect(page.locator('nav#menu a')).toHaveText(['Audit log']);
+        await page.keyboard.press('Enter');
+        await expect(page).toHaveURL(/\/audit-log$/);
+        await expect(search).toHaveValue('');
+        await expect(page.locator('main#content')).toBeFocused();
 
         // A question: opened by Enter, the focus inside it, Tab and Shift+Tab going round and never out, Escape
         // closing it and the focus back on the button that asked.

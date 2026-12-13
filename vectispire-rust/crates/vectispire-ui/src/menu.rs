@@ -13,6 +13,7 @@ use crate::i18n::posture::Words as PostureWords;
 use crate::i18n::shell::Words;
 use crate::i18n::triage_rules::Words as RuleWords;
 use crate::i18n::{Lang, Text};
+use crate::icons::Glyph;
 use vectispire_domain::role::Role;
 
 /// A heading of the menu and the screens under it, each with its name in the reader's language.
@@ -20,6 +21,65 @@ use vectispire_domain::role::Role;
 pub struct MenuGroup {
     pub heading: Words,
     pub entries: Vec<(Route, &'static str)>,
+}
+
+impl MenuGroup {
+    /// The heading's icon — beside its word, never instead of it.
+    #[must_use]
+    pub const fn glyph(&self) -> Glyph {
+        match self.heading {
+            Words::GroupFindings => Glyph::Findings,
+            Words::GroupEstate => Glyph::Estate,
+            Words::GroupCompliance => Glyph::Compliance,
+            Words::GroupConfiguration => Glyph::Configuration,
+            Words::GroupAdministration => Glyph::Administration,
+            _ => Glyph::Dashboard,
+        }
+    }
+}
+
+/// A name or a query as the menu's search compares them: lower case, French accents and spacing folded, so that
+/// "securite", "Sécurité" and "SÉCURITÉ" find the same screen.
+#[must_use]
+pub fn fold(text: &str) -> String {
+    text.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'à' | 'â' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'î' | 'ï' => 'i',
+            'ô' | 'ö' => 'o',
+            'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            '\u{2019}' => '\'',
+            other => other,
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The groups and entries whose name contains `query` — every group as it is for an empty query, a group whose
+/// heading matches with all its entries, and no group left empty. **A filter on what the menu already offers,
+/// never a search of the data**: it reaches no screen the role was not offered.
+#[must_use]
+pub fn search(groups: Vec<MenuGroup>, lang: Lang, query: &str) -> Vec<MenuGroup> {
+    let needle = fold(query);
+    if needle.is_empty() {
+        return groups;
+    }
+    groups
+        .into_iter()
+        .filter_map(|mut group| {
+            if !fold(group.heading.get(lang)).contains(&needle) {
+                group
+                    .entries
+                    .retain(|(_, name)| fold(name).contains(&needle));
+            }
+            (!group.entries.is_empty()).then_some(group)
+        })
+        .collect()
 }
 
 /// The menu a role is offered — an unknown role (`None`) the screens every account reads.
