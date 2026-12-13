@@ -79,10 +79,10 @@ placer : le lot I (adoption par les auditeurs) et le lot qualité.
 
 ## Lot E — le SBOM le plus récent depuis la carte d'un dépôt
 
-- [ ] Bouton SBOM sur la carte (`1c0e6eddd`) : le scan terminé le plus récent qui a un SBOM (la règle du CLI),
+- [x] Bouton SBOM sur la carte (`1c0e6eddd`) : le scan terminé le plus récent qui a un SBOM (la règle du CLI),
       le dialogue nomme ce scan et prévient quand il est plus ancien que le dernier ; Syft et CycloneDX+VEX.
-      Les routes existent déjà en Rust ; c'est l'écran. Une route `…/sbom/latest` côté serveur serait plus simple
-      que cinq lectures successives : à décider (différence avec Java à consigner).
+      Décidé : `GET /api/v1/repositories/{id}/sbom/latest` (une lecture au lieu de six, toute la fenêtre de
+      cinquante scans), consigné dans les Différences ; l'écran télécharge par les routes du scan.
 
 ## Lot F — le paquet de preuves signé d'un scan (gros)
 

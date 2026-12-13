@@ -699,6 +699,20 @@ words! {
         ExportsSave => "Save {{file}}", "Enregistrer {{file}}";
         ExportsFailed => "The export failed:", "L'export a échoué :";
         ExportsClose => "Close", "Fermer";
+        /// `repositories.sbom_*`: a repository's latest SBOM, from its row.
+        SbomOpen => "SBOM", "SBOM";
+        SbomAria => "Latest SBOM of {{name}}", "Dernier SBOM de {{name}}";
+        SbomHeader => "Latest SBOM — {{name}}", "Dernier SBOM — {{name}}";
+        SbomLooking => "Looking for the newest completed scan with an SBOM…", "Recherche du dernier scan terminé qui porte un SBOM…";
+        SbomLookupFailed => "This repository's scans could not be read.", "Les scans de ce dépôt n'ont pas pu être lus.";
+        SbomFrom => "From scan", "Issu du scan";
+        SbomOlder => "The newest completed scan, #{{id}}, carries no SBOM: these documents come from an older scan.", "Le dernier scan terminé, n° {{id}}, ne porte aucun SBOM : ces documents viennent d'un scan plus ancien.";
+        SbomNoCompleted => "This repository has no completed scan among its latest 50, so there is no SBOM to download yet. A pending, running or failed scan has none.", "Ce dépôt n'a aucun scan terminé parmi ses 50 derniers : il n'y a pas encore de SBOM à télécharger. Un scan en attente, en cours ou en échec n'en a pas.";
+        SbomNoneOne => "The newest completed scan of this repository carries no SBOM: its inventory step produced none. Open that scan to see why.", "Le dernier scan terminé de ce dépôt ne porte aucun SBOM : son étape d'inventaire n'en a pas produit. Ouvrez ce scan pour en voir la raison.";
+        SbomNoneOther => "None of the {{count}} newest completed scans of this repository carries an SBOM: their inventory step produced none. Open one of them to see why.", "Aucun des {{count}} derniers scans terminés de ce dépôt ne porte de SBOM : leur étape d'inventaire n'en a pas produit. Ouvrez l'un d'eux pour en voir la raison.";
+        SbomSyft => "Download SBOM (Syft JSON)", "Télécharger le SBOM (JSON Syft)";
+        SbomCycloneDx => "CycloneDX with VEX", "CycloneDX avec VEX";
+        SbomDownloadFailed => "The download failed:", "Le téléchargement a échoué :";
         /// `issues.epss`
         IssuesEpss => "EPSS", "Score EPSS";
         /// `issues.cisa_kev_badge`

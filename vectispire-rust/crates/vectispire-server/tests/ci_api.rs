@@ -1593,6 +1593,130 @@ async fn a_scan_s_detail_and_its_sbom() {
     );
 }
 
+/// `GET /api/v1/repositories/{id}/sbom/latest` — Rust's own route (Java's screen read the scans one by one):
+/// the newest completed scan carrying an SBOM, the newer completed one that carried none, or why there is no
+/// SBOM at all; a hidden repository answered as an absent one.
+#[tokio::test]
+async fn a_repositorys_latest_sbom_names_its_scan_and_hides_what_the_caller_may_not_see() {
+    let app = App::new("latest_sbom").await;
+    let admin_id = app.account("admin", Role::Admin).await;
+    let admin = app.token("admin").await;
+    let mine = app.repository("https://example.invalid/org/mine.git").await;
+    let bare = app.repository("https://example.invalid/org/bare.git").await;
+    let never = app
+        .repository("https://example.invalid/org/never.git")
+        .await;
+    let theirs = app
+        .repository("https://example.invalid/org/theirs.git")
+        .await;
+    let with_sbom = |repository, created_at| HistoryScan {
+        sbom: Some(r#"{"artifacts":[]}"#),
+        ..scan_of(repository, created_at)
+    };
+    let older = app.scan(with_sbom(mine, days_ago(9))).await;
+    let source = app.scan(with_sbom(mine, days_ago(7))).await;
+    let without = app.scan(scan_of(mine, days_ago(5))).await;
+    // Neither a failed scan that kept a document nor a running one is a completed scan.
+    app.scan(HistoryScan {
+        status: "failed",
+        ..with_sbom(mine, days_ago(3))
+    })
+    .await;
+    app.scan(HistoryScan {
+        status: "running",
+        ..scan_of(mine, days_ago(1))
+    })
+    .await;
+    app.scan(scan_of(bare, days_ago(4))).await;
+    app.scan(scan_of(bare, days_ago(2))).await;
+    app.scan(with_sbom(theirs, days_ago(1))).await;
+    let latest = |id: i64| format!("/api/v1/repositories/{id}/sbom/latest");
+
+    let found = app.get(&latest(mine), As::Bearer(&admin)).await;
+    assert_eq!(found.status, StatusCode::OK, "{}", found.text);
+    assert_eq!(
+        keys(&found.body),
+        set(&["scan", "newerWithoutSbom", "completedExamined"])
+    );
+    assert_eq!(
+        (
+            found.body["scan"]["id"].as_i64(),
+            found.body["newerWithoutSbom"]["id"].as_i64(),
+            found.body["completedExamined"].as_i64()
+        ),
+        (Some(source), Some(without), Some(3))
+    );
+    assert_ne!(
+        Some(older),
+        found.body["scan"]["id"].as_i64(),
+        "the newest, not the first"
+    );
+    assert_eq!(found.body["scan"]["targetKind"], "repository");
+    assert_eq!(found.body["scan"]["targetId"], mine);
+    assert_eq!(found.body["scan"]["status"], "completed");
+
+    // The newest completed scan carries it: no warning.
+    let fresh = app.scan(with_sbom(mine, days_ago(0))).await;
+    let now_fresh = app.get(&latest(mine), As::Bearer(&admin)).await.body;
+    assert_eq!(
+        (
+            now_fresh["scan"]["id"].as_i64(),
+            now_fresh["newerWithoutSbom"].clone()
+        ),
+        (Some(fresh), Value::Null)
+    );
+
+    // Completed scans without a document, and no completed scan at all: both a 200, told apart by the count.
+    assert_eq!(
+        app.get(&latest(bare), As::Bearer(&admin)).await.body,
+        json!({"scan": null, "newerWithoutSbom": null, "completedExamined": 2})
+    );
+    assert_eq!(
+        app.get(&latest(never), As::Bearer(&admin)).await.body,
+        json!({"scan": null, "newerWithoutSbom": null, "completedExamined": 0})
+    );
+
+    // A key restricted to one repository: the others are absent, in the words of an absence.
+    let reader = app
+        .key("ci", Some(admin_id), "read", Some(("repository", mine)))
+        .await;
+    assert_eq!(
+        app.get(&latest(mine), As::Bearer(&reader)).await.body["scan"]["id"].as_i64(),
+        Some(fresh)
+    );
+    let absent = app.get(&latest(theirs + 1000), As::Bearer(&admin)).await;
+    assert_eq!(
+        problem(&absent),
+        (StatusCode::NOT_FOUND, "not-found", "Target not found.")
+    );
+    for hidden in [theirs, bare] {
+        let refused = app.get(&latest(hidden), As::Bearer(&reader)).await;
+        assert_eq!(problem(&refused), problem(&absent), "repository {hidden}");
+        assert_eq!(refused.body["detail"], absent.body["detail"]);
+    }
+
+    // An account the deployment assigns nothing sees no repository at all.
+    app.account("reader", Role::User).await;
+    let unassigned = app.token("reader").await;
+    app.restrict().await;
+    assert_eq!(
+        problem(&app.get(&latest(mine), As::Bearer(&unassigned)).await),
+        problem(&absent)
+    );
+    assert_eq!(
+        problem(
+            &app.get("/api/v1/repositories/nine/sbom/latest", As::Bearer(&admin))
+                .await
+        )
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        app.get(&latest(mine), As::Nobody).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
 // ---- the backlog -------------------------------------------------------------------------------------
 
 #[tokio::test]

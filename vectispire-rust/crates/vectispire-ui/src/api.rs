@@ -39,7 +39,7 @@ use vectispire_domain::grants::{Grant, GrantRequest, TargetGrant};
 use vectispire_domain::issue_view::{IssueDetail, IssuePage, IssueView};
 use vectispire_domain::sarif_sources::{DeclarationRequest, EnabledRequest, SarifSourceView};
 use vectispire_domain::scan_view::QueuedScan;
-use vectispire_domain::scan_view::{ScanDetail, ScanSummary};
+use vectispire_domain::scan_view::{LatestSbom, ScanDetail, ScanSummary};
 use vectispire_domain::solution_tree::{ProjectComponents, ProjectDetail, SolutionTree};
 use vectispire_domain::solutions::{NodeRequest, ProjectChangeRequest, ProjectView, SolutionView};
 use vectispire_domain::target::ScanTarget;
@@ -51,6 +51,35 @@ use vectispire_domain::team::{TeamRequest, TeamSummary};
 use vectispire_domain::triage::{BulkTriageRequest, TriageRequest};
 use vectispire_kernel::ids::AgentId;
 use vectispire_kernel::secret::Secret;
+
+/// A scan's SBOM documents, each by its own route. Each path is written whole, so the test that checks every
+/// path the interface names against the router reads it; the file name is the one the CLI's `sbom` writes,
+/// so one scan saves under one name from the CLI or the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScanDocument {
+    /// The SBOM as the cataloguer wrote it — Syft's JSON.
+    Sbom,
+    /// The scan's components in CycloneDX, with its VEX statements.
+    CycloneDx,
+}
+
+impl ScanDocument {
+    #[must_use]
+    pub fn path(self, scan: i64) -> String {
+        match self {
+            Self::Sbom => format!("/api/v1/scans/{scan}/sbom"),
+            Self::CycloneDx => format!("/api/v1/cyclonedx/scans/{scan}/cyclonedx-vex.json"),
+        }
+    }
+
+    #[must_use]
+    pub fn file(self, scan: i64) -> String {
+        match self {
+            Self::Sbom => format!("vectispire-scan-{scan}.sbom.json"),
+            Self::CycloneDx => format!("vectispire-scan-{scan}.cyclonedx-vex.json"),
+        }
+    }
+}
 
 /// The backlog's filters, as the list screen holds them: each absent or `false` is no filter, and is not
 /// sent — the server acts on `true` alone for the switches.
@@ -842,6 +871,25 @@ impl Api {
 
     pub async fn scan(&self, token: &Bearer, id: i64) -> ApiResult<ScanDetail> {
         self.get(&format!("/api/v1/scans/{id}"), token).await
+    }
+
+    /// The scan a repository's latest SBOM comes from, or why there is none.
+    pub async fn latest_sbom(&self, token: &Bearer, repository: i64) -> ApiResult<LatestSbom> {
+        self.get(
+            &format!("/api/v1/repositories/{repository}/sbom/latest"),
+            token,
+        )
+        .await
+    }
+
+    /// One of a scan's SBOM documents, as its route serves it.
+    pub async fn scan_document(
+        &self,
+        token: &Bearer,
+        scan: i64,
+        document: ScanDocument,
+    ) -> Checked<Vec<u8>> {
+        self.bytes(&document.path(scan), token).await
     }
 
     /// One page of the accounts, with the total and the caller's own id.
