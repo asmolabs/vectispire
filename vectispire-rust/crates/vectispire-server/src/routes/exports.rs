@@ -20,7 +20,7 @@ use vectispire_domain::exports::csaf::{CsafDocument, CsafOptions};
 use vectispire_domain::exports::cyclonedx::{
     ConsolidatedInventory, CycloneDxDocument, Produced, ProjectNotFound, VisibleScope,
 };
-use vectispire_domain::exports::exportable::ExportableIssue;
+use vectispire_domain::exports::exportable::{ExportableIssue, SettledByRule};
 use vectispire_domain::exports::java::present;
 use vectispire_domain::exports::openvex::{OpenVexDocument, OpenVexOptions};
 use vectispire_domain::exports::sarif::{SarifLog, SarifOptions};
@@ -115,10 +115,28 @@ async fn exportable(
     target: ScanTarget,
     state_filter: Option<&str>,
 ) -> ApiResult<Vec<ExportableIssue>> {
-    Ok(store::target_issues(&state.db, target, state_filter)
-        .await?
+    let records = store::target_issues(&state.db, target, state_filter).await?;
+    let ids: Vec<i64> = records
         .iter()
-        .map(ExportableIssue::from)
+        .filter_map(|record| record.triage_rule_id)
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let rules = vectispire_storage::triage_rules::by_ids(&state.db, &ids).await?;
+    Ok(records
+        .iter()
+        .map(|record| ExportableIssue {
+            // The rule and its approver where a person would be named (decision 0050 §4).
+            settled_by_rule: record
+                .triage_rule_id
+                .and_then(|id| rules.get(&id))
+                .map(|rule| SettledByRule {
+                    rule_id: rule.view.id,
+                    approved_by: rule.view.approved_by.clone(),
+                    approved_at: rule.view.approved_at,
+                }),
+            ..ExportableIssue::from(record)
+        })
         .collect())
 }
 

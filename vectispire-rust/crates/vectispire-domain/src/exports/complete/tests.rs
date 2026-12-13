@@ -125,6 +125,7 @@ fn the_csv_carries_the_tool_the_remediation_and_the_whole_triage_history() {
         version: None,
         previous_resolved_at: None,
         requested_status: None,
+        rule_id: None,
     }];
     let text = csv(&[CompleteIssue::of(view, decisions, French)], French);
     let lines: Vec<&str> = text.split("\r\n").collect();

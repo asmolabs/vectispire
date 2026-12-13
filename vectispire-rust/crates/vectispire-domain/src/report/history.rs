@@ -172,23 +172,31 @@ fn decisions(document: &mut Document, issue: &ObservedIssue) {
 /// one would attribute an action to somebody who did not take it; a reopening says which resolution it
 /// ended.
 fn line(decision: &Decision) -> String {
-    let who = if decision
-        .origin
-        .as_deref()
-        .and_then(crate::triage::TriageOrigin::from_wire)
-        == Some(crate::triage::TriageOrigin::Reopening)
-    {
+    use crate::triage::TriageOrigin;
+    let origin = decision.origin.as_deref().and_then(TriageOrigin::from_wire);
+    let who = if origin == Some(TriageOrigin::Reopening) {
         format!(
             "reopened, found again{}",
             decision
                 .previous_resolved_at
                 .map_or_else(String::new, |at| format!(" (resolved since {})", day(at)))
         )
+    } else if let (Some(TriageOrigin::Rule), Some(rule)) = (origin, decision.rule_id) {
+        // A rule's decision has no actor by design (decision 0050 §4): read as an entry without one, it would
+        // say the issue lapsed.
+        format!("by standing rule #{rule}")
     } else {
-        decision.actor.as_deref().map_or_else(
+        let by = decision.actor.as_deref().map_or_else(
             || "expired automatically".to_owned(),
             |actor| format!("by {actor}"),
-        )
+        );
+        // A revocation names the rule whose decision it took back, beside the person who revoked it.
+        match decision.rule_id {
+            Some(rule) if decision.actor.is_some() => {
+                format!("{by}, revoking standing rule #{rule}")
+            }
+            _ => by,
+        }
     };
     format!(
         "      {} — {} -> {}{}{} {who}{}",
@@ -236,6 +244,7 @@ mod tests {
             version: None,
             previous_resolved_at: Some(Instant::parse("2026-03-05T09:00:00Z").expect("instant")),
             requested_status: None,
+            rule_id: None,
         }
     }
 
@@ -252,6 +261,22 @@ mod tests {
         assert_eq!(
             line(&decision("manual", Some("alice"))),
             "      2026-03-09 — fixed -> under_review by alice"
+        );
+        let ruled = Decision {
+            rule_id: Some(42),
+            ..decision("rule", None)
+        };
+        assert_eq!(
+            line(&ruled),
+            "      2026-03-09 — fixed -> under_review by standing rule #42"
+        );
+        let revoked = Decision {
+            rule_id: Some(42),
+            ..decision("review", Some("carol"))
+        };
+        assert_eq!(
+            line(&revoked),
+            "      2026-03-09 — fixed -> under_review by carol, revoking standing rule #42"
         );
     }
 }

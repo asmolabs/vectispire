@@ -311,7 +311,26 @@ fn suppression_justification(issue: &ExportableIssue) -> String {
     let mut parts = vec![issue.triage_status.wire_name().to_owned()];
     parts.extend(present(issue.triage_justification.as_deref()).map(str::to_owned));
     parts.extend(present(issue.triage_comment.as_deref()).map(str::to_owned));
-    if let Some(by) = present(issue.triaged_by.as_deref()) {
+    if let Some(rule) = &issue.settled_by_rule {
+        // Nobody decided this issue: a rule approved once did, the day the scan created it (decision 0050 §4).
+        // The approver is who granted the rule — never written as this issue's decider.
+        let approval = present(rule.approved_by.as_deref()).map_or_else(String::new, |by| {
+            let on = rule.approved_at.map_or_else(String::new, |at| {
+                let date = at.offset_date_time().date();
+                format!(
+                    " on {:04}-{:02}-{:02}",
+                    date.year(),
+                    u8::from(date.month()),
+                    date.day()
+                )
+            });
+            format!(", approved by {by}{on}")
+        });
+        parts.push(format!(
+            "settled by standing rule {}{approval}",
+            rule.rule_id
+        ));
+    } else if let Some(by) = present(issue.triaged_by.as_deref()) {
         parts.push(format!("decided by {by}"));
     }
     if let Some(review) = issue.triage_expires_at {
@@ -476,6 +495,43 @@ mod tests {
             ..vulnerability("CVE-1")
         }]);
         assert_eq!(affected.results[0].suppressions, None);
+    }
+
+    #[test]
+    fn an_issue_a_standing_rule_settled_names_the_rule_and_its_approver_never_a_decider() {
+        let ruled = run(&[ExportableIssue {
+            kind: Some(FindingType::Secret),
+            identifier: Some("generic-api-key".to_owned()),
+            triage_status: TriageStatus::NotAffected,
+            triage_justification: Some("component_not_present".to_owned()),
+            // A decider left on the row by an older version: the rule is still what is named.
+            triaged_by: Some("alice".to_owned()),
+            settled_by_rule: Some(crate::exports::exportable::SettledByRule {
+                rule_id: 42,
+                approved_by: Some("bob".to_owned()),
+                approved_at: vectispire_kernel::instant::Instant::parse("2026-12-01T09:00:00Z")
+                    .ok(),
+            }),
+            ..ExportableIssue::default()
+        }]);
+        let suppression = &ruled.results[0].suppressions.as_ref().unwrap()[0];
+        assert_eq!(
+            suppression.justification,
+            "not_affected — component_not_present — settled by standing rule 42, approved by bob on 2026-12-01"
+        );
+        let unapproved = run(&[ExportableIssue {
+            triage_status: TriageStatus::WillNotFix,
+            settled_by_rule: Some(crate::exports::exportable::SettledByRule {
+                rule_id: 7,
+                approved_by: None,
+                approved_at: None,
+            }),
+            ..vulnerability("CVE-1")
+        }]);
+        assert_eq!(
+            unapproved.results[0].suppressions.as_ref().unwrap()[0].justification,
+            "will_not_fix — settled by standing rule 7"
+        );
     }
 
     #[test]

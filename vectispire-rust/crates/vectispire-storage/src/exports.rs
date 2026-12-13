@@ -21,7 +21,7 @@ use vectispire_kernel::instant::Instant;
 const ISSUE_COLUMNS: &str = "i.id, i.repo_id, i.container_id, i.fingerprint, i.type, i.identifier, i.severity, i.cvss_score,
      i.epss_score, i.package_name, i.package_version, i.purl, i.file_path, i.line, i.fix_state, i.fix_versions,
      i.link, i.description, i.state, i.triage_status, i.triage_justification, i.triage_comment, i.triaged_by,
-     i.triaged_at, i.triage_expires_at, i.first_seen_at, i.last_seen_at, i.times_seen";
+     i.triaged_at, i.triage_expires_at, i.first_seen_at, i.last_seen_at, i.times_seen, i.triage_rule_id";
 
 fn select_issues(engine: crate::Engine) -> String {
     format!(
@@ -64,6 +64,7 @@ struct IssueRow {
     first_seen_at: time::OffsetDateTime,
     last_seen_at: time::OffsetDateTime,
     times_seen: i32,
+    triage_rule_id: Option<i64>,
 }
 
 impl From<IssueRow> for IssueRecord {
@@ -99,6 +100,7 @@ impl From<IssueRow> for IssueRecord {
             first_seen_at: r.first_seen_at.into(),
             last_seen_at: r.last_seen_at.into(),
             times_seen: r.times_seen,
+            triage_rule_id: r.triage_rule_id,
         }
     }
 }

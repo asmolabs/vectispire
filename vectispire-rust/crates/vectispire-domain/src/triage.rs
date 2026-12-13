@@ -48,6 +48,11 @@ wire_enum! {
         Review => "review",
         /// A resolved issue was found again.
         Reopening => "reopen",
+        /// A standing triage rule settled the issue the moment a scan or an import created it (decision
+        /// 0050). Not a person's decision about this issue: nobody looked at it, so the actor is null, and the
+        /// entry names the rule (`rule_id`). It means one thing only: the issue appeared after the rule and
+        /// nobody has looked at it since.
+        Rule => "rule",
     }
 }
 

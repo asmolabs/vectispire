@@ -10,7 +10,7 @@ use crate::{Database, Result, flag, on, settings};
 use std::collections::{BTreeMap, HashMap};
 use vectispire_domain::backlog_query::{BacklogQuery, Lifetime, OWASP_CATEGORIES, OwaspPlacement};
 use vectispire_domain::exports::MAX_EXPORTED;
-use vectispire_domain::issue::{Severity, TriageStatus};
+use vectispire_domain::issue::{IssueState, Severity, TriageStatus};
 use vectispire_domain::issue_view::{IssueView, Sighting, TriageDecision};
 use vectispire_domain::sla::{RemediationSla, WINDOWS};
 use vectispire_domain::target::ScanTarget;
@@ -312,7 +312,7 @@ const ISSUE_COLUMNS: &str = "i.id, i.repo_id, i.container_id, i.fingerprint, i.t
     i.description, i.state, i.first_seen_at, i.last_seen_at, i.resolved_at, i.resolution_seconds,
     i.first_seen_scan_id, i.last_seen_scan_id, i.times_seen, i.triage_status, i.triage_justification,
     i.triage_comment, i.triaged_by, i.triaged_at, i.triage_expires_at, i.triage_requested_status, i.line,
-    i.ticket_ref, i.ticket_attached_by, i.ticket_url, i.suppressed_in_source";
+    i.ticket_ref, i.ticket_attached_by, i.ticket_url, i.suppressed_in_source, i.triage_rule_id";
 
 fn select_issue(flag_of: &dyn Fn(&str) -> String) -> String {
     format!(
@@ -371,6 +371,7 @@ struct IssueRow {
     ticket_attached_by: Option<String>,
     ticket_url: Option<String>,
     suppressed_in_source: Option<String>,
+    triage_rule_id: Option<i64>,
 }
 
 impl From<IssueRow> for IssueView {
@@ -422,6 +423,7 @@ impl From<IssueRow> for IssueView {
             ticket_attached_by: r.ticket_attached_by,
             ticket_url: r.ticket_url,
             suppressed_in_source: r.suppressed_in_source,
+            triage_rule_id: r.triage_rule_id,
         }
     }
 }
@@ -595,6 +597,7 @@ struct DecisionRow {
     scan_id: Option<i64>,
     previous_resolved_at: Option<time::OffsetDateTime>,
     requested_status: Option<String>,
+    rule_id: Option<i64>,
 }
 
 /// Identifiers to one `in (…)`: far under both engines' parameter limits.
@@ -623,6 +626,39 @@ pub async fn tools(db: &Database, visible: &Visibility) -> Result<Vec<String>> {
     names.sort_by_key(|name| name.to_lowercase());
     names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
     Ok(names)
+}
+
+/// A target's open issues of one type still under review, by id after `after`, at most `limit` — what a
+/// standing triage rule's preview reads its glob over (`TriageRuleService.matches`).
+pub async fn under_review_after(
+    db: &Database,
+    target: ScanTarget,
+    kind: &str,
+    after: i64,
+    limit: i64,
+) -> Result<Vec<IssueView>> {
+    let column = match target {
+        ScanTarget::Repository(_) => "i.repo_id",
+        ScanTarget::Container(_) => "i.container_id",
+    };
+    let rows: Vec<IssueRow> = on!(db, |pool, engine| {
+        let flag_of = |column: &str| engine.flag(column);
+        let sql = format!(
+            "{} where {column} = ? and i.type = ? and i.state = ? and i.triage_status = ? and i.id > ?
+              order by i.id asc limit ?",
+            select_issue(&flag_of)
+        );
+        sqlx::query_as::<_, IssueRow>(&engine.sql(&sql))
+            .bind(target.id())
+            .bind(kind)
+            .bind(IssueState::Open.wire_name())
+            .bind(TriageStatus::UnderReview.wire_name())
+            .bind(after)
+            .bind(limit)
+            .fetch_all(pool)
+            .await?
+    });
+    Ok(rows.into_iter().map(IssueView::from).collect())
 }
 
 /// One target's issues as the screens read them, most severe first, at most [`MAX_EXPORTED`] — in one state
@@ -668,7 +704,7 @@ pub async fn decisions_of(
         let marks = vec!["?"; batch.len()].join(", ");
         let text = format!(
             "select issue_id, from_status, to_status, justification, comment, actor, origin, occurred_at,
-                    expires_at, scan_id, previous_resolved_at, requested_status
+                    expires_at, scan_id, previous_resolved_at, requested_status, rule_id
                from t_issue_triage_event where issue_id in ({marks}) order by occurred_at asc, id asc"
         );
         let rows: Vec<(i64, DecisionRow)> = on!(db, |pool, engine| {
@@ -716,6 +752,7 @@ impl From<DecisionRow> for TriageDecision {
             version: None,
             previous_resolved_at: r.previous_resolved_at.map(Instant::from),
             requested_status: r.requested_status.map(Lenient::read),
+            rule_id: r.rule_id,
         }
     }
 }
@@ -725,7 +762,7 @@ pub async fn decisions(db: &Database, issue_id: i64) -> Result<Vec<TriageDecisio
     let rows: Vec<DecisionRow> = on!(db, |pool, engine| {
         sqlx::query_as::<_, DecisionRow>(&engine.sql(
             "select from_status, to_status, justification, comment, actor, origin, occurred_at, expires_at, scan_id,
-                    previous_resolved_at, requested_status
+                    previous_resolved_at, requested_status, rule_id
                from t_issue_triage_event where issue_id = ? order by occurred_at asc, id asc",
         ))
         .bind(issue_id)

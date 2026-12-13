@@ -518,6 +518,8 @@ fn the_signature_identifiers_are_frozen() {
         ("INTEGRATION_TOKEN_STOPPED", "VECTI-SEC-039"),
         ("INTEGRATION_TOKEN_RESTORED", "VECTI-SEC-040"),
         ("MALWARE_UPLOAD_REFUSED", "VECTI-SEC-041"),
+        ("TRIAGE_RULE_ACTIVATED", "VECTI-SEC-042"),
+        ("TRIAGE_RULE_ENDED", "VECTI-SEC-043"),
         ("PING_TEST", "VECTI-SEC-999"),
     ];
     let actual: Vec<(&str, &str)> = SecurityEventType::ALL
@@ -634,6 +636,13 @@ fn the_unambiguous_operations_signal_their_event_on_their_own() {
             Some(T::IntegrationTokenRestored),
         ),
         (Op::UploadInfected, Some(T::MalwareUploadRefused)),
+        (Op::TriageRuleApproved, Some(T::TriageRuleActivated)),
+        (Op::TriageRuleRetired, Some(T::TriageRuleEnded)),
+        (Op::TriageRuleRevoked, Some(T::TriageRuleEnded)),
+        (Op::TriageRuleProposed, None),
+        (Op::TriageRuleRefused, None),
+        (Op::TriageRuleLapsed, None),
+        (Op::TriageRuleApplied, None),
     ];
     for (operation, expected) in cases {
         assert_eq!(signalled_by(operation), expected, "{operation}");

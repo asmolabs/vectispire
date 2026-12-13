@@ -128,5 +128,6 @@ pub mod ticket_provider;
 pub mod tickets;
 pub mod triage;
 pub mod triage_history;
+pub mod triage_rules;
 pub mod vex_ingest;
 pub mod visibility;

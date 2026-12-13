@@ -304,6 +304,7 @@ fn decision(
         version: None,
         previous_resolved_at: None,
         requested_status: None,
+        rule_id: None,
     }
 }
 

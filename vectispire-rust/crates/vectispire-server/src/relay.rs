@@ -20,6 +20,7 @@ fn handled() -> Vec<&'static str> {
         token::ALERT_AUDIT_TYPE,
         vectispire_domain::reactions::CHECKLIST_ANSWER,
         vectispire_domain::reactions::OWASP_REPORT,
+        vectispire_domain::triage_rules::audit_delivery::TYPE,
     ]
     .into_iter()
     .chain(notify::HANDLED.iter().copied())
@@ -144,6 +145,9 @@ async fn deliver(state: &AppState, message: &Message, at: Instant) -> Result<(),
     if message.message_type == token::ALERT_AUDIT_TYPE {
         return token_alert_audit(state, message, at).await;
     }
+    if message.message_type == vectispire_domain::triage_rules::audit_delivery::TYPE {
+        return triage_rule_audit(state, message, at).await;
+    }
     if message.message_type == vectispire_domain::reactions::CHECKLIST_ANSWER {
         return checklist_answer(state, message).await;
     }
@@ -193,6 +197,36 @@ async fn deliver(state: &AppState, message: &Message, at: Instant) -> Result<(),
     )
     .by(queued.agent_name.clone())
     .from_client(queued.ip_address.clone(), queued.user_agent.clone());
+    state
+        .audit
+        .append(&state.db, &record, at)
+        .await
+        .map(|_| ())
+        .map_err(|error| Undelivered::Failed {
+            kind: "StorageError",
+            message: error.to_string(),
+        })
+}
+
+/// `TriageRuleAuditDelivery`: the audit entry of a standing rule's application, queued with the issues it
+/// settled. One per scan and rule, with the count; no actor — nobody looked at those issues. A delivery
+/// recorded twice carries the same message id, which tells a duplicate from a second application.
+async fn triage_rule_audit(
+    state: &AppState,
+    message: &Message,
+    at: Instant,
+) -> Result<(), Undelivered> {
+    use vectispire_domain::triage_rules::audit_delivery::Queued;
+    let queued: Queued =
+        serde_json::from_str(&message.payload).map_err(|_| Undelivered::Failed {
+            kind: "IllegalStateException",
+            message: format!("Triage rule audit {} has an unreadable payload", message.id),
+        })?;
+    let record = Record::new(
+        AuditOperation::TriageRuleApplied,
+        queued.rule_id.to_string(),
+        queued.delivered_description(&message.id),
+    );
     state
         .audit
         .append(&state.db, &record, at)

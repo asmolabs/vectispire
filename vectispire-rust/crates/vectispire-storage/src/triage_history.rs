@@ -286,6 +286,7 @@ struct EventRow {
     scan_id: Option<i64>,
     previous_resolved_at: Option<time::OffsetDateTime>,
     requested_status: Option<String>,
+    rule_id: Option<i64>,
 }
 
 /// What the scans observed: `(scan, issue)` in each scan's finding order, the issues, and every decision
@@ -324,7 +325,7 @@ pub async fn observations(
         );
         let event_text = format!(
             "select issue_id, from_status, to_status, justification, comment, actor, origin, occurred_at, expires_at,
-                    scan_id, previous_resolved_at, requested_status
+                    scan_id, previous_resolved_at, requested_status, rule_id
                from t_issue_triage_event where issue_id in ({list}) order by occurred_at asc, id asc"
         );
         let (rows, decided): (Vec<IssueRow>, Vec<EventRow>) = on!(db, |pool, engine| {
@@ -367,6 +368,7 @@ pub async fn observations(
             scan_id: row.scan_id,
             previous_resolved_at: row.previous_resolved_at.map(Instant::from),
             requested_status: row.requested_status,
+            rule_id: row.rule_id,
         }));
     }
     Ok((observed, issues, events))

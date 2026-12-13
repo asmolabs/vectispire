@@ -211,6 +211,10 @@ pub struct Triage {
     pub justification: Option<String>,
     pub triaged_by: Option<String>,
     pub triaged_at: Option<Instant>,
+    /// The standing triage rule whose decision the issue carries (`t_issue.triage_rule_id`, decision 0050):
+    /// set when the sync created the issue and a rule settled it, with nobody named. The fold never writes
+    /// it on an issue it refreshes.
+    pub rule_id: Option<i64>,
 }
 
 impl Triage {
@@ -222,6 +226,7 @@ impl Triage {
             justification: None,
             triaged_by: None,
             triaged_at: None,
+            rule_id: None,
         }
     }
 }
@@ -798,6 +803,7 @@ mod tests {
                 justification: Some("component_not_present".to_owned()),
                 triaged_by: Some("alice".to_owned()),
                 triaged_at: Some(now()),
+                rule_id: None,
             };
             issue.resolve_at(resolved_at);
             let reopened = issue.seen_again(&f, None, Some(9), back);

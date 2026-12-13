@@ -21,17 +21,18 @@ use serde::Deserialize;
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::exceptions::{
     ExceptionEntry, InvalidReview, Register, ReviewDecision, ReviewRequest, ReviewerRefused,
-    require_reviewer,
+    RuleException, require_reviewer,
 };
 use vectispire_domain::issue::TriageStatus;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::query_param;
 use vectispire_domain::siem::SecurityEventType;
 use vectispire_domain::triage::Decision;
+use vectispire_domain::triage_rules::TriageRuleState;
 use vectispire_domain::vex_ingest::{self, GovernorRefused, IngestionResult, UnreadableVex};
-use vectispire_domain::visibility::Visibility;
 use vectispire_storage::exceptions::{self as store, ReviewFailure};
 use vectispire_storage::triage::{self as triage_store, Approver, VexClearance};
+use vectispire_storage::visibility::Allowance;
 
 impl From<InvalidReview> for ApiError {
     fn from(error: InvalidReview) -> Self {
@@ -74,12 +75,13 @@ pub struct RegisterParams {
     offset: Option<String>,
 }
 
-/// The register page the reader may see, with its figures.
+/// The register page the reader may see, with its figures — and on the first page, the standing rules.
 async fn register_of(
     state: &AppState,
-    visible: &Visibility,
+    allowance: &Allowance,
     window: ListWindow,
 ) -> ApiResult<Register> {
+    let visible = &allowance.visibility;
     let names = vectispire_storage::targets::names(&state.db).await?;
     let now = state.clock.now();
     let entries = store::page(&state.db, visible, window, &names)
@@ -87,10 +89,52 @@ async fn register_of(
         .into_iter()
         .map(|(issue, history)| ExceptionEntry::of(issue, &history, now))
         .collect();
+    let rules = if window.offset() == 0 {
+        rule_exceptions(state, allowance).await?
+    } else {
+        Vec::new()
+    };
     Ok(Register {
         entries,
         counts: store::counts(&state.db, visible, now).await?,
+        rules,
     })
+}
+
+/// The rules that are exceptions now, newest first, each with how many issues carry its decision — as far
+/// as the reader sees their scope whole: a count over a project seen in part would tell a restricted reader
+/// how many settled exceptions sit on the targets hidden from it.
+pub(super) async fn rule_exceptions(
+    state: &AppState,
+    allowance: &Allowance,
+) -> ApiResult<Vec<RuleException>> {
+    let mut rules = vectispire_storage::triage_rules::all(&state.db).await?;
+    rules.retain(|rule| {
+        matches!(
+            rule.view.known_state(),
+            Some(
+                TriageRuleState::Active
+                    | TriageRuleState::PendingApproval
+                    | TriageRuleState::Retired
+            )
+        )
+    });
+    rules.sort_by(|a, b| b.view.id.cmp(&a.view.id));
+    let mut seen = Vec::with_capacity(rules.len());
+    for rule in rules {
+        if super::triage_rules::sees_whole(state, &rule.view, allowance).await? {
+            seen.push(rule.view);
+        }
+    }
+    let ids: Vec<i64> = seen.iter().map(|rule| rule.id).collect();
+    let counts = vectispire_storage::triage_rules::issue_counts(&state.db, &ids).await?;
+    Ok(seen
+        .iter()
+        .filter_map(|rule| {
+            let issues = counts.get(&rule.id).copied().unwrap_or(0);
+            RuleException::listed(rule, issues).then(|| RuleException::of(rule, issues))
+        })
+        .collect())
 }
 
 /// `GET /api/v1/exceptions?limit=&offset=`: risk acceptances and dismissals, newest first, 200 unless asked.
@@ -105,8 +149,8 @@ pub async fn register(
         query_param::long("offset", params.offset.as_deref())?,
         200,
     )?;
-    let visible = caller.allowance(&state).await?.visibility;
-    Ok(Json(register_of(&state, &visible, window).await?))
+    let allowance = caller.allowance(&state).await?;
+    Ok(Json(register_of(&state, &allowance, window).await?))
 }
 
 /// `POST /api/v1/exceptions/{issueId}/reviews`: somebody revisited one exception — **a confirmation is the
@@ -123,18 +167,23 @@ pub async fn review(
     let issue = query_param::path_id(&issue)?;
     let now = state.clock.now();
     let decision = ReviewDecision::parse(&request, now)?;
-    let visible = caller.allowance(&state).await?.visibility;
+    let allowance = caller.allowance(&state).await?;
     store::review(
         &state.db,
         issue,
-        &visible,
+        &allowance.visibility,
         &decision,
         &caller.account.username,
         now,
     )
     .await?;
     Ok(Json(
-        register_of(&state, &visible, ListWindow::with_default(None, None, 200)?).await?,
+        register_of(
+            &state,
+            &allowance,
+            ListWindow::with_default(None, None, 200)?,
+        )
+        .await?,
     ))
 }
 
