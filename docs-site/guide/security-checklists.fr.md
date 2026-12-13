@@ -552,10 +552,89 @@ comme `VECTI-SEC-025` ; une approbation refusée et un renvoi comme `VECTI-SEC-0
 est consigné comme `CHECKLIST_CONTACT_CHANGED`, et chaque rappel hebdomadaire envoyé comme
 `CHECKLIST_REMINDER_SENT`, qui nomme le compte destinataire — ni l'un ni l'autre n'est signalé au SIEM.
 
+## OWASP ASVS 5.0 : trois classeurs à importer {#owasp-asvs}
+
+L'[OWASP Application Security Verification Standard](https://owasp.org/www-project-application-security-verification-standard/)
+5.0.0 est proposé en trois modèles de checklist prêts à importer, un classeur par niveau. Chacun
+contient toutes les exigences de son niveau et des niveaux inférieurs, puisque les niveaux de l'ASVS
+sont cumulatifs :
+
+| Téléchargement | Exigences |
+|---|---|
+| [`asvs-5.0.0-L1.xlsx`](../assets/asvs/asvs-5.0.0-L1.xlsx) | 70 |
+| [`asvs-5.0.0-L2.xlsx`](../assets/asvs/asvs-5.0.0-L2.xlsx) | 253 |
+| [`asvs-5.0.0-L3.xlsx`](../assets/asvs/asvs-5.0.0-L3.xlsx) | 345 |
+
+Les mêmes fichiers sont joints à chaque version publiée de Vectispire 2, chacun avec un bundle
+Sigstore qui se vérifie comme ceux des binaires. Ils sont générés à partir du CSV d'OWASP, épinglé
+par son SHA-256, et la version publiée joint exactement les fichiers ci-dessus, octet pour octet.
+Vectispire 2 les importe tels quels : un test lit chacun d'eux par l'import et vérifie chaque ligne
+— son identifiant ASVS, son chapitre, sa section, son texte et son niveau — contre l'export
+qu'OWASP publie du standard. La décision
+[0051](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/en/decisions/0051-asvs-is-a-checklist-template-a-model-suggests-a-person-answers.md)
+explique pourquoi l'ASVS est un modèle et pas un module à part.
+
+**Rien n'est importé à votre place.** Que l'ASVS s'applique à votre organisation, et à quel niveau,
+c'est votre décision. Un modèle tiré de l'un de ces classeurs est importé, vérifié et publié comme
+n'importe quel autre, avec la double validation quand elle est active.
+
+**Licence.** Les classeurs sont une adaptation de l'ASVS et sont distribués sous
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.fr), pas sous la licence Apache
+de Vectispire. Leur première feuille, **About**, nomme la source, la version, la licence et
+l'empreinte du CSV. Gardez-la : l'import ne lit que la feuille de la checklist, et un document signé
+à partir du modèle porte toujours l'attribution.
+
+### En importer un
+
+1. [Importez](../administration/checklist-templates.fr.md#1-importer-un-classeur) le classeur sous un
+   identifiant qui nomme le niveau, comme `asvs-5-l2`. Un projet qui change ensuite de niveau ouvre
+   le modèle de l'autre niveau.
+2. Pour [la disposition](../administration/checklist-templates.fr.md#2-confirmer-la-disposition-sur-la-feuille-elle-meme),
+   le lecteur propose la feuille de la checklist (`ASVS 5.0.0 L2`), l'en-tête en ligne 1, les items
+   à partir de la ligne 2, et ces colonnes : **B** domaine (le chapitre, `V8 Authorization`), **C**
+   objectif (la section), **D** contrôle (le texte de l'exigence), **E** réponse, **F** commentaire.
+   **Ajoutez les deux qu'il vous laisse :**
+    - **A** comme **identifiant**. L'identifiant ASVS (`V8.2.1`) devient alors la clé de chaque
+      item. Il est le même dans les trois classeurs, si bien qu'une réponse suit son exigence d'un
+      niveau à l'autre et d'une version du modèle à la suivante.
+    - **G** comme **KPI**. Elle contient `ASVS level 1`, `2` ou `3`, le niveau le plus bas qui exige
+      la ligne. Elle reste du texte, et aucun seuil n'en est lu.
+3. Associez les mots de réponse : **Yes** à oui, **No** à non, et cochez *non applicable* avec
+   **Not applicable**. Certains chapitres ne concernent pas beaucoup d'applications, comme V17 WebRTC
+   ou V10 OAuth and OIDC. Le commentaire qu'exige une réponse non applicable est la justification
+   que lit un évaluateur.
+4. [Dites quelle preuve chaque ligne demande](../administration/checklist-templates.fr.md#4-dire-quelle-preuve-chaque-ligne-demande),
+   puis [publiez](../administration/checklist-templates.fr.md#5-publier).
+
+Le classeur n'a pas de cellules d'en-tête (date, produit, auteur). Laissez-les vides : le document
+signé et `checklist.json` nomment déjà le projet, la révision et qui l'a signée. Les classeurs sont
+en anglais : OWASP ne publie pas encore de traduction de la version 5.0 sous la même forme
+exploitable par une machine.
+
+### Les lignes qu'une règle peut mesurer — des suggestions seulement
+
+L'essentiel de l'ASVS relève de la conception : autorisation, authentification, gestion des
+sessions, journalisation. Aucun scanner ne mesure cela : une personne lit le code. Quelques lignes
+peuvent s'appuyer en partie sur une [mesure](#lignes-mesurees). **Aucune n'est liée dans le
+classeur.** Lier une ligne à une règle est une décision que vous prenez sur le brouillon, comme pour
+tout modèle. Le tableau liste des candidates à examiner, pas des liaisons à recopier.
+
+| Ligne | Niveau | Une règle à envisager | Ce qu'elle montre, et ce qu'elle ne montre pas |
+|---|---|---|---|
+| V15.2.1, composants dans leurs délais de remédiation | 1 | `dependency_analysis`, avec des `thresholds` sur les vulnérabilités ouvertes et `requireSchedule` | Que les dépendances ont été analysées récemment et que les vulnérabilités ouvertes restent sous vos seuils. Les délais eux-mêmes sont ceux de votre documentation, que V15.1.1 demande d'écrire. |
+| V15.1.2, un inventaire (SBOM) des composants tiers | 2 | `dependency_analysis` | Que chaque dépôt a un SBOM récent. Pas que les composants viennent de dépôts de confiance et maintenus. |
+| V13.3.1, des secrets gardés dans une solution de gestion des secrets | 2 | `findings_threshold` sur `builtin:secret`, chaque compteur à zéro | Qu'aucun secret n'est trouvé dans l'arbre. Pas qu'un coffre est utilisé, ni comment les secrets sont créés, renouvelés et détruits. |
+| V1.2.4 et V1.2.5, injection en base de données et de commandes système | 1 | `findings_threshold` sur `builtin:sast` | Que l'analyse statique a lu le code et que ses résultats ouverts respectent vos seuils. Un rapport propre ne prouve pas que chaque requête est paramétrée. |
+
+Une mesure qui passe est une preuve pour une ligne, pas sa réponse. Une personne répond toujours
+*oui*, et là où la règle ne couvre pas toute l'exigence, le commentaire dit ce qui a été vérifié en
+plus.
+
 ## À lire aussi
 
 - [Modèles de checklists](../administration/checklist-templates.fr.md) — où un modèle est importé,
-  apparié avec sa version précédente et publié.
+  apparié avec sa version précédente et publié, et les [classeurs OWASP ASVS 5.0](#owasp-asvs)
+  prêts à importer.
 - [Double validation](../administration/four-eyes.fr.md) — le réglage qui décide qui peut approuver.
 - [Solutions et projets](../administration/solutions-and-projects.fr.md) — les projets auxquels une
   checklist appartient, et les droits qui décident qui en voit un en entier.

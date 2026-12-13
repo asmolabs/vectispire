@@ -521,10 +521,85 @@ refused sign-off and a return as `VECTI-SEC-026`. A profile linked or unlinked i
 `CHECKLIST_CONTACT_CHANGED`, and each weekly reminder sent as `CHECKLIST_REMINDER_SENT`, naming its recipient's
 account — neither is signalled to the SIEM.
 
+## OWASP ASVS 5.0: three workbooks to import {#owasp-asvs}
+
+The [OWASP Application Security Verification Standard](https://owasp.org/www-project-application-security-verification-standard/)
+5.0.0 is offered as three ready-made checklist templates, one workbook per level. Each holds every
+requirement of its level and of the levels below it, since ASVS levels are cumulative:
+
+| Download | Requirements |
+|---|---|
+| [`asvs-5.0.0-L1.xlsx`](../assets/asvs/asvs-5.0.0-L1.xlsx) | 70 |
+| [`asvs-5.0.0-L2.xlsx`](../assets/asvs/asvs-5.0.0-L2.xlsx) | 253 |
+| [`asvs-5.0.0-L3.xlsx`](../assets/asvs/asvs-5.0.0-L3.xlsx) | 345 |
+
+The same files are attached to every Vectispire 2 release, each with a Sigstore bundle that you
+verify like the binaries'. They are generated from OWASP's own CSV, pinned by its SHA-256, and the
+release attaches exactly the files above, byte for byte. Vectispire 2 imports them as they are: a
+test reads each one through the importer and checks every line — its ASVS id, chapter, section,
+text and level — against OWASP's own export of the standard. Decision
+[0051](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/en/decisions/0051-asvs-is-a-checklist-template-a-model-suggests-a-person-answers.md)
+records why ASVS is a template and not a module of its own.
+
+**Nothing is imported for you.** Whether ASVS applies to your organisation, and which level, is your
+decision. A template made from one of these workbooks is imported, checked and published like any
+other, under four-eyes approval when that is on.
+
+**Licence.** The workbooks are an adaptation of ASVS and are distributed under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), not under Vectispire's Apache
+licence. Their first sheet, **About**, names the source, the version, the licence and the CSV's
+digest. Keep it: the importer reads only the checklist sheet, and a document signed from the
+template still carries the attribution.
+
+### Importing one
+
+1. [Import](../administration/checklist-templates.md#1-import-a-workbook) the workbook under a slug
+   that names the level, such as `asvs-5-l2`. A project that later changes level opens the other
+   level's template.
+2. On [the layout](../administration/checklist-templates.md#2-confirm-the-layout-on-the-sheet-itself),
+   the reader proposes the checklist sheet (`ASVS 5.0.0 L2`), the header in row 1, the items from
+   row 2, and these columns: **B** domain (the chapter, `V8 Authorization`), **C** objective (the
+   section), **D** control (the requirement text), **E** answer, **F** comment. **Add the two it
+   leaves for you:**
+    - **A** as the **identifier**. The ASVS id (`V8.2.1`) then becomes each item's key. It is the
+      same in all three workbooks, so an answer follows its requirement from one level to the next
+      and from one version of the template to the next.
+    - **G** as the **KPI**. It holds `ASVS level 1`, `2` or `3`, the lowest level that requires the
+      line. It stays text, and no threshold is read from it.
+3. Map the answer words: **Yes** to yes, **No** to no, and tick *not applicable* with
+   **Not applicable**. Some chapters do not apply to many applications, such as V17 WebRTC or V10
+   OAuth and OIDC. The comment a not-applicable answer requires is the justification an assessor
+   reads.
+4. [Say what proof each line asks for](../administration/checklist-templates.md#4-say-what-proof-each-line-asks-for),
+   then [publish](../administration/checklist-templates.md#5-publish).
+
+The workbook has no header cells (date, product, author). Leave them empty: the signed document and
+`checklist.json` already name the project, the revision and who signed it. The workbooks are in
+English: OWASP does not yet publish a translation of 5.0 in the same machine-readable form.
+
+### Lines a rule can measure — suggestions only
+
+Most of ASVS is design, such as authorization, authentication, session management and logging. No
+scanner measures that: a person reads the code. A few lines can rest partly on a
+[measurement](#measured-lines). **None of them is bound in the workbook.** Binding a line to a rule
+is a decision you make on the draft, as for any template. The table lists candidates to review, not
+bindings to copy.
+
+| Line | Level | A rule to consider | What it shows, and what it does not |
+|---|---|---|---|
+| V15.2.1, components within their remediation time frames | 1 | `dependency_analysis`, with `thresholds` on open vulnerabilities and `requireSchedule` | That dependencies were analysed recently and the open vulnerabilities stay under your thresholds. The time frames themselves are your documentation's, and V15.1.1 asks for them to be written. |
+| V15.1.2, an inventory (SBOM) of third-party components | 2 | `dependency_analysis` | That each repository has a recent SBOM. Not that components come from trusted, maintained repositories. |
+| V13.3.1, secrets held in a secrets management solution | 2 | `findings_threshold` on `builtin:secret`, every count at zero | That no secret is found in the tree. Not that a vault is used, nor how secrets are created, rotated and destroyed. |
+| V1.2.4 and V1.2.5, database and OS command injection | 1 | `findings_threshold` on `builtin:sast` | That static analysis read the code and its open findings meet your thresholds. A clean report is not proof that every query is parameterised. |
+
+A measurement that passes is evidence for a line, not its answer. A person still answers *yes*, and
+where the rule does not cover the whole requirement, the comment says what else was checked.
+
 ## Related
 
 - [Checklist templates](../administration/checklist-templates.md) — where a template is imported,
-  paired with its previous version and published.
+  paired with its previous version and published, and the [OWASP ASVS 5.0 workbooks](#owasp-asvs)
+  ready to import.
 - [Four-eyes approval](../administration/four-eyes.md) — the setting that decides who may sign off.
 - [Solutions and projects](../administration/solutions-and-projects.md) — the projects a checklist
   belongs to, and the grants that decide who sees one whole.

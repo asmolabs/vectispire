@@ -145,11 +145,30 @@ jobs:
           cp "vectispire-rust/release-notes/$numbers.en.md" RELEASE-NOTES.en.md 2>/dev/null || echo "rehearsal: no notes for $numbers" > RELEASE-NOTES.en.md
           cp "vectispire-rust/release-notes/$numbers.fr.md" RELEASE-NOTES.fr.md 2>/dev/null || echo "répétition : pas de notes pour $numbers" > RELEASE-NOTES.fr.md
 
+      # **The OWASP ASVS 5.0.0 workbooks, one per level** (decision 0051 §1), as `release.yml` attaches them to a 1.x
+      # release: checklist templates an organisation imports. Java's `AsvsWorkbooks` generates them from OWASP's
+      # pinned CSV; what is attached here is **the tracked files, byte for byte** — each compared with the blob this
+      # commit records, so nothing between the checkout and the release (a filter, a rewrite) changes what is
+      # signed. That the Rust importer reads them as they are, line by line against OWASP's own export, is
+      # `vectispire-domain`'s `tests/asvs_workbooks.rs`, run by `rust.yml` on the commit this tag names. CC BY-SA
+      # 4.0, not Apache-2.0: each names its source and licence on its first sheet.
+      - name: the ASVS checklist workbooks
+        run: |
+          for level in 1 2 3; do
+            file="asvs-5.0.0-L$level.xlsx"
+            cp "docs-site/assets/asvs/$file" "$file"
+            if [ "$(git hash-object "$file")" != "$(git rev-parse "HEAD:docs-site/assets/asvs/$file")" ]; then
+              echo "::error::$file is not the workbook this commit tracks."
+              exit 1
+            fi
+          done
+
       - name: checksums of everything handed over
         run: |
           sha256sum vectispire-image.tar vectispire-agent-image.tar vectispire-image.cdx.json vectispire-agent-image.cdx.json \
             "vectispire-$VERSION-linux-$ARCH" "vectispire-agent-$VERSION-linux-$ARCH" \
-            RELEASE-NOTES.en.md RELEASE-NOTES.fr.md > SHA256SUMS
+            RELEASE-NOTES.en.md RELEASE-NOTES.fr.md \
+            asvs-5.0.0-L1.xlsx asvs-5.0.0-L2.xlsx asvs-5.0.0-L3.xlsx > SHA256SUMS
           cat SHA256SUMS
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -164,6 +183,9 @@ jobs:
             vectispire-agent-${{ env.VERSION }}-linux-${{ env.ARCH }}
             RELEASE-NOTES.en.md
             RELEASE-NOTES.fr.md
+            asvs-5.0.0-L1.xlsx
+            asvs-5.0.0-L2.xlsx
+            asvs-5.0.0-L3.xlsx
             SHA256SUMS
           retention-days: 7
           if-no-files-found: error
@@ -224,7 +246,8 @@ jobs:
       - name: sign every file a consumer downloads, and verify each with the command they run
         run: |
           for file in "$CORE_BIN" "$AGENT_BIN" vectispire-image.cdx.json vectispire-agent-image.cdx.json \
-                      RELEASE-NOTES.en.md RELEASE-NOTES.fr.md; do
+                      RELEASE-NOTES.en.md RELEASE-NOTES.fr.md \
+                      asvs-5.0.0-L1.xlsx asvs-5.0.0-L2.xlsx asvs-5.0.0-L3.xlsx; do
             cosign sign-blob --yes --bundle "$file.cosign.bundle" "$file"
             cosign verify-blob --bundle "$file.cosign.bundle" \
               --certificate-identity "$IDENTITY" \
@@ -302,6 +325,7 @@ jobs:
             vectispire-*-linux-*
             *.cdx.json
             RELEASE-NOTES.*.md
+            asvs-5.0.0-L*.xlsx
             *.cosign.bundle
           retention-days: 90
 
@@ -341,10 +365,17 @@ jobs:
                 --certificate-oidc-issuer https://token.actions.githubusercontent.com $NAMESPACE/vectispire@$CORE_DIGEST
 
           **Binaries** (Linux, glibc) and the images' SBOMs, attached with a Sigstore bundle each.
+
+          **OWASP ASVS 5.0.0 checklist workbooks** — \`asvs-5.0.0-L1.xlsx\`, \`-L2\` and \`-L3\`, each with its
+          Sigstore bundle: templates to import (\`docs-site/guide/security-checklists.md\`). They are an
+          adaptation of OWASP ASVS and are distributed under CC BY-SA 4.0, not the Apache License.
           NOTES
           } > notes.md
           gh release create "$GITHUB_REF_NAME" ${prerelease:+"$prerelease"} --title "Vectispire $VERSION" \
             --notes-file notes.md \
             "$CORE_BIN" "$CORE_BIN.cosign.bundle" "$AGENT_BIN" "$AGENT_BIN.cosign.bundle" \
             vectispire-image.cdx.json vectispire-image.cdx.json.cosign.bundle \
-            vectispire-agent-image.cdx.json vectispire-agent-image.cdx.json.cosign.bundle
+            vectispire-agent-image.cdx.json vectispire-agent-image.cdx.json.cosign.bundle \
+            asvs-5.0.0-L1.xlsx asvs-5.0.0-L1.xlsx.cosign.bundle \
+            asvs-5.0.0-L2.xlsx asvs-5.0.0-L2.xlsx.cosign.bundle \
+            asvs-5.0.0-L3.xlsx asvs-5.0.0-L3.xlsx.cosign.bundle
