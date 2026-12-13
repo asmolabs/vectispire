@@ -9,13 +9,13 @@ use vectispire_domain::license_inventory::{LicenseEntry, TargetKind};
 use vectispire_domain::license_policy::LicenseRiskCategory;
 use vectispire_domain::plugins::PluginView;
 use vectispire_domain::role::Role;
-use vectispire_domain::rule_set::{Coverage, RuleSetSummary, TriageImpact};
+use vectispire_domain::rule_set::{Coverage, RuleSetSummary, TriageImpact, Uploaded};
 use vectispire_domain::settings::{Catalogue, Setting, Snapshot};
 use vectispire_kernel::instant::Instant;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{
     Draft, LicenseTable, PluginTable, RuleSetTable, SettingsCatalogue, changes, coverage_line,
-    impact_line,
+    impact_line, uploaded_line,
 };
 
 fn at() -> Instant {
@@ -168,6 +168,24 @@ fn the_rule_sets_say_their_cost_before_the_button() {
     };
     assert!(impact_line(Lang::Fr, &impact).starts_with("3 constat(s) ouvert(s)"));
     assert!(coverage_line(Lang::En, &Coverage::assess(&[], &[])).is_some());
+    // What the filters left out is said, and nothing is said when they left nothing out.
+    let mut uploaded = Uploaded {
+        id: 1,
+        content_hash: String::new(),
+        rule_count: 4,
+        file_count: 2,
+        audit_rules_left_out: 0,
+        low_confidence_rules_left_out: 0,
+    };
+    assert_eq!(
+        uploaded_line(Lang::En, &uploaded),
+        "Uploaded: 4 rule(s) in 2 file(s)."
+    );
+    uploaded.low_confidence_rules_left_out = 3;
+    assert_eq!(
+        uploaded_line(Lang::Fr, &uploaded),
+        "Chargé : 4 règle(s) dans 2 fichier(s). Écartées : 0 règle(s) d'audit et 3 règle(s) de faible confiance."
+    );
 }
 
 #[test]

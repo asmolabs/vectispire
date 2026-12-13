@@ -133,6 +133,24 @@ impl Api {
         self.post("/api/v1/rule-sets", upload, Some(token)).await
     }
 
+    /// The upstream catalogue's terms and counts: the server downloads it, so this can take a while.
+    pub async fn rule_catalogue(
+        &self,
+        token: &Bearer,
+    ) -> ApiResult<vectispire_domain::rule_catalogue::CataloguePreview> {
+        self.get("/api/v1/rule-sets/catalogue", token).await
+    }
+
+    /// Imports the chosen languages, the licence's digest carried back as its acceptance.
+    pub async fn import_rule_catalogue(
+        &self,
+        token: &Bearer,
+        request: &vectispire_domain::rule_catalogue::CatalogueRequest,
+    ) -> ApiResult<Uploaded> {
+        self.post("/api/v1/rule-sets/catalogue", request, Some(token))
+            .await
+    }
+
     pub async fn activation_impact(&self, token: &Bearer, id: i64) -> ApiResult<TriageImpact> {
         self.get(&format!("/api/v1/rule-sets/{id}/impact"), token)
             .await

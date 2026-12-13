@@ -97,6 +97,7 @@ pub mod repository_url;
 pub mod retention;
 pub mod return_path;
 pub mod role;
+pub mod rule_catalogue;
 pub mod rule_set;
 pub mod rules;
 pub mod sarif_sources;

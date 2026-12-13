@@ -13425,7 +13425,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "null"
+                  "$ref": "#/components/schemas/CataloguePreview"
                 }
               }
             }
@@ -13453,13 +13453,23 @@
         "tags": [
           "rule_sets"
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogueRequest"
+              }
+            }
+          }
+        },
         "responses": {
-          "200": {
-            "description": "OK.",
+          "2XX": {
+            "description": "Done.",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "null"
+                  "$ref": "#/components/schemas/Uploaded"
                 }
               }
             }
@@ -20890,6 +20900,132 @@
           "settings"
         ],
         "description": "`GET /api/v1/settings`."
+      },
+      "CataloguePreview": {
+        "type": "object",
+        "properties": {
+          "upstream": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string",
+            "description": "The commit the archive was cut from: the import is refused unless it is still the upstream's head."
+          },
+          "licenceName": {
+            "type": "string"
+          },
+          "licence": {
+            "type": "string",
+            "description": "The licence at this commit, in full: a summary of a licence is an opinion about a licence."
+          },
+          "licence_sha256": {
+            "type": "string",
+            "description": "Echoed back on acceptance, which is what binds the two together. Java's spelling."
+          },
+          "languages": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "Rule files by language."
+          },
+          "categories": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "Rule files by OWASP category."
+          },
+          "gitleaksDuplicates": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Rule files that duplicate the secrets step, left out unless `includeGitleaksDuplicates`."
+          },
+          "auditRules": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "By language, the rules declaring `subcategory: audit`, left out unless `includeAuditRules`."
+          },
+          "lowConfidenceRules": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "By language, the rules declaring `confidence: LOW`, left out unless `includeLowConfidenceRules`."
+          }
+        },
+        "required": [
+          "upstream",
+          "commit",
+          "licenceName",
+          "licence",
+          "licence_sha256",
+          "languages",
+          "categories",
+          "gitleaksDuplicates",
+          "auditRules",
+          "lowConfidenceRules"
+        ],
+        "description": "The preview's answer — `GET /api/v1/rule-sets/catalogue`, Java's `CataloguePreview` with the counts of\n`e1df7550e`."
+      },
+      "CatalogueRequest": {
+        "type": "object",
+        "properties": {
+          "commit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The commit the preview showed.",
+            "default": null
+          },
+          "languages": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "default": null
+          },
+          "licence_sha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The preview's `licence_sha256`: the acceptance of exactly that text.",
+            "default": null
+          },
+          "includeGitleaksDuplicates": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null
+          },
+          "includeAuditRules": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null
+          },
+          "includeLowConfidenceRules": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null
+          }
+        },
+        "description": "The import's request — `POST /api/v1/rule-sets/catalogue`, Java's `CatalogueRequest`."
       },
       "Category": {
         "type": "string",
@@ -37890,6 +38026,20 @@
               "$ref": "#/components/schemas/UploadedFile"
             },
             "default": null
+          },
+          "includeAuditRules": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`true` keeps the rules whose `metadata.subcategory` names `audit`. Absent or `false` leaves them out,\nrule by rule, as the catalogue's import does (Rust's: Java keeps an upload whole)."
+          },
+          "includeLowConfidenceRules": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`true` keeps the rules whose `metadata.confidence` is `LOW`. Absent or `false` leaves them out; a rule\nthat declares no confidence is kept."
           }
         },
         "description": "An upload as the screen sends it: JSON, never an archive — nothing to extract server-side."
@@ -37911,13 +38061,27 @@
           "fileCount": {
             "type": "integer",
             "format": "int32"
+          },
+          "auditRulesLeftOut": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The rules declaring `subcategory: audit` the default filter left out — 0 when kept on request or when\nthere were none. Rust's: said in the answer so a smaller set than uploaded is never a surprise.",
+            "default": 0
+          },
+          "lowConfidenceRulesLeftOut": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The rules declaring `confidence: LOW` the default filter left out. A rule both audit and low counts in\nboth.",
+            "default": 0
           }
         },
         "required": [
           "id",
           "contentHash",
           "ruleCount",
-          "fileCount"
+          "fileCount",
+          "auditRulesLeftOut",
+          "lowConfidenceRulesLeftOut"
         ],
         "description": "`POST /api/v1/rule-sets`'s answer."
       },

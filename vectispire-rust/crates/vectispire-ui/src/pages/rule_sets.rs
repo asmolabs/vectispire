@@ -1,7 +1,9 @@
 //! The rule sets: the coverage banner, the sets uploaded, an upload, and the activation — **the
 //! destructive gesture**, offered only after its impact is shown, and sent with exactly the loss shown
 //! (`acceptLosing`): a backlog that grew meanwhile is refused by the server and read again here.
-//! Governance readers see; security leads upload and activate (`Role::can_write_governance`).
+//! Governance readers see; security leads upload, import the upstream catalogue and activate
+//! (`Role::can_write_governance`). An upload and an import leave out the audit and low-confidence rules unless
+//! asked to keep them, and the notice says how many were left out.
 
 use super::failure_text;
 use super::words::day;
@@ -13,9 +15,11 @@ use crate::i18n::{Lang, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
+use std::collections::BTreeSet;
 use vectispire_domain::role::Role;
+use vectispire_domain::rule_catalogue::{CataloguePreview, CatalogueRequest};
 use vectispire_domain::rule_set::{
-    Coverage, CoverageState, RuleSetSummary, TriageImpact, UploadRequest, UploadedFile,
+    Coverage, CoverageState, RuleSetSummary, TriageImpact, UploadRequest, Uploaded, UploadedFile,
 };
 
 /// The banner: nothing to say when every ecosystem is covered — a warning shown when everything is fine
@@ -51,6 +55,28 @@ pub fn impact_line(lang: Lang, impact: &TriageImpact) -> String {
             ),
             ("added", &impact.added_rules.to_string()),
             ("removed", &impact.removed_rules.to_string()),
+        ],
+    )
+}
+
+/// What an upload or an import stored, and what the filters left out of it.
+#[must_use]
+pub fn uploaded_line(lang: Lang, uploaded: &Uploaded) -> String {
+    let rules = uploaded.rule_count.to_string();
+    let files = uploaded.file_count.to_string();
+    if uploaded.audit_rules_left_out == 0 && uploaded.low_confidence_rules_left_out == 0 {
+        return fill(
+            Words::RuleSetsUploaded.get(lang),
+            &[("rules", &rules), ("files", &files)],
+        );
+    }
+    fill(
+        Words::RuleSetsUploadedLeftOut.get(lang),
+        &[
+            ("rules", &rules),
+            ("files", &files),
+            ("audit", &uploaded.audit_rules_left_out.to_string()),
+            ("low", &uploaded.low_confidence_rules_left_out.to_string()),
         ],
     )
 }
@@ -126,6 +152,14 @@ pub fn RuleSets() -> Element {
     let mut note = use_signal(String::new);
     let mut name = use_signal(String::new);
     let mut files = use_signal(Vec::<UploadedFile>::new);
+    let mut keep_all = use_signal(|| false);
+    let mut catalogue = use_signal(|| None::<CataloguePreview>);
+    let mut reading = use_signal(|| false);
+    let mut chosen = use_signal(BTreeSet::<String>::new);
+    let mut with_gitleaks = use_signal(|| false);
+    let mut with_audit = use_signal(|| false);
+    let mut with_low = use_signal(|| false);
+    let mut accepted = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let mut notice = use_signal(|| None::<String>);
     let refused = move |what: Words, failure: &ApiFailure| {
@@ -217,24 +251,70 @@ pub fn RuleSets() -> Element {
             let request = UploadRequest {
                 name: Some(name()),
                 files: Some(files()),
+                include_audit_rules: Some(keep_all()),
+                include_low_confidence_rules: Some(keep_all()),
             };
             spawn(async move {
                 match api.upload_rule_set(&token(), &request).await {
                     Ok(uploaded) => {
                         error.set(None);
-                        notice.set(Some(fill(
-                            Words::RuleSetsUploaded.get(l),
-                            &[
-                                ("rules", &uploaded.rule_count.to_string()),
-                                ("files", &uploaded.file_count.to_string()),
-                            ],
-                        )));
+                        notice.set(Some(uploaded_line(l, &uploaded)));
                         files.set(Vec::new());
                         name.set(String::new());
                         sets.restart();
                     }
                     Err(failure) => error.set(Some(refused(Words::RuleSetsErrorChange, &failure))),
                 }
+            });
+        }
+    };
+
+    let read_catalogue = {
+        let api = api.clone();
+        move |_| {
+            let api = api.clone();
+            reading.set(true);
+            spawn(async move {
+                match api.rule_catalogue(&token()).await {
+                    Ok(preview) => {
+                        error.set(None);
+                        chosen.set(BTreeSet::new());
+                        accepted.set(false);
+                        catalogue.set(Some(preview));
+                    }
+                    Err(failure) => error.set(Some(refused(Words::RuleSetsErrorChange, &failure))),
+                }
+                reading.set(false);
+            });
+        }
+    };
+    let import = {
+        let api = api.clone();
+        move |event: FormEvent| {
+            event.prevent_default();
+            let Some(preview) = catalogue() else { return };
+            let api = api.clone();
+            // The digest of the licence shown, carried back: the server refuses it if the text changed.
+            let request = CatalogueRequest {
+                commit: Some(preview.commit.clone()),
+                languages: Some(chosen().into_iter().collect()),
+                licence_sha256: Some(preview.licence_sha256.clone()),
+                include_gitleaks_duplicates: Some(with_gitleaks()),
+                include_audit_rules: Some(with_audit()),
+                include_low_confidence_rules: Some(with_low()),
+            };
+            reading.set(true);
+            spawn(async move {
+                match api.import_rule_catalogue(&token(), &request).await {
+                    Ok(uploaded) => {
+                        error.set(None);
+                        notice.set(Some(uploaded_line(l, &uploaded)));
+                        catalogue.set(None);
+                        sets.restart();
+                    }
+                    Err(failure) => error.set(Some(refused(Words::RuleSetsErrorChange, &failure))),
+                }
+                reading.set(false);
             });
         }
     };
@@ -278,12 +358,55 @@ pub fn RuleSets() -> Element {
                         input { value: "{name}", required: true, oninput: move |e| name.set(e.value()) } }
                     label { {Words::RuleSetsFiles.get(l)}
                         input { r#type: "file", multiple: true, accept: ".yaml,.yml", onchange: read_files } }
+                    label {
+                        input { r#type: "checkbox", checked: keep_all(), onchange: move |e| keep_all.set(e.checked()) }
+                        {Words::RuleSetsKeepAll.get(l)}
+                    }
+                    small { {Words::RuleSetsKeepAllHint.get(l)} }
                     if !files().is_empty() {
                         small { {fill(Words::RuleSetsFilesRead.get(l), &[("count", &files().len().to_string())])} }
                     }
                     button { r#type: "submit", disabled: files().is_empty(), {Words::RuleSetsUpload.get(l)} }
                 }
-                p { class: "hint", {Words::RuleSetsCatalogueUnavailable.get(l)} }
+                h2 { {Words::RuleSetsCatalogueTitle.get(l)} }
+                p { class: "hint", {Words::RuleSetsCatalogueHint.get(l)} }
+                button { r#type: "button", disabled: reading(), onclick: read_catalogue, {Words::RuleSetsCatalogueRead.get(l)} }
+                if let Some(preview) = catalogue() {
+                    form { onsubmit: import,
+                        p { {fill(Words::RuleSetsCatalogueCommit.get(l), &[("commit", &preview.commit.chars().take(12).collect::<String>()), ("licence", &preview.licence_name)])} }
+                        details {
+                            summary { {Words::RuleSetsCatalogueLicence.get(l)} }
+                            pre { "{preview.licence}" }
+                        }
+                        fieldset {
+                            for (language, count) in preview.languages.clone() {
+                                label { key: "{language}",
+                                    input { r#type: "checkbox", checked: chosen().contains(&language),
+                                        onchange: { let language = language.clone(); move |e: FormEvent| {
+                                            let mut now = chosen();
+                                            if e.checked() { now.insert(language.clone()); } else { now.remove(&language); }
+                                            chosen.set(now);
+                                        } } }
+                                    {fill(Words::RuleSetsCatalogueLanguage.get(l), &[
+                                        ("language", &language),
+                                        ("files", &count.to_string()),
+                                        ("audit", &preview.audit_rules.get(&language).copied().unwrap_or(0).to_string()),
+                                        ("low", &preview.low_confidence_rules.get(&language).copied().unwrap_or(0).to_string()),
+                                    ])}
+                                }
+                            }
+                        }
+                        label { input { r#type: "checkbox", checked: with_gitleaks(), onchange: move |e| with_gitleaks.set(e.checked()) }
+                            {fill(Words::RuleSetsCatalogueGitleaks.get(l), &[("count", &preview.gitleaks_duplicates.to_string())])} }
+                        label { input { r#type: "checkbox", checked: with_audit(), onchange: move |e| with_audit.set(e.checked()) }
+                            {Words::RuleSetsCatalogueAudit.get(l)} }
+                        label { input { r#type: "checkbox", checked: with_low(), onchange: move |e| with_low.set(e.checked()) }
+                            {Words::RuleSetsCatalogueLow.get(l)} }
+                        label { input { r#type: "checkbox", required: true, checked: accepted(), onchange: move |e| accepted.set(e.checked()) }
+                            {Words::RuleSetsCatalogueAccept.get(l)} }
+                        button { r#type: "submit", disabled: reading() || chosen().is_empty() || !accepted(), {Words::RuleSetsCatalogueImport.get(l)} }
+                    }
+                }
             }
         }
     }
