@@ -26,9 +26,9 @@ fn provider_word(provider: TicketProvider) -> Gov {
 }
 
 /// The text written to the clipboard — `true` once the browser took it. The Clipboard API asks a secure context
-/// and a gesture; refused, the page says so and the address stays there to select.
+/// and a gesture; refused, the page says so and the address stays there to select. Also the issue page's JSON.
 #[cfg(target_arch = "wasm32")]
-async fn copy(text: String) -> bool {
+pub(super) async fn copy(text: String) -> bool {
     let Some(window) = web_sys::window() else {
         return false;
     };
@@ -38,7 +38,7 @@ async fn copy(text: String) -> bool {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[allow(clippy::unused_async)]
-async fn copy(_text: String) -> bool {
+pub(super) async fn copy(_text: String) -> bool {
     false
 }
 

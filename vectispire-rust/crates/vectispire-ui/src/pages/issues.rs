@@ -1241,6 +1241,7 @@ pub fn IssueSheet(lang: Lang, detail: IssueDetailView) -> Element {
         )
     };
     let link = safe_href(issue.link.as_deref());
+    let json = serde_json::to_string_pretty(&detail).unwrap_or_default();
     rsx! {
         h1 { {issue.identifier.clone().unwrap_or_else(|| issue.kind.as_str().to_owned())} }
         p { class: "muted", "{detail.target_name} · {finding_type(l, issue.kind.as_str())} · {seen}" }
@@ -1341,7 +1342,57 @@ pub fn IssueSheet(lang: Lang, detail: IssueDetailView) -> Element {
         // Everything the server answered, for whoever wants it all — text in a `pre`, never markup.
         details { class: "raw",
             summary { {Text::IssuesAllData.get(l)} }
-            pre { code { {serde_json::to_string_pretty(&detail).unwrap_or_default()} } }
+            JsonCopy { lang: l, text: json.clone() }
+            pre { code { "{json}" } }
+        }
+    }
+}
+
+/// How the last copy of the JSON went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JsonCopied {
+    Done,
+    Refused,
+}
+
+/// The copy button and what it says — a pure component. **The live region is always there**, empty until a copy:
+/// a region inserted with its sentence already in it is not announced by every screen reader, and the outcome is
+/// the one thing a person who cannot see the clipboard needs to hear.
+#[component]
+pub fn JsonCopyBar(lang: Lang, copied: Option<JsonCopied>, on_copy: EventHandler<()>) -> Element {
+    let l = lang;
+    let (class, said) = match copied {
+        Some(JsonCopied::Done) => ("ok", Text::IssuesJsonCopied.get(l)),
+        Some(JsonCopied::Refused) => ("warning", Text::IssuesJsonCopyRefused.get(l)),
+        None => ("", ""),
+    };
+    rsx! {
+        div { class: "actions",
+            button { r#type: "button", onclick: move |_| on_copy.call(()), {Text::IssuesCopyJson.get(l)} }
+            span { class: "{class}", role: "status", aria_live: "polite", "{said}" }
+        }
+    }
+}
+
+/// The copy of the issue's JSON through the browser's clipboard, as the webhook addresses are copied: refused —
+/// no secure context, no permission — the page says so, and the block is still there to select.
+#[component]
+fn JsonCopy(lang: Lang, text: String) -> Element {
+    let mut copied = use_signal(|| None::<JsonCopied>);
+    rsx! {
+        JsonCopyBar { lang, copied: copied(),
+            on_copy: move |()| {
+                let text = text.clone();
+                // A second copy says its own outcome, even when it is the same as the first's.
+                copied.set(None);
+                spawn(async move {
+                    copied.set(Some(if super::ticket_sync::copy(text).await {
+                        JsonCopied::Done
+                    } else {
+                        JsonCopied::Refused
+                    }));
+                });
+            },
         }
     }
 }

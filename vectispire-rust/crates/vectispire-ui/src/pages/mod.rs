@@ -41,8 +41,8 @@ mod scan_evidence;
 mod scans;
 mod sessions;
 mod settings;
-mod signature_check;
 mod siem;
+mod signature_check;
 mod solutions;
 mod target_exports;
 mod targets;
@@ -112,8 +112,8 @@ pub use gate_verdicts::{GateVerdicts, VerdictFigures, VerdictTable, refusal_rate
 pub use integrations::{IntegrationTable, Integrations};
 pub use issue_tickets::{IssueTickets, TicketLinkTable, TicketReference};
 pub use issues::{
-    IssueAction, IssueDetail, IssuePreview, IssueSheet, IssueTable, Issues, TriageDraft,
-    TriageForm, View, deadline_share,
+    IssueAction, IssueDetail, IssuePreview, IssueSheet, IssueTable, Issues, JsonCopied,
+    JsonCopyBar, TriageDraft, TriageForm, View, deadline_share,
 };
 pub use latest_sbom::{
     ImageSbomPanel, LatestSbomDialog, LatestSbomPanel, SbomLooking, SbomSave, SbomSource,
@@ -154,11 +154,11 @@ pub use scan_evidence::{
 pub use scans::{FindingTable, ScanDetail, ScanDocuments, ScanSheet, ScanTable, Scans};
 pub use sessions::{MySessions, SessionTable};
 pub use settings::{Draft, Settings, SettingsCatalogue, changes, token_health};
-pub use signature_check::{Checking, SignatureCheck, Verdict, VerificationAnswer};
 pub use siem::{
     ENDPOINT_MAX, PROTOCOLS, SEVERITIES, Siem, SiemDraft, SiemDraftError, SiemForm, SiemGesture,
     SiemState,
 };
+pub use signature_check::{Checking, SignatureCheck, Verdict, VerificationAnswer};
 pub use solutions::{Listed, SolutionTreeView, Solutions, TreeAction, open_issues_line};
 pub use target_exports::TargetExports;
 pub use targets::{

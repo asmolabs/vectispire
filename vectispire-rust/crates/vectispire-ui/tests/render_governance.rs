@@ -563,3 +563,40 @@ fn the_schema_is_saved_under_angulars_name_and_a_failure_is_said() {
         "{failed}"
     );
 }
+
+// ---------------------------------------------------------------------------------- an issue's JSON copied
+
+/// The copy button says its outcome in a live region that is there before any copy — empty, then the sentence —
+/// so a screen reader hears it; refused, it says what to do instead.
+#[test]
+fn the_json_copy_says_its_outcome_in_a_live_region() {
+    use vectispire_ui::pages::{JsonCopied, JsonCopyBar};
+    let render = |lang: Lang, copied: Option<JsonCopied>| {
+        html(move || {
+            rsx! {
+                JsonCopyBar { lang, copied, on_copy: move |()| {} }
+            }
+        })
+    };
+    let before = render(Lang::Fr, None);
+    assert!(
+        before.contains(r#"<button type="button">Copier le JSON</button>"#),
+        "{before}"
+    );
+    assert!(
+        before.contains(r#"role="status""#) && before.contains(r#"aria-live="polite""#),
+        "the region is there before a copy: {before}"
+    );
+    assert!(!before.contains("presse-papiers"), "{before}");
+    let done = render(Lang::Fr, Some(JsonCopied::Done));
+    assert!(
+        done.contains(r#"class="ok""#) && done.contains("Le JSON est dans le presse-papiers."),
+        "{done}"
+    );
+    let refused = render(Lang::En, Some(JsonCopied::Refused));
+    assert!(
+        refused.contains(r#"class="warning""#)
+            && refused.contains("The browser refused the copy: select the block and copy it."),
+        "{refused}"
+    );
+}

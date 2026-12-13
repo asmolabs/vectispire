@@ -600,7 +600,8 @@ fn an_issue_reads_with_its_sightings_and_its_history() {
         "<dt>Detected by</dt><dd>grype",
         "First seen by scan #1, last by scan #2",
         // Everything the server answered, as text in a folded block.
-        "<details class=\"raw\"><summary>All the data (JSON)</summary><pre><code>{",
+        "<details class=\"raw\"><summary>All the data (JSON)</summary><div class=\"actions\"><button type=\"button\">Copy the JSON</button>",
+        "<pre><code>{",
     ] {
         assert!(en.contains(expected), "{expected} missing from {en}");
     }
