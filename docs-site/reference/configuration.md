@@ -188,6 +188,10 @@ host directory mounted at the **same absolute path**, or every scanner receives 
 
 ## Scanners
 
+In Vectispire 2.0 every repository scan runs all five scanners, Semgrep included: no variable or
+[setting](../administration/settings.md#source-code-analysis) turns one off. In 1.x Semgrep ran only
+once switched on in the settings.
+
 | Variable | Default | Notes |
 |---|---|---|
 | `VECTISPIRE_IMAGE_SYFT`, `VECTISPIRE_IMAGE_GRYPE`, `VECTISPIRE_IMAGE_GITLEAKS`, `VECTISPIRE_IMAGE_CHECKOV`, `VECTISPIRE_IMAGE_SEMGREP` | *the pinned digest* | The image each scanner runs from, one by one. Blank keeps the digest Vectispire ships with — the reviewed one, in `ScannerImages`. Set them to pull from an internal registry, as an air-gapped estate must. Whoever overrides one takes on what the digest was protecting: a tag pulls whatever was pushed under it that morning, into a container that reads code nobody controls — **name a digest**, `registry.corp.example/anchore/syft@sha256:…`. Read by the control plane's built-in worker and, with the same names, by each agent. |

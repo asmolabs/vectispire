@@ -16,7 +16,7 @@ use vectispire_domain::failure::FailureKind;
 use vectispire_domain::plugins::PluginManifest;
 use vectispire_domain::rules::StoredFile;
 use vectispire_domain::scan_artifacts::ScanArtifacts;
-use vectispire_domain::task::{PluginRef, ScanTask};
+use vectispire_domain::task::{PluginRef, ScanTask, Step};
 use vectispire_kernel::secret::Secret;
 
 /// A claimed scan, its credentials opened — what an executor runs.
@@ -248,6 +248,8 @@ pub struct Seen {
     pub deployment_key: Option<Secret>,
     pub https_token: Option<Secret>,
     pub rule_files: Option<usize>,
+    /// The steps the task asked for.
+    pub steps: BTreeSet<Step>,
 }
 
 impl Scripted {
@@ -323,6 +325,7 @@ impl Executor for Scripted {
                 .as_ref()
                 .map(|h| h.token.clone()),
             rule_files,
+            steps: assignment.task.steps.clone(),
         });
         tokio::time::sleep(self.delay).await;
         self.outcome.clone()

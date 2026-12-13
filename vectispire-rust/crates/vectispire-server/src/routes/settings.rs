@@ -101,7 +101,10 @@ pub async fn update(
 ) -> ApiResult<Json<Updated>> {
     let body = members(body)?;
     let snapshot = store::snapshot(&state.db).await?;
-    let plan = settings::plan(&body, caller.account.role, &snapshot, state.clock.now())?;
+    let plan = match settings::plan(&body, caller.account.role, &snapshot, state.clock.now()) {
+        Ok(plan) => plan,
+        Err(refusal) => return Err(refused(&state, &caller, &body, refusal).await),
+    };
     if let Some((provider, url)) = &plan.internal_destination {
         hold_internal(&state, *provider, url).await?;
     }
@@ -113,9 +116,10 @@ pub async fn update(
             state.clock.now(),
         ));
     }
-    store::save(&state.db, &plan.channels, &writes)
-        .await?
-        .map_err(|ChannelOff(channel)| integration_disabled(channel.integration_key()))?;
+    if let Err(ChannelOff(channel)) = store::save(&state.db, &plan.channels, &writes).await? {
+        let refusal = SaveRefusal::IntegrationDisabled(channel.integration_key().to_owned());
+        return Err(refused(&state, &caller, &body, refusal).await);
+    }
     let record = caller.record(
         AuditOperation::SettingUpdated,
         plan.keys(),
@@ -131,6 +135,30 @@ pub async fn update(
     Ok(Json(Updated {
         updated: plan.changes.len(),
     }))
+}
+
+/// A refused save, audited before it is answered: an attempt to change what the deployment does — to switch
+/// Semgrep off, to lift a governor's rule from a lesser role — is on the trail even though nothing changed.
+/// The keys named and the refusal's sentence, never a value: none of the sentences quotes one.
+async fn refused(
+    state: &AppState,
+    caller: &Caller<SecurityLead>,
+    body: &[(String, Option<String>)],
+    refusal: SaveRefusal,
+) -> ApiError {
+    let keys = body
+        .iter()
+        .map(|(key, _)| key.chars().take(64).collect::<String>())
+        .collect::<Vec<_>>()
+        .join(",");
+    state
+        .audit(caller.record(
+            AuditOperation::SettingRefused,
+            keys,
+            format!("Settings change refused: {refusal}"),
+        ))
+        .await;
+    refusal.into()
 }
 
 /// `AiReviewService.requireLocalUnlessAcknowledged`: the review's own guard, run early — the name is

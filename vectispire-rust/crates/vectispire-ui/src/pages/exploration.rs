@@ -3,10 +3,12 @@
 //! server's answer within the reader's estate; the purge is offered to a security lead only.
 
 use super::failure_text;
-use super::{Loaded, answered, use_api};
-use crate::api::{Api, ApiFailure};
+use super::{BacklogLink, Loaded, answered, use_api};
+use crate::api::{Api, ApiFailure, BacklogFilter, ScanExport, history_pdf};
 use crate::app::{Route, use_lang};
+use crate::i18n::evidence::Words as EvidenceWords;
 use crate::i18n::exploration::{self as words, Words};
+use crate::i18n::issue_filters::FilterWords;
 use crate::i18n::projects::ProjectWords;
 use crate::i18n::{KnownProblem, Lang, fill};
 use crate::session::Bearer;
@@ -247,6 +249,21 @@ pub fn ComponentInventory() -> Element {
 
 // --------------------------------------------------------------------------------------- blast radius
 
+/// One identifier's issues on one target of a blast radius.
+fn blast_filter(
+    target: &vectispire_domain::blast_radius::TargetImpact,
+    cve: &str,
+) -> BacklogFilter {
+    use vectispire_domain::blast_radius::TargetType;
+    let id = Some(target.target_id);
+    BacklogFilter {
+        identifier: Some(cve.to_owned()),
+        repository_id: id.filter(|_| target.target_kind == TargetType::Repository),
+        container_id: id.filter(|_| target.target_kind == TargetType::Container),
+        ..BacklogFilter::default()
+    }
+}
+
 /// A blast radius — a pure component.
 #[component]
 pub fn BlastReportView(lang: Lang, report: BlastRadiusReport) -> Element {
@@ -274,7 +291,18 @@ pub fn BlastReportView(lang: Lang, report: BlastRadiusReport) -> Element {
                         td { "{target.target_name}" } td { "{target.target_context}" } td { "{target.package_name}" }
                         td { "{target.package_version}" }
                         td { {if target.direct { Words::Yes.get(l) } else { Words::No.get(l) }} }
-                        td { {target.cves.join(", ")} } td { "{target.source_file}" }
+                        td {
+                            // Each identifier opens its issues on this target, matched exactly.
+                            for (at, cve) in target.cves.iter().enumerate() {
+                                span { key: "{cve}",
+                                    if at > 0 { ", " }
+                                    BacklogLink { filter: blast_filter(target, cve),
+                                        label: FilterWords::IssuesOfIdentifier.get(l).to_owned(),
+                                        "{cve}" }
+                                }
+                            }
+                        }
+                        td { "{target.source_file}" }
                     }
                 }
             }
@@ -646,9 +674,10 @@ pub fn HistoryTable(lang: Lang, rows: Vec<RepositoryHistory>) -> Element {
     }
 }
 
-/// One repository's dossier — a pure component.
+/// One repository's dossier — a pure component. `documents`: each completed scan offers its OpenVEX (Angular's
+/// button), for a reader the route serves; a pending or failed scan has no findings to state anything of.
 #[component]
-pub fn DossierView(lang: Lang, dossier: Dossier) -> Element {
+pub fn DossierView(lang: Lang, dossier: Dossier, #[props(default)] documents: bool) -> Element {
     let l = lang;
     rsx! {
         p { class: "hint", {fill(Words::DossierGenerated.get(l), &[("at", &dossier.generated_at.display_seconds())])} }
@@ -657,6 +686,12 @@ pub fn DossierView(lang: Lang, dossier: Dossier) -> Element {
                 h3 { {fill(Words::DossierScan.get(l), &[
                     ("id", &scan.id.to_string()), ("status", &scan.status), ("at", &scan.created_at.display_seconds()),
                 ])} }
+                if documents && scan.status == "completed" {
+                    super::Downloads { lang: l, offers: vec![
+                        super::Offer::new(EvidenceWords::HistoryOpenVex.get(l), ScanExport::OpenVex.document(scan.id))
+                            .named(fill(EvidenceWords::HistoryOpenVexAria.get(l), &[("id", &scan.id.to_string())])),
+                    ] }
+                }
                 if scan.issues.is_empty() { p { {Words::DossierNoIssue.get(l)} } }
                 ul {
                     for issue in scan.issues.iter() {
@@ -714,6 +749,7 @@ pub fn TriageHistory() -> Element {
 #[component]
 pub fn HistoryDossier(id: i64) -> Element {
     let l = use_lang()();
+    let documents = super::reads_documents(use_session()().map(|s| s.role()));
     let dossier = use_api(move |api, token| async move { api.dossier(&token, id).await });
     // The CSV is fetched with the session's token (it lives in memory, never in a link) and offered as a
     // file; nothing of it is rendered as markup.
@@ -727,7 +763,12 @@ pub fn HistoryDossier(id: i64) -> Element {
                         a { href: "data:text/csv;charset=utf-8,{crate::api::encoded(text)}",
                             download: "vectispire-history-{id}.csv", {Words::DossierCsv.get(l)} }
                     })}
-                    DossierView { lang: l, dossier: found.clone() }
+                    // The PDF is drawn on the server, and only when asked: a link prepared as the page opens would
+                    // render a document of two hundred scans for every reader who only came to look.
+                    if documents {
+                        super::Downloads { lang: l, offers: vec![super::Offer::new(EvidenceWords::HistoryPdf.get(l), history_pdf(id))] }
+                    }
+                    DossierView { lang: l, dossier: found.clone(), documents }
                 })}
         }
     }

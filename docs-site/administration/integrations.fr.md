@@ -97,3 +97,13 @@ un lien vers cet écran :
 
 Le serveur décide malgré tout : un formulaire qui n'a pas pu lire le registre propose tout, et une
 intégration désactivée est alors refusée en 409 `integration-disabled`, en la nommant.
+
+## Le côté entrant des gestionnaires de tickets (Vectispire 2.0)
+
+Dans Vectispire 2.0 (Rust), cet écran liste aussi l'adresse où chaque gestionnaire envoie ses webhooks —
+`/api/v1/tickets/webhook/{jira,gitlab,github,servicenow}` sur l'adresse par laquelle votre navigateur a
+joint l'installation —, chacune avec un bouton **Copier**, et, pour un administrateur, l'état de la
+**CA du gestionnaire de tickets** : aucune épinglée, épinglée avec son sujet et son expiration, ou
+enregistrée et illisible, auquel cas aucun ticket n'est ouvert ni fermé tant qu'elle n'est pas
+remplacée. La CA elle-même se colle dans les [Paramètres](settings.fr.md), sous *CA du gestionnaire
+de tickets (PEM)*. Voir [Tickets du gestionnaire](../integrations/ticketing.fr.md).

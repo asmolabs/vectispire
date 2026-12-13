@@ -5,8 +5,7 @@ use super::{Api, ApiResult};
 use crate::session::Bearer;
 use serde::Serialize;
 use vectispire_domain::license_inventory::{
-    CompatibilityCell, LicenseConflict, LicenseEntry, LicensePolicyRequest, LicensePolicyView,
-    LicenseSummary,
+    CompatibilityCell, LicenseEntry, LicensePolicyRequest, LicensePolicyView, LicenseSummary,
 };
 use vectispire_domain::plugins::{PluginActivationView, PluginView};
 use vectispire_domain::report_plugins::ReportPluginView;
@@ -131,6 +130,24 @@ impl Api {
         upload: &UploadRequest,
     ) -> ApiResult<Uploaded> {
         self.post("/api/v1/rule-sets", upload, Some(token)).await
+    }
+
+    /// The upstream catalogue's terms and counts: the server downloads it, so this can take a while.
+    pub async fn rule_catalogue(
+        &self,
+        token: &Bearer,
+    ) -> ApiResult<vectispire_domain::rule_catalogue::CataloguePreview> {
+        self.get("/api/v1/rule-sets/catalogue", token).await
+    }
+
+    /// Imports the chosen languages, the licence's digest carried back as its acceptance.
+    pub async fn import_rule_catalogue(
+        &self,
+        token: &Bearer,
+        request: &vectispire_domain::rule_catalogue::CatalogueRequest,
+    ) -> ApiResult<Uploaded> {
+        self.post("/api/v1/rule-sets/catalogue", request, Some(token))
+            .await
     }
 
     pub async fn activation_impact(&self, token: &Bearer, id: i64) -> ApiResult<TriageImpact> {
@@ -307,10 +324,6 @@ impl Api {
 
     pub async fn license_summary(&self, token: &Bearer) -> ApiResult<LicenseSummary> {
         self.get("/api/v1/licenses/summary", token).await
-    }
-
-    pub async fn license_conflicts(&self, token: &Bearer) -> ApiResult<Vec<LicenseConflict>> {
-        self.get("/api/v1/licenses/conflicts", token).await
     }
 
     pub async fn license_matrix(&self, token: &Bearer) -> ApiResult<Vec<CompatibilityCell>> {

@@ -10,10 +10,11 @@
 # - starts MySQL 9.4 (the pin test-databases.sh and test-image.sh use) in a container of its own;
 # - starts the control plane on this machine with VECTISPIRE_UI_DIR, and waits for `/actuator/health`;
 # - names the installation `CloudSecElection`, a name whose case the header must keep;
-# - seeds what the screens need to show more than an empty state — a repository and one open issue, two projects
-#   and an account to grant them to, and a report plugin approved and switched on for one project — straight into
-#   the database: an issue only exists after a scan or an import, and both need scanners or an antivirus that have
-#   nothing to do with what is examined here, and a plugin's approval needs two governors;
+# - seeds what the screens need to show more than an empty state — a repository and two open issues, two projects
+#   and an account to grant them to, a completed scan and two verdicts of the gate, and a report plugin approved
+#   and switched on for one project — straight into the database: an issue only exists after a scan or an import,
+#   and both need scanners or an antivirus that have nothing to do with what is examined here, and a plugin's
+#   approval needs two governors;
 # - runs the Playwright suite in Playwright's own image, by digest (the browsers inside it are the ones its
 #   version was built for), on the host's network so that `localhost` is the control plane.
 #
@@ -105,7 +106,7 @@ until curl -sf "http://127.0.0.1:$port/actuator/health" 2> /dev/null | grep -q '
   sleep 2
 done
 
-# One repository and one open issue on it, critical and on the KEV list: the backlog, the dashboard's counts and
+# One repository and two open issues on it, one critical and on the KEV list, one high: the backlog, the dashboard's counts and
 # the issue's screen then draw their tables, badges and facts rather than their empty states.
 docker exec -i -e MYSQL_PWD=rust-browser-test "$db" mysql -uvectispire -h127.0.0.1 vectispire <<'SQL'
 INSERT INTO t_repository (url, branch, name) VALUES ('https://git.example.test/shop/checkout.git', 'main', 'checkout');
@@ -114,6 +115,15 @@ INSERT INTO t_issue (repo_id, fingerprint, type, identifier, package_name, packa
 VALUES (LAST_INSERT_ID(), SHA2('wcag-seed-1', 256), 'vulnerability', 'CVE-2026-0001', 'left-pad', '1.0.0',
         'pkg:npm/left-pad@1.0.0', 'grype', 'Critical', b'1', 9.8, 'fixed', '1.0.1',
         'A seeded issue for the accessibility suite.', NOW(6), NOW(6));
+-- A second, high and not exploited: the dashboard's "high" figure opens the list of it alone (backlog-links.spec.ts).
+-- Its severity spelt as the backlog writes it, in lower case: the dashboard's grouped count reads the wire name
+-- exactly and leaves a `High` out, which the list's `severity = ?` would still match under MySQL's collation.
+INSERT INTO t_issue (repo_id, fingerprint, type, identifier, package_name, package_version, purl, source, severity,
+                     is_kev, cvss_score, fix_state, fix_versions, description, first_seen_at, last_seen_at)
+SELECT repo_id, SHA2('wcag-seed-2', 256), 'vulnerability', 'CVE-2026-0002', 'right-pad', '2.0.0',
+       'pkg:npm/right-pad@2.0.0', 'grype', 'high', b'0', 7.5, 'fixed', '2.0.1',
+       'A second seeded issue, of another severity.', NOW(6), NOW(6)
+FROM t_issue WHERE identifier = 'CVE-2026-0001';
 -- Two projects to grant and an account to grant them to: the users screen's visibility panel offers every
 -- project by name, and a case ticks one and saves it (Java 5b085ff99: none could be ticked there).
 INSERT INTO t_solution (name, created_at) VALUES ('Payments', NOW(6));
@@ -121,10 +131,25 @@ INSERT INTO t_project (solution_id, name, created_at) VALUES (LAST_INSERT_ID(), 
 INSERT INTO t_project (solution_id, name, created_at) SELECT solution_id, 'Ledger', NOW(6) FROM t_project WHERE name = 'Checkout';
 INSERT INTO t_user (username, role, is_active, created_at, updated_at, must_change_password)
 VALUES ('grantee', 'USER', b'1', NOW(6), NOW(6), b'0');
+-- A completed scan of the repository with no SBOM, and two verdicts of the gate on it: the scan's documents
+-- (four, the SBOM said absent, the attestation refused with the server's reason) and the verdict register (a
+-- refusal and a pass, the "refusals only" filter) draw their rows rather than their empty states.
+INSERT INTO t_scan (repo_id, branch, status, created_at, attempts)
+SELECT id, 'main', 'completed', NOW(6), 1 FROM t_repository WHERE name = 'checkout';
+INSERT INTO t_gate_verdict (id, repo_id, passed, evaluated, violations, high_count, fail_on_severity,
+                            policy_source, policy_version, relaxations_ignored, decided_at, decided_by)
+SELECT '6f1c1d6e-0000-4000-8000-000000000001', id, false, 12, 2, 2, 'HIGH', 'global', 4, true,
+       NOW(6) - INTERVAL 1 HOUR, 'ci-pipeline' FROM t_repository WHERE name = 'checkout';
+INSERT INTO t_gate_verdict (id, repo_id, passed, evaluated, violations, policy_source, decided_at, decided_by)
+SELECT '6f1c1d6e-0000-4000-8000-000000000002', id, true, 0, 0, 'built_in', NOW(6), 'ci-pipeline'
+FROM t_repository WHERE name = 'checkout';
 SQL
 issue="$(docker exec -e MYSQL_PWD=rust-browser-test "$db" mysql -uvectispire -h127.0.0.1 -N -e \
   "SELECT id FROM t_issue WHERE identifier = 'CVE-2026-0001'" vectispire)"
 [ -n "$issue" ] || fail "the seeded issue is not in the database"
+scan="$(docker exec -e MYSQL_PWD=rust-browser-test "$db" mysql -uvectispire -h127.0.0.1 -N -e \
+  "SELECT max(id) FROM t_scan" vectispire)"
+[ -n "$scan" ] || fail "the seeded scan is not in the database"
 
 # A report plugin approved and switched on for `Checkout`, for the case that requests a report and finds its run
 # listed. The executor is the built-in worker's switch, on above: off, a request is refused before any run exists.
@@ -155,7 +180,7 @@ docker run --rm --name "$suite" --network host --ipc host \
   --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI="${CI:-}" \
   -e VECTISPIRE_BASE_URL="http://localhost:$port" \
   -e VECTISPIRE_E2E_USERNAME=admin -e VECTISPIRE_E2E_PASSWORD="$password" \
-  -e VECTISPIRE_E2E_ISSUE="$issue" -e VECTISPIRE_E2E_PROJECT="$project" \
+  -e VECTISPIRE_E2E_ISSUE="$issue" -e VECTISPIRE_E2E_SCAN="$scan" -e VECTISPIRE_E2E_PROJECT="$project" \
   -v "$here/e2e:/work" -w /work \
   "$playwright" sh -c 'npm ci --no-audit --no-fund --ignore-scripts && npx playwright test'
 echo "test-browser.sh: axe-core and the keyboard's paths passed on the browser build"

@@ -165,10 +165,30 @@ Demande du 11/12/2026, pas dans `develop`. Campagne verte sur les quatre serveur
 
 - [x] **Exports complets : nouvelles routes** (décidé le 11/12/2026) : `issues.csv` et `posture.pdf`, contrats CI,
       restent tels quels ; `…/issues-complete.csv` et `…/issues-report.pdf` sont ajoutés, proposés depuis l'écran.
-- [ ] **Catalogue de règles sans les règles « audit » et de faible confiance** (`e1df7550e`) : Java filtre à
-      l'import du catalogue amont (opengrep-rules) ; Rust ne clone pas ce catalogue (503, voir ARCHITECTURE.md).
-      Appliquer le même filtre par défaut aux jeux de règles **téléversés**, avec une option pour tout garder,
-      ou ne rien faire ? (Recommandé : filtrer — c'est le point 1 du lot I.)
+- [x] **Catalogue de règles sans les règles « audit » et de faible confiance** (`e1df7550e`) — décidé le
+      13/12/2026 : **filtrer**, à l'import du catalogue amont comme Java et aussi aux jeux **téléversés**, avec
+      `includeAuditRules` / `includeLowConfidenceRules` pour tout garder. Fait : Rust télécharge maintenant le
+      catalogue (plus de 503, voir le lot I point 1 et ARCHITECTURE.md).
+
+## Semgrep toujours actif — fait (13/12/2026)
+
+Décision : « semgrep doit toujours être actif, pas de bouton pour l'empêcher ».
+
+- [x] Chaque tâche de dépôt demande `SAST`, par un agent comme par le worker intégré, quel que soit
+      `t_setting` (`dispatch::task`) ; le contrat de l'agent ne change pas : `SAST` en a toujours été une
+      étape, l'agent précédent l'exécute comme quand le réglage valait `true`.
+- [x] `sast_enabled` retiré du catalogue (54 réglages) et de l'écran Réglages, section « Analyse du code
+      source » comprise ; un `PUT` qui le nomme est refusé en 400 (« Semgrep runs on every scan; it cannot be
+      switched off. »), rien d'écrit. **Tout refus d'enregistrement des réglages est désormais audité**
+      (`SETTING_REFUSED`, les clés et la phrase, jamais la valeur) : ni Java ni Rust n'en auditaient aucun.
+- [x] V8 (`schema/common`) retire la ligne : `vectispire migrate` la copie telle que Java la tenait, puis
+      applique les migrations Rust. Ligne ajoutée à `upgrade/accepted-rewrites.txt` pour l'exercice de
+      montée de version (le réglage disparaît de `GET /api/v1/settings`) ; elle nomme le commit de départ,
+      à corriger si la branche est réécrite avant d'être poussée.
+- [x] Historique de conformité et grille OWASP : l'analyse de code est toujours active, elle porte aussi
+      loin que les règles installées.
+- [x] Tests (unitaires, HTTP, stockage), mutations vérifiées ; docs (ARCHITECTURE « Differences with
+      Java », guide utilisateur fr/en : réglages, configuration, analyses, qualité, accueil), contrat OpenAPI.
 
 ## Proposés, à décider
 
@@ -186,9 +206,14 @@ Quatre questions qu'il se pose, puis la confiance dans l'outil lui-même. **À p
 exacts de PwC**, qui disent par où commencer.
 
 **1. Les résultats sont-ils justes ?** (les faux positifs sont la première cause de défiance)
-- [ ] Les règles « audit » et de faible confiance d'opengrep exclues par défaut, aussi des jeux téléversés,
-      avec une option pour tout garder (voir « À décider » ; `develop` le fait à l'import du catalogue,
-      `e1df7550e`, après qu'un auditeur a trouvé la plupart des résultats Semgrep faux).
+- [x] Les règles « audit » et de faible confiance d'opengrep exclues par défaut, aussi des jeux téléversés,
+      avec une option pour tout garder (`e1df7550e`, après qu'un auditeur a trouvé la plupart des résultats
+      Semgrep faux). Fait : le catalogue amont téléchargé par la porte sortante épinglée (l'archive de la tête
+      de `main`, le commit lu dans l'archive, l'empreinte de la licence liée à l'acceptation, 502 avec la raison
+      quand l'amont ne répond pas) ; le filtre règle par règle (`rule_catalogue::rules`) à l'import et au
+      téléversement, `includeAuditRules` / `includeLowConfidenceRules`, `auditRulesLeftOut` /
+      `lowConfidenceRulesLeftOut` dans la réponse ; l'écran des jeux de règles (lecture du catalogue, choix des
+      langages, acceptation, case « tout garder » au téléversement) ; tests HTTP sur un faux amont local.
 - [ ] La précision **mesurée**, pas affirmée : à chaque release, l'outil passé sur des projets aux failles
       connues (OWASP Benchmark, Juice Shop, WebGoat) ; détectés, manqués et faux positifs publiés par scanner,
       versions exactes des scanners comprises.

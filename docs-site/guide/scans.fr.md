@@ -15,8 +15,8 @@ distant qui ne détient aucun identifiant de base de données.
 4. **Secrets** avec gitleaks, sous la configuration de Vectispire plutôt que sous une configuration
    fournie par la cible. Le fichier, la ligne et la règle sont conservés — jamais la valeur.
 5. **IaC** avec checkov, pour Terraform et Kubernetes.
-6. **Code source** avec Semgrep, si activé — voir
-   [Jeux de règles Semgrep](../administration/rule-sets.md).
+6. **Code source** avec Semgrep — à chaque analyse de dépôt dans Vectispire 2.0, où rien ne le désactive ;
+   en 1.x seulement une fois activé. Voir [Jeux de règles Semgrep](../administration/rule-sets.md).
 7. **Normaliser** l'ensemble en lignes `Finding`, enrichir avec EPSS et KEV, évaluer la liste
    de blocage de licences, contrôler la fin de support, et réconcilier avec les issues
    existantes.

@@ -331,6 +331,9 @@ pub fn WeeklyView(
     on_select: EventHandler<String>,
     on_curves: EventHandler<Vec<String>>,
     on_flow: EventHandler<Option<String>>,
+    /// What the weeks were computed over: the heatmap's figures open the issue list of the same scope.
+    #[props(default)]
+    scope: OwaspScope,
 ) -> Element {
     let l = lang;
     let weeks = weekly.weeks.clone();
@@ -363,7 +366,7 @@ pub fn WeeklyView(
         }
         // Fifty-two columns do not fit a page: the grid scrolls sideways in its own region, reachable by the keyboard.
         div { class: "table-scroll", tabindex: "0", role: "region", aria_label: ProjectWords::HeatmapRegion.get(l),
-            super::WeeklyHeatmap { lang: l, weekly: weekly.clone() }
+            super::WeeklyHeatmap { lang: l, weekly: weekly.clone(), scope }
         }
         div { class: "views week-picker", role: "group", aria_label: ProjectWords::WeekPicker.get(l),
             for (index, week) in weeks.iter().enumerate() {
@@ -518,7 +521,7 @@ pub fn WeeklyPanel(lang: Lang, scope: OwaspScope) -> Element {
                 }
             }
             {Loaded::of(l, weekly).show(|found| rsx! {
-                WeeklyView { lang: l, weekly: found.clone(), selected: selected(), curves: curves(), flow: flow(),
+                WeeklyView { lang: l, weekly: found.clone(), scope, selected: selected(), curves: curves(), flow: flow(),
                     on_select: move |week| selected.set(Some(week)),
                     on_curves: move |next| curves.set(next),
                     on_flow: move |next| flow.set(next),

@@ -6,9 +6,11 @@
 //! code and values, the same words the CSV writes.
 
 use super::failure_text;
+use super::{BacklogLink, sunday_of};
 use super::{Loaded, use_api};
-use crate::api::{Api, OwaspScope};
+use crate::api::{Api, BacklogFilter, OwaspScope};
 use crate::app::{Route, use_lang};
+use crate::i18n::issue_filters::FilterWords;
 use crate::i18n::owasp::{self as words, Words};
 use crate::i18n::projects::ProjectWords;
 use crate::i18n::{Lang, fill};
@@ -25,6 +27,30 @@ use vectispire_domain::owasp::review::Report;
 use vectispire_domain::owasp::weekly::WeeklyCoverage;
 use vectispire_domain::role::Role;
 
+/// The backlog of the scope a grid was computed over.
+fn scope_filter(scope: OwaspScope) -> BacklogFilter {
+    BacklogFilter {
+        project_id: match scope {
+            OwaspScope::Project(id) => Some(id),
+            _ => None,
+        },
+        solution_id: match scope {
+            OwaspScope::Solution(id) => Some(id),
+            _ => None,
+        },
+        ..BacklogFilter::default()
+    }
+}
+
+/// The issues the grid places in `category`, settled triage left out when `unsettled` — as its figures count.
+fn category_filter(category: &str, unsettled: bool) -> BacklogFilter {
+    BacklogFilter {
+        owasp_category: Some(category.to_owned()),
+        unsettled,
+        ..BacklogFilter::default()
+    }
+}
+
 const fn language(lang: Lang) -> AdviceLanguage {
     match lang {
         Lang::En => AdviceLanguage::English,
@@ -34,8 +60,15 @@ const fn language(lang: Lang) -> AdviceLanguage {
 
 /// The grid, each category beside its declaration — a pure component.
 #[component]
-pub fn OwaspGridTable(lang: Lang, grid: DeclaredGrid) -> Element {
+pub fn OwaspGridTable(
+    lang: Lang,
+    grid: DeclaredGrid,
+    /// What the grid was computed over: a category's figure opens the list of the same scope.
+    #[props(default)]
+    scope: OwaspScope,
+) -> Element {
     let l = lang;
+    let within = scope_filter(scope);
     rsx! {
         p { {fill(Words::Figures.get(l), &[
             ("covered", &grid.covered.to_string()),
@@ -61,7 +94,14 @@ pub fn OwaspGridTable(lang: Lang, grid: DeclaredGrid) -> Element {
                 for line in grid.lines.iter() {
                     tr { key: "{line.id}",
                         td { strong { "{line.id}" } " " "{line.title}" }
-                        td { class: words::state_class(Some(line.state)), {words::state(l, Some(line.state), line.findings)} }
+                        td { class: words::state_class(Some(line.state)), {words::state(l, Some(line.state), line.findings)}
+                            // The figure opens its list: the category as the grid places it, unsettled, as it counts.
+                            if line.findings > 0 {
+                                br {}
+                                BacklogLink { filter: category_filter(&line.id, true).with_scope(&within),
+                                    {fill(FilterWords::CategoryFindings.get(l), &[("category", &line.id), ("count", &line.findings.to_string())])} }
+                            }
+                        }
                         td { {vectispire_domain::owasp::reason(&line.because, &line.reason, language(l))} }
                         td { {match &line.declaration {
                             None => Words::NotDeclared.get(l).to_owned(),
@@ -81,8 +121,15 @@ pub fn OwaspGridTable(lang: Lang, grid: DeclaredGrid) -> Element {
 /// The weeks as a heatmap: a row per category, a column per week, each cell its state and figures — a pure
 /// component.
 #[component]
-pub fn WeeklyHeatmap(lang: Lang, weekly: WeeklyCoverage) -> Element {
+pub fn WeeklyHeatmap(
+    lang: Lang,
+    weekly: WeeklyCoverage,
+    /// What the weeks were computed over: a cell's figure opens the list of the same scope.
+    #[props(default)]
+    scope: OwaspScope,
+) -> Element {
     let l = lang;
+    let within = scope_filter(scope);
     rsx! {
         p { class: "hint", {Words::WeeklyHint.get(l)} }
         table { class: "heatmap",
@@ -102,10 +149,23 @@ pub fn WeeklyHeatmap(lang: Lang, weekly: WeeklyCoverage) -> Element {
                         for week in weekly.weeks.iter() {
                             {
                                 let cell = &week.categories[index];
+                                // The issues of the category open on the week's Sunday — unsettled on a recorded week,
+                                // whose figure leaves settled triage out; every one on a reconstructed week, whose
+                                // triage of that date is not known.
+                                let open_link = sunday_of(&week.week_start).map(|sunday| BacklogFilter {
+                                    open_at: Some(sunday.clone()),
+                                    ..category_filter(id, !week.reconstructed)
+                                }.with_scope(&within));
+                                let open_words = fill(Words::WeekOpen.get(l), &[("open", &cell.open.to_string())]);
                                 rsx! {
                                     td { key: "{week.week_start}", class: words::state_class(cell.state),
                                         title: words::state(l, cell.state, cell.open),
-                                        {fill(Words::WeekOpen.get(l), &[("open", &cell.open.to_string())])}
+                                        match open_link {
+                                            Some(filter) => rsx! { BacklogLink {
+                                                label: fill(FilterWords::WeekOpenLink.get(l), &[("category", id), ("date", filter.open_at.as_deref().unwrap_or_default())]),
+                                                filter, "{open_words}" } },
+                                            None => rsx! { "{open_words}" },
+                                        }
                                         br {}
                                         small { {fill(Words::WeekFlows.get(l), &[
                                             ("opened", &cell.opened.to_string()),
@@ -229,7 +289,7 @@ pub fn OwaspCoverage() -> Element {
                 a { href: "data:text/csv;charset=utf-8,{crate::api::encoded(text)}", download: "{file_name}", {Words::Csv.get(l)} }
             })}
             if let Some(message) = notice() { p { role: "status", "{message}" } }
-            {Loaded::of(l, grid).show(|found| rsx! { OwaspGridTable { lang: l, grid: found.clone() } })}
+            {Loaded::of(l, grid).show(|found| rsx! { OwaspGridTable { lang: l, grid: found.clone(), scope: scope() } })}
             h2 { {Words::WeeklyTitle.get(l)} }
             // Its own window, week and charts: keyed by the scope so that a new scope starts from the default.
             super::WeeklyPanel { key: "{scope():?}", lang: l, scope: scope() }
@@ -274,8 +334,18 @@ pub fn OwaspCoverage() -> Element {
 
 /// A report's blocks, each text placed into an element — never interpreted — a pure component.
 #[component]
-pub fn ReportBlocks(lang: Lang, report: Report) -> Element {
+pub fn ReportBlocks(
+    lang: Lang,
+    report: Report,
+    /// The repository the report is about: a category's figure and a shared identifier open its list there.
+    #[props(default)]
+    repository: Option<i64>,
+) -> Element {
     let l = lang;
+    let here = BacklogFilter {
+        repository_id: repository,
+        ..BacklogFilter::default()
+    };
     rsx! {
         p { class: "hint", {fill(Words::ReportMeta.get(l), &[
             ("model", &report.model),
@@ -292,8 +362,16 @@ pub fn ReportBlocks(lang: Lang, report: Report) -> Element {
             {match block.kind {
                 Kind::Heading | Kind::Category => rsx! {
                     h3 { key: "{index}", "{block.text}" }
-                    if let Some(count) = block.category.as_ref().and_then(|c| report.category_findings.get(c)) {
-                        p { class: "hint", {fill(Words::ReportCategoryFindings.get(l), &[("count", &count.to_string())])} }
+                    if let Some((category, count)) = block.category.as_ref().and_then(|c| report.category_findings.get(c).map(|n| (c, n))) {
+                        p { class: "hint",
+                            if repository.is_some() && *count > 0 {
+                                BacklogLink { filter: category_filter(category, true).with_scope(&here),
+                                    label: fill(FilterWords::CategoryFindings.get(l), &[("category", category)]),
+                                    {fill(Words::ReportCategoryFindings.get(l), &[("count", &count.to_string())])} }
+                            } else {
+                                {fill(Words::ReportCategoryFindings.get(l), &[("count", &count.to_string())])}
+                            }
+                        }
                     }
                 },
                 Kind::Bullet => rsx! { ul { key: "{index}", li { "{block.text}" } } },
@@ -311,7 +389,20 @@ pub fn ReportBlocks(lang: Lang, report: Report) -> Element {
         if let Some(links) = &report.issue_links {
             ul { class: "links",
                 for (identifier, link) in links.iter() {
-                    li { key: "{identifier}", {fill(Words::ReportLinked.get(l), &[("identifier", identifier), ("count", &link.count.to_string())])} }
+                    li { key: "{identifier}",
+                        {
+                            let words = fill(Words::ReportLinked.get(l), &[("identifier", identifier), ("count", &link.count.to_string())]);
+                            // Only the identifiers the server resolved become links: one issue opens itself, several the
+                            // list of them in this repository, matched exactly — never anything that merely reads like one.
+                            match (link.issue_id, repository) {
+                                (Some(issue), _) => rsx! { super::RouteLink { to: Route::IssueDetail { id: issue }, "{words}" } },
+                                (None, Some(_)) if link.count > 1 => rsx! {
+                                    BacklogLink { filter: BacklogFilter { identifier: Some(identifier.clone()), ..here.clone() }, "{words}" }
+                                },
+                                _ => rsx! { "{words}" },
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -401,7 +492,7 @@ pub fn OwaspReport(id: i64) -> Element {
             // No report yet is the server's 404, and an answer.
             {Loaded::of(l, report)
                 .refusal(|failure| (failure.status == 404).then(|| rsx! { p { {Words::ReportNone.get(l)} } }))
-                .show(|found| rsx! { ReportBlocks { lang: l, report: found.clone() } })}
+                .show(|found| rsx! { ReportBlocks { lang: l, report: found.clone(), repository: Some(id) } })}
         }
     }
 }

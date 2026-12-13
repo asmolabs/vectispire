@@ -2,6 +2,29 @@
 
 What gets a finding out of the dashboard and in front of the person who can act on it.
 
+## Downloading from the screens
+
+Every document below is a button on the screen it belongs to. **The file is read with your session and
+then offered to save** — a *Save <file name>* link appears under the buttons once it is ready. The session
+travels in a request header, never in the link: a link to the route would carry no session, and a token
+written into an address ends in proxy logs and the browser's history. **A refusal is said where the button
+was**, with the server's reason — a scan with no SBOM has no attestation, a target you may not see is not
+found — so a download never fails in silence.
+
+**A button appears only for a role the route serves:**
+
+| Where | Documents | Offered to |
+|---|---|---|
+| A scan's page, **Documents** | SBOM (when the scan has one), in-toto attestation, CSAF advisory, CycloneDX VEX | every account but the audit reader |
+| **History**, a repository's dossier | the dossier as PDF (beside its CSV), OpenVEX beside each completed scan | every account but the audit reader |
+| **Repositories** and **Images**, **Export** on a row | complete CSV and report, posture (PDF), OpenVEX, CSAF 2.0 | every account but the audit reader |
+| **Repositories** and **Images**, **SBOM** on a row | the latest SBOM and its CycloneDX VEX | every account but the audit reader |
+| **Compliance**, *Exports and signatures* | the audit report (PDF), the OpenVEX, CSAF 2.0 and CycloneDX VEX advisories, the signing key, the signature check | every account but the audit reader |
+| **Compliance**, *Exports and signatures* | the evidence bundle (ZIP) | the governance readers: superuser, administrator, CISO, auditor |
+| A scan's page, **Evidence** | the scan's signed evidence (ZIP) | every account that acts, and the auditor |
+
+The audit reader reaches nothing but the audit trail, so none of these is offered to it.
+
 ## SARIF 2.1.0
 
 For GitHub code scanning, GitLab and Azure DevOps.
@@ -78,6 +101,12 @@ curl -H "X-API-Key: $KEY" -o issues.pdf \
 
 `issues.csv` and `posture.pdf`, below, are unchanged: pipelines read them.
 
+The same panel offers, under **Posture and VEX**, the target's **posture (PDF)** — of the issues chosen
+above — and its triage decisions as **OpenVEX** and **CSAF 2.0**. The two VEX documents state every
+decision whatever issues are chosen: a VEX filtered to open issues would say nothing of what it left out.
+They are saved as `vectispire-<kind>-<id>.posture.pdf`, `.openvex.json` and `.csaf.json`, from
+`GET /api/v1/targets/{kind}/{id}/posture.pdf`, `…/vex` and `…/issues.csaf.json`.
+
 ## CSV
 
 Issues as a flat file, for the analysis somebody wants to run in their own tool.
@@ -98,6 +127,17 @@ repository's completed scans among its fifty newest has one, or it has no comple
 and offers nothing. In Vectispire 2 the dialog asks one route,
 `GET /api/v1/repositories/{id}/sbom/latest`, which a pipeline can ask too; Vectispire 1.0's screen read
 the scans one by one and stopped after five.
+
+**SBOM** on an image's row in **Images** opens the same dialog, by the same rule. No route names an
+image's latest SBOM, so the screen reads the image's fifty newest scans and then the completed ones one by
+one, newest first, until one carries an SBOM — five at most. Past five without one, the dialog says that
+none of those five carries one, which stays true.
+
+A scan's page lists its **Documents**: the SBOM when the scan has one (and says so when it has none), the
+in-toto attestation of what produced the result, the findings as a CSAF advisory, and the components in
+CycloneDX with their VEX analysis — saved as `vectispire-scan-<id>.sbom.json`, `.attestation.json`,
+`.csaf.json` and `.cyclonedx-vex.json`. A scan with no SBOM names no artefact to attest: its attestation is
+refused, and the page says why.
 
 ## Scan evidence {#scan-evidence}
 

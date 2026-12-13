@@ -44,6 +44,10 @@ En **PDF** et en **CSV**.
 Le PDF est écrit pour une personne : un auditeur, l'équipe sécurité d'un client, un assureur.
 Le CSV est destiné à l'analyse que quelqu'un veut mener lui-même.
 
+Le dossier d'un dépôt propose les deux au-dessus de ses scans ; le PDF n'est dessiné par le serveur que
+lorsqu'on le demande. À côté de chaque scan **terminé**, **OpenVEX** enregistre ce que disent en VEX les
+constats de ce scan (`scan-<id>-openvex.json`) — un scan en attente ou en échec n'a rien à affirmer.
+
 ## Les demandes en attente d'approbation
 
 Une décision de clôture prise par quelqu'un qui ne peut pas l'approuver est mise en attente

@@ -47,6 +47,11 @@ Les licences sont résolues à travers une matrice de copyleft plutôt que compa
 chaînes de caractères : une dépendance permissive qui a acquis une transitive copyleft est
 visible comme telle, et non comme un nom que personne n'a reconnu.
 
+Les conflits sont jugés par défaut pour un **produit propriétaire ou commercial**. Dans Vectispire 2.0
+(Rust), un interrupteur au-dessus d'eux les juge plutôt pour une diffusion sous licence ouverte
+(`GET /api/v1/licenses/conflicts?proprietary=false`) : un copyleft fort y est alors réciproque plutôt
+qu'interdit.
+
 ## Dérive et différentiel de SBOM
 
 ![La comparaison de SBOM : la cible d'abord, puis ses propres scans proposés par date et nombre d'issues, les deux plus récents déjà sélectionnés.](../assets/screens/fr/sbom-comparison.png)

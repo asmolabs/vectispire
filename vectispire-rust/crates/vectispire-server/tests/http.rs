@@ -2808,12 +2808,13 @@ async fn a_delegated_agent_is_handed_a_credential_only_sealed_for_its_verified_k
         1
     );
 
-    // Its sealing key announced and verified; the rules, SAST and a plugin in place.
+    // Its sealing key announced and verified; the rules and a plugin in place, and Java's SAST switch left
+    // off, as a converted database may carry it: the task asks for Semgrep all the same.
     let sealing = KeyPair::generate();
     app.announce_sealing_key(&key, &sealing).await;
     fixtures::execute(
         &app.db,
-        "insert into t_setting (`key`, value) values ('sast_enabled', 'true')",
+        "insert into t_setting (`key`, value) values ('sast_enabled', 'false')",
     )
     .await
     .expect("sast");

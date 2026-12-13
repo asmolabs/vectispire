@@ -41,7 +41,10 @@ tokio = { workspace = true, features = ["rt", "time"] }
 # `Document`, `Element` and `Storage`: the theme, applied as `data-theme` on `<html>` and remembered (`theme.rs`).
 # `HtmlElement`, `Node`, `NodeList`, `DomRectList` and `MutationObserver*`: a dialog keeps Tab inside it and gives the
 # focus back, to the main content when its opener left the page (`focus.rs`).
+# `Navigator` and `Clipboard`: a tracker's webhook address copied (`pages/ticket_sync.rs`), its promise awaited
+# with `wasm-bindgen-futures` so the page says whether the browser took it.
 web-sys = { version = "0.3", features = ["Window", "Location", "Document", "Element", "HtmlElement", "Node", "NodeList", "DomRectList", "MutationObserver", "MutationObserverInit", "Storage", "Navigator", "Clipboard"] }
+wasm-bindgen-futures = "0.4"
 
 [lints]
 workspace = true

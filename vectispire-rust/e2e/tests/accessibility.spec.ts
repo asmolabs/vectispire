@@ -13,6 +13,7 @@ import { navigate, settled } from '../support/session';
  */
 const ISSUE = process.env['VECTISPIRE_E2E_ISSUE'] ?? '';
 const PROJECT = process.env['VECTISPIRE_E2E_PROJECT'] ?? '';
+const SCAN = process.env['VECTISPIRE_E2E_SCAN'] ?? '';
 
 const SCREENS = [
     // The dashboard, the backlog and an issue; the targets; the administration and one's own account.
@@ -36,6 +37,18 @@ const SCREENS = [
     '/settings',
     '/audit-log',
     '/account',
+    // The evidence screens: the compliance exports, the certified scope, the gate's register, a scan's documents.
+    '/compliance',
+    '/certified-scope',
+    '/gate-verdicts',
+    `/scans/${SCAN}`,
+    // Governance and administration (lot 3): the gate's policies written, the SIEM export, the trackers' webhooks,
+    // the licences' release switch and the export schema.
+    '/gate-policies',
+    '/siem',
+    '/integrations',
+    '/licenses',
+    '/plugins',
 ];
 
 async function examine(page: Page, screen: string, found: Found[]): Promise<void> {
@@ -54,7 +67,7 @@ test.describe('accessibility', () => {
                 await page.goto('/');
                 await settled(page);
                 await examine(page, `[${scheme}] /login`, found);
-                const { admin, code } = administratorWithCode();
+                const { admin, code } = await administratorWithCode();
                 await page.getByLabel('Username').fill(admin.username);
                 await page.getByLabel('Password').fill(admin.password);
                 await page.getByRole('button', { name: 'Sign in' }).click();
@@ -70,8 +83,11 @@ test.describe('accessibility', () => {
             }
             for (const path of SCREENS) {
                 await navigate(page, path);
-                const screen = path.replace(`/issues/${ISSUE}`, '/issues/{id}').replace(`/projects/${PROJECT}`, '/projects/{id}');
-                await examine(page, `[${scheme}] ${screen}`, found);
+                const shown = path
+                    .replace(`/issues/${ISSUE}`, '/issues/{id}')
+                    .replace(`/scans/${SCAN}`, '/scans/{id}')
+                    .replace(`/projects/${PROJECT}`, '/projects/{id}');
+                await examine(page, `[${scheme}] ${shown}`, found);
             }
             // A repository's tools, each opened in its panel above the table: the pipeline snippets, the imports
             // and the badge.
@@ -86,11 +102,26 @@ test.describe('accessibility', () => {
                 await settled(page);
                 await examine(page, `[${scheme}] /repositories (${tool.split(' of ')[0]})`, found);
             }
+            // The gate's policy form, a dialog of switches with their hints, cancelled.
+            await navigate(page, '/gate-policies');
+            await page.getByRole('button', { name: 'Edit the global policy' }).click();
+            await expect(page.getByRole('alertdialog')).toBeVisible();
+            await examine(page, `[${scheme}] /gate-policies (dialog)`, found);
+            await page.keyboard.press('Escape');
+            await expect(page.getByRole('alertdialog')).toHaveCount(0);
             // A question over a screen: the repositories' deletion, cancelled.
             await navigate(page, '/repositories');
             await page.getByRole('button', { name: /^Delete/ }).first().click();
             await expect(page.getByRole('alertdialog')).toBeVisible();
             await examine(page, `[${scheme}] /repositories (dialog)`, found);
+            await page.keyboard.press('Escape');
+            await expect(page.getByRole('alertdialog')).toHaveCount(0);
+            // The signature check over the compliance screen: three fields, two file pickers, the cosign command.
+            await navigate(page, '/compliance');
+            await page.getByRole('button', { name: 'Verify the signature' }).click();
+            await expect(page.getByRole('alertdialog')).toBeVisible();
+            await settled(page);
+            await examine(page, `[${scheme}] /compliance (signature check)`, found);
             await page.keyboard.press('Escape');
             await expect(page.getByRole('alertdialog')).toHaveCount(0);
         }

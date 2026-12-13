@@ -4,9 +4,11 @@
 //! map: a screen that answers 403 to every role a menu offers it to is noise, so the governance and the
 //! administration screens are offered by `Role`'s own methods, never by a list of role names.
 
+use crate::api::BacklogFilter;
 use crate::app::Route;
 use crate::i18n::checklists::Words as ChecklistWords;
 use crate::i18n::configuration::Words as ConfigurationWords;
+use crate::i18n::evidence::Words as EvidenceWords;
 use crate::i18n::exploration::Words as ExplorationWords;
 use crate::i18n::integrations::Words as IntegrationWords;
 use crate::i18n::posture::Words as PostureWords;
@@ -113,7 +115,10 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
         MenuGroup {
             heading: Words::GroupFindings,
             entries: vec![
-                (Route::Issues {}, Text::MenuIssues.get(l)),
+                (
+                    Route::issues(BacklogFilter::default()),
+                    Text::MenuIssues.get(l),
+                ),
                 (
                     Route::Exceptions {},
                     ExplorationWords::MenuExceptions.get(l),
@@ -174,6 +179,10 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
                         Route::OwaspCoverage {},
                         crate::i18n::owasp::Words::Menu.get(l),
                     ),
+                    // Every account's, as the server serves them: the scope is read by all and drawn by a
+                    // security lead on the screen itself; the register is narrowed to what each reader sees.
+                    (Route::CertifiedScope {}, EvidenceWords::MenuScope.get(l)),
+                    (Route::GateVerdicts {}, EvidenceWords::MenuVerdicts.get(l)),
                 ],
                 only(
                     governance,
@@ -211,6 +220,10 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
                     vec![
                         (Route::RuleSets {}, ConfigurationWords::MenuRuleSets.get(l)),
                         (Route::SarifSources {}, Text::MenuSarifSources.get(l)),
+                        (
+                            Route::Siem {},
+                            crate::i18n::governance::Words::MenuSiem.get(l),
+                        ),
                     ],
                 ),
             ]

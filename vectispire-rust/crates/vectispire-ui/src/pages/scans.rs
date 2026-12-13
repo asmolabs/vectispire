@@ -3,9 +3,12 @@
 //! reports what it saw that day, what it examined, and what each plugin did.
 
 use super::words::{finding_type, minute, scan_status, severity};
-use super::{Loaded, ScanEvidence, use_api};
+use super::{Downloads, Loaded, Offer, ScanEvidence, use_api};
+use crate::api::ScanExport;
 use crate::app::{Route, use_lang};
+use crate::i18n::evidence::Words;
 use crate::i18n::{Lang, Text, fill};
+use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::scan_view::{
@@ -236,9 +239,40 @@ pub fn ScanSheet(lang: Lang, detail: ScanDetailView) -> Element {
     }
 }
 
+/// A scan's documents (Angular's row under the figures): the SBOM where the scan carries one, the in-toto
+/// attestation, the CSAF advisory and the CycloneDX VEX. Keyed by the scan, so a file prepared for one scan is
+/// never offered on the next one's page.
+#[component]
+pub fn ScanDocuments(lang: Lang, scan: i64, has_sbom: bool) -> Element {
+    let l = lang;
+    let offers: Vec<Offer> = ScanExport::PAGE
+        .into_iter()
+        .filter(|export| has_sbom || *export != ScanExport::Sbom)
+        .map(|export| {
+            let label = match export {
+                ScanExport::Sbom => Words::ScanSbom,
+                ScanExport::Attestation => Words::ScanAttestation,
+                ScanExport::Csaf => Words::ScanCsaf,
+                ScanExport::CycloneDx | ScanExport::OpenVex => Words::ScanCycloneDx,
+            };
+            Offer::new(label.get(l), export.document(scan))
+        })
+        .collect();
+    rsx! {
+        section { class: "card", aria_labelledby: "scan-documents",
+            h2 { id: "scan-documents", {Words::ScanDocsTitle.get(l)} }
+            p { class: "muted", {Words::ScanDocsHint.get(l)} }
+            // Said rather than a button that vanishes: a reader looking for the SBOM learns why there is none.
+            if !has_sbom { p { class: "notice", {Words::ScanNoSbom.get(l)} } }
+            Downloads { lang: l, offers }
+        }
+    }
+}
+
 #[component]
 pub fn ScanDetail(id: i64) -> Element {
     let l = use_lang()();
+    let session = use_session();
     let scan = use_api(move |api, token| async move { api.scan(&token, id).await });
     rsx! {
         section {
@@ -249,6 +283,9 @@ pub fn ScanDetail(id: i64) -> Element {
                 .refusal(|failure| (failure.status == 404).then(|| rsx! { p { class: "error", role: "alert", {Text::ScansErrorNotFound.get(l)} } }))
                 .show(|found| rsx! {
                     ScanSheet { lang: l, detail: found.clone() }
+                    if super::reads_documents(session().map(|s| s.role())) {
+                        ScanDocuments { key: "{found.scan.id}", lang: l, scan: found.scan.id, has_sbom: found.has_sbom }
+                    }
                     // Asked once the scan is known to be visible: a hidden scan's provenance answers the same
                     // 404, and a second refusal under the first would say nothing new. Keyed by the scan, so a zip
                     // prepared for one scan is never offered on the next one's page.

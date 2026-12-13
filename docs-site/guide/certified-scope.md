@@ -34,6 +34,11 @@ That distinction matters more than it looks: zero missing assets and complete co
 same number, and telling them apart is this screen's entire value. An undeclared scope reports no
 gap for the same reason an empty room reports no noise.
 
+**Every account reads the scope; a security lead draws it** — the superuser, an administrator or the CISO
+ticks a repository or an image in the screen's two lists, and the change is stored at once and said aloud
+for a screen reader. Anybody else sees the boxes as they stand, disabled, with a line saying a security
+lead draws the scope.
+
 Putting a repository or an image in or out of the scope is recorded in the
 [audit log](../administration/audit-log.md) as `CERTIFIED_SCOPE_CHANGED`, with who did it. Taking
 a target out is the quietest way to improve the coverage figure, so it is the change an assessor

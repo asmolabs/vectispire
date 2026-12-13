@@ -1807,6 +1807,7 @@ td.path {
 
 .tag.triage-not_affected,
 .tag.triage-fixed,
+.tag.passed,
 .tag.scan-completed,
 .tag.sla-on_track,
 .tag.sla-within {

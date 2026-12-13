@@ -134,6 +134,7 @@ fn an_uploaded_rule_set_is_named_hashed_and_counted_as_the_jvm_does() {
                     })
                     .collect(),
             ),
+            ..UploadRequest::default()
         };
         let accepted = AcceptedSet::try_from(&request);
         match (expected, accepted) {

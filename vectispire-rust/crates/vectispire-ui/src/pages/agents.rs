@@ -3,15 +3,17 @@
 //! here, its seed shown once), forget its sealing key, delete it. The activity and the queue come with
 //! their routes.
 
+use super::admin::Dialog;
 use super::failure_text;
 use super::{Loaded, use_api};
 use crate::api::Api;
 use crate::app::use_lang;
+use crate::i18n::governance::Words as Gov;
 use crate::i18n::{Lang, Text, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
-use vectispire_domain::agent::CredentialsMode;
+use vectispire_domain::agent::{CredentialsMode, concurrency};
 use vectispire_domain::agent_admin::{AgentSummary, ChangeRequest, DeclareRequest};
 use vectispire_kernel::ids::AgentId;
 use vectispire_kernel::secret::Secret;
@@ -23,6 +25,67 @@ pub enum AgentAction {
     RequireSignatures(AgentId, bool),
     ForgetSealingKey(AgentId),
     Delete(AgentId),
+    /// Asks for a new limit on the scans it runs at once: its name and its current limit.
+    Concurrency(AgentId, String, i32),
+}
+
+/// The limit typed, read as the server reads it — a whole number within `concurrency::MIN..=MAX`; `None`
+/// for anything else, said before the request rather than refused after it.
+#[must_use]
+pub fn concurrency_of(typed: &str) -> Option<i32> {
+    typed
+        .trim()
+        .parse::<i32>()
+        .ok()
+        .filter(|n| (concurrency::MIN..=concurrency::MAX).contains(n))
+}
+
+fn concurrency_range(lang: Lang) -> String {
+    fill(
+        Gov::AgentsErrorConcurrencyRange.get(lang),
+        &[
+            ("min", &concurrency::MIN.to_string()),
+            ("max", &concurrency::MAX.to_string()),
+        ],
+    )
+}
+
+/// The dialog changing an agent's limit — a pure component.
+#[component]
+pub fn ConcurrencyForm(
+    lang: Lang,
+    name: String,
+    current: i32,
+    error: Option<String>,
+    on_save: EventHandler<i32>,
+    on_cancel: EventHandler<()>,
+) -> Element {
+    let l = lang;
+    let mut typed = use_signal(|| current.to_string());
+    let valid = concurrency_of(&typed()).is_some();
+    rsx! {
+        form {
+            onsubmit: move |event: FormEvent| {
+                event.prevent_default();
+                if let Some(n) = concurrency_of(&typed()) {
+                    on_save.call(n);
+                }
+            },
+            h2 { {fill(Gov::AgentsConcurrentTitle.get(l), &[("name", &name)])} }
+            label { {Text::AgentsConcurrentLabel.get(l)}
+                input { r#type: "number", min: "{concurrency::MIN}", max: "{concurrency::MAX}", step: "1", required: true,
+                    value: "{typed}", aria_invalid: if valid { "false" } else { "true" },
+                    oninput: move |e| typed.set(e.value()) }
+                small { {Gov::AgentsConcurrentHint.get(l)} }
+            }
+            if !valid { p { class: "error", role: "alert", {concurrency_range(l)} } }
+            if let Some(message) = error { p { class: "error", role: "alert", "{message}" } }
+            div { class: "actions",
+                button { r#type: "submit", disabled: !valid, {Text::CommonSave.get(l)} }
+                button { r#type: "button", onclick: move |_| on_cancel.call(()), {Text::CommonCancel.get(l)} }
+            }
+        }
+    }
 }
 
 fn state(lang: Lang, agent: &AgentSummary) -> String {
@@ -106,6 +169,15 @@ pub fn AgentTable(
                                             {if enabled { "⏸" } else { "▶" }}
                                         }
                                         button { r#type: "button",
+                                            aria_label: fill(Gov::AgentsAriaConcurrency.get(l), &[("name", &name)]),
+                                            onclick: {
+                                                let name = name.clone();
+                                                let max = agent.max_concurrent;
+                                                move |_| on_action.call(AgentAction::Concurrency(id, name.clone(), max))
+                                            },
+                                            "⇉"
+                                        }
+                                        button { r#type: "button",
                                             aria_label: fill(if signs { Text::AgentsAriaStopRequiringSignatures.get(l) } else { Text::AgentsAriaRequireSignatures.get(l) }, &[("name", &name)]),
                                             onclick: move |_| on_action.call(AgentAction::RequireSignatures(id, !signs)),
                                             "✎"
@@ -150,6 +222,9 @@ pub fn Agents() -> Element {
     let mut error = use_signal(|| None::<String>);
     let mut shown = use_signal(|| None::<Shown>);
     let mut confirming = use_signal(|| None::<AgentId>);
+    let mut limiting = use_signal(|| None::<(AgentId, String, i32)>);
+    let mut limit_error = use_signal(|| None::<String>);
+    let mut notice = use_signal(|| None::<String>);
     let mut name = use_signal(String::new);
     let mut description = use_signal(String::new);
     let mut labels = use_signal(String::new);
@@ -195,6 +270,11 @@ pub fn Agents() -> Element {
     let act = {
         let api = api.clone();
         move |action: AgentAction| {
+            if let AgentAction::Concurrency(id, name, max) = action {
+                limit_error.set(None);
+                limiting.set(Some((id, name, max)));
+                return;
+            }
             if let AgentAction::Delete(id) = action
                 && confirming() != Some(id)
             {
@@ -225,6 +305,8 @@ pub fn Agents() -> Element {
                         api.reset_sealing_key(&token(), id).await.map(|()| None)
                     }
                     AgentAction::Delete(id) => api.delete_agent(&token(), id).await.map(|()| None),
+                    // Opened as a dialog above, never sent from here.
+                    AgentAction::Concurrency(..) => return,
                 };
                 match outcome {
                     Ok(secret) => {
@@ -244,11 +326,56 @@ pub fn Agents() -> Element {
         }
     };
 
+    // A new limit, sent alone: the PATCH changes what it names and keeps the rest.
+    let limit = {
+        let api = api.clone();
+        move |max: i32| {
+            let Some((id, name, _)) = limiting() else {
+                return;
+            };
+            let api = api.clone();
+            spawn(async move {
+                let request = ChangeRequest {
+                    max_concurrent: Some(max),
+                    ..Default::default()
+                };
+                match api.change_agent(&token(), id, &request).await {
+                    Ok(changed) => {
+                        limiting.set(None);
+                        error.set(None);
+                        notice.set(Some(fill(
+                            Gov::AgentsConcurrencyChanged.get(l),
+                            &[
+                                ("name", &name),
+                                ("max", &changed.max_concurrent.to_string()),
+                            ],
+                        )));
+                        fleet.restart();
+                    }
+                    Err(failure) => limit_error.set(Some(format!(
+                        "{} {}",
+                        Gov::AgentsErrorConcurrency.get(l),
+                        failure_text(l, &failure)
+                    ))),
+                }
+            });
+        }
+    };
+
     rsx! {
         section {
             h1 { {Text::AgentsAgentsTitle.get(l)} }
             if let Some(message) = error() {
                 p { class: "error", role: "alert", "{message}" }
+            }
+            if let Some(message) = notice() {
+                p { class: "ok", role: "status", "{message}" }
+            }
+            if let Some((_, name, current)) = limiting() {
+                Dialog { label: fill(Gov::AgentsConcurrentTitle.get(l), &[("name", &name)]), on_cancel: move |()| limiting.set(None),
+                    ConcurrencyForm { lang: l, name: name.clone(), current, error: limit_error(), on_save: limit,
+                        on_cancel: move |()| limiting.set(None) }
+                }
             }
             match shown() {
                 Some(Shown::AgentKey(secret)) => rsx! {

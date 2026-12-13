@@ -39,6 +39,20 @@ journaux où vous pouvez ajouter sans pouvoir éditer.
 Désactivé signifie que le journal n'a qu'une copie — et l'écran de vérification le dit, plutôt
 que de laisser entendre une garantie qu'il ne peut pas donner.
 
+## Filtrer
+
+Trois filtres restreignent la liste, et seulement la liste :
+
+- **Opération** — l'une des opérations que le journal contient (`GET /api/v1/audit-log/operation-types`) ;
+- **Utilisateur** — le nom du compte, à l'identique ;
+- **Recherche** — des mots trouvés dans la description ou la ressource, sans tenir compte de la casse,
+  200 caractères au plus.
+
+La vérification de la chaîne au-dessus **n'est jamais filtrée** : elle porte sur tout le journal, pour
+que trois entrées restées à l'écran ne se lisent jamais comme trois entrées vérifiées. Si la liste des
+opérations ne peut pas être lue, l'écran le dit à côté du filtre, et l'utilisateur et la recherche
+filtrent toujours.
+
 ## Quoi vérifier, et quand
 
 - Après tout changement de privilège inattendu.

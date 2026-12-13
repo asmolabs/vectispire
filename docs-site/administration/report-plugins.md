@@ -58,6 +58,10 @@ give the control plane read credentials for that registry, the way an executor g
 plugins ([registry credentials](../guide/containers.md#registry-credentials)). Vectispire stores no
 registry credential.
 
+The schema of the document a plugin is handed is downloaded from the **Plugins** screen, *Export schema
+(JSON)* — `GET /api/v1/schemas/project-export/{major}`, saved as
+`vectispire-project-export-v1.schema.json`; any signed-in account may read it.
+
 ## Registering, approving, switching on
 
 | Gesture | Who | Route |

@@ -109,12 +109,6 @@ impl Plane {
         .expect("attach");
         fixtures::execute(
             &db,
-            "insert into t_setting (`key`, value) values ('sast_enabled', 'true')",
-        )
-        .await
-        .expect("sast");
-        fixtures::execute(
-            &db,
             r#"insert into t_semgrep_rule_set (name, files, content_hash, rule_count, file_count, size_bytes, is_active, uploaded_at)
                values ('team rules', '[{"path":"rule-0001.yaml","originalName":"java/sqli.yaml","content":"rules: []"}]', 'abc123', 1, 1, 9, true, '2026-06-01 12:00:00')"#,
         )

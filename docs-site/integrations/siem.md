@@ -9,6 +9,15 @@ It is configured under **Settings → Integrations → SIEM**, by an administrat
 
 ![Streaming to a SIEM over syslog TLS, the collector's CA pinned.](../assets/screens/en/settings-siem.png)
 
+!!! note "Vectispire 2.0 (Rust)"
+    The export has a screen of its own, **Configuration → SIEM export**, read by the governance
+    readers (administrators, the CISO, the Auditor) and changed and tested by a security lead. A
+    **Current state** card says whether streaming is on, the protocol, the collector, the minimum
+    severity, whether an authorization header is saved — never the header itself —, the pinned
+    collector CA with its expiry, or that a stored CA no longer reads, and when it was last saved. The
+    form refuses an enabled export with no endpoint, and an endpoint past 1,024 characters, before the
+    server does; **Test the connection** tests what is on the form, saved or not.
+
 ## Protocols and endpoints
 
 The protocol decides the transport, and each protocol reads **one** endpoint format:

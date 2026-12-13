@@ -229,6 +229,8 @@ wire_enum! {
     /// Why a line reads what it reads, as a token a screen translates.
     pub enum ReasonCode {
         NoScanner => "NO_SCANNER",
+        // Spelled as when Java's switch could turn code analysis off: the token is a contract a screen and an
+        // export read, and since 2.0 it means only the shipped rule is installed.
         CodeAnalysisOff => "CODE_ANALYSIS_OFF",
         DetectionOff => "DETECTION_OFF",
         DetectionAndCodeAnalysisOff => "DETECTION_AND_CODE_ANALYSIS_OFF",
@@ -268,7 +270,7 @@ pub struct CoverageReason {
     pub gaps: Vec<GapCount>,
 }
 
-const CODE_OFF: &str = "code analysis is off, or only the rule this product ships is installed";
+const CODE_OFF: &str = "only the rule this product ships is installed";
 
 impl CoverageReason {
     const fn of(code: ReasonCode) -> Self {
@@ -319,7 +321,7 @@ impl CoverageReason {
                 "No scanner in this deployment produces a finding in this category.".to_owned()
             }
             ReasonCode::CodeAnalysisOff => {
-                "Code analysis is off, or only the rule this product ships is installed.".to_owned()
+                "Only the rule this product ships is installed: code analysis runs, but reads almost nothing.".to_owned()
             }
             ReasonCode::DetectionOff => format!(
                 "Detection is switched off for {what}, so this category is not measured."

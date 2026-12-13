@@ -29,6 +29,9 @@ wire_enum! {
         ApiKeyCreated => "API_KEY_CREATED",
         ApiKeyDeleted => "API_KEY_DELETED",
         SettingUpdated => "SETTING_UPDATED",
+        /// A save of the settings catalogue refused, nothing written — the keys it named and the refusal,
+        /// never a value: a refused credential or webhook URL is still a secret.
+        SettingRefused => "SETTING_REFUSED",
         IssueTriaged => "ISSUE_TRIAGED",
         ScanTriggered => "SCAN_TRIGGERED",
         AiReviewRequested => "AI_REVIEW_REQUESTED",

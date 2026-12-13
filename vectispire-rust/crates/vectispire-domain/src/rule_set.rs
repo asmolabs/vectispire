@@ -42,11 +42,20 @@ const NAMED_IN_DETAIL: usize = 10;
 /// An upload as the screen sends it: JSON, never an archive — nothing to extract server-side.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
 pub struct UploadRequest {
     #[serde(default)]
     pub name: Option<String>,
     #[serde(default)]
     pub files: Option<Vec<UploadedFile>>,
+    /// `true` keeps the rules whose `metadata.subcategory` names `audit`. Absent or `false` leaves them out,
+    /// rule by rule, as the catalogue's import does (Rust's: Java keeps an upload whole).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub include_audit_rules: Option<bool>,
+    /// `true` keeps the rules whose `metadata.confidence` is `LOW`. Absent or `false` leaves them out; a rule
+    /// that declares no confidence is kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub include_low_confidence_rules: Option<bool>,
 }
 
 /// One uploaded file: the operator's name — recorded, displayed, never a path — and its content.
@@ -490,6 +499,14 @@ pub struct Uploaded {
     pub content_hash: String,
     pub rule_count: i32,
     pub file_count: i32,
+    /// The rules declaring `subcategory: audit` the default filter left out — 0 when kept on request or when
+    /// there were none. Rust's: said in the answer so a smaller set than uploaded is never a surprise.
+    #[serde(default)]
+    pub audit_rules_left_out: i32,
+    /// The rules declaring `confidence: LOW` the default filter left out. A rule both audit and low counts in
+    /// both.
+    #[serde(default)]
+    pub low_confidence_rules_left_out: i32,
 }
 
 /// `POST /api/v1/rule-sets/{id}/activate`'s answer.

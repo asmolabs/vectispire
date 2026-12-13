@@ -208,6 +208,15 @@ fn render(lang: Lang, screen: &'static str) -> String {
 #[test]
 fn the_dashboard_says_its_figures_in_both_languages() {
     let en = render(Lang::En, "dashboard");
+    // Every figure opens the list it counts.
+    for link in [
+        r#"<a href="/issues?severity=high&#38;unsettled=true">4<span class="visually-hidden"> — open high issues</span></a>"#,
+        r#"href="/issues?severity=critical&#38;unsettled=true""#,
+        r#"href="/issues?is_kev=true">"#,
+        r#"href="/issues?overdue=true">"#,
+    ] {
+        assert!(en.contains(link), "{link} missing from {en}");
+    }
     assert!(en.contains("2 of 5 targets fail their policy"), "{en}");
     assert!(
         en.contains("critical") && en.find("critical") < en.find("high"),

@@ -114,6 +114,28 @@ affichent un tiret. Le tiret du score est le `NO_DATA` de la fiche elle-même : 
 retranche ce qu'elle trouve, et répondait 100, A+, pour un périmètre que personne n'avait regardé, jusqu'à
 ce qu'elle sache dire qu'elle n'avait rien à noter.
 
+## Exports et signatures
+
+La carte **Exports et signatures** de l'écran de conformité rassemble ce qu'un évaluateur emporte :
+
+- **Exporter le rapport d'audit (PDF)** — le rapport de synthèse affiché : le parc entier, ou la cible choisie
+  dans le sélecteur de périmètre au-dessus (`vectispire-compliance-report.pdf`, ou
+  `vectispire-compliance-repo-12.pdf`).
+- **Avis OpenVEX**, **CSAF 2.0**, **VEX CycloneDX** — les issues CVE du parc que vous voyez, avec leur triage,
+  dans chaque format (`vectispire-aggregate-openvex.json`, `-csaf.json`, `-cyclonedx-vex.json`).
+- **Télécharger le paquet de preuves (ZIP)** — ci-dessous ; proposé aux seuls lecteurs de la gouvernance.
+- **Clé Cosign (.pub)** — la clé publique active de la plateforme, `/api/v1/crypto/public-key.pub`. Chacun peut
+  la lire, connecté ou non : c'est un simple lien.
+- **Vérifier la signature** — une fenêtre : collez ou lisez depuis des fichiers le document signé et sa
+  signature Base64, et facultativement une clé publique PEM. Le serveur vérifie
+  (`POST /api/v1/crypto/verify`) et répond de **trois** façons : *valide — signé par la clé de cette
+  plateforme* ; *valide pour la clé que vous avez fournie*, ce qui prouve que le document correspond à cette
+  clé et **non** que cette plateforme l'a signé ; ou *non valide*. La fenêtre montre aussi la commande `cosign`
+  équivalente, pour vérifier la même signature sans Vectispire.
+
+Cette carte est proposée à tout compte sauf le lecteur d'audit. Un téléchargement est lu avec votre session puis
+proposé à l'enregistrement ; un refus est dit sur place ([Exports](exports.fr.md#downloading-from-the-screens)).
+
 ## Le paquet de preuves
 
 Un clic exporte un **paquet de preuves signé** :

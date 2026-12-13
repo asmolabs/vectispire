@@ -14,6 +14,7 @@ fn a_name_is_required_and_bounded_before_any_file_is_read() {
         AcceptedSet::try_from(&UploadRequest {
             name: name.map(Into::into),
             files: None,
+            ..UploadRequest::default()
         })
         .err()
         .map(|e| e.to_string())

@@ -1,6 +1,7 @@
 //! The menu by role (`vectispire_ui::menu`): what each role is offered, read from the data the shell draws.
 
 use vectispire_domain::role::Role;
+use vectispire_ui::api::BacklogFilter;
 use vectispire_ui::app::Route;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::menu::menu;
@@ -36,7 +37,10 @@ fn an_ordinary_account_is_offered_neither_governance_nor_administration() {
     ] {
         assert!(!offered.contains(&withheld), "{withheld} offered to a user");
     }
-    assert!(offered.contains(&Route::Issues {}) && offered.contains(&Route::Dashboard {}));
+    assert!(
+        offered.contains(&Route::issues(BacklogFilter::default()))
+            && offered.contains(&Route::Dashboard {})
+    );
     // An unknown role is offered what every account reads, nothing more.
     assert_eq!(routes(None), offered);
 }
@@ -50,6 +54,7 @@ fn each_role_is_offered_what_its_capabilities_say() {
             Route::StatementOfApplicability {},
             Route::ChecklistTemplates {},
             Route::SarifSources {},
+            Route::Siem {},
         ] {
             let expected = if governance == (Route::AuditLog {}) {
                 role.can_read_audit_log()
@@ -87,8 +92,8 @@ fn the_superuser_is_offered_every_screen_once_and_no_group_is_empty() {
     unique.sort();
     unique.dedup();
     assert_eq!(unique.len(), offered.len(), "a screen listed twice");
-    // The 40 screens the menu reaches (the rest are opened from a row: an issue, a scan, a project, a rule).
-    assert_eq!(offered.len(), 40);
+    // The 43 screens the menu reaches (the rest are opened from a row: an issue, a scan, a project, a rule).
+    assert_eq!(offered.len(), 43);
     // An ordinary account's menu has no Administration group at all, rather than an empty heading.
     assert!(
         menu(Lang::En, Some(Role::User))
@@ -115,7 +120,10 @@ fn the_search_filters_the_entries_offered_and_folds_accents_and_case() {
             .flat_map(|g| g.entries.iter().map(|(r, _)| r.clone()))
             .collect();
         assert!(routes.contains(&Route::Security {}), "{query}: {routes:?}");
-        assert!(!routes.contains(&Route::Issues {}), "{query}");
+        assert!(
+            !routes.contains(&Route::issues(BacklogFilter::default())),
+            "{query}"
+        );
         assert!(found.iter().all(|g| !g.entries.is_empty()));
     }
     // A group's heading matched: the whole group, as the role is offered it.
@@ -140,6 +148,22 @@ fn the_search_offers_nothing_the_role_was_not_offered() {
                     assert!(offered.contains(&route), "{role:?} {query}: {route}");
                 }
             }
+        }
+    }
+}
+
+/// The certified scope and the gate's register are every account's on the server (`Caller<AnyAccount>`): offered
+/// to every role but the audit reader, whose whole menu is the trail.
+#[test]
+fn the_scope_and_the_register_are_offered_to_every_reading_account() {
+    for role in ROLES {
+        let offered = routes(Some(role));
+        for screen in [Route::CertifiedScope {}, Route::GateVerdicts {}] {
+            assert_eq!(
+                offered.contains(&screen),
+                role != Role::AuditReader,
+                "{screen} for {role:?}"
+            );
         }
     }
 }

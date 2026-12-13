@@ -41,10 +41,11 @@ fn refusal(pairs: &[(&str, Option<&str>)], writer: Role, snapshot: &Snapshot) ->
 }
 
 #[test]
-fn the_catalogue_has_every_java_key_once() {
-    assert_eq!(Setting::ALL.len(), 55);
+fn the_catalogue_has_every_java_key_once_but_semgrep_s_switch() {
+    // Java's 55, less `sast_enabled`: Semgrep runs on every scan.
+    assert_eq!(Setting::ALL.len(), 54);
     let keys: BTreeSet<&str> = Setting::ALL.iter().map(|s| s.key()).collect();
-    assert_eq!(keys.len(), 55);
+    assert_eq!(keys.len(), 54);
 }
 
 #[test]
@@ -224,12 +225,42 @@ fn a_credential_has_its_own_door() {
 }
 
 #[test]
+fn semgrep_cannot_be_switched_off_nor_listed() {
+    // Off or on, whoever asks: the switch is gone, and saying so beats "unknown setting".
+    for (value, role) in [
+        (Some("false"), Role::Superuser),
+        (Some("true"), Role::Admin),
+        (None, Role::Superuser),
+    ] {
+        assert_eq!(
+            refusal(&[("sast_enabled", value)], role, &snapshot()),
+            SaveRefusal::Invalid("Semgrep runs on every scan; it cannot be switched off.".into())
+        );
+    }
+    // Refused whole: an accepted neighbour is not written either.
+    assert_eq!(
+        refusal(
+            &[
+                ("eol_warn_days", Some("45")),
+                ("sast_enabled", Some("false"))
+            ],
+            Role::Superuser,
+            &snapshot()
+        ),
+        SaveRefusal::Invalid("Semgrep runs on every scan; it cannot be switched off.".into())
+    );
+    assert_eq!(Setting::from_wire("sast_enabled"), None);
+    assert!(Setting::ALL.iter().all(|s| s.key() != "sast_enabled"));
+}
+
+#[test]
 fn values_are_held_to_their_type() {
     let invalid = |key: &str, value: &str| refusal(&[(key, Some(value))], Role::Admin, &snapshot());
     assert_eq!(
-        invalid("sast_enabled", "yes"),
+        invalid("enrichment_enabled", "yes"),
         SaveRefusal::Invalid(
-            "Analyze the code with Semgrep — Expected value: \"true\" or \"false\".".into()
+            "Apply the EPSS scores and the KEV catalog — Expected value: \"true\" or \"false\"."
+                .into()
         )
     );
     assert_eq!(

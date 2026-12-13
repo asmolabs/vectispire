@@ -31,7 +31,7 @@ async function call(
 
 /** The administrator's session through the API: the password, then one of its backup codes. */
 async function administrator(request: APIRequestContext): Promise<string> {
-    const { admin, code } = administratorWithCode();
+    const { admin, code } = await administratorWithCode();
     const first = await call(request, 'POST', '/api/v1/auth/login', {
         username: admin.username,
         password: admin.password,

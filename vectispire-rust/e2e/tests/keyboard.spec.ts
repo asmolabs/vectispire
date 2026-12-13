@@ -31,7 +31,7 @@ async function tabTo(page: Page, wanted: RegExp, limit = 60): Promise<void> {
 
 test.describe('the keyboard', () => {
     test('signs in, skips to the content, changes screen and answers a dialog', async ({ page }) => {
-        const { admin, code } = administratorWithCode();
+        const { admin, code } = await administratorWithCode();
         await page.goto('/');
         await settled(page);
         await expect(page.locator('html')).toHaveAttribute('lang', 'en');

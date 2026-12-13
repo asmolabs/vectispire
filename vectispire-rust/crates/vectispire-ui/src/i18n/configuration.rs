@@ -45,7 +45,6 @@ words! {
         SectionTriage => "VEX Triage & Approval", "Triage VEX et approbation";
         SectionEnrichment => "Enrichment", "Enrichissement";
         SectionEndOfLife => "End of life", "Fin de vie";
-        SectionSourceCode => "Source code analysis", "Analyse du code source";
         SectionScheduling => "Scheduling", "Planification";
         SectionRemediation => "Remediation deadlines", "Délais de remédiation";
         SectionRetention => "Retention", "Conservation";
@@ -83,7 +82,20 @@ words! {
         RuleSetsCoverageUnconfigured => "Only the bundled rule is installed: one pattern, one language. Code no rule reads reports no finding, which looks exactly like clean code.", "Seule la règle fournie est installée : un motif, un langage. Le code qu'aucune règle ne lit ne remonte aucun constat, ce qui ressemble exactement à du code sain.";
         RuleSetsCoveragePartial => "No installed rule reaches these ecosystems of the estate: {{ecosystems}}.", "Aucune règle installée ne couvre ces écosystèmes du parc : {{ecosystems}}.";
         RuleSetsCoverageCovered => "Every ecosystem of the estate has rules.", "Chaque écosystème du parc a des règles.";
-        RuleSetsCatalogueUnavailable => "Fetching the upstream catalogue is not available in this version: upload the rules as a set of your own.", "La récupération du catalogue amont n'est pas disponible dans cette version : chargez les règles comme un jeu à vous.";
+        RuleSetsUploadedLeftOut => "Uploaded: {{rules}} rule(s) in {{files}} file(s). Left out: {{audit}} audit rule(s) and {{low}} low-confidence rule(s).", "Chargé : {{rules}} règle(s) dans {{files}} fichier(s). Écartées : {{audit}} règle(s) d'audit et {{low}} règle(s) de faible confiance.";
+        RuleSetsKeepAll => "Keep the audit and low-confidence rules", "Garder les règles d'audit et de faible confiance";
+        RuleSetsKeepAllHint => "By default, a rule whose metadata says subcategory audit (a construct to review, not a confirmed flaw) or confidence LOW (a match its author calls often wrong) is left out, rule by rule.", "Par défaut, une règle dont les métadonnées disent subcategory audit (une construction à revoir, pas une faille confirmée) ou confidence LOW (une correspondance que son auteur dit souvent fausse) est écartée, règle par règle.";
+        RuleSetsCatalogueTitle => "Import the upstream catalogue", "Importer le catalogue amont";
+        RuleSetsCatalogueHint => "opengrep/opengrep-rules, fetched by this server at the head of main on your instruction. Nothing is activated.", "opengrep/opengrep-rules, récupéré par ce serveur à la tête de main sur votre instruction. Rien n'est activé.";
+        RuleSetsCatalogueRead => "Read the catalogue", "Lire le catalogue";
+        RuleSetsCatalogueCommit => "Commit {{commit}} — licence: {{licence}}", "Commit {{commit}} — licence : {{licence}}";
+        RuleSetsCatalogueLicence => "The licence, in full", "La licence, en entier";
+        RuleSetsCatalogueLanguage => "{{language}} — {{files}} file(s), {{audit}} audit and {{low}} low-confidence rule(s)", "{{language}} — {{files}} fichier(s), {{audit}} règle(s) d'audit et {{low}} de faible confiance";
+        RuleSetsCatalogueGitleaks => "Include the {{count}} file(s) that duplicate the secrets step", "Inclure les {{count}} fichier(s) qui doublent l'étape des secrets";
+        RuleSetsCatalogueAudit => "Include the audit rules", "Inclure les règles d'audit";
+        RuleSetsCatalogueLow => "Include the low-confidence rules", "Inclure les règles de faible confiance";
+        RuleSetsCatalogueAccept => "I accept this licence for this installation", "J'accepte cette licence pour cette installation";
+        RuleSetsCatalogueImport => "Import", "Importer";
         RuleSetsErrorLoad => "Could not load the rule sets.", "Impossible de charger les jeux de règles.";
         RuleSetsErrorChange => "The change was refused:", "La modification a été refusée :";
 
@@ -172,7 +184,6 @@ pub const fn section(section: Section) -> Words {
         Section::Triage => Words::SectionTriage,
         Section::Enrichment => Words::SectionEnrichment,
         Section::EndOfLife => Words::SectionEndOfLife,
-        Section::SourceCode => Words::SectionSourceCode,
         Section::Scheduling => Words::SectionScheduling,
         Section::Remediation => Words::SectionRemediation,
         Section::Retention => Words::SectionRetention,

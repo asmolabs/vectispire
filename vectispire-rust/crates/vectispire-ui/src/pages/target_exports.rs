@@ -1,12 +1,14 @@
 //! A target's complete exports, asked from its row — `issues-complete.csv` and `issues-report.pdf`: the tool,
 //! the description, the proposed remediation and the whole triage history of each issue, in the reader's
-//! language or the other. The file is read with the session, then handed to the browser to save: a link to
-//! the route would carry no session.
+//! language or the other — and beside them the posture as a PDF and the triage decisions as OpenVEX and CSAF.
+//! The file is read with the session, then handed to the browser to save: a link to the route would carry no
+//! session.
 
 use super::failure_text;
 use super::project_checklist::save_href;
 use crate::api::Api;
-use crate::api::TargetExport;
+use crate::api::{TargetDocument, TargetExport};
+use crate::i18n::evidence::Words as EvidenceWords;
 use crate::i18n::{Lang, Text, fill};
 use crate::session::{Bearer, use_session};
 use dioxus::prelude::*;
@@ -61,6 +63,7 @@ pub fn TargetExports(
         });
     };
     let preparing = export() == Export::Preparing;
+    let offered = super::reads_documents(session().map(|s| s.role()));
     rsx! {
         section { class: "card", aria_label: fill(Text::ExportsTitle.get(l), &[("name", &name)]),
             h2 { {fill(Text::ExportsTitle.get(l), &[("name", &name)])} }
@@ -92,6 +95,19 @@ pub fn TargetExports(
                     p { class: "download", a { href: "{href}", download: "{file}", {fill(Text::ExportsSave.get(l), &[("file", &file)])} } }
                 },
                 Export::Failed(message) => rsx! { p { class: "error", role: "alert", {Text::ExportsFailed.get(l)} " {message}" } },
+            }
+            if offered {
+                h3 { {EvidenceWords::TargetDocsTitle.get(l)} }
+                p { class: "muted", {EvidenceWords::TargetDocsHint.get(l)} }
+                // Keyed by the state chosen: a posture prepared for "open" is never offered once "all" is chosen.
+                {rsx! { super::Downloads { key: "{state}", lang: l, offers: TargetDocument::ALL.into_iter().map(|which| {
+                    let label = match which {
+                        TargetDocument::PosturePdf => EvidenceWords::TargetPosture,
+                        TargetDocument::Vex => EvidenceWords::TargetVex,
+                        TargetDocument::Csaf => EvidenceWords::TargetCsaf,
+                    };
+                    super::Offer::new(label.get(l), which.document(target, &state()))
+                }).collect::<Vec<_>>() } }}
             }
         }
     }

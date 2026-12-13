@@ -4,11 +4,12 @@
 //! project's compliance is its module's section; its scan plugins, its reports and its export are sections of
 //! their own below the components ([`super::project_plugins`], [`super::project_reports`]).
 
-use super::solutions::open_issues_line;
 use super::words::minute;
-use super::{Loaded, LoadedValue, use_api};
+use super::{BacklogLink, Loaded, LoadedValue, use_api};
+use crate::api::BacklogFilter;
 use crate::app::{Route, use_lang};
 use crate::i18n::checklists::Words as ChecklistWords;
+use crate::i18n::issue_filters::FilterWords;
 use crate::i18n::{Lang, Text, fill};
 use dioxus::prelude::*;
 use vectispire_domain::solution_tree::{
@@ -46,6 +47,20 @@ pub fn filtered(components: &[MergedComponentView], filter: &str) -> Vec<MergedC
         .collect()
 }
 
+/// A target of the project's backlog, by its kind.
+fn target_backlog(kind: TargetKind, id: i64) -> BacklogFilter {
+    match kind {
+        TargetKind::Container => BacklogFilter {
+            container_id: Some(id),
+            ..BacklogFilter::default()
+        },
+        TargetKind::Repository => BacklogFilter {
+            repository_id: Some(id),
+            ..BacklogFilter::default()
+        },
+    }
+}
+
 /// Each visible target and what was read of it — a pure component.
 #[component]
 pub fn TargetInventoryList(lang: Lang, targets: Vec<TargetInventoryView>) -> Element {
@@ -61,6 +76,10 @@ pub fn TargetInventoryList(lang: Lang, targets: Vec<TargetInventoryView>) -> Ele
                     span { aria_hidden: "true", {if target.kind == TargetKind::Container { "▣ " } else { "⎇ " }} }
                     strong { "{target.name}" }
                     " — " {inventory_words(l, &target)}
+                    " · "
+                    BacklogLink { filter: target_backlog(target.kind, target.id),
+                        label: fill(FilterWords::IssuesOfNamed.get(l), &[("name", &target.name)]),
+                        {FilterWords::IssuesOfTarget.get(l)} }
                     if let (Some(scan), Some(at)) = (target.scan_id, target.scanned_at) {
                         " · "
                         Link { to: Route::ScanDetail { id: scan },
@@ -133,7 +152,14 @@ pub fn ProjectHeader(lang: Lang, project: ProjectDetail) -> Element {
         }
         p { class: "issues",
             {fill(Text::ProjectOpenIssues.get(l), &[("count", &project.open_issues.total.to_string())])}
-            " — " {open_issues_line(l, &project.open_issues)}
+            " — "
+            super::solutions::OpenIssueLinks { lang: l, open: project.open_issues, name: project.name.clone(),
+                scope: BacklogFilter { project_id: Some(project.id), ..BacklogFilter::default() } }
+            if project.open_issues.total > 0 {
+                " · "
+                BacklogLink { filter: BacklogFilter { project_id: Some(project.id), unsettled: true, ..BacklogFilter::default() },
+                    {FilterWords::IssuesOfProject.get(l)} }
+            }
         }
         // The checklist is shown only to those who see the whole project — the server's guard, the same flag.
         if project.checklists_visible {

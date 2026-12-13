@@ -6,7 +6,7 @@ import { administratorWithCode } from './account';
  * signs in in its own page and moves between screens with `navigate`, never `page.goto`, which would drop it.
  */
 export async function signIn(page: Page): Promise<void> {
-    const { admin, code } = administratorWithCode();
+    const { admin, code } = await administratorWithCode();
     await page.goto('/');
     await page.getByLabel('Username').fill(admin.username);
     await page.getByLabel('Password').fill(admin.password);

@@ -1,12 +1,13 @@
 //! The application shell: the routes, the session, the language, the menu.
 
-use crate::api::Api;
+use crate::api::{Api, BacklogFilter};
 use crate::i18n::access::AccessWords;
 use crate::i18n::shell::Words as ShellWords;
 use crate::i18n::{Lang, Text};
 use crate::icons::{Glyph, Icon};
 use crate::menu::{menu, search};
 use crate::page::{self, Place};
+use crate::pages::Siem;
 use crate::pages::{
     Accounts, Agents, ApiKeys, AuditLog, ChangePassword, Containers, Credentials, Dashboard,
     GatePolicies, IssueDetail, Issues, Login, LoginLanding, NotFound, Repositories, SarifSources,
@@ -16,6 +17,7 @@ use crate::pages::{
     AttackPaths, AttackSurface, BlastRadius, ComponentInventory, Exceptions, HistoryDossier,
     NotificationCenter, ScanQueue, ThreatIntel, TriageHistory,
 };
+use crate::pages::{CertifiedScope, GateVerdicts};
 use crate::pages::{ChecklistTemplates, ProjectChecklist};
 use crate::pages::{Compliance, StatementOfApplicability};
 use crate::pages::{
@@ -36,6 +38,9 @@ use dioxus::prelude::*;
 
 #[derive(Clone, Debug, PartialEq, Routable)]
 #[rustfmt::skip]
+// The backlog's filter makes its variant the largest: a route is one value per navigation, never a collection, and
+// boxing it would make every link spell `Box::new`.
+#[allow(clippy::large_enum_variant)]
 pub enum Route {
     #[layout(Shell)]
         #[route("/")]
@@ -52,8 +57,9 @@ pub enum Route {
         Containers {},
         #[route("/credentials")]
         Credentials {},
-        #[route("/issues")]
-        Issues {},
+        // The filter is the query string (`pages::backlog_url`): a link narrows the list, a copied one reopens it.
+        #[route("/issues?:..query")]
+        Issues { query: BacklogFilter },
         #[route("/issues/:id")]
         IssueDetail { id: i64 },
         #[route("/solutions")]
@@ -88,12 +94,18 @@ pub enum Route {
         Compliance {},
         #[route("/compliance/soa")]
         StatementOfApplicability {},
+        #[route("/certified-scope")]
+        CertifiedScope {},
+        #[route("/gate-verdicts")]
+        GateVerdicts {},
         #[route("/owasp")]
         OwaspCoverage {},
         #[route("/repositories/:id/owasp")]
         OwaspReport { id: i64 },
         #[route("/gate-policies")]
         GatePolicies {},
+        #[route("/siem")]
+        Siem {},
         #[route("/agents")]
         Agents {},
         #[route("/users")]
@@ -149,6 +161,27 @@ pub enum Route {
     #[end_layout]
     #[route("/:..segments")]
     NotFound { segments: Vec<String> },
+}
+
+impl Route {
+    /// The backlog narrowed by `filter`, its state spelled out — so that a link built here and the route the
+    /// router reads back from its address are one value.
+    #[must_use]
+    pub fn issues(filter: BacklogFilter) -> Self {
+        Self::Issues {
+            query: filter.normalized(),
+        }
+    }
+
+    /// The screen a route shows, its filters aside: changing the backlog's filter rewrites the address, and is
+    /// neither a new screen to announce and move the focus to nor a reason for the menu to lose its place.
+    #[must_use]
+    pub fn screen(&self) -> Self {
+        match self {
+            Self::Issues { .. } => Self::issues(BacklogFilter::default()),
+            other => other.clone(),
+        }
+    }
 }
 
 #[component]
@@ -356,7 +389,10 @@ fn Shell() -> Element {
         // The first screen after the sign-in is not a change the reader asked for; every later one is: the focus
         // goes to the new content and the polite region says which screen it is.
         let previous = shown.peek().clone();
-        if previous.as_ref().is_some_and(|p| *p != route) {
+        if previous
+            .as_ref()
+            .is_some_and(|p| p.screen() != route.screen())
+        {
             page::focus_content();
             announced.set(title.clone());
         }
@@ -528,6 +564,9 @@ fn MenuSection(
     let id = format!("menu-{}", heading.to_lowercase());
     let expanded = searching || !collapsed;
     let glyph = group.glyph();
+    // The screen shown, its filters aside: the router's own active class compares whole addresses, and the backlog
+    // narrowed by a link would leave its entry unmarked.
+    let here = use_route::<Route>().screen();
     rsx! {
         div { class: "menu-group",
             button { r#type: "button", class: "menu-heading",
@@ -542,7 +581,8 @@ fn MenuSection(
             ul { id: "{id}", hidden: !expanded,
                 for (route, name) in group.entries {
                     li { key: "{route}", onclick: move |_| on_choose.call(()),
-                        Link { to: route, active_class: "active", "{name}" }
+                        Link { class: if route.screen() == here { "active" } else { "" },
+                            to: NavigationTarget::Internal(crate::pages::address(&route)), "{name}" }
                     }
                 }
             }

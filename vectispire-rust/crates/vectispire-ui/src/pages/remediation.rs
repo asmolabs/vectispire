@@ -8,9 +8,10 @@
 //! one wants what comes after the first ten, up to the route's fifty. Each of the debt, the plan and what the plan
 //! leaves out is read and refused on its own: one unavailable figure does not take the others with it.
 
-use super::{Loaded, LoadedValue, use_api};
-use crate::api::RemediationScope;
+use super::{BacklogLink, Loaded, LoadedValue, use_api};
+use crate::api::{BacklogFilter, RemediationScope};
 use crate::app::use_lang;
+use crate::i18n::issue_filters::FilterWords;
 use crate::i18n::posture::{self as words, Words};
 use crate::i18n::projects::ProjectWords;
 use crate::i18n::{Lang, fill};
@@ -61,7 +62,25 @@ pub fn FixesTable(lang: Lang, fixes: Vec<HighImpactFix>) -> Element {
                         td { code { "{fix.package_name}" } }
                         td { "{fix.current_version} → "
                             {fix.recommended_version.clone().unwrap_or_else(|| Words::NoFixPublished.get(l).to_owned())} }
-                        td { "{fix.cve_count_resolved}" }
+                        td {
+                            if fix.affected_cves.is_empty() {
+                                "{fix.cve_count_resolved}"
+                            } else {
+                                // Each identifier opens its issues, matched exactly: a `search` would bring those of
+                                // `CVE-2021-44228` with `CVE-2021-4428`.
+                                details {
+                                    summary { {fill(FilterWords::AffectedIdentifiers.get(l), &[("count", &fix.cve_count_resolved.to_string())])} }
+                                    ul { class: "identifiers",
+                                        for cve in fix.affected_cves.iter() {
+                                            li { key: "{cve}",
+                                                BacklogLink { filter: BacklogFilter { identifier: Some(cve.clone()), ..BacklogFilter::default() },
+                                                    label: FilterWords::IssuesOfIdentifier.get(l).to_owned(),
+                                                    code { "{cve}" } } }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         td { "{fix.leverage_score}" }
                         td { {fix.affected_target_names.join(", ")} }
                     }
