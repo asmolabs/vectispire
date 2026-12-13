@@ -744,3 +744,90 @@ fn an_unsupported_filter_is_named_clipped_to_200_units() {
         ))
     );
 }
+
+#[test]
+fn a_page_s_bounds_are_its_first_and_last_resources() {
+    let rows: Vec<usize> = (1..=10).collect();
+    // The last resource alone, then just past it.
+    assert_eq!(Page::of(10, Some(10), Some(5)).cut(&rows), &[10]);
+    assert!(Page::of(10, Some(11), Some(5)).cut(&rows).is_empty());
+    // A count reaching the end exactly, and one past it.
+    assert_eq!(Page::of(10, Some(6), Some(5)).cut(&rows), &[6, 7, 8, 9, 10]);
+    assert_eq!(Page::of(10, Some(6), Some(6)).cut(&rows).len(), 5);
+    // Nothing to page.
+    let none: [usize; 0] = [];
+    let empty = Page::of(0, Some(1), Some(10));
+    assert_eq!((empty.start_index, empty.cut(&none).len()), (1, 0));
+    // The extremes of an `i32` are read, never refused nor overflowed.
+    let lowest = Page::of(10, Some(i32::MIN), Some(i32::MIN));
+    assert_eq!((lowest.start_index, lowest.cut(&rows).len()), (1, 0));
+}
+
+#[test]
+fn a_count_is_held_to_the_ceiling_every_list_pages_by() {
+    let max = usize::try_from(super::MAX_COUNT).expect("a count");
+    let rows: Vec<usize> = (0..max + 5).collect();
+    let at = i32::try_from(super::MAX_COUNT).expect("a count");
+    assert_eq!(
+        Page::of(rows.len(), None, Some(at - 1)).cut(&rows).len(),
+        max - 1
+    );
+    assert_eq!(Page::of(rows.len(), None, Some(at)).cut(&rows).len(), max);
+    assert_eq!(
+        Page::of(rows.len(), None, Some(at + 1)).cut(&rows).len(),
+        max
+    );
+    // Asked no count, every resource: the ceiling is a count's, not the list's.
+    assert_eq!(Page::of(rows.len(), None, None).cut(&rows).len(), max + 5);
+}
+
+#[test]
+fn the_directory_changes_no_administrative_account() {
+    for role in [
+        Role::Ciso,
+        Role::SecurityChampion,
+        Role::Auditor,
+        Role::User,
+        Role::AuditReader,
+    ] {
+        assert_eq!(
+            super::require_provisionable("someone", role),
+            Ok(()),
+            "{role:?}"
+        );
+    }
+    for role in [Role::Admin, Role::Superuser] {
+        assert_eq!(
+            super::require_provisionable("root", role).map_err(|e| e.to_string()),
+            Err("The account \"root\" holds an administrative role and is administered in Vectispire, not through SCIM.".to_owned()),
+            "{role:?}"
+        );
+    }
+}
+
+#[test]
+fn the_refusals_are_the_sentences_a_directory_logs() {
+    assert_eq!(
+        ScimRefusal::TooLong {
+            attribute: "emails",
+            max: 255
+        }
+        .to_string(),
+        "The SCIM attribute emails is longer than 255 characters."
+    );
+    assert_eq!(
+        ScimRefusal::Ungrantable(Role::Admin).to_string(),
+        format!(
+            "SCIM cannot grant the {} role: roles that administer or see the whole estate are granted in Vectispire.",
+            Role::Admin
+        )
+    );
+    assert_eq!(
+        ScimRefusal::Lowered("CISO".to_owned()).to_string(),
+        "This account held the CISO role until the directory lowered it, so the directory does not bind it to an identity-provider subject until an administrator sets its role in Vectispire."
+    );
+    assert_eq!(
+        ScimRefusal::GroupNameBlank.to_string(),
+        "Group displayName cannot be blank."
+    );
+}

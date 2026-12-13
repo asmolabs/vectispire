@@ -479,3 +479,6 @@ impl ReservedEndpoint {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
