@@ -190,6 +190,15 @@ Décision : « semgrep doit toujours être actif, pas de bouton pour l'empêcher
 - [x] Tests (unitaires, HTTP, stockage), mutations vérifiées ; docs (ARCHITECTURE « Differences with
       Java », guide utilisateur fr/en : réglages, configuration, analyses, qualité, accueil), contrat OpenAPI.
 
+## Une seule orthographe des sévérités — fait (13/12/2026)
+
+- [x] Une issue enregistrée `High` (base Java convertie, ligne écrite à la main) disparaissait des chiffres du
+      tableau de bord alors que la liste la montrait sous MySQL, et sortait de tous les filtres sous PostgreSQL.
+      Migration V9 (commune) : `t_issue.severity` ramené en minuscules et sans espaces autour, après la copie de
+      `vectispire migrate` ; une valeur illisible reste telle quelle, comme Java la lisait (inconnue, comptée nulle
+      part). Le compte groupé du tableau de bord replie aussi ce qu'il lit. Test sur les bases, trois mutations
+      tuées ; ligne dans « Differences with Java ».
+
 ## Proposés, à décider
 
 - [ ] **Qualité** (revue d'architecture du 11/12/2026) : couverture mesurée (`cargo-llvm-cov` en CI, seuil par

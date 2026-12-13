@@ -115,8 +115,8 @@ VALUES (LAST_INSERT_ID(), SHA2('wcag-seed-1', 256), 'vulnerability', 'CVE-2026-0
         'pkg:npm/left-pad@1.0.0', 'grype', 'Critical', b'1', 9.8, 'fixed', '1.0.1',
         'A seeded issue for the accessibility suite.', NOW(6), NOW(6));
 -- A second, high and not exploited: the dashboard's "high" figure opens the list of it alone (backlog-links.spec.ts).
--- Its severity spelt as the backlog writes it, in lower case: the dashboard's grouped count reads the wire name
--- exactly and leaves a `High` out, which the list's `severity = ?` would still match under MySQL's collation.
+-- Its severity spelt as the backlog writes it, in lower case: the one spelling every write and schema V9 keep, on
+-- which the list's filters and the backlog's order (`severity_rank`) rely.
 INSERT INTO t_issue (repo_id, fingerprint, type, identifier, package_name, package_version, purl, source, severity,
                      is_kev, cvss_score, fix_state, fix_versions, description, first_seen_at, last_seen_at)
 SELECT repo_id, SHA2('wcag-seed-2', 256), 'vulnerability', 'CVE-2026-0002', 'right-pad', '2.0.0',

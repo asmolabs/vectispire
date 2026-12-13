@@ -37,7 +37,8 @@ use vectispire_kernel::ids::SessionId;
 use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_storage::fixtures::{self, sibling};
 use vectispire_storage::{
-    Database, Engine, audit, java_schema, migrate, sessions, settings, targets, users, visibility,
+    Database, Engine, audit, java_schema, migrate, posture, sessions, settings, targets, users,
+    visibility,
 };
 
 fn name(value: &str) -> vectispire_domain::account::Username {
@@ -854,6 +855,80 @@ async fn java_s_semgrep_switch_is_removed_by_v8_and_nothing_else() {
             .expect("keys"),
         ["eol_warn_days"]
     );
+}
+
+#[tokio::test]
+async fn v9_spells_every_issue_severity_as_its_wire_name() {
+    let db = fresh("severity_v9").await;
+    migrate::migrate_until(&db, 8).await.expect("up to V8");
+    let repository = fixtures::repository(&db, "https://example.test/sev.git", "sev")
+        .await
+        .expect("repository");
+    let now = Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant");
+    // As a Java database can carry them: Java read the column trimmed and case-folded, Rust compares it exactly.
+    for (fingerprint, severity) in [
+        ("a", "High"),
+        ("b", "HIGH"),
+        ("c", " critical "),
+        ("d", "medium"),
+        ("e", "bogus"),
+    ] {
+        fixtures::issue(
+            &db,
+            &fixtures::IssueFixture {
+                repository,
+                fingerprint,
+                kind: "vulnerability",
+                severity,
+                identifier: "CVE-1",
+                kev: false,
+                fix_versions: None,
+                triage_status: "under_review",
+                state: "open",
+            },
+            now,
+        )
+        .await
+        .expect("issue");
+    }
+    assert_eq!(
+        migrate::migrate_until(&db, 9).await.expect("V9").applied,
+        vec![9]
+    );
+    assert_eq!(
+        fixtures::texts(&db, "select severity from t_issue order by fingerprint")
+            .await
+            .expect("severities"),
+        ["high", "high", "critical", "medium", "bogus"],
+        "case and spaces folded; a value no severity reads is left as Java left it"
+    );
+    // The dashboard's grouped count now meets every one of them, and V7's generated rank follows the new spelling.
+    let counts = posture::backlog_by_severity(&db, &Visibility::Everything)
+        .await
+        .expect("counts");
+    assert_eq!(counts.get("high"), Some(&2));
+    assert_eq!(counts.get("critical"), Some(&1));
+    assert_eq!(
+        fixtures::texts(
+            &db,
+            "select fingerprint from t_issue order by severity_rank, fingerprint"
+        )
+        .await
+        .expect("by rank"),
+        ["c", "a", "b", "d", "e"]
+    );
+    // A row written by hand after V9 still counts: the grouped read folds what it reads, and two spellings of one
+    // severity add up rather than one replacing the other.
+    fixtures::execute(
+        &db,
+        "update t_issue set severity = 'High' where fingerprint = 'a'",
+    )
+    .await
+    .expect("by hand");
+    let counts = posture::backlog_by_severity(&db, &Visibility::Everything)
+        .await
+        .expect("counts again");
+    assert_eq!(counts.get("high"), Some(&2));
 }
 
 #[tokio::test]
