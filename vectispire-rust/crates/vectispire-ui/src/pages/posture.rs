@@ -15,6 +15,7 @@ use crate::i18n::{Lang, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
+use vectispire_domain::api::ViolationView;
 use vectispire_domain::posture::analytics::TargetMaturityScore;
 use vectispire_domain::posture::quality::{Bucket, QualityOverview};
 use vectispire_domain::posture::security::{ObservationView, PolicyView, TargetView};
@@ -46,6 +47,46 @@ fn policy_word(lang: Lang, policy: &PolicyView) -> String {
     }
 }
 
+/// The violations of one rule, together.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ViolationGroup {
+    pub rule: String,
+    pub word: String,
+    pub count: usize,
+    /// The first few identifiers the rule names, in the verdict's order.
+    pub identifiers: Vec<String>,
+}
+
+/// A verdict's violations by rule, in the order the rules first appear, each with its count and its first three
+/// identifiers.
+#[must_use]
+pub fn violation_groups_in(lang: Lang, violations: &[ViolationView]) -> Vec<ViolationGroup> {
+    let mut groups: Vec<ViolationGroup> = Vec::new();
+    for violation in violations {
+        let at = groups
+            .iter()
+            .position(|g| g.rule == violation.rule)
+            .unwrap_or_else(|| {
+                groups.push(ViolationGroup {
+                    rule: violation.rule.clone(),
+                    word: rule_word(lang, violation),
+                    count: 0,
+                    identifiers: Vec::new(),
+                });
+                groups.len() - 1
+            });
+        let group = &mut groups[at];
+        group.count += 1;
+        if let Some(id) = &violation.identifier
+            && group.identifiers.len() < 3
+            && !group.identifiers.contains(id)
+        {
+            group.identifiers.push(id.clone());
+        }
+    }
+    groups
+}
+
 /// Every target the reader sees, judged by the gate — a pure component. `on_card` opens a target's card.
 #[component]
 pub fn SecurityTable(
@@ -54,6 +95,7 @@ pub fn SecurityTable(
     on_card: EventHandler<ScanTarget>,
 ) -> Element {
     let l = lang;
+    let violation_groups = |violations: &[ViolationView]| violation_groups_in(l, violations);
     rsx! {
         table {
             thead { tr {
@@ -72,13 +114,26 @@ pub fn SecurityTable(
                         td { "{row.name}" }
                         td { {kind_word(l, row.kind)} }
                         td { class: if row.passed { "passed" } else { "failed" },
-                            {if row.passed { Words::Passed.get(l) } else { Words::Failed.get(l) }} }
+                            span { class: if row.passed { "tag verdict-passing" } else { "tag verdict-failing" },
+                                {if row.passed { Words::Passed.get(l) } else { Words::Failed.get(l) }} } }
                         td { {policy_word(l, &row.policy)} }
                         td { {observation_word(l, row.observation)} }
                         td { {row.last_scan_at.map(|at| at.display_seconds()).unwrap_or_else(|| Words::Dash.get(l).to_owned())} }
                         td {
-                            for (i, violation) in row.verdict.violations.iter().enumerate() {
-                                span { key: "{i}", class: "rule-{violation.rule}", {rule_word(l, violation)} " " }
+                            // One line per rule, with how many times it is broken and the first identifiers it
+                            // names: a rule repeated once per issue read as "Severity Severity Severity…".
+                            ul { class: "violations",
+                                for group in violation_groups(&row.verdict.violations) {
+                                    li { key: "{group.rule}", class: "rule-{group.rule}",
+                                        strong { {group.word.clone()} }
+                                        if group.count > 1 { " ×{group.count}" }
+                                        for id in group.identifiers.iter() {
+                                            code { key: "{id}", "{id}" }
+                                        }
+                                        // More of the rule than the identifiers shown — but a rule that names none is no list cut short.
+                                        if !group.identifiers.is_empty() && group.count > group.identifiers.len() { " …" }
+                                    }
+                                }
                             }
                         }
                         td { button { r#type: "button", onclick: {

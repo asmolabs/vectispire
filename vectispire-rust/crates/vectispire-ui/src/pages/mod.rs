@@ -103,7 +103,7 @@ pub use plugins::{PluginAction, PluginTable, Plugins, ReportAction, ReportPlugin
 pub use posture::{
     PostureAnalytics, ProjectCompliance, Quality, QualityLists, ScopeCompliancePanel, Scoreboard,
     ScorecardPanel, Scorecards, Security, SecurityTable, SimulationTable, SolutionCompliance,
-    recommendations,
+    ViolationGroup, recommendations, violation_groups_in,
 };
 pub use project::{
     ComponentTable, ProjectHeader, ProjectPage, TargetInventoryList, filtered, inventory_words,
@@ -131,7 +131,8 @@ pub use solutions::{Listed, SolutionTreeView, Solutions, TreeAction, open_issues
 pub use target_exports::TargetExports;
 pub use targets::{
     ContainerTable, CredentialKind, ImageDraft, ImageForm, ProjectFiling, RepositoryDraft,
-    RepositoryForm, RepositoryTable, ScheduleDraft, TargetAction, deletion_body, schedule_label,
+    RepositoryForm, RepositoryTable, ScheduleDraft, TargetAction, deletion_body, every,
+    schedule_label,
 };
 pub use teams::{ChannelPanel, TeamAction, TeamTable, Teams, deletion_consequence};
 pub use threats::{

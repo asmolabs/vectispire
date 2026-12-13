@@ -1012,6 +1012,39 @@ main > * {
   }
 }
 
+/* On a phone the bar holds the menu, the mark, the three themes, the accent, the language, the account and the
+   way out: each control a little narrower, so that the account's name is not the one squeezed to nothing. */
+@media (max-width: 480px) {
+  .segmented {
+    padding: 2px;
+  }
+
+  .segmented > button {
+    width: 1.625rem;
+  }
+
+  .preferences {
+    gap: var(--space-1);
+  }
+
+  .accent-toggle {
+    padding: 0 0.4rem;
+  }
+
+  .topbar > button,
+  .preferences > button {
+    padding: 0.375rem 0.5rem;
+  }
+
+  .topbar .user {
+    min-width: 2.5rem;
+    max-width: 4.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
 /* ---------------------------------------------------------------- page header */
 
 main > section > h1,
@@ -2217,9 +2250,34 @@ ul.violations small {
   color: var(--text-muted);
 }
 
+ul.violations code {
+  margin-left: var(--space-1);
+}
+
+/* A moment to the second is read whole: split at its space it reads as two values. */
+td.when {
+  white-space: nowrap;
+}
+
+/* A target's last scan: its state as a tag and its open issues under it, each on one line. */
+td.last-scan {
+  white-space: nowrap;
+}
+
+td.last-scan small {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--text-muted);
+}
+
 .tag.verdict-failing {
   background: var(--danger-soft);
   color: var(--danger-ink);
+}
+
+.tag.verdict-passing {
+  background: var(--success-soft);
+  color: var(--success-ink);
 }
 
 ol.activity {

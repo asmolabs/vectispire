@@ -1390,6 +1390,13 @@ words! {
         ScheduleLabelCron => "cron {{cron}}", "cron {{cron}}";
         /// `schedule.every_minutes`
         ScheduleEveryMinutes => "every {{n}} min", "toutes les {{n}} min";
+        /// Rust's own: an interval said in the largest unit that divides it — "every 10080 min" is a week.
+        ScheduleEveryHour => "every hour", "chaque heure";
+        ScheduleEveryHours => "every {{n}} hours", "toutes les {{n}} heures";
+        ScheduleEveryDay => "every day", "chaque jour";
+        ScheduleEveryDays => "every {{n}} days", "tous les {{n}} jours";
+        ScheduleEveryWeek => "every week", "chaque semaine";
+        ScheduleEveryWeeks => "every {{n}} weeks", "toutes les {{n}} semaines";
         /// `schedule.label_default`
         ScheduleLabelDefault => "{{every}} (default)", "{{every}} (par défaut)";
         /// `schedule.label_no_default`

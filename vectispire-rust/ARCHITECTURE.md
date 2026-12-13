@@ -1026,7 +1026,13 @@ system font stack, no CDN.
   a scan's page its state beside its title, its counts as figures (`dl.scan-figures`), and in the provenance card
   each scanner's run on a timeline (`RunTimeline`, from the recorded start and end alone: the bar's colour follows
   the exit code — zero, another code, stopped — and its name says every run, its duration and its exit), above the
-  table to the second; the evidence download in a card of its own; `.secret` for a secret shown
+  table to the second; the evidence download in a card of its own;
+  the other screens take the look from the tokens alone, and three were mended on the way: the security table's
+  violations grouped by rule with their count and first identifiers (`violation_groups_in` — a rule repeated once
+  per issue read "Severity Severity…"), an interval said in the largest unit that divides it (`pages::every`:
+  "every week", not "every 10080 min"), and a target's last scan as its state's tag over its open issues in a cell
+  that does not wrap (it read "pending 11 outstanding" over three lines); on a phone the bar's controls narrow so
+  that the account's name keeps its place; `.secret` for a secret shown
   once; `dl.facts`/`ul.facts`; `code`/`pre` in the mono stack. Two shared components carry behaviour:
   `pages::Dialog` (the WAI-ARIA modal dialog: a question over a dimmed page, out of the pointer's reach, the focus
   moved into it, Tab and Shift+Tab going round inside it and never onto the page behind, Escape cancelling, the
