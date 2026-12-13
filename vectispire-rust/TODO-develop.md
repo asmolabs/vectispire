@@ -192,12 +192,28 @@ Décision : « semgrep doit toujours être actif, pas de bouton pour l'empêcher
 
 ## Proposés, à décider
 
-- [ ] **Qualité** (revue d'architecture du 11/12/2026) : couverture mesurée (`cargo-llvm-cov` en CI, seuil par
-      crate qui ne fait que monter) ; tests unitaires directs de `outbound::reserved`, `siem::cef`,
-      `siem::event_type` et des modules `scim` ; tests HTTP des 4 routes jamais appelées
-      (`…/versions/{ordinal}/pairs`, `…/checklists/context`, `…/checklists/offered`, `…/{revision}/reopen`) ;
-      tests de rendu des écrans principaux ; une image Rust (Dockerfile) démarrée contre une vraie MySQL en
-      CI ; `vectispire-domain` découpé et `vectispire-server` rangé en `http/`, `services/`, `infra/`.
+- [ ] **Qualité** (revue d'architecture du 11/12/2026) :
+  - [x] Tests unitaires directs, cas limites compris, chacun vérifié par mutation : `outbound::reserved` (ports
+        de 1 à 65535 et au-delà, ports par défaut de chaque moteur, crochets IPv6, listes d'hôtes, refus qui ne
+        répètent pas l'URL de la base), les plages de `net::is_global` de leur première à leur dernière adresse
+        avec leurs voisines publiques (directes, mappées en IPv6, par NAT64), `siem::cef` (chaque caractère
+        spécial en en-tête et en extension, chaque borne des plages de contrôle, troncature à 1 024 unités
+        UTF-16), `siem::event_type` (identifiants figés dans leur ordre, gravité et issue de chaque type, noms de
+        fil), `scim` (filtres, refus, pagination à ses bornes, comptes administratifs). Défaut trouvé et
+        corrigé à part : `is_global` refusait les `/16` autour des `/24` réservés de 192.0, 198.51 et 203.0
+        (ARCHITECTURE, « Differences with Java »).
+  - [x] Tests HTTP des 4 routes jamais appelées (`…/versions/{ordinal}/pairs`, `…/checklists/context`,
+        `…/checklists/offered`, `…/{revision}/reopen`) : cas nominal, refus d'accès et entrées invalides, sur
+        les quatre bases (`tests/checklists.rs`). `context` et `offered` étaient en fait appelées une fois chacune, au
+        cas nominal seulement, par un chemin construit avec `format!` que la revue n'a pas vu ; `pairs` et `reopen`
+        ne l'étaient jamais.
+  - [x] Couverture mesurée en CI : job `coverage` de `rust.yml` (`cargo-llvm-cov` épinglé dans
+        `security/tools.txt`), tests sans base et suites sur MySQL 9.4, rapport en artefact, tableau par crate
+        dans le résumé du job (`scripts/coverage-summary.py`), **sans seuil**. Le seuil par crate, qui ne peut
+        que monter, viendra **après la 2.0.0**, à partir de la première mesure. `docs/{en,fr}/CI_RUST*`.
+  - [ ] Tests de rendu des écrans principaux ; une image Rust (Dockerfile) démarrée contre une vraie MySQL en
+        CI ; `vectispire-domain` découpé et `vectispire-server` rangé en `http/`, `services/`, `infra/` (le
+        découpage est reporté après la 2.0.0).
 
 ## Lot I — faciliter l'adoption par les auditeurs (suite de l'audit PwC du 11/12/2026, proposé)
 
