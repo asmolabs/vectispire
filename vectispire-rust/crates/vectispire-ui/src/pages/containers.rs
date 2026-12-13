@@ -44,6 +44,7 @@ pub fn Containers() -> Element {
     });
     let mut filing = use_signal(|| None::<i64>);
     let mut exporting = use_signal(|| None::<i64>);
+    let mut sbom = use_signal(|| None::<i64>);
     let mut error = use_signal(|| None::<String>);
     let mut notice = use_signal(|| None::<String>);
     let rows = list
@@ -107,9 +108,9 @@ pub fn Containers() -> Element {
                 TargetAction::Delete(id) => confirming.set(Some(id)),
                 TargetAction::File(id) => filing.set(Some(id)),
                 TargetAction::Export(id) => exporting.set(Some(id)),
-                // An image has no API surface, and its SBOM shortcut is a repository's (Java's card): the images'
-                // table never asks for either.
-                TargetAction::Apis(_) | TargetAction::Owasp(_) | TargetAction::Sbom(_) => {}
+                TargetAction::Sbom(id) => sbom.set(Some(id)),
+                // An image has no API surface and no OWASP review: the images' table never asks for either.
+                TargetAction::Apis(_) | TargetAction::Owasp(_) => {}
                 TargetAction::Scan(id) => {
                     let reference = rows
                         .iter()
@@ -224,6 +225,13 @@ pub fn Containers() -> Element {
                         target: ScanTarget::Container(ContainerId(id)),
                         name: row.reference.clone(),
                         on_close: move |()| exporting.set(None) }
+                }
+            }
+            if let Some(id) = sbom() {
+                if let Some(row) = rows.iter().find(|r| r.id == id) {
+                    super::ImageSbomPanel { key: "{id}", lang: l, container: id,
+                        name: row.reference.clone(),
+                        on_close: move |()| sbom.set(None) }
                 }
             }
             if let Some(id) = filing() {

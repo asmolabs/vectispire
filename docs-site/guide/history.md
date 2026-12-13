@@ -41,6 +41,10 @@ Both **PDF** and **CSV**.
 The PDF is written for a person: an auditor, a customer's security team, an insurer. The
 CSV is for the analysis somebody wants to run themselves.
 
+A repository's dossier offers both above its scans; the PDF is drawn by the server only when asked. Beside
+each **completed** scan, **OpenVEX** saves what that scan's findings say in VEX
+(`scan-<id>-openvex.json`) — a pending or failed scan has nothing to state.
+
 ## Requests awaiting approval
 
 A settling decision by somebody who cannot approve it is queued as *pending approval*, and the

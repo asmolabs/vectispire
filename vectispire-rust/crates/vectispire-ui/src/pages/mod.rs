@@ -9,15 +9,18 @@ mod api_keys;
 mod audit_log;
 mod auth;
 mod backlog_url;
+mod certified_scope;
 mod checklist_templates;
 mod compliance;
 mod compliance_history;
 mod containers;
 mod credentials;
 mod dashboard;
+mod downloads;
 mod exploration;
 mod forges;
 mod gate_policies;
+mod gate_verdicts;
 mod integrations;
 mod issue_tickets;
 mod issues;
@@ -38,6 +41,7 @@ mod scan_evidence;
 mod scans;
 mod sessions;
 mod settings;
+mod signature_check;
 mod solutions;
 mod target_exports;
 mod targets;
@@ -64,13 +68,17 @@ pub use backlog_url::{
     BacklogLink, address, backlog_address, iso_day, owasp_category, severity_filter, sunday_of,
     target_filter,
 };
+pub use certified_scope::{
+    Candidate, CertifiedScope, ScopeChoices, ScopeSummary, fresh_share, in_scope, unaccounted,
+};
 pub use checklist_templates::{
     Act, ChecklistTemplates, EvidenceEdit, ItemsTable, LayoutDraft, LayoutProblem, PairingTable,
     RuleEditor, RuleReading, SheetGrid, TemplateTable, VersionFacts, cells_words, evidence_changes,
     read_rule, rule_changes, skeleton, status_words, template_refusal,
 };
 pub use compliance::{
-    Compliance, ComplianceMatrix, FrameworkControls, StatementOfApplicability, StatementTable,
+    Compliance, ComplianceExports, ComplianceMatrix, FrameworkControls, StatementOfApplicability,
+    StatementTable,
 };
 pub use compliance_history::{ComplianceHistory, HistorySeries, because};
 pub use containers::Containers;
@@ -82,6 +90,9 @@ pub use dashboard::{
     BacklogBySeverity, Dashboard, FailingTargets, GradeDistribution, KeyFigures, PostureBanner,
     RecentScans, TrendChart,
 };
+pub use downloads::{
+    Downloads, DownloadsView, Fetch, Offer, draws_scope, reads_documents, takes_bundle,
+};
 pub use exploration::{
     AttackPathCard, AttackPaths, AttackSurface, BlastRadius, BlastReportView, ComponentInventory,
     DossierView, HistoryDossier, HistoryTable, OccurrenceTable, SbomDiffView, SurfaceView,
@@ -92,13 +103,16 @@ pub use forges::{
     NewConnectionForm, PreviewSummary, schedule_choice, schedule_summary,
 };
 pub use gate_policies::{GatePolicies, PolicyTable};
+pub use gate_verdicts::{GateVerdicts, VerdictFigures, VerdictTable, refusal_rate};
 pub use integrations::{IntegrationTable, Integrations};
 pub use issue_tickets::{IssueTickets, TicketLinkTable, TicketReference};
 pub use issues::{
     IssueAction, IssueDetail, IssuePreview, IssueSheet, IssueTable, Issues, TriageDraft,
     TriageForm, View, deadline_share,
 };
-pub use latest_sbom::{LatestSbomDialog, LatestSbomPanel, SbomLooking, SbomSave, SbomSource};
+pub use latest_sbom::{
+    ImageSbomPanel, LatestSbomDialog, LatestSbomPanel, SbomLooking, SbomSave, SbomSource,
+};
 pub use licenses::{LicenseTable, Licenses};
 pub use loaded::{
     Asked, Failure, Load, LoadFailed, Loaded, LoadedValue, Pending, answered, use_api, use_api_when,
@@ -129,9 +143,10 @@ pub use sarif_sources::{DeclareSourceForm, SarifSources, SourceAction, SourceTab
 pub use scan_evidence::{
     EvidenceDownload, EvidenceSave, ProvenanceCard, ScanEvidence, offers_evidence,
 };
-pub use scans::{FindingTable, ScanDetail, ScanSheet, ScanTable, Scans};
+pub use scans::{FindingTable, ScanDetail, ScanDocuments, ScanSheet, ScanTable, Scans};
 pub use sessions::{MySessions, SessionTable};
 pub use settings::{Draft, Settings, SettingsCatalogue, changes, token_health};
+pub use signature_check::{Checking, SignatureCheck, Verdict, VerificationAnswer};
 pub use solutions::{Listed, SolutionTreeView, Solutions, TreeAction, open_issues_line};
 pub use target_exports::TargetExports;
 pub use targets::{

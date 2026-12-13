@@ -41,6 +41,14 @@ wants to know what bar they were held to — "the global policy, version 4" is a
 
 ![The verdict register: what the gate answered per target, newest first, with the refusal rate beside the count.](../assets/screens/en/gate-verdicts.png)
 
+**Compliance → Verdict register** lists every verdict, newest first, two hundred at a time (*Load the next
+page* follows the server's cursor), for every account but the audit reader — each sees the verdicts on
+targets it may see, and a target it may not see is named by its kind and number only. Beside each verdict
+sit the issues it examined (*nothing to judge* when none), the policy and its version, and a relaxation the
+request asked for and was refused. **Refusals only** is the view to open in front of an auditor: a refusal
+is the only proof the control runs. The figures — verdicts loaded, refusals, refusal rate — are of the rows
+loaded; with none there is no rate.
+
 ## Policies are stored, not sent
 
 **A `policy` object in the request can only *tighten* what applies, never loosen it.**

@@ -7,9 +7,12 @@
 //! as no data, never as a zero: nothing was observed for it.
 
 use super::failure_text;
+use super::signature_check::SignatureCheck;
+use super::{Downloads, Offer, reads_documents, takes_bundle};
 use super::{Loaded, use_api};
-use crate::api::Api;
+use crate::api::{Api, EstateExport, PUBLIC_KEY};
 use crate::app::use_lang;
+use crate::i18n::evidence::Words as EvidenceWords;
 use crate::i18n::{Lang, Text, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
@@ -162,10 +165,61 @@ fn Figures(lang: Lang, summary: ComplianceSummary) -> Element {
     }
 }
 
+/// The estate's documents and the signature check (Angular's header buttons): the report of the scope shown, the
+/// three advisories, the evidence bundle for a governance reader, the platform's public key and the check.
+/// Keyed by the scope by its caller, so a report prepared for one target is never offered under another.
+#[component]
+pub fn ComplianceExports(lang: Lang, target: Option<String>) -> Element {
+    let l = lang;
+    let role = use_session()().map(|s| s.role());
+    let mut verifying = use_signal(|| false);
+    let mut offers: Vec<Offer> = EstateExport::READ
+        .into_iter()
+        .map(|export| {
+            let label = match export {
+                EstateExport::CompliancePdf | EstateExport::EvidenceBundle => {
+                    EvidenceWords::CompliancePdf
+                }
+                EstateExport::OpenVex => EvidenceWords::AggregateOpenVex,
+                EstateExport::Csaf => EvidenceWords::AggregateCsaf,
+                EstateExport::CycloneDx => EvidenceWords::AggregateCycloneDx,
+            };
+            Offer::new(label.get(l), export.document(target.as_deref()))
+        })
+        .collect();
+    let bundle = takes_bundle(role);
+    if bundle {
+        offers.push(Offer::new(
+            EvidenceWords::Bundle.get(l),
+            EstateExport::EvidenceBundle.document(None),
+        ));
+    }
+    rsx! {
+        section { class: "card", aria_labelledby: "compliance-exports",
+            h2 { id: "compliance-exports", {EvidenceWords::ExportsTitle.get(l)} }
+            p { class: "muted", {EvidenceWords::ExportsHint.get(l)} }
+            if bundle { p { class: "muted", {EvidenceWords::BundleHint.get(l)} } }
+            Downloads { lang: l, offers }
+            div { class: "actions",
+                // Served to anybody, signed in or not: a plain link carries no session because it needs none.
+                a { class: "button", href: PUBLIC_KEY, download: "vectispire-signing-key.pub",
+                    {EvidenceWords::PublicKey.get(l)} }
+                button { r#type: "button", onclick: move |_| verifying.set(true), {EvidenceWords::VerifyOpen.get(l)} }
+            }
+        }
+        // Beside the card, never inside it: the card's hover lift is a `transform`, which makes it the containing
+        // block of the dialog's fixed backdrop — the dialog was clipped to the card.
+        if verifying() {
+            SignatureCheck { lang: l, on_close: move |()| verifying.set(false) }
+        }
+    }
+}
+
 #[component]
 pub fn Compliance() -> Element {
     let l = use_lang()();
     let mut target = use_signal(|| None::<String>);
+    let documents = reads_documents(use_session()().map(|s| s.role()));
     let mut chosen = use_signal(|| Framework::Nis2);
     let summary = use_api(move |api, token| {
         let target = target();
@@ -176,6 +230,9 @@ pub fn Compliance() -> Element {
         section {
             h1 { {Text::ComplianceTitle.get(l)} }
             p { {Text::ComplianceSubtitle.get(l)} }
+            if documents {
+                ComplianceExports { key: "{target().unwrap_or_default()}", lang: l, target: target() }
+            }
             {Loaded::of(l, summary).lead(Text::ComplianceErrorLoad.get(l)).show(|summary| {
                     let selected = summary.evaluations.iter().find(|e| e.framework == chosen()).cloned();
                     rsx! {

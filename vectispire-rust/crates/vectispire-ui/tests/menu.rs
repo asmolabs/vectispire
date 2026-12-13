@@ -91,8 +91,8 @@ fn the_superuser_is_offered_every_screen_once_and_no_group_is_empty() {
     unique.sort();
     unique.dedup();
     assert_eq!(unique.len(), offered.len(), "a screen listed twice");
-    // The 40 screens the menu reaches (the rest are opened from a row: an issue, a scan, a project, a rule).
-    assert_eq!(offered.len(), 40);
+    // The 42 screens the menu reaches (the rest are opened from a row: an issue, a scan, a project, a rule).
+    assert_eq!(offered.len(), 42);
     // An ordinary account's menu has no Administration group at all, rather than an empty heading.
     assert!(
         menu(Lang::En, Some(Role::User))
@@ -147,6 +147,22 @@ fn the_search_offers_nothing_the_role_was_not_offered() {
                     assert!(offered.contains(&route), "{role:?} {query}: {route}");
                 }
             }
+        }
+    }
+}
+
+/// The certified scope and the gate's register are every account's on the server (`Caller<AnyAccount>`): offered
+/// to every role but the audit reader, whose whole menu is the trail.
+#[test]
+fn the_scope_and_the_register_are_offered_to_every_reading_account() {
+    for role in ROLES {
+        let offered = routes(Some(role));
+        for screen in [Route::CertifiedScope {}, Route::GateVerdicts {}] {
+            assert_eq!(
+                offered.contains(&screen),
+                role != Role::AuditReader,
+                "{screen} for {role:?}"
+            );
         }
     }
 }

@@ -328,7 +328,10 @@ pub fn ContainerTable(
                                     let id = row.id;
                                     rsx! { " " button { r#type: "button", class: "link",
                                         aria_label: fill(Text::ExportsAria.get(l), &[("name", &row.reference)]),
-                                        onclick: move |_| on_action.call(TargetAction::Export(id)), {Text::ExportsOpen.get(l)} } }
+                                        onclick: move |_| on_action.call(TargetAction::Export(id)), {Text::ExportsOpen.get(l)} }
+                                        " " button { r#type: "button", class: "link",
+                                        aria_label: fill(Text::SbomAria.get(l), &[("name", &row.reference)]),
+                                        onclick: move |_| on_action.call(TargetAction::Sbom(id)), {Text::SbomOpen.get(l)} } }
                                 }
                                 if let Some(project) = &row.project_name { br {} small { {Text::RepositoriesProject.get(l)} " {project}" } }
                             }
