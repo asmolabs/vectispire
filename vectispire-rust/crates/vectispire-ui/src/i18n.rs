@@ -44,6 +44,7 @@ pub mod checklists;
 pub mod configuration;
 pub mod evidence;
 pub mod exploration;
+pub mod governance;
 pub mod integrations;
 pub mod issue_filters;
 pub mod owasp;

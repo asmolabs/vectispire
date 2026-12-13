@@ -7,6 +7,7 @@ use crate::i18n::{Lang, Text};
 use crate::icons::{Glyph, Icon};
 use crate::menu::{menu, search};
 use crate::page::{self, Place};
+use crate::pages::Siem;
 use crate::pages::{
     Accounts, Agents, ApiKeys, AuditLog, ChangePassword, Containers, Credentials, Dashboard,
     GatePolicies, IssueDetail, Issues, Login, LoginLanding, NotFound, Repositories, SarifSources,
@@ -103,6 +104,8 @@ pub enum Route {
         OwaspReport { id: i64 },
         #[route("/gate-policies")]
         GatePolicies {},
+        #[route("/siem")]
+        Siem {},
         #[route("/agents")]
         Agents {},
         #[route("/users")]

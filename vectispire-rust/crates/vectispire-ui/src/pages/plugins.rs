@@ -5,17 +5,19 @@
 //! (JSON, the manifest's own spelling), which is what the agent fetches and the digest covers.
 
 use super::failure_text;
+use super::save_href;
 use super::words::day;
 use super::{Loaded, LoadedValue, use_api, use_api_when};
 use crate::api::{Api, ApiFailure};
 use crate::app::use_lang;
 use crate::i18n::configuration::Words;
-use crate::i18n::{Lang, fill};
+use crate::i18n::governance::Words as Gov;
+use crate::i18n::{Lang, Text, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_domain::plugins::{PluginView, SignatureForm};
-use vectispire_domain::report_plugins::{ManifestStatus, ReportPluginView};
+use vectispire_domain::report_plugins::{EXPORT_MAJOR, ManifestStatus, ReportPluginView};
 use vectispire_domain::role::Role;
 
 /// Who must have signed a plugin's image, in the reader's language.
@@ -392,11 +394,13 @@ pub fn Plugins() -> Element {
                 p { class: "subtitle", {Words::ReportPluginsSubtitle.get(l)} }
                 {Loaded::asked(l, reports).worded(|failure| refused(Words::PluginsErrorLoad, failure)).show(|rows| rsx! { ReportPluginTable { lang: l, rows: rows.clone(), governs, approves, on_action: report_act.clone() } })}
             }
+            ExportSchema {}
             if governs {
                 h2 { {Words::PluginsRegisterTitle.get(l)} }
                 p { class: "hint", {Words::PluginsManifestHint.get(l)} }
                 form { onsubmit: save_manifest,
                     select {
+                        aria_label: Gov::PluginsRegistry.get(l),
                         onchange: move |e| registry.set(if e.value() == "report" { Registry::Report } else { Registry::Scanner }),
                         option { value: "scanner", selected: registry() == Registry::Scanner, {Words::PluginsTitle.get(l)} }
                         option { value: "report", selected: registry() == Registry::Report, {Words::ReportPluginsTitle.get(l)} }
@@ -408,4 +412,72 @@ pub fn Plugins() -> Element {
             }
         }
     }
+}
+
+/// Where the export schema's download stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SchemaSave {
+    Idle,
+    Preparing,
+    /// Fetched: the link the browser saves it from.
+    Ready {
+        file: String,
+        href: String,
+    },
+    Failed(String),
+}
+
+/// The file the schema is saved under — Angular's name, so one schema saves under one name from either.
+#[must_use]
+pub fn schema_file(major: i32) -> String {
+    format!("vectispire-project-export-v{major}.schema.json")
+}
+
+/// The project export's JSON Schema, for whoever writes a report plugin — a pure component: `save` is where its
+/// download stands, `on_fetch` asks for it. Any account may read it (`GET /schemas/project-export/{major}`).
+#[component]
+pub fn SchemaDownload(
+    lang: Lang,
+    major: i32,
+    save: SchemaSave,
+    on_fetch: EventHandler<()>,
+) -> Element {
+    let l = lang;
+    rsx! {
+        h2 { {Gov::SchemaTitle.get(l)} }
+        p { class: "hint", {fill(Gov::SchemaHint.get(l), &[("major", &major.to_string())])} }
+        button { r#type: "button", disabled: save == SchemaSave::Preparing, onclick: move |_| on_fetch.call(()),
+            {Gov::SchemaButton.get(l)} }
+        match &save {
+            SchemaSave::Idle => rsx! {},
+            SchemaSave::Preparing => rsx! { p { role: "status", {Gov::SchemaPreparing.get(l)} } },
+            SchemaSave::Ready { file, href } => rsx! {
+                p { class: "download", a { href: "{href}", download: "{file}", {fill(Text::ExportsSave.get(l), &[("file", file)])} } }
+            },
+            SchemaSave::Failed(message) => rsx! { p { class: "error", role: "alert", {Gov::SchemaError.get(l)} " {message}" } },
+        }
+    }
+}
+
+#[component]
+fn ExportSchema() -> Element {
+    let l = use_lang()();
+    let session = use_session();
+    let api = use_context::<Api>();
+    let mut save = use_signal(|| SchemaSave::Idle);
+    let fetch = move |()| {
+        save.set(SchemaSave::Preparing);
+        let api = api.clone();
+        let token = Bearer::of(&session());
+        spawn(async move {
+            match api.export_schema(&token, EXPORT_MAJOR).await {
+                Ok(bytes) => save.set(SchemaSave::Ready {
+                    file: schema_file(EXPORT_MAJOR),
+                    href: save_href(&bytes),
+                }),
+                Err(refused) => save.set(SchemaSave::Failed(failure_text(l, &refused.failure))),
+            }
+        });
+    };
+    rsx! { SchemaDownload { lang: l, major: EXPORT_MAJOR, save: save(), on_fetch: fetch } }
 }

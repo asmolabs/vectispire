@@ -10,6 +10,16 @@ sécurité.
 
 ![Le flux vers un SIEM en syslog TLS, l'AC du collecteur épinglée.](../assets/screens/fr/settings-siem.png)
 
+!!! note "Vectispire 2.0 (Rust)"
+    L'export a son propre écran, **Configuration → Export SIEM**, lu par les lecteurs de la gouvernance
+    (administrateurs, RSSI, Auditeur), modifié et testé par un responsable sécurité. Une carte **État
+    actuel** dit si la diffusion est active, le protocole, le collecteur, la sévérité minimale, si un
+    en-tête d'autorisation est enregistré — jamais l'en-tête lui-même —, la CA du collecteur épinglée
+    avec son expiration, ou qu'une CA enregistrée ne se lit plus, et la date du dernier enregistrement.
+    Le formulaire refuse un export activé sans point d'arrivée, et un point d'arrivée de plus de 1 024
+    caractères, avant le serveur ; **Tester la connexion** teste ce que contient le formulaire,
+    enregistré ou non.
+
 ## Protocoles et points d'arrivée
 
 Le protocole choisit le transport, et chaque protocole lit **un seul** format de point d'arrivée :

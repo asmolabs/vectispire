@@ -60,6 +60,10 @@ donnez au plan de contrôle des identifiants de lecture pour ce registre, comme 
 les plugins d'analyse ([identifiants de registre](../guide/containers.fr.md#identifiants-de-registre)).
 Vectispire ne stocke aucun identifiant de registre.
 
+Le schéma du document qu'un plugin reçoit se télécharge depuis l'écran **Plugins**, *Schéma de l'export
+(JSON)* — `GET /api/v1/schemas/project-export/{major}`, enregistré sous
+`vectispire-project-export-v1.schema.json` ; tout compte connecté peut le lire.
+
 ## Enregistrer, approuver, activer
 
 | Geste | Qui | Route |

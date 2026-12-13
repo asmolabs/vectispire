@@ -47,6 +47,25 @@ service held to a stricter bar, a legacy target being brought up over a quarter.
 Keep them few. An estate where every target has its own policy has no policy, and the
 comparison the global bar existed to make becomes impossible again.
 
+## Changing a policy on the screen
+
+**Edit the global policy** opens the form on what applies now — the stored policy, or the built-in one
+it would depart from — so keeping a flag never means typing it again. **Add an override** offers the
+repositories and containers that have none yet; an override's pencil changes it, its cross removes it
+after a confirmation, and the target goes back to following the global policy. Each save stores a new
+version, and the screen reads the list again rather than guessing the number.
+
+*No severity rule* is not a low threshold: nothing fails on severity, and only the switches can fail a
+build. The form sends every switch, because an absent one is read as off; it refuses a missing target
+or a note past 16,000 characters before asking the server, which refuses the same and whose refusal is
+shown in the form.
+
+!!! note "Vectispire 2.0 (Rust)"
+    The screen is under **Compliance → Gate policies**. A reader without the right to change a
+    policy — the Auditor — sees the same cards and table without the buttons, and the routes
+    (`PUT /api/v1/gate/policies/global`, `PUT` and `DELETE /api/v1/gate/policies/{kind}/{id}`)
+    refuse them whatever the page shows.
+
 ## Fixable only, in practice
 
 Turning it on is usually right at first. Failing builds on findings with no published fix

@@ -144,6 +144,10 @@ time out together, 15 minutes per scanner. Stay below the machine; more capacity
 it, and nothing running is interrupted. The agent learns the new value from the answer to its next
 poll — raised or lowered, without a restart.
 
+In Vectispire 2.0 (Rust) the row's **⇉** button, *Change how many scans … runs at once*, opens a
+dialog on the current limit; a value outside 1–16, or not a whole number, is refused there before it
+is sent, and the row shows the new limit once the server has stored it.
+
 **Stopping an agent waits for its scans.** On `SIGTERM` — `docker stop`, a rolling update — it stops
 claiming and waits for the scans in progress to be handed back. Abandoning them would cost more
 than waiting: the protocol has no call to give a scan back unrun — `failure` says the scan could

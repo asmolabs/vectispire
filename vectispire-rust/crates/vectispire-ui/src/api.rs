@@ -5,6 +5,7 @@ mod checklists;
 mod configuration;
 mod evidence;
 mod exploration;
+mod governance;
 mod integrations;
 mod owasp;
 mod posture;
@@ -19,6 +20,7 @@ pub use evidence::{
     verdicts_path,
 };
 pub use exploration::encoded;
+pub use governance::{AuditFilter, PolicyTarget, TicketProvider};
 pub use owasp::OwaspScope;
 pub use triage_rules::RuleGesture;
 
@@ -36,8 +38,8 @@ use vectispire_domain::agent_admin::{
 };
 use vectispire_domain::api::PoliciesResponse;
 use vectispire_domain::api::{
-    AuditEntryView, AuditVerification, BuildIdentity, ChangePasswordRequest, LoginRequest,
-    LoginResponse, Page, PasswordChanged, Problem, RepositorySummary, SignInMethods, UserSummary,
+    AuditVerification, BuildIdentity, ChangePasswordRequest, LoginRequest, LoginResponse,
+    PasswordChanged, Problem, RepositorySummary, SignInMethods, UserSummary,
 };
 use vectispire_domain::api_key_admin::{ApiKeySummary, IssuedKey, KeyRequest, KeyTargets};
 use vectispire_domain::credentials::{
@@ -721,19 +723,6 @@ impl Api {
     pub async fn scan_container(&self, token: &Bearer, id: i64) -> ApiResult<QueuedScan> {
         self.post(&format!("/api/v1/containers/{id}/scan"), &(), Some(token))
             .await
-    }
-
-    pub async fn audit_log(
-        &self,
-        token: &Bearer,
-        limit: u32,
-        offset: u32,
-    ) -> ApiResult<Page<AuditEntryView>> {
-        self.get(
-            &format!("/api/v1/audit-log?limit={limit}&offset={offset}"),
-            token,
-        )
-        .await
     }
 
     pub async fn verify_audit(&self, token: &Bearer) -> ApiResult<AuditVerification> {

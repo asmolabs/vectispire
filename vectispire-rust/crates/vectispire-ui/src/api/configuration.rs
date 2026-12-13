@@ -5,8 +5,7 @@ use super::{Api, ApiResult};
 use crate::session::Bearer;
 use serde::Serialize;
 use vectispire_domain::license_inventory::{
-    CompatibilityCell, LicenseConflict, LicenseEntry, LicensePolicyRequest, LicensePolicyView,
-    LicenseSummary,
+    CompatibilityCell, LicenseEntry, LicensePolicyRequest, LicensePolicyView, LicenseSummary,
 };
 use vectispire_domain::plugins::{PluginActivationView, PluginView};
 use vectispire_domain::report_plugins::ReportPluginView;
@@ -325,10 +324,6 @@ impl Api {
 
     pub async fn license_summary(&self, token: &Bearer) -> ApiResult<LicenseSummary> {
         self.get("/api/v1/licenses/summary", token).await
-    }
-
-    pub async fn license_conflicts(&self, token: &Bearer) -> ApiResult<Vec<LicenseConflict>> {
-        self.get("/api/v1/licenses/conflicts", token).await
     }
 
     pub async fn license_matrix(&self, token: &Bearer) -> ApiResult<Vec<CompatibilityCell>> {
