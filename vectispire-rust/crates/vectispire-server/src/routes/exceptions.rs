@@ -119,7 +119,7 @@ pub(super) async fn rule_exceptions(
             )
         )
     });
-    rules.sort_by(|a, b| b.view.id.cmp(&a.view.id));
+    rules.sort_by_key(|rule| std::cmp::Reverse(rule.view.id));
     let mut seen = Vec::with_capacity(rules.len());
     for rule in rules {
         if super::triage_rules::sees_whole(state, &rule.view, allowance).await? {

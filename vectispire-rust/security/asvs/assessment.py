@@ -166,12 +166,13 @@ RULES = {
         "This register's annex \"Combined and contextual rules\" lists what one field cannot say alone, each checked in the domain before anything is written: "
         "`limit`/`offset`, date ranges, one target of two, triage status against justification and review date, four-eyes, a credential against its URL and "
         "host, a key's restriction, a SARIF source's scope and tools, the SIEM protocol against its endpoint, header and CA, the statement of applicability, "
-        "the accounts that keep an administrator, the losses a rule set's activation must name, a checklist's edition.",
+        "the accounts that keep an administrator, the losses a rule set's activation must name, a checklist's edition, a standing triage rule's terms and its approval.",
         "L'annexe « Règles combinées et contextuelles » de ce registre liste ce qu'un champ ne peut pas dire seul, chaque règle vérifiée dans le domaine avant "
         "toute écriture : `limit`/`offset`, intervalles de dates, une cible sur deux, statut de triage face à la justification et à la date de revue, double "
         "validation, un identifiant face à son URL et à son hôte, la restriction d'une clé, la portée et les outils d'une source SARIF, le protocole SIEM face "
         "à son point d'accès, son en-tête et son AC, la déclaration d'applicabilité, les comptes qui gardent un administrateur, les pertes que doit nommer "
-        "l'activation d'un jeu de règles, l'édition d'une checklist."),
+        "l'activation d'un jeu de règles, l'édition d'une checklist, les termes d'une règle de triage permanente et son approbation.",
+        f"{DOM}/src/triage_rules/tests.rs, {SRV}/tests/triage_rules.rs (four_eyes_on_approval_and_a_hidden_scope_answer_as_java_does)"),
     "V2.1.3": rule("done",
         "The limits are documented in this register's annex, \"Limits and anti-automation\".",
         "Les limites sont documentées dans l'annexe de ce registre, « Limites et anti-automatisation »."),
@@ -1044,14 +1045,14 @@ RULES = {
         "The security events Java defines (`SecurityEventType`, the SIEM catalogue with its frozen signature ids) are ported, and each is signalled from the audit entry "
         "of what it describes (`Record::signalling`, or the operation alone through `signalled_by`, whose match has no wildcard) or from the transaction that caused it: "
         "account, grant, key, agent, plugin and setting changes, triage settled, approved and refused, a critical KEV found, a secret found, a refused gate, the forges' "
-        "and trackers' token alerts (`INTEGRATION_TOKEN_EXPIRING`, `_STOPPED`, `_RESTORED`), a project exported (`PROJECT_EXPORTED`), a report plugin changed or refused (`REPORT_PLUGIN_CHANGED`, `REPORT_PLUGIN_REFUSED`). Attempts to bypass a control are among them: `ACCESS_DENIED` for a role refusal and a wrong credential on `/scim`, a throttled "
+        "and trackers' token alerts (`INTEGRATION_TOKEN_EXPIRING`, `_STOPPED`, `_RESTORED`), a project exported (`PROJECT_EXPORTED`), a report plugin changed or refused (`REPORT_PLUGIN_CHANGED`, `REPORT_PLUGIN_REFUSED`), a standing triage rule activated, retired or revoked (`TRIAGE_RULE_ACTIVATED`, `TRIAGE_RULE_ENDED`). Attempts to bypass a control are among them: `ACCESS_DENIED` for a role refusal and a wrong credential on `/scim`, a throttled "
         "sign-in, a refused bearer budget, a second factor's failure ceiling and a spent backup code, an agent's result refused for its attestation, a refused SARIF or "
         "report import, a refused sign-off, a tracker contradicting a triage. A remediation deadline passed is `SLA_BREACHED`, once per issue, "
         "as severe as the issue and stamped when the window closed, marked in the transaction that queues it (Java's `SlaBreachTask`).",
         "Les événements de sécurité que Java définit (`SecurityEventType`, le catalogue SIEM et ses identifiants de signature figés) sont portés, et chacun est signalé "
         "depuis l'entrée d'audit de ce qu'il décrit (`Record::signalling`, ou l'opération seule par `signalled_by`, dont le `match` n'a pas de joker) ou depuis la "
         "transaction qui l'a causé : changements de comptes, d'accès, de clés, d'agents, de plugins et de paramètres, triage réglé, approuvé et refusé, KEV critique "
-        "trouvée, secret trouvé, gate refusé, alertes de jetons des forges et des gestionnaires de tickets (`INTEGRATION_TOKEN_EXPIRING`, `_STOPPED`, `_RESTORED`), projet exporté (`PROJECT_EXPORTED`), plugin de rapport modifié ou refusé (`REPORT_PLUGIN_CHANGED`, `REPORT_PLUGIN_REFUSED`). Les tentatives de contournement en font partie : "
+        "trouvée, secret trouvé, gate refusé, alertes de jetons des forges et des gestionnaires de tickets (`INTEGRATION_TOKEN_EXPIRING`, `_STOPPED`, `_RESTORED`), projet exporté (`PROJECT_EXPORTED`), plugin de rapport modifié ou refusé (`REPORT_PLUGIN_CHANGED`, `REPORT_PLUGIN_REFUSED`), règle de triage permanente activée, retirée ou révoquée (`TRIAGE_RULE_ACTIVATED`, `TRIAGE_RULE_ENDED`). Les tentatives de contournement en font partie : "
         "`ACCESS_DENIED` pour un refus de rôle et un mauvais identifiant sur `/scim`, une connexion limitée, un budget de porteurs épuisé, le plafond d'échecs d'un "
         "second facteur et un code de secours utilisé, le résultat d'un agent refusé pour son attestation, un import SARIF ou de rapport refusé, une validation refusée, "
         "un gestionnaire de tickets qui contredit un triage. Un délai de remédiation dépassé est "

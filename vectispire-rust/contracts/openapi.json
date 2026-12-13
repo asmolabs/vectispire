@@ -16835,6 +16835,409 @@
         "security": []
       }
     },
+    "/api/v1/triage-rules": {
+      "get": {
+        "operationId": "triage_rules_list",
+        "tags": [
+          "triage_rules"
+        ],
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "One state — `pending_approval`, `active`, `retired`, `revoked`, `lapsed`, `refused` — or every one."
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TriageRuleView"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "AnyAccount"
+      },
+      "post": {
+        "operationId": "triage_rules_propose",
+        "tags": [
+          "triage_rules"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeTriageRuleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriageRuleView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "Writer"
+      }
+    },
+    "/api/v1/triage-rules/{id}": {
+      "get": {
+        "operationId": "triage_rules_get_one",
+        "tags": [
+          "triage_rules"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriageRuleView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "AnyAccount"
+      }
+    },
+    "/api/v1/triage-rules/{id}/approve": {
+      "post": {
+        "operationId": "triage_rules_approve",
+        "tags": [
+          "triage_rules"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriageRuleView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "Writer"
+      }
+    },
+    "/api/v1/triage-rules/{id}/matches": {
+      "get": {
+        "operationId": "triage_rules_matches",
+        "tags": [
+          "triage_rules"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriageRuleMatches"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "AnyAccount"
+      }
+    },
+    "/api/v1/triage-rules/{id}/refuse": {
+      "post": {
+        "operationId": "triage_rules_refuse",
+        "tags": [
+          "triage_rules"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndTriageRuleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriageRuleView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "Writer"
+      }
+    },
+    "/api/v1/triage-rules/{id}/retire": {
+      "post": {
+        "operationId": "triage_rules_retire",
+        "tags": [
+          "triage_rules"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndTriageRuleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriageRuleView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "Writer"
+      }
+    },
+    "/api/v1/triage-rules/{id}/revoke": {
+      "post": {
+        "operationId": "triage_rules_revoke",
+        "tags": [
+          "triage_rules"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndTriageRuleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriageRuleView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "Writer"
+      }
+    },
     "/api/v1/users": {
       "get": {
         "operationId": "accounts_list",
@@ -19766,6 +20169,15 @@
             ],
             "description": "Rust's, from 2.0.0: what the scanned source says to silence it (`nosemgrep`, `gitleaks:allow`,\n`checkov:skip: <reason>`) at its latest sighting. The scanners report such a finding instead of\ndropping it, so the comment is shown to the person who triages — it decides nothing itself."
           },
+          "triageRuleId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The standing triage rule whose decision the issue carries (decision 0050): set when a scan or an\nimport created the issue and the rule settled it, with `triagedBy` null. `null` on every issue a person\ndecided, and once a later decision, an expiry or the rule's revocation replaced it.",
+            "default": null
+          },
           "targetKind": {
             "$ref": "#/components/schemas/TargetKind"
           },
@@ -19844,6 +20256,7 @@
           "ticketAttachedBy",
           "ticketUrl",
           "suppressedInSource",
+          "triageRuleId",
           "targetKind",
           "targetName",
           "slaDueAt",
@@ -21863,6 +22276,15 @@
               "string",
               "null"
             ]
+          },
+          "ruleId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The standing triage rule the entry speaks for (decision 0050): the rule that settled the issue at its\ncreation (origin `rule`, no actor), or whose decision a revocation (origin `review`) or an expiry took\naway. `None` on every other entry.",
+            "default": null
           }
         },
         "required": [
@@ -21877,7 +22299,8 @@
           "scanId",
           "version",
           "previousResolvedAt",
-          "requestedStatus"
+          "requestedStatus",
+          "ruleId"
         ]
       },
       "Declaration": {
@@ -22440,6 +22863,19 @@
         ],
         "description": "Whether the configured keys still open a stored secret. A column and not a log line: a secret\nonly the previous key opens has not finished being rotated, and one no key opens fails the next\nclone that needs it — hours later, in an agent."
       },
+      "EndTriageRuleRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        },
+        "description": "Why a rule is refused, retired or revoked — optional, kept on the rule and in the audit trail."
+      },
       "EndpointCheck": {
         "type": "object",
         "properties": {
@@ -22969,6 +23405,15 @@
               "string",
               "null"
             ]
+          },
+          "ruleId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The standing triage rule whose decision the issue carries, listed among [`Register::rules`] as one\nexception; `None` on an exception a person decided.",
+            "default": null
           }
         },
         "required": [
@@ -22988,7 +23433,8 @@
           "expiresAt",
           "lapsed",
           "lastReviewedAt",
-          "lastReviewedBy"
+          "lastReviewedBy",
+          "ruleId"
         ]
       },
       "Executor": {
@@ -26010,6 +26456,15 @@
             ],
             "description": "Rust's, from 2.0.0: what the scanned source says to silence it (`nosemgrep`, `gitleaks:allow`,\n`checkov:skip: <reason>`) at its latest sighting. The scanners report such a finding instead of\ndropping it, so the comment is shown to the person who triages — it decides nothing itself."
           },
+          "triageRuleId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The standing triage rule whose decision the issue carries (decision 0050): set when a scan or an\nimport created the issue and the rule settled it, with `triagedBy` null. `null` on every issue a person\ndecided, and once a later decision, an expiry or the rule's revocation replaced it.",
+            "default": null
+          },
           "targetKind": {
             "$ref": "#/components/schemas/TargetKind"
           },
@@ -26076,6 +26531,7 @@
           "ticketAttachedBy",
           "ticketUrl",
           "suppressedInSource",
+          "triageRuleId",
           "targetKind",
           "targetName",
           "sightings",
@@ -26498,6 +26954,15 @@
               "null"
             ],
             "description": "Rust's, from 2.0.0: what the scanned source says to silence it (`nosemgrep`, `gitleaks:allow`,\n`checkov:skip: <reason>`) at its latest sighting. The scanners report such a finding instead of\ndropping it, so the comment is shown to the person who triages — it decides nothing itself."
+          },
+          "triageRuleId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The standing triage rule whose decision the issue carries (decision 0050): set when a scan or an\nimport created the issue and the rule settled it, with `triagedBy` null. `null` on every issue a person\ndecided, and once a later decision, an expiry or the rule's revocation replaced it.",
+            "default": null
           }
         },
         "required": [
@@ -26546,7 +27011,8 @@
           "ticketRef",
           "ticketAttachedBy",
           "ticketUrl",
-          "suppressedInSource"
+          "suppressedInSource",
+          "triageRuleId"
         ],
         "description": "An issue as it crosses the API: the row's fields, and none of the row."
       },
@@ -30475,6 +30941,93 @@
         ],
         "description": "A project as the writes answer it."
       },
+      "ProposeTriageRuleRequest": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One finding type: `secret`, `sast`, `iac`, `vulnerability`…",
+            "default": null
+          },
+          "identifier": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The scanner's rule id, matched exactly — required for `secret`.",
+            "default": null
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A glob of `**`, `*` and `?` over the repository-relative path; for `secret` it names a directory.",
+            "default": null
+          },
+          "tool": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The tool key — required for `plugin` and `imported`, refused for every other type.",
+            "default": null
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`not_affected` (with its justification) or `will_not_fix` (without one).",
+            "default": null
+          },
+          "justification": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the class of findings is harmless — required.",
+            "default": null
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The absolute review date, as an ISO-8601 instant: at most 365 days away, 90 for `secret`.",
+            "default": null
+          },
+          "repositoryId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Exactly one of `repositoryId` and `projectId`: the rule's scope.",
+            "default": null
+          },
+          "projectId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "default": null
+          }
+        },
+        "description": "`POST /api/v1/triage-rules`: a rule as proposed — its match, its decision and its scope."
+      },
       "ProposedLayout": {
         "type": "object",
         "properties": {
@@ -30816,11 +31369,20 @@
           },
           "counts": {
             "$ref": "#/components/schemas/RegisterCounts"
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleException"
+            },
+            "description": "The standing triage rules, each one exception standing for its issues (decision 0050 §4): on the first\npage only — a later page would list them again — and only those whose scope the reader sees whole,\nsince a rule's count covers every target of its scope.",
+            "default": []
           }
         },
         "required": [
           "entries",
-          "counts"
+          "counts",
+          "rules"
         ]
       },
       "RegisterCounts": {
@@ -32134,6 +32696,100 @@
           "value",
           "primary"
         ]
+      },
+      "RuleException": {
+        "type": "object",
+        "properties": {
+          "ruleId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "state": {
+            "type": "string",
+            "description": "`active`, `pending_approval`, or `retired` while issues still carry its decision."
+          },
+          "findingType": {
+            "type": "string"
+          },
+          "identifier": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pathGlob": {
+            "type": "string"
+          },
+          "repositoryId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "projectId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "justification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "comment": {
+            "type": "string"
+          },
+          "proposedBy": {
+            "type": "string"
+          },
+          "approvedBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approvedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "issues": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many issues carry the rule's decision now."
+          }
+        },
+        "required": [
+          "ruleId",
+          "state",
+          "findingType",
+          "identifier",
+          "pathGlob",
+          "repositoryId",
+          "projectId",
+          "decision",
+          "justification",
+          "comment",
+          "proposedBy",
+          "approvedBy",
+          "approvedAt",
+          "expiresAt",
+          "issues"
+        ],
+        "description": "A standing triage rule as one exception of the register: one decision, approved once, standing for every\nissue it settled — each of which is listed too, naming the rule."
       },
       "RuleLine": {
         "type": "object",
@@ -36343,6 +36999,15 @@
                 "type": "null"
               }
             ]
+          },
+          "ruleId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The standing triage rule the entry speaks for: the rule that settled the issue at its creation\n(origin `rule`, actor `null`), or whose decision a revocation (origin `review`) or an expiry took away.\n`null` on every other entry.",
+            "default": null
           }
         },
         "required": [
@@ -36357,7 +37022,8 @@
           "scanId",
           "version",
           "previousResolvedAt",
-          "requestedStatus"
+          "requestedStatus",
+          "ruleId"
         ],
         "description": "One triage transition, as the history screen and the issue's detail read it."
       },
@@ -36428,6 +37094,165 @@
           }
         },
         "description": "`POST /api/v1/issues/{id}/triage`, as the screen sends it."
+      },
+      "TriageRuleMatches": {
+        "type": "object",
+        "properties": {
+          "ruleId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IssueView"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "More matched than [`MAX_MATCHES`]: the list is the first of them by id."
+          }
+        },
+        "required": [
+          "ruleId",
+          "issues",
+          "truncated"
+        ],
+        "description": "`GET /api/v1/triage-rules/{id}/matches`: the open issues under review a rule would have matched, for a\nperson to read before deciding them through the bulk triage, under their own name — the rule never\napplies to an issue that already exists (§6)."
+      },
+      "TriageRuleView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "state": {
+            "type": "string",
+            "description": "`pending_approval`, `active`, `retired`, `revoked`, `lapsed` or `refused`. Only `active` settles the\nnew issues it matches; an unknown value decides nothing."
+          },
+          "findingType": {
+            "type": "string",
+            "description": "The finding type the rule covers."
+          },
+          "identifier": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The scanner's rule id, matched exactly; `null` when the rule covers every identifier of its type."
+          },
+          "pathGlob": {
+            "type": "string",
+            "description": "A glob over the repository-relative path; a finding with no path is matched only by `**` alone."
+          },
+          "tool": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The tool key of a plugin's or an import's finding; `null` for every other type."
+          },
+          "repositoryId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The repository the rule covers; `null` when it covers a project."
+          },
+          "projectId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The project the rule covers; `null` when it covers a repository."
+          },
+          "status": {
+            "type": "string",
+            "description": "The settling status the rule writes: `not_affected` or `will_not_fix`."
+          },
+          "justification": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The VEX justification, with `not_affected`; `null` with `will_not_fix`."
+          },
+          "comment": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The rule's review date, which each issue it settles takes as its own."
+          },
+          "proposedBy": {
+            "type": "string"
+          },
+          "proposedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "approvedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who made the rule active; `null` while it waits, and on a rule refused."
+          },
+          "approvedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "endedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who refused, retired or revoked it; `null` while it stands, and on a lapse, which nobody decided."
+          },
+          "endedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "endedReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why, in the words of whoever ended it; on a lapse, that its review date passed."
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "findingType",
+          "identifier",
+          "pathGlob",
+          "tool",
+          "repositoryId",
+          "projectId",
+          "status",
+          "justification",
+          "comment",
+          "expiresAt",
+          "proposedBy",
+          "proposedAt",
+          "approvedBy",
+          "approvedAt",
+          "endedBy",
+          "endedAt",
+          "endedReason"
+        ],
+        "description": "A standing triage rule as it crosses the API: the row's fields, and none of the row. The proposer's\naccount id stays out: the approver's independence reads it, a reader is shown the name."
       },
       "TriageStatus": {
         "type": "string",

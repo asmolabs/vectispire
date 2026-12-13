@@ -94,18 +94,23 @@ placer : le lot I (adoption par les auditeurs) et le lot qualité.
 - [ ] `GET /api/v1/scans/{id}/provenance` et `GET /api/v1/scans/{id}/evidence` (zip signé) ; visibilité 404.
 - [ ] Taille des sorties brutes bornée ; conversion Java des preuves existantes ; docs fr/en ; ASVS.
 
-## Lot G — règles de triage permanentes (ADR 0050, gros)
+## Lot G — règles de triage permanentes (ADR 0050, gros) — fait
 
-- [ ] V106 (`d0d24f642`) : `t_triage_rule` (portée dépôt **ou** projet, type, identifiant, glob de chemin, outil,
-      statut et justification, échéance) ; `t_issue.triage_rule_id`, `t_issue_triage_event.rule_id`.
-- [ ] Une règle active décide des **nouvelles** issues qu'elle couvre ; quatre yeux pour l'activer (proposer,
-      approuver, refuser, retirer) ; `/api/v1/triage-rules` (liste, détail, correspondances, POST, approve,
-      refuse, retire).
-- [ ] Les sept opérations d'audit (`b11722da3`) et leur catalogue SIEM (`c57e15c68`) — l'audit est une donnée :
-      mêmes noms que Java.
-- [ ] Écrans : proposer, approuver, terminer (`62eb1481f`) ; la règle nommée sur l'issue, son historique et le
-      registre des exceptions (`c9de2d3be`).
-- [ ] Conversion Java ; docs fr/en (issues, quatre yeux, référence REST, SIEM) ; ASVS.
+- [x] V106 (`d0d24f642`) : `t_triage_rule` (portée dépôt **ou** projet, type, identifiant, glob de chemin, outil,
+      statut et justification, échéance) ; `t_issue.triage_rule_id`, `t_issue_triage_event.rule_id`. **Aucune
+      migration** : la base V1 de Rust (copie figée de Java V106) porte déjà la table, les deux colonnes, leurs clés
+      étrangères et leurs index, sur MySQL comme sur PostgreSQL.
+- [x] Une règle active décide des **nouvelles** issues qu'elle couvre (dans le pli du backlog : scans et imports) ;
+      quatre yeux pour l'activer (proposer, approuver, refuser, retirer, révoquer) ; `/api/v1/triage-rules` (liste,
+      détail, correspondances, POST, approve, refuse, retire, revoke) ; portée invisible → 404 ; échéance horaire
+      (`lapsed`) avant l'expiration du triage.
+- [x] Les sept opérations d'audit (`b11722da3`) et leur catalogue SIEM (`c57e15c68`) — mêmes noms que Java ;
+      `VECTI-SEC-042`/`043` ; l'application passe par l'outbox (`triage_rule_audit`), une entrée par scan et règle.
+- [x] Écrans : proposer, approuver, terminer (`62eb1481f`) ; la règle nommée sur l'issue, son historique et le
+      registre des exceptions (`c9de2d3be`) ; SARIF « settled by standing rule N, approved by X on D », CSV
+      d'historique `decision_rule_id`, PDF d'historique « by standing rule #N ».
+- [x] Conversion Java (copie générique, essai dans `tests/switch`) ; docs fr/en (issues, quatre yeux, référence
+      REST, SIEM) ; ASVS (V2.1.2, V16.3.3, annexes).
 
 ## Lot H — les issues : l'outil, un détail complet, des exports complets — fait (`306b27b98`)
 
