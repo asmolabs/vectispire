@@ -173,7 +173,7 @@ impl App {
         fixtures::pairs(
             &self.db,
             &format!(
-                "select concat(id, ''), concat(triage_status, ' ', coalesce(concat(triage_rule_id, ''), '-'))
+                "select concat(id, ''), concat(triage_status, ' ', case when triage_rule_id is null then '-' else concat(triage_rule_id, '') end)
                    from t_issue where repo_id = {repository} and identifier = '{identifier}' order by id"
             ),
         )

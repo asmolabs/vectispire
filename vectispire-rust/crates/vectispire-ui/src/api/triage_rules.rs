@@ -69,11 +69,14 @@ impl Api {
         gesture: RuleGesture,
         reason: Option<String>,
     ) -> ApiResult<TriageRuleView> {
-        self.post(
-            &format!("/api/v1/triage-rules/{id}/{}", gesture.verb()),
-            &EndTriageRuleRequest { reason },
-            Some(token),
-        )
-        .await
+        // Each route spelt out, so that the suite matching the interface's paths to the server's reads them.
+        let path = match gesture {
+            RuleGesture::Approve => format!("/api/v1/triage-rules/{id}/approve"),
+            RuleGesture::Refuse => format!("/api/v1/triage-rules/{id}/refuse"),
+            RuleGesture::Retire => format!("/api/v1/triage-rules/{id}/retire"),
+            RuleGesture::Revoke => format!("/api/v1/triage-rules/{id}/revoke"),
+        };
+        self.post(&path, &EndTriageRuleRequest { reason }, Some(token))
+            .await
     }
 }
