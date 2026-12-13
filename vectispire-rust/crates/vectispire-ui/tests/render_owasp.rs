@@ -99,6 +99,26 @@ fn Host(lang: Lang, screen: &'static str) -> Element {
             rsx! { WeeklyHeatmap { lang: l, weekly: coverage } }
         }
         "report" => rsx! { ReportBlocks { lang: l, report: report() } },
+        "report-here" => {
+            let mut report = report();
+            report.issue_links = Some(BTreeMap::from([
+                (
+                    "CVE-1".to_owned(),
+                    vectispire_domain::owasp::review::IssueLink {
+                        issue_id: Some(41),
+                        count: 1,
+                    },
+                ),
+                (
+                    "CVE-2".to_owned(),
+                    vectispire_domain::owasp::review::IssueLink {
+                        issue_id: None,
+                        count: 3,
+                    },
+                ),
+            ]));
+            rsx! { ReportBlocks { lang: l, report, repository: Some(3) } }
+        }
         _ => {
             let advice = Advice {
                 identifier: "CVE-1".into(),
@@ -177,4 +197,31 @@ fn a_models_advice_is_said_to_be_one_and_never_rendered_as_markup() {
     assert!(en.contains("&#60;i&#62;s&#60;/i&#62;"), "{en}");
     let fr = render(Lang::Fr, "advice");
     assert!(fr.contains("Rédigée par un modèle"), "{fr}");
+}
+
+/// A figure opens the list it counts: the category as the grid places it, in the report's repository or the
+/// week's scope, on the week's Sunday.
+#[test]
+fn the_figures_of_the_report_and_the_weeks_open_their_lists() {
+    let report = render(Lang::En, "report-here");
+    for link in [
+        r#"href="/issues?repository_id=3&#38;unsettled=true&#38;owasp_category=A06""#,
+        // One issue opens itself; several, the list of them in this repository, matched exactly.
+        r#"href="/issues/41""#,
+        r#"href="/issues?repository_id=3&#38;identifier=CVE-2""#,
+    ] {
+        assert!(report.contains(link), "{link} missing from {report}");
+    }
+    // Without the repository, the report links nothing it cannot scope.
+    assert!(!render(Lang::En, "report").contains("/issues?"));
+    let weekly = render(Lang::En, "weekly");
+    // A recorded week's figure leaves settled triage out; a reconstructed one's cannot know it.
+    assert!(
+        weekly.contains(r#"owasp_category=A06&#38;open_at=2026-06-07""#),
+        "{weekly}"
+    );
+    assert!(
+        weekly.contains(r#"href="/issues?owasp_category=A06&#38;open_at=2026-05-31""#),
+        "{weekly}"
+    );
 }

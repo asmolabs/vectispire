@@ -144,25 +144,51 @@ proposal form is on the rules screen, **New rule**.
   shows an empty list, exactly as a project that does not exist does. The tree's badges count with
   settled triage left out; add `unsettled=true` for the list to agree with them.
 
-  On screen there is no selector for it: a severity tag on a solution or a project in
-  **Solutions & projects** opens this list with the scope, that severity and **Hide settled triage**
-  already set (see [Solutions and projects](../administration/solutions-and-projects.md)). The scope
-  shows above the list as a chip — **Project: Payments / Ledger**, **Solution: Payments** — and its
-  cross takes it off while leaving the other filters as they are. A project the tree does not show you
-  is named by the number in the link, over the ordinary empty list. Every filter on this page is kept
-  in the address, so a filtered list can be bookmarked or sent, and **Back** returns to the page it
-  was opened from.
+  On screen, the **Project or solution** list offers the solutions and projects of the tree you see, and
+  **Every project** takes the scope off while leaving the other filters as they are. A severity figure on
+  a solution or a project in **Solutions & projects**, and on a project's page, opens this list with the
+  scope, that severity and **Hide settled triage** already set (see
+  [Solutions and projects](../administration/solutions-and-projects.md)); the project's page also links
+  to all its unsettled issues. A project the tree does not show you is named by the number in the link,
+  over the ordinary empty list.
+- **Target** — one repository or one image (`repository_id` / `container_id`), offered from the
+  repositories and images you see; a repository and an image at once would match nothing, so the list
+  takes one. The figure *n outstanding* on the repositories and images screens, a target in the solutions
+  tree and **Issues of this target** on a project's page open the list narrowed to it.
+- **OWASP category** — `owasp_category`: the issues the [OWASP grid](risk-analysis.md#attack-surface-and-owasp) places in `A01`…`A10`,
+  or in any of the ten. A category's figure on the grid, in a week of the weekly view or in a
+  repository's OWASP report opens this list with the category, the same scope and **Hide settled
+  triage**, so the list and the figure agree.
+- **Dates of an issue's life** — folded under the filters: *open on* a day, *first seen*, *resolved* or
+  *reopened* between two days (`open_at`, `first_seen_from`/`_to`, `resolved_from`/`_to`,
+  `reopened_from`/`_to`), in UTC, both ends included. With a date and no state chosen, every state is
+  listed: an issue open on a past day is often resolved since. A week's figure in the weekly OWASP view
+  opens the list with them.
 - **Search, and one identifier** — the search box matches part of an identifier, a package or a path:
   `CVE-2021-4428` also finds `CVE-2021-44228`. It takes up to 500 characters, the longest of those
   columns, and says so under the box once it is full. A link that means one identifier — a CVE in the
   [remediation plan](remediation.md), an identifier several issues share in an OWASP report — opens the
   list with `identifier` instead, which matches **exactly** (case aside), so the list holds that
-  identifier and no neighbour. It shows above the list as a chip — **Identifier: CVE-2021-44228** — whose
-  cross takes it off; the search box stays free and still matches substrings beside it. Like every
-  filter it is narrowed to what you may see.
+  identifier and no neighbour; so does an identifier in a [blast radius](risk-analysis.md#blast-radius), on the target
+  that carries it. It shows in the **Exact identifier** field, where it can be typed or emptied; the search
+  box stays free and still matches substrings beside it. Like every filter it is narrowed to what you may
+  see.
 - **Hide settled triage** — leaves out what was argued not affected, accepted as will not fix or
   marked fixed. It is the
   clause the dashboard's per-severity figures count by, and the links from those figures set it.
+
+## The address is the filter
+
+Every filter of the list is kept in its address — `/issues?severity=high&unsettled=true` —, so a filtered
+list can be bookmarked or sent and opens again as it was, and an issue opened from it comes back to it.
+Changing a filter rewrites the address rather than adding to the browser's history: **Back** returns to
+the page the list was opened from, not through every filter tried on the way. The views (**Open**,
+**Exploited**…) keep the target, project or solution chosen.
+
+A link the list does not understand — an unknown severity, an id that is no number, a date that is no
+day, a range whose end comes before its start — has that part dropped and the rest applied, rather than
+failing: the screen never shows an error for what is a bad link. The dashboard's figures — a severity, the
+critical issues, the actively exploited ones, those past their deadline — each open the list they count.
 
 ## Ordering that works
 
@@ -182,7 +208,10 @@ tool, its version when the tool declares one, and the scans that saw it first an
 - **Proposed remediation**, for whoever may decide on the issue: asked when you press the button, never on
   opening the page. With model review on, the model's advice, said to be one; otherwise this product's own —
   the version to reach, the upgrade command when the component's ecosystem has one safe to paste, the CISA
-  KEV listing and the EPSS probability.
+  KEV listing and the EPSS probability. **Carry this suggestion into the triage** fills the triage form
+  with the suggested VEX status, its justification where the status takes one, and its statement marked
+  *[AI suggestion]*; nothing is decided until you submit the form. A suggestion of *under investigation*,
+  which is no triage status, becomes *under review*.
 - **All the data (JSON)**, folded: everything the server answered about the issue, as text, for whoever
   needs it whole — to quote it in a ticket or compare it with the scanner's own report.
 

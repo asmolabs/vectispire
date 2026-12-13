@@ -8,6 +8,7 @@
 //! The button says what most likely happens: "Triage" for an account that approves, "Send for approval"
 //! for one that does not — the information arriving before the decision rather than after it.
 
+use super::backlog_url::{iso_day, owasp_category};
 use super::failure_text;
 use super::words::{
     day, deadline, finding_type, issue_state, justification, minute, safe_href, severity,
@@ -16,6 +17,7 @@ use super::words::{
 use super::{Loaded, LoadedValue, answered, use_api};
 use crate::api::{Api, ApiFailure, BacklogFilter};
 use crate::app::{Route, use_lang};
+use crate::i18n::issue_filters::FilterWords;
 use crate::i18n::triage_rules::Words as RuleWords;
 use crate::i18n::{Lang, Text, fill};
 use crate::session::Bearer;
@@ -27,6 +29,7 @@ use vectispire_domain::issue::{FindingType, Severity, TriageStatus};
 use vectispire_domain::issue_view::{
     BacklogEntry, IssueDetail as IssueDetailView, IssueView, TriageDecision,
 };
+use vectispire_domain::owasp::coverage::CATEGORIES;
 use vectispire_domain::sla::SlaState;
 use vectispire_domain::target::TargetKind;
 use vectispire_domain::triage::{BulkTriageRequest, MAX_REVIEW_DAYS, TriageRequest};
@@ -101,10 +104,17 @@ impl View {
         }
     }
 
+    /// The view within a scope — a target, a project, a solution kept: a project's "exploited" tab is that
+    /// project's exploited issues, not the estate's.
+    #[must_use]
+    pub fn within(self, scope: &BacklogFilter) -> BacklogFilter {
+        self.filter().with_scope(&scope.scope())
+    }
+
     /// The view a filter is, if it is one.
     #[must_use]
     pub fn of(filter: &BacklogFilter) -> Option<Self> {
-        Self::ALL.into_iter().find(|v| v.filter() == *filter)
+        Self::ALL.into_iter().find(|v| v.within(filter) == *filter)
     }
 
     const fn word(self) -> Text {
@@ -209,6 +219,41 @@ impl TriageDraft {
             requested,
             status,
         }
+    }
+
+    /// The form opened on the advisor's suggestion: its status, its justification where the status takes one, and
+    /// its statement — the impact, or the summary when it states none — marked as the model's. **Nothing is decided**:
+    /// the form is filled, and the reader submits it or not.
+    ///
+    /// The advisor answers in VEX's vocabulary, and its usual answer — every finding not on the KEV list — is
+    /// `under_investigation`, which is no triage status: applied as it stood, Angular's select showed nothing and the
+    /// server refused the decision for having none. An investigation is `under_review` here, and anything this
+    /// screen does not know reads as that too, never as a stronger claim.
+    #[must_use]
+    pub fn suggested(issue: &IssueView, advice: &Advice, lang: Lang) -> Self {
+        let suggestion = &advice.vex_suggestion;
+        let status = match suggestion.status.trim() {
+            "affected" => TriageStatus::Affected,
+            "not_affected" => TriageStatus::NotAffected,
+            "fixed" => TriageStatus::Fixed,
+            _ => TriageStatus::UnderReview,
+        };
+        let statement = if suggestion.impact_statement.trim().is_empty() {
+            advice.summary_explanation.trim()
+        } else {
+            suggestion.impact_statement.trim()
+        };
+        let mut draft = Self::of(issue);
+        draft.status = status.into();
+        // Only where the status takes one: a justification riding along a status that refuses it would be refused.
+        draft.justification = suggestion
+            .justification
+            .as_deref()
+            .and_then(VexJustification::from_wire)
+            .map(Lenient::from)
+            .filter(|_| draft.needs_justification());
+        draft.comment = format!("{} {statement}", FilterWords::SuggestionPrefix.get(lang));
+        draft
     }
 
     fn needs_justification(&self) -> bool {
@@ -556,6 +601,46 @@ pub fn IssueTable(
     }
 }
 
+/// The target control's value: `repository:12`, `container:3`, or empty.
+#[must_use]
+pub fn target_value(filter: &BacklogFilter) -> String {
+    match (filter.repository_id, filter.container_id) {
+        (Some(id), _) => format!("repository:{id}"),
+        (None, Some(id)) => format!("container:{id}"),
+        (None, None) => String::new(),
+    }
+}
+
+/// The target control's value read back: one of the two ids, never both.
+#[must_use]
+pub fn target_of(value: &str) -> (Option<i64>, Option<i64>) {
+    match value.split_once(':') {
+        Some(("repository", id)) => (id.parse().ok().filter(|i| *i > 0), None),
+        Some(("container", id)) => (None, id.parse().ok().filter(|i| *i > 0)),
+        _ => (None, None),
+    }
+}
+
+/// The scope control's value: the project when there is one — the narrower —, else the solution.
+#[must_use]
+pub fn scope_value(filter: &BacklogFilter) -> String {
+    match (filter.project_id, filter.solution_id) {
+        (Some(id), _) => format!("project:{id}"),
+        (None, Some(id)) => format!("solution:{id}"),
+        (None, None) => String::new(),
+    }
+}
+
+/// The scope control's value read back: a project or a solution — choosing one takes the other off.
+#[must_use]
+pub fn scope_of(value: &str) -> (Option<i64>, Option<i64>) {
+    match value.split_once(':') {
+        Some(("project", id)) => (id.parse().ok().filter(|i| *i > 0), None),
+        Some(("solution", id)) => (None, id.parse().ok().filter(|i| *i > 0)),
+        _ => (None, None),
+    }
+}
+
 /// The filters above the table: each change is handed to the page, which reads the first page again
 /// and drops the selection.
 #[component]
@@ -564,10 +649,39 @@ fn Filters(
     filter: Signal<BacklogFilter>,
     /// The tools that reported an issue the reader sees; none read, no choice offered.
     tools: Vec<String>,
+    /// The repositories and images the reader sees, as `repository:12` or `container:3` and a name.
+    #[props(default)]
+    targets: Vec<(String, String)>,
+    /// The solutions and projects of the tree the reader sees, as `solution:2` or `project:7` and a name.
+    #[props(default)]
+    scopes: Vec<(String, String)>,
     on_change: EventHandler<BacklogFilter>,
 ) -> Element {
     let l = lang;
     let current = filter();
+    let target = target_value(&current);
+    let scope = scope_value(&current);
+    // A target or project the link names and the reader's lists do not hold — hidden, or the lists unread — is
+    // offered under its number, so the control shows what the list is narrowed by.
+    let numbered = |value: &str, listed: &[(String, String)]| {
+        (!value.is_empty() && !listed.iter().any(|(v, _)| v == value)).then(|| {
+            let id = value.split_once(':').map_or(value, |(_, id)| id);
+            (
+                value.to_owned(),
+                fill(FilterWords::Numbered.get(l), &[("id", id)]),
+            )
+        })
+    };
+    let targets: Vec<(String, String)> = numbered(&target, &targets)
+        .into_iter()
+        .chain(targets)
+        .collect();
+    let scopes: Vec<(String, String)> = numbered(&scope, &scopes)
+        .into_iter()
+        .chain(scopes)
+        .collect();
+    let asks_dates = current.asks_dates();
+    let date = |text: String| iso_day(&text);
     let edit = move |change: &dyn Fn(&mut BacklogFilter)| {
         let mut next = filter();
         change(&mut next);
@@ -608,6 +722,93 @@ fn Filters(
             input { r#type: "search", value: "{current.search}", maxlength: "200",
                 placeholder: Text::IssuesSearchPlaceholder.get(l), aria_label: Text::IssuesSearchLabel.get(l),
                 onchange: move |e| edit(&|f| f.search = e.value()) }
+        }
+        // Whose issues, and which: the lists offer only what the reader sees (the two target lists and the tree
+        // apply the visibility), since a filter offering what its results will never contain is worse than none.
+        div { class: "filters",
+            select { aria_label: FilterWords::Target.get(l),
+                onchange: move |e| edit(&|f| {
+                    let (repository, container) = target_of(&e.value());
+                    f.repository_id = repository;
+                    f.container_id = container;
+                }),
+                option { value: "", selected: target.is_empty(), {FilterWords::TargetAny.get(l)} }
+                for (value, label) in targets.iter() {
+                    option { key: "{value}", value: "{value}", selected: *value == target, "{label}" }
+                }
+            }
+            select { aria_label: FilterWords::Scope.get(l),
+                onchange: move |e| edit(&|f| {
+                    let (project, solution) = scope_of(&e.value());
+                    f.project_id = project;
+                    f.solution_id = solution;
+                }),
+                option { value: "", selected: scope.is_empty(), {FilterWords::ScopeAny.get(l)} }
+                for (value, label) in scopes.iter() {
+                    option { key: "{value}", value: "{value}", selected: *value == scope, "{label}" }
+                }
+            }
+            select { aria_label: FilterWords::Owasp.get(l),
+                onchange: move |e| edit(&|f| f.owasp_category = owasp_category(&e.value())),
+                option { value: "", selected: current.owasp_category.is_none(), {FilterWords::OwaspNone.get(l)} }
+                option { value: "any", selected: current.owasp_category.as_deref() == Some("any"), {FilterWords::OwaspAny.get(l)} }
+                for (id, title) in CATEGORIES {
+                    option { key: "{id}", value: "{id}", selected: current.owasp_category.as_deref() == Some(id), "{id} {title}" }
+                }
+            }
+            // Named as its neighbours are — by its label to a reader, by its placeholder to the eye —, so the row keeps
+            // one height; what tells it from the search box is in its title.
+            input { r#type: "text", value: current.identifier.clone().unwrap_or_default(), maxlength: "255",
+                aria_label: FilterWords::Identifier.get(l),
+                placeholder: FilterWords::IdentifierPlaceholder.get(l), title: FilterWords::IdentifierHint.get(l),
+                onchange: move |e| edit(&|f| f.identifier = Some(e.value().trim().to_owned()).filter(|v| !v.is_empty())) }
+        }
+        // The dates of an issue's life — the weekly OWASP view's drill-down —, folded away unless one is asked.
+        details { class: "filter-dates", open: asks_dates,
+            summary { {FilterWords::Dates.get(l)} }
+            p { class: "hint", {FilterWords::DatesHint.get(l)} }
+            div { class: "filters",
+                label { {FilterWords::OpenAt.get(l)}
+                    input { r#type: "date", value: current.open_at.clone().unwrap_or_default(),
+                        onchange: move |e| edit(&|f| f.open_at = date(e.value())) } }
+                label { {FilterWords::FirstSeenFrom.get(l)}
+                    input { r#type: "date", value: current.first_seen_from.clone().unwrap_or_default(),
+                        max: current.first_seen_to.clone().unwrap_or_default(),
+                        onchange: move |e| edit(&|f| f.first_seen_from = date(e.value())) } }
+                label { {FilterWords::FirstSeenTo.get(l)}
+                    input { r#type: "date", value: current.first_seen_to.clone().unwrap_or_default(),
+                        min: current.first_seen_from.clone().unwrap_or_default(),
+                        onchange: move |e| edit(&|f| f.first_seen_to = date(e.value())) } }
+                label { {FilterWords::ResolvedFrom.get(l)}
+                    input { r#type: "date", value: current.resolved_from.clone().unwrap_or_default(),
+                        max: current.resolved_to.clone().unwrap_or_default(),
+                        onchange: move |e| edit(&|f| f.resolved_from = date(e.value())) } }
+                label { {FilterWords::ResolvedTo.get(l)}
+                    input { r#type: "date", value: current.resolved_to.clone().unwrap_or_default(),
+                        min: current.resolved_from.clone().unwrap_or_default(),
+                        onchange: move |e| edit(&|f| f.resolved_to = date(e.value())) } }
+                label { {FilterWords::ReopenedFrom.get(l)}
+                    input { r#type: "date", value: current.reopened_from.clone().unwrap_or_default(),
+                        max: current.reopened_to.clone().unwrap_or_default(),
+                        onchange: move |e| edit(&|f| f.reopened_from = date(e.value())) } }
+                label { {FilterWords::ReopenedTo.get(l)}
+                    input { r#type: "date", value: current.reopened_to.clone().unwrap_or_default(),
+                        min: current.reopened_from.clone().unwrap_or_default(),
+                        onchange: move |e| edit(&|f| f.reopened_to = date(e.value())) } }
+                if asks_dates {
+                    button { r#type: "button", class: "secondary",
+                        onclick: move |_| edit(&|f| {
+                            f.open_at = None;
+                            f.first_seen_from = None;
+                            f.first_seen_to = None;
+                            f.resolved_from = None;
+                            f.resolved_to = None;
+                            f.reopened_from = None;
+                            f.reopened_to = None;
+                        }),
+                        {FilterWords::ClearDates.get(l)} }
+                }
+            }
         }
         // The severity and the two flags as chips: each a button pressed or not, its shape ranking the severity
         // without colour, as on the tags of the table.
@@ -672,8 +873,62 @@ fn refused(l: Lang, failure: &ApiFailure, batch: Option<usize>) -> String {
     format!("{lead}{hidden} {}", failure_text(l, failure))
 }
 
+/// The repositories and images the reader sees, as the target control offers them; a list unread offers nothing
+/// of itself — the backlog is what somebody came for, not being able to narrow it is a degradation, not an error.
+fn target_choices(
+    l: Lang,
+    repositories: Option<Vec<vectispire_domain::target_view::RepositorySummary>>,
+    containers: Option<Vec<vectispire_domain::target_view::ContainerSummary>>,
+) -> Vec<(String, String)> {
+    let repositories = repositories.unwrap_or_default().into_iter().map(|r| {
+        (
+            format!("repository:{}", r.id),
+            fill(
+                FilterWords::TargetRepository.get(l),
+                &[("name", &r.display_name)],
+            ),
+        )
+    });
+    let containers = containers.unwrap_or_default().into_iter().map(|c| {
+        (
+            format!("container:{}", c.id),
+            fill(FilterWords::TargetImage.get(l), &[("name", &c.reference)]),
+        )
+    });
+    repositories.chain(containers).collect()
+}
+
+/// The solutions and their projects the reader sees, as the scope control offers them.
+fn scope_choices(
+    l: Lang,
+    tree: Option<vectispire_domain::solution_tree::SolutionTree>,
+) -> Vec<(String, String)> {
+    let mut choices = Vec::new();
+    for solution in tree.map(|t| t.solutions).unwrap_or_default() {
+        choices.push((
+            format!("solution:{}", solution.id),
+            fill(
+                FilterWords::ScopeSolution.get(l),
+                &[("name", &solution.name)],
+            ),
+        ));
+        for project in &solution.projects {
+            choices.push((
+                format!("project:{}", project.id),
+                fill(
+                    FilterWords::ScopeProject.get(l),
+                    &[("name", &format!("{} / {}", solution.name, project.name))],
+                ),
+            ));
+        }
+    }
+    choices
+}
+
+/// The backlog. **Its filter is its address** (`backlog_url`): read from the route, and every control rewrites the
+/// route rather than the filter — so a link, a copied address and the back button all land on the list they name.
 #[component]
-pub fn Issues() -> Element {
+pub fn Issues(query: BacklogFilter) -> Element {
     let l = use_lang()();
     let session = use_session();
     let api = use_context::<Api>();
@@ -681,21 +936,34 @@ pub fn Issues() -> Element {
     let token = move || Bearer::of(&session());
     let can_triage = session().is_some_and(|s| s.can_triage());
     let can_approve = session().is_some_and(|s| s.can_approve_triage());
-    let mut filter = use_signal(|| BacklogFilter {
-        state: "open".to_owned(),
-        ..BacklogFilter::default()
-    });
+    let query = query.normalized();
+    let mut filter = use_signal(|| query.clone());
     let mut offset = use_signal(|| 0_u32);
     let mut selected = use_signal(Vec::<i64>::new);
     let mut deciding = use_signal(|| None::<Deciding>);
     let mut previewing = use_signal(|| None::<i64>);
     let mut error = use_signal(|| None::<String>);
+    // **The address is followed, not read once.** A second link into the open list — a back button, a pasted
+    // address — changes the route and leaves the page mounted: without this, the list would stay as it was under
+    // an address that says otherwise.
+    use_effect(use_reactive!(|query| {
+        if *filter.peek() != query {
+            selected.set(Vec::new());
+            previewing.set(None);
+            offset.set(0);
+            filter.set(query);
+        }
+    }));
     let mut page = use_api(move |api, token| {
         let (filter, offset) = (filter(), offset());
         async move { api.issues(&token, &filter, PAGE, offset).await }
     });
     // Only the filter's choices: unread, the filter is not offered — the backlog itself says its own failure.
     let tools = use_api(move |api, token| async move { api.issue_tools(&token).await });
+    // The choices of the target and scope controls: each list the server narrows to the reader.
+    let repositories = use_api(move |api, token| async move { api.repositories(&token).await });
+    let containers = use_api(move |api, token| async move { api.containers(&token).await });
+    let tree = use_api(move |api, token| async move { api.solution_tree(&token).await });
     // What the actions look up and the pager counts: nothing to act on until the page is read. The table
     // itself is `Loaded`'s, so a failed read is said, never shown as an empty backlog.
     let (rows, total) = page
@@ -825,13 +1093,18 @@ pub fn Issues() -> Element {
 
     let view = View::of(&filter());
     let mut change = move |next: BacklogFilter| {
+        let next = next.normalized();
         // Dropped before the request: a bulk decision taken meanwhile would land on whatever was ticked under
         // the previous filter, and a preview would describe a row no longer listed.
         selected.set(Vec::new());
         previewing.set(None);
         offset.set(0);
-        filter.set(next);
+        filter.set(next.clone());
+        // The entry is replaced, not pushed: "back" returns to the page the list was opened from, not through
+        // every filter tried on the way — and an issue opened from here comes back to this list, filters and all.
+        navigator.replace(NavigationTarget::Internal(super::backlog_address(&next)));
     };
+    let scope = filter().scope();
 
     rsx! {
         section { class: "issues",
@@ -841,11 +1114,14 @@ pub fn Issues() -> Element {
                 for choice in View::ALL {
                     button { key: "{choice:?}", r#type: "button",
                         aria_pressed: if view == Some(choice) { "true" } else { "false" },
-                        onclick: move |_| change(choice.filter()),
+                        onclick: { let scope = scope.clone(); move |_| change(choice.within(&scope)) },
                         {choice.word().get(l)} }
                 }
             }
-            Filters { lang: l, filter, tools: tools.loaded().unwrap_or_default(), on_change: change }
+            Filters { lang: l, filter, tools: tools.loaded().unwrap_or_default(),
+                targets: target_choices(l, repositories.loaded(), containers.loaded()),
+                scopes: scope_choices(l, tree.loaded()),
+                on_change: change }
             if deciding().is_some() && can_triage {
                 TriageForm { key: "{form_key}", lang: l, heading, draft, can_approve, error: error(),
                     on_submit: submit, on_cancel: move |()| { deciding.set(None); error.set(None); } }
@@ -1074,7 +1350,12 @@ pub fn IssueSheet(lang: Lang, detail: IssueDetailView) -> Element {
 /// every opening of the page; this product's own otherwise. Offered to whoever may decide on the issue, as
 /// the server offers it.
 #[component]
-fn IssueRemediation(lang: Lang, id: i64) -> Element {
+fn IssueRemediation(
+    lang: Lang,
+    id: i64,
+    /// The advice carried into the triage form, offered where the reader may triage.
+    on_apply: Option<EventHandler<Advice>>,
+) -> Element {
     let l = lang;
     let session = use_session();
     let api = use_context::<Api>();
@@ -1103,7 +1384,17 @@ fn IssueRemediation(lang: Lang, id: i64) -> Element {
                 {if asking() { Text::IssuesRemediationLoading.get(l) } else { Text::IssuesRemediationShow.get(l) }}
             }
         }
-        {answered(advice().as_ref(), |found| rsx! { super::AdviceView { lang: l, advice: found.clone() } })}
+        {answered(advice().as_ref(), |found| rsx! {
+            super::AdviceView { lang: l, advice: found.clone() }
+            if let Some(apply) = on_apply {
+                p {
+                    button { r#type: "button", class: "secondary", "aria-describedby": "apply-vex-hint",
+                        onclick: { let found = found.clone(); move |_| apply.call(found.clone()) },
+                        {FilterWords::ApplyVex.get(l)} }
+                    " " small { id: "apply-vex-hint", class: "hint", {FilterWords::ApplyVexHint.get(l)} }
+                }
+            }
+        })}
     }
 }
 
@@ -1117,7 +1408,16 @@ pub fn IssueDetail(id: i64) -> Element {
     let can_approve = session().is_some_and(|s| s.can_approve_triage());
     let mut deciding = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
+    // The advisor's suggestion carried into the form, and how many times — the form's key, so a second carry
+    // fills it afresh rather than leaving what the first one put there.
+    let mut suggested = use_signal(|| None::<(u32, TriageDraft)>);
     let mut detail = use_api(move |api, token| async move { api.issue(&token, id).await });
+    // The form a suggestion filled is where the reader goes next — once it is drawn.
+    use_effect(move || {
+        if suggested().is_some() && deciding() {
+            crate::page::focus_selector("form.triage select");
+        }
+    });
     let submit = {
         let api = api.clone();
         move |request: TriageRequest| {
@@ -1127,6 +1427,7 @@ pub fn IssueDetail(id: i64) -> Element {
                     Ok(_) => {
                         deciding.set(false);
                         error.set(None);
+                        suggested.set(None);
                         detail.restart();
                     }
                     Err(failure) => error.set(Some(refused(l, &failure, None))),
@@ -1141,18 +1442,29 @@ pub fn IssueDetail(id: i64) -> Element {
     };
     rsx! {
         section {
-            Link { to: Route::Issues {}, {Text::IssuesBackToIssues.get(l)} }
+            Link { to: NavigationTarget::Internal(super::backlog_address(&BacklogFilter::default())), {Text::IssuesBackToIssues.get(l)} }
             {Loaded::of(l, detail).lead(Text::IssuesDetailLoadFailed.get(l)).show(|found| rsx! {
                     IssueSheet { lang: l, detail: found.clone() }
-                    if can_triage { IssueRemediation { lang: l, id } }
+                    if can_triage {
+                        IssueRemediation { lang: l, id,
+                            on_apply: {
+                                let issue = found.issue.clone();
+                                move |advice: Advice| {
+                                    let count = suggested.peek().as_ref().map_or(0, |(n, _)| *n) + 1;
+                                    suggested.set(Some((count, TriageDraft::suggested(&issue, &advice, l))));
+                                    error.set(None);
+                                    deciding.set(true);
+                                }
+                            } }
+                    }
                     super::IssueTickets { issue: id, reference: found.issue.ticket_ref.clone(), url: found.issue.ticket_url.clone(),
                         on_changed: move |()| detail.restart() }
                     if can_triage {
                         if deciding() {
-                            TriageForm { key: "{found.issue.triage_status}-{found.decisions.len()}", lang: l,
+                            TriageForm { key: "{found.issue.triage_status}-{found.decisions.len()}-{suggested().map_or(0, |(n, _)| n)}", lang: l,
                                 heading: Text::IssuesTriageHeaderSingle.get(l).to_owned(),
-                                draft: TriageDraft::of(&found.issue), can_approve, error: error(),
-                                on_submit: submit.clone(), on_cancel: move |()| { deciding.set(false); error.set(None); } }
+                                draft: suggested().map_or_else(|| TriageDraft::of(&found.issue), |(_, draft)| draft), can_approve, error: error(),
+                                on_submit: submit.clone(), on_cancel: move |()| { deciding.set(false); error.set(None); suggested.set(None); } }
                         } else {
                             button { r#type: "button", onclick: move |_| deciding.set(true), {action.get(l)} }
                         }

@@ -100,6 +100,25 @@ pub struct BacklogFilter {
     pub overdue: bool,
     pub unsettled: bool,
     pub only_direct: bool,
+    /// One target, a repository or an image — one of the two, never both: they are alternatives, and both
+    /// would match nothing.
+    pub repository_id: Option<i64>,
+    pub container_id: Option<i64>,
+    /// A project or a solution of the tree; both may be given, and the server applies both.
+    pub project_id: Option<i64>,
+    pub solution_id: Option<i64>,
+    /// One identifier, matched exactly — what a link meaning "this CVE" carries; `search` matches a part.
+    pub identifier: Option<String>,
+    /// `A01`…`A10` as the OWASP grid places an issue, or `any` for every category at once.
+    pub owasp_category: Option<String>,
+    /// The dates of an issue's life the weekly OWASP view drills into: ISO days in UTC, `_to` included.
+    pub open_at: Option<String>,
+    pub first_seen_from: Option<String>,
+    pub first_seen_to: Option<String>,
+    pub resolved_from: Option<String>,
+    pub resolved_to: Option<String>,
+    pub reopened_from: Option<String>,
+    pub reopened_to: Option<String>,
 }
 
 impl BacklogFilter {
@@ -116,6 +135,15 @@ impl BacklogFilter {
             ("type", &self.kind),
             ("triage_status", &self.triage_status),
             ("tool", &self.tool),
+            ("identifier", &self.identifier),
+            ("owasp_category", &self.owasp_category),
+            ("open_at", &self.open_at),
+            ("first_seen_from", &self.first_seen_from),
+            ("first_seen_to", &self.first_seen_to),
+            ("resolved_from", &self.resolved_from),
+            ("resolved_to", &self.resolved_to),
+            ("reopened_from", &self.reopened_from),
+            ("reopened_to", &self.reopened_to),
         ] {
             if let Some(value) = value {
                 pairs.push((name, value.clone()));
@@ -123,6 +151,16 @@ impl BacklogFilter {
         }
         if !self.search.trim().is_empty() {
             pairs.push(("search", self.search.trim().to_owned()));
+        }
+        for (name, id) in [
+            ("repository_id", self.repository_id),
+            ("container_id", self.container_id),
+            ("project_id", self.project_id),
+            ("solution_id", self.solution_id),
+        ] {
+            if let Some(id) = id {
+                pairs.push((name, id.to_string()));
+            }
         }
         for (name, on) in [
             ("is_kev", self.only_kev),

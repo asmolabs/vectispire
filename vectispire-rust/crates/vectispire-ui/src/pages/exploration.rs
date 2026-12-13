@@ -3,10 +3,11 @@
 //! server's answer within the reader's estate; the purge is offered to a security lead only.
 
 use super::failure_text;
-use super::{Loaded, answered, use_api};
-use crate::api::{Api, ApiFailure};
+use super::{BacklogLink, Loaded, answered, use_api};
+use crate::api::{Api, ApiFailure, BacklogFilter};
 use crate::app::{Route, use_lang};
 use crate::i18n::exploration::{self as words, Words};
+use crate::i18n::issue_filters::FilterWords;
 use crate::i18n::{KnownProblem, Lang, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
@@ -246,6 +247,21 @@ pub fn ComponentInventory() -> Element {
 
 // --------------------------------------------------------------------------------------- blast radius
 
+/// One identifier's issues on one target of a blast radius.
+fn blast_filter(
+    target: &vectispire_domain::blast_radius::TargetImpact,
+    cve: &str,
+) -> BacklogFilter {
+    use vectispire_domain::blast_radius::TargetType;
+    let id = Some(target.target_id);
+    BacklogFilter {
+        identifier: Some(cve.to_owned()),
+        repository_id: id.filter(|_| target.target_kind == TargetType::Repository),
+        container_id: id.filter(|_| target.target_kind == TargetType::Container),
+        ..BacklogFilter::default()
+    }
+}
+
 /// A blast radius — a pure component.
 #[component]
 pub fn BlastReportView(lang: Lang, report: BlastRadiusReport) -> Element {
@@ -273,7 +289,18 @@ pub fn BlastReportView(lang: Lang, report: BlastRadiusReport) -> Element {
                         td { "{target.target_name}" } td { "{target.target_context}" } td { "{target.package_name}" }
                         td { "{target.package_version}" }
                         td { {if target.direct { Words::Yes.get(l) } else { Words::No.get(l) }} }
-                        td { {target.cves.join(", ")} } td { "{target.source_file}" }
+                        td {
+                            // Each identifier opens its issues on this target, matched exactly.
+                            for (at, cve) in target.cves.iter().enumerate() {
+                                span { key: "{cve}",
+                                    if at > 0 { ", " }
+                                    BacklogLink { filter: blast_filter(target, cve),
+                                        label: FilterWords::IssuesOfIdentifier.get(l).to_owned(),
+                                        "{cve}" }
+                                }
+                            }
+                        }
+                        td { "{target.source_file}" }
                     }
                 }
             }

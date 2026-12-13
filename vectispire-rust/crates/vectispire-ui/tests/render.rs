@@ -1270,6 +1270,8 @@ fn the_repository_table_names_credentials_and_offers_actions_to_an_administrator
         "Tier 1 · Mission Critical",
         "1 outstanding",
         "nothing outstanding",
+        // Each figure opens the repository's own backlog.
+        r#"href="/issues?repository_id="#,
         "Edit Billing",
         "Delete team/api",
         "Run a scan of Billing",
@@ -1394,7 +1396,8 @@ fn the_image_table_reads_in_both_languages() {
         "every hour",
         "2 outstanding",
         // The last scan's state in words, as a tag, in a cell that does not wrap — never the wire's `pending`.
-        r#"<td class="last-scan"><span class="tag scan-pending">Queued</span><small>2 outstanding</small></td>"#,
+        // The figure opens the image's own backlog.
+        r#"<td class="last-scan"><span class="tag scan-pending">Queued</span><small><a href="/issues?container_id=3">2 outstanding<span class="visually-hidden"> — issues of ghcr.io/org/app:1.0</span></a></small></td>"#,
         "Edit org/app:1.0",
         "Tier 2 · Operational",
     ] {

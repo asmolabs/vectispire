@@ -5,6 +5,7 @@
 //! name, from `GET /repositories/credentials`, which carries no secret; and a token is offered only for
 //! the host of the URL typed, so the server's refusal of a token sent elsewhere is never the first word.
 
+use crate::i18n::issue_filters::FilterWords;
 use crate::i18n::{Lang, Text, fill};
 use dioxus::prelude::*;
 use vectispire_domain::api::RepositorySummary;
@@ -257,7 +258,10 @@ pub fn RepositoryTable(
                             td { {credential(row)} }
                             td { class: "last-scan",
                                 {last_scan(l, row.last_scan.as_ref().map(|s| s.status.as_str()))}
-                                small { {outstanding(l, row.open_issues)} }
+                                // The target's own backlog: what "n outstanding" counts.
+                                small { super::BacklogLink { filter: crate::api::BacklogFilter { repository_id: Some(row.id), ..Default::default() },
+                                    label: fill(FilterWords::IssuesOfNamed.get(l), &[("name", &row.display_name)]),
+                                    {outstanding(l, row.open_issues)} } }
                             }
                             if administers {
                                 td { class: "actions",
@@ -334,7 +338,9 @@ pub fn ContainerTable(
                             td { {row.required_agent_label.clone().unwrap_or_else(|| "—".to_owned())} }
                             td { class: "last-scan",
                                 {last_scan(l, row.last_scan.as_ref().map(|s| s.status.as_str()))}
-                                small { {outstanding(l, row.open_issues)} }
+                                small { super::BacklogLink { filter: crate::api::BacklogFilter { container_id: Some(row.id), ..Default::default() },
+                                    label: fill(FilterWords::IssuesOfNamed.get(l), &[("name", &row.reference)]),
+                                    {outstanding(l, row.open_issues)} } }
                             }
                             if administers {
                                 td { class: "actions",

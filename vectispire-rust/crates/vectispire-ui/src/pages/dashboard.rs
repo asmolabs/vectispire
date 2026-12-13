@@ -8,9 +8,11 @@
 //! target's grade and last scan in the targets' table, and triage or evidence events in the activity. They are
 //! listed in the interface's row of ARCHITECTURE.md.
 
-use super::{Loaded, use_api};
+use super::{BacklogLink, Loaded, severity_filter, use_api};
+use crate::api::BacklogFilter;
 use crate::app::{Route, use_lang};
 use crate::charts;
+use crate::i18n::issue_filters::FilterWords;
 use crate::i18n::posture::{self as words, Words};
 use crate::i18n::{Lang, fill};
 use dioxus::prelude::*;
@@ -68,12 +70,28 @@ pub fn PostureBanner(lang: Lang, posture: Posture) -> Element {
                 ])}
             }
             ul {
-                li { {Words::PostureKev.get(l)} ": " strong { "{c.kev_count}" } }
+                li { {Words::PostureKev.get(l)} ": " strong { BacklogLink { filter: kev(), label: FilterWords::SeeKev.get(l).to_owned(), "{c.kev_count}" } } }
                 li { {Words::PostureNeverScanned.get(l)} ": " strong { "{c.never_scanned_count}" } }
                 li { {Words::PostureLastScanFailed.get(l)} ": " strong { "{c.last_scan_failed_count}" } }
-                li { {Words::PostureOverdue.get(l)} ": " strong { "{posture.overdue_count}" } }
+                li { {Words::PostureOverdue.get(l)} ": " strong { BacklogLink { filter: past_deadline(), label: FilterWords::SeeOverdue.get(l).to_owned(), "{posture.overdue_count}" } } }
             }
         }
+    }
+}
+
+/// The backlog's actively exploited issues, open.
+fn kev() -> BacklogFilter {
+    BacklogFilter {
+        only_kev: true,
+        ..BacklogFilter::default()
+    }
+}
+
+/// The backlog's issues past their deadline — the server leaves settled triage out of `overdue` itself.
+fn past_deadline() -> BacklogFilter {
+    BacklogFilter {
+        overdue: true,
+        ..BacklogFilter::default()
     }
 }
 
@@ -151,10 +169,13 @@ pub fn KeyFigures(
             div { class: "card kpi",
                 p { class: "kpi-label", {Words::KpiCritical.get(l)} }
                 div { class: "kpi-row start",
-                    p { class: "kpi-value", "{critical}" }
+                    p { class: "kpi-value",
+                        BacklogLink { filter: severity_filter(Severity::Critical.wire_name()), label: FilterWords::SeeCritical.get(l).to_owned(), "{critical}" } }
                     if c.kev_count > 0 {
-                        span { class: "tag severity-critical",
-                            {fill(Words::KpiKev.get(l), &[("count", &c.kev_count.to_string())])}
+                        BacklogLink { filter: kev(), label: FilterWords::SeeKev.get(l).to_owned(),
+                            span { class: "tag severity-critical",
+                                {fill(Words::KpiKev.get(l), &[("count", &c.kev_count.to_string())])}
+                            }
                         }
                     }
                 }
@@ -183,7 +204,7 @@ pub fn KeyFigures(
             }
             div { class: "card kpi",
                 p { class: "kpi-label", {Words::PostureOverdue.get(l)} }
-                p { class: "kpi-value", "{overdue}" }
+                p { class: "kpi-value", BacklogLink { filter: past_deadline(), label: FilterWords::SeeOverdue.get(l).to_owned(), "{overdue}" } }
                 svg { class: "bar", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
                     rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }
                     rect { class: if overdue > 0 { "grow late" } else { "grow" }, x: "0", y: "0",
@@ -253,7 +274,10 @@ pub fn BacklogBySeverity(lang: Lang, counts: BTreeMap<String, i64>, quality: i64
                 for (severity, count) in rows {
                     li { key: "{severity}", class: "severity-{severity}",
                         {words::severity(l, severity)}
-                        ": " strong { "{count}" }
+                        // The figure opens the list it counts: this severity, open, settled triage left out.
+                        ": " strong { BacklogLink { filter: severity_filter(severity.wire_name()),
+                            label: fill(FilterWords::SeeSeverity.get(l), &[("severity", &words::severity(l, severity).to_lowercase())]),
+                            "{count}" } }
                     }
                 }
             }
@@ -516,7 +540,7 @@ pub fn Dashboard() -> Element {
                 div { class: "dashboard-grid",
                     div { class: "card",
                         BacklogBySeverity { lang: l, counts: overview.backlog_by_severity.clone(), quality: overview.quality_total }
-                        Link { to: Route::Issues {}, class: "more-link", {crate::i18n::Text::MenuIssues.get(l)} " \u{2192}" }
+                        Link { to: NavigationTarget::Internal(super::backlog_address(&BacklogFilter::default())), class: "more-link", {crate::i18n::Text::MenuIssues.get(l)} " \u{2192}" }
                     }
                     div { class: "card wide",
                         h2 { {Words::TrendTitle.get(l)} }

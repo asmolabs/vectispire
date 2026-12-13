@@ -6,9 +6,10 @@
 //! filing said to be the access change it is. The plugins of a project are the plugins screen's.
 
 use super::failure_text;
-use super::{Loaded, use_api};
-use crate::api::{Api, ApiFailure};
+use super::{BacklogLink, Loaded, severity_filter, target_filter, use_api};
+use crate::api::{Api, ApiFailure, BacklogFilter};
 use crate::app::{Route, use_lang};
+use crate::i18n::issue_filters::FilterWords;
 use crate::i18n::{Lang, Text, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
@@ -88,6 +89,37 @@ pub fn open_issues_line(lang: Lang, open: &OpenIssues) -> String {
     .join(" · ")
 }
 
+/// The open issues by severity as [`open_issues_line`] writes them, each figure a link to the list it counts —
+/// this scope's issues of that severity, open, settled triage left out, as the figure counts them.
+#[component]
+pub fn OpenIssueLinks(lang: Lang, open: OpenIssues, scope: BacklogFilter, name: String) -> Element {
+    let l = lang;
+    if open.total == 0 {
+        return rsx! { {Text::SolutionsNoOpenIssues.get(l)} };
+    }
+    let figures: Vec<(i64, Text, &str)> = [
+        (open.critical, Text::SeveritiesCritical, "critical"),
+        (open.high, Text::SeveritiesHigh, "high"),
+        (open.medium, Text::SeveritiesMedium, "medium"),
+        (open.low, Text::SeveritiesLow, "low"),
+        (open.negligible, Text::SeveritiesNegligible, "negligible"),
+        (open.unknown, Text::SeveritiesUnknown, "unknown"),
+    ]
+    .into_iter()
+    .filter(|(count, _, _)| *count > 0)
+    .collect();
+    rsx! {
+        for (index, (count, word, wire)) in figures.into_iter().enumerate() {
+            span { key: "{wire}",
+                if index > 0 { " · " }
+                BacklogLink { filter: severity_filter(wire).with_scope(&scope),
+                    label: fill(FilterWords::OpenIssuesOf.get(l), &[("name", &name)]),
+                    "{word.get(l)} {count}" }
+            }
+        }
+    }
+}
+
 /// A project's figures in words: its counts, whether it is partial, its languages and what is unknown.
 fn project_facts(lang: Lang, project: &ProjectNode) -> Vec<String> {
     let count = |n: usize| n.to_string();
@@ -153,7 +185,8 @@ fn TargetList(
                     rsx! {
                         li { key: "{item.target}",
                             span { aria_hidden: "true", "{icon} " }
-                            "{item.name}"
+                            // The target's own backlog, as the tree has always offered it.
+                            BacklogLink { filter: target_filter(item.target), "{item.name}" }
                             if administers {
                                 button { r#type: "button",
                                     aria_label: fill(Text::SolutionsAriaFile.get(l), &[("name", &item.name)]),
@@ -217,7 +250,9 @@ fn ProjectCard(
             p { class: "facts",
                 {project_facts(l, &project).join(" · ")}
             }
-            p { class: "issues", {open_issues_line(l, &project.open_issues)} }
+            p { class: "issues",
+                OpenIssueLinks { lang: l, open: project.open_issues, name: project.name.clone(),
+                    scope: BacklogFilter { project_id: Some(project.id), ..BacklogFilter::default() } } }
             if administers {
                 div { class: "actions",
                     button { r#type: "button", disabled: !movable,
@@ -292,7 +327,9 @@ pub fn SolutionTreeView(
                                 {fill(Text::SolutionsPartial.get(l), &[("count", &solution.repository_count.to_string()), ("images", &solution.container_count.to_string())])}
                             }
                         }
-                        p { class: "issues", {open_issues_line(l, &solution.open_issues)} }
+                        p { class: "issues",
+                            OpenIssueLinks { lang: l, open: solution.open_issues, name: solution.name.clone(),
+                                scope: BacklogFilter { solution_id: Some(solution.id), ..BacklogFilter::default() } } }
                         if administers {
                             div { class: "actions",
                                 button { r#type: "button", onclick: move |_| on_action.call(add.clone()),
