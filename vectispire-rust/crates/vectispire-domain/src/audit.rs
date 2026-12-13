@@ -100,6 +100,9 @@ wire_enum! {
         ChecklistReopened => "CHECKLIST_REOPENED",
         ChecklistExported => "CHECKLIST_EXPORTED",
         ProjectExported => "PROJECT_EXPORTED",
+        /// A scan's evidence bundle — each scanner's provenance and raw output, secret values removed on the
+        /// executor, one signed manifest (decision 0049 §4) — left the platform.
+        ScanEvidenceExported => "SCAN_EVIDENCE_EXPORTED",
         ReportPluginRegistered => "REPORT_PLUGIN_REGISTERED",
         ReportPluginUpdated => "REPORT_PLUGIN_UPDATED",
         ReportPluginApproved => "REPORT_PLUGIN_APPROVED",

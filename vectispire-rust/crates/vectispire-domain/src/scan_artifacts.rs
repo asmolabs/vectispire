@@ -112,6 +112,10 @@ pub struct ScanArtifacts {
     pub failures: Vec<Failure>,
     /// `None` when the agent sent none: the scan's duration is then unknown, not zero.
     pub duration: Option<ScanDuration>,
+    /// How the scan was made (decision 0049) — `None` from an executor that reported none, an agent older
+    /// than the record among them, which the scan then states as "not reported", never as an evidence with
+    /// no scanner run (`crate::scan_evidence`).
+    pub evidence: Option<crate::scan_evidence::ScanEvidence>,
 }
 
 /// The cataloguer's document, whatever its shape — present means it printed something other than
@@ -471,6 +475,8 @@ impl ScanArtifacts {
                 .map_err(within("failures"))?
                 .unwrap_or_default(),
             duration: duration::read(named("duration")).map_err(within("duration"))?,
+            evidence: crate::scan_evidence::read(named("evidence"))
+                .map_err(|unreadable| Unreadable::new(unreadable.0).at("evidence"))?,
         })
     }
 

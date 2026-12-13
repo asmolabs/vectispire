@@ -61,6 +61,12 @@ struct Body<'a> {
     plugins: Vec<PluginRecord<'a>>,
     failures: Vec<FailureRecord<'a>>,
     duration: Option<String>,
+    /// `crate::scan_evidence::write`'s form; `null` when the executor recorded none.
+    #[cfg_attr(
+        feature = "schema",
+        schemars(with = "Option<serde_json::Map<String, Value>>")
+    )]
+    evidence: Option<Value>,
 }
 
 impl<'a> From<&'a ScanArtifacts> for Body<'a> {
@@ -78,6 +84,7 @@ impl<'a> From<&'a ScanArtifacts> for Body<'a> {
             plugins: each(&artifacts.plugins),
             failures: each(&artifacts.failures),
             duration: artifacts.duration.map(super::ScanDuration::to_iso8601),
+            evidence: artifacts.evidence.as_ref().map(crate::scan_evidence::write),
         }
     }
 }

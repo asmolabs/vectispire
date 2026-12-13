@@ -69,7 +69,8 @@ pub async fn scan(
         LABEL,
     )
     .running_as_owner_of(workspace.root())
-    .with_entrypoint(GITLEAKS_ENTRYPOINT);
+    .with_entrypoint(GITLEAKS_ENTRYPOINT)
+    .recorded_as(vectispire_domain::scan_evidence::EvidenceTool::Gitleaks);
 
     let report = workspace.root().join(REPORT_FILENAME);
     // Deleted whatever happens below: a file of plaintext secrets lives exactly as long as it must.
@@ -83,6 +84,11 @@ pub async fn scan(
         // **Absent, not empty**: the container ran and may have found secrets; reading them failed.
         None => return Ok(None),
     };
+    // The scan's evidence recorder, when there is one, redacts it at once and keeps nothing else of it.
+    containers.report_read(
+        vectispire_domain::scan_evidence::EvidenceTool::Gitleaks,
+        &content,
+    );
     let clone = workspace.source();
     // Reading the clone's lines is file I/O, off the runtime's threads.
     let marked = tokio::task::spawn_blocking(move || {

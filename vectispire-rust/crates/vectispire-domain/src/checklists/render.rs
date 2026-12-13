@@ -425,6 +425,7 @@ impl Package {
                     .unwrap_or_else(|| entry.bytes.clone()),
                 stored: entry.stored,
                 directory: entry.directory,
+                deflated: None,
             });
         }
         written.extend(

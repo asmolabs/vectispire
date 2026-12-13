@@ -192,6 +192,7 @@ host directory mounted at the **same absolute path**, or every scanner receives 
 |---|---|---|
 | `VECTISPIRE_IMAGE_SYFT`, `VECTISPIRE_IMAGE_GRYPE`, `VECTISPIRE_IMAGE_GITLEAKS`, `VECTISPIRE_IMAGE_CHECKOV`, `VECTISPIRE_IMAGE_SEMGREP` | *the pinned digest* | The image each scanner runs from, one by one. Blank keeps the digest Vectispire ships with — the reviewed one, in `ScannerImages`. Set them to pull from an internal registry, as an air-gapped estate must. Whoever overrides one takes on what the digest was protecting: a tag pulls whatever was pushed under it that morning, into a container that reads code nobody controls — **name a digest**, `registry.corp.example/anchore/syft@sha256:…`. Read by the control plane's built-in worker and, with the same names, by each agent. |
 | `VECTISPIRE_IMAGE_SCAN_PLATFORM` | *none* | The platform pulled for a container image scan, e.g. `linux/amd64`. Empty lets the daemon pick its own architecture, so an arm64 machine would audit a variant nobody deploys. |
+| `VECTISPIRE_EVIDENCE_RAW_MAX_BYTES` | `16MiB` | Vectispire 2.0: the most a scanner's raw output is kept gzip-compressed as the scan's [evidence](../guide/exports.md#scan-evidence) — `16777216`, `16384KiB` or `16MiB`; 1 byte to `48MiB`. **Never cut short**: a larger output keeps its SHA-256 and size, and its record says why the file is absent. Read by the control plane, which applies it to every executor's report whatever the executor's own, and with the same name by each agent and the built-in worker, which then send no larger output. A value out of range stops the start. Java's was fixed at 16 MiB. |
 
 ## Built-in worker and periodic jobs
 
@@ -319,6 +320,7 @@ never starts.
 | `VECTISPIRE_AGENT_SIGNING_KEY` | The private half of the Ed25519 key an administrator pinned for this agent, base64. Blank means results are accepted on the API key alone. Pinning one is what stops a stolen key from declaring a target clean — the empty result that resolves a whole backlog. |
 | `VECTISPIRE_PLUGIN_REGISTRY` | The internal registry plugin images are pulled from on this agent — host relocated, path and digest kept. Blank pulls each from its own registry, which an agent on a closed network cannot reach: the plugin is then absent from the scan and its issues stay as they were. |
 | `VECTISPIRE_PLUGIN_SIGNATURE_REQUIRED` | On by default: this agent runs no plugin whose manifest declares no signer, unless the governor waived the requirement for that plugin — the task carries the waiver. `false` runs every unsigned plugin on this agent's host. A declared signer is verified before the pull either way. |
+| `VECTISPIRE_EVIDENCE_RAW_MAX_BYTES` | The most a scanner's output this agent sends as a scan's evidence, compressed — as for the control plane [above](#scanners), which applies its own on receipt. |
 | `VECTISPIRE_VULNERABILITY_DB_DIR` | Where this agent keeps the vulnerability matcher's database, downloaded once and shared read-only by its scans — as for the control plane above. Blank is a directory in the temporary directory. |
 
 How many scans an agent runs at once is **not** one of its variables: it is set on the agent's row

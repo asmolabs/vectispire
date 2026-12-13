@@ -143,6 +143,9 @@ pub struct Work {
     /// The branch names a forge discovery reads of each repository (`VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES`),
     /// which the selection filters on and an import names.
     pub tracked_branches: vectispire_domain::forges::branches::TrackedBranches,
+    /// The most a scanner's output is kept compressed (`VECTISPIRE_EVIDENCE_RAW_MAX_BYTES`): this control plane's
+    /// bound on what any executor sends, whatever bound the executor applied.
+    pub evidence_raw_cap: u64,
     /// The supervised background jobs' states ([`crate::maintenance`]), read by the health probe.
     pub jobs: Arc<crate::maintenance::JobHealth>,
     /// Cancelled when the process stops: the supervised jobs end with it.
@@ -295,6 +298,7 @@ pub struct Builder {
     brand: vectispire_domain::brand::Brand,
     vex_author: Option<String>,
     tracked_branches: vectispire_domain::forges::branches::TrackedBranches,
+    evidence_raw_cap: u64,
     antivirus: crate::antivirus::Antivirus,
     instance: Instance,
     breached_passwords: Option<Arc<crate::breached_passwords::BreachedPasswords>>,
@@ -337,6 +341,7 @@ impl AppState {
             brand: vectispire_domain::brand::Brand::default(),
             vex_author: None,
             tracked_branches: vectispire_domain::forges::branches::TrackedBranches::default(),
+            evidence_raw_cap: vectispire_domain::scan_evidence::DEFAULT_RAW_CAP_BYTES,
             antivirus: crate::antivirus::Antivirus::Off,
             instance: Instance::default(),
             breached_passwords: None,
@@ -525,6 +530,12 @@ impl Builder {
         self
     }
 
+    /// The most a scanner's output is kept compressed (`VECTISPIRE_EVIDENCE_RAW_MAX_BYTES`).
+    pub const fn evidence_raw_cap(mut self, bytes: u64) -> Self {
+        self.evidence_raw_cap = bytes;
+        self
+    }
+
     /// This process among the instances (`HOSTNAME`).
     pub fn instance(mut self, instance: Instance) -> Self {
         self.instance = instance;
@@ -608,6 +619,7 @@ impl Builder {
                 reports: self.reports,
                 worker: self.worker,
                 tracked_branches: self.tracked_branches,
+                evidence_raw_cap: self.evidence_raw_cap,
                 jobs: Arc::default(),
                 shutdown: tokio_util::sync::CancellationToken::new(),
                 tasks,

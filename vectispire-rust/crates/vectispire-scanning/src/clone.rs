@@ -190,6 +190,52 @@ pub async fn clone(request: &CloneRequest<'_>) -> Result<(), CloneFailure> {
     run(command, request, &url).await
 }
 
+/// The commit `HEAD` names in a fresh clone, as its full hexadecimal id — what the scan examined, recorded
+/// in its evidence (decision 0049 §1).
+///
+/// **Read from the clone's files, not by running git in it**: a detached `HEAD` is the id itself, a branch
+/// is `ref: refs/heads/…` and its id is in its loose file or in `packed-refs`. A reference that leaves
+/// `refs/`, or anything that is not an object id, is not followed.
+///
+/// **`None` rather than a failure when it cannot be read.** The tree is on disk and the scanners can read
+/// it; failing the scan for want of its commit id would trade every finding for one line of provenance.
+/// Absent is what the evidence then says (decision 0007), never a guess or a branch name.
+#[must_use]
+pub fn head_commit(clone: &Path) -> Option<String> {
+    let git = clone.join(".git");
+    let read = |name: &str| -> Option<String> {
+        let path = git.join(name);
+        // Bounded, and never through a link: the directory is the clone's, written by git from the forge.
+        let metadata = std::fs::symlink_metadata(&path).ok()?;
+        if !metadata.is_file() || metadata.len() > 64 * 1024 * 1024 {
+            return None;
+        }
+        std::fs::read_to_string(path).ok()
+    };
+    let head = read("HEAD")?;
+    let head = head.trim();
+    if vectispire_domain::scan_evidence::is_commit(head) {
+        return Some(head.to_owned());
+    }
+    let reference = head.strip_prefix("ref: ")?.trim();
+    let safe = reference.starts_with("refs/")
+        && reference
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..");
+    if !safe {
+        return None;
+    }
+    if let Some(loose) = read(reference) {
+        let id = loose.trim();
+        return vectispire_domain::scan_evidence::is_commit(id).then(|| id.to_owned());
+    }
+    read("packed-refs")?.lines().find_map(|line| {
+        let (id, name) = line.split_once(' ')?;
+        (name.trim() == reference && vectispire_domain::scan_evidence::is_commit(id))
+            .then(|| id.to_owned())
+    })
+}
+
 /// The private directory a clone's key and its `HOME` live in, removed with the clone.
 struct Private(PathBuf);
 

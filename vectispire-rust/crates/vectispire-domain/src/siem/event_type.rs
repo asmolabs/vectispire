@@ -49,6 +49,8 @@ wire_enum! {
         IntegrationTokenExpiring => "INTEGRATION_TOKEN_EXPIRING",
         IntegrationTokenStopped => "INTEGRATION_TOKEN_STOPPED",
         IntegrationTokenRestored => "INTEGRATION_TOKEN_RESTORED",
+        /// A scan's evidence bundle downloaded (decision 0049 §4): Java's `VECTI-SEC-041`.
+        ScanEvidenceExported => "SCAN_EVIDENCE_EXPORTED",
         /// An uploaded file refused because the antivirus found malware in it: somebody holding a credential
         /// tried to put it where others download or read it.
         MalwareUploadRefused => "MALWARE_UPLOAD_REFUSED",
@@ -292,8 +294,16 @@ impl SecurityEventType {
                 2,
                 Success,
             ),
-            Self::MalwareUploadRefused => (
+            Self::ScanEvidenceExported => (
                 "VECTI-SEC-041",
+                "Scan evidence left the platform",
+                4,
+                Success,
+            ),
+            // Rust's own event, after Java's last (`VECTI-SEC-043`): 041 is Java's scan evidence, and a SOC
+            // that read a Java installation's feed keeps its rules.
+            Self::MalwareUploadRefused => (
+                "VECTI-SEC-044",
                 "Uploaded file refused: the antivirus detected malware",
                 8,
                 Detected,
@@ -361,6 +371,7 @@ pub const fn signalled_by(operation: AuditOperation) -> Option<SecurityEventType
         Op::SarifImportRefused => Some(Event::SarifImportRefused),
         Op::ReportImportRefused => Some(Event::ReportImportRefused),
         Op::ProjectExported => Some(Event::ProjectExported),
+        Op::ScanEvidenceExported => Some(Event::ScanEvidenceExported),
         Op::ReportRefused => Some(Event::ReportPluginRefused),
         Op::ForgeConnectionRefused => Some(Event::ForgeConnectionRefused),
         Op::TriageContradictedByTracker => Some(Event::TrackerContradictsTriage),

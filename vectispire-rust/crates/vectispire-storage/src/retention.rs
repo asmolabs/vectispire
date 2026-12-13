@@ -70,6 +70,7 @@ pub async fn drop_payloads(db: &Database, policy: &RetentionPolicy, now: Instant
         let candidates: Vec<PayloadRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "select id, repo_id, container_id, created_at from t_scan
               where {} = 1 or cves is not null
+                 or exists (select 1 from t_scan_evidence e where e.scan_id = t_scan.id and e.raw_absent_reason is null)
               order by created_at desc, id desc",
             engine.flag("has_sbom")
         )))
@@ -80,9 +81,29 @@ pub async fn drop_payloads(db: &Database, policy: &RetentionPolicy, now: Instant
         if ids.is_empty() {
             return Ok(0);
         }
+        // Each record whose output goes says when: a bundle downloaded afterwards states why a file is missing
+        // rather than leaving it to be guessed. The provenance itself stays — a few hundred bytes a run.
+        let date = now.offset_date_time().date();
+        let removed = format!(
+            "Removed by retention on {:04}-{:02}-{:02}.",
+            date.year(),
+            u8::from(date.month()),
+            date.day()
+        );
         // One transaction, as Java's: a turn that fails half-way leaves the payloads for the next.
         let mut tx = pool.begin().await?;
         for batch in ids.chunks(PAYLOAD_BATCH) {
+            let text = format!(
+                "update t_scan_evidence set raw = null, raw_absent_reason = ?
+                  where scan_id in ({}) and raw_absent_reason is null",
+                marks(batch.len())
+            );
+            let sql = engine.sql(&text);
+            let mut query = sqlx::query(&sql).bind(&removed);
+            for id in batch {
+                query = query.bind(*id);
+            }
+            query.execute(&mut *tx).await?;
             let text = format!(
                 "update t_scan set sbom = null, cves = null where id in ({})",
                 marks(batch.len())

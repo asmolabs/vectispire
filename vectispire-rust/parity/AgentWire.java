@@ -13,6 +13,8 @@
 //   com.fasterxml.jackson.datatype:jackson-datatype-jdk8:2.22.4, jackson-datatype-jsr310:2.22.4,
 //   org.bouncycastle:bcprov-jdk18on:1.86
 // Regenerate: java -cp "$JARS/*" vectispire-rust/parity/AgentWire.java
+// (The 1.0 record — `evidence` last, V105 — was regenerated with Gradle 9.8.2's own Jackson 2.22.3 and BouncyCastle
+// 1.85, `$GRADLE/lib/*:$GRADLE/lib/plugins/*`: a patch release apart, the same writer and the same Ed25519.)
 // Each section prints Rust items to paste into crates/vectispire-agent/tests/java_parity.rs.
 import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.*;
@@ -105,7 +107,26 @@ public class AgentWire {
             Optional<List<ApiContract>> apiContracts,
             List<PluginStep> plugins,
             List<Failure> failures,
-            @JsonFormat(shape = JsonFormat.Shape.STRING) Duration duration) {}
+            @JsonFormat(shape = JsonFormat.Shape.STRING) Duration duration,
+            Optional<ScanEvidence> evidence) {}
+
+    // vectispire-common's ScanEvidence (V105, decision 0049): the components in order; the compact constructors'
+    // defaults are not needed for the values written below.
+    record ScanEvidence(Optional<String> scannedCommit, Optional<String> imageDigest, List<ToolRun> tools) {}
+
+    record ToolRun(
+            String tool,
+            String imageRef,
+            Optional<String> imageDigest,
+            Optional<String> toolVersion,
+            java.time.Instant startedAt,
+            java.time.Instant endedAt,
+            Optional<Integer> exitCode,
+            JsonNode details,
+            Optional<byte[]> raw,
+            Optional<String> rawSha256,
+            Optional<Long> rawBytes,
+            Optional<String> rawAbsentReason) {}
 
     static final ObjectMapper JSON = JsonMapper.builder()
             .addModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
@@ -150,10 +171,11 @@ public class AgentWire {
     static void bodies() throws Exception {
         ScanArtifacts nothing = new ScanArtifacts(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), List.of(),
-                List.of(), null);
+                List.of(), null, Optional.empty());
         ScanArtifacts foundNothing = new ScanArtifacts(Optional.empty(), Optional.empty(), Optional.empty(),
                 Optional.of(List.of()), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
-                Optional.empty(), List.of(), List.of(new Failure("secrets", "gitleaks exited 2")), Duration.ofMillis(12_345));
+                Optional.empty(), List.of(), List.of(new Failure("secrets", "gitleaks exited 2")), Duration.ofMillis(12_345),
+                Optional.empty());
         JsonNode sbom = JSON.readTree("{\"artifacts\":[{\"name\":\"left-pad\",\"version\":\"1.3.0\",\"score\":2.50,"
                 + "\"big\":10000000.0,\"tiny\":0.0001,\"count\":7,\"tags\":[\"a\",null,true]}],"
                 + "\"source\":{\"type\":\"directory\",\"target\":\"/w\"},\"descriptor\":{\"name\":\"syft\"}}");
@@ -184,7 +206,19 @@ public class AgentWire {
                         new Refused("unsigned", "d5", Refusal.UNSIGNED, "no signer declared"),
                         new Refused("future", "d6", null, "a refusal this version does not name")),
                 List.of(new Failure("iac", "checkov timed out")),
-                Duration.ofMillis(3_723_004));
+                Duration.ofMillis(3_723_004),
+                Optional.of(new ScanEvidence(Optional.of("a".repeat(40)), Optional.empty(), List.of(
+                        new ToolRun("grype", "anchore/grype:v0.87.0", Optional.of("sha256:" + "b".repeat(64)),
+                                Optional.of("0.87.0"), java.time.Instant.parse("2026-12-01T10:00:00.123456Z"),
+                                java.time.Instant.parse("2026-12-01T10:00:09Z"), Optional.of(0),
+                                JSON.readTree("{\"databaseGeneration\":\"g\",\"redactedFields\":[\"x\"]}"),
+                                Optional.of(new byte[] {31, (byte) 139, 8, 0, 1, 2, 3}), Optional.of("c".repeat(64)),
+                                Optional.of(42L), Optional.empty()),
+                        new ToolRun("checkov", "bridgecrew/checkov:3", Optional.empty(), Optional.empty(),
+                                java.time.Instant.parse("2026-12-01T10:00:10Z"),
+                                java.time.Instant.parse("2026-12-01T10:01:00.5Z"), Optional.empty(),
+                                JSON.readTree("{}"), Optional.empty(), Optional.empty(), Optional.empty(),
+                                Optional.of("The run did not complete; no output was read."))))));
 
         String[][] cases = {
                 {"NOTHING", JSON.writeValueAsString(nothing)},
@@ -194,7 +228,8 @@ public class AgentWire {
         for (String[] c : cases) {
             byte[] bytes = c[1].getBytes(StandardCharsets.UTF_8);
             System.out.println();
-            System.out.println("/// Written by the Java agent's mapper (Jackson 2.22.4).");
+            System.out.println("/// Written by the Java agent's mapper (Jackson "
+                    + com.fasterxml.jackson.databind.cfg.PackageVersion.VERSION + ").");
             System.out.println("const " + c[0] + ": &str = " + raw(c[1]) + ";");
             System.out.println("/// `ResultAttestation.sign(SEED, 42, " + c[0] + ")`, BouncyCastle.");
             System.out.println("const " + c[0] + "_SIGNED: &str = \"" + sign("vectispire:agent-result:v1", bytes) + "\";");

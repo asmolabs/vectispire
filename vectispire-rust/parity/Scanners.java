@@ -25,6 +25,9 @@
 //   javac -proc:none -d $OUT -cp "$JARS/*" -sourcepath $J vectispire-rust/parity/Scanners.java
 //   java -cp "$OUT:$JARS/*" Scanners vectispire-rust/crates/vectispire-scanning/tests/fixtures \
 //       > vectispire-rust/crates/vectispire-scanning/tests/fixtures/scanners.jvm.txt
+// Java 1.0's record ends with `evidence` (V105, decision 0049), which none of these cases sets: the bodies were
+// written before it and carry its `"evidence":null` as the 1.0 mapper writes it (parity/AgentWire.java proves the
+// member's form against Jackson), rather than rebuilding this classpath for one constant member.
 import com.asmolabs.vectispire.common.domain.apis.ApiContract;
 import com.asmolabs.vectispire.common.domain.apis.ApiEndpoint;
 import com.asmolabs.vectispire.common.scanning.ContainerRunner;

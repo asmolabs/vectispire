@@ -517,7 +517,8 @@ fn the_signature_identifiers_are_frozen() {
         ("INTEGRATION_TOKEN_EXPIRING", "VECTI-SEC-038"),
         ("INTEGRATION_TOKEN_STOPPED", "VECTI-SEC-039"),
         ("INTEGRATION_TOKEN_RESTORED", "VECTI-SEC-040"),
-        ("MALWARE_UPLOAD_REFUSED", "VECTI-SEC-041"),
+        ("SCAN_EVIDENCE_EXPORTED", "VECTI-SEC-041"),
+        ("MALWARE_UPLOAD_REFUSED", "VECTI-SEC-044"),
         ("PING_TEST", "VECTI-SEC-999"),
     ];
     let actual: Vec<(&str, &str)> = SecurityEventType::ALL
@@ -593,6 +594,7 @@ fn the_unambiguous_operations_signal_their_event_on_their_own() {
         (Op::SarifSourceChanged, Some(T::SarifSourceChanged)),
         (Op::SarifImportRefused, Some(T::SarifImportRefused)),
         (Op::ProjectExported, Some(T::ProjectExported)),
+        (Op::ScanEvidenceExported, Some(T::ScanEvidenceExported)),
         (Op::ForgeConnectionRefused, Some(T::ForgeConnectionRefused)),
         (
             Op::TriageContradictedByTracker,

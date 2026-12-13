@@ -39,7 +39,8 @@ pub async fn scan(
                 LABEL,
             )
             .running_as_owner_of(workspace.root())
-            .with_entrypoint(CHECKOV_ENTRYPOINT),
+            .with_entrypoint(CHECKOV_ENTRYPOINT)
+            .recorded_as(vectispire_domain::scan_evidence::EvidenceTool::Checkov),
         )
         .await
         .ok()?;

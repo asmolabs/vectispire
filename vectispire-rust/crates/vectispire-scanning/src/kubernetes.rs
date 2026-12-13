@@ -23,7 +23,7 @@ pub mod pods;
 use crate::budget::MemoryBudget;
 use crate::container::{
     Access, CollectedOutput, ContainerResult, ContainerRun, Containers, Limits, Mount, OutputFile,
-    REGISTRY_LOGIN_MOUNT, RegistryAccess, STDERR_BYTES, StepFailure,
+    REGISTRY_LOGIN_MOUNT, RegistryAccess, ResolvedImage, STDERR_BYTES, StepFailure,
 };
 use crate::docker::credentials;
 use api::{ExecResult, KubernetesApi, KubernetesError, Sink};
@@ -593,7 +593,7 @@ impl KubernetesExecutor {
         self.exec(pod, pods::RECEIVE, &["touch", pods::RECEIVED], SMALL, label)
             .await?;
 
-        let terminated = self.await_scanner(pod, timeout, label).await?;
+        let (terminated, image_id) = self.await_scanner(pod, timeout, label).await?;
         if pods::killed(&terminated) {
             let limit = format!(
                 "(its limit is {} MiB)",
@@ -703,6 +703,15 @@ impl KubernetesExecutor {
             stderr,
             exit_code,
             output,
+            // The image as the kubelet started it (decision 0049 §1): no inspect reaches a node's runtime
+            // from here, and no label either — a tool that does not print its version has none on this
+            // executor.
+            image: Some(ResolvedImage {
+                digest: image_id
+                    .as_deref()
+                    .and_then(vectispire_domain::scan_evidence::digest_of_image_id),
+                label_version: None,
+            }),
         })
     }
 
@@ -761,7 +770,7 @@ impl KubernetesExecutor {
         pod: &str,
         timeout: Duration,
         label: &str,
-    ) -> Result<vectispire_domain::json_tree::JsonNode, Failure> {
+    ) -> Result<(vectispire_domain::json_tree::JsonNode, Option<String>), Failure> {
         let deadline = Instant::now() + timeout;
         while Instant::now() < deadline {
             let state = self
@@ -772,7 +781,7 @@ impl KubernetesExecutor {
                     StepFailure::of(label, "Its pod was deleted while the scanner ran.")
                 })?;
             if let Some(terminated) = pods::scanner_terminated(&state) {
-                return Ok(terminated);
+                return Ok((terminated, pods::scanner_image_id(&state)));
             }
             if let Some(failure) = pods::failure(&state) {
                 return Err(
@@ -1396,7 +1405,7 @@ impl Containers for KubernetesExecutor {
         reference: &str,
         _: Option<&str>,
         _: &Path,
-    ) -> Result<(), StepFailure> {
+    ) -> Result<Option<String>, StepFailure> {
         Err(StepFailure::of(
             "image export",
             format!(

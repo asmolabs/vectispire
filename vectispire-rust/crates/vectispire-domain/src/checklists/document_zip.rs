@@ -24,6 +24,17 @@ pub struct Entry {
     pub bytes: Vec<u8>,
     pub stored: bool,
     pub directory: bool,
+    /// `bytes` are already a raw deflate stream of a content this CRC-32 and size describe — a gzip
+    /// member's body, written as it is: a scan's evidence carries outputs of hundreds of megabytes once
+    /// inflated, which the archive never holds inflated (`scan_evidence_bundle`).
+    pub deflated: Option<Deflated>,
+}
+
+/// What a raw deflate stream inflates to, as its gzip trailer and the inflation that checked it say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Deflated {
+    pub crc32: u32,
+    pub size: u32,
 }
 
 impl Entry {
@@ -35,6 +46,19 @@ impl Entry {
             bytes,
             stored: false,
             directory: false,
+            deflated: None,
+        }
+    }
+
+    /// A file whose `deflate` stream was compressed elsewhere, written without inflating it.
+    #[must_use]
+    pub fn deflated(name: impl Into<String>, deflate: Vec<u8>, inflated: Deflated) -> Self {
+        Self {
+            name: name.into(),
+            bytes: deflate,
+            stored: false,
+            directory: false,
+            deflated: Some(inflated),
         }
     }
 }
@@ -45,20 +69,24 @@ pub fn write(entries: &[Entry]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut central = Vec::new();
     for entry in entries {
-        let stored = entry.stored || entry.directory;
-        let data = if stored {
-            entry.bytes.clone()
-        } else {
-            miniz_oxide::deflate::compress_to_vec(&entry.bytes, LEVEL)
+        let stored = entry.deflated.is_none() && (entry.stored || entry.directory);
+        let (data, crc, size) = match entry.deflated {
+            Some(inflated) => (entry.bytes.clone(), inflated.crc32, inflated.size),
+            None if stored => (
+                entry.bytes.clone(),
+                crc32fast::hash(&entry.bytes),
+                u32::try_from(entry.bytes.len()).unwrap_or(u32::MAX),
+            ),
+            None => (
+                miniz_oxide::deflate::compress_to_vec(&entry.bytes, LEVEL),
+                crc32fast::hash(&entry.bytes),
+                u32::try_from(entry.bytes.len()).unwrap_or(u32::MAX),
+            ),
         };
-        let crc = crc32fast::hash(&entry.bytes);
         let (method, version): (u16, u16) = if stored { (0, 10) } else { (8, 20) };
         let offset = u32::try_from(out.len()).unwrap_or(u32::MAX);
         let name = entry.name.as_bytes();
-        let sizes = [
-            u32::try_from(data.len()).unwrap_or(u32::MAX),
-            u32::try_from(entry.bytes.len()).unwrap_or(u32::MAX),
-        ];
+        let sizes = [u32::try_from(data.len()).unwrap_or(u32::MAX), size];
         let name_length = u16::try_from(name.len()).unwrap_or(u16::MAX);
 
         out.extend_from_slice(&0x0403_4b50_u32.to_le_bytes());
@@ -166,6 +194,7 @@ mod tests {
                 bytes: vec![1, 2, 3],
                 stored: true,
                 directory: false,
+                deflated: None,
             },
         ];
         let first = write(&entries);

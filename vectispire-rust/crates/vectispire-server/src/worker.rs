@@ -193,6 +193,15 @@ pub fn docker_executor(
         },
         // The control plane's own rules are the bundled ones, or the uploaded set a task names.
         operator_rules: None,
+        evidence_raw_cap: vectispire_domain::scan_evidence::raw_cap(
+            text(vectispire_domain::scan_evidence::RAW_CAP_VARIABLE).as_deref(),
+        )
+        .map_err(|refused| {
+            format!(
+                "{}: {refused}",
+                vectispire_domain::scan_evidence::RAW_CAP_VARIABLE
+            )
+        })?,
     };
     let docker = Docker::from_env(env, Limits::default_for_host())
         .map_err(|refused| format!("the built-in worker's container endpoint: {refused}"))?;

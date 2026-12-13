@@ -17,6 +17,7 @@ use std::path::Path;
 use vectispire_domain::issue::Severity;
 use vectispire_domain::json_tree::JsonNode;
 use vectispire_domain::scan_artifacts::{DependencyFinding, Sbom};
+use vectispire_domain::scan_evidence::EvidenceTool;
 
 const SBOM_FILENAME: &str = "sbom.json";
 /// The exported image, at the workspace root: not material for another step to analyse.
@@ -47,7 +48,8 @@ pub async fn sbom_of_directory(
                 label,
             )
             .running_as_owner_of(workspace.root())
-            .with_entrypoint(SYFT_ENTRYPOINT),
+            .with_entrypoint(SYFT_ENTRYPOINT)
+            .recorded_as(EvidenceTool::Syft),
         )
         .await?;
     catalogue(parse_json(&result, label, &[0])?, label)
@@ -85,7 +87,8 @@ pub async fn sbom_of_image(
                 &label,
             )
             .running_as_owner_of(workspace.root())
-            .with_entrypoint(SYFT_ENTRYPOINT),
+            .with_entrypoint(SYFT_ENTRYPOINT)
+            .recorded_as(EvidenceTool::Syft),
         )
         .await?;
     catalogue(parse_json(&result, &label, &[0])?, &label)
@@ -206,7 +209,8 @@ async fn matched(
                 label,
             )
             .running_as_owner_of(mounted)
-            .with_entrypoint(GRYPE_ENTRYPOINT),
+            .with_entrypoint(GRYPE_ENTRYPOINT)
+            .recorded_as(EvidenceTool::Grype),
         )
         .await?;
     super::container::parse_tree(&result, label, &[0])?

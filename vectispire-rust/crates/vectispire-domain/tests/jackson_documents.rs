@@ -75,7 +75,7 @@ fn the_agent_result_body() {
             r#"{"state":"not_applicable","pluginId":"p","manifestDigest":null,"languages":["java","python"]},"#.to_owned(),
             format!(r#"{{"state":"absent","pluginId":null,"manifestDigest":null,"reason":{w}}},"#),
             r#"{"state":"refused","pluginId":"p","manifestDigest":null,"refusal":"unsigned","reason":null}],"#.to_owned(),
-            format!(r#""failures":[{{"step":{w},"reason":null}}],"duration":"PT1.5S"}}"#),
+            format!(r#""failures":[{{"step":{w},"reason":null}}],"duration":"PT1.5S","evidence":null}}"#),
         ]
         .concat()
     );

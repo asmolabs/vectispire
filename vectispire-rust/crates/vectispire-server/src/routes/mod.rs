@@ -471,6 +471,8 @@ fn api() -> Routes {
         .route("/api/v1/scans", get(scans::history))
         .route("/api/v1/scans/{id}", get(scans::detail))
         .route("/api/v1/scans/{id}/sbom", get(scans::sbom))
+        .route("/api/v1/scans/{id}/provenance", get(scans::provenance))
+        .route("/api/v1/scans/{id}/evidence", get(scans::evidence))
         .route("/api/v1/issues", get(issues::list))
         .route("/api/v1/issues/tools", get(issues::tools))
         .route("/api/v1/issues/{id}", get(issues::detail))

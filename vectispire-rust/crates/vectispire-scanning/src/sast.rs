@@ -98,7 +98,8 @@ pub async fn scan(
                 LABEL,
             )
             .running_as_owner_of(workspace.root())
-            .with_entrypoint(SEMGREP_ENTRYPOINT),
+            .with_entrypoint(SEMGREP_ENTRYPOINT)
+            .recorded_as(vectispire_domain::scan_evidence::EvidenceTool::Semgrep),
         )
         .await?;
     // The refusal is read before the exit code is judged: semgrep reports a bad configuration on stdout,

@@ -136,6 +136,13 @@ impl ExecutorConfig {
                 // What `local` credentials have always meant for a remote agent: its own git access.
                 without_key: WithoutKey::HostSsh,
                 operator_rules: text("VECTISPIRE_SEMGREP_RULES_DIR").map(PathBuf::from),
+                evidence_raw_cap: vectispire_domain::scan_evidence::raw_cap(
+                    text(vectispire_domain::scan_evidence::RAW_CAP_VARIABLE).as_deref(),
+                )
+                .map_err(|reason| Refused {
+                    name: vectispire_domain::scan_evidence::RAW_CAP_VARIABLE,
+                    reason: format!("{reason}. The agent does not start."),
+                })?,
             },
         })
     }

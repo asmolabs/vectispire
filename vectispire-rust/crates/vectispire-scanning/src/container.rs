@@ -362,6 +362,11 @@ pub struct ContainerRun {
     /// The image's own entrypoint, declared by the scanner that knows the tool: Docker applies the
     /// image's and ignores this; a backend that wraps the program to capture its output names it.
     pub entrypoint: Option<Vec<String>>,
+    /// The scanner whose run this is, for the scan's evidence (decision 0049 §1) — `None` for a run that is
+    /// no scanner's: a plugin, a signature check, the matcher's database download. Named by the scanner
+    /// that starts it, never read from the label or the image: an image can be overridden to anything,
+    /// two tools to one mirror path included.
+    pub evidence: Option<vectispire_domain::scan_evidence::EvidenceTool>,
 }
 
 impl ContainerRun {
@@ -379,7 +384,18 @@ impl ContainerRun {
             output: None,
             login: None,
             entrypoint: None,
+            evidence: None,
         }
+    }
+
+    /// A run of `tool`, recorded in the scan's evidence by the executor in front of the backend.
+    #[must_use]
+    pub const fn recorded_as(
+        mut self,
+        tool: vectispire_domain::scan_evidence::EvidenceTool,
+    ) -> Self {
+        self.evidence = Some(tool);
+        self
     }
 
     #[must_use]
@@ -449,6 +465,49 @@ pub struct ContainerResult {
     pub exit_code: i64,
     /// What a bounded output held, for a run that had one.
     pub output: Option<CollectedOutput>,
+    /// The image the runtime started, as it said — `None` when it said nothing.
+    pub image: Option<ResolvedImage>,
+}
+
+/// What the runtime said of the image it started (decision 0049 §1) — Java's `ResolvedImage`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ResolvedImage {
+    /// The registry digest: from the image's `RepoDigests` on Docker, the pod's `imageID` on Kubernetes.
+    /// `None` when the runtime gave none — an image built locally and never pushed has no registry digest,
+    /// and its local id is not one an auditor can look up.
+    pub digest: Option<String>,
+    /// The image's `org.opencontainers.image.version` label, for a tool that does not print its version.
+    pub label_version: Option<String>,
+}
+
+impl ResolvedImage {
+    /// The label OCI images carry their version under.
+    pub const VERSION_LABEL: &'static str = "org.opencontainers.image.version";
+
+    /// What Docker's `GET /images/{name}/json` says of `reference`.
+    #[must_use]
+    pub fn of_inspect(reference: &str, inspected: &serde_json::Value) -> Self {
+        let repo_digests: Vec<String> = inspected
+            .get("RepoDigests")
+            .and_then(serde_json::Value::as_array)
+            .map(|digests| {
+                digests
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        Self {
+            digest: vectispire_domain::scan_evidence::digest_of(reference, &repo_digests),
+            label_version: inspected
+                .pointer("/Config/Labels")
+                .and_then(|labels| labels.get(Self::VERSION_LABEL))
+                .and_then(serde_json::Value::as_str)
+                .filter(|version| !version.trim().is_empty())
+                .map(str::to_owned),
+        }
+    }
 }
 
 /// The one file read back from a bounded output.
@@ -588,7 +647,7 @@ impl StepFailure {
 
 /// A backend that runs [`ContainerRun`]s: Docker ([`crate::docker`]) or a pod per run
 /// ([`crate::kubernetes`]).
-pub trait Containers: Send + Sync + 'static {
+pub trait Containers: Send + Sync {
     /// The ceiling on what a scanner may hand back — its standard output, and a plugin's report file.
     fn output_bytes(&self) -> u64;
 
@@ -603,13 +662,15 @@ pub trait Containers: Send + Sync + 'static {
     /// all. Said here rather than only by a failed export: the claim reads it.
     fn exports_images(&self) -> bool;
 
-    /// Writes `reference` for `platform` to `destination` as an archive the cataloguer reads offline.
+    /// Writes `reference` for `platform` to `destination` as an archive the cataloguer reads offline, and
+    /// answers the registry digest the pull resolved it to — `None` when the runtime did not say, which no
+    /// export fails for: the inventory is taken, and the digest is the evidence's (decision 0049 §1).
     fn export_image(
         &self,
         reference: &str,
         platform: Option<&str>,
         destination: &Path,
-    ) -> impl Future<Output = Result<(), StepFailure>> + Send;
+    ) -> impl Future<Output = Result<Option<String>, StepFailure>> + Send;
 
     /// Runs one request in the closed shape. **The future may be dropped** — a lost lease, a shutdown —
     /// and the backend then removes what it started.
@@ -620,6 +681,13 @@ pub trait Containers: Send + Sync + 'static {
 
     /// What this executor holds to read `reference`'s registry.
     fn registry_access_for(&self, reference: &str) -> RegistryAccess;
+
+    /// The report a scanner read back from a file rather than from its standard output — Gitleaks' — handed
+    /// to whatever records the scan's evidence, which redacts it at once (`crate::evidence`). The text holds
+    /// every secret in the clear: a backend keeps none of it, and so does this default.
+    fn report_read(&self, tool: vectispire_domain::scan_evidence::EvidenceTool, content: &str) {
+        let _ = (tool, content);
+    }
 }
 
 /// A scanner's JSON output, or `None` when it printed nothing or not JSON — Java's
@@ -800,6 +868,7 @@ mod tests {
             stderr: "boom".to_owned(),
             exit_code,
             output: None,
+            image: None,
         };
         assert_eq!(
             parse_json(&result(" {\"a\":1} trailing", 0), "t", &[0]).expect("ran"),

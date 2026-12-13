@@ -32,6 +32,7 @@ pub mod config_files;
 pub mod container;
 pub mod dependencies;
 pub mod docker;
+pub mod evidence;
 pub mod executor;
 pub mod iac;
 pub mod images;

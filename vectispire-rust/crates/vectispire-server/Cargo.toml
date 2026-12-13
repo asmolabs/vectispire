@@ -105,6 +105,10 @@ name = "source_suppressions"
 required-features = ["db-tests"]
 
 [[test]]
+name = "scan_evidence"
+required-features = ["db-tests"]
+
+[[test]]
 name = "housekeeping"
 required-features = ["db-tests"]
 

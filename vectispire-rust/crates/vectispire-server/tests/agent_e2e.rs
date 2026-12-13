@@ -249,6 +249,7 @@ fn one_vulnerability() -> ScanArtifacts {
         plugins: Vec::new(),
         failures: Vec::new(),
         duration: Some(ScanDuration::from_millis(12_500)),
+        evidence: None,
     }
 }
 
