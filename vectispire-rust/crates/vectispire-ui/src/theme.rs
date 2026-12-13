@@ -1,10 +1,16 @@
-//! The colour theme: the system's, or one the reader pinned — remembered by this browser.
+//! The colour theme and the accent: the system's theme or one the reader pinned, and one accent from a closed
+//! list — both remembered by this browser.
 //!
-//! **A pure preference, and the only thing this interface keeps in `localStorage`**: never a credential
-//! (`session.rs`), never anything the server said. It is read and written through `web_sys` with every
+//! **Pure preferences, and the only things this interface keeps in `localStorage`**: never a credential
+//! (`session.rs`), never anything the server said. They are read and written through `web_sys` with every
 //! failure ignored — storage refused by a privacy setting, a quota, a value some other page wrote — so the
-//! worst a broken store can do is forget the choice. The theme is applied as `data-theme` on `<html>`, an
-//! attribute the stylesheet reads; no style is written inline (the CSP's `style-src` is `'self'`).
+//! worst a broken store can do is forget the choice. Each is applied as an attribute on `<html>` the
+//! stylesheet reads (`data-theme`, `data-accent`); no style is written inline (the CSP's `style-src` is
+//! `'self'`).
+//!
+//! **The accents are a closed list, not a colour picker**: each one's pairs are measured at WCAG AA in both
+//! themes by `tests/contrast.rs` before it is offered, and a colour the reader typed could be neither measured
+//! nor written into the page without an inline style.
 
 /// What the reader chose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -17,6 +23,9 @@ pub enum Theme {
 }
 
 impl Theme {
+    /// The three, in the order the segmented control shows them.
+    pub const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
+
     /// The stored spelling — `None` for the system's, which is stored as nothing.
     #[must_use]
     pub const fn stored(self) -> Option<&'static str> {
@@ -36,49 +45,74 @@ impl Theme {
             _ => Self::System,
         }
     }
+}
 
-    /// The button's next choice: system, light, dark, and round again.
+/// The colour of the actions and of the selection. It changes nothing else: a severity or a status keeps its
+/// colour whatever the accent, so that the same red means the same thing on every reader's screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Accent {
+    #[default]
+    Indigo,
+    /// A clear blue, azure.
+    Azur,
+    Teal,
+    Violet,
+    Graphite,
+}
+
+impl Accent {
+    /// Every accent offered, in the picker's order — the list `tests/contrast.rs` measures.
+    pub const ALL: [Self; 5] = [
+        Self::Indigo,
+        Self::Azur,
+        Self::Teal,
+        Self::Violet,
+        Self::Graphite,
+    ];
+
+    /// The stored spelling, which is also the `data-accent` value — `None` for the default, stored as nothing so
+    /// that the stylesheet's `:root` alone describes it.
     #[must_use]
-    pub const fn next(self) -> Self {
+    pub const fn stored(self) -> Option<&'static str> {
         match self {
-            Self::System => Self::Light,
-            Self::Light => Self::Dark,
-            Self::Dark => Self::System,
+            Self::Indigo => None,
+            Self::Azur => Some("azur"),
+            Self::Teal => Some("teal"),
+            Self::Violet => Some("violet"),
+            Self::Graphite => Some("graphite"),
         }
     }
 
-    /// The button's glyph — decorative; its label says the theme in words.
+    /// Anything not written by [`Self::stored`] is the default.
     #[must_use]
-    pub const fn glyph(self) -> &'static str {
-        match self {
-            Self::System => "\u{25D0}",
-            Self::Light => "\u{2600}\u{FE0E}",
-            Self::Dark => "\u{263E}",
-        }
+    pub fn read(stored: Option<&str>) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|accent| accent.stored().is_some() && accent.stored() == stored)
+            .unwrap_or_default()
     }
 }
 
-const KEY: &str = "vectispire.theme";
+const THEME_KEY: &str = "vectispire.theme";
+const ACCENT_KEY: &str = "vectispire.accent";
 
-/// The theme this browser remembers; the system's outside a browser or when nothing can be read.
-#[must_use]
-pub fn remembered() -> Theme {
+/// The value this browser keeps under `key`; nothing outside a browser or when nothing can be read.
+fn stored(key: &str) -> Option<String> {
     #[cfg(target_arch = "wasm32")]
     {
-        let stored = web_sys::window()
+        web_sys::window()
             .and_then(|w| w.local_storage().ok().flatten())
-            .and_then(|s| s.get_item(KEY).ok().flatten());
-        Theme::read(stored.as_deref())
+            .and_then(|s| s.get_item(key).ok().flatten())
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let _ = KEY;
-        Theme::System
+        let _ = key;
+        None
     }
 }
 
-/// Applies the theme to the page and remembers it — each step best effort.
-pub fn apply(theme: Theme) {
+/// Sets `attribute` on `<html>` and remembers it under `key` — or removes both for `None`; each step best effort.
+fn keep(attribute: &str, key: &str, value: Option<&str>) {
     #[cfg(target_arch = "wasm32")]
     {
         let window = web_sys::window();
@@ -87,31 +121,53 @@ pub fn apply(theme: Theme) {
             .and_then(web_sys::Window::document)
             .and_then(|d| d.document_element())
         {
-            let _ = match theme.stored() {
-                Some(name) => root.set_attribute("data-theme", name),
-                None => root.remove_attribute("data-theme"),
+            let _ = match value {
+                Some(name) => root.set_attribute(attribute, name),
+                None => root.remove_attribute(attribute),
             };
         }
         if let Some(storage) = window.and_then(|w| w.local_storage().ok().flatten()) {
-            let _ = match theme.stored() {
-                Some(name) => storage.set_item(KEY, name),
-                None => storage.remove_item(KEY),
+            let _ = match value {
+                Some(name) => storage.set_item(key, name),
+                None => storage.remove_item(key),
             };
         }
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let _ = theme;
+        let _ = (attribute, key, value);
     }
+}
+
+/// The theme this browser remembers; the system's outside a browser or when nothing can be read.
+#[must_use]
+pub fn remembered() -> Theme {
+    Theme::read(stored(THEME_KEY).as_deref())
+}
+
+/// Applies the theme to the page and remembers it.
+pub fn apply(theme: Theme) {
+    keep("data-theme", THEME_KEY, theme.stored());
+}
+
+/// The accent this browser remembers; the default outside a browser or when nothing can be read.
+#[must_use]
+pub fn remembered_accent() -> Accent {
+    Accent::read(stored(ACCENT_KEY).as_deref())
+}
+
+/// Applies the accent to the page and remembers it.
+pub fn apply_accent(accent: Accent) {
+    keep("data-accent", ACCENT_KEY, accent.stored());
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Theme;
+    use super::{Accent, Theme};
 
     #[test]
     fn the_stored_spelling_reads_back_and_anything_else_is_the_system() {
-        for theme in [Theme::System, Theme::Light, Theme::Dark] {
+        for theme in Theme::ALL {
             assert_eq!(Theme::read(theme.stored()), theme);
         }
         assert_eq!(Theme::read(Some("<script>")), Theme::System);
@@ -119,14 +175,24 @@ mod tests {
     }
 
     #[test]
-    fn the_button_goes_round_the_three() {
-        let mut seen = vec![Theme::System];
-        for _ in 0..3 {
-            seen.push(seen.last().copied().unwrap_or_default().next());
+    fn the_stored_accent_reads_back_and_anything_else_is_the_default() {
+        for accent in Accent::ALL {
+            assert_eq!(Accent::read(accent.stored()), accent);
         }
-        assert_eq!(
-            seen,
-            [Theme::System, Theme::Light, Theme::Dark, Theme::System]
-        );
+        assert_eq!(Accent::read(None), Accent::Indigo);
+        // A colour some other page wrote, or a spelling this list never stores, is not a way into the page.
+        for foreign in ["#ff0000", "Teal", "indigo", "teal;", "\"><script>"] {
+            assert_eq!(Accent::read(Some(foreign)), Accent::Indigo, "{foreign}");
+        }
+    }
+
+    #[test]
+    fn every_stored_accent_is_a_plain_lowercase_word() {
+        // It becomes an attribute value the stylesheet matches: anything but `[a-z]` would need escaping there.
+        for accent in Accent::ALL {
+            if let Some(name) = accent.stored() {
+                assert!(name.bytes().all(|b| b.is_ascii_lowercase()), "{name}");
+            }
+        }
     }
 }

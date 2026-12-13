@@ -36,13 +36,18 @@ et la raison pour laquelle elle est acceptée. Une exception qui ne correspond �
 
 **Le clavier** (`e2e/tests/keyboard.spec.ts`) — ce qu'axe ne voit pas, chaque pas au clavier seul :
 
-- l'ordre de tabulation de la connexion (thème, langue, nom d'utilisateur, mot de passe, le bouton), Maj+Tab en
-  arrière, le formulaire envoyé par Entrée ; le champ de la seconde étape prend le focus quand le formulaire du
-  mot de passe lui cède la place ;
+- l'ordre de tabulation de la connexion (les trois boutons du thème — Système, Clair, Sombre —, l'accent, la
+  langue, nom d'utilisateur, mot de passe, le bouton), le formulaire envoyé par Entrée ; le champ de la seconde
+  étape prend le focus quand le formulaire du mot de passe lui cède la place ;
+- le thème choisi au clavier se dit enfoncé (`aria-pressed`) et fixe la page (`data-theme`) ; la liste des
+  accents s'ouvre par Entrée, un choix l'applique (`data-accent`) et rend le focus à son bouton, et Échap ferme la
+  liste en laissant le focus sur ce bouton ;
 - `<html lang>` et le titre du document, à la connexion et après ; le titre suit la langue ;
 - la première tabulation propose le lien « aller au contenu », visible ; Entrée met le focus sur le contenu ;
 - un écran choisi dans le menu : le titre le nomme, le focus va au nouveau contenu, une région live polie
   l'annonce, le menu le marque `aria-current="page"` ;
+- « Rechercher ou aller à… » : ce qui est tapé réduit le menu aux entrées qui correspondent, Entrée ouvre la
+  première, et le focus va au nouveau contenu comme pour tout changement d'écran ;
 - un dialogue de confirmation ouvert par Entrée : le focus est dedans, Tab et Maj+Tab tournent à l'intérieur sans
   jamais atteindre la page derrière, Échap le ferme et rend le focus au bouton qui l'a ouvert ;
 - à la largeur d'un téléphone, le menu s'ouvre par son bouton, le contenu qu'il recouvre est hors de portée de
@@ -53,8 +58,12 @@ l'absence de `lang` sur chaque écran, et les tests clavier échouaient sur ce `
 atteignant le contenu caché sous le menu du téléphone.
 
 **Le contraste** est mesuré à part, sans navigateur : `crates/vectispire-ui/tests/contrast.rs` calcule le rapport
-WCAG de chaque paire de couleurs que la feuille de style associe, dans les deux thèmes (4,5:1 pour le texte, 3:1
-pour les bordures, l'anneau de focus et les graphiques). Les titres de page sont tenus par `tests/page.rs`, la
+WCAG de chaque paire de couleurs que la feuille de style associe, dans les deux thèmes **et pour chacun des cinq
+accents** (4,5:1 pour le texte, 3:1 pour les bordures, l'anneau de focus, les marques des graphiques et les
+pastilles du sélecteur d'accent). Les accents forment une liste fermée pour cette raison : une couleur n'est
+proposée qu'une fois toutes ses paires passées. Le mouvement — la cascade d'un écran, le relief d'une carte, un
+graphique tracé une fois, un dialogue qui entre — s'arrête sous `prefers-reduced-motion`, que l'exécution d'axe
+émule, et ne porte aucune information à lui seul. Les titres de page sont tenus par `tests/page.rs`, la
 décision de focus du dialogue par `tests/dialog.rs`.
 
 ## Ce que les vérifications ont trouvé, et ce qui a été corrigé (12/12/2026)

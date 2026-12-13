@@ -101,3 +101,45 @@ fn the_superuser_is_offered_every_screen_once_and_no_group_is_empty() {
 fn the_audit_reader_is_offered_the_audit_log_alone() {
     assert_eq!(routes(Some(Role::AuditReader)), vec![Route::AuditLog {}]);
 }
+
+/// The menu's search: a filter on the entries offered, accents and case folded, never an empty group shown.
+#[test]
+fn the_search_filters_the_entries_offered_and_folds_accents_and_case() {
+    use vectispire_ui::menu::search;
+    let all = menu(Lang::Fr, Some(Role::Admin));
+    assert_eq!(search(all.clone(), Lang::Fr, "  "), all);
+    for query in ["sécurité", "SECURITE", "securite"] {
+        let found = search(all.clone(), Lang::Fr, query);
+        let routes: Vec<Route> = found
+            .iter()
+            .flat_map(|g| g.entries.iter().map(|(r, _)| r.clone()))
+            .collect();
+        assert!(routes.contains(&Route::Security {}), "{query}: {routes:?}");
+        assert!(!routes.contains(&Route::Issues {}), "{query}");
+        assert!(found.iter().all(|g| !g.entries.is_empty()));
+    }
+    // A group's heading matched: the whole group, as the role is offered it.
+    let administration = search(all.clone(), Lang::En, "administration");
+    let offered = all
+        .iter()
+        .find(|g| g.heading == vectispire_ui::i18n::shell::Words::GroupAdministration)
+        .map(|g| g.entries.len());
+    assert_eq!(administration.first().map(|g| g.entries.len()), offered);
+    assert!(search(all, Lang::En, "no such screen").is_empty());
+}
+
+/// The search reaches no screen the menu did not offer the role: it filters, it does not look elsewhere.
+#[test]
+fn the_search_offers_nothing_the_role_was_not_offered() {
+    use vectispire_ui::menu::search;
+    for role in ROLES {
+        let offered = routes(Some(role));
+        for query in ["a", "e", "users", "audit", "clés"] {
+            for group in search(menu(Lang::En, Some(role)), Lang::En, query) {
+                for (route, _) in group.entries {
+                    assert!(offered.contains(&route), "{role:?} {query}: {route}");
+                }
+            }
+        }
+    }
+}

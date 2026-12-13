@@ -4,7 +4,8 @@ use crate::api::Api;
 use crate::i18n::access::AccessWords;
 use crate::i18n::shell::Words as ShellWords;
 use crate::i18n::{Lang, Text};
-use crate::menu::menu;
+use crate::icons::{Glyph, Icon};
+use crate::menu::{menu, search};
 use crate::page::{self, Place};
 use crate::pages::{
     Accounts, Agents, ApiKeys, AuditLog, ChangePassword, Containers, Credentials, Dashboard,
@@ -30,7 +31,7 @@ use crate::pages::{TriageRuleDetail, TriageRules};
 use crate::session::{
     Bearer, NoticeSignal, Session, SessionEnd, SessionSignal, use_notice, use_session,
 };
-use crate::theme::{self, Theme};
+use crate::theme::{self, Accent, Theme};
 use dioxus::prelude::*;
 
 #[derive(Clone, Debug, PartialEq, Routable)]
@@ -159,10 +160,16 @@ pub fn App() -> Element {
     use_effect(move || page::set_lang(lang()));
     // The one client, which signs out the session the server stopped accepting — every screen's calls.
     use_context_provider(|| Api::ending(SessionEnd::new(session, notice)));
-    // The theme this browser remembers, applied once at the start; the button changes it from there.
+    // The theme and the accent this browser remembers, applied once at the start; the preferences change them
+    // from there.
     use_context_provider(|| {
         let remembered = theme::remembered();
         theme::apply(remembered);
+        Signal::new(remembered)
+    });
+    use_context_provider(|| {
+        let remembered = theme::remembered_accent();
+        theme::apply_accent(remembered);
         Signal::new(remembered)
     });
     rsx! { Router::<Route> {} }
@@ -173,28 +180,112 @@ pub fn use_lang() -> Signal<Lang> {
     use_context::<Signal<Lang>>()
 }
 
-/// The language and the theme, on the top bar and on the sign-in.
-#[component]
-fn Preferences() -> Element {
-    let mut lang = use_lang();
-    let mut chosen = use_context::<Signal<Theme>>();
-    let l = lang();
-    let current = chosen();
-    let label = match current {
+/// The theme's name, as its segment says it.
+const fn theme_word(theme: Theme) -> ShellWords {
+    match theme {
         Theme::System => ShellWords::ThemeSystem,
         Theme::Light => ShellWords::ThemeLight,
         Theme::Dark => ShellWords::ThemeDark,
     }
-    .get(l);
+}
+
+const fn theme_glyph(theme: Theme) -> Glyph {
+    match theme {
+        Theme::System => Glyph::Monitor,
+        Theme::Light => Glyph::Sun,
+        Theme::Dark => Glyph::Moon,
+    }
+}
+
+/// The accent's name, in the reader's language.
+#[must_use]
+pub const fn accent_word(accent: Accent) -> ShellWords {
+    match accent {
+        Accent::Indigo => ShellWords::AccentIndigo,
+        Accent::Azur => ShellWords::AccentAzur,
+        Accent::Teal => ShellWords::AccentTeal,
+        Accent::Violet => ShellWords::AccentViolet,
+        Accent::Graphite => ShellWords::AccentGraphite,
+    }
+}
+
+/// The class of an accent's swatch in the picker: each one shows its own colour, whichever is chosen.
+const fn swatch(accent: Accent) -> &'static str {
+    match accent {
+        Accent::Indigo => "swatch swatch-indigo",
+        Accent::Azur => "swatch swatch-azur",
+        Accent::Teal => "swatch swatch-teal",
+        Accent::Violet => "swatch swatch-violet",
+        Accent::Graphite => "swatch swatch-graphite",
+    }
+}
+
+/// The language, the theme and the accent, on the top bar and on the sign-in.
+///
+/// **The theme is three buttons, each pressed or not**, rather than one that went round the three: a reader saw
+/// only the current choice and had to press to learn the next. A group of `aria-pressed` buttons says all three
+/// and which is on — three Tab stops, the cost accepted for a control every screen reader announces the same way.
+/// **The accent is a disclosure** (`aria-expanded`) opening a list of five pressed-or-not buttons: Escape closes
+/// it and gives the focus back to its button, as the phone's menu does.
+#[component]
+fn Preferences() -> Element {
+    let mut lang = use_lang();
+    let mut chosen = use_context::<Signal<Theme>>();
+    let mut accent = use_context::<Signal<Accent>>();
+    let mut picking = use_signal(|| false);
+    let l = lang();
+    let current = chosen();
+    let tint = accent();
     rsx! {
         div { class: "preferences",
-            button { r#type: "button", class: "secondary", aria_label: label, title: label,
-                onclick: move |_| {
-                    let next = current.next();
-                    theme::apply(next);
-                    chosen.set(next);
+            div { class: "segmented", role: "group", aria_label: ShellWords::Theme.get(l),
+                for option in Theme::ALL {
+                    button { key: "{option:?}", r#type: "button",
+                        aria_pressed: if option == current { "true" } else { "false" },
+                        aria_label: theme_word(option).get(l), title: theme_word(option).get(l),
+                        onclick: move |_| {
+                            theme::apply(option);
+                            chosen.set(option);
+                        },
+                        Icon { glyph: theme_glyph(option) }
+                    }
+                }
+            }
+            div { class: "accent-picker",
+                onkeydown: move |event| {
+                    if picking() && event.key() == Key::Escape {
+                        picking.set(false);
+                        page::focus_selector("button.accent-toggle");
+                    }
                 },
-                span { aria_hidden: "true", {current.glyph()} }
+                // The name said starts with what the button shows (WCAG 2.5.3), the purpose after it.
+                button { r#type: "button", class: "accent-toggle secondary",
+                    aria_expanded: if picking() { "true" } else { "false" }, aria_controls: "accent-list",
+                    title: ShellWords::Accent.get(l),
+                    onclick: move |_| picking.set(!picking()),
+                    span { class: "swatch swatch-current", aria_hidden: "true" }
+                    span { class: "accent-name", {accent_word(tint).get(l)} }
+                    span { class: "visually-hidden", {format!(" — {}", ShellWords::Accent.get(l))} }
+                }
+                if picking() {
+                    div { id: "accent-list", class: "accent-list", role: "group", aria_label: ShellWords::Accent.get(l),
+                        p { class: "accent-list-heading", aria_hidden: "true", {ShellWords::Accent.get(l)} }
+                        for option in Accent::ALL {
+                            button { key: "{option:?}", r#type: "button",
+                                aria_pressed: if option == tint { "true" } else { "false" },
+                                onclick: move |_| {
+                                    theme::apply_accent(option);
+                                    accent.set(option);
+                                    picking.set(false);
+                                    page::focus_selector("button.accent-toggle");
+                                },
+                                span { class: swatch(option), aria_hidden: "true" }
+                                span { {accent_word(option).get(l)} }
+                                if option == tint { Icon { glyph: Glyph::Check, class: "check" } }
+                            }
+                        }
+                    }
+                }
             }
             // The name a screen reader says starts with what is written on the button (WCAG 2.5.3: "FR" said
             // by voice control finds it), the other language's code in that language, the purpose after it in
@@ -235,6 +326,10 @@ fn Shell() -> Element {
     let api = use_context::<Api>();
     // The phone's menu: closed until its button opens it, closed again by the choice of a screen.
     let mut open = use_signal(|| false);
+    // The menu's search, and the groups the reader folded — kept for the session's life, not stored: a folded
+    // group is a moment's tidiness, not a preference worth keeping in the browser.
+    let mut query = use_signal(String::new);
+    let mut collapsed = use_signal(std::collections::BTreeSet::<String>::new);
     let current = session.read().clone();
     // The page's title, and the screen change said aloud: hooks, so before any early return below.
     let place = match &current {
@@ -299,6 +394,21 @@ fn Shell() -> Element {
         });
     };
     let groups = menu(l, Some(signed_in.role()));
+    // Where the reader is, said on the top bar: the menu's group, then the screen.
+    let crumb = groups.iter().find_map(|group| {
+        group
+            .entries
+            .iter()
+            .find(|(entry, _)| *entry == route)
+            .map(|(_, name)| (group.heading.get(l), *name))
+    });
+    let searching = !query().trim().is_empty();
+    let shown = search(groups, l, &query());
+    let first_match = shown
+        .first()
+        .and_then(|group| group.entries.first())
+        .map(|(route, _)| route.clone());
+    let nothing = shown.is_empty();
     // The audit reader's screens: the trail and its own account. Any other address — the dashboard it lands
     // on, a link followed — shows the trail instead of a screen whose every call would answer "no such route".
     let confined = signed_in.role().is_confined_to_audit_log()
@@ -334,6 +444,13 @@ fn Shell() -> Element {
                     span { class: "brand-mark", aria_hidden: "true", "V" }
                     BrandName { name: brand }
                 }
+                if let Some((heading, name)) = crumb {
+                    p { class: "crumb",
+                        span { class: "crumb-group", "{heading}" }
+                        span { aria_hidden: "true", " \u{203A} " }
+                        span { class: "crumb-here", "{name}" }
+                    }
+                }
                 span { class: "spacer" }
                 Preferences {}
                 // The visible name first, the link's purpose after it (WCAG 2.5.3, label in name).
@@ -343,16 +460,47 @@ fn Shell() -> Element {
                 button { r#type: "button", class: "secondary", onclick: sign_out, {Text::TopbarSignOut.get(l)} }
             }
             nav { id: "menu", class: if open() { "menu open" } else { "menu" }, aria_label: ShellWords::Menu.get(l),
-                onclick: move |_| open.set(false),
-                for group in groups {
-                    div { key: "{group.heading:?}", class: "menu-group",
-                        p { class: "menu-heading", {group.heading.get(l)} }
-                        ul {
-                            for (route, name) in group.entries {
-                                li { key: "{route}", Link { to: route, active_class: "active", "{name}" } }
+                // "Search or go to…": a filter on the menu's own entries, Enter opening the first one left.
+                div { class: "menu-search",
+                    label { r#for: "menu-search", class: "visually-hidden", {ShellWords::MenuFilterLabel.get(l)} }
+                    Icon { glyph: Glyph::Search }
+                    input { id: "menu-search", r#type: "search", autocomplete: "off", spellcheck: "false",
+                        placeholder: ShellWords::MenuFilter.get(l), value: "{query}",
+                        aria_controls: "menu-groups",
+                        oninput: move |event| query.set(event.value()),
+                        onkeydown: move |event| {
+                            if event.key() == Key::Enter {
+                                if let Some(first) = first_match.clone() {
+                                    query.set(String::new());
+                                    open.set(false);
+                                    navigator().push(first);
+                                }
+                            } else if event.key() == Key::Escape && !query().is_empty() {
+                                // Escape empties the search first; pressed again, it reaches the phone's menu.
+                                event.stop_propagation();
+                                query.set(String::new());
                             }
+                        },
+                    }
+                }
+                div { id: "menu-groups",
+                    for group in shown {
+                        MenuSection { key: "{group.heading:?}",
+                            collapsed: collapsed().contains(&format!("{:?}", group.heading)),
+                            group, lang: l, searching,
+                            on_toggle: move |heading: String| {
+                                let mut set = collapsed();
+                                if !set.remove(&heading) {
+                                    set.insert(heading);
+                                }
+                                collapsed.set(set);
+                            },
+                            on_choose: move |()| open.set(false),
                         }
                     }
+                }
+                if nothing {
+                    p { class: "menu-empty", role: "status", {ShellWords::MenuNoMatch.get(l)} }
                 }
             }
             // Under the phone's open menu the content is covered: out of the keyboard's and the screen reader's
@@ -361,6 +509,43 @@ fn Shell() -> Element {
                 if confined { AuditLog {} } else { Outlet::<Route> {} }
             }
             Footer { token: Bearer::Session(signed_in.token.clone()) }
+        }
+    }
+}
+
+/// One group of the menu: its heading a button that folds it (`aria-expanded`), its entries under it. While the
+/// reader searches, every group left is shown open — a match hidden in a folded group would be no match at all.
+#[component]
+fn MenuSection(
+    group: crate::menu::MenuGroup,
+    lang: Lang,
+    searching: bool,
+    collapsed: bool,
+    on_toggle: EventHandler<String>,
+    on_choose: EventHandler<()>,
+) -> Element {
+    let heading = format!("{:?}", group.heading);
+    let id = format!("menu-{}", heading.to_lowercase());
+    let expanded = searching || !collapsed;
+    let glyph = group.glyph();
+    rsx! {
+        div { class: "menu-group",
+            button { r#type: "button", class: "menu-heading",
+                aria_expanded: if expanded { "true" } else { "false" }, aria_controls: "{id}",
+                disabled: searching,
+                // Folding a group is not a choice of screen: only an entry's click closes the phone's menu.
+                onclick: move |_| on_toggle.call(heading.clone()),
+                Icon { glyph }
+                span { class: "menu-heading-word", {group.heading.get(lang)} }
+                Icon { glyph: Glyph::Chevron, class: "chevron" }
+            }
+            ul { id: "{id}", hidden: !expanded,
+                for (route, name) in group.entries {
+                    li { key: "{route}", onclick: move |_| on_choose.call(()),
+                        Link { to: route, active_class: "active", "{name}" }
+                    }
+                }
+            }
         }
     }
 }

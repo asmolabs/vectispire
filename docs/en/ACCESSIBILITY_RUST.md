@@ -35,12 +35,18 @@ shrink. **It is empty.**
 
 **The keyboard** (`e2e/tests/keyboard.spec.ts`) — what axe cannot see, every step by the keyboard alone:
 
-- the sign-in's Tab order (theme, language, user name, password, the button), Shift+Tab back, the form sent with
-  Enter; the second step's field takes the focus when the password form gives way to it;
+- the sign-in's Tab order (the theme's three buttons — System, Light, Dark —, the accent, the language, user name,
+  password, the button), the form sent with Enter; the second step's field takes the focus when the password form
+  gives way to it;
+- the theme chosen by the keyboard says it is pressed (`aria-pressed`) and pins the page (`data-theme`); the
+  accent's list opens with Enter, a choice applies it (`data-accent`) and gives the focus back to its button, and
+  Escape closes the list with the focus on that button;
 - `<html lang>` and the document's title, on the sign-in and after it; the title follows the language;
 - the first Tab offers the "skip to content" link, visible; Enter puts the focus on the content;
 - a screen chosen in the menu: the title names it, the focus moves to the new content, a polite live region
   announces it, the menu marks it `aria-current="page"`;
+- "Search or go to…": what is typed narrows the menu to the matching entries, Enter opens the first one, and the
+  focus goes to the new content as for any screen change;
 - a confirmation dialog opened with Enter: the focus is inside, Tab and Shift+Tab go round inside it and never
   onto the page behind, Escape closes it and gives the focus back to the button that opened it;
 - at a phone's width, the menu opens from its button, the content under it is out of Tab's reach while it is
@@ -51,8 +57,11 @@ Without these the suite fails: run against the interface as it was before (12/12
 hidden under the phone's menu.
 
 **Contrast** is measured separately, without a browser: `crates/vectispire-ui/tests/contrast.rs` computes the
-WCAG ratio of every colour pair the stylesheet puts together, in both themes (4.5:1 for text, 3:1 for
-boundaries, the focus ring and charts). The page titles are held by `tests/page.rs`, the dialog's focus decision
+WCAG ratio of every colour pair the stylesheet puts together, in both themes **and for each of the five accents**
+(4.5:1 for text, 3:1 for boundaries, the focus ring, a chart's marks and the accent picker's swatches). The accents
+are a closed list for that reason: a colour is offered only once all its pairs pass. Motion — a screen's cascade,
+a card's lift, a chart drawn once, a dialog coming in — stops under `prefers-reduced-motion`, which the axe run
+emulates, and carries no information of its own. The page titles are held by `tests/page.rs`, the dialog's focus decision
 by `tests/dialog.rs`.
 
 ## What the checks found, and what was fixed (12/12/2026)

@@ -1,4 +1,4 @@
-//! The shell's own words — the menu's groups, the theme, the phone's menu button, the skip link — in English
+//! The shell's own words — the menu's groups and its search, the theme and the accent, the phone's menu button, the skip link — in English
 //! and in French. New with the Rust interface (Angular's shell had a flat menu and no theme): **each word is
 //! written with both languages or not at all.**
 
@@ -15,9 +15,19 @@ words! {
         GroupCompliance => "Compliance", "Conformité";
         GroupConfiguration => "Configuration", "Configuration";
         GroupAdministration => "Administration", "Administration";
-        ThemeSystem => "Theme: as the system (change)", "Thème : celui du système (changer)";
-        ThemeLight => "Theme: light (change)", "Thème : clair (changer)";
-        ThemeDark => "Theme: dark (change)", "Thème : sombre (changer)";
+        Theme => "Theme", "Thème";
+        ThemeSystem => "System theme", "Thème du système";
+        ThemeLight => "Light theme", "Thème clair";
+        ThemeDark => "Dark theme", "Thème sombre";
+        Accent => "Accent colour", "Couleur d'accent";
+        AccentIndigo => "Indigo", "Indigo";
+        AccentAzur => "Azure", "Azur";
+        AccentTeal => "Teal", "Sarcelle";
+        AccentViolet => "Violet", "Violet";
+        AccentGraphite => "Graphite", "Graphite";
+        MenuFilter => "Search or go to…", "Rechercher ou aller à…";
+        MenuFilterLabel => "Search the menu", "Rechercher dans le menu";
+        MenuNoMatch => "No screen matches.", "Aucun écran ne correspond.";
         Loading => "Loading…", "Chargement…";
         Retry => "Try again", "Réessayer";
         FooterVersion => "Version", "Version";

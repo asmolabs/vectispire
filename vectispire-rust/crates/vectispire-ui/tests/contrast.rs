@@ -10,10 +10,16 @@
 //! has to appear in a pair or in [`DECORATIVE`] with its reason — a new token in neither fails
 //! `every_colour_token_is_measured_or_declared_decorative`, so a colour cannot enter the design unmeasured.
 //!
+//! **Every accent, in both themes.** The accent is a closed list (`theme::Accent::ALL`); each one declares its
+//! light and dark values as `--accent-*-light` / `--accent-*-dark` sources the theme blocks pick from with
+//! `var()`. The test resolves those references as the browser does and measures every pair ten times — five accents,
+//! two themes — so that an accent cannot be offered before all of its pairs pass.
+//!
 //! No pair takes the large-text allowance (3:1 for 24px, or 18.66px bold): every text pair is held at 4.5:1, so
 //! a token chosen for a heading stays readable when it is used for a sentence.
 
 use std::collections::BTreeMap;
+use vectispire_ui::theme::Accent;
 
 const CSS: &str = include_str!("../public/vectispire.css");
 
@@ -261,6 +267,115 @@ const PAIRS: &[(&str, &str, Use, &str)] = &[
     ("warning-line", "warning-soft", Use::Ui, "p.warning's edge"),
     ("success-line", "success-soft", Use::Ui, "p.ok's edge"),
     ("info-line", "info-soft", Use::Ui, "div.notice's edge"),
+    // A severity's or a state's mark: a chart's segment, a status dot, a bar — on its card, or on the track of a
+    // bar or a ring (`--surface-2`). Its word or its number is always beside it.
+    (
+        "mark-critical",
+        "surface",
+        Use::Ui,
+        "the severity ring, a bar",
+    ),
+    ("mark-high", "surface", Use::Ui, "the severity ring, a bar"),
+    (
+        "mark-medium",
+        "surface",
+        Use::Ui,
+        "the severity ring, a bar",
+    ),
+    (
+        "mark-low",
+        "surface",
+        Use::Ui,
+        "the severity ring, a bar, a running dot",
+    ),
+    (
+        "mark-ok",
+        "surface",
+        Use::Ui,
+        "a completed dot, the resolved line",
+    ),
+    ("mark-critical", "surface-2", Use::Ui, "a bar on its track"),
+    ("mark-high", "surface-2", Use::Ui, "a bar on its track"),
+    ("mark-medium", "surface-2", Use::Ui, "a bar on its track"),
+    ("mark-low", "surface-2", Use::Ui, "a bar on its track"),
+    (
+        "mark-ok",
+        "surface-2",
+        Use::Ui,
+        "a deadline's bar on its track",
+    ),
+    (
+        "chart-line",
+        "surface",
+        Use::Ui,
+        "a sparkline, the backlog's line",
+    ),
+    // The accent's hover and soft states, wherever an action sits.
+    (
+        "accent-hover",
+        "surface-2",
+        Use::Text,
+        "a:hover in a card's list",
+    ),
+    (
+        "accent",
+        "bg",
+        Use::Ui,
+        "the selected segment's edge, a chip's border",
+    ),
+    (
+        "text",
+        "accent-soft",
+        Use::Text,
+        "::selection, a selected row",
+    ),
+    (
+        "text-muted",
+        "accent-soft",
+        Use::Text,
+        "a selected row's second line",
+    ),
+    // The accent picker's swatches, on its panel and on its hovered or chosen line: each beside its name.
+    ("swatch-indigo", "surface", Use::Ui, ".accent-list .swatch"),
+    ("swatch-azur", "surface", Use::Ui, ".accent-list .swatch"),
+    ("swatch-teal", "surface", Use::Ui, ".accent-list .swatch"),
+    ("swatch-violet", "surface", Use::Ui, ".accent-list .swatch"),
+    (
+        "swatch-graphite",
+        "surface",
+        Use::Ui,
+        ".accent-list .swatch",
+    ),
+    (
+        "swatch-indigo",
+        "surface-2",
+        Use::Ui,
+        "the chosen accent's line",
+    ),
+    (
+        "swatch-azur",
+        "surface-2",
+        Use::Ui,
+        "the chosen accent's line",
+    ),
+    (
+        "swatch-teal",
+        "surface-2",
+        Use::Ui,
+        "the chosen accent's line",
+    ),
+    (
+        "swatch-violet",
+        "surface-2",
+        Use::Ui,
+        "the chosen accent's line",
+    ),
+    (
+        "swatch-graphite",
+        "surface-2",
+        Use::Ui,
+        "the chosen accent's line",
+    ),
 ];
 
 /// Colour tokens measured in no pair, with the reason they owe no ratio.
@@ -270,7 +385,8 @@ const DECORATIVE: &[(&str, &str)] = &[(
      nothing of a line that is not needed to understand the content)",
 )];
 
-/// The colour tokens (`--name: #rrggbb;`) of the first block opened by `header`.
+/// The colour tokens of the first block opened by `header`: `--name: #rrggbb;`, or `--name: var(--other);` kept
+/// as the reference, resolved by [`resolve`].
 fn tokens(header: &str) -> BTreeMap<String, String> {
     let start = CSS
         .find(header)
@@ -281,21 +397,72 @@ fn tokens(header: &str) -> BTreeMap<String, String> {
         .filter_map(|line| {
             let (name, value) = line.trim().strip_prefix("--")?.split_once(':')?;
             let value = value.trim().strip_suffix(';')?.trim();
-            (value.len() == 7 && value.starts_with('#'))
-                .then(|| (name.to_owned(), value.to_owned()))
+            let colour = value.len() == 7 && value.starts_with('#');
+            let reference = value.starts_with("var(--") && value.ends_with(')');
+            (colour || reference).then(|| (name.to_owned(), value.to_owned()))
         })
         .collect()
 }
 
-fn light() -> BTreeMap<String, String> {
-    tokens(":root {")
+/// Every `var(--x)` replaced by what `--x` computes, as the browser does on `<html>`; a reference to nothing, or a
+/// cycle, fails.
+fn resolve(mut theme: BTreeMap<String, String>) -> BTreeMap<String, String> {
+    for _ in 0..8 {
+        let snapshot = theme.clone();
+        for value in theme.values_mut() {
+            if let Some(name) = value
+                .strip_prefix("var(--")
+                .and_then(|v| v.strip_suffix(')'))
+            {
+                *value = snapshot
+                    .get(name)
+                    .unwrap_or_else(|| panic!("var(--{name}) names no token"))
+                    .clone();
+            }
+        }
+    }
+    for (name, value) in &theme {
+        assert!(
+            value.starts_with('#'),
+            "--{name}: {value} never resolves to a colour"
+        );
+    }
+    theme
 }
 
-/// The light tokens with the pinned dark theme's laid over them — what `data-theme="dark"` computes.
-fn dark() -> BTreeMap<String, String> {
-    let mut theme = light();
+/// The `data-accent` block of `accent`, empty for the default, which `:root` describes.
+fn accent_block(accent: Accent) -> BTreeMap<String, String> {
+    accent.stored().map_or_else(BTreeMap::new, |name| {
+        tokens(&format!(":root[data-accent=\"{name}\"] {{"))
+    })
+}
+
+/// What `<html>` computes with `accent` and the light theme.
+fn light_with(accent: Accent) -> BTreeMap<String, String> {
+    let mut theme = tokens(":root {");
+    theme.extend(accent_block(accent));
+    resolve(theme)
+}
+
+/// The light tokens, the accent's, then the pinned dark theme's — what `data-theme="dark"` computes.
+fn dark_with(accent: Accent) -> BTreeMap<String, String> {
+    let mut theme = tokens(":root {");
+    theme.extend(accent_block(accent));
     theme.extend(tokens(":root[data-theme=\"dark\"] {"));
-    theme
+    resolve(theme)
+}
+
+fn light() -> BTreeMap<String, String> {
+    light_with(Accent::default())
+}
+
+fn dark() -> BTreeMap<String, String> {
+    dark_with(Accent::default())
+}
+
+/// An accent's own sources: measured through the names the theme gives them (`--accent`, …), not by their own.
+fn is_accent_source(name: &str) -> bool {
+    name.starts_with("accent") && (name.ends_with("-light") || name.ends_with("-dark"))
 }
 
 /// WCAG 2.x relative luminance of `#rrggbb`.
@@ -358,13 +525,55 @@ fn assert_aa(name: &str, theme: &BTreeMap<String, String>) {
 }
 
 #[test]
-fn the_light_theme_meets_aa_on_every_pair() {
-    assert_aa("light", &light());
+fn the_light_theme_meets_aa_on_every_pair_with_every_accent() {
+    for accent in Accent::ALL {
+        assert_aa(&format!("light, {accent:?}"), &light_with(accent));
+    }
 }
 
 #[test]
-fn the_dark_theme_meets_aa_on_every_pair() {
-    assert_aa("dark", &dark());
+fn the_dark_theme_meets_aa_on_every_pair_with_every_accent() {
+    for accent in Accent::ALL {
+        assert_aa(&format!("dark, {accent:?}"), &dark_with(accent));
+    }
+}
+
+/// Every accent but the default has its block, and every block replaces the same eight sources — one forgotten
+/// would leave that accent's dark theme, say, on indigo's value without any pair noticing.
+#[test]
+fn every_accent_declares_both_themes_in_full() {
+    let sources: Vec<String> = tokens(":root {")
+        .into_keys()
+        .filter(|name| is_accent_source(name))
+        .collect();
+    assert_eq!(sources.len(), 8, "{sources:?}");
+    for accent in Accent::ALL.into_iter().filter(|a| a.stored().is_some()) {
+        let block = accent_block(accent);
+        let declared: Vec<String> = block.keys().cloned().collect();
+        assert_eq!(declared, sources, "{accent:?}");
+        assert!(block.values().all(|v| v.starts_with('#')), "{accent:?}");
+    }
+    // Each swatch shows its accent's own colour, in each theme.
+    for accent in Accent::ALL {
+        let name = accent.stored().unwrap_or("indigo");
+        for (theme, side) in [(light_with(accent), "light"), (dark_with(accent), "dark")] {
+            let (default_light, default_dark) = (light(), dark());
+            let swatch = if side == "light" {
+                &default_light
+            } else {
+                &default_dark
+            };
+            assert_eq!(
+                swatch.get(&format!("swatch-{name}")),
+                theme.get("accent"),
+                "--swatch-{name} is not {name}'s {side} accent"
+            );
+        }
+    }
+    // The stylesheet offers no accent the interface does not: a block nothing can select is a colour unmeasured
+    // by anything but this test, and one the picker cannot reach.
+    let blocks = CSS.matches(":root[data-accent=").count();
+    assert_eq!(blocks, Accent::ALL.len() - 1);
 }
 
 /// The dark theme is written twice — once for the system's preference, once pinned — and a token changed in one
@@ -383,7 +592,7 @@ fn the_dark_theme_is_the_same_whether_the_system_or_the_reader_chose_it() {
 #[test]
 fn every_colour_token_is_measured_or_declared_decorative() {
     for theme in [light(), dark()] {
-        for name in theme.keys() {
+        for name in theme.keys().filter(|name| !is_accent_source(name)) {
             let measured = PAIRS.iter().any(|(fg, bg, _, _)| fg == name || bg == name);
             let decorative = DECORATIVE.iter().any(|(token, _)| token == name);
             assert!(
