@@ -4,6 +4,7 @@
 //! map: a screen that answers 403 to every role a menu offers it to is noise, so the governance and the
 //! administration screens are offered by `Role`'s own methods, never by a list of role names.
 
+use crate::api::BacklogFilter;
 use crate::app::Route;
 use crate::i18n::checklists::Words as ChecklistWords;
 use crate::i18n::configuration::Words as ConfigurationWords;
@@ -113,7 +114,10 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
         MenuGroup {
             heading: Words::GroupFindings,
             entries: vec![
-                (Route::Issues {}, Text::MenuIssues.get(l)),
+                (
+                    Route::issues(BacklogFilter::default()),
+                    Text::MenuIssues.get(l),
+                ),
                 (
                     Route::Exceptions {},
                     ExplorationWords::MenuExceptions.get(l),

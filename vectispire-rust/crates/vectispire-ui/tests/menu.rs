@@ -1,6 +1,7 @@
 //! The menu by role (`vectispire_ui::menu`): what each role is offered, read from the data the shell draws.
 
 use vectispire_domain::role::Role;
+use vectispire_ui::api::BacklogFilter;
 use vectispire_ui::app::Route;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::menu::menu;
@@ -36,7 +37,10 @@ fn an_ordinary_account_is_offered_neither_governance_nor_administration() {
     ] {
         assert!(!offered.contains(&withheld), "{withheld} offered to a user");
     }
-    assert!(offered.contains(&Route::Issues {}) && offered.contains(&Route::Dashboard {}));
+    assert!(
+        offered.contains(&Route::issues(BacklogFilter::default()))
+            && offered.contains(&Route::Dashboard {})
+    );
     // An unknown role is offered what every account reads, nothing more.
     assert_eq!(routes(None), offered);
 }
@@ -115,7 +119,10 @@ fn the_search_filters_the_entries_offered_and_folds_accents_and_case() {
             .flat_map(|g| g.entries.iter().map(|(r, _)| r.clone()))
             .collect();
         assert!(routes.contains(&Route::Security {}), "{query}: {routes:?}");
-        assert!(!routes.contains(&Route::Issues {}), "{query}");
+        assert!(
+            !routes.contains(&Route::issues(BacklogFilter::default())),
+            "{query}"
+        );
         assert!(found.iter().all(|g| !g.entries.is_empty()));
     }
     // A group's heading matched: the whole group, as the role is offered it.

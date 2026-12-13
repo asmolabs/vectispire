@@ -48,7 +48,8 @@ pub fn screen_name(lang: Lang, place: &Place<'_>) -> String {
     if let Some(name) = menu(l, Some(Role::Admin))
         .into_iter()
         .flat_map(|group| group.entries)
-        .find_map(|(entry, name)| (entry == *route).then_some(name))
+        // The screen, its filters aside: the backlog narrowed by a link is still the backlog.
+        .find_map(|(entry, name)| (entry.screen() == route.screen()).then_some(name))
     {
         return name.to_owned();
     }

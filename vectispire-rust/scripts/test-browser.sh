@@ -10,7 +10,7 @@
 # - starts MySQL 9.4 (the pin test-databases.sh and test-image.sh use) in a container of its own;
 # - starts the control plane on this machine with VECTISPIRE_UI_DIR, and waits for `/actuator/health`;
 # - names the installation `CloudSecElection`, a name whose case the header must keep;
-# - seeds what the screens need to show more than an empty state — a repository and one open issue, two projects
+# - seeds what the screens need to show more than an empty state — a repository and two open issues, two projects
 #   and an account to grant them to — straight into the database: an issue only exists after a scan or an
 #   import, and both need scanners or an antivirus that have nothing to do with what is examined here;
 # - runs the Playwright suite in Playwright's own image, by digest (the browsers inside it are the ones its
@@ -104,7 +104,7 @@ until curl -sf "http://127.0.0.1:$port/actuator/health" 2> /dev/null | grep -q '
   sleep 2
 done
 
-# One repository and one open issue on it, critical and on the KEV list: the backlog, the dashboard's counts and
+# One repository and two open issues on it, one critical and on the KEV list, one high: the backlog, the dashboard's counts and
 # the issue's screen then draw their tables, badges and facts rather than their empty states.
 docker exec -i -e MYSQL_PWD=rust-browser-test "$db" mysql -uvectispire -h127.0.0.1 vectispire <<'SQL'
 INSERT INTO t_repository (url, branch, name) VALUES ('https://git.example.test/shop/checkout.git', 'main', 'checkout');
@@ -113,6 +113,15 @@ INSERT INTO t_issue (repo_id, fingerprint, type, identifier, package_name, packa
 VALUES (LAST_INSERT_ID(), SHA2('wcag-seed-1', 256), 'vulnerability', 'CVE-2026-0001', 'left-pad', '1.0.0',
         'pkg:npm/left-pad@1.0.0', 'grype', 'Critical', b'1', 9.8, 'fixed', '1.0.1',
         'A seeded issue for the accessibility suite.', NOW(6), NOW(6));
+-- A second, high and not exploited: the dashboard's "high" figure opens the list of it alone (backlog-links.spec.ts).
+-- Its severity spelt as the backlog writes it, in lower case: the dashboard's grouped count reads the wire name
+-- exactly and leaves a `High` out, which the list's `severity = ?` would still match under MySQL's collation.
+INSERT INTO t_issue (repo_id, fingerprint, type, identifier, package_name, package_version, purl, source, severity,
+                     is_kev, cvss_score, fix_state, fix_versions, description, first_seen_at, last_seen_at)
+SELECT repo_id, SHA2('wcag-seed-2', 256), 'vulnerability', 'CVE-2026-0002', 'right-pad', '2.0.0',
+       'pkg:npm/right-pad@2.0.0', 'grype', 'high', b'0', 7.5, 'fixed', '2.0.1',
+       'A second seeded issue, of another severity.', NOW(6), NOW(6)
+FROM t_issue WHERE identifier = 'CVE-2026-0001';
 -- Two projects to grant and an account to grant them to: the users screen's visibility panel offers every
 -- project by name, and a case ticks one and saves it (Java 5b085ff99: none could be ticked there).
 INSERT INTO t_solution (name, created_at) VALUES ('Payments', NOW(6));

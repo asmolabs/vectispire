@@ -113,7 +113,17 @@ fn the_tree_says_a_partial_project_is_partial_and_offers_changes_to_an_administr
         en.contains("Partially visible: 1 repositories and 1 images you can see"),
         "{en}"
     );
-    assert!(en.contains("Critical 1 · Medium 2"), "{en}");
+    // Each figure opens the list it counts: that severity in that solution or project, settled triage left out.
+    assert!(
+        en.contains(r#"<a href="/issues?solution_id=1&#38;severity=critical&#38;unsettled=true">Critical 1<span class="visually-hidden"> — open issues of Shop</span></a></span><span> · <a href="/issues?solution_id=1&#38;severity=medium&#38;unsettled=true""#),
+        "{en}"
+    );
+    assert!(
+        en.contains(r#"href="/issues?project_id=11&#38;severity=critical&#38;unsettled=true""#),
+        "{en}"
+    );
+    // A target of the tree opens its own backlog.
+    assert!(en.contains(r#"href="/issues?repository_id="#), "{en}");
     assert!(en.contains("Languages: java"), "{en}");
     // A reader is offered nothing to change.
     assert!(

@@ -8,6 +8,7 @@ mod agents;
 mod api_keys;
 mod audit_log;
 mod auth;
+mod backlog_url;
 mod checklist_templates;
 mod compliance;
 mod compliance_history;
@@ -58,6 +59,10 @@ pub use auth::{
     Arrival, ChangePassword, Login, LoginLanding, ProviderChoice, SecondStep, SecondStepForm,
     SessionNoticeLine, SignOnOutcome, password_offered, provider_start, refusal_words,
     second_step_refusal,
+};
+pub use backlog_url::{
+    BacklogLink, address, backlog_address, iso_day, owasp_category, severity_filter, sunday_of,
+    target_filter,
 };
 pub use checklist_templates::{
     Act, ChecklistTemplates, EvidenceEdit, ItemsTable, LayoutDraft, LayoutProblem, PairingTable,

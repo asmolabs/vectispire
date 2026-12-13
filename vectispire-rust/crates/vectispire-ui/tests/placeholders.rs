@@ -48,6 +48,11 @@ fn every_template() -> Vec<(&'static str, String, &'static str, &'static str)> {
         i18n::integrations::Words::get,
     ));
     all.extend(words(
+        "FilterWords",
+        i18n::issue_filters::FilterWords::ALL,
+        i18n::issue_filters::FilterWords::get,
+    ));
+    all.extend(words(
         "Words",
         i18n::owasp::Words::ALL,
         i18n::owasp::Words::get,

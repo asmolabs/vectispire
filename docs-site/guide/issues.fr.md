@@ -155,27 +155,55 @@ filtre pas par motif de chemin. Le formulaire de proposition est sur l'écran de
   liste vide, exactement comme un projet qui n'existe pas. Les pastilles de l'arborescence comptent
   sans le triage réglé ; ajoutez `unsettled=true` pour que la liste s'accorde avec elles.
 
-  L'écran n'a pas de sélecteur pour ce filtre : une étiquette de sévérité sur une solution ou un projet
-  dans **Solutions et projets** ouvre cette liste avec le périmètre, cette sévérité et **Masquer le
-  triage réglé** déjà positionnés (voir [Solutions et projets](../administration/solutions-and-projects.md)).
-  Le périmètre s'affiche au-dessus de la liste en pastille — **Projet : Payments / Ledger**,
-  **Solution : Payments** — et sa croix le retire en laissant les autres filtres tels quels. Un projet
-  que l'arborescence ne vous montre pas est nommé par le numéro du lien, au-dessus de la liste vide
-  ordinaire. Chaque filtre de cette page est gardé dans l'adresse : une liste filtrée se met en favori
-  ou s'envoie, et **Précédent** revient à la page d'où elle a été ouverte.
+  À l'écran, la liste **Projet ou solution** propose les solutions et les projets de l'arborescence que
+  vous voyez, et **Tous les projets** retire le périmètre en laissant les autres filtres tels quels. Un
+  chiffre par sévérité sur une solution ou un projet dans **Solutions et projets**, et sur la page d'un
+  projet, ouvre cette liste avec le périmètre, cette sévérité et **Masquer le triage réglé** déjà
+  positionnés (voir [Solutions et projets](../administration/solutions-and-projects.md)) ; la page du
+  projet mène aussi à toutes ses issues non réglées. Un projet que l'arborescence ne vous montre pas est
+  nommé par le numéro du lien, au-dessus de la liste vide ordinaire.
+- **Cible** — un dépôt ou une image (`repository_id` / `container_id`), proposés parmi les dépôts et
+  les images que vous voyez ; un dépôt et une image à la fois ne correspondraient à rien, la liste en
+  prend un. Le chiffre *n en cours* des écrans des dépôts et des images, une cible de l'arborescence des
+  solutions et **Issues de cette cible** sur la page d'un projet ouvrent la liste restreinte à elle.
+- **Catégorie OWASP** — `owasp_category` : les issues que la [grille OWASP](risk-analysis.md#surface-dattaque-et-owasp)
+  place en `A01`…`A10`, ou dans l'une quelconque des dix. Le chiffre d'une catégorie sur la grille, dans
+  une semaine de la vue hebdomadaire ou dans le rapport OWASP d'un dépôt ouvre cette liste avec la
+  catégorie, le même périmètre et **Masquer le triage réglé**, de sorte que la liste et le chiffre
+  s'accordent.
+- **Dates de la vie d'une issue** — repliées sous les filtres : *ouverte au* jour donné, *apparue*,
+  *résolue* ou *rouverte* entre deux jours (`open_at`, `first_seen_from`/`_to`, `resolved_from`/`_to`,
+  `reopened_from`/`_to`), en UTC, bornes incluses. Avec une date et sans état choisi, tous les états sont
+  listés : une issue ouverte un jour passé est souvent résolue depuis. Le chiffre d'une semaine dans la
+  vue OWASP hebdomadaire ouvre la liste avec elles.
 - **Recherche, et un identifiant** — le champ de recherche trouve une partie d'un identifiant, d'un
   paquet ou d'un chemin : `CVE-2021-4428` trouve aussi `CVE-2021-44228`. Il accepte jusqu'à 500
   caractères, la plus longue de ces colonnes, et le dit sous le champ une fois qu'il est plein. Un lien qui désigne un
   identifiant — une CVE du [plan de remédiation](remediation.md), un identifiant que plusieurs problèmes
   partagent dans un rapport OWASP — ouvre la liste avec `identifier` à la place, qui correspond
-  **exactement** (sans tenir compte de la casse) : la liste tient cet identifiant et aucun voisin. Il
-  s'affiche au-dessus de la liste en pastille — **Identifiant : CVE-2021-44228** — dont la croix le
-  retire ; le champ de recherche reste libre et garde, à côté, sa recherche par sous-chaîne. Comme tout
-  filtre, il est restreint à ce que vous pouvez voir.
+  **exactement** (sans tenir compte de la casse) : la liste tient cet identifiant et aucun voisin ; de
+  même pour un identifiant du [rayon d'impact](risk-analysis.md#rayon-dimpact), sur la cible qui le porte.
+  Il s'affiche dans le champ **Identifiant exact**, où il se tape ou s'efface ; le champ de recherche reste
+  libre et garde, à côté, sa recherche par sous-chaîne. Comme tout filtre, il est restreint à ce que vous
+  pouvez voir.
 - **Masquer le triage réglé** — écarte ce qui a été jugé non affecté, accepté comme ne sera pas
   corrigé ou marqué corrigé. C'est la
   règle selon laquelle comptent les chiffres par gravité du tableau de bord, et les liens depuis ces
   chiffres l'activent.
+
+## L'adresse est le filtre
+
+Chaque filtre de la liste est gardé dans son adresse — `/issues?severity=high&unsettled=true` — : une
+liste filtrée se met en favori ou s'envoie et se rouvre telle quelle, et une issue ouverte depuis elle y
+revient. Changer un filtre réécrit l'adresse au lieu d'ajouter à l'historique du navigateur :
+**Précédent** revient à la page d'où la liste a été ouverte, et non à travers chaque filtre essayé en
+chemin. Les vues (**Ouvertes**, **Exploitées**…) gardent la cible, le projet ou la solution choisis.
+
+Un lien que la liste ne comprend pas — une sévérité inconnue, un identifiant qui n'est pas un nombre, une
+date qui n'est pas un jour, une plage dont la fin précède le début — voit cette partie écartée et le reste
+appliqué, plutôt que d'échouer : l'écran ne montre jamais d'erreur pour un mauvais lien. Les chiffres du
+tableau de bord — une sévérité, les issues critiques, les vulnérabilités exploitées, celles hors délai —
+ouvrent chacun la liste qu'ils comptent.
 
 ## Un ordre qui fonctionne
 
@@ -196,7 +224,11 @@ l'outil, sa version quand l'outil la déclare, et les scans qui l'ont vue en pre
 - **Remédiation proposée**, pour qui peut décider de l'issue : demandée quand vous appuyez sur le bouton,
   jamais à l'ouverture de la page. Revue par modèle active, l'avis du modèle, présenté comme tel ; sinon
   celui du produit — la version à atteindre, la commande de mise à jour quand l'écosystème du composant en a
-  une sûre à coller, l'inscription au catalogue CISA KEV et la probabilité EPSS.
+  une sûre à coller, l'inscription au catalogue CISA KEV et la probabilité EPSS. **Reprendre cette
+  suggestion dans le triage** remplit le formulaire de triage avec le statut VEX suggéré, sa
+  justification quand le statut en prend une, et son énoncé marqué *[Suggestion IA]* ; rien n'est décidé
+  avant l'envoi du formulaire. Une suggestion *under investigation*, qui n'est pas un statut de triage,
+  devient *en examen*.
 - **Toutes les données (JSON)**, repliées : tout ce que le serveur a répondu sur l'issue, en texte, pour qui
   en a besoin en entier — pour la citer dans un ticket ou la comparer au rapport du scanner.
 

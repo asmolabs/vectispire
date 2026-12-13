@@ -1021,10 +1021,22 @@ system font stack, no CDN.
   the share of critical issues with a fix, each failing target's grade and last scan, triage and evidence events
   in the activity; the backlog its views as tabs (`.views`: open, actively exploited, past their deadline, to
   decide, resolved, all — **predefined filters**, the API keeps no saved view, and a tab is pressed only while the
-  filter is exactly its own), the severity and the two flags as chips (`.chip`, a pressed button, its shape before
+  filter is exactly its own within the target, project or solution chosen, which a tab keeps), the severity and the two flags as chips (`.chip`, a pressed button, its shape before
   the word), each row's deadline as its words and a bar of the window gone by (`deadline_share`), a side preview of
   one row from what the page read (`IssuePreview`: Escape closes it and gives the focus back to its row's button),
   and the selection's bar held at the bottom of the screen;
+  **the backlog's filter is its address** (`pages::backlog_url`, the route `/issues?:..query` read into
+  `BacklogFilter`): every filter of `GET /api/v1/issues` — the target and the project or solution offered from the
+  lists the server narrows to the reader, the exact identifier, the OWASP category, the dates of an issue's life —
+  read leniently (an unknown or garbled value dropped, never sent to be refused), written canonically with the
+  defaults left out, each value encoded twice since the router decodes the whole query once before splitting it,
+  and the entry replaced rather than pushed when a control moves, so Back returns to the page the list came from
+  (`tests/backlog_url.rs`, `e2e/tests/backlog-links.spec.ts`); the dashboard's figures, the tree's and a project's
+  counts by severity, a target's *n outstanding*, the OWASP grid's, weeks' and report's figures, the remediation
+  plan's and a blast radius's identifiers open the list they count (`BacklogLink`, whose words for a bare number
+  follow it in a visually hidden span rather than replace it in an `aria-label`: a name without the visible text
+  fails WCAG 2.5.3, as axe found); an issue's page carries the
+  advisor's VEX suggestion into its triage form, which it fills and never submits (`TriageDraft::suggested`);
   a scan's page its state beside its title, its counts as figures (`dl.scan-figures`), and in the provenance card
   each scanner's run on a timeline (`RunTimeline`, from the recorded start and end alone: the bar's colour follows
   the exit code — zero, another code, stopped — and its name says every run, its duration and its exit), above the
