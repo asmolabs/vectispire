@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 12/12/2026, `e3c3b35f3` sur `rust-2` + 1 fichier(s) non commités.
+État au 13/12/2026, `44f7c79eb` sur `rust-2` + 1 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -20,8 +20,8 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | Contrats externes (agent, CI/CD, entrants) | 70 / 70 | ████████████████████ 100 % |
 | Exigences ASVS niveau 2 implémentées | 178 / 201 applicables | ██████████████████░░ 89 % |
 | Exigences ASVS partielles / à faire | 16 / 0 | |
-| Tests (déclarés) | 2285 | |
-| Lignes de Rust (`src/`) | 237455 | |
+| Tests (déclarés) | 2303 | |
+| Lignes de Rust (`src/`) | 239366 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -263,12 +263,12 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 |---|---|---|
 | `agent` | 48 | 2675 |
 | `crypto` | 58 | 3519 |
-| `domain` | 1026 | 101122 |
+| `domain` | 1037 | 102372 |
 | `kernel` | 16 | 1392 |
 | `scanning` | 121 | 13540 |
-| `server` | 735 | 51691 |
-| `storage` | 132 | 36676 |
-| `ui` | 149 | 26840 |
+| `server` | 740 | 52006 |
+| `storage` | 132 | 36778 |
+| `ui` | 151 | 27084 |
 
 _Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
 <!-- /generated:tests -->
@@ -328,6 +328,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-12 | `13d3dbf9f+` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2270 (+78) | 236926 (+5894) |
 | 2026-12-12 | `40b7cff1f` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2277 (+7) | 237268 (+342) |
 | 2026-12-12 | `e3c3b35f3` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2285 (+8) | 237455 (+187) |
+| 2026-12-13 | `44f7c79eb` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2303 (+18) | 239366 (+1911) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -335,6 +336,10 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-13 | `44f7c79eb` | Merge claude/c-rythme-216da7: lot C |
+| 2026-12-12 | `b7f6594a7` | feat(rust): forge discovery reads tracked branches; import makes one target per branch |
+| 2026-12-12 | `5d78321d1` | feat(rust): a forge import gives its new targets a daily, weekly or monthly schedule |
+| 2026-12-12 | `2e0d5de5a` | docs(rust): dashboard — lot B merged: the build endpoint, the instance name, lapsed checklist answers |
 | 2026-12-12 | `e3c3b35f3` | Merge claude/b-checklist-8a89f5: lot B |
 | 2026-12-12 | `f68cdb7d4` | Merge claude/b-ecrans-a37ee3: lot B |
 | 2026-12-12 | `8027f4a28` | feat(rust): GET /api/v1/build and the build line in every screen's footer |
@@ -361,8 +366,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-12 | `767ebe4d9` | Merge claude/r-config-817181: fix(rust): a start needs its database URL and a key that seals; the pool is VECTISPIRE_DB_POOL_SIZE |
 | 2026-12-12 | `f49f63033` | feat(rust): erase a deleted account's personal data, keep the audit chain verifiable |
 | 2026-12-12 | `79c5951bf` | feat(rust): key rotation ends with `vectispire reseal-secrets`; the Vault token is tended after start |
-| 2026-12-12 | `0bc3df2e3` | feat(rust): the agent's contract is a range, checked at the hello and the claim; a previous-agent job |
-| 2026-12-12 | `dc415d98a` | feat(rust): an OpenAPI 3.1 contract generated from the handlers, served at /v3/api-docs, and an api-compat job against the last v2.* tag |
-| 2026-12-12 | `cbe80eef1` | fix(rust): a start needs its database URL and a key that seals; the pool is VECTISPIRE_DB_POOL_SIZE |
-| 2026-12-12 | `42490c92c` | test(rust): the metrics test's second agent no longer shares the first one's key id |
 <!-- /generated:commits -->
