@@ -90,7 +90,8 @@ pub use gate_policies::{GatePolicies, PolicyTable};
 pub use integrations::{IntegrationTable, Integrations};
 pub use issue_tickets::{IssueTickets, TicketLinkTable, TicketReference};
 pub use issues::{
-    IssueAction, IssueDetail, IssueSheet, IssueTable, Issues, TriageDraft, TriageForm,
+    IssueAction, IssueDetail, IssuePreview, IssueSheet, IssueTable, Issues, TriageDraft,
+    TriageForm, View, deadline_share,
 };
 pub use latest_sbom::{LatestSbomDialog, LatestSbomPanel, SbomLooking, SbomSave, SbomSource};
 pub use licenses::{LicenseTable, Licenses};

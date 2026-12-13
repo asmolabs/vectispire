@@ -266,7 +266,7 @@ fn issue_json(overrides: serde_json::Value) -> serde_json::Value {
 fn backlog_rows() -> Vec<vectispire_domain::issue_view::BacklogEntry> {
     serde_json::from_value(serde_json::json!([
         issue_json(serde_json::json!({
-            "isKev": true, "slaState": "overdue", "slaDays": -3,
+            "isKev": true, "slaState": "overdue", "slaDays": -3, "slaDueAt": "2026-05-29T08:00:00Z",
             "triageStatus": "pending_approval", "triageRequestedStatus": "will_not_fix",
             "triagedBy": "dev", "triagedAt": "2026-06-01T12:00:00Z", "triageExpiresAt": "2026-08-30T12:00:00Z",
             "ticketRef": "SEC-12", "ticketUrl": "javascript:alert(1)"
@@ -349,10 +349,22 @@ fn the_backlog_reads_in_both_languages_and_offers_what_the_role_may_do() {
     let approver = backlog(Lang::En, true, true);
     assert!(approver.contains(">Triage<") && !approver.contains("Send for approval"));
 
-    // An account that decides nothing is offered nothing to decide with.
+    // An account that decides nothing is offered nothing to decide with — only the preview, which reads.
     let reader = backlog(Lang::En, false, false);
     assert!(
-        !reader.contains(r#"type="checkbox""#) && !reader.contains("<button"),
+        !reader.contains(r#"type="checkbox""#)
+            && !reader.contains("Send for approval")
+            && !reader.contains(">Triage</button>"),
+        "{reader}"
+    );
+    assert_eq!(reader.matches("<button").count(), 2, "{reader}");
+    assert!(
+        reader.contains(r#"aria-label="Preview CVE-2026-1""#),
+        "{reader}"
+    );
+    // The overdue row's deadline bar is full: the window is gone.
+    assert!(
+        reader.contains(r#"class="grow sla-overdue" x="0" y="0" width="100.0""#),
         "{reader}"
     );
 
@@ -365,6 +377,86 @@ fn the_backlog_reads_in_both_languages_and_offers_what_the_role_may_do() {
     ] {
         assert!(fr.contains(expected), "{expected} missing from {fr}");
     }
+}
+
+#[derive(Props, Clone, PartialEq)]
+struct PreviewProps {
+    lang: Lang,
+    can_triage: bool,
+}
+
+#[allow(non_snake_case)]
+fn Preview(props: PreviewProps) -> Element {
+    use vectispire_ui::pages::IssuePreview;
+    let entry = backlog_rows().remove(0);
+    rsx! {
+        IssuePreview { lang: props.lang, entry, can_triage: props.can_triage, can_approve: false,
+            on_close: move |()| {}, on_triage: move |_| {}, on_open: move |_| {} }
+    }
+}
+
+fn preview(lang: Lang, can_triage: bool) -> String {
+    let mut dom = VirtualDom::new_with_props(Preview, PreviewProps { lang, can_triage });
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+#[test]
+fn the_preview_says_the_row_and_leads_to_the_whole_issue() {
+    let en = preview(Lang::En, true);
+    for expected in [
+        r#"aria-label="Issue preview""#,
+        "CVE-2026-1",
+        "KEV",
+        "High",
+        "A flaw.",
+        "payments",
+        "openssl",
+        "3.0.1",
+        "none published",
+        "3 days late",
+        r#"href="/issues/7""#,
+        "Open the issue",
+        "Send for approval",
+        r#"aria-label="Close the preview""#,
+    ] {
+        assert!(en.contains(expected), "{expected} missing from {en}");
+    }
+    // Whoever does not decide reads it, and is offered no decision.
+    assert!(!preview(Lang::En, false).contains("Send for approval"));
+    let fr = preview(Lang::Fr, true);
+    assert!(
+        fr.contains("Aperçu du constat") && fr.contains("Ouvrir le constat"),
+        "{fr}"
+    );
+}
+
+#[test]
+fn a_view_is_a_whole_filter_and_a_filter_changed_by_hand_is_none() {
+    use vectispire_ui::pages::View;
+    for view in View::ALL {
+        assert_eq!(View::of(&view.filter()), Some(view));
+    }
+    let mut hand = View::Open.filter();
+    hand.severity = Some("critical".into());
+    assert_eq!(View::of(&hand), None);
+    assert!(View::Exploited.filter().only_kev && View::Exploited.filter().state == "open");
+}
+
+#[test]
+fn the_deadline_bar_is_the_window_gone_by() {
+    use vectispire_ui::pages::deadline_share;
+    let mut row = backlog_rows().remove(1);
+    // First seen on 1 May, due on 31 May, ten days left: two thirds of the window gone.
+    row.sla_due_at =
+        Some(vectispire_kernel::instant::Instant::parse("2026-05-31T08:00:00Z").expect("due"));
+    row.sla_days = Some(10);
+    let share = deadline_share(&row).expect("a deadline");
+    assert!((share - 20.0 / 30.0).abs() < 1e-9, "{share}");
+    row.sla_days = Some(-2);
+    assert_eq!(deadline_share(&row), Some(1.0));
+    row.sla_due_at = None;
+    assert_eq!(deadline_share(&row), None);
 }
 
 #[derive(Props, Clone, PartialEq)]

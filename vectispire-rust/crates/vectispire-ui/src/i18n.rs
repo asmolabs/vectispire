@@ -536,6 +536,22 @@ words! {
         IssuesBulkHintRequest => "Your decision goes for approval: a security champion or a CISO will validate it.", "Votre décision part en approbation : un référent sécurité ou un CISO la validera.";
         /// `issues.reads_only`
         IssuesReadsOnly => "This account observes and does not decide — triage belongs to the teams that own the targets.", "Ce compte constate et ne décide pas — le triage appartient aux équipes qui portent les cibles.";
+        /// Rust's own: the views offered as tabs over the backlog — predefined filters, the API keeps no saved view.
+        IssuesViews => "Views", "Vues";
+        IssuesViewOpen => "Open", "Ouverts";
+        IssuesViewExploited => "Actively exploited", "Exploités activement";
+        IssuesViewOverdue => "Past their deadline", "Hors délai";
+        IssuesViewUnsettled => "To decide", "À trancher";
+        IssuesViewResolved => "Resolved", "Résolus";
+        IssuesViewAll => "All", "Tous";
+        IssuesSeverityAny => "Any severity", "Toute sévérité";
+        IssuesSelectedCount => "{{count}} selected", "{{count}} sélectionné(s)";
+        IssuesClearSelection => "Clear the selection", "Vider la sélection";
+        IssuesPreview => "Preview", "Aperçu";
+        IssuesPreviewOf => "Preview {{name}}", "Aperçu de {{name}}";
+        IssuesPreviewLabel => "Issue preview", "Aperçu du constat";
+        IssuesPreviewClose => "Close the preview", "Fermer l'aperçu";
+        IssuesOpenIssue => "Open the issue", "Ouvrir le constat";
         /// `issues.aria_select`
         IssuesAriaSelect => "Select {{name}}", "Sélectionner {{name}}";
         /// `issues.aria_select_page`

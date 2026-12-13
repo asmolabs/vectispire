@@ -101,6 +101,12 @@ const PAIRS: &[(&str, &str, Use, &str)] = &[
         ".menu a.active, button.link:hover, .window a.active",
     ),
     ("accent-hover", "bg", Use::Text, "a:hover"),
+    (
+        "accent",
+        "bg",
+        Use::Ui,
+        "a view's tab underline, a pressed chip's edge",
+    ),
     ("accent-hover", "surface", Use::Text, "a:hover in a panel"),
     // Filled buttons, the skip link, the brand mark.
     (

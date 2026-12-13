@@ -2269,6 +2269,249 @@ ol.activity small {
   color: var(--chart-line);
 }
 
+/* The backlog: views as tabs, filters as chips, the table beside a preview of one row, and the selection's bar
+   held at the bottom of the screen. */
+.views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.views > button {
+  --button-bg: transparent;
+  --button-fg: var(--text-muted);
+  --button-border: transparent;
+  margin: 0 0 -1px;
+  min-height: 2.5rem;
+  padding: 0 var(--space-3);
+  border-width: 0 0 2px;
+  border-radius: 0;
+  font-weight: 500;
+  box-shadow: none;
+}
+
+.views > button:hover {
+  --button-fg: var(--text);
+  --button-bg: transparent;
+}
+
+.views > button[aria-pressed="true"] {
+  --button-fg: var(--text);
+  --button-border: var(--accent);
+  font-weight: 650;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+}
+
+.chip {
+  --button-bg: var(--surface);
+  --button-fg: var(--text-muted);
+  --button-border: var(--border-strong);
+  margin: 0;
+  min-height: 1.875rem;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.chip[aria-pressed="true"] {
+  --button-bg: var(--accent-soft);
+  --button-fg: var(--text);
+  --button-border: var(--accent);
+}
+
+.chip.severity-critical::before {
+  content: "\25C6" / "";
+}
+
+.chip.severity-high::before {
+  content: "\25B2" / "";
+}
+
+.chip.severity-medium::before {
+  content: "\25CF" / "";
+}
+
+.chip.severity-low::before {
+  content: "\25BD" / "";
+}
+
+.chip.severity-negligible::before,
+.chip.severity-unknown::before {
+  content: "\25CB" / "";
+}
+
+.tag.kev {
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+  border-color: var(--danger);
+}
+
+svg.bar.deadline {
+  width: 5.5rem;
+  height: 0.25rem;
+  margin-top: var(--space-1);
+}
+
+svg.bar .grow.sla-overdue {
+  fill: var(--mark-critical);
+}
+
+svg.bar .grow.sla-due_soon {
+  fill: var(--mark-high);
+}
+
+svg.bar .grow.sla-on_track,
+svg.bar .grow.sla-within {
+  fill: var(--mark-ok);
+}
+
+td.row-actions {
+  white-space: nowrap;
+}
+
+td.row-actions > button {
+  min-height: 1.875rem;
+  padding: 0 var(--space-3);
+  font-size: var(--text-sm);
+}
+
+/* An identifier is read whole: broken across three lines it is no longer one. */
+.issues tbody td:first-child > a {
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+tr.previewed > td {
+  background: var(--surface-hover);
+}
+
+tr.previewed > td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.issues-layout.with-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20rem;
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.issues-main {
+  min-width: 0;
+}
+
+aside.preview {
+  position: sticky;
+  top: calc(var(--topbar) + var(--space-4));
+  max-height: calc(100vh - var(--topbar) - var(--space-6));
+  overflow: auto;
+  padding: var(--space-4) var(--space-5);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-hover);
+  animation: slide-in var(--panel-in) both;
+}
+
+.preview-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.preview-head h2 {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+}
+
+button.icon-only {
+  width: 2rem;
+  min-height: 2rem;
+  padding: 0;
+  flex: none;
+}
+
+.preview-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: var(--space-3) 0;
+}
+
+.preview-description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  line-clamp: 6;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+aside.preview dl.facts {
+  font-size: var(--text-sm);
+}
+
+.preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.preview-actions > * {
+  margin: 0;
+}
+
+@media (max-width: 1100px) {
+  .issues-layout.with-preview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  aside.preview {
+    position: static;
+    max-height: none;
+  }
+}
+
+.issues .bulk {
+  position: sticky;
+  bottom: var(--space-3);
+  z-index: 5;
+  margin: var(--space-3) 0 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-hover);
+  animation: rise var(--panel-in) both;
+}
+
+.bulk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.bulk-actions > button {
+  margin: 0;
+}
+
 /* An irreversible gesture asked once more: a dialog over the page, the page dimmed and out of reach. */
 .dialog-backdrop {
   position: fixed;
