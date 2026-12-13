@@ -51,9 +51,6 @@ wire_enum! {
         IntegrationTokenRestored => "INTEGRATION_TOKEN_RESTORED",
         /// A scan's evidence bundle downloaded (decision 0049 §4): Java's `VECTI-SEC-041`.
         ScanEvidenceExported => "SCAN_EVIDENCE_EXPORTED",
-        /// An uploaded file refused because the antivirus found malware in it: somebody holding a credential
-        /// tried to put it where others download or read it.
-        MalwareUploadRefused => "MALWARE_UPLOAD_REFUSED",
         /// A standing triage rule began to apply (decision 0050 §4): approved by a second person, or activated
         /// by its proposer where one person may settle alone. From then on it settles, without anybody looking,
         /// the findings it matches that no scan has created yet — which is why a SOC hears of it before the
@@ -63,6 +60,9 @@ wire_enum! {
         /// decision — or revoked — its issues back under review at once. A lapse is audited, not signalled:
         /// nothing was decided.
         TriageRuleEnded => "TRIAGE_RULE_ENDED",
+        /// An uploaded file refused because the antivirus found malware in it: somebody holding a credential
+        /// tried to put it where others download or read it.
+        MalwareUploadRefused => "MALWARE_UPLOAD_REFUSED",
         /// The connection test: sent whatever the severity filter says, since it tests the filter's
         /// destination.
         PingTest => "PING_TEST",
@@ -309,14 +309,6 @@ impl SecurityEventType {
                 4,
                 Success,
             ),
-            // Rust's own event, after Java's last (`VECTI-SEC-043`): 041 is Java's scan evidence, and a SOC
-            // that read a Java installation's feed keeps its rules.
-            Self::MalwareUploadRefused => (
-                "VECTI-SEC-044",
-                "Uploaded file refused: the antivirus detected malware",
-                8,
-                Detected,
-            ),
             Self::TriageRuleActivated => (
                 "VECTI-SEC-042",
                 "Standing triage rule activated",
@@ -328,6 +320,14 @@ impl SecurityEventType {
                 "Standing triage rule retired or revoked",
                 4,
                 Success,
+            ),
+            // Rust's own event, after Java's last (`VECTI-SEC-043`): 041 is Java's scan evidence, and a SOC
+            // that read a Java installation's feed keeps its rules.
+            Self::MalwareUploadRefused => (
+                "VECTI-SEC-044",
+                "Uploaded file refused: the antivirus detected malware",
+                8,
+                Detected,
             ),
             Self::PingTest => ("VECTI-SEC-999", "SIEM connector health check", 1, Success),
         }
