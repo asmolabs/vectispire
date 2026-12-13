@@ -233,13 +233,19 @@ pub async fn backlog_by_severity(
         }
         query.fetch_all(pool).await?
     });
-    Ok(rows
-        .into_iter()
-        .filter_map(|(severity, n)| {
-            let severity = Severity::from_wire(severity.as_deref()?)?;
-            Some((severity.wire_name().to_owned(), n))
-        })
-        .collect())
+    // Folded before it is read, as Java's `Severity.of` read it: every write binds the wire name and V9 spelt the
+    // rows already stored that way, but a row inserted by hand would otherwise vanish from these figures while the
+    // list, under MySQL's case-insensitive collation, still shows it — and MySQL groups `High` with `high` under
+    // whichever spelling it met first. Two spellings of one severity therefore add up instead of overwriting.
+    let mut counts = BTreeMap::new();
+    for (severity, n) in rows {
+        let Some(severity) = severity.and_then(|s| Severity::from_wire(&s.trim().to_lowercase()))
+        else {
+            continue;
+        };
+        *counts.entry(severity.wire_name().to_owned()).or_insert(0) += n;
+    }
+    Ok(counts)
 }
 
 /// Open issues of one type the caller sees, triage notwithstanding — the dashboard's quality figure.
