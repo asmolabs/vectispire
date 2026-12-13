@@ -85,6 +85,7 @@ pub async fn take(
         alongside: &alongside,
         lease_until: now + state.work.queue.lease,
         mail_relay: state.mail_relay(),
+        evidence_raw_cap: state.work.evidence_raw_cap,
     };
     match results::record(&state.db, &submission, now)
         .await

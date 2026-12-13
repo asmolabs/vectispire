@@ -3,7 +3,9 @@
 //! completed. Half of it would leave a scan completed whose issues say otherwise, or the reverse.
 
 use crate::backlog::{self, Fold, FoldError, WRITE_ATTEMPTS};
-use crate::{Database, StorageError, inventory, notifications, on, outbox, reactions};
+use crate::{
+    Database, StorageError, inventory, notifications, on, outbox, reactions, scan_evidence,
+};
 use vectispire_domain::dependency_graph::DependencyGraph;
 use vectispire_domain::ingest::Observed;
 use vectispire_domain::notifications::MailRelay;
@@ -29,6 +31,9 @@ pub struct Submission<'a> {
     pub lease_until: Instant,
     /// Whether the deployment has a mail relay: mail is a channel only then.
     pub mail_relay: MailRelay,
+    /// The most a scanner's output is kept compressed — this control plane's
+    /// `VECTISPIRE_EVIDENCE_RAW_MAX_BYTES`, never the executor's.
+    pub evidence_raw_cap: u64,
 }
 
 /// What became of a result.
@@ -81,6 +86,7 @@ async fn write(
         alongside,
         lease_until,
         mail_relay,
+        evidence_raw_cap,
     } = *submission;
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
@@ -162,6 +168,28 @@ async fn write(
                 .bind(&row.suppressed_in_source)
                 .execute(&mut *transaction)
                 .await?;
+        }
+
+        // How the scan was made, beside what it found and in the same transaction: findings an auditor
+        // cannot trace to the runs that produced them are what the record exists to prevent.
+        let admitted = scan_evidence::record_in(
+            &mut transaction,
+            scan_id,
+            artifacts.evidence.as_ref(),
+            evidence_raw_cap,
+        )
+        .await?;
+        match admitted {
+            Some(admission) if admission.dropped > 0 => tracing::warn!(
+                scan_id,
+                dropped = admission.dropped,
+                "scanner runs not recorded: an unknown tool, a time no column holds, or past the limit"
+            ),
+            Some(_) => {}
+            None => tracing::info!(
+                scan_id,
+                "the executor reported no evidence; the scan is marked as carrying none"
+            ),
         }
 
         let columns = ResultColumns::of(

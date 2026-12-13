@@ -374,6 +374,49 @@ La même clé se porte garante de la clé de scellement de l'agent : c'est pourq
 La ligne dit dans quel état est chaque agent — *Results attested* ou *Results unsigned* — parce
 qu'un opérateur qui croit son parc attesté n'a aucun autre moyen d'apprendre qu'il ne l'est pas.
 
+## Ce qu'un agent rapporte de la façon dont il a analysé {#scan-evidence}
+
+L'agent de Vectispire 2.0, et le worker intégré, rapportent avec chaque résultat comment le scan a été fait
+(décision 0049) : le commit que le clone a extrait ou l'empreinte qu'a résolue le tirage d'une cible image, et
+pour chaque exécution de syft, grype, gitleaks, semgrep et checkov l'image qu'il devait démarrer et
+l'empreinte que le runtime a résolue (l'inspection de Docker, ou l'`imageID` du pod sous Kubernetes), la
+version de l'outil, son début et sa fin, son code de sortie — absent quand l'exécution a été arrêtée avant de
+se terminer —, ses détails (la base de grype et sa génération, le jeu de règles de semgrep, l'empreinte de la
+configuration de gitleaks) et sa sortie brute.
+
+C'est le membre facultatif `evidence` du résultat :
+
+```json
+"evidence": {
+  "scannedCommit": "<40 ou 64 caractères hexadécimaux>" | null,
+  "imageDigest": "sha256:…" | null,
+  "tools": [{
+    "tool": "grype", "imageRef": "anchore/grype@sha256:…", "imageDigest": "sha256:…" | null,
+    "toolVersion": "0.87.0" | null, "startedAt": "2026-12-01T10:00:00.123456Z", "endedAt": "…",
+    "exitCode": 0 | null, "details": { … },
+    "raw": "<base64 d'un membre gzip>" | null, "rawSha256": "<64 hex>" | null, "rawBytes": 42 | null,
+    "rawAbsentReason": "…" | null
+  }]
+}
+```
+
+**Aucune valeur de secret ne quitte l'agent.** Avant compression, le rapport de gitleaks est réduit aux champs
+qui situent un constat, celui de semgrep perd la source qu'il cite et ses métavariables, celui de checkov ses
+blocs de code ; `details.redactedFields` de l'exécution liste ce qui a été retiré. La sortie de syft est le
+SBOM du scan et n'est pas envoyée deux fois. Une sortie de plus de `VECTISPIRE_EVIDENCE_RAW_MAX_BYTES`
+compressés (16 Mio) n'est pas envoyée : son SHA-256 et sa taille le sont, avec la raison.
+
+**Le plan de contrôle n'en croit rien sur parole.** Il ne garde une sortie que si elle se décompresse, bornée,
+au SHA-256 et à la taille que l'agent a déclarés, et dans sa propre borne ; un outil qu'il ne connaît pas, une
+heure qu'aucune colonne ne tient ou une empreinte mal formée est écarté, enregistrement par enregistrement,
+jamais le résultat. Un membre du mauvais type est refusé avec le reste du corps.
+
+**Un agent qui n'en rapporte aucune est servi comme avant** — un agent d'avant l'enregistrement, ou un autre
+programme qui parle le protocole. Le membre est facultatif, le numéro de contrat ne bouge donc pas ; le scan
+est marqué comme ne portant aucune preuve, et sa provenance le dit plutôt que de ne lister aucun scanner. Un
+résultat écrit de nouveau remplace les preuves du premier. Voir [Preuves d'un scan](../guide/exports.fr.md#scan-evidence)
+pour ce qui en est servi.
+
 ## Désactiver l'agent intégré
 
 C'est ainsi qu'on dit « n'exécute rien ici ». Les scans en file attendent alors un agent

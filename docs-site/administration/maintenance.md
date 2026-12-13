@@ -71,7 +71,9 @@ secret write hours later, somewhere unrelated.
 
 ## Retention and purge
 
-Scans accumulate: normalised findings, plus the raw SBOM and matcher output kept for audit.
+Scans accumulate: normalised findings, plus the raw SBOM and each scanner's raw output kept for audit
+([scan evidence](../guide/exports.md#scan-evidence)). The purge removes the raw outputs with the SBOM; each
+scanner's provenance — image digest, version, database, rules, times — is kept for as long as the scan.
 Retention is configured under [Settings](settings.md).
 
 Two things to weigh:

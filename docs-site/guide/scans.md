@@ -62,9 +62,17 @@ scans show the issue count.
 
 ![Occurrences in this scan: the same token on two lines and the same rule on three, one row each.](../assets/screens/en/scan-detail-occurrences.png)
 
-The raw outputs are kept alongside the normalised findings — the SBOM as the cataloguer
-produced it, and the raw matcher output — for audit purposes. They are what you hand to
-somebody who wants to re-derive your conclusions rather than take them.
+**How the scan was made.** A **Provenance** card lists, for each scanner that ran — Syft, Grype,
+Gitleaks, Semgrep, Checkov — the image it ran and the digest the runtime resolved, the tool's version,
+when it started and ended and its exit code, and what it read: Grype's vulnerability database and when
+it was built, Semgrep's rule set, the Gitleaks configuration. It also names the commit that was cloned,
+or for an image the digest that was pulled. A scanner that did not run has no line, and a scan made by
+an agent older than 1.0.0-rc.3 says nothing was reported rather than showing empty lines.
+
+The raw outputs are kept beside the normalised findings — the SBOM as the cataloguer produced it, and
+the JSON of Grype, Semgrep, Gitleaks and Checkov — and leave together as the scan's signed
+[evidence bundle](exports.md#scan-evidence). They are what you hand to somebody who wants to re-derive
+your conclusions rather than take them.
 
 A **What this scan examined** card says which built-in steps looked at the tree: vulnerabilities,
 secrets, IaC, source analysis (security and quality together), end of life, licences. A step listed

@@ -48,6 +48,7 @@ fn empty() -> ScanArtifacts {
         plugins: Vec::new(),
         failures: Vec::new(),
         duration: Some(ScanDuration::from_millis(0)),
+        evidence: None,
     }
 }
 

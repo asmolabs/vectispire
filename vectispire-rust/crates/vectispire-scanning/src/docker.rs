@@ -30,8 +30,9 @@ pub use api::{DockerApi, DockerError, resolve_host};
 use super::budget::MemoryBudget;
 use super::container::{
     BoundedOutput, CollectedOutput, ContainerResult, ContainerRun, Containers, Limits, Network,
-    OutputFile, REGISTRY_LOGIN_MOUNT, RegistryAccess, SCANNER_ENVIRONMENT, SCANNER_LABEL,
-    SCRATCH_HOME, SCRATCH_MEGABYTES, STDERR_BYTES, ScanUser, StepFailure, all_but_one,
+    OutputFile, REGISTRY_LOGIN_MOUNT, RegistryAccess, ResolvedImage, SCANNER_ENVIRONMENT,
+    SCANNER_LABEL, SCRATCH_HOME, SCRATCH_MEGABYTES, STDERR_BYTES, ScanUser, StepFailure,
+    all_but_one,
 };
 use api::{encode, expect, json};
 use http::Method;
@@ -450,13 +451,17 @@ impl Docker {
     /// Pulls the image if the host does not have it — the API does not pull on create, and a fresh host
     /// would otherwise fail its first scan on a digest and nothing else. Inspect first: pulling on every
     /// run would add a registry round trip to every scan.
-    async fn ensure_image_present(&self, image: &str, label: &str) -> Result<(), StepFailure> {
-        match self
-            .api
-            .call(Method::GET, &format!("/images/{image}/json"), None, &[200])
-            .await
-        {
-            Ok(_) => return Ok(()),
+    ///
+    /// Answers the image as the daemon holds it, for the scan's evidence (decision 0049 §1): what a tag or
+    /// an override resolved to on this host, not what the configuration named — `None` when an inspect
+    /// after the pull went unanswered, which costs the run its digest, never the run.
+    async fn ensure_image_present(
+        &self,
+        image: &str,
+        label: &str,
+    ) -> Result<Option<ResolvedImage>, StepFailure> {
+        match self.inspect_image(image).await {
+            Ok(inspected) => return Ok(Some(ResolvedImage::of_inspect(image, &inspected))),
             Err(absent) if absent.status() == Some(404) => {}
             Err(other) => return Err(StepFailure::of(label, other.to_string())),
         }
@@ -467,7 +472,21 @@ impl Docker {
                     "The scanner image {image} is not on this host and could not be fetched: {failure} Pre-pull it, or point the corresponding image setting at a registry this machine can reach."
                 ),
             )
-        })
+        })?;
+        Ok(self
+            .inspect_image(image)
+            .await
+            .ok()
+            .map(|inspected| ResolvedImage::of_inspect(image, &inspected)))
+    }
+
+    /// `GET /images/{name}/json`, read.
+    async fn inspect_image(&self, image: &str) -> Result<serde_json::Value, DockerError> {
+        let answer = self
+            .api
+            .call(Method::GET, &format!("/images/{image}/json"), None, &[200])
+            .await?;
+        json(answer).await
     }
 
     /// `POST /images/create`, with the pull's own credentials, read to its end: the daemon answers 200
@@ -887,7 +906,7 @@ impl Containers for Docker {
         reference: &str,
         platform: Option<&str>,
         destination: &Path,
-    ) -> Result<(), StepFailure> {
+    ) -> Result<Option<String>, StepFailure> {
         let label = format!("syft (SBOM of image {reference})");
         self.pull(reference, platform).await.map_err(|failure| {
             StepFailure::of(&label, format!("could not pull {reference}: {failure}"))
@@ -916,7 +935,16 @@ impl Containers for Docker {
             file.flush().await
         }
         .await;
-        exported.map_err(|e| StepFailure::of(&label, format!("could not export {reference}: {e}")))
+        exported
+            .map_err(|e| StepFailure::of(&label, format!("could not export {reference}: {e}")))?;
+        // What the pull resolved the reference to — the scan's own evidence of which image it inventoried
+        // (decision 0049 §1). Asked after the export, and failing quietly: the inventory is taken, and an
+        // unanswered inspect costs the scan its digest, never its findings.
+        Ok(self
+            .inspect_image(reference)
+            .await
+            .ok()
+            .and_then(|inspected| ResolvedImage::of_inspect(reference, &inspected).digest))
     }
 
     async fn run(&self, request: ContainerRun) -> Result<ContainerResult, StepFailure> {
@@ -925,7 +953,7 @@ impl Containers for Docker {
         // The rule Kubernetes applies too: never root, numeric, this process's own user when the request
         // names none. A bounded output's directory is created owned by it, mode 0700.
         let user = request.scan_user(self.default_user.as_deref())?;
-        self.ensure_image_present(&request.image, &label).await?;
+        let resolved = self.ensure_image_present(&request.image, &label).await?;
 
         let mut guard = Removal::new(&self.api, &self.removals);
         let mut binds: Vec<String> = request
@@ -1031,6 +1059,7 @@ impl Containers for Docker {
                 stderr: redact(stderr),
                 exit_code,
                 output,
+                image: resolved,
             };
             drop(held);
             Ok(result)

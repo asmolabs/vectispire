@@ -80,6 +80,7 @@ fn result(waived: bool) -> Value {
         plugins: Vec::new(),
         failures: Vec::new(),
         duration: Some(ScanDuration::from_millis(1000)),
+        evidence: None,
     };
     serde_json::from_str(&artifacts.to_body()).expect("the agent's body")
 }

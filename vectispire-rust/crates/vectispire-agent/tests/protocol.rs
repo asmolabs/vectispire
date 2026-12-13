@@ -261,6 +261,7 @@ fn found_nothing() -> ScanArtifacts {
         plugins: Vec::new(),
         failures: Vec::new(),
         duration: Some(ScanDuration::from_millis(1_234)),
+        evidence: None,
     }
 }
 

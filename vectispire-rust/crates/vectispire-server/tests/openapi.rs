@@ -173,6 +173,7 @@ fn the_untyped_answers_are_the_known_ones() {
         "GET /api/v1/projects/{id}/reports/{run}/document",
         "GET /api/v1/repositories/{id}/apis/export/openapi",
         "GET /api/v1/repositories/{id}/owasp-review/export.pdf",
+        "GET /api/v1/scans/{id}/evidence",
         "GET /api/v1/scans/{id}/sbom",
         "GET /api/v1/schemas/project-export/{major}",
         "GET /api/v1/scorecards/badges/{file}",

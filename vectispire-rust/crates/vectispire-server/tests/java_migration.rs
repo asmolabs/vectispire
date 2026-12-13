@@ -16,6 +16,49 @@ fn name(case: &str, side: &str) -> String {
     format!("vectispire_rust_switch_{case}_{side}")
 }
 
+/// Evidence as the Java control plane stored it (V105) for the installation's scan: a cataloguer's run
+/// without output and a matcher's with its gzip member. The scan's id and the member.
+async fn java_evidence(db: &vectispire_storage::Database) -> (i64, Vec<u8>) {
+    use vectispire_domain::scan_evidence::{DEFAULT_RAW_CAP_BYTES, EvidenceTool, keep};
+    let scan = fixtures::scalar(db, "select max(id) from t_scan")
+        .await
+        .expect("the scan");
+    let report = "NAME VERSION VULNERABILITY\nopenssl 3.0.1 CVE-2026-0001\n";
+    let kept = keep(EvidenceTool::Grype, report, DEFAULT_RAW_CAP_BYTES);
+    let member = kept.gzip.expect("kept");
+    let hex: String = member.iter().map(|b| format!("{b:02x}")).collect();
+    let (bytes, yes) = match db.engine() {
+        vectispire_storage::Engine::MySql => (format!("unhex('{hex}')"), "1"),
+        vectispire_storage::Engine::Postgres => (format!("decode('{hex}', 'hex')"), "true"),
+    };
+    fixtures::execute(
+        db,
+        &format!(
+            "update t_scan set scanned_commit = '0123456789abcdef0123456789abcdef01234567', evidence_reported = {yes}
+              where id = {scan}"
+        ),
+    )
+    .await
+    .expect("the scan's side");
+    fixtures::execute(
+        db,
+        &format!(
+            "insert into t_scan_evidence (scan_id, tool, image_ref, image_digest, tool_version, started_at, ended_at,
+                                          exit_code, details, raw, raw_sha256, raw_bytes, raw_absent_reason)
+             values ({scan}, 'syft', 'anchore/syft:v1.18.1', null, '1.18.1', '2026-05-01 10:00:00', '2026-05-01 10:00:05',
+                     0, '{{}}', null, null, null, 'Kept as the scan''s SBOM, not stored twice.'),
+                    ({scan}, 'grype', 'anchore/grype:v0.87.0', 'sha256:{}', '0.87.0', '2026-05-01 10:00:05.123456',
+                     '2026-05-01 10:00:09', 0, '{{\"databaseGeneration\":\"v6\"}}', {bytes}, '{}', {}, null)",
+            "c".repeat(64),
+            kept.sha256.expect("digest"),
+            kept.bytes.expect("size")
+        ),
+    )
+    .await
+    .expect("Java's evidence");
+    (scan, member)
+}
+
 async fn tables(db: &vectispire_storage::Database) -> i64 {
     migrate::count_tables(db).await.expect("count")
 }
@@ -24,6 +67,7 @@ async fn tables(db: &vectispire_storage::Database) -> i64 {
 async fn a_java_installation_becomes_a_rust_one() {
     let url = server_url();
     let source = java_installation(&url, &name("whole", "java")).await;
+    let (scan, output) = java_evidence(&source.db).await;
     let (target, target_url) = empty_target(&url, &name("whole", "rust")).await;
     let (outcome, log) = convert(&source.url, &target_url).await;
     let summary = outcome.unwrap_or_else(|e| panic!("{e}\n{}", log.join("\n")));
@@ -51,6 +95,27 @@ async fn a_java_installation_becomes_a_rust_one() {
         "no password on the log: {log:#?}"
     );
     assert_converted(&source, &target).await;
+    // A scan's evidence, as Java's V105 kept it, is the Rust one's: the output byte for byte, served again.
+    let read = vectispire_storage::scan_evidence::read(&target, scan, true)
+        .await
+        .expect("read")
+        .expect("the scan");
+    assert!(read.examined.evidence_reported);
+    assert_eq!(
+        read.examined.scanned_commit.as_deref(),
+        Some("0123456789abcdef0123456789abcdef01234567")
+    );
+    let tools: Vec<&str> = read.records.iter().map(|r| r.tool.as_str()).collect();
+    assert_eq!(tools, ["syft", "grype"]);
+    assert_eq!(read.records[1].raw.as_deref(), Some(output.as_slice()));
+    assert_eq!(
+        read.records[0].raw_absent_reason.as_deref(),
+        Some("Kept as the scan's SBOM, not stored twice.")
+    );
+    assert!(
+        vectispire_domain::scan_evidence_bundle::parts(None, &read.records).is_ok(),
+        "the converted output still matches its digest"
+    );
     // The source is left as it was: a Java database, still Flyway's.
     assert_eq!(
         vectispire_storage::java_schema::installed(&source.db)

@@ -1,27 +1,35 @@
-//! `/api/v1/scans` — the history, one scan's detail and its SBOM — and a repository's latest SBOM. **CI/CD contracts**: Java's paging
-//! (`limit` brought within 1–200, an `offset` on a page boundary), names and sentences.
+//! `/api/v1/scans` — the history, one scan's detail, its SBOM, its provenance and its signed evidence —
+//! and a repository's latest SBOM. **CI/CD contracts**: Java's paging (`limit` brought within 1–200, an
+//! `offset` on a page boundary), names and sentences.
 //!
 //! **The detail is the scan's findings, not the target's backlog**: an issue seen three scans ago and
 //! still open belongs to the backlog; a scan reports what it observed that day.
 
-use crate::auth::{AnyAccount, Caller, ReadScope};
+use crate::auth::{AnyAccount, Caller, ExportScope, ReadScope};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Params;
+use crate::signing::Store;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::{HeaderValue, header};
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
+use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::paging::ListWindow;
+use vectispire_domain::project_export::may_export;
 use vectispire_domain::query_param;
+use vectispire_domain::scan_evidence_bundle::{
+    self as bundle, ScanFacts, ScanProvenance, ToolProvenance,
+};
 use vectispire_domain::scan_view::{
     LATEST_SBOM_WINDOW, LatestSbom, ScanDetail, ScanRecord, ScanSummary,
 };
 use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::digest::sha256_hex;
 use vectispire_kernel::ids::RepositoryId;
-use vectispire_storage::{api_inventory, scans, targets};
+use vectispire_storage::{api_inventory, scan_evidence, scans, targets};
 
 /// The history's ceiling: a larger `limit` is brought within, as it always was.
 const MAX_HISTORY: i32 = 200;
@@ -135,4 +143,162 @@ pub async fn latest_sbom(
     let history = scans::history(&state.db, &visible, Some(repository.0), None, window).await?;
     let names = targets::names(&state.db).await?;
     Ok(Json(LatestSbom::of(&history, &names)))
+}
+
+/// What a scan's provenance says: `t_scan`'s side and each record, the target named as the history names it.
+fn provenance_of(
+    scan: &ScanRecord,
+    names: &vectispire_domain::target_names::TargetNames,
+    read: &scan_evidence::Read,
+) -> ScanProvenance {
+    ScanProvenance {
+        scan_id: scan.id,
+        target_kind: if scan.repo_id.is_some() {
+            "repository"
+        } else {
+            "container"
+        }
+        .to_owned(),
+        target_id: scan.repo_id.or(scan.container_id),
+        target_name: names.of(scan.repo_id, scan.container_id),
+        branch: scan.branch.clone(),
+        scanned_commit: read.examined.scanned_commit.clone(),
+        image_digest: read.examined.scanned_image_digest.clone(),
+        reported: read.examined.evidence_reported,
+        tools: read.records.iter().map(ToolProvenance::of).collect(),
+    }
+}
+
+/// The scan's evidence as stored, or the same 404 as an absent scan — the row was deleted between the two reads.
+async fn evidence_read(
+    state: &AppState,
+    id: i64,
+    with_outputs: bool,
+) -> ApiResult<scan_evidence::Read> {
+    scan_evidence::read(&state.db, id, with_outputs)
+        .await?
+        .ok_or_else(|| ApiError::not_found(SCAN_NOT_FOUND))
+}
+
+/// `GET /api/v1/scans/{id}/provenance`: how the scan was made (decision 0049 §4) — the commit or the image
+/// digest, each scanner's image, version, times, exit code, details and whether its output is kept. No output,
+/// no signature: anybody who sees the scan reads it, since it carries nothing its findings' reader does not
+/// already rely on. `reported: false` with no tools is a scan whose executor recorded nothing, not one where
+/// nothing ran.
+pub async fn provenance(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount, ReadScope>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<ScanProvenance>> {
+    let id = query_param::path_id(&id)?;
+    let visible = caller.allowance(&state).await?.visibility;
+    let scan = visible_scan(&state, &visible, id).await?;
+    let read = evidence_read(&state, id, false).await?;
+    let names = targets::names(&state.db).await?;
+    Ok(Json(provenance_of(&scan, &names, &read)))
+}
+
+/// The governor's refusal, in Java's words: a role is no secret, and it comes after the scan's 404.
+const EVIDENCE_REFUSED: &str = "A scan's evidence is taken by a write account or an auditor; the platform governor's role acts on nothing a project holds.";
+
+/// `GET /api/v1/scans/{id}/evidence`: the scan's signed evidence bundle (decision 0049 §4) — `evidence.json`,
+/// its detached signature by the platform's key as the project export signs, the SBOM and every kept output,
+/// `VERIFY.txt`. **The scan first, then the role**: absent and hidden answer the same 404, and only then is
+/// the governor refused 403 — so that the refusal says nothing of whether the scan exists. Audited
+/// `SCAN_EVIDENCE_EXPORTED` (VECTI-SEC-041) once the zip exists.
+///
+/// The outputs travel as they are stored: each gzip member's deflate stream becomes its zip entry, never
+/// inflated here — the request holds the compressed bytes, bounded by the cap when they were stored, and no
+/// temporary file (ARCHITECTURE.md, "Differences with Java").
+pub async fn evidence(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount, ExportScope>,
+    Path(id): Path<String>,
+) -> ApiResult<Response> {
+    let id = query_param::path_id(&id)?;
+    let visible = caller.allowance(&state).await?.visibility;
+    let scan = visible_scan(&state, &visible, id).await?;
+    if !may_export(caller.account.role) {
+        return Err(ApiError::forbidden(EVIDENCE_REFUSED));
+    }
+    let read = evidence_read(&state, id, true).await?;
+    let names = targets::names(&state.db).await?;
+    let provenance = provenance_of(&scan, &names, &read);
+    // Checked before anything is signed: a stored output that no longer matches its digest would have the
+    // signature vouch for a file it does not describe.
+    let parts = bundle::parts(read.sbom.as_deref(), &read.records)
+        .map_err(|tampered| ApiError::internal(&tampered))?;
+    let status = scan.status.to_string();
+    let facts = ScanFacts {
+        status: &status,
+        created_at: scan.created_at,
+        sub_path: scan.sub_path.as_deref(),
+    };
+    // One key for the manifest's `signing_key_id` and its signature: a rotation between two lookups would have
+    // the manifest name a key that did not sign it.
+    let key = state
+        .documents
+        .signing
+        .material(Store::from(&state))
+        .await?;
+    let key_id = key.key_id();
+    let manifest = bundle::manifest(
+        &provenance,
+        facts,
+        &read.records,
+        &parts,
+        state.clock.now(),
+        crate::checklist_document::PRODUCT_VERSION,
+        &key_id,
+    )
+    .map_err(|e| ApiError::internal(&e))?;
+    let signature = key.sign(&manifest);
+    let sha256 = sha256_hex(&manifest);
+    let carried = if parts.is_empty() {
+        "none".to_owned()
+    } else {
+        parts
+            .iter()
+            .map(|part| part.path.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let content = bundle::zip(&manifest, &signature, parts);
+    // The digest first: the SIEM event carries the description bounded, and a long target name must not push out
+    // the one value a SOC matches the file it later finds against.
+    state
+        .audit(caller.record(
+            AuditOperation::ScanEvidenceExported,
+            id.to_string(),
+            format!(
+                "Scan evidence downloaded, evidence.json SHA-256 {sha256}: scan {id} of {} \"{}\", {}, files {}, signed with key {key_id}.",
+                provenance.target_kind,
+                provenance.target_name,
+                if provenance.reported {
+                    format!("{} scanner run(s)", provenance.tools.len())
+                } else {
+                    "no evidence reported".to_owned()
+                },
+                carried
+            ),
+        ))
+        .await;
+    let file_name = format!("vectispire-scan-{id}-evidence.zip");
+    let mut response = (StatusCode::OK, content).into_response();
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/zip"),
+    );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    // `ContentDisposition.attachment().filename(name, UTF_8)` as Spring 7 writes it for an ASCII name.
+    let disposition = HeaderValue::from_str(&format!(
+        "attachment; filename=\"{file_name}\"; filename*=UTF-8''{file_name}"
+    ))
+    .map_err(|e| ApiError::internal(&e))?;
+    headers.insert(header::CONTENT_DISPOSITION, disposition);
+    Ok(response)
 }

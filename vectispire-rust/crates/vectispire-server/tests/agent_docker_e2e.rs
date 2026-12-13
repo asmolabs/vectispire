@@ -341,6 +341,69 @@ async fn the_agent_scans_a_real_repository_and_the_server_folds_what_the_scanner
         paths.iter().all(|(_, path)| path == "app/config.py"),
         "{paths:?}"
     );
+
+    // How the scan was made, kept beside it (decision 0049): the commit the clone checked out, and each of the
+    // five scanners with the digest its image resolved to, its version, its exit code and its output.
+    let head = String::from_utf8(
+        Command::new("git")
+            .arg(format!("--git-dir={}", git.root.join("repo.git").display()))
+            .args(["rev-parse", "HEAD"])
+            .output()
+            .expect("git")
+            .stdout,
+    )
+    .expect("utf-8");
+    assert_eq!(
+        plane
+            .text(&format!(
+                "select concat(coalesce(scanned_commit, '-'), ' ', {}) from t_scan where id = {}",
+                plane
+                    .db
+                    .engine()
+                    .as_bigint(&plane.db.engine().flag("evidence_reported")),
+                plane.scan
+            ))
+            .await,
+        format!("{} 1", head.trim())
+    );
+    let runs = fixtures::texts(
+        &plane.db,
+        &format!(
+            "select concat(tool, '|', coalesce(image_digest, '-'), '|', coalesce(tool_version, '-'), '|',
+                           case when exit_code is null then '-' else concat(exit_code, '') end, '|',
+                           case when raw is null then coalesce(raw_absent_reason, '?') else 'kept' end)
+               from t_scan_evidence where scan_id = {} order by id",
+            plane.scan
+        ),
+    )
+    .await
+    .expect("evidence");
+    let tools: Vec<&str> = runs
+        .iter()
+        .filter_map(|run| run.split('|').next())
+        .collect();
+    for tool in ["syft", "grype", "gitleaks", "semgrep", "checkov"] {
+        assert!(tools.contains(&tool), "{tool} recorded: {runs:#?}");
+    }
+    for run in &runs {
+        let fields: Vec<&str> = run.trim_end().split('|').collect();
+        assert!(
+            fields[1].starts_with("sha256:"),
+            "the image digest the runtime resolved: {run}"
+        );
+        assert_ne!(fields[3], "-", "an exit code: {run}");
+        let expected = if fields[0] == "syft" {
+            "Kept as the scan's SBOM, not stored twice."
+        } else {
+            "kept"
+        };
+        assert_eq!(fields[4], expected, "{run}");
+    }
+    assert!(
+        runs.iter()
+            .any(|run| run.starts_with("grype|") && !run.contains("|-|")),
+        "grype's version: {runs:#?}"
+    );
 }
 
 #[tokio::test]

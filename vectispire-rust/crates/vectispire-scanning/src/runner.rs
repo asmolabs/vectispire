@@ -13,6 +13,7 @@ use super::clone::{self, CloneRequest, HostKeyPolicy, WithoutKey};
 use super::config_files;
 use super::container::{Containers, StepFailure};
 use super::dependencies;
+use super::evidence::{self, Recorder};
 use super::iac;
 use super::images::ScannerImages;
 use super::manifest;
@@ -35,6 +36,7 @@ use vectispire_domain::rules::StoredFile;
 use vectispire_domain::scan_artifacts::{
     DependencyFinding, Failure, PluginStep, Sbom, ScanArtifacts, ScanDuration,
 };
+use vectispire_domain::scan_evidence::EvidenceTool;
 use vectispire_domain::task::{ImageReference, PluginRef, RepositoryTarget, Step, Target};
 
 /// How long the forge may stay silent during a clone.
@@ -52,6 +54,9 @@ pub struct ScanSettings {
     /// `VECTISPIRE_SEMGREP_RULES_DIR`: the operator's rules, when no uploaded set is active.
     pub operator_rules: Option<PathBuf>,
     pub database: VulnerabilityDatabase,
+    /// `VECTISPIRE_EVIDENCE_RAW_MAX_BYTES`: the compressed size past which a scanner's output is not kept
+    /// in the scan's evidence — its digest and size are (decision 0049 §2).
+    pub evidence_raw_cap: u64,
 }
 
 /// An [`Executor`] that runs every step in containers of one backend — Docker, or a pod per run.
@@ -78,7 +83,7 @@ impl<C: Containers> ContainerExecutor<C> {
     }
 }
 
-impl<C: Containers> Executor for ContainerExecutor<C> {
+impl<C: Containers + 'static> Executor for ContainerExecutor<C> {
     fn kind(&self) -> &'static str {
         self.kind
     }
@@ -104,9 +109,12 @@ impl<C: Containers> Executor for ContainerExecutor<C> {
             ExecutionError::transient(format!("could not create a scan workspace: {e}"))
         })?;
         let mut artifacts = Collected::default();
+        // Made for this scan: two scans of one executor must not write into each other's evidence.
+        let recorder = Recorder::new(&self.containers, self.settings.evidence_raw_cap);
         match &assignment.task.target {
             Target::Image(image) => {
                 self.image(
+                    &recorder,
                     &workspace,
                     &image.reference,
                     image.platform.as_deref(),
@@ -139,11 +147,21 @@ impl<C: Containers> Executor for ContainerExecutor<C> {
                         reason: failed.message,
                     }
                 })?;
-                self.analyse(assignment, repository, &workspace, supplies, &mut artifacts)
-                    .await?;
+                recorder.scanned_commit(clone::head_commit(&workspace.source()));
+                self.analyse(
+                    &recorder,
+                    assignment,
+                    repository,
+                    &workspace,
+                    supplies,
+                    &mut artifacts,
+                )
+                .await?;
             }
         }
-        Ok(artifacts.build(started.elapsed()))
+        let mut built = artifacts.build(started.elapsed());
+        built.evidence = Some(recorder.evidence());
+        Ok(built)
     }
 }
 
@@ -199,6 +217,7 @@ impl Collected {
             duration: Some(ScanDuration::from_millis(
                 i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX),
             )),
+            evidence: None,
         }
     }
 }
@@ -219,6 +238,7 @@ impl<C: Containers> ContainerExecutor<C> {
     /// source analysis do not apply and stay absent — "we did not look", which is the truth.
     async fn image(
         &self,
+        containers: &Recorder<'_, C>,
         workspace: &Workspace,
         reference: &ImageReference,
         platform: Option<&str>,
@@ -227,7 +247,7 @@ impl<C: Containers> ContainerExecutor<C> {
         let formatted = format_reference(reference);
         let sbom = ran(
             dependencies::sbom_of_image(
-                &self.containers,
+                containers,
                 &self.settings.images.syft,
                 workspace,
                 &formatted,
@@ -241,7 +261,7 @@ impl<C: Containers> ContainerExecutor<C> {
         };
         let matched = ran(
             dependencies::match_standalone_sbom(
-                &self.containers,
+                containers,
                 &self.settings.images.grype,
                 &self.settings.database,
                 &sbom,
@@ -256,6 +276,7 @@ impl<C: Containers> ContainerExecutor<C> {
     /// Everything after the clone, on the tree in `workspace.source()`.
     async fn analyse(
         &self,
+        containers: &Recorder<'_, C>,
         assignment: &Assignment,
         repository: &RepositoryTarget,
         workspace: &Workspace,
@@ -330,19 +351,14 @@ impl<C: Containers> ContainerExecutor<C> {
         let images = &self.settings.images;
         if task.steps.contains(&Step::Dependencies) {
             let sbom = ran(
-                dependencies::sbom_of_directory(
-                    &self.containers,
-                    &images.syft,
-                    workspace,
-                    &sub_path,
-                )
-                .await,
+                dependencies::sbom_of_directory(containers, &images.syft, workspace, &sub_path)
+                    .await,
                 "the inventory of the tree's dependencies could not be taken.",
             );
             if let Some(sbom) = artifacts.record("dependencies", sbom) {
                 let matched = ran(
                     dependencies::match_sbom(
-                        &self.containers,
+                        containers,
                         &images.grype,
                         &self.settings.database,
                         workspace,
@@ -361,19 +377,26 @@ impl<C: Containers> ContainerExecutor<C> {
         rules::place_bundled(workspace).map_err(|e| {
             ExecutionError::transient(format!("could not place the bundled rules: {e}"))
         })?;
+        // The configuration the secrets scanner is handed, as placed: what an override of the bundled file
+        // would change, recorded with the run (decision 0049 §1).
+        if let Some(sha256) =
+            evidence::file_digest(&workspace.rules().join("gitleaks").join("gitleaks.toml"))
+        {
+            containers.detail(EvidenceTool::Gitleaks, "configSha256", sha256);
+        }
 
         if task.steps.contains(&Step::Secrets) {
             // **Both, or neither**: one engine, whose failure leaves the field absent — never another
             // engine's findings presented as the whole.
             let found = ran(
-                secrets::scan(&self.containers, &images.gitleaks, workspace, &sub_path).await,
+                secrets::scan(containers, &images.gitleaks, workspace, &sub_path).await,
                 "the search for hardcoded secrets did not complete.",
             );
             artifacts.secrets = artifacts.record("secrets", found);
         }
         if task.steps.contains(&Step::Iac) {
             let found = ran(
-                Ok(iac::scan(&self.containers, &images.checkov, workspace, &sub_path).await),
+                Ok(iac::scan(containers, &images.checkov, workspace, &sub_path).await),
                 "the infrastructure manifest check did not complete.",
             );
             artifacts.iac = artifacts.record("IaC", found);
@@ -391,7 +414,10 @@ impl<C: Containers> ContainerExecutor<C> {
             .map_err(|unavailable| StepFailure::of("SAST", unavailable.0));
             let found = match placed {
                 Ok(()) => ran(
-                    sast::scan(&self.containers, &images.semgrep, workspace, &sub_path).await,
+                    {
+                        record_rules(containers, task.rules_hash.as_deref(), workspace);
+                        sast::scan(containers, &images.semgrep, workspace, &sub_path).await
+                    },
                     "the source analysis did not run, or covered too few files to be worth reading.",
                 ),
                 Err(failure) => Err(failure),
@@ -429,6 +455,24 @@ impl<C: Containers> ContainerExecutor<C> {
             }
         }
         Ok(())
+    }
+}
+
+/// The rule set the analyser is about to read: the task's own hash of its uploaded set, and the digest of
+/// the whole tree as placed — bundled rules, uploaded set and operator directory alike, which no hash the
+/// control plane holds describes. A tree that cannot be read for its digest leaves it absent; the analysis
+/// itself is not this function's to fail.
+fn record_rules<C: Containers>(
+    recorder: &Recorder<'_, C>,
+    rules_hash: Option<&str>,
+    workspace: &Workspace,
+) {
+    if let Some(hash) = rules_hash {
+        recorder.detail(EvidenceTool::Semgrep, "rulesHash", hash);
+    }
+    if let Some((sha256, files)) = evidence::tree_digest(&workspace.rules().join("semgrep")) {
+        recorder.detail(EvidenceTool::Semgrep, "ruleTreeSha256", sha256);
+        recorder.detail(EvidenceTool::Semgrep, "ruleTreeFiles", files);
     }
 }
 

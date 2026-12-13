@@ -110,6 +110,10 @@ pub struct Config {
     /// branch names a forge discovery asks every repository about, comma-separated — `main,master,develop` unset.
     /// A name no branch could carry, or more than ten, stops the start.
     pub tracked_branches: vectispire_domain::forges::branches::TrackedBranches,
+    /// `VECTISPIRE_EVIDENCE_RAW_MAX_BYTES` (Java's `vectispire.evidence.raw-max-bytes`): the most a scanner's
+    /// output is kept compressed beside its scan — 16 MiB unset, at most 48 MiB. A larger output keeps its digest
+    /// and size, never a part of it.
+    pub evidence_raw_cap: u64,
     /// `VECTISPIRE_BREACHED_PASSWORDS_FILE`: Have I Been Pwned's SHA-1 list, opened and checked by `main`
     /// ([`crate::breached_passwords`]); `None`: no breached-password check.
     pub breached_passwords: Option<std::path::PathBuf>,
@@ -145,6 +149,7 @@ impl std::fmt::Debug for Config {
             .field("mail", &self.mail)
             .field("vex_author", &self.vex_author)
             .field("tracked_branches", &self.tracked_branches)
+            .field("evidence_raw_cap", &self.evidence_raw_cap)
             .field("breached_passwords", &self.breached_passwords)
             .finish_non_exhaustive()
     }
@@ -256,6 +261,13 @@ impl Config {
             )?,
             vex_author: env("VECTISPIRE_VEX_AUTHOR"),
             tracked_branches: tracked_branches(env)?,
+            evidence_raw_cap: vectispire_domain::scan_evidence::raw_cap(
+                env(vectispire_domain::scan_evidence::RAW_CAP_VARIABLE).as_deref(),
+            )
+            .map_err(|reason| ConfigError::Invalid {
+                name: vectispire_domain::scan_evidence::RAW_CAP_VARIABLE,
+                reason,
+            })?,
             breached_passwords: env("VECTISPIRE_BREACHED_PASSWORDS_FILE")
                 .map(|path| path.trim().to_owned())
                 .filter(|path| !path.is_empty())
@@ -1372,6 +1384,14 @@ mod tests {
         )
         .expect("configured");
         assert_eq!(tracked.tracked_branches.names(), ["trunk", "release"]);
+        assert_eq!(
+            unset.evidence_raw_cap,
+            vectispire_domain::scan_evidence::DEFAULT_RAW_CAP_BYTES
+        );
+        let capped =
+            config(&[("VECTISPIRE_EVIDENCE_RAW_MAX_BYTES", "2MiB")], &[]).expect("configured");
+        assert_eq!(capped.evidence_raw_cap, 2 * 1024 * 1024);
+        assert!(config(&[("VECTISPIRE_EVIDENCE_RAW_MAX_BYTES", "1GiB")], &[]).is_err());
         let untrackable = config(
             &[(
                 "VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES",

@@ -387,6 +387,9 @@ fn purge(target: ScanTarget) -> Vec<(&'static str, Scope)> {
             Scope::Through("issue_id", "t_issue"),
         ),
         ("t_finding", Scope::Through("scan_id", "t_scan")),
+        // A child of the scan like its findings, deleted in the same phase: the key cascades too, and naming it
+        // keeps the order the purge states rather than leaving it to the schema (Java's `ScanPurge`).
+        ("t_scan_evidence", Scope::Through("scan_id", "t_scan")),
         ("t_finding", Scope::Through("issue_id", "t_issue")),
         ("t_issue", Scope::Own(column)),
         ("t_component", Scope::Through("scan_id", "t_scan")),

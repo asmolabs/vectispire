@@ -352,6 +352,48 @@ credential without it — see [Before delegating credentials](#before-delegating
 The row says which state each agent is in — *Results attested* or *Results unsigned* — because an
 operator who believes their fleet is attested has no other way to find out it is not.
 
+## What an agent reports of how it scanned {#scan-evidence}
+
+Vectispire 2.0's agent, and the built-in worker, report with every result how the scan was made
+(decision 0049): the commit the clone checked out or the digest an image target's pull resolved, and for
+each run of syft, grype, gitleaks, semgrep and checkov the image it was configured to start and the digest
+the runtime resolved (Docker's inspect, or the pod's `imageID` on Kubernetes), the tool's version, when it
+started and ended, its exit code — absent when the run was stopped before it exited — its details (grype's
+database and generation, semgrep's rule set, the gitleaks configuration's digest) and its raw output.
+
+It is the result's optional `evidence` member:
+
+```json
+"evidence": {
+  "scannedCommit": "<40 or 64 hexadecimal characters>" | null,
+  "imageDigest": "sha256:…" | null,
+  "tools": [{
+    "tool": "grype", "imageRef": "anchore/grype@sha256:…", "imageDigest": "sha256:…" | null,
+    "toolVersion": "0.87.0" | null, "startedAt": "2026-12-01T10:00:00.123456Z", "endedAt": "…",
+    "exitCode": 0 | null, "details": { … },
+    "raw": "<base64 of a gzip member>" | null, "rawSha256": "<64 hex>" | null, "rawBytes": 42 | null,
+    "rawAbsentReason": "…" | null
+  }]
+}
+```
+
+**No secret value leaves the agent.** Before the output is compressed, gitleaks' report is reduced to the
+fields that locate a finding, semgrep's loses the source it quotes and its metavariables, checkov's its code
+blocks; the run's `details.redactedFields` lists what was removed. syft's output is the scan's SBOM and is
+not sent twice. An output larger than `VECTISPIRE_EVIDENCE_RAW_MAX_BYTES` compressed (16 MiB) is not sent:
+its SHA-256 and size are, with the reason.
+
+**The control plane believes none of it on its word.** It keeps an output only when it decompresses,
+bounded, to the SHA-256 and size the agent declared, and within its own cap; a tool it does not know, a time
+no column holds or a digest of the wrong shape is left out, record by record, never the result. A member of
+the wrong type is refused with the rest of the body.
+
+**An agent that reports none is served as before** — an agent from before the record, or another program
+speaking the protocol. The member is optional, so the contract number does not move; the scan is marked as
+carrying no evidence, and its provenance says so rather than listing no scanner. Each result written again
+replaces the evidence of the first. See [Scan evidence](../guide/exports.md#scan-evidence) for what is
+served from it.
+
 ## Disabling the built-in agent
 
 That is how you say "run nothing here". Queued scans then wait for a remote agent instead

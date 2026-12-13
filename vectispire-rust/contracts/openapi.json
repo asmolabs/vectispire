@@ -14166,6 +14166,105 @@
         "x-vectispire-api-key-scope": "read"
       }
     },
+    "/api/v1/scans/{id}/evidence": {
+      "get": {
+        "operationId": "scans_evidence",
+        "tags": [
+          "scans"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "A body the handler builds itself.",
+            "content": {
+              "*/*": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "x-vectispire-requirement": "AnyAccount",
+        "x-vectispire-api-key-scope": "export",
+        "x-vectispire-untyped": true
+      }
+    },
+    "/api/v1/scans/{id}/provenance": {
+      "get": {
+        "operationId": "scans_provenance",
+        "tags": [
+          "scans"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanProvenance"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "x-vectispire-requirement": "AnyAccount",
+        "x-vectispire-api-key-scope": "read"
+      }
+    },
     "/api/v1/scans/{id}/sbom": {
       "get": {
         "operationId": "scans_sbom",
@@ -33764,6 +33863,70 @@
           "issues"
         ]
       },
+      "ScanProvenance": {
+        "type": "object",
+        "properties": {
+          "scanId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "targetKind": {
+            "type": "string",
+            "description": "`repository` or `container`."
+          },
+          "targetId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "targetName": {
+            "type": "string",
+            "description": "The target's name, or `deleted target` for one gone since."
+          },
+          "branch": {
+            "type": "string"
+          },
+          "scannedCommit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The commit the clone checked out; `null` for an image, or when the executor did not say."
+          },
+          "imageDigest": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The registry digest the pull resolved an image target to; `null` for a repository, or when the\nruntime did not say."
+          },
+          "reported": {
+            "type": "boolean",
+            "description": "Whether the executor reported any evidence. False for a scan from before the record and for one an\nolder agent ran: `tools` is then empty because nothing was recorded, which says nothing of whether\nthe scanners ran — never read it as \"no scanner ran\"."
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ToolProvenance"
+            },
+            "description": "Each scanner run, in the order they ran; a scanner that did not run has no entry."
+          }
+        },
+        "required": [
+          "scanId",
+          "targetKind",
+          "targetId",
+          "targetName",
+          "branch",
+          "scannedCommit",
+          "imageDigest",
+          "reported",
+          "tools"
+        ],
+        "description": "How one scan was made, as its executor recorded it — the provenance alone: digests, versions, times,\nnothing of any output, no signature. What `GET /api/v1/scans/{id}/provenance` answers."
+      },
       "ScanStatus": {
         "type": "string",
         "enum": [
@@ -36857,6 +37020,95 @@
           }
         },
         "description": "`{\"token\": …}`: the tracker token."
+      },
+      "ToolProvenance": {
+        "type": "object",
+        "properties": {
+          "tool": {
+            "type": "string",
+            "description": "`syft`, `grype`, `gitleaks`, `semgrep` or `checkov`."
+          },
+          "imageRef": {
+            "type": "string",
+            "description": "The image the executor was configured to start, as named."
+          },
+          "imageDigest": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The registry digest the runtime started; `null` when it did not say."
+          },
+          "toolVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The tool's own word for its version, or its image's label; `null` when neither says."
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "exitCode": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "`null` when the run was stopped before it exited — a timeout, a kill."
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "What else the run depended on: `database` and `databaseGeneration` for Grype, `rulesHash`,\n`ruleTreeSha256` and `ruleTreeFiles` for Semgrep, `configSha256` for Gitleaks, `redactedFields`\nwherever a redaction removed something."
+          },
+          "rawKept": {
+            "type": "boolean",
+            "description": "Whether the output is kept, and so in the evidence bundle."
+          },
+          "rawSha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "SHA-256 of the output as kept — redacted, uncompressed — hexadecimal; `null` when none was read."
+          },
+          "rawBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Its size, uncompressed."
+          },
+          "rawAbsentReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the output is not kept, when it is not."
+          }
+        },
+        "required": [
+          "tool",
+          "imageRef",
+          "imageDigest",
+          "toolVersion",
+          "startedAt",
+          "endedAt",
+          "exitCode",
+          "details",
+          "rawKept",
+          "rawSha256",
+          "rawBytes",
+          "rawAbsentReason"
+        ],
+        "description": "One scanner run."
       },
       "TopImpactPackage": {
         "type": "object",

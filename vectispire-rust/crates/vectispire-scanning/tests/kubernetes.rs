@@ -1650,6 +1650,7 @@ async fn a_repository_is_scanned_in_pods_as_the_runner_composes_it() {
             host_keys: HostKeyPolicy::TrustEveryHost,
             without_key: WithoutKey::None,
             operator_rules: None,
+            evidence_raw_cap: vectispire_domain::scan_evidence::DEFAULT_RAW_CAP_BYTES,
         },
     );
     assert_eq!(executor.probe().await.unavailable, None);

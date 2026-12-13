@@ -94,15 +94,26 @@ placer : le lot I (adoption par les auditeurs) et le lot qualité.
       Décidé : `GET /api/v1/repositories/{id}/sbom/latest` (une lecture au lieu de six, toute la fenêtre de
       cinquante scans), consigné dans les Différences ; l'écran télécharge par les routes du scan.
 
-## Lot F — le paquet de preuves signé d'un scan (gros)
+## Lot F — le paquet de preuves signé d'un scan (gros) — fait, sauf l'écran
 
-- [ ] V105 (`20078b66b`) : `t_scan_evidence` (outil, image et son digest, version, début/fin, code de sortie,
+- [x] V105 (`20078b66b`) : `t_scan_evidence` (outil, image et son digest, version, début/fin, code de sortie,
       détails, sortie brute ou raison de son absence) ; `t_scan.scanned_commit`, `scanned_image_digest`,
-      `evidence_reported`.
-- [ ] L'agent rapporte comment chaque scanner a tourné et sa sortie brute ; **contrat agent** : l'agent Rust est
-      le nôtre (2.0.0), mais la forme du rapport reste à fixer avec `previous-agent` en tête.
-- [ ] `GET /api/v1/scans/{id}/provenance` et `GET /api/v1/scans/{id}/evidence` (zip signé) ; visibilité 404.
-- [ ] Taille des sorties brutes bornée ; conversion Java des preuves existantes ; docs fr/en ; ASVS.
+      `evidence_reported`. Fait sur `claude/f-preuves-c70298` : **pas de V10**, la base V1 de Rust porte déjà la
+      table, sa clé étrangère en cascade et les trois colonnes (V106). Écrites dans la transaction du résultat
+      (`storage::scan_evidence::record_in`) ; un résultat écrit de nouveau remplace les preuves du premier.
+- [x] L'agent rapporte comment chaque scanner a tourné et sa sortie brute (`scanning::evidence::Recorder`,
+      Docker et Kubernetes : digest résolu, version, heures, code de sortie, détails, sortie expurgée et
+      compressée ; le commit du clone). **Contrat agent** : le membre `evidence` facultatif, forme de Java ; un
+      agent qui n'en envoie pas reste servi (`evidence_reported` faux), le numéro de contrat ne bouge pas.
+      Documenté dans `docs-site/administration/agents{,.fr}.md#scan-evidence`.
+- [x] `GET /api/v1/scans/{id}/provenance` et `GET /api/v1/scans/{id}/evidence` (zip signé comme l'export de
+      projet) ; visibilité 404, puis gouverneur 403 ; audité `SCAN_EVIDENCE_EXPORTED` (`VECTI-SEC-041` de Java —
+      `MALWARE_UPLOAD_REFUSED` passe à `044`).
+- [x] Taille des sorties brutes bornée (`VECTISPIRE_EVIDENCE_RAW_MAX_BYTES`, 16 Mio, appliquée aussi par le plan
+      de contrôle) ; rétention (sorties retirées avec le SBOM, la raison datée, la provenance gardée) ; conversion
+      Java des preuves existantes (prouvée par le test de bascule ; les pages de documents écrites en plusieurs
+      requêtes sous 8 Mio) ; docs fr/en (guide, référence REST, configuration, agents, SIEM, ADR 0049) ; ASVS.
+      Reste : l'écran (carte Provenance et bouton de téléchargement sur la page d'un scan).
 
 ## Lot G — règles de triage permanentes (ADR 0050, gros) — fait
 

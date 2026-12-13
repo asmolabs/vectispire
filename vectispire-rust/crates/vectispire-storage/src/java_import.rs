@@ -694,6 +694,40 @@ fn page_size(table: &Table) -> usize {
     }
 }
 
+/// The most document bytes one insert statement carries. A page of twenty-five rows is one statement for
+/// most tables; `t_scan_evidence` keeps up to 48 MiB of output a row, and twenty-five of those would be a
+/// packet no MySQL accepts (`max_allowed_packet`, 64 MiB by default). Past this bound the page goes in
+/// several statements — a row alone always goes, whatever its size.
+const STATEMENT_DOCUMENT_BYTES: usize = 8 * 1024 * 1024;
+
+/// A page cut into the statements that write it, each under [`STATEMENT_DOCUMENT_BYTES`] of documents
+/// unless a single row is larger on its own.
+fn statements(page: &[Vec<Value>]) -> Vec<&[Vec<Value>]> {
+    let size = |row: &Vec<Value>| -> usize {
+        row.iter()
+            .map(|value| match value {
+                Value::Text(Some(text)) => text.len(),
+                Value::Bytes(Some(bytes)) => bytes.len(),
+                _ => 0,
+            })
+            .sum()
+    };
+    let mut statements = Vec::new();
+    let (mut start, mut carried) = (0, 0);
+    for (index, row) in page.iter().enumerate() {
+        let bytes = size(row);
+        if index > start && carried + bytes > STATEMENT_DOCUMENT_BYTES {
+            statements.push(&page[start..index]);
+            (start, carried) = (index, 0);
+        }
+        carried += bytes;
+    }
+    if start < page.len() {
+        statements.push(&page[start..]);
+    }
+    statements
+}
+
 /// One page of `table`, after `after` (the last key read), in key order.
 async fn read_page(
     db: &Database,
@@ -853,12 +887,14 @@ pub async fn copy_table(
             fit(table.target, row);
             copied.add(row);
         }
-        insert(target, table.target, &page).await.map_err(|error| {
-            StorageError::Migration(format!(
-                "{} could not be written: {error}",
-                table.target.name
-            ))
-        })?;
+        for batch in statements(&page) {
+            insert(target, table.target, batch).await.map_err(|error| {
+                StorageError::Migration(format!(
+                    "{} could not be written: {error}",
+                    table.target.name
+                ))
+            })?;
+        }
         progress(copied.rows);
         if !full {
             break;
@@ -970,6 +1006,32 @@ pub async fn carry_milestone(db: &Database, name: &str, reached_at: Instant) -> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_page_of_large_documents_goes_in_several_statements_and_a_huge_row_alone() {
+        let row = |bytes: usize| vec![Value::Int(Some(1)), Value::Bytes(Some(vec![0; bytes]))];
+        let mib = 1024 * 1024;
+        let page = vec![
+            row(3 * mib),
+            row(3 * mib),
+            row(3 * mib),
+            row(20 * mib),
+            row(1),
+            row(1),
+        ];
+        let lengths: Vec<usize> = super::statements(&page).iter().map(|s| s.len()).collect();
+        assert_eq!(lengths, [2, 1, 1, 2]);
+        let small: Vec<Vec<Value>> = (0..25).map(|_| row(1000)).collect();
+        assert_eq!(super::statements(&small).len(), 1);
+        assert!(super::statements(&[]).is_empty());
+        let exact = vec![row(4 * mib), row(4 * mib), row(1)];
+        let lengths: Vec<usize> = super::statements(&exact).iter().map(|s| s.len()).collect();
+        assert_eq!(lengths, [2, 1]);
+        // A page that opens on a row past the bound: never an empty statement before it.
+        let first = vec![row(20 * mib), row(1)];
+        let lengths: Vec<usize> = super::statements(&first).iter().map(|s| s.len()).collect();
+        assert_eq!(lengths, [1, 1]);
+    }
+
     use super::*;
 
     fn table(name: &str) -> Table {

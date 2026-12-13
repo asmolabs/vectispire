@@ -474,6 +474,20 @@ pub fn scanner_terminated(pod: &JsonNode) -> Option<JsonNode> {
         .map(|c| c.path("state").path("terminated").clone())
 }
 
+/// The image the runtime started the scanner from, as the pod's status names it (`imageID`) — what a tag
+/// or a mirror resolved to on the node (decision 0049 §1). `None` when the status names none.
+#[must_use]
+pub fn scanner_image_id(pod: &JsonNode) -> Option<String> {
+    let JsonNode::Array(containers) = pod.path("status").path("containerStatuses") else {
+        return None;
+    };
+    containers
+        .iter()
+        .find(|c| c.path("name").text() == SCANNER)
+        .and_then(|c| c.path("imageID").text_or_none())
+        .filter(|id| !id.trim().is_empty())
+}
+
 /// Was the scanner killed rather than left to exit? `OOMKilled` when the runtime says so — and exit 137
 /// too: the runtime does not always say so (containerd#12260), and nothing in the pod sends `SIGKILL` but
 /// the kernel at the memory limit or the kubelet stopping a pod failing anyway.

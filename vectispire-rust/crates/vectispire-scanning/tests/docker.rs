@@ -156,6 +156,7 @@ fn settings(images: ScannerImages) -> ScanSettings {
         host_keys: HostKeyPolicy::TrustEveryHost,
         without_key: WithoutKey::None,
         operator_rules: None,
+        evidence_raw_cap: vectispire_domain::scan_evidence::DEFAULT_RAW_CAP_BYTES,
     }
 }
 

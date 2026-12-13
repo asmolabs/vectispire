@@ -43,6 +43,7 @@ fn zip(parts: &Parts) -> Vec<u8> {
                 bytes: bytes.clone(),
                 stored: *stored,
                 directory: false,
+                deflated: None,
             })
             .collect::<Vec<_>>(),
     )
