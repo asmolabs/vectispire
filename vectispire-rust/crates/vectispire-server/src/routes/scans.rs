@@ -283,7 +283,7 @@ pub async fn evidence(
             ),
         ))
         .await;
-    let file_name = format!("vectispire-scan-{id}-evidence.zip");
+    let file_name = bundle::file_name(id);
     let mut response = (StatusCode::OK, content).into_response();
     let headers = response.headers_mut();
     headers.insert(

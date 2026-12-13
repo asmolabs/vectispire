@@ -1,0 +1,189 @@
+//! A scan's provenance and evidence download, as its page shows them (`pages::ProvenanceCard`,
+//! `pages::EvidenceDownload`): what was cloned or pulled, each scanner's run, a scan whose executor reported
+//! nothing said as such — never as "no scanner ran" — and the download's states, the server's refusal shown.
+
+#![allow(clippy::expect_used)]
+
+use dioxus::prelude::*;
+use serde_json::json;
+use vectispire_domain::scan_evidence_bundle::{ScanProvenance, file_name};
+use vectispire_ui::i18n::Lang;
+use vectispire_ui::pages::{EvidenceDownload, EvidenceSave, ProvenanceCard};
+
+fn grype() -> serde_json::Value {
+    json!({"tool": "grype", "imageRef": "anchore/grype:v0.87.0",
+           "imageDigest": "sha256:9f1e0c", "toolVersion": "0.87.0",
+           "startedAt": "2026-12-01T10:00:05Z", "endedAt": "2026-12-01T10:00:41Z", "exitCode": 1,
+           "details": {"database": "5.2026-12-01", "databaseGeneration": 5},
+           "rawKept": true, "rawSha256": "ab12", "rawBytes": 18432, "rawAbsentReason": null})
+}
+
+fn gitleaks() -> serde_json::Value {
+    json!({"tool": "gitleaks", "imageRef": "zricethezav/gitleaks:v8.21.2",
+           "imageDigest": null, "toolVersion": null,
+           "startedAt": "2026-12-01T10:00:42Z", "endedAt": "2026-12-01T10:10:42Z", "exitCode": null,
+           "details": {}, "rawKept": false, "rawSha256": null, "rawBytes": null,
+           "rawAbsentReason": "removed by retention on 2026-12-10"})
+}
+
+fn provenance(kind: &str, reported: bool, tools: &[serde_json::Value]) -> ScanProvenance {
+    serde_json::from_value(json!({
+        "scanId": 42, "targetKind": kind, "targetId": 7, "targetName": "Billing", "branch": "main",
+        "scannedCommit": (kind == "repository").then_some("4f2a9c1e"),
+        "imageDigest": (kind == "container").then_some("sha256:77aa"),
+        "reported": reported, "tools": tools,
+    }))
+    .expect("provenance")
+}
+
+#[derive(Props, Clone, PartialEq)]
+struct CardProps {
+    lang: Lang,
+    provenance: ScanProvenance,
+}
+
+#[allow(non_snake_case)]
+fn Card(props: CardProps) -> Element {
+    rsx! { ProvenanceCard { lang: props.lang, provenance: props.provenance } }
+}
+
+fn card(lang: Lang, provenance: ScanProvenance) -> String {
+    let mut dom = VirtualDom::new_with_props(Card, CardProps { lang, provenance });
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+#[derive(Props, Clone, PartialEq)]
+struct DownloadProps {
+    lang: Lang,
+    save: EvidenceSave,
+}
+
+#[allow(non_snake_case)]
+fn Download(props: DownloadProps) -> Element {
+    rsx! { EvidenceDownload { lang: props.lang, save: props.save, on_take: move |()| {} } }
+}
+
+fn download(lang: Lang, save: EvidenceSave) -> String {
+    let mut dom = VirtualDom::new_with_props(Download, DownloadProps { lang, save });
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+#[test]
+fn each_scanner_run_is_shown_with_what_it_ran_on() {
+    let en = card(
+        Lang::En,
+        provenance("repository", true, &[grype(), gitleaks()]),
+    );
+    for expected in [
+        "Commit cloned",
+        "4f2a9c1e",
+        "grype",
+        "anchore/grype:v0.87.0",
+        "sha256:9f1e0c",
+        "0.87.0",
+        "2026-12-01 10:00:05",
+        "2026-12-01 10:00:41",
+        "<td>1</td>",
+        "kept — 18432 bytes",
+        "Read: database: 5.2026-12-01, databaseGeneration: 5",
+        "gitleaks",
+        "zricethezav/gitleaks:v8.21.2",
+        "stopped before it exited",
+        "not kept — removed by retention on 2026-12-10",
+    ] {
+        assert!(en.contains(expected), "{expected} missing from {en}");
+    }
+    // What the runtime did not say is said missing, once for each of gitleaks' absent digest and version.
+    assert_eq!(en.matches("not reported").count(), 2, "{en}");
+    assert!(!en.contains("reported no evidence"), "{en}");
+    assert!(
+        !en.contains("Image digest pulled"),
+        "a repository has no image digest to report: {en}"
+    );
+    let fr = card(Lang::Fr, provenance("repository", true, &[grype()]));
+    for expected in [
+        "Commit cloné",
+        "Code de sortie",
+        "gardée — 18432 octets",
+        "Lu : database",
+    ] {
+        assert!(fr.contains(expected), "{expected} missing from {fr}");
+    }
+}
+
+#[test]
+fn an_image_scan_names_the_digest_pulled() {
+    let en = card(Lang::En, provenance("container", true, &[grype()]));
+    assert!(
+        en.contains("Image digest pulled") && en.contains("sha256:77aa"),
+        "{en}"
+    );
+    assert!(!en.contains("Commit cloned"), "{en}");
+}
+
+#[test]
+fn an_executor_that_reported_nothing_is_not_a_scan_where_nothing_ran() {
+    let en = card(Lang::En, provenance("repository", false, &[]));
+    assert!(
+        en.contains("The executor that ran this scan reported no evidence"),
+        "{en}"
+    );
+    assert!(
+        en.contains("which says nothing of whether the scanners ran"),
+        "{en}"
+    );
+    assert!(!en.contains("none of the scanners ran"), "{en}");
+    assert!(
+        !en.contains("<table"),
+        "no empty table to read as no run: {en}"
+    );
+    let fr = card(Lang::Fr, provenance("repository", false, &[]));
+    assert!(
+        fr.contains("n’a rapporté aucune preuve") && !fr.contains("aucun scanner n’a tourné"),
+        "{fr}"
+    );
+    // Reported, and no scanner ran: then, and only then, the card says so.
+    let none = card(Lang::En, provenance("repository", true, &[]));
+    assert!(none.contains("none of the scanners ran"), "{none}");
+    assert!(!none.contains("reported no evidence"), "{none}");
+}
+
+#[test]
+fn the_download_says_where_the_zip_stands() {
+    let idle = download(Lang::En, EvidenceSave::Idle);
+    assert!(idle.contains("Download evidence"), "{idle}");
+    assert!(!idle.contains("disabled=true"), "{idle}");
+    let preparing = download(Lang::Fr, EvidenceSave::Preparing);
+    assert!(
+        preparing.contains("Télécharger les preuves") && preparing.contains("Préparation…"),
+        "{preparing}"
+    );
+    assert!(
+        preparing.contains("disabled=true"),
+        "one zip at a time: {preparing}"
+    );
+    let ready = download(
+        Lang::En,
+        EvidenceSave::Ready {
+            file: file_name(42),
+            href: "data:application/octet-stream;base64,UEs=".into(),
+        },
+    );
+    assert!(
+        ready.contains(r#"download="vectispire-scan-42-evidence.zip""#),
+        "{ready}"
+    );
+    let failed = download(
+        Lang::En,
+        EvidenceSave::Failed("A scan's evidence is taken by a write account or an auditor.".into()),
+    );
+    assert!(
+        failed.contains("role=\"alert\"")
+            && failed.contains(
+                "The download failed: A scan&#39;s evidence is taken by a write account or an auditor."
+            ),
+        "{failed}"
+    );
+}

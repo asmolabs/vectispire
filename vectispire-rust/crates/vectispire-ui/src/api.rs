@@ -40,6 +40,7 @@ use vectispire_domain::credentials::{
 use vectispire_domain::grants::{Grant, GrantRequest, TargetGrant};
 use vectispire_domain::issue_view::{IssueDetail, IssuePage, IssueView};
 use vectispire_domain::sarif_sources::{DeclarationRequest, EnabledRequest, SarifSourceView};
+use vectispire_domain::scan_evidence_bundle::ScanProvenance;
 use vectispire_domain::scan_view::QueuedScan;
 use vectispire_domain::scan_view::{LatestSbom, ScanDetail, ScanSummary};
 use vectispire_domain::solution_tree::{ProjectComponents, ProjectDetail, SolutionTree};
@@ -892,6 +893,18 @@ impl Api {
         document: ScanDocument,
     ) -> Checked<Vec<u8>> {
         self.bytes(&document.path(scan), token).await
+    }
+
+    /// How a scan was made — its commit or image digest and each scanner's run (decision 0049 §4).
+    pub async fn scan_provenance(&self, token: &Bearer, scan: i64) -> ApiResult<ScanProvenance> {
+        self.get(&format!("/api/v1/scans/{scan}/provenance"), token)
+            .await
+    }
+
+    /// A scan's signed evidence bundle, a zip — read with the session, refused 403 to the platform governor.
+    pub async fn scan_evidence(&self, token: &Bearer, scan: i64) -> Checked<Vec<u8>> {
+        self.bytes(&format!("/api/v1/scans/{scan}/evidence"), token)
+            .await
     }
 
     /// One page of the accounts, with the total and the caller's own id.

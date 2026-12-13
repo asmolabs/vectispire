@@ -46,6 +46,7 @@ pub mod exploration;
 pub mod integrations;
 pub mod owasp;
 pub mod posture;
+pub mod scan_evidence;
 pub mod setting_words;
 pub mod shell;
 pub mod triage_rules;

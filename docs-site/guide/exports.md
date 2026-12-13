@@ -143,7 +143,9 @@ the files were removed. A scan made by an agent older than 1.0.0-rc.3 has no pro
 **Who may take one**: an account that may act (not the platform governor) or an auditor, on a scan whose
 target they see. Anybody else is told the scan does not exist (404). Each download is audited
 (`SCAN_EVIDENCE_EXPORTED`) and sent to the SIEM as `VECTI-SEC-041`. The provenance alone — no raw file —
-is shown on the scan's page to anybody who sees the scan.
+is shown on the scan's page to anybody who sees the scan, in its **Provenance** card; **Download evidence**
+appears beneath it only for the roles above. A scan whose executor reported nothing says so there, rather
+than listing no scanner.
 
 ## Documents written for people
 
