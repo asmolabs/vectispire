@@ -7,6 +7,7 @@
 use crate::app::Route;
 use crate::i18n::checklists::Words as ChecklistWords;
 use crate::i18n::configuration::Words as ConfigurationWords;
+use crate::i18n::evidence::Words as EvidenceWords;
 use crate::i18n::exploration::Words as ExplorationWords;
 use crate::i18n::integrations::Words as IntegrationWords;
 use crate::i18n::posture::Words as PostureWords;
@@ -174,6 +175,10 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
                         Route::OwaspCoverage {},
                         crate::i18n::owasp::Words::Menu.get(l),
                     ),
+                    // Every account's, as the server serves them: the scope is read by all and drawn by a
+                    // security lead on the screen itself; the register is narrowed to what each reader sees.
+                    (Route::CertifiedScope {}, EvidenceWords::MenuScope.get(l)),
+                    (Route::GateVerdicts {}, EvidenceWords::MenuVerdicts.get(l)),
                 ],
                 only(
                     governance,

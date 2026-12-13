@@ -42,6 +42,14 @@ est une réponse ; « échec » n'en est pas une.
 
 ![Le registre des verdicts : ce que la barrière a répondu par cible, du plus récent au plus ancien, avec le taux de refus à côté du compte.](../assets/screens/fr/gate-verdicts.png)
 
+**Conformité → Registre des verdicts** liste chaque verdict, du plus récent au plus ancien, deux cents à la
+fois (*Charger la suite* suit le curseur du serveur), pour tout compte sauf le lecteur d'audit — chacun voit
+les verdicts des cibles qu'il peut voir, et une cible qu'il ne voit pas n'est nommée que par son type et son
+numéro. À côté de chaque verdict figurent les issues examinées (*rien à juger* s'il n'y en a aucune), la
+politique et sa version, et un assouplissement demandé puis refusé. **Refus seulement** est la vue à ouvrir
+devant un auditeur : un refus est la seule preuve que le contrôle s'exécute. Les chiffres — verdicts
+chargés, refus, taux de refus — portent sur les lignes chargées ; sans ligne, pas de taux.
+
 ## Les politiques sont stockées, pas envoyées
 
 **Un objet `policy` dans la requête ne peut que *durcir* ce qui s'applique, jamais l'assouplir.**

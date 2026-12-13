@@ -12,6 +12,7 @@ import { navigate, settled } from '../support/session';
  * and what neither sees is in docs/{en,fr}/ACCESSIBILITY*.
  */
 const ISSUE = process.env['VECTISPIRE_E2E_ISSUE'] ?? '';
+const SCAN = process.env['VECTISPIRE_E2E_SCAN'] ?? '';
 
 const SCREENS = [
     // The dashboard, the backlog and an issue; the targets; the administration and one's own account.
@@ -30,6 +31,11 @@ const SCREENS = [
     '/settings',
     '/audit-log',
     '/account',
+    // The evidence screens: the compliance exports, the certified scope, the gate's register, a scan's documents.
+    '/compliance',
+    '/certified-scope',
+    '/gate-verdicts',
+    `/scans/${SCAN}`,
 ];
 
 async function examine(page: Page, screen: string, found: Found[]): Promise<void> {
@@ -63,13 +69,22 @@ test.describe('accessibility', () => {
             }
             for (const path of SCREENS) {
                 await navigate(page, path);
-                await examine(page, `[${scheme}] ${path === `/issues/${ISSUE}` ? '/issues/{id}' : path}`, found);
+                const shown = path === `/issues/${ISSUE}` ? '/issues/{id}' : path === `/scans/${SCAN}` ? '/scans/{id}' : path;
+                await examine(page, `[${scheme}] ${shown}`, found);
             }
             // A question over a screen: the repositories' deletion, cancelled.
             await navigate(page, '/repositories');
             await page.getByRole('button', { name: /^Delete/ }).first().click();
             await expect(page.getByRole('alertdialog')).toBeVisible();
             await examine(page, `[${scheme}] /repositories (dialog)`, found);
+            await page.keyboard.press('Escape');
+            await expect(page.getByRole('alertdialog')).toHaveCount(0);
+            // The signature check over the compliance screen: three fields, two file pickers, the cosign command.
+            await navigate(page, '/compliance');
+            await page.getByRole('button', { name: 'Verify the signature' }).click();
+            await expect(page.getByRole('alertdialog')).toBeVisible();
+            await settled(page);
+            await examine(page, `[${scheme}] /compliance (signature check)`, found);
             await page.keyboard.press('Escape');
             await expect(page.getByRole('alertdialog')).toHaveCount(0);
         }

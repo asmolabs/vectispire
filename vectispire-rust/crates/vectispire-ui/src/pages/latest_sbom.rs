@@ -1,4 +1,4 @@
-//! A repository's latest SBOM, asked from its row. The dialog names first the scan the documents come from —
+//! A repository's or an image's latest SBOM, asked from its row. The dialog names first the scan the documents come from —
 //! the newest completed scan carrying one, the CLI's rule, answered by `GET /api/v1/repositories/{id}/sbom/latest`
 //! in one request — and only then offers that scan's Syft SBOM or its CycloneDX document with VEX. A document
 //! is read with the session and handed to the browser to save: a link to the route would carry no session.
@@ -10,10 +10,13 @@ use super::words::minute;
 use super::{Loaded, LoadedValue, use_api};
 use crate::api::{Api, ScanDocument};
 use crate::app::Route;
+use crate::i18n::evidence::Words as EvidenceWords;
 use crate::i18n::{Lang, Text, fill};
 use crate::session::{Bearer, use_session};
 use dioxus::prelude::*;
 use vectispire_domain::scan_view::LatestSbom;
+use vectispire_domain::target::ScanTarget;
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 
 /// What the dialog is doing with a document: nothing yet, reading one, ready to save, or refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,8 +27,7 @@ pub enum SbomSave {
     Failed(String),
 }
 
-/// The dialog's reads: the source scan as it opens — its wait and its failure said by `Loaded` —, a document
-/// on each button.
+/// A repository's dialog: the source scan read in one request.
 #[component]
 pub fn LatestSbomPanel(
     lang: Lang,
@@ -33,11 +35,39 @@ pub fn LatestSbomPanel(
     name: String,
     on_close: EventHandler<()>,
 ) -> Element {
+    rsx! {
+        SbomPanel { lang, target: ScanTarget::Repository(RepositoryId(repository)), name, on_close }
+    }
+}
+
+/// An image's dialog: the same documents and the same rule, the source found from the image's scans
+/// (`Api::image_latest_sbom`) — no route names it for an image.
+#[component]
+pub fn ImageSbomPanel(
+    lang: Lang,
+    container: i64,
+    name: String,
+    on_close: EventHandler<()>,
+) -> Element {
+    rsx! {
+        SbomPanel { lang, target: ScanTarget::Container(ContainerId(container)), name, on_close }
+    }
+}
+
+/// The dialog's reads: the source scan as it opens — its wait and its failure said by `Loaded` —, a document
+/// on each button.
+#[component]
+fn SbomPanel(lang: Lang, target: ScanTarget, name: String, on_close: EventHandler<()>) -> Element {
     let l = lang;
     let session = use_session();
     let api = use_context::<Api>();
-    let lookup =
-        use_api(move |api, token| async move { api.latest_sbom(&token, repository).await });
+    let lookup = use_api(move |api, token| async move {
+        match target {
+            ScanTarget::Repository(id) => api.latest_sbom(&token, id.0).await,
+            ScanTarget::Container(id) => api.image_latest_sbom(&token, id.0).await,
+        }
+    });
+    let image = matches!(target, ScanTarget::Container(_));
     let mut save = use_signal(|| SbomSave::Idle);
     let source = lookup
         .loaded()
@@ -59,11 +89,16 @@ pub fn LatestSbomPanel(
     let open = move |id: i64| {
         navigator().push(Route::ScanDetail { id });
     };
+    let failed = if image {
+        EvidenceWords::ImageLookupFailed.get(l)
+    } else {
+        Text::SbomLookupFailed.get(l)
+    };
     rsx! {
         LatestSbomDialog { lang: l, name, source, save: save(), on_save: fetch, on_close,
-            {Loaded::of(l, lookup).lead(Text::SbomLookupFailed.get(l))
+            {Loaded::of(l, lookup).lead(failed)
                 .pending(rsx! { SbomLooking { lang: l } })
-                .show(|answer| rsx! { SbomSource { lang: l, answer: answer.clone(), on_open: open } })}
+                .show(|answer| rsx! { SbomSource { lang: l, answer: answer.clone(), on_open: open, image } })}
         }
     }
 }
@@ -125,8 +160,27 @@ pub fn SbomLooking(lang: Lang) -> Element {
 /// The number is a real link — it opens in a new tab, and says where it goes — whose click `on_open` routes
 /// in place.
 #[component]
-pub fn SbomSource(lang: Lang, answer: LatestSbom, on_open: EventHandler<i64>) -> Element {
+pub fn SbomSource(
+    lang: Lang,
+    answer: LatestSbom,
+    on_open: EventHandler<i64>,
+    #[props(default)] image: bool,
+) -> Element {
     let l = lang;
+    // An image's three sentences say "this image": the repository's would send its reader looking for one.
+    let (no_completed, none_one, none_other) = if image {
+        (
+            EvidenceWords::ImageNoCompleted.get(l),
+            EvidenceWords::ImageNoneOne.get(l),
+            EvidenceWords::ImageNoneOther.get(l),
+        )
+    } else {
+        (
+            Text::SbomNoCompleted.get(l),
+            Text::SbomNoneOne.get(l),
+            Text::SbomNoneOther.get(l),
+        )
+    };
     match (&answer.scan, answer.completed_examined) {
         (Some(scan), _) => rsx! {
             p {
@@ -140,10 +194,10 @@ pub fn SbomSource(lang: Lang, answer: LatestSbom, on_open: EventHandler<i64>) ->
                 p { class: "notice", role: "status", {fill(Text::SbomOlder.get(l), &[("id", &newer.id.to_string())])} }
             }
         },
-        (None, 0) => rsx! { p { class: "notice", {Text::SbomNoCompleted.get(l)} } },
-        (None, 1) => rsx! { p { class: "notice", {Text::SbomNoneOne.get(l)} } },
+        (None, 0) => rsx! { p { class: "notice", {no_completed} } },
+        (None, 1) => rsx! { p { class: "notice", {none_one} } },
         (None, count) => rsx! {
-            p { class: "notice", {fill(Text::SbomNoneOther.get(l), &[("count", &count.to_string())])} }
+            p { class: "notice", {fill(none_other, &[("count", &count.to_string())])} }
         },
     }
 }

@@ -3,6 +3,30 @@
 Ce qui fait sortir un constat du tableau de bord pour le mettre sous les yeux de la personne
 qui peut agir dessus.
 
+## Télécharger depuis les écrans {#downloading-from-the-screens}
+
+Chaque document ci-dessous est un bouton de l'écran auquel il appartient. **Le fichier est lu avec votre
+session, puis proposé à l'enregistrement** — un lien *Enregistrer <nom du fichier>* apparaît sous les
+boutons quand il est prêt. La session voyage dans un en-tête de la requête, jamais dans le lien : un lien
+vers la route ne porterait aucune session, et un jeton écrit dans une adresse finit dans les journaux d'un
+proxy et l'historique du navigateur. **Un refus est dit à l'endroit du bouton**, avec la raison du serveur
+— un scan sans SBOM n'a pas d'attestation, une cible que vous ne voyez pas est introuvable — : un
+téléchargement n'échoue jamais en silence.
+
+**Un bouton n'apparaît que pour un rôle que la route sert :**
+
+| Où | Documents | Proposés à |
+|---|---|---|
+| La page d'un scan, **Documents** | SBOM (quand le scan en a un), attestation in-toto, avis CSAF, VEX CycloneDX | tout compte sauf le lecteur d'audit |
+| **Historique**, le dossier d'un dépôt | le dossier en PDF (à côté de son CSV), l'OpenVEX à côté de chaque scan terminé | tout compte sauf le lecteur d'audit |
+| **Dépôts Git** et **Images**, **Exporter** sur une ligne | CSV et rapport complets, posture (PDF), OpenVEX, CSAF 2.0 | tout compte sauf le lecteur d'audit |
+| **Dépôts Git** et **Images**, **SBOM** sur une ligne | le dernier SBOM et son VEX CycloneDX | tout compte sauf le lecteur d'audit |
+| **Conformité**, *Exports et signatures* | le rapport d'audit (PDF), les avis OpenVEX, CSAF 2.0 et VEX CycloneDX, la clé de signature, la vérification de signature | tout compte sauf le lecteur d'audit |
+| **Conformité**, *Exports et signatures* | le paquet de preuves (ZIP) | les lecteurs de la gouvernance : superutilisateur, administrateur, RSSI, auditeur |
+| La page d'un scan, **Preuves** | les preuves signées du scan (ZIP) | tout compte qui agit, et l'auditeur |
+
+Le lecteur d'audit n'atteint que la piste d'audit : aucun de ces documents ne lui est proposé.
+
 ## SARIF 2.1.0 {#sarif-210}
 
 Pour GitHub code scanning, GitLab et Azure DevOps.
@@ -84,6 +108,13 @@ curl -H "X-API-Key: $KEY" -o issues.pdf \
 
 `issues.csv` et `posture.pdf`, ci-dessous, sont inchangés : des pipelines les lisent.
 
+Le même panneau propose, sous **Posture et VEX**, la **posture (PDF)** de la cible — des issues choisies
+ci-dessus — et ses décisions de triage en **OpenVEX** et en **CSAF 2.0**. Les deux documents VEX disent
+toutes les décisions, quelles que soient les issues choisies : un VEX filtré aux issues ouvertes ne dirait
+rien de ce qu'il a laissé de côté. Ils s'enregistrent sous `vectispire-<kind>-<id>.posture.pdf`,
+`.openvex.json` et `.csaf.json`, depuis `GET /api/v1/targets/{kind}/{id}/posture.pdf`, `…/vex` et
+`…/issues.csaf.json`.
+
 ## CSV
 
 Les issues en fichier plat, pour l'analyse que quelqu'un veut mener dans son propre outil.
@@ -104,6 +135,17 @@ des scans terminés du dépôt parmi ses cinquante derniers n'en a, ou que le d�
 elle le dit et ne propose rien. Dans Vectispire 2, la fenêtre interroge une seule route,
 `GET /api/v1/repositories/{id}/sbom/latest`, qu'un pipeline peut aussi appeler ; l'écran de
 Vectispire 1.0 lisait les scans un à un et s'arrêtait après cinq.
+
+**SBOM** sur la ligne d'une image dans **Images** ouvre la même fenêtre, selon la même règle. Aucune route
+ne nomme le dernier SBOM d'une image : l'écran lit les cinquante derniers scans de l'image, puis les scans
+terminés un à un, du plus récent au plus ancien, jusqu'à en trouver un qui porte un SBOM — cinq au plus.
+Au-delà de cinq sans SBOM, la fenêtre dit qu'aucun de ces cinq n'en porte, ce qui reste vrai.
+
+La page d'un scan liste ses **Documents** : le SBOM quand le scan en a un (et le dit quand il n'en a pas),
+l'attestation in-toto de ce qui a produit le résultat, les constats en avis CSAF, et les composants en
+CycloneDX avec leur analyse VEX — enregistrés sous `vectispire-scan-<id>.sbom.json`, `.attestation.json`,
+`.csaf.json` et `.cyclonedx-vex.json`. Un scan sans SBOM ne nomme aucun artefact à attester : son
+attestation est refusée, et la page dit pourquoi.
 
 ## Preuves d'un scan {#scan-evidence}
 

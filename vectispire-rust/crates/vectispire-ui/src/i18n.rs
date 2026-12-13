@@ -42,6 +42,7 @@ macro_rules! words {
 pub mod access;
 pub mod checklists;
 pub mod configuration;
+pub mod evidence;
 pub mod exploration;
 pub mod integrations;
 pub mod owasp;

@@ -11,7 +11,7 @@
 # - starts the control plane on this machine with VECTISPIRE_UI_DIR, and waits for `/actuator/health`;
 # - names the installation `CloudSecElection`, a name whose case the header must keep;
 # - seeds what the screens need to show more than an empty state — a repository and one open issue, two projects
-#   and an account to grant them to — straight into the database: an issue only exists after a scan or an
+#   and an account to grant them to, a completed scan and two verdicts of the gate — straight into the database: an issue only exists after a scan or an
 #   import, and both need scanners or an antivirus that have nothing to do with what is examined here;
 # - runs the Playwright suite in Playwright's own image, by digest (the browsers inside it are the ones its
 #   version was built for), on the host's network so that `localhost` is the control plane.
@@ -120,10 +120,25 @@ INSERT INTO t_project (solution_id, name, created_at) VALUES (LAST_INSERT_ID(), 
 INSERT INTO t_project (solution_id, name, created_at) SELECT solution_id, 'Ledger', NOW(6) FROM t_project WHERE name = 'Checkout';
 INSERT INTO t_user (username, role, is_active, created_at, updated_at, must_change_password)
 VALUES ('grantee', 'USER', b'1', NOW(6), NOW(6), b'0');
+-- A completed scan of the repository with no SBOM, and two verdicts of the gate on it: the scan's documents
+-- (four, the SBOM said absent, the attestation refused with the server's reason) and the verdict register (a
+-- refusal and a pass, the "refusals only" filter) draw their rows rather than their empty states.
+INSERT INTO t_scan (repo_id, branch, status, created_at, attempts)
+SELECT id, 'main', 'completed', NOW(6), 1 FROM t_repository WHERE name = 'checkout';
+INSERT INTO t_gate_verdict (id, repo_id, passed, evaluated, violations, high_count, fail_on_severity,
+                            policy_source, policy_version, relaxations_ignored, decided_at, decided_by)
+SELECT '6f1c1d6e-0000-4000-8000-000000000001', id, false, 12, 2, 2, 'HIGH', 'global', 4, true,
+       NOW(6) - INTERVAL 1 HOUR, 'ci-pipeline' FROM t_repository WHERE name = 'checkout';
+INSERT INTO t_gate_verdict (id, repo_id, passed, evaluated, violations, policy_source, decided_at, decided_by)
+SELECT '6f1c1d6e-0000-4000-8000-000000000002', id, true, 0, 0, 'built_in', NOW(6), 'ci-pipeline'
+FROM t_repository WHERE name = 'checkout';
 SQL
 issue="$(docker exec -e MYSQL_PWD=rust-browser-test "$db" mysql -uvectispire -h127.0.0.1 -N -e \
   "SELECT id FROM t_issue WHERE identifier = 'CVE-2026-0001'" vectispire)"
 [ -n "$issue" ] || fail "the seeded issue is not in the database"
+scan="$(docker exec -e MYSQL_PWD=rust-browser-test "$db" mysql -uvectispire -h127.0.0.1 -N -e \
+  "SELECT max(id) FROM t_scan" vectispire)"
+[ -n "$scan" ] || fail "the seeded scan is not in the database"
 
 mkdir -p "$here/e2e/test-results"
 # As the invoking user, so that what the suite writes into e2e/ (node_modules, its reports) is not root's; HOME in
@@ -132,7 +147,7 @@ docker run --rm --name "$suite" --network host --ipc host \
   --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI="${CI:-}" \
   -e VECTISPIRE_BASE_URL="http://localhost:$port" \
   -e VECTISPIRE_E2E_USERNAME=admin -e VECTISPIRE_E2E_PASSWORD="$password" \
-  -e VECTISPIRE_E2E_ISSUE="$issue" \
+  -e VECTISPIRE_E2E_ISSUE="$issue" -e VECTISPIRE_E2E_SCAN="$scan" \
   -v "$here/e2e:/work" -w /work \
   "$playwright" sh -c 'npm ci --no-audit --no-fund --ignore-scripts && npx playwright test'
 echo "test-browser.sh: axe-core and the keyboard's paths passed on the browser build"

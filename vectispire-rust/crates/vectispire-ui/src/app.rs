@@ -16,6 +16,7 @@ use crate::pages::{
     AttackPaths, AttackSurface, BlastRadius, ComponentInventory, Exceptions, HistoryDossier,
     NotificationCenter, ScanQueue, ThreatIntel, TriageHistory,
 };
+use crate::pages::{CertifiedScope, GateVerdicts};
 use crate::pages::{ChecklistTemplates, ProjectChecklist};
 use crate::pages::{Compliance, StatementOfApplicability};
 use crate::pages::{
@@ -88,6 +89,10 @@ pub enum Route {
         Compliance {},
         #[route("/compliance/soa")]
         StatementOfApplicability {},
+        #[route("/certified-scope")]
+        CertifiedScope {},
+        #[route("/gate-verdicts")]
+        GateVerdicts {},
         #[route("/owasp")]
         OwaspCoverage {},
         #[route("/repositories/:id/owasp")]

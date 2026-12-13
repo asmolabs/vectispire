@@ -106,6 +106,26 @@ reads *No data* throughout — the frameworks and the score alike show a dash. T
 scorecard's own `NO_DATA`: the scorecard starts at a hundred and subtracts what it finds, and answered
 100, A+, for a scope nobody had looked at until it learned to say it had nothing to grade.
 
+## Exports and signatures
+
+The compliance screen's **Exports and signatures** card gathers what an assessor takes away:
+
+- **Export Audit Report (PDF)** — the executive report of the summary shown: the whole estate, or the target
+  chosen in the scope selector above (`vectispire-compliance-report.pdf`, or `vectispire-compliance-repo-12.pdf`).
+- **OpenVEX advisory**, **CSAF 2.0**, **CycloneDX VEX** — the estate's CVE issues you can see, with their triage,
+  in each format (`vectispire-aggregate-openvex.json`, `-csaf.json`, `-cyclonedx-vex.json`).
+- **Download the evidence bundle (ZIP)** — below; offered to the governance readers only.
+- **Cosign key (.pub)** — the platform's active public key, `/api/v1/crypto/public-key.pub`. Anybody may fetch
+  it, signed in or not, so it is a plain link.
+- **Verify the signature** — a dialog: paste or read from files the signed document and its Base64 signature,
+  and optionally a PEM public key. The server checks it (`POST /api/v1/crypto/verify`) and answers in one of
+  **three** ways: *valid — signed by this platform's key*; *valid under the key you supplied*, which proves the
+  document matches that key and **not** that this platform signed it; or *not valid*. The dialog also shows
+  the equivalent `cosign` command, to check the same signature without Vectispire.
+
+Every account but the audit reader is offered this card. A download is read with your session and offered to
+save; a refusal is said in place ([Exports](exports.md#downloading-from-the-screens)).
+
 ## The evidence bundle
 
 One click exports a **signed evidence bundle**:
