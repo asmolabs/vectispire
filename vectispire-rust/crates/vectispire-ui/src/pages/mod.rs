@@ -33,6 +33,7 @@ mod repositories;
 mod repository_apis;
 mod rule_sets;
 mod sarif_sources;
+mod scan_evidence;
 mod scans;
 mod sessions;
 mod settings;
@@ -119,6 +120,9 @@ pub use repositories::Repositories;
 pub use repository_apis::{DuplicateGroups, Duplicates, EndpointTable, RepositoryApisPage};
 pub use rule_sets::{RuleSetTable, RuleSets, coverage_line, impact_line};
 pub use sarif_sources::{DeclareSourceForm, SarifSources, SourceAction, SourceTable, usable_keys};
+pub use scan_evidence::{
+    EvidenceDownload, EvidenceSave, ProvenanceCard, ScanEvidence, offers_evidence,
+};
 pub use scans::{FindingTable, ScanDetail, ScanSheet, ScanTable, Scans};
 pub use sessions::{MySessions, SessionTable};
 pub use settings::{Draft, Settings, SettingsCatalogue, changes, token_health};

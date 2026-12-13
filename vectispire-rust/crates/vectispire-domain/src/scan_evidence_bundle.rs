@@ -20,7 +20,7 @@
 use crate::checklists::document_zip::{Deflated, Entry, write};
 use crate::scan_evidence::gzip::{self, NotGzip};
 use crate::scan_evidence::{EvidenceTool, MAX_INFLATED_BYTES};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use vectispire_kernel::instant::Instant;
 
@@ -33,6 +33,13 @@ const RAW: &str = "raw/";
 /// The manifest's name and version: what a reader checks before reading the rest.
 pub const SCHEMA: &str = "vectispire-scan-evidence";
 pub const SCHEMA_VERSION: &str = "1.0";
+
+/// The bundle's file name, written once: the server's `Content-Disposition` and the interface's save name, so
+/// one scan's proof saves under one name whichever way it was taken.
+#[must_use]
+pub fn file_name(scan: i64) -> String {
+    format!("vectispire-scan-{scan}-evidence.zip")
+}
 
 /// What a manifest says for a scan whose executor reported nothing (decision 0049 §4).
 pub const NOT_REPORTED: &str = "The executor that ran this scan reported no evidence — a scan from before Vectispire recorded it, or one run by an agent older than that. No scanner's run is recorded, which says nothing of whether the scanners ran.";
@@ -59,7 +66,7 @@ pub struct StoredRecord {
 
 /// How one scan was made, as its executor recorded it — the provenance alone: digests, versions, times,
 /// nothing of any output, no signature. What `GET /api/v1/scans/{id}/provenance` answers.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ScanProvenance {
@@ -84,7 +91,7 @@ pub struct ScanProvenance {
 }
 
 /// One scanner run.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ToolProvenance {

@@ -59,6 +59,11 @@ fn every_template() -> Vec<(&'static str, String, &'static str, &'static str)> {
     ));
     all.extend(words(
         "Words",
+        i18n::scan_evidence::Words::ALL,
+        i18n::scan_evidence::Words::get,
+    ));
+    all.extend(words(
+        "Words",
         i18n::shell::Words::ALL,
         i18n::shell::Words::get,
     ));

@@ -3,7 +3,7 @@
 //! reports what it saw that day, what it examined, and what each plugin did.
 
 use super::words::{finding_type, minute, scan_status, severity};
-use super::{Loaded, use_api};
+use super::{Loaded, ScanEvidence, use_api};
 use crate::app::{Route, use_lang};
 use crate::i18n::{Lang, Text, fill};
 use dioxus::prelude::*;
@@ -237,7 +237,13 @@ pub fn ScanDetail(id: i64) -> Element {
             {Loaded::of(l, scan)
                 .lead(Text::ScansErrorLoad.get(l))
                 .refusal(|failure| (failure.status == 404).then(|| rsx! { p { class: "error", role: "alert", {Text::ScansErrorNotFound.get(l)} } }))
-                .show(|found| rsx! { ScanSheet { lang: l, detail: found.clone() } })}
+                .show(|found| rsx! {
+                    ScanSheet { lang: l, detail: found.clone() }
+                    // Asked once the scan is known to be visible: a hidden scan's provenance answers the same
+                    // 404, and a second refusal under the first would say nothing new. Keyed by the scan, so a zip
+                    // prepared for one scan is never offered on the next one's page.
+                    {rsx! { ScanEvidence { key: "{found.scan.id}", lang: l, scan: found.scan.id } }}
+                })}
         }
     }
 }

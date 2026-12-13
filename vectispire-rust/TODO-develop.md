@@ -94,7 +94,7 @@ placer : le lot I (adoption par les auditeurs) et le lot qualité.
       Décidé : `GET /api/v1/repositories/{id}/sbom/latest` (une lecture au lieu de six, toute la fenêtre de
       cinquante scans), consigné dans les Différences ; l'écran télécharge par les routes du scan.
 
-## Lot F — le paquet de preuves signé d'un scan (gros) — fait, sauf l'écran
+## Lot F — le paquet de preuves signé d'un scan (gros) — fait
 
 - [x] V105 (`20078b66b`) : `t_scan_evidence` (outil, image et son digest, version, début/fin, code de sortie,
       détails, sortie brute ou raison de son absence) ; `t_scan.scanned_commit`, `scanned_image_digest`,
@@ -113,7 +113,13 @@ placer : le lot I (adoption par les auditeurs) et le lot qualité.
       de contrôle) ; rétention (sorties retirées avec le SBOM, la raison datée, la provenance gardée) ; conversion
       Java des preuves existantes (prouvée par le test de bascule ; les pages de documents écrites en plusieurs
       requêtes sous 8 Mio) ; docs fr/en (guide, référence REST, configuration, agents, SIEM, ADR 0049) ; ASVS.
-      Reste : l'écran (carte Provenance et bouton de téléchargement sur la page d'un scan).
+- [x] L'écran, sur la page d'un scan (`vectispire-ui::pages::scan_evidence`) : la carte **Provenance** à
+      quiconque voit le scan (commit ou empreinte d'image ; par scanner l'image, son empreinte, la version, le
+      début, la fin, le code de sortie, la sortie gardée ou pourquoi non ; `reported` faux dit que l'exécutant
+      n'a rien rapporté, jamais qu'aucun scanner n'a tourné) et **Télécharger les preuves**, offert par la règle
+      du serveur (`project_export::may_export` : pas au gouverneur), l'erreur du serveur montrée. Nom du zip
+      partagé avec la route (`scan_evidence_bundle::file_name`). Tests `render_scan_evidence.rs` et unitaire
+      des rôles, vérifiés par mutation.
 
 ## Lot G — règles de triage permanentes (ADR 0050, gros) — fait
 
