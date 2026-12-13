@@ -223,6 +223,25 @@ posture de sécurité — la lettre seule, jamais les points de risque du score 
 et les points diraient à quiconque la lit combien est ouvert et quand cela bouge. Elle met la note sous
 les yeux des gens qui commitent, c'est-à-dire là où elle change les comportements.
 
+**Badge**, sur la ligne du dépôt, la montre avec son adresse et **Copier l'extrait Markdown**. La publier
+ou la révoquer revient à qui trie ; quiconque voit le dépôt lit son état.
+
+## Ses autres outils, depuis sa ligne {#row-tools}
+
+- **Imports** liste ce que la CI a déposé pour le dépôt avec la clé d'une source déclarée : le dernier
+  rapport de couverture (lignes, branches quand elles sont comptées, format, commit et branche tels que le
+  pipeline les a déclarés — rien ne les vérifie — et si les paquets ont été conservés), le dernier rapport
+  de tests (tests, échecs, erreurs, ignorés), et chaque import SARIF avec ses outils, ses résultats, les
+  issues qu'il a ouvertes, résolues et rouvertes, et le SHA-256 du document. Rien n'est envoyé de là.
+- **CI/CD** donne des extraits prêts à l'emploi pour GitLab CI, GitHub Actions, Bitbucket, un Jenkinsfile
+  et un simple shell : chacun télécharge la CLI de cette version, **vérifie son SHA-256 avant de
+  l'exécuter**, et interroge la [barrière](../integrations/ci-gate.md) pour ce dépôt. La clé va dans une
+  variable de pipeline masquée nommée `VECTISPIRE_API_KEY`.
+- **Analyser tous les dépôts**, au-dessus du tableau, revient à un administrateur : une analyse est
+  planifiée par dépôt affiché, l'une après l'autre, et l'écran dit combien ont été planifiées et nomme
+  chaque refus avec sa raison (analyse déjà en file, aucun agent pour son niveau…), au lieu de s'arrêter
+  au premier refus.
+
 ## Comment la note du scorecard est calculée
 
 La note de la **fiche scorecard** d'un dépôt et celle de sa pastille sont le même nombre. Elle

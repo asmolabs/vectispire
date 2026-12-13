@@ -63,5 +63,10 @@ Dix lignes par défaut, parce qu'un ordre de travail court est ce qui fait déma
 d'un plan de remédiation, on veut savoir ce qui vient après les dix premières. Cela s'arrête à
 cinquante, là où un ordre de travail cesse d'en être un.
 
+La dette, le plan et ce que le plan ne referme pas sont lus à part, pour la portée choisie : celui qui
+ne peut être lu le dit à sa place et laisse les deux autres affichés. Sous le plan, **Total du plan**
+additionne les constats que ses lignes ferment et les heures qu'on leur estime — des constats, pas des
+vulnérabilités : une CVE sous deux paquets compte deux fois.
+
 Tout ici respecte les mêmes règles de visibilité que le reste du produit : un compte voit le plan
 des cibles qu'il a le droit de voir, et d'aucune autre.

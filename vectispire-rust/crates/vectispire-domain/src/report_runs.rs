@@ -8,7 +8,7 @@
 
 use crate::target::ScanTarget;
 use crate::visibility::Visibility;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::wire_enum;
 
@@ -352,7 +352,8 @@ pub struct Withdrawal {
 }
 
 /// A run, as the screen reads it — Java's `ReportRunView`, its members.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+// Deserialize: the Rust interface reads it back with this very type (a comment, not doc: the doc is the contract's).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct RunView {

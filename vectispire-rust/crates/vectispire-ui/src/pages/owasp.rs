@@ -10,6 +10,7 @@ use super::{Loaded, use_api};
 use crate::api::{Api, OwaspScope};
 use crate::app::{Route, use_lang};
 use crate::i18n::owasp::{self as words, Words};
+use crate::i18n::projects::ProjectWords;
 use crate::i18n::{Lang, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
@@ -162,10 +163,6 @@ pub fn OwaspCoverage() -> Element {
         let scope = scope();
         async move { api.owasp_coverage(&token, scope).await }
     });
-    let weekly = use_api(move |api, token| {
-        let scope = scope();
-        async move { api.owasp_weekly(&token, scope).await }
-    });
     // Fetched with the session's token, which lives in memory and never in a link, and offered as a file.
     let csv = use_api(move |api, token| {
         let scope = scope();
@@ -234,15 +231,17 @@ pub fn OwaspCoverage() -> Element {
             if let Some(message) = notice() { p { role: "status", "{message}" } }
             {Loaded::of(l, grid).show(|found| rsx! { OwaspGridTable { lang: l, grid: found.clone() } })}
             h2 { {Words::WeeklyTitle.get(l)} }
-            {Loaded::of(l, weekly).show(|found| rsx! { WeeklyHeatmap { lang: l, weekly: found.clone() } })}
+            // Its own window, week and charts: keyed by the scope so that a new scope starts from the default.
+            super::WeeklyPanel { key: "{scope():?}", lang: l, scope: scope() }
             if leads {
                 h2 { {Words::DeclareTitle.get(l)} }
                 p { class: "hint", {Words::DeclareHint.get(l)} }
                 form { onsubmit: move |e| e.prevent_default(),
-                    select { onchange: move |e| category.set(e.value()),
+                    // Each choice named: a select with no label is read as "combo box" and nothing else.
+                    select { aria_label: Words::ColCategory.get(l), onchange: move |e| category.set(e.value()),
                         for (id, title) in CATEGORIES { option { key: "{id}", value: "{id}", selected: category() == id, "{id} {title}" } }
                     }
-                    select { onchange: move |e| applicable.set(e.value() == "applicable"),
+                    select { aria_label: ProjectWords::DeclarationScope.get(l), onchange: move |e| applicable.set(e.value() == "applicable"),
                         option { value: "applicable", {Words::Applicable.get(l)} }
                         option { value: "excluded", {Words::Excluded.get(l)} }
                     }
@@ -322,6 +321,13 @@ pub fn ReportBlocks(lang: Lang, report: Report) -> Element {
     }
 }
 
+/// The review PDF a reader asked for: a gesture's outcome, not a load — offered to save, or refused with why.
+#[derive(Debug, Clone, PartialEq)]
+enum Pdf {
+    Ready(String),
+    Refused(String),
+}
+
 #[component]
 pub fn OwaspReport(id: i64) -> Element {
     let l = use_lang()();
@@ -351,6 +357,25 @@ pub fn OwaspReport(id: i64) -> Element {
             });
         }
     };
+    // The newest report as a PDF, in the reader's language: read with the session, then offered to save.
+    let mut pdf = use_signal(|| None::<Pdf>);
+    let take_pdf = {
+        let api = api.clone();
+        move |_| {
+            let api = api.clone();
+            pdf.set(None);
+            spawn(async move {
+                match api
+                    .owasp_review_pdf(&token(), id, language(l).wire_name())
+                    .await
+                {
+                    Ok(bytes) => pdf.set(Some(Pdf::Ready(super::save_href(&bytes)))),
+                    Err(refused) => pdf.set(Some(Pdf::Refused(failure_text(l, &refused.failure)))),
+                }
+            });
+        }
+    };
+    let has_report = report.read().as_ref().is_some_and(Result::is_ok);
     rsx! {
         section {
             Link { to: Route::Repositories {}, {Words::ReportBack.get(l)} }
@@ -358,6 +383,18 @@ pub fn OwaspReport(id: i64) -> Element {
             p { class: "subtitle", {Words::ReportHint.get(l)} }
             if acts {
                 button { r#type: "button", disabled: asking(), onclick: ask, {Words::ReportAsk.get(l)} }
+            }
+            if has_report {
+                " "
+                button { r#type: "button", onclick: take_pdf, {ProjectWords::OwaspPdf.get(l)} }
+            }
+            match pdf() {
+                None => rsx! {},
+                Some(Pdf::Ready(href)) => rsx! {
+                    p { class: "download", a { href: "{href}", download: "vectispire-owasp-review-{id}.pdf",
+                        {fill(ProjectWords::SaveFile.get(l), &[("file", &format!("vectispire-owasp-review-{id}.pdf"))])} } }
+                },
+                Some(Pdf::Refused(message)) => rsx! { p { class: "error", role: "alert", {ProjectWords::OwaspPdfFailed.get(l)} " {message}" } },
             }
             if asking() { p { role: "status", {Words::ReportAsking.get(l)} } }
             if let Some(message) = refusal() { p { class: "error", role: "alert", "{message}" } }

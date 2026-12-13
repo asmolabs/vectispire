@@ -108,8 +108,13 @@ pub fn Containers() -> Element {
                 TargetAction::File(id) => filing.set(Some(id)),
                 TargetAction::Export(id) => exporting.set(Some(id)),
                 // An image has no API surface, and its SBOM shortcut is a repository's (Java's card): the images'
-                // table never asks for either.
-                TargetAction::Apis(_) | TargetAction::Owasp(_) | TargetAction::Sbom(_) => {}
+                // table never asks for either — nor for a repository's CI imports, pipeline snippets or badge.
+                TargetAction::Apis(_)
+                | TargetAction::Owasp(_)
+                | TargetAction::Sbom(_)
+                | TargetAction::Imports(_)
+                | TargetAction::Cicd(_)
+                | TargetAction::Badge(_) => {}
                 TargetAction::Scan(id) => {
                     let reference = rows
                         .iter()

@@ -54,6 +54,13 @@ Use it to see which repositories carry an open door and a critical flaw at the s
 confirm a path by hand. A finding triaged **not affected**, **will not fix** or **fixed** is left out. The details are
 in the [attack path reference](https://github.com/asmolabs/vectispire/blob/main/docs/en/ATTACK_PATH_VISUALIZER.md).
 
+The Rust interface lists each repository's paths and nodes rather than drawing the graph.
+**Show only exploitable critical paths** keeps the directly exploitable paths and hides the routes and
+components that cannot be exploited — the Internet entry, the secrets and the data stores stay, since
+they are what a path leads to. **Focus on the graph**, on a path, marks the nodes it crosses (a bar and
+bold type, and announced to a screen reader), and **Inspect**, on a node, opens its kind, severity,
+classification, whether it is directly exploitable and the technical metadata the scan recorded.
+
 ## Blast radius
 
 Blast radius works from a component outwards: if this package is compromised, what does it
@@ -67,7 +74,10 @@ that touches a Tier 1 payment path.
 ## Attack surface and OWASP
 
 **Attack surface** collects what is reachable from outside — the entry points a finding has
-to traverse to matter.
+to traverse to matter. Under the high-risk routes, **Every route** lists them all, narrowed by a word of
+the path, the summary or the file, by method, by visibility and by whether authentication is required;
+a repository's **API** page offers the same filters. The filtering reads what the server sent: it asks
+nothing again, and a filter that matches nothing says so.
 
 **OWASP** groups the backlog by the categories of the **OWASP Top 10:2021** — the edition the
 mapping is written for; no other edition is supported — which is the vocabulary most security
@@ -130,9 +140,15 @@ Sunday in UTC; a column header selects the week, whose figures and grid appear b
 
 *Export CSV* gives one row per week and category, with whether the week was reconstructed; *Print /
 PDF* prints the view without the menus, through the browser's own "save as PDF". The address carries
-the window, the scope and the selected week, so a link reproduces the view.
+the window, the scope and the selected week, so a link reproduces the view. In the Rust interface the
+window is chosen above the view — the last 12, 26 or 52 weeks, counted back from the server's current
+week rather than the browser's clock, or a range — and the curves and the flows are drawn for the
+categories ticked, with the figures as a table beneath.
 
 ### The OWASP report written by a model
+
+**Export PDF**, beside the report, saves the repository's latest review as a PDF in the interface's
+language (`GET /api/v1/repositories/{id}/owasp-review/export.pdf`).
 
 *Security* → *OWASP Top 10:2021*, a repository picked, **Run the analysis** asks the configured model ([Settings](../administration/settings.md#ai-review))
 for one repository's posture report against the Top 10:2021, from its latest scan. **The model is sent the

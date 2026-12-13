@@ -211,6 +211,19 @@ A project's page — its name in the tree, or `/projects/{id}` — gathers these
   scan read. While one target is *No SBOM* or *Never scanned*, an **Incomplete list** banner says how
   many targets the list cannot speak for. **Download CycloneDX** saves the CycloneDX 1.5 document with
   its VEX.
+- **Scan plugins**: every installed scan plugin with the languages it reads, and whether the project's
+  repositories hold one of them — *it reads Java, present here*, *none of its languages here*, or *none
+  so far* while a repository's languages are not known yet. A security lead switches a plugin on or off
+  for the project with its box; anybody else reads the list.
+- **Reports**: **Download the export** saves the project's signed export (`export.json` and its `.sig`),
+  **Download the CycloneDX-VEX** the merged CycloneDX of its targets. Under **Report plugins switched
+  on**, **Request a report** asks a plugin for one — a security lead switches plugins on and off there —
+  and **Runs** lists the requests, newest first, with their state, the reason of a refusal or a failure,
+  the provenance (manifest, image, signer, export and output digests) and **Download** for a produced
+  document; a document whose manifest was withdrawn says so beside its button. Each is offered to the
+  accounts that may take it: a write account or an auditor seeing the whole project, never the platform
+  governor (see [Report plugins](report-plugins.md#requesting-a-report)). In the Rust interface the runs
+  are read again after each request and on **Read the runs again**, rather than polled.
 
 A project that does not exist and one you see nothing of show the same *This project does not exist,
 or you see none of its repositories and images.* A solution's **Compliance & score** page

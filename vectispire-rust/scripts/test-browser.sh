@@ -11,8 +11,9 @@
 # - starts the control plane on this machine with VECTISPIRE_UI_DIR, and waits for `/actuator/health`;
 # - names the installation `CloudSecElection`, a name whose case the header must keep;
 # - seeds what the screens need to show more than an empty state — a repository and one open issue, two projects
-#   and an account to grant them to — straight into the database: an issue only exists after a scan or an
-#   import, and both need scanners or an antivirus that have nothing to do with what is examined here;
+#   and an account to grant them to, and a report plugin approved and switched on for one project — straight into
+#   the database: an issue only exists after a scan or an import, and both need scanners or an antivirus that have
+#   nothing to do with what is examined here, and a plugin's approval needs two governors;
 # - runs the Playwright suite in Playwright's own image, by digest (the browsers inside it are the ones its
 #   version was built for), on the host's network so that `localhost` is the control plane.
 #
@@ -90,7 +91,7 @@ VECTISPIRE_DB_USER=vectispire VECTISPIRE_DB_PASSWORD=rust-browser-test \
 ENCRYPTION_KEY="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')" \
 VECTISPIRE_UI_DIR="$ui" \
 VECTISPIRE_BRAND_NAME=CloudSecElection \
-VECTISPIRE_EMBEDDED_WORKER=false \
+VECTISPIRE_EMBEDDED_WORKER=true \
 VECTISPIRE_BOOTSTRAP_USERNAME=admin VECTISPIRE_BOOTSTRAP_PASSWORD="$password" \
 VECTISPIRE_SECURITY_LOGIN_ATTEMPTS_PER_WINDOW=200 \
   "$server" > "$work/server.log" 2>&1 &
@@ -125,6 +126,28 @@ issue="$(docker exec -e MYSQL_PWD=rust-browser-test "$db" mysql -uvectispire -h1
   "SELECT id FROM t_issue WHERE identifier = 'CVE-2026-0001'" vectispire)"
 [ -n "$issue" ] || fail "the seeded issue is not in the database"
 
+# A report plugin approved and switched on for `Checkout`, for the case that requests a report and finds its run
+# listed. The executor is the built-in worker's switch, on above: off, a request is refused before any run exists.
+# The image is on `.invalid`, a name that never resolves, and the manifest names no signer: whatever the executor
+# makes of the run — refused unsigned, or failed at the pull — it never fetches anything. Nothing queues a scan, so
+# the worker that comes with the switch has nothing to claim.
+docker exec -i -e MYSQL_PWD=rust-browser-test "$db" mysql -uvectispire -h127.0.0.1 vectispire <<'SQL'
+INSERT INTO t_report_plugin (id, name, approved_digest, pending_digest, enabled, revision, created_at, created_by,
+                             updated_at, updated_by)
+VALUES ('acme-report', 'Acme report', '5e1d000000000000000000000000000000000000000000000000000000000001',
+        NULL, true, 0, NOW(6), 'governor', NOW(6), 'governor');
+INSERT INTO t_report_plugin_manifest (digest, plugin_id, manifest, status, registered_at, registered_by,
+                                      registered_by_id, approved_at, approved_by, approved_by_id, approval_four_eyes)
+VALUES ('5e1d000000000000000000000000000000000000000000000000000000000001', 'acme-report',
+        '{"id":"acme-report","name":"Acme report","image":"registry.invalid/acme/report@sha256:0000000000000000000000000000000000000000000000000000000000000000","export_schema":1,"arguments":["{input}","{output}"],"output":"report.pdf","media_type":"application/pdf","max_output_bytes":1048576,"timeout_seconds":60}',
+        'approved', NOW(6), 'governor', 1, NOW(6), 'ciso', 1, true);
+INSERT INTO t_report_plugin_activation (plugin_id, project_id, activated_at, activated_by)
+SELECT 'acme-report', id, NOW(6), 'ciso' FROM t_project WHERE name = 'Checkout';
+SQL
+project="$(docker exec -e MYSQL_PWD=rust-browser-test "$db" mysql -uvectispire -h127.0.0.1 -N -e \
+  "SELECT id FROM t_project WHERE name = 'Checkout'" vectispire)"
+[ -n "$project" ] || fail "the seeded project is not in the database"
+
 mkdir -p "$here/e2e/test-results"
 # As the invoking user, so that what the suite writes into e2e/ (node_modules, its reports) is not root's; HOME in
 # the container's /tmp for npm's cache. The browsers under /ms-playwright are readable by anyone.
@@ -132,7 +155,7 @@ docker run --rm --name "$suite" --network host --ipc host \
   --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI="${CI:-}" \
   -e VECTISPIRE_BASE_URL="http://localhost:$port" \
   -e VECTISPIRE_E2E_USERNAME=admin -e VECTISPIRE_E2E_PASSWORD="$password" \
-  -e VECTISPIRE_E2E_ISSUE="$issue" \
+  -e VECTISPIRE_E2E_ISSUE="$issue" -e VECTISPIRE_E2E_PROJECT="$project" \
   -v "$here/e2e:/work" -w /work \
   "$playwright" sh -c 'npm ci --no-audit --no-fund --ignore-scripts && npx playwright test'
 echo "test-browser.sh: axe-core and the keyboard's paths passed on the browser build"

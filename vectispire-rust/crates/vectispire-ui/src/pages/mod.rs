@@ -44,6 +44,12 @@ mod teams;
 mod threats;
 mod triage_rules;
 mod words;
+// Lot 4: a project's reports and plugins, a repository's tools, the weekly OWASP view, the endpoint filters.
+mod endpoint_filter;
+mod owasp_weekly;
+mod project_plugins;
+mod project_reports;
+mod repository_tools;
 
 pub use account::{
     Enrolment, MyAccount, ReplacementForm, RequiredSecondFactor, SecondFactorPanel, grouped,
@@ -77,6 +83,8 @@ pub use dashboard::{
     BacklogBySeverity, Dashboard, FailingTargets, GradeDistribution, KeyFigures, PostureBanner,
     RecentScans, TrendChart,
 };
+pub use endpoint_filter::{EndpointFilter, EndpointFilterBar, filter_endpoints};
+pub use exploration::critical_nodes;
 pub use exploration::{
     AttackPathCard, AttackPaths, AttackSurface, BlastRadius, BlastReportView, ComponentInventory,
     DossierView, HistoryDossier, HistoryTable, OccurrenceTable, SbomDiffView, SurfaceView,
@@ -99,6 +107,7 @@ pub use loaded::{
     Asked, Failure, Load, LoadFailed, Loaded, LoadedValue, Pending, answered, use_api, use_api_when,
 };
 pub use owasp::{OwaspCoverage, OwaspGridTable, OwaspReport, ReportBlocks, WeeklyHeatmap};
+pub use owasp_weekly::{WeeklyPanel, WeeklyView, last_weeks};
 pub use plugins::{PluginAction, PluginTable, Plugins, ReportAction, ReportPluginTable};
 pub use posture::{
     PostureAnalytics, ProjectCompliance, Quality, QualityLists, ScopeCompliancePanel, Scoreboard,
@@ -116,9 +125,18 @@ pub use project_checklist::{
     filter_lines, my_profiles, performed_day, problem_words, profile_options, reason_words,
     save_href, sign_off_block, still_to_fill, version_option,
 };
+pub use project_plugins::{Fit, ProjectPluginList, ProjectPlugins, fit};
+pub use project_reports::{
+    ProjectReports, ReportRunsTable, activatable, busy_plugins, reason_words as run_reason_words,
+    size_words, state_words,
+};
 pub use remediation::{CoverageNote, DebtSummary, DistributionTable, FixesTable, Remediation};
 pub use repositories::Repositories;
 pub use repository_apis::{DuplicateGroups, Duplicates, EndpointTable, RepositoryApisPage};
+pub use repository_tools::{
+    BadgePanel, BadgeView, CiPlatform, CicdPanel, ImportsPanel, ImportsView, ScanAll,
+    badge_markdown, ci_snippet,
+};
 pub use rule_sets::{RuleSetTable, RuleSets, coverage_line, impact_line};
 pub use sarif_sources::{DeclareSourceForm, SarifSources, SourceAction, SourceTable, usable_keys};
 pub use scan_evidence::{

@@ -61,5 +61,10 @@ Ten rows is the default because a short work order is what makes a team start. *
 the list in steps rather than paging it, because nobody wants page 4 of a remediation plan — they
 want to know what comes after the first ten. It stops at fifty, where a work order stops being one.
 
+The debt, the plan and what the plan leaves out are read apart, for the scope chosen: one that cannot be
+read says so in its place and leaves the other two shown. Under the plan, **Plan total** adds up the
+findings its rows close and the hours they are estimated at — findings, not vulnerabilities: one CVE
+under two packages counts twice.
+
 Everything here honours the same visibility rules as the rest of the product: an account sees the
 plan for the targets it is allowed to see, and no others.

@@ -1,7 +1,8 @@
 //! One project, read on its own: its solution, its figures over what the reader sees, and its components
 //! merged across its visible targets, each target with what was read of it. A project that does not exist
 //! and one the reader sees nothing of are the same 404, and the page says so in one sentence. The
-//! project's compliance, its reports and its export are their modules' sections.
+//! project's compliance is its module's section; its scan plugins, its reports and its export are sections of
+//! their own below the components ([`super::project_plugins`], [`super::project_reports`]).
 
 use super::solutions::open_issues_line;
 use super::words::minute;
@@ -206,6 +207,11 @@ pub fn ProjectPage(id: i64) -> Element {
                 h2 { {Text::ProjectComponentsTitle.get(l)} }
             }
             {components}
+            // Below the components, once the project is read: what runs on it and what leaves with it.
+            if let Some(project) = detail.loaded() {
+                super::ProjectPlugins { lang: l, project: project.clone() }
+                super::ProjectReports { lang: l, project: id, partial: project.partial }
+            }
         }
     }
 }

@@ -8,12 +8,15 @@ mod integrations;
 mod owasp;
 mod posture;
 mod triage_rules;
+// Lot 4's calls: a project's reports and plugins, a repository's imports and badge, the scoped views.
+mod projects;
 
 pub use checklists::{
     Checked, EVIDENCE_LIMIT, PickedFile, Refused, Step, TargetExport, WORKBOOK_LIMIT, WORKBOOK_TYPE,
 };
 pub use exploration::encoded;
 pub use owasp::OwaspScope;
+pub use projects::{DOCUMENT_STATUS_HEADER, RemediationScope, ReportPackage, WeeklyWindow};
 pub use triage_rules::RuleGesture;
 
 pub use access::AccountOutcome;
