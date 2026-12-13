@@ -208,6 +208,36 @@ impl App {
         secret
     }
 
+    /// A key whose owner's estate is narrowed to one target.
+    async fn restricted_key(
+        &self,
+        name: &str,
+        owner: i64,
+        scopes: &str,
+        target: (&str, i64),
+    ) -> String {
+        let secret = format!("zsk_{name:x<43}");
+        let hash = vectispire_crypto::hash_password_with(&secret, 64, 1, 1).expect("hash");
+        let id = uuid::Uuid::new_v4().to_string();
+        fixtures::owned_key(
+            &self.db,
+            &OwnedKey {
+                id: &id,
+                name,
+                prefix: &secret[..12],
+                hash: &hash,
+                scopes,
+                owner: Some(owner),
+                target: Some(target),
+                expires_at: None,
+            },
+            now(),
+        )
+        .await
+        .expect("key");
+        secret
+    }
+
     async fn repository(&self, name: &str) -> i64 {
         fixtures::repository(
             &self.db,
@@ -1395,7 +1425,12 @@ async fn the_register_pages_by_instant_and_id_and_its_cursor_stays_within_the_re
     }
     assert_eq!(seen, [D, C, B, A, E], "every row once, ties by id");
 
-    let reader = app.reader_of("reader", &[mine], &[image]).await;
+    // The register is a governance reader's, and every governance role sees the whole estate: what
+    // narrows it is the credential — a read key given one repository, held by an auditor.
+    let auditor = app.account("auditor", Role::Auditor).await;
+    let reader = app
+        .restricted_key("reader", auditor, "read", ("repository", mine))
+        .await;
     let first = app.get("/api/v1/gate/verdicts?limit=1", &reader).await;
     assert_eq!(ids(&first.body), [C]);
     assert_eq!(first.body["verdicts"][0]["target_id"], mine);
@@ -1426,6 +1461,40 @@ async fn the_register_pages_by_instant_and_id_and_its_cursor_stays_within_the_re
     let all = pages.join("");
     assert!(all.contains(A) && all.contains(B) && all.contains(C));
     assert!(!all.contains("theirs-secret-name"));
+}
+
+/// The register is evidence for an assessment: the governance readers read it, an ordinary account and a
+/// security champion are refused — and a read key acts with its owner's role, so an ordinary account's
+/// key is refused too. Java served it to every account and hid it in its interface alone.
+#[tokio::test]
+async fn the_register_is_the_governance_readers() {
+    let app = App::new("register_roles").await;
+    let repo = app.repository("guarded").await;
+    record(&app, verdict(A, Some(repo), None, days_ago(1))).await;
+    for (name, role, expected) in [
+        ("root", Role::Superuser, StatusCode::OK),
+        ("ciso", Role::Ciso, StatusCode::OK),
+        ("auditor", Role::Auditor, StatusCode::OK),
+        ("champion", Role::SecurityChampion, StatusCode::FORBIDDEN),
+        ("user", Role::User, StatusCode::FORBIDDEN),
+    ] {
+        let id = app.account(name, role).await;
+        let token = app.token(name).await;
+        let read = app.get("/api/v1/gate/verdicts", &token).await;
+        assert_eq!(read.status, expected, "{role}: {}", read.text);
+        assert_eq!(
+            read.text.contains(A),
+            expected == StatusCode::OK,
+            "{role}: {}",
+            read.text
+        );
+        let key = app.key(&format!("{name}-ci"), id, "read").await;
+        assert_eq!(
+            app.get("/api/v1/gate/verdicts", &key).await.status,
+            expected,
+            "{role}'s read key"
+        );
+    }
 }
 
 #[tokio::test]

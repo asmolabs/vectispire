@@ -179,14 +179,15 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
                         Route::OwaspCoverage {},
                         crate::i18n::owasp::Words::Menu.get(l),
                     ),
-                    // Every account's, as the server serves them: the scope is read by all and drawn by a
-                    // security lead on the screen itself; the register is narrowed to what each reader sees.
-                    (Route::CertifiedScope {}, EvidenceWords::MenuScope.get(l)),
-                    (Route::GateVerdicts {}, EvidenceWords::MenuVerdicts.get(l)),
                 ],
                 only(
                     governance,
                     vec![
+                        // The governance readers', as the server serves them (`Caller<GovernanceReader>`):
+                        // offered to anyone else, they would be links to a refusal. The scope is drawn by a
+                        // security lead on the screen itself.
+                        (Route::CertifiedScope {}, EvidenceWords::MenuScope.get(l)),
+                        (Route::GateVerdicts {}, EvidenceWords::MenuVerdicts.get(l)),
                         (Route::StatementOfApplicability {}, Text::MenuSoa.get(l)),
                         (
                             Route::ComplianceHistory {},
