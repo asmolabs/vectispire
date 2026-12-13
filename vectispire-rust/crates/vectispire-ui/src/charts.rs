@@ -125,6 +125,42 @@ pub fn ring(counts: &[u64], circumference: f64, gap: f64) -> Vec<Arc> {
         .collect()
 }
 
+/// Runs on a timeline: each run's bar as `(x, width)` in a `width` box, for runs given as `(start, end)` seconds
+/// from the first start; the box spans the last end. A run too short to be seen keeps a visible minimum — its
+/// duration is written beside it.
+#[must_use]
+pub fn timeline(runs: &[(f64, f64)], width: f64) -> Vec<(f64, f64)> {
+    let span = runs
+        .iter()
+        .map(|(_, end)| *end)
+        .fold(0.0_f64, f64::max)
+        .max(f64::EPSILON);
+    runs.iter()
+        .map(|(start, end)| {
+            let x = (start.max(0.0) / span * width).min(width);
+            let w = ((end - start).max(0.0) / span * width)
+                .max(2.0)
+                .min(width - x);
+            (x, w)
+        })
+        .collect()
+}
+
+/// A duration in seconds as a reader says it: `< 1 s`, `36 s`, `10 min`, `2 min 5 s` — the same in both languages.
+#[must_use]
+pub fn duration(seconds: f64) -> String {
+    if seconds < 1.0 {
+        return "< 1 s".to_owned();
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let whole = seconds.round() as u64;
+    match (whole / 60, whole % 60) {
+        (0, s) => format!("{s} s"),
+        (m, 0) => format!("{m} min"),
+        (m, s) => format!("{m} min {s} s"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -156,6 +192,24 @@ mod tests {
         assert_eq!(
             [0, 1, 3, 7, 12, 44, 101].map(nice_top),
             [1, 1, 5, 10, 20, 50, 200]
+        );
+    }
+
+    #[test]
+    fn runs_sit_on_the_span_of_the_whole_scan() {
+        let bars = timeline(&[(0.0, 10.0), (10.0, 40.0), (40.0, 40.0)], 400.0);
+        assert_eq!(bars[0], (0.0, 100.0));
+        assert_eq!(bars[1], (100.0, 300.0));
+        // An instant run is still seen, and never past the box.
+        assert_eq!(bars[2], (400.0, 0.0));
+        assert_eq!(timeline(&[(0.0, 0.0)], 100.0), [(0.0, 2.0)]);
+    }
+
+    #[test]
+    fn a_duration_reads_as_it_is_said() {
+        assert_eq!(
+            [0.2, 36.0, 600.0, 125.0].map(duration),
+            ["< 1 s", "36 s", "10 min", "2 min 5 s"]
         );
     }
 

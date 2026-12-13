@@ -1022,7 +1022,11 @@ system font stack, no CDN.
   filter is exactly its own), the severity and the two flags as chips (`.chip`, a pressed button, its shape before
   the word), each row's deadline as its words and a bar of the window gone by (`deadline_share`), a side preview of
   one row from what the page read (`IssuePreview`: Escape closes it and gives the focus back to its row's button),
-  and the selection's bar held at the bottom of the screen; `.secret` for a secret shown
+  and the selection's bar held at the bottom of the screen;
+  a scan's page its state beside its title, its counts as figures (`dl.scan-figures`), and in the provenance card
+  each scanner's run on a timeline (`RunTimeline`, from the recorded start and end alone: the bar's colour follows
+  the exit code — zero, another code, stopped — and its name says every run, its duration and its exit), above the
+  table to the second; the evidence download in a card of its own; `.secret` for a secret shown
   once; `dl.facts`/`ul.facts`; `code`/`pre` in the mono stack. Two shared components carry behaviour:
   `pages::Dialog` (the WAI-ARIA modal dialog: a question over a dimmed page, out of the pointer's reach, the focus
   moved into it, Tab and Shift+Tab going round inside it and never onto the page behind, Escape cancelling, the

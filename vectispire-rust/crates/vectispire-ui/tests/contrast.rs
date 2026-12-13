@@ -308,6 +308,12 @@ const PAIRS: &[(&str, &str, Use, &str)] = &[
         "mark-ok",
         "surface-2",
         Use::Ui,
+        "a scanner's run that exited with zero, on its lane",
+    ),
+    (
+        "mark-ok",
+        "surface-2",
+        Use::Ui,
         "a deadline's bar on its track",
     ),
     (

@@ -2512,6 +2512,105 @@ aside.preview dl.facts {
   margin: 0;
 }
 
+/* A scan's page: its state beside its title, its counts as figures, its scanners' runs on a timeline, and the
+   evidence apart in a card of its own. */
+.scan-state {
+  margin: 0;
+}
+
+.scan-state .tag {
+  font-size: var(--text-sm);
+  padding: 0.2rem 0.75rem;
+}
+
+dl.scan-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: var(--space-4);
+  margin: 0 0 var(--space-5);
+}
+
+dl.scan-figures > div {
+  margin: 0;
+  padding: var(--space-4) var(--space-5);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+
+dl.scan-figures dt {
+  margin: 0 0 var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+dl.scan-figures dd {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+dl.scan-figures dd.version {
+  font-family: var(--font-mono);
+  font-size: var(--text-lg);
+}
+
+figure.timeline {
+  margin: var(--space-4) 0;
+}
+
+figure.timeline svg {
+  display: block;
+  width: 100%;
+  max-width: 48rem;
+  height: auto;
+}
+
+figure.timeline .lane {
+  fill: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+
+figure.timeline .took,
+figure.timeline .axis {
+  fill: var(--text-muted);
+  font-size: 0.6875rem;
+}
+
+figure.timeline .track {
+  fill: var(--surface-2);
+}
+
+figure.timeline .run {
+  transform-box: fill-box;
+}
+
+figure.timeline .exit-zero {
+  fill: var(--mark-ok);
+}
+
+figure.timeline .exit-other {
+  fill: var(--chart-line);
+}
+
+figure.timeline .exit-stopped {
+  fill: var(--mark-critical);
+}
+
+.card.evidence h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.card.evidence h2 .icon {
+  color: var(--accent);
+}
+
 /* An irreversible gesture asked once more: a dialog over the page, the page dimmed and out of reach. */
 .dialog-backdrop {
   position: fixed;

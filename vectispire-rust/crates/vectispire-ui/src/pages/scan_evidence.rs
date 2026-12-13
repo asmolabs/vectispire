@@ -13,8 +13,10 @@ use super::failure_text;
 use super::project_checklist::save_href;
 use super::{Loaded, use_api};
 use crate::api::Api;
+use crate::charts;
 use crate::i18n::scan_evidence::Words;
 use crate::i18n::{Lang, Text, fill};
+use crate::icons::{Glyph, Icon};
 use crate::session::{Bearer, use_session};
 use dioxus::prelude::*;
 use serde_json::Value;
@@ -69,7 +71,10 @@ pub fn ScanEvidence(lang: Lang, scan: i64) -> Element {
             h2 { id: "scan-provenance", {Words::Title.get(l)} }
             {Loaded::of(l, provenance).lead(Words::LoadFailed.get(l))
                 .show(|found| rsx! { ProvenanceCard { lang: l, provenance: found.clone() } })}
-            if offered {
+        }
+        if offered {
+            section { class: "card evidence", aria_labelledby: "scan-evidence",
+                h2 { id: "scan-evidence", Icon { glyph: Glyph::Shield } {Words::EvidenceTitle.get(l)} }
                 EvidenceDownload { lang: l, save: save(), on_take: take }
             }
         }
@@ -100,6 +105,8 @@ pub fn ProvenanceCard(lang: Lang, provenance: ScanProvenance) -> Element {
         } else if provenance.tools.is_empty() {
             p { class: "notice", {Words::NoTool.get(l)} }
         } else {
+            RunTimeline { lang: l, tools: provenance.tools.clone() }
+            div { class: "table-scroll",
             table {
                 thead { tr {
                     th { {Words::ColTool.get(l)} }
@@ -132,6 +139,90 @@ pub fn ProvenanceCard(lang: Lang, provenance: ScanProvenance) -> Element {
                     }
                 }
             }
+            }
+        }
+    }
+}
+
+/// A run's exit as a bar's class and its words: zero, another code, or stopped before it exited.
+fn exit_of(l: Lang, tool: &ToolProvenance) -> (&'static str, String) {
+    match tool.exit_code {
+        Some(0) => ("run exit-zero", fill(Words::Exit.get(l), &[("code", "0")])),
+        Some(code) => (
+            "run exit-other",
+            fill(Words::Exit.get(l), &[("code", &code.to_string())]),
+        ),
+        None => ("run exit-stopped", Words::Stopped.get(l).to_owned()),
+    }
+}
+
+/// The scanners' runs on one line of time each, from the scan's first start to its last end — drawn from the
+/// recorded times alone. The figure's name says every run, its duration and its exit, for a reader who does not
+/// see the bars; the table below gives the times to the second.
+#[component]
+pub fn RunTimeline(lang: Lang, tools: Vec<ToolProvenance>) -> Element {
+    let l = lang;
+    let Some(first) = tools.iter().map(|t| t.started_at).min() else {
+        return rsx! {};
+    };
+    let seconds = |at: vectispire_kernel::instant::Instant| (at - first).as_seconds_f64();
+    let runs: Vec<(f64, f64)> = tools
+        .iter()
+        .map(|t| (seconds(t.started_at), seconds(t.ended_at)))
+        .collect();
+    let total = runs.iter().map(|(_, end)| *end).fold(0.0_f64, f64::max);
+    let (label, plot, row) = (104.0_f64, 440.0_f64, 30.0_f64);
+    let bars = charts::timeline(&runs, plot);
+    #[allow(clippy::cast_precision_loss)]
+    let height = tools.len() as f64 * row + 22.0;
+    let said: Vec<String> = tools
+        .iter()
+        .zip(&runs)
+        .map(|(tool, (start, end))| {
+            fill(
+                Words::TimelineRun.get(l),
+                &[
+                    ("tool", &tool.tool),
+                    ("duration", &charts::duration(end - start)),
+                    ("exit", &exit_of(l, tool).1),
+                ],
+            )
+        })
+        .collect();
+    let name = fill(
+        Words::TimelineLabel.get(l),
+        &[
+            ("count", &tools.len().to_string()),
+            ("total", &charts::duration(total)),
+            ("runs", &said.join("; ")),
+        ],
+    );
+    rsx! {
+        figure { class: "timeline",
+            figcaption { class: "visually-hidden", {Words::Timeline.get(l)} }
+            svg { view_box: format!("0 0 640 {height:.0}"), role: "img", "aria-label": name,
+                for (index, ((tool, (start, end)), (x, w))) in tools.iter().zip(&runs).zip(&bars).enumerate() {
+                    {
+                        #[allow(clippy::cast_precision_loss)]
+                        let y = index as f64 * row;
+                        let (class, _) = exit_of(l, tool);
+                        rsx! {
+                            g { key: "{index}",
+                                text { class: "lane", x: "0", y: format!("{:.1}", y + 19.0), "{tool.tool}" }
+                                rect { class: "track", x: "{label}", y: format!("{:.1}", y + 8.0), width: "{plot}", height: "14", rx: "4" }
+                                rect { class: "{class} grow", x: format!("{:.1}", label + x), y: format!("{:.1}", y + 8.0),
+                                    width: format!("{w:.1}"), height: "14", rx: "4" }
+                                text { class: "took", x: "640", y: format!("{:.1}", y + 19.0), text_anchor: "end",
+                                    {charts::duration(end - start)} }
+                            }
+                        }
+                    }
+                }
+                text { class: "axis", x: "{label}", y: format!("{:.0}", height - 4.0), "0 s" }
+                text { class: "axis", x: format!("{:.0}", label + plot), y: format!("{:.0}", height - 4.0), text_anchor: "end",
+                    {charts::duration(total)} }
+            }
+            p { class: "hint", {Words::TimelineHint.get(l)} }
         }
     }
 }
