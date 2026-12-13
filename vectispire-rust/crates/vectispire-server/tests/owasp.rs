@@ -19,11 +19,12 @@ use serde_json::{Value, json};
 use std::net::SocketAddr;
 use tower::ServiceExt as _;
 use vectispire_domain::role::Role;
+use vectispire_domain::rule_set::AcceptedSet;
 use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_server::clock::Clock;
 use vectispire_server::{AppState, router};
 use vectispire_storage::fixtures::{self, BacklogIssue, HistoryScan};
-use vectispire_storage::{Database, users};
+use vectispire_storage::{Database, rule_sets, users};
 
 const PASSWORD: &str = "a long enough passphrase";
 
@@ -317,6 +318,47 @@ async fn the_grid_is_a_signed_in_readers_and_narrowed_to_what_they_see() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(line(&mine, "A06")["findings"], 1);
     assert_eq!(mine["unplacedCode"], 0);
+}
+
+/// Code analysis is always on: Java's switch left off in `t_setting`, rules beyond the shipped one installed,
+/// and the category they declare is measured.
+#[tokio::test]
+async fn code_analysis_is_measured_whatever_java_s_switch_said() {
+    let app = App::new("grid_sast").await;
+    let (_, admin) = app.account("admin", Role::Admin).await;
+    let api = app.repository("api").await;
+    app.scanned(api, "vulnerability,secret,iac,eol,sast").await;
+    app.sql("update t_scan set detected_languages = 'java', sast_languages = 'java'")
+        .await;
+    app.setting("sast_enabled", "false").await;
+    let (_, before) = app.get("/api/v1/owasp/coverage", &admin).await;
+    assert_eq!(line(&before, "A03")["reason"]["code"], "CODE_ANALYSIS_OFF");
+    // Bound, not spelled in SQL: MySQL would read the JSON's `\n` as a line break and store unreadable files.
+    let files = json!([{"path": "rule-0001.yaml", "originalName": "java/sqli.yaml",
+        "content": "rules:\n  - id: sqli\n    metadata:\n      owasp:\n        - A03:2021 - Injection\n"}]);
+    let set = AcceptedSet {
+        name: "team rules".to_owned(),
+        files: Vec::new(),
+        content_hash: "abc123".to_owned(),
+        rule_count: 1,
+        file_count: 1,
+        size_bytes: 80,
+    };
+    let id = rule_sets::store(&app.db, &set, &files.to_string(), "admin", now())
+        .await
+        .expect("rule set");
+    app.sql(&format!(
+        "update t_semgrep_rule_set set is_active = true where id = {id}"
+    ))
+    .await;
+    let (status, grid) = app.get("/api/v1/owasp/coverage", &admin).await;
+    assert_eq!(status, StatusCode::OK, "{grid}");
+    assert_eq!(
+        line(&grid, "A03")["state"],
+        "NO_FINDING",
+        "{}",
+        line(&grid, "A03")
+    );
 }
 
 #[tokio::test]

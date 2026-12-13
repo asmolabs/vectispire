@@ -41,6 +41,12 @@ pub const TEXT_MAX: usize = 16_000;
 /// wrong thing, said at the form rather than as a 500.
 pub const MAX_SECRET_LENGTH: usize = 8_192;
 
+/// Java's switch for Semgrep, retired: the key a save names to turn code analysis off, which Rust refuses.
+pub const RETIRED_SAST_KEY: &str = "sast_enabled";
+
+/// The refusal of [`RETIRED_SAST_KEY`].
+pub const SAST_ALWAYS_ON: &str = "Semgrep runs on every scan; it cannot be switched off.";
+
 /// `AiReview.DEFAULT_OLLAMA_URL`.
 pub const DEFAULT_OLLAMA_URL: &str = "http://localhost:11434";
 /// `AiReview.DEFAULT_OPENAI_URL`.
@@ -312,6 +318,13 @@ pub fn plan(
     }
     let mut changes: Vec<(Setting, String)> = Vec::with_capacity(body.len());
     for (key, raw) in body {
+        // Not "unknown setting": an operator who remembers Java's switch, or a script written against it, is
+        // told the analysis is always on, rather than left to think the key was misspelt. Off, a repository's
+        // code was never read — the backlog said nothing of it and a checklist line on code analysis passed
+        // on no evidence — and off was Java's default.
+        if key == RETIRED_SAST_KEY {
+            return Err(SaveRefusal::Invalid(SAST_ALWAYS_ON.to_owned()));
+        }
         let setting = Setting::from_wire(key)
             .ok_or_else(|| SaveRefusal::Invalid(format!("Unknown setting: \"{key}\".")))?;
         let value = java_trim(raw.as_deref().unwrap_or_default()).to_owned();

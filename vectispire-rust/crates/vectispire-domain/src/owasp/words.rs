@@ -23,14 +23,14 @@ pub fn reason(because: &str, reason: &CoverageReason, language: AdviceLanguage) 
             "Aucun scanner de ce déploiement ne produit de constat dans cette catégorie.".to_owned()
         }
         ReasonCode::CodeAnalysisOff => {
-            "L'analyse de code est désactivée, ou seule la règle livrée avec ce produit est installée."
+            "Seule la règle livrée avec ce produit est installée : l'analyse de code tourne, mais ne lit presque rien."
                 .to_owned()
         }
         ReasonCode::DetectionOff => format!(
             "La détection est désactivée pour {types} : cette catégorie n'est donc pas mesurée."
         ),
         ReasonCode::DetectionAndCodeAnalysisOff => format!(
-            "La détection est désactivée pour {types}, et l'analyse de code est désactivée ou seule la règle livrée avec ce produit est installée : cette catégorie n'est donc pas mesurée."
+            "La détection est désactivée pour {types}, et seule la règle livrée avec ce produit est installée : cette catégorie n'est donc pas mesurée."
         ),
         ReasonCode::OpenFindings => "Des constats ouverts sont placés ici par règle.".to_owned(),
         ReasonCode::NothingScanned => {

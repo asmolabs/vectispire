@@ -15,7 +15,8 @@ database credentials.
 4. **Secrets** with gitleaks, under Vectispire's own configuration rather than one the target
    ships. The file, the line and the rule are kept — never the value.
 5. **IaC** with checkov, for Terraform and Kubernetes.
-6. **Source code** with Semgrep, if enabled — see [Semgrep rule sets](../administration/rule-sets.md).
+6. **Source code** with Semgrep — on every repository scan in Vectispire 2.0, where nothing turns it off;
+   in 1.x only once switched on. See [Semgrep rule sets](../administration/rule-sets.md).
 7. **Normalise** everything into `Finding` rows, enrich with EPSS and KEV, evaluate the
    license blocklist, check end-of-life, and reconcile against existing issues.
 

@@ -265,7 +265,7 @@ mod settings_routes {
 
         let read = app.get("/api/v1/settings", &user).await;
         assert_eq!(read.status, StatusCode::OK, "{}", read.text);
-        assert_eq!(read.body["settings"].as_array().map(Vec::len), Some(55));
+        assert_eq!(read.body["settings"].as_array().map(Vec::len), Some(54));
         let url = entry(&read.body, "notification_webhook_url");
         assert_eq!(url["value"], Value::Null);
         assert_eq!(url["configured"], true);
@@ -520,6 +520,100 @@ mod settings_routes {
                 .await
                 .as_deref(),
             Some("")
+        );
+    }
+
+    #[tokio::test]
+    async fn semgrep_is_not_a_setting_and_switching_it_off_is_refused_and_audited() {
+        let app = App::new("settings_semgrep").await;
+        let governor = app.token("governor", Role::Superuser).await;
+        // A row Java left, off as it defaulted: nothing serves it.
+        settings::put(&app.db, "sast_enabled", "false")
+            .await
+            .expect("setting");
+
+        let read = app.get("/api/v1/settings", &governor).await;
+        assert_eq!(read.status, StatusCode::OK, "{}", read.text);
+        let listed = read.body["settings"].as_array().expect("settings");
+        assert!(
+            listed.iter().all(|s| s["key"] != "sast_enabled"),
+            "{listed:?}"
+        );
+        assert!(listed.iter().all(|s| s["section"] != "source_code"));
+
+        for value in ["false", "true"] {
+            let refused = app
+                .put(
+                    "/api/v1/settings",
+                    &governor,
+                    json!({"eol_warn_days": "45", "sast_enabled": value}),
+                )
+                .await;
+            assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{}", refused.text);
+            assert_eq!(
+                refused.detail(),
+                "Semgrep runs on every scan; it cannot be switched off."
+            );
+        }
+        // Nothing written, the neighbour included, and the row left as it was.
+        assert_eq!(app.stored("eol_warn_days").await, None);
+        assert_eq!(app.stored("sast_enabled").await.as_deref(), Some("false"));
+        assert!(app.audited("SETTING_UPDATED").await.is_empty());
+        let refusal = (
+            "eol_warn_days,sast_enabled".to_owned(),
+            "Settings change refused: Semgrep runs on every scan; it cannot be switched off."
+                .to_owned(),
+        );
+        assert_eq!(
+            app.audited("SETTING_REFUSED").await,
+            [refusal.clone(), refusal]
+        );
+        assert_eq!(
+            app.count(
+                "select count(*) from t_audit_log where operation_type = 'SETTING_REFUSED' and user_id = 'governor'"
+            )
+            .await,
+            2
+        );
+    }
+
+    #[tokio::test]
+    async fn every_refused_save_is_audited_without_its_value() {
+        let app = App::new("settings_refused").await;
+        let admin = app.token("admin", Role::Admin).await;
+        let ciso = app.token("ciso", Role::Ciso).await;
+        let rule = app
+            .put(
+                "/api/v1/settings",
+                &admin,
+                json!({"target_visibility": "assigned"}),
+            )
+            .await;
+        assert_eq!(rule.status, StatusCode::FORBIDDEN, "{}", rule.text);
+        let secret = app
+            .put(
+                "/api/v1/settings",
+                &ciso,
+                json!({"ticket_base_url": "https://jira.example/s3cr3t"}),
+            )
+            .await;
+        assert_eq!(secret.status, StatusCode::FORBIDDEN, "{}", secret.text);
+        let audited = app.audited("SETTING_REFUSED").await;
+        assert_eq!(
+            audited.iter().map(|(r, _)| r.as_str()).collect::<Vec<_>>(),
+            ["target_visibility", "ticket_base_url"]
+        );
+        assert!(
+            audited[0]
+                .1
+                .contains("only a platform governor may change it"),
+            "{}",
+            audited[0].1
+        );
+        assert!(
+            audited
+                .iter()
+                .all(|(_, d)| !d.contains("s3cr3t") && !d.contains("assigned"))
         );
     }
 

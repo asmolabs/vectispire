@@ -193,18 +193,52 @@ fn declarations(case: &Case) -> Vec<Declaration> {
         .collect()
 }
 
+/// The one deliberate departure (`ARCHITECTURE.md`, "Differences with Java", Semgrep on a repository scan): code
+/// analysis cannot be switched off in 2.0, so `CODE_ANALYSIS_OFF` and its sentences say only that the shipped rule
+/// is installed. Put back into Java's words before comparing, so that every other byte is still the JVM's.
+const JAVA_WORDS: [(&str, &str); 4] = [
+    (
+        "Only the rule this product ships is installed: code analysis runs, but reads almost nothing.",
+        "Code analysis is off, or only the rule this product ships is installed.",
+    ),
+    (
+        "and only the rule this product ships is installed,",
+        "and code analysis is off, or only the rule this product ships is installed,",
+    ),
+    (
+        "Seule la règle livrée avec ce produit est installée : l'analyse de code tourne, mais ne lit presque rien.",
+        "L'analyse de code est désactivée, ou seule la règle livrée avec ce produit est installée.",
+    ),
+    (
+        "et seule la règle livrée avec ce produit est installée : cette",
+        "et l'analyse de code est désactivée ou seule la règle livrée avec ce produit est installée : cette",
+    ),
+];
+
+fn as_java(text: &str) -> String {
+    JAVA_WORDS
+        .iter()
+        .fold(text.to_owned(), |text, (rust, java)| {
+            text.replace(rust, java)
+        })
+}
+
+fn as_java_bytes(bytes: &[u8]) -> Vec<u8> {
+    as_java(std::str::from_utf8(bytes).expect("utf-8")).into_bytes()
+}
+
 #[test]
 fn every_grid_its_sentences_its_csv_and_section_15_are_the_jvms() {
     for (n, case) in GRIDS.iter().enumerate() {
         let measurement = measurement(case);
         let targets = evidence(case);
         let grid = coverage::assess(&measurement, &targets);
-        let json = jackson_pretty(&grid).expect("json");
+        let json = as_java_bytes(&jackson_pretty(&grid).expect("json"));
         assert_eq!(sha(&json), case.grid, "grid {n}");
         if let Some(expected) = case.target_grid {
             let own = coverage::assess_target(&measurement, &targets[0]);
             assert_eq!(
-                sha(&jackson_pretty(&own).expect("json")),
+                sha(&as_java_bytes(&jackson_pretty(&own).expect("json"))),
                 expected,
                 "target grid {n}"
             );
@@ -220,12 +254,22 @@ fn every_grid_its_sentences_its_csv_and_section_15_are_the_jvms() {
                 target_count,
             });
         let find = |c: &str| declared.iter().find(|d| d.control_id == c);
-        let en = csv::render(&grid.lines, find, scope.as_ref(), AdviceLanguage::English);
-        let fr = csv::render(&grid.lines, find, scope.as_ref(), AdviceLanguage::French);
+        let en = as_java(&csv::render(
+            &grid.lines,
+            find,
+            scope.as_ref(),
+            AdviceLanguage::English,
+        ));
+        let fr = as_java(&csv::render(
+            &grid.lines,
+            find,
+            scope.as_ref(),
+            AdviceLanguage::French,
+        ));
         assert_eq!(sha(en.as_bytes()), case.csv_en, "csv en {n}");
         assert_eq!(sha(fr.as_bytes()), case.csv_fr, "csv fr {n}");
         let full = DeclaredGrid::of(grid.clone(), &declared, scope.clone(), case.unplaced);
-        let full_json = jackson_pretty(&full).expect("json");
+        let full_json = as_java_bytes(&jackson_pretty(&full).expect("json"));
         assert_eq!(sha(&full_json), case.declared_grid, "declared grid {n}");
         if json == FULL_GRID.as_bytes() {
             assert_eq!(en, FULL_CSV_EN);
@@ -239,8 +283,9 @@ fn every_grid_its_sentences_its_csv_and_section_15_are_the_jvms() {
     let printed = GRIDS
         .iter()
         .filter(|c| {
-            jackson_pretty(&coverage::assess(&measurement(c), &evidence(c))).expect("json")
-                == FULL_GRID.as_bytes()
+            as_java_bytes(
+                &jackson_pretty(&coverage::assess(&measurement(c), &evidence(c))).expect("json"),
+            ) == FULL_GRID.as_bytes()
         })
         .count();
     assert!(printed >= 1, "the case printed in full is among the cases");

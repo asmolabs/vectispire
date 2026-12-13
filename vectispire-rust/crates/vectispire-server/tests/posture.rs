@@ -682,6 +682,38 @@ async fn the_monthly_capture_is_written_once_per_month_and_read_back() {
     assert!(vectispire_server::compliance_history::purge(&app.state).await > 0);
 }
 
+/// Code analysis is always on: Java's switch left off in `t_setting`, as a converted database may carry it,
+/// the month still says the rules reach a repository whose newest scan read its Java with Java rules.
+#[tokio::test]
+async fn the_capture_reads_code_analysis_as_always_on() {
+    let app = App::new("history_sast").await;
+    let (_, auditor) = app.account("auditor", Role::Auditor).await;
+    app.execute("insert into t_setting (`key`, value) values ('sast_enabled', 'false')")
+        .await;
+    app.execute(r#"insert into t_semgrep_rule_set (name, files, content_hash, rule_count, file_count, size_bytes, is_active, uploaded_at)
+               values ('team rules', '[{"path":"rule-0001.yaml","originalName":"java/sqli.yaml","content":"rules: []"}]', 'abc123', 1, 1, 9, true, '2026-06-01 12:00:00')"#)
+        .await;
+    let api = app.repository("api").await;
+    app.completed(api).await;
+    app.execute(
+        "update t_scan set examined_types = 'sast,vulnerability', detected_languages = 'java', sast_languages = 'java'",
+    )
+    .await;
+    assert!(vectispire_server::compliance_history::capture(&app.state).await > 0);
+    let history = app.ok("/api/v1/compliance/history", &auditor).await;
+    let reaches: Vec<&Value> = history
+        .as_array()
+        .expect("series")
+        .iter()
+        .map(|s| &s["steps"][0]["snapshot"]["codeAnalysisReaches"])
+        .collect();
+    assert!(!reaches.is_empty());
+    assert!(
+        reaches.iter().all(|r| **r == Value::Bool(true)),
+        "{reaches:?}"
+    );
+}
+
 /// The composition, not the function: what `main` starts captures the month.
 #[tokio::test]
 async fn the_maintenance_the_binary_starts_captures_the_month() {

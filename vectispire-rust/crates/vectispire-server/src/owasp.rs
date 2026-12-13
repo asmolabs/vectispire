@@ -66,7 +66,7 @@ impl From<ReviewRefused> for ApiError {
 #[derive(Debug, Clone, Default)]
 pub struct Reading {
     pub end_of_life: bool,
-    /// Code analysis on **and** more than the shipped rule installed.
+    /// More than the shipped rule installed — code analysis itself runs on every repository scan.
     pub code_analysis: bool,
     /// The categories the installed rules declare.
     pub declared: BTreeSet<String>,
@@ -152,8 +152,8 @@ pub async fn reading(state: &AppState) -> ApiResult<Reading> {
         .collect();
     Ok(Reading {
         end_of_life: snapshot.value(Setting::EolDetectionEnabled) == "true",
-        code_analysis: snapshot.value(Setting::SastEnabled) == "true"
-            && coverage.state != CoverageState::Unconfigured,
+        // Every repository scan runs Semgrep: whether it reaches anything is the rules' question alone.
+        code_analysis: coverage.state != CoverageState::Unconfigured,
         declared: installed.declared,
         evidence,
     })

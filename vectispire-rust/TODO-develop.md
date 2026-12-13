@@ -170,6 +170,26 @@ Demande du 11/12/2026, pas dans `develop`. Campagne verte sur les quatre serveur
       Appliquer le même filtre par défaut aux jeux de règles **téléversés**, avec une option pour tout garder,
       ou ne rien faire ? (Recommandé : filtrer — c'est le point 1 du lot I.)
 
+## Semgrep toujours actif — fait (13/12/2026)
+
+Décision : « semgrep doit toujours être actif, pas de bouton pour l'empêcher ».
+
+- [x] Chaque tâche de dépôt demande `SAST`, par un agent comme par le worker intégré, quel que soit
+      `t_setting` (`dispatch::task`) ; le contrat de l'agent ne change pas : `SAST` en a toujours été une
+      étape, l'agent précédent l'exécute comme quand le réglage valait `true`.
+- [x] `sast_enabled` retiré du catalogue (54 réglages) et de l'écran Réglages, section « Analyse du code
+      source » comprise ; un `PUT` qui le nomme est refusé en 400 (« Semgrep runs on every scan; it cannot be
+      switched off. »), rien d'écrit. **Tout refus d'enregistrement des réglages est désormais audité**
+      (`SETTING_REFUSED`, les clés et la phrase, jamais la valeur) : ni Java ni Rust n'en auditaient aucun.
+- [x] V8 (`schema/common`) retire la ligne : `vectispire migrate` la copie telle que Java la tenait, puis
+      applique les migrations Rust. Ligne ajoutée à `upgrade/accepted-rewrites.txt` pour l'exercice de
+      montée de version (le réglage disparaît de `GET /api/v1/settings`) ; elle nomme le commit de départ,
+      à corriger si la branche est réécrite avant d'être poussée.
+- [x] Historique de conformité et grille OWASP : l'analyse de code est toujours active, elle porte aussi
+      loin que les règles installées.
+- [x] Tests (unitaires, HTTP, stockage), mutations vérifiées ; docs (ARCHITECTURE « Differences with
+      Java », guide utilisateur fr/en : réglages, configuration, analyses, qualité, accueil), contrat OpenAPI.
+
 ## Proposés, à décider
 
 - [ ] **Qualité** (revue d'architecture du 11/12/2026) : couverture mesurée (`cargo-llvm-cov` en CI, seuil par

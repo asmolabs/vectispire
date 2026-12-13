@@ -29,7 +29,7 @@ use vectispire_domain::task::{HttpsCredential, RepositoryTarget, Step, Target};
 use vectispire_storage::agents::Agent;
 use vectispire_storage::audit::Record;
 use vectispire_storage::queue::{self, Candidate, Taken};
-use vectispire_storage::{settings, tasks};
+use vectispire_storage::tasks;
 
 /// How many pages of the queue one attempt walks before giving up: a cost bound, not a correctness
 /// one — a scan the agent may take behind four thousand it may not waits for the queue to drain.
@@ -393,19 +393,17 @@ async fn repository_task(
         .filter(|b| !b.trim().is_empty())
         .unwrap_or(&repository.branch)
         .to_owned();
-    let mut steps = BTreeSet::from([Step::Dependencies, Step::Secrets, Step::Iac]);
-    if settings::get(&state.db, "sast_enabled").await?.as_deref() == Some("true") {
-        steps.insert(Step::Sast);
-    }
+    // Semgrep on every scan, whatever `t_setting` holds: Java's `sast_enabled` was off by default, so a
+    // repository's own code went unread and a checklist line on code analysis passed on no evidence. The
+    // step was always in the contract, so the previous agent runs it as it did when the switch was on.
+    let steps = BTreeSet::from([Step::Dependencies, Step::Secrets, Step::Iac, Step::Sast]);
     // Set here, never looked up by the executor: two executors scanning one target run the same rules.
     let active = tasks::active_rules(&state.db).await?;
     // The languages those rules read, kept on the scan from the very set its task carries.
-    let languages = steps.contains(&Step::Sast).then(|| {
-        rules::write(&rules::languages_read(
-            active.as_ref().map_or(&[], |a| a.files.as_slice()),
-        ))
-    });
-    tasks::record_sast_languages(&state.db, scan, languages.as_deref()).await?;
+    let languages = rules::write(&rules::languages_read(
+        active.as_ref().map_or(&[], |a| a.files.as_slice()),
+    ));
+    tasks::record_sast_languages(&state.db, scan, &languages).await?;
     let plugins = match repository.project_id {
         Some(project) => tasks::plugins_for_project(&state.db, project).await?,
         None => Vec::new(),
