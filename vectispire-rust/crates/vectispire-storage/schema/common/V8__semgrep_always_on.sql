@@ -1,0 +1,11 @@
+-- Semgrep runs on every repository scan: Java's `sast_enabled` switch is gone from the catalogue
+-- (`domain::settings`), and a save that names it is refused.
+--
+-- No reader asks for the key any more, so the row would change nothing — but a row the catalogue does not list
+-- is a value nobody can see, change or explain, and one saying "false" contradicts what every scan does. Java
+-- defaulted it to off: a database converted by `vectispire migrate` carries it as Java last held it, copied
+-- like every other row and removed here, among the Rust migrations the conversion applies after its copy.
+--
+-- Common to both engines: `key` is reserved on MySQL, and a word after a period in a qualified name is read as
+-- an identifier there, so `t_setting.key` needs no quoting either engine spells differently.
+delete from t_setting where t_setting.key = 'sast_enabled';

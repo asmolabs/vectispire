@@ -36,7 +36,7 @@ provider such as OpenAI once you allow it ([what leaves, and when](guide/scans.m
 | Dependencies (SCA) | Syft → Grype | SBOM generation, then known-vulnerability matching |
 | Secrets | gitleaks | API keys, tokens and credentials committed to the repository |
 | Infrastructure as code | checkov | Terraform and Kubernetes misconfigurations |
-| Source code | Semgrep | Off by default; see [Semgrep rule sets](administration/rule-sets.md) |
+| Source code | Semgrep | On every repository scan in Vectispire 2.0, off by default in 1.x; see [Semgrep rule sets](administration/rule-sets.md) |
 | End of life | endoflife.date | Runtimes and distributions past their security support |
 | Licenses | from the SBOM | Evaluated against a configurable blocklist |
 

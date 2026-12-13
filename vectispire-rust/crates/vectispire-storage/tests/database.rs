@@ -834,6 +834,29 @@ async fn sessions_open_before_v5_are_given_an_id() {
 }
 
 #[tokio::test]
+async fn java_s_semgrep_switch_is_removed_by_v8_and_nothing_else() {
+    let db = fresh("semgrep_v8").await;
+    migrate::migrate_until(&db, 7).await.expect("up to V7");
+    // Off, as Java defaulted it and a converted database carries it; a neighbour that must stay.
+    fixtures::execute(
+        &db,
+        "insert into t_setting (`key`, value) values ('sast_enabled', 'false'), ('eol_warn_days', '45')",
+    )
+    .await
+    .expect("settings");
+    assert_eq!(
+        migrate::migrate_until(&db, 8).await.expect("V8").applied,
+        vec![8]
+    );
+    assert_eq!(
+        fixtures::texts(&db, "select `key` from t_setting order by `key`")
+            .await
+            .expect("keys"),
+        ["eol_warn_days"]
+    );
+}
+
+#[tokio::test]
 async fn users_sessions_and_settings() {
     let db = migrated("access").await;
     let now = Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant");

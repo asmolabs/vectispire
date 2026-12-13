@@ -48,6 +48,17 @@ secrets, the OpenAI key — up to 8,192. Longer is refused with a message at the
 are far shorter: before this limit, any credential over about 160 characters could not be saved at
 all.
 
+## Source code analysis {#source-code-analysis}
+
+**Vectispire 2.0 has no setting for it: Semgrep runs on every repository scan.** In 1.x, *Analyze the
+code with Semgrep* (`sast_enabled`) was off by default, so most installations never read their
+repositories' own code, while a checklist line on code analysis could pass on that silence. In 2.0 the
+key is not served, and a save that names it — on or off — is refused with `400` *Semgrep runs on every
+scan; it cannot be switched off.*, nothing of the save written; the refusal is in the audit log as
+`SETTING_REFUSED`, as every refused save is. A value carried over from 1.x by `vectispire migrate` is
+removed by the schema's migration V8. What Semgrep reads is the rule set's business: see
+[Semgrep rule sets](rule-sets.md).
+
 ## Default rescan interval
 
 On the **Scanners** tab, under *Scheduling*: how often a repository or an image is rescanned when it

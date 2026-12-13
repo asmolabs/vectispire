@@ -418,6 +418,9 @@ pub const fn signalled_by(operation: AuditOperation) -> Option<SecurityEventType
         | Op::LoginFailure
         | Op::LoginBlocked
         | Op::SettingUpdated
+        // A refused save changed nothing; one that decides what the deployment protects would be signalled
+        // when it is accepted, as `SETTING_UPDATED`.
+        | Op::SettingRefused
         | Op::IssueTriaged
         | Op::ScanTriggered
         | Op::AiReviewRequested

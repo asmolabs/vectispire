@@ -30,7 +30,6 @@ wire_enum! {
         Triage => "triage",
         Enrichment => "enrichment",
         EndOfLife => "end_of_life",
-        SourceCode => "source_code",
         Scheduling => "scheduling",
         Remediation => "remediation",
         Retention => "retention",
@@ -106,7 +105,6 @@ catalogue! {
     EnrichmentEnabled => "enrichment_enabled", Boolean, Enrichment, "Apply the EPSS scores and the KEV catalog", "true", Plain, security: false;
     EolDetectionEnabled => "eol_detection_enabled", Boolean, EndOfLife, "Detect platforms past their support window", "true", Plain, security: false;
     EolWarnDays => "eol_warn_days", Integer, EndOfLife, "Warning window (days)", "180", Plain, security: false;
-    SastEnabled => "sast_enabled", Boolean, SourceCode, "Analyze the code with Semgrep", "false", Plain, security: false;
     ScanDefaultIntervalDays => "scan_default_interval_days", Integer, Scheduling, "Default rescan interval (days)", "7", Plain, security: false;
     RetentionKeepPerTarget => "retention_keep_per_target", Integer, Retention, "Raw payloads kept per target", "10", Plain, security: false;
     RetentionMaxAgeDays => "retention_max_age_days", Integer, Retention, "Maximum age of raw payloads (days)", "90", Plain, security: false;

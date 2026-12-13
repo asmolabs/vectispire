@@ -45,7 +45,6 @@ words! {
         SectionTriage => "VEX Triage & Approval", "Triage VEX et approbation";
         SectionEnrichment => "Enrichment", "Enrichissement";
         SectionEndOfLife => "End of life", "Fin de vie";
-        SectionSourceCode => "Source code analysis", "Analyse du code source";
         SectionScheduling => "Scheduling", "Planification";
         SectionRemediation => "Remediation deadlines", "Délais de remédiation";
         SectionRetention => "Retention", "Conservation";
@@ -172,7 +171,6 @@ pub const fn section(section: Section) -> Words {
         Section::Triage => Words::SectionTriage,
         Section::Enrichment => Words::SectionEnrichment,
         Section::EndOfLife => Words::SectionEndOfLife,
-        Section::SourceCode => Words::SectionSourceCode,
         Section::Scheduling => Words::SectionScheduling,
         Section::Remediation => Words::SectionRemediation,
         Section::Retention => Words::SectionRetention,

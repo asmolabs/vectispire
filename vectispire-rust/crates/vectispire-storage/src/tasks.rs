@@ -206,12 +206,9 @@ pub async fn plugins_for_project(db: &Database, project: i64) -> Result<Vec<Plug
 }
 
 /// The languages the rules this scan's task carries read — written again at every build, so a scan
-/// taken over after a lapse keeps the rules its last task carried. `None` when the task runs no SAST.
-pub async fn record_sast_languages(
-    db: &Database,
-    scan: i64,
-    languages: Option<&str>,
-) -> Result<()> {
+/// taken over after a lapse keeps the rules its last task carried. Every repository task runs SAST, so a
+/// repository scan's column is never left null by a task built since; a null is a scan from before.
+pub async fn record_sast_languages(db: &Database, scan: i64, languages: &str) -> Result<()> {
     on!(db, |pool, engine| {
         sqlx::query(&engine.sql("update t_scan set sast_languages = ? where id = ?"))
             .bind(languages)

@@ -193,7 +193,7 @@ fn what_changed(now: &ComplianceSnapshot, before: &ComplianceSnapshot) -> String
     if now.code_analysis_reaches {
         "Code analysis now reaches this estate: findings appear that were always there."
     } else {
-        "Code analysis no longer reaches this estate — switched off, or no rule covers the languages present."
+        "Code analysis no longer reaches this estate — no rule covers the languages present, or (before 2.0) it was switched off."
     }
     .to_owned()
 }
@@ -318,16 +318,14 @@ pub struct RepositoryEvidence {
     pub analysed_by_rules: Option<BTreeSet<Language>>,
 }
 
-/// `Reading.codeAnalysisReachesItsRepositories`: code analysis is on and more than the shipped rule is
-/// installed, and — for every repository whose newest finished scan completed its code analysis and
-/// recorded the languages — its rules read a language of its tree. A repository that was not examined is
+/// `Reading.codeAnalysisReachesItsRepositories`, less Java's switch — code analysis runs on every scan
+/// since 2.0 — and the caller's check that more than the shipped rule is installed: for every repository
+/// whose newest finished scan completed its code analysis and recorded the languages, its rules read a
+/// language of its tree. A repository that was not examined is
 /// left out rather than counted against the rules. One global flag answered true for a Java estate the
 /// day a Python rule set was installed.
 #[must_use]
-pub fn code_analysis_reaches(enabled: bool, repositories: &[RepositoryEvidence]) -> bool {
-    if !enabled {
-        return false;
-    }
+pub fn code_analysis_reaches(repositories: &[RepositoryEvidence]) -> bool {
     let read: Vec<BTreeSet<Language>> = repositories
         .iter()
         .filter(|r| r.examined && r.examined_code)

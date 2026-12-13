@@ -15,3 +15,4 @@
 # **The list only shrinks.** A line for another starting point fails the run, and so does a line no difference used:
 # once the next release carries the migration, there is nothing left to accept. It is empty at every release, and the
 # release notes name the rewrite.
+eb89cbfac1e4 | settings.settings[sast_enabled] | V8 | Semgrep runs on every scan: the setting left the catalogue, and V8 removed its row

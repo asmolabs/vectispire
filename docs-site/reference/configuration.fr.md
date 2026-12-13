@@ -198,6 +198,10 @@ sans quoi chaque analyseur reçoit un répertoire vide.
 
 ## Scanners
 
+Dans Vectispire 2.0, chaque analyse de dépôt exécute les cinq scanners, Semgrep compris : aucune
+variable ni aucun [réglage](../administration/settings.md#source-code-analysis) n'en désactive un. En
+1.x, Semgrep ne tournait qu'une fois activé dans les réglages.
+
 | Variable | Défaut | Notes |
 |---|---|---|
 | `VECTISPIRE_IMAGE_SYFT`, `VECTISPIRE_IMAGE_GRYPE`, `VECTISPIRE_IMAGE_GITLEAKS`, `VECTISPIRE_IMAGE_CHECKOV`, `VECTISPIRE_IMAGE_SEMGREP` | *l'empreinte épinglée* | L'image de chaque scanner, une à une. Vide garde l'empreinte livrée avec Vectispire — celle qui a été revue, dans `ScannerImages`. À poser pour tirer depuis un registre interne, comme doit le faire un parc isolé. Qui en surcharge une reprend à son compte ce que l'empreinte protégeait : un tag tire ce qui a été poussé sous lui le matin même, dans un conteneur qui lit du code que personne ne maîtrise — **nommez une empreinte**, `registry.corp.example/anchore/syft@sha256:…`. Lues par le worker intégré du plan de contrôle et, sous les mêmes noms, par chaque agent. |

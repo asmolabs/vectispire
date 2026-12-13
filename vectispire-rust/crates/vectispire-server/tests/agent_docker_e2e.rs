@@ -180,12 +180,6 @@ impl Plane {
         let repository = fixtures::repository(&db, repository_url, "shop")
             .await
             .expect("repository");
-        fixtures::execute(
-            &db,
-            "insert into t_setting (`key`, value) values ('sast_enabled', 'true')",
-        )
-        .await
-        .expect("sast");
         let scan = fixtures::pending_scan(
             &db,
             &fixtures::PendingScan {

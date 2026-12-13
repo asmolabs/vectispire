@@ -39,7 +39,7 @@ modèle que vous configurez — qui peut être un fournisseur externe comme Open
 | Dépendances (SCA) | Syft → Grype | Génération du SBOM, puis rapprochement des vulnérabilités connues |
 | Secrets | gitleaks | Clés d'API, jetons et identifiants commités dans le dépôt |
 | Infrastructure as code | checkov | Erreurs de configuration Terraform et Kubernetes |
-| Code source | Semgrep | Désactivé par défaut ; voir [Jeux de règles Semgrep](administration/rule-sets.md) |
+| Code source | Semgrep | À chaque analyse de dépôt dans Vectispire 2.0, désactivé par défaut en 1.x ; voir [Jeux de règles Semgrep](administration/rule-sets.md) |
 | Fin de support | endoflife.date | Exécutions et distributions sorties du support de sécurité |
 | Licences | depuis le SBOM | Évaluées contre une liste de blocage configurable |
 

@@ -145,22 +145,21 @@ fn code_analysis_reaches_only_the_languages_its_rules_read() {
         detected: Some(detected.clone()),
         analysed_by_rules: Some(rules.clone()),
     };
-    assert!(code_analysis_reaches(true, &[evidence(&java, &java)]));
+    assert!(code_analysis_reaches(&[evidence(&java, &java)]));
     assert!(
-        !code_analysis_reaches(true, &[evidence(&java, &java), evidence(&java, &python)]),
+        !code_analysis_reaches(&[evidence(&java, &java), evidence(&java, &python)]),
         "a Java tree read by Python rules is not reached"
     );
-    assert!(!code_analysis_reaches(false, &[evidence(&java, &java)]));
     let failed = RepositoryEvidence {
         examined: false,
         ..evidence(&java, &python)
     };
     assert!(
-        code_analysis_reaches(true, &[evidence(&java, &java), failed.clone()]),
+        code_analysis_reaches(&[evidence(&java, &java), failed.clone()]),
         "a repository not examined is left out, not counted against the rules"
     );
     assert!(
-        !code_analysis_reaches(true, &[failed]),
+        !code_analysis_reaches(&[failed]),
         "nothing read is not reached"
     );
 }

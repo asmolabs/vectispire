@@ -15,6 +15,7 @@ use axum::extract::connect_info::MockConnectInfo;
 use axum::http::{Method, Request, StatusCode, header};
 use http_body_util::BodyExt as _;
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -26,6 +27,7 @@ use vectispire_domain::failure::FailureKind;
 use vectispire_domain::issue::Severity;
 use vectispire_domain::role::Role;
 use vectispire_domain::scan_artifacts::{DependencyFinding, ScanArtifacts, ScanDuration};
+use vectispire_domain::task::Step;
 use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_scanning::executor::{
     Assignment, ExecutionError, Executor, Probe, Scripted, Supplies,
@@ -399,8 +401,9 @@ async fn the_worker_runs_the_whole_task_with_its_credentials_in_the_clear_and_it
         .repository("https://gitlab.example.org/team/api.git")
         .await;
     plane.credentials(repository).await;
+    // Java's switch left off, as a converted database may carry it: the task asks for Semgrep all the same.
     plane
-        .sql("insert into t_setting (`key`, value) values ('sast_enabled', 'true')")
+        .sql("insert into t_setting (`key`, value) values ('sast_enabled', 'false')")
         .await;
     plane
         .sql(r#"insert into t_semgrep_rule_set (name, files, content_hash, rule_count, file_count, size_bytes, is_active, uploaded_at)
@@ -439,6 +442,10 @@ async fn the_worker_runs_the_whole_task_with_its_credentials_in_the_clear_and_it
         seen[0].rule_files,
         Some(2),
         "the active set, read from the tables"
+    );
+    assert_eq!(
+        seen[0].steps,
+        BTreeSet::from([Step::Dependencies, Step::Secrets, Step::Iac, Step::Sast])
     );
     assert_eq!(plane.scan(scan).await.0, "completed");
     // Nothing left this process: no credential is recorded as delegated.

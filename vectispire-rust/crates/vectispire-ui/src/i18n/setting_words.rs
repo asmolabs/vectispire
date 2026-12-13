@@ -17,8 +17,6 @@ pub const fn label(lang: Lang, setting: Setting) -> &'static str {
         }
         (Setting::EolWarnDays, Lang::En) => "Warning window (days)",
         (Setting::EolWarnDays, Lang::Fr) => "Fenêtre d'avertissement avant fin de vie (jours)",
-        (Setting::SastEnabled, Lang::En) => "Analyze the code with Semgrep",
-        (Setting::SastEnabled, Lang::Fr) => "Activer l'analyse statique du code (Semgrep)",
         (Setting::ScanDefaultIntervalDays, Lang::En) => "Default rescan interval (days)",
         (Setting::ScanDefaultIntervalDays, Lang::Fr) => {
             "Intervalle de réanalyse par défaut (jours)"
@@ -175,12 +173,6 @@ pub const fn help(lang: Lang, setting: Setting) -> &'static str {
         }
         (Setting::EolWarnDays, Lang::Fr) => {
             "Délai d'anticipation avant l'échéance EOL pour déclencher un avertissement moyen."
-        }
-        (Setting::SastEnabled, Lang::En) => {
-            "Off by default, and that is an operational decision: the first scan of an ordinary repository takes its backlog from a few dozen vulnerabilities to a few thousand findings. Quality findings never fail a build and never trigger a notification. Switching this off leaves existing findings open rather than resolving them."
-        }
-        (Setting::SastEnabled, Lang::Fr) => {
-            "Scanne le code source à chaque analyse pour identifier les faiblesses applicatives et mauvaises pratiques."
         }
         (Setting::ScanDefaultIntervalDays, Lang::En) => {
             "How often a repository or an image is rescanned when it has neither an interval nor a cron expression of its own — which is every target added without touching the schedule. A target's own interval or expression always wins, and a target set to \"manual only\" is never rescanned. Each target has its own moment in the interval, so an estate is spread over the week rather than scanned all at once. Zero means no default: a target with no schedule of its own is then not rescanned, as before 0.11.0."

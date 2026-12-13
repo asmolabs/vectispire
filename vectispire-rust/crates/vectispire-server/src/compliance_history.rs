@@ -33,12 +33,10 @@ async fn enabled(state: &AppState, key: &str, default: bool) -> Result<bool, Api
         .map_or(default, |value| value == "true"))
 }
 
-/// Code analysis on, more than the shipped rule installed, and reaching the languages of every repository
-/// whose newest finished scan read them.
+/// More than the shipped rule installed, and reaching the languages of every repository whose newest finished
+/// scan read them. Code analysis itself is always on: every repository scan runs Semgrep, and Java's
+/// `sast_enabled` — off by default, so this was false on most installations — is no longer read.
 async fn code_analysis_reaches(state: &AppState) -> Result<bool, ApiError> {
-    if !enabled(state, "sast_enabled", false).await? {
-        return Ok(false);
-    }
     let active = match rule_sets::active(&state.db).await? {
         Some(set) => read_files(&set.files)
             .ok_or_else(|| ApiError::internal(&format!("rule set {} is unreadable", set.id)))?,
@@ -49,7 +47,6 @@ async fn code_analysis_reaches(state: &AppState) -> Result<bool, ApiError> {
         return Ok(false);
     }
     Ok(history::code_analysis_reaches(
-        true,
         &store::repository_evidence(&state.db).await?,
     ))
 }

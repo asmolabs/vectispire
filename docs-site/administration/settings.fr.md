@@ -52,6 +52,18 @@ secrets de webhook, la clé OpenAI — jusqu'à 8 192. Au-delà, le formulaire r
 Les vrais jetons sont bien plus courts : avant cette limite, un identifiant de plus de 160 caractères
 environ ne pouvait pas être enregistré du tout.
 
+## Analyse du code source {#source-code-analysis}
+
+**Vectispire 2.0 n'a aucun réglage pour elle : Semgrep tourne à chaque analyse de dépôt.** En 1.x,
+*Activer l'analyse statique du code (Semgrep)* (`sast_enabled`) était désactivé par défaut : la plupart
+des installations ne lisaient jamais le code propre de leurs dépôts, et une ligne de checklist sur
+l'analyse de code pouvait passer sur ce silence. En 2.0, la clé n'est pas servie, et un enregistrement
+qui la nomme — pour l'activer ou la désactiver — est refusé en `400` *Semgrep runs on every scan; it
+cannot be switched off.*, sans rien écrire de l'enregistrement ; le refus figure au journal d'audit sous
+`SETTING_REFUSED`, comme tout enregistrement refusé. Une valeur reprise de la 1.x par
+`vectispire migrate` est retirée par la migration V8 du schéma. Ce que Semgrep lit relève du jeu de
+règles : voir [Jeux de règles Semgrep](rule-sets.md).
+
 ## Intervalle de réanalyse par défaut {#default-rescan-interval}
 
 Sur l'onglet **Scanners**, sous *Planification des analyses* : la fréquence de réanalyse d'un dépôt ou
