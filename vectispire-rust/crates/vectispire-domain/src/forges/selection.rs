@@ -1068,6 +1068,100 @@ pub struct ImportRequest {
     /// whole, as before branches could be named.
     #[serde(default)]
     pub branches: Option<Vec<String>>,
+    /// The rescan schedule of every target the import creates: `daily`, `weekly` or `monthly` (thirty
+    /// days), an interval of its own; `default`, as absent, the installation's default. Any other word is 400.
+    #[serde(default)]
+    pub schedule: Option<String>,
+}
+
+wire_enum! {
+    /// The rescan schedule an import gives every target it creates (decision 0037 §5): the installation's
+    /// default, or one interval of their own.
+    ///
+    /// **Intervals, not cron expressions.** An interval counts from each target's own last round, so a
+    /// thousand targets imported in one gesture keep the slots the import gives them; one expression for
+    /// all of them would start a thousand clones of one forge in the same minute, every day.
+    ///
+    /// **Monthly is thirty days**, not a calendar month: an interval is a number of minutes on the
+    /// target's row, which is what the repository form stores too.
+    pub enum ImportSchedule {
+        /// No interval of the target's own: the installation's default, at the target's slot within it.
+        Default => "default",
+        Daily => "daily",
+        Weekly => "weekly",
+        Monthly => "monthly",
+    }
+}
+
+impl ImportSchedule {
+    /// The interval written on each new target, in minutes; `None` for [`Self::Default`].
+    #[must_use]
+    pub const fn interval_minutes(self) -> Option<i32> {
+        match self {
+            Self::Default => None,
+            Self::Daily => Some(1_440),
+            Self::Weekly => Some(10_080),
+            Self::Monthly => Some(43_200),
+        }
+    }
+
+    /// The schedule a request names: absent or blank is [`Self::Default`], case and surrounding
+    /// spaces aside.
+    ///
+    /// # Errors
+    /// [`FormRefusal`] for anything else, naming the four choices and the word, clipped to 40.
+    pub fn parse(raw: Option<&str>) -> Result<Self, FormRefusal> {
+        let word = java_trim(raw.unwrap_or_default()).to_lowercase();
+        if word.is_empty() {
+            return Ok(Self::Default);
+        }
+        Self::from_wire(&word).ok_or_else(|| {
+            FormRefusal(format!(
+                "The schedule of the imported targets is one of {}; \"{}\" is none of them.",
+                Self::ALL
+                    .iter()
+                    .map(|s| s.wire_name())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                word.chars().take(40).collect::<String>()
+            ))
+        })
+    }
+
+    /// The instant stamped on the k-th of `n` new targets as its last scheduled round, which its
+    /// schedule counts from (`ImportPlanner.scheduledFrom`). Never left empty: a target never taken up is
+    /// due at the scheduler's next tick, and a thousand imported targets would all be cloned in that
+    /// minute — "no first scan" would have been a lie, and a forge's abuse detection the answer.
+    ///
+    /// - **The default**: the import's instant. The default rule anchors each target on a slot of its
+    ///   own within the interval, so the crowd comes apart by itself.
+    /// - **An interval of its own, with a first scan**: when that scan may start — the interval counts
+    ///   from it, and the rounds keep the first scans' spacing.
+    /// - **An interval of its own, without one**: spread over the coming interval, the k-th's first
+    ///   round falling at `(k + 1) / n` of it. An interval counts from the last round, unlike the
+    ///   default, so targets stamped with one instant would come due in the same minute at every round,
+    ///   for ever. The stamp is then in the past: the reference the schedule counts from, no scan claimed.
+    ///   Whole microseconds, what the column keeps, so the stamp reads back as written.
+    #[must_use]
+    pub fn scheduled_from(
+        self,
+        at: Instant,
+        first_scan_not_before: Option<Instant>,
+        k: usize,
+        n: usize,
+    ) -> Instant {
+        let Some(minutes) = self.interval_minutes() else {
+            return at;
+        };
+        if let Some(first) = first_scan_not_before {
+            return first;
+        }
+        let interval = Duration::minutes(i64::from(minutes));
+        let k = i128::try_from(k).unwrap_or(i128::MAX - 1);
+        let n = i128::try_from(n.max(1)).unwrap_or(i128::MAX);
+        let slot = interval.whole_microseconds().saturating_mul(k + 1) / n;
+        at - interval + Duration::microseconds(i64::try_from(slot).unwrap_or(i64::MAX))
+    }
 }
 
 wire_enum! {
@@ -1190,8 +1284,12 @@ pub struct ForgeImportPreview {
     pub solutions: Vec<ForgeSolutionPlan>,
     pub projects: Vec<ForgeProjectPlan>,
     pub credentials: Vec<ForgeHostCredential>,
-    /// The installation's default schedule, in days; 0 for none.
+    /// The installation's default schedule, in days; 0 for none — what the new targets take when the
+    /// request gives them none of their own (`scheduleIntervalMinutes` null).
     pub default_interval_days: i64,
+    /// The rescan interval every new target is given, in minutes — 1440, 10080 or 43200 for a daily,
+    /// weekly or monthly schedule; null when they take the installation's default.
+    pub schedule_interval_minutes: Option<i32>,
     /// `everyone` or `assigned`.
     pub visibility_mode: String,
     pub first_scans: Option<ForgeFirstScans>,
@@ -1262,6 +1360,9 @@ impl PlanEstate {
 pub struct PlannedTarget {
     pub view: ForgePlannedTarget,
     pub settings: RepositorySettings,
+    /// Stamped as its last scheduled round: what its schedule counts from
+    /// ([`ImportSchedule::scheduled_from`]).
+    pub scheduled_from: Instant,
 }
 
 /// What an import would do, and what it writes.
@@ -1272,6 +1373,7 @@ pub struct Plan {
     pub spacing: Option<Duration>,
     /// The request named branches, each judged apart.
     pub per_branch: bool,
+    pub schedule: ImportSchedule,
 }
 
 impl Plan {
@@ -1380,6 +1482,7 @@ pub fn plan(inputs: &PlanInputs<'_>, request: &ImportRequest) -> Result<Plan, Fo
                 .map_or(DEFAULT_SPACING_SECONDS, i64::from),
         )
     });
+    let schedule = ImportSchedule::parse(request.schedule.as_deref())?;
     let choices = choices(request.credentials.as_deref(), inputs.credentials)?;
     let named = requested_branches(request.branches.as_deref(), inputs.tracked)?;
     let wanted_set: HashSet<&String> = wanted.iter().collect();
@@ -1517,6 +1620,7 @@ pub fn plan(inputs: &PlanInputs<'_>, request: &ImportRequest) -> Result<Plan, Fo
                 url: Some(url.clone()),
                 branch: Some(branch.clone()),
                 name: target_name(r, &branch, !named.is_empty()),
+                scan_interval_minutes: schedule.interval_minutes(),
                 required_agent_label: request.required_agent_label.clone(),
                 ssh_key_id: choice.ssh_key.map(|id| id.to_string()),
                 https_token_id: choice.https_token.map(|id| id.to_string()),
@@ -1642,6 +1746,7 @@ pub fn plan(inputs: &PlanInputs<'_>, request: &ImportRequest) -> Result<Plan, Fo
             )
         }
     };
+    let count = targets.len();
     let planned: Vec<PlannedTarget> = targets
         .into_iter()
         .enumerate()
@@ -1654,7 +1759,13 @@ pub fn plan(inputs: &PlanInputs<'_>, request: &ImportRequest) -> Result<Plan, Fo
                     )
             });
             view.visible_to = visible_to(&view.solution, &view.project);
-            PlannedTarget { view, settings }
+            let scheduled_from =
+                schedule.scheduled_from(inputs.now, view.first_scan_not_before, k, count);
+            PlannedTarget {
+                view,
+                settings,
+                scheduled_from,
+            }
         })
         .collect();
     let first_scans = spacing.map(|gap| ForgeFirstScans {
@@ -1685,6 +1796,7 @@ pub fn plan(inputs: &PlanInputs<'_>, request: &ImportRequest) -> Result<Plan, Fo
                 )
                 .collect(),
             default_interval_days: inputs.estate.default_interval_days,
+            schedule_interval_minutes: schedule.interval_minutes(),
             visibility_mode: if inputs.estate.everyone_sees_everything {
                 crate::visibility::VisibilityMode::Everyone
             } else {
@@ -1697,6 +1809,7 @@ pub fn plan(inputs: &PlanInputs<'_>, request: &ImportRequest) -> Result<Plan, Fo
         targets: planned,
         spacing,
         per_branch: !named.is_empty(),
+        schedule,
     })
 }
 
@@ -1995,8 +2108,9 @@ pub fn applied_description(
         )
     };
     format!(
-        "Forge import, connection {}, discovery {discovery_id}: {created} target(s) created, {} skipped{skipped_words}, {solutions} solution(s) and {projects} project(s) created, first scans {}, no grant; credentials {}",
+        "Forge import, connection {}, discovery {discovery_id}: {created} target(s) created, schedule {}, {} skipped{skipped_words}, {solutions} solution(s) and {projects} project(s) created, first scans {}, no grant; credentials {}",
         connection_name.chars().take(40).collect::<String>(),
+        plan.schedule.wire_name(),
         plan.preview.skipped.len(),
         plan.spacing.map_or_else(
             || "none".to_owned(),
@@ -2018,6 +2132,104 @@ pub fn applied_description(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn daily_weekly_and_monthly_are_minutes_and_the_default_is_none() {
+        let parsed =
+            |raw: &str| ImportSchedule::parse(Some(raw)).map(ImportSchedule::interval_minutes);
+        assert_eq!(parsed("daily"), Ok(Some(1_440)));
+        assert_eq!(parsed("weekly"), Ok(Some(10_080)));
+        assert_eq!(parsed("monthly"), Ok(Some(43_200)), "thirty days");
+        assert_eq!(parsed("default"), Ok(None));
+        assert_eq!(ImportSchedule::parse(None), Ok(ImportSchedule::Default));
+        assert_eq!(
+            ImportSchedule::parse(Some("  ")),
+            Ok(ImportSchedule::Default)
+        );
+        assert_eq!(
+            ImportSchedule::parse(Some(" Weekly ")),
+            Ok(ImportSchedule::Weekly)
+        );
+    }
+
+    #[test]
+    fn a_schedule_of_no_known_word_is_refused_naming_the_choices() {
+        assert_eq!(
+            ImportSchedule::parse(Some("hourly")),
+            Err(FormRefusal(
+                "The schedule of the imported targets is one of default, daily, weekly, monthly; \"hourly\" is none of them.".into()
+            ))
+        );
+        assert!(ImportSchedule::parse(Some("1440")).is_err());
+        let long = ImportSchedule::parse(Some(&"x".repeat(500))).expect_err("refused");
+        assert!(
+            long.0.contains(&format!("\"{}\" is none", "x".repeat(40))),
+            "{}",
+            long.0
+        );
+    }
+
+    #[test]
+    fn an_imported_targets_schedule_counts_from_its_own_round() {
+        use crate::schedule::{Schedulable, Scheduled};
+        use crate::target::ScanTarget;
+        use vectispire_kernel::ids::RepositoryId;
+        let at = Instant::utc(2026, 11, 20, 10, 0, 0).expect("instant");
+        let later = at + Duration::seconds(180);
+        // The default: the import's instant, the default rule spreading the targets by itself.
+        assert_eq!(ImportSchedule::Default.scheduled_from(at, None, 3, 10), at);
+        assert_eq!(
+            ImportSchedule::Default.scheduled_from(at, Some(later), 3, 10),
+            at
+        );
+        // An interval with a first scan: counted from that scan.
+        assert_eq!(
+            ImportSchedule::Daily.scheduled_from(at, Some(later), 3, 10),
+            later
+        );
+        // Without one: the first rounds spread over the coming interval, none now, the last at its end.
+        let day = Duration::days(1);
+        let n = 1_000;
+        let mut rounds = BTreeSet::new();
+        for k in 0..n {
+            let from = ImportSchedule::Daily.scheduled_from(at, None, k, n);
+            let scheduled = Scheduled {
+                target: ScanTarget::Repository(RepositoryId(1)),
+                schedule: Schedulable {
+                    manual_only: false,
+                    cron: None,
+                    interval_minutes: Some(1_440),
+                },
+                last_scheduled_at: Some(from),
+            };
+            assert!(
+                !scheduled.is_due(Duration::days(7), at),
+                "not due at the import: no first scan was asked"
+            );
+            assert!(
+                scheduled.is_due(Duration::days(7), from + day),
+                "due at its own round"
+            );
+            assert!(from + day > at && from + day <= at + day);
+            assert_eq!(from, from.truncated_to_micros(), "what the column keeps");
+            rounds.insert(from);
+        }
+        assert_eq!(rounds.len(), n, "each target its own round");
+        assert_eq!(
+            ImportSchedule::Daily.scheduled_from(at, None, n - 1, n) + day,
+            at + day,
+            "the last at the interval's end"
+        );
+        assert_eq!(
+            ImportSchedule::Weekly.scheduled_from(at, None, 0, 4) + Duration::days(7),
+            at + Duration::hours(42)
+        );
+        assert_eq!(
+            ImportSchedule::Monthly.scheduled_from(at, None, 0, 1),
+            at,
+            "alone: one interval on"
+        );
+    }
 
     #[test]
     fn a_glob_crosses_slashes_and_a_word_is_a_search() {

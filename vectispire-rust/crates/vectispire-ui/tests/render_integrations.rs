@@ -12,7 +12,8 @@ use vectispire_domain::forges::discovery::{
     DiscoveryState, ForgeDiscoveryView, ForgeRepositoryView, UnreadableNamespace,
 };
 use vectispire_domain::forges::selection::{
-    ForgeCandidate, ForgeCandidatePage, ForgeImportPreview, ForgeRefusedImport, ImportSkip,
+    ForgeCandidate, ForgeCandidatePage, ForgeImportPreview, ForgeRefusedImport, ImportSchedule,
+    ImportSkip,
 };
 use vectispire_domain::forges::{ConnectionState, ForgeConnectionView, ForgeEdition, ForgeKind};
 use vectispire_domain::integrations::{Integration, IntegrationRow, IntegrationView};
@@ -22,7 +23,7 @@ use vectispire_kernel::instant::Instant;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{
     CandidateTable, DuplicateGroups, EndpointTable, ForgeConnectionTable, IntegrationTable,
-    PreviewSummary, TicketLinkTable, TicketReference,
+    PreviewSummary, TicketLinkTable, TicketReference, schedule_choice, schedule_summary,
 };
 
 fn at() -> Instant {
@@ -204,6 +205,7 @@ fn Host(props: HostProps) -> Element {
                 projects: vec![],
                 credentials: vec![],
                 default_interval_days: 7,
+                schedule_interval_minutes: Some(10_080),
                 visibility_mode: "assigned".into(),
                 first_scans: None,
             };
@@ -304,6 +306,71 @@ fn the_selection_says_why_a_repository_may_not_be_ticked() {
     let preview = render(Lang::En, "preview", false);
     assert!(preview.contains("acme/elsewhere"));
     assert!(preview.contains("0 target(s) to create, 0 skipped, 1 refused."));
+    assert!(preview.contains("Rescanned every week, each target on its own schedule."));
+}
+
+#[test]
+fn the_import_states_the_schedule_its_targets_will_run_on() {
+    let preview = |minutes: Option<i32>, days: i64| ForgeImportPreview {
+        connection_id: uuid::Uuid::nil(),
+        discovery_id: 7,
+        targets: vec![],
+        skipped: vec![],
+        refused: vec![],
+        solutions: vec![],
+        projects: vec![],
+        credentials: vec![],
+        default_interval_days: days,
+        schedule_interval_minutes: minutes,
+        visibility_mode: "everyone".into(),
+        first_scans: None,
+    };
+    let en = |minutes, days| schedule_summary(Lang::En, &preview(minutes, days));
+    assert_eq!(
+        en(Some(1_440), 7),
+        "Rescanned every day, each target on its own schedule."
+    );
+    assert_eq!(
+        en(Some(10_080), 7),
+        "Rescanned every week, each target on its own schedule."
+    );
+    assert_eq!(
+        en(Some(43_200), 7),
+        "Rescanned every 30 days, each target on its own schedule."
+    );
+    assert_eq!(
+        en(Some(90), 7),
+        "Rescanned every 90 minute(s), each target on its own schedule."
+    );
+    assert_eq!(
+        en(None, 7),
+        "No schedule of their own: the installation's default, every 7 day(s), each target at its own slot."
+    );
+    assert_eq!(
+        en(None, 0),
+        "No schedule of their own, and the installation has no default: each target is scanned only on request."
+    );
+    assert_eq!(
+        schedule_summary(Lang::Fr, &preview(Some(10_080), 7)),
+        "Réanalysées chaque semaine, chaque cible selon son propre calendrier."
+    );
+    let choices: Vec<&str> = ImportSchedule::ALL
+        .iter()
+        .map(|s| schedule_choice(Lang::En, *s))
+        .collect();
+    assert_eq!(
+        choices,
+        [
+            "Installation default",
+            "Daily",
+            "Weekly",
+            "Monthly (every 30 days)"
+        ]
+    );
+    assert_eq!(
+        schedule_choice(Lang::Fr, ImportSchedule::Monthly),
+        "Chaque mois (tous les 30 jours)"
+    );
 }
 
 #[test]

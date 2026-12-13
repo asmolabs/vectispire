@@ -24113,7 +24113,15 @@
           "defaultIntervalDays": {
             "type": "integer",
             "format": "int64",
-            "description": "The installation's default schedule, in days; 0 for none."
+            "description": "The installation's default schedule, in days; 0 for none — what the new targets take when the\nrequest gives them none of their own (`scheduleIntervalMinutes` null)."
+          },
+          "scheduleIntervalMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The rescan interval every new target is given, in minutes — 1440, 10080 or 43200 for a daily,\nweekly or monthly schedule; null when they take the installation's default."
           },
           "visibilityMode": {
             "type": "string",
@@ -24140,6 +24148,7 @@
           "projects",
           "credentials",
           "defaultIntervalDays",
+          "scheduleIntervalMinutes",
           "visibilityMode",
           "firstScans"
         ],
@@ -25480,6 +25489,14 @@
               "type": "string"
             },
             "description": "The branches to import of each repository, one target per branch: `default` for its default branch\nwhatever it is called, or a tracked name; one it does not have is skipped `branch_absent`, one the forge\ndid not say `branch_unknown`. Absent or empty: one target on the default branch, the repository judged\nwhole, as before branches could be named.",
+            "default": null
+          },
+          "schedule": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The rescan schedule of every target the import creates: `daily`, `weekly` or `monthly` (thirty\ndays), an interval of its own; `default`, as absent, the installation's default. Any other word is 400.",
             "default": null
           }
         },

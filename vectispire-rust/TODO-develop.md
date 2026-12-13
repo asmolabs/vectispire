@@ -58,9 +58,11 @@ placer : le lot I (adoption par les auditeurs) et le lot qualité.
       Fait sur `claude/c-branches-70a1ee` : **pas de V8**, la base V1 de Rust porte déjà les trois colonnes et la
       clé levée (V106). Réglage `VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES` ; `branches` répété ou séparé par
       des virgules sur la sélection ; une ligne `change_review` sans branche lit la branche de sa cible.
-- [ ] L'import donne aux nouvelles cibles un rythme quotidien / hebdomadaire / mensuel (`8f97819e5`) :
+- [x] L'import donne aux nouvelles cibles un rythme quotidien / hebdomadaire / mensuel (`8f97819e5`) :
       `schedule` dans la requête, `scheduleIntervalMinutes` dans l'aperçu, et chaque cible a son propre instant
-      de référence (premier scan, sinon un créneau réparti sur l'intervalle).
+      de référence (premier scan, sinon un créneau réparti sur l'intervalle). Fait : `ImportSchedule`
+      (domaine), `last_scheduled_scan_at` estampillé par cible à l'import — aucune migration, le planificateur
+      compte déjà depuis cette colonne —, le choix et le résumé à l'écran, docs fr/en.
 - [x] Conversion Java des trois colonnes et des liens par branche ; docs fr/en (`docs-site/…/forges`).
       L'import générique les portait déjà ; le test de bascule le prouve (deux cibles `main`/`develop` d'un dépôt,
       leurs liens et les branches lues).
