@@ -41,8 +41,8 @@ mod scan_evidence;
 mod scans;
 mod sessions;
 mod settings;
-mod signature_check;
 mod siem;
+mod signature_check;
 mod solutions;
 mod target_exports;
 mod targets;
@@ -154,11 +154,11 @@ pub use scan_evidence::{
 pub use scans::{FindingTable, ScanDetail, ScanDocuments, ScanSheet, ScanTable, Scans};
 pub use sessions::{MySessions, SessionTable};
 pub use settings::{Draft, Settings, SettingsCatalogue, changes, token_health};
-pub use signature_check::{Checking, SignatureCheck, Verdict, VerificationAnswer};
 pub use siem::{
     ENDPOINT_MAX, PROTOCOLS, SEVERITIES, Siem, SiemDraft, SiemDraftError, SiemForm, SiemGesture,
     SiemState,
 };
+pub use signature_check::{Checking, SignatureCheck, Verdict, VerificationAnswer};
 pub use solutions::{Listed, SolutionTreeView, Solutions, TreeAction, open_issues_line};
 pub use target_exports::TargetExports;
 pub use targets::{
