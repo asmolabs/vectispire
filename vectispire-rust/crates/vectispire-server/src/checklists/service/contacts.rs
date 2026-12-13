@@ -43,8 +43,13 @@ async fn who_can_fill(
 }
 
 /// The profiles the newest revision's lines name, each with the account linked to it and what would keep it
-/// from being reminded — in detail to a caller who may relink it.
-async fn view(ctx: &Context<'_>, project: &Project, detailed: bool) -> Outcome<ContactsView> {
+/// from being reminded — in detail to a caller who may relink it — and whether it is `caller`'s.
+async fn view(
+    ctx: &Context<'_>,
+    project: &Project,
+    detailed: bool,
+    caller: i64,
+) -> Outcome<ContactsView> {
     let Some(latest) = store::latest(ctx.db, project.id).await? else {
         return Ok(ContactsView {
             project_id: project.id,
@@ -96,6 +101,7 @@ async fn view(ctx: &Context<'_>, project: &Project, detailed: bool) -> Outcome<C
                 account_id: None,
                 account_name: None,
                 warning: None,
+                mine: false,
             });
             continue;
         };
@@ -120,6 +126,7 @@ async fn view(ctx: &Context<'_>, project: &Project, detailed: bool) -> Outcome<C
                     profiles::NOT_REMINDED.to_owned()
                 }
             }),
+            mine: account_id == caller,
         });
     }
     Ok(ContactsView {
@@ -139,7 +146,7 @@ pub async fn contacts(
     actor: &Actor,
     project: &Project,
 ) -> Outcome<ContactsView> {
-    view(ctx, project, actor.role.can_cause_effects()).await
+    view(ctx, project, actor.role.can_cause_effects(), actor.id).await
 }
 
 /// The active accounts that may fill the checklist in, by username — filtered before the page is cut, so a
@@ -247,7 +254,7 @@ pub async fn link_contact(
         ))
         .await;
     }
-    view(ctx, project, true).await
+    view(ctx, project, true, actor.id).await
 }
 
 /// The link removed — not refused for a profile the newest version no longer names: its link is the one a
@@ -275,5 +282,5 @@ pub async fn unlink_contact(
         ))
         .await;
     }
-    view(ctx, project, true).await
+    view(ctx, project, true, actor.id).await
 }

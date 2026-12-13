@@ -105,10 +105,11 @@ pub use project::{
 };
 pub use project_checklist::{
     AnswerDraft, AnswerForm, AsMeasuredSummary, ContactsPanel, HistoryView, LineAct, LineCard,
-    MeasurementBox, MeasurementsLine, ProjectChecklist, Proof, ProofForm, ProofItem, Resting,
-    RevisionHeader, RevisionsTable, SignOffBlock, VersionChoice, answer_words, by_domain,
-    changed_since_submission, checklist_refusal, checklist_status_words, performed_day,
-    problem_words, reason_words, save_href, sign_off_block, version_option,
+    LineFilter, LineFilterBar, MeasurementBox, MeasurementsLine, ProjectChecklist, Proof,
+    ProofForm, ProofItem, Resting, RevisionHeader, RevisionsTable, SignOffBlock, VersionChoice,
+    answer_words, by_domain, changed_since_submission, checklist_refusal, checklist_status_words,
+    filter_lines, my_profiles, performed_day, problem_words, profile_options, reason_words,
+    save_href, sign_off_block, still_to_fill, version_option,
 };
 pub use remediation::{CoverageNote, DebtSummary, DistributionTable, FixesTable, Remediation};
 pub use repositories::Repositories;

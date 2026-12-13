@@ -279,6 +279,86 @@ pub fn by_domain(lines: &[LineView]) -> Vec<(String, Objectives)> {
     groups
 }
 
+/// What the lines are narrowed to: profiles (none for every line), and only those still to fill in. A view
+/// only — the header, the submission and the sign-off still weigh every line.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LineFilter {
+    pub profiles: Vec<String>,
+    pub to_fill: bool,
+}
+
+impl LineFilter {
+    /// Whether it hides anything at all — what makes the bar say how many lines it shows.
+    #[must_use]
+    pub const fn active(&self) -> bool {
+        !self.profiles.is_empty() || self.to_fill
+    }
+}
+
+/// Still to fill in, as the contacts count it and the weekly reminder lists it: no answer yet, or a carried one
+/// waiting for its confirmation. A line kept back only for a proof or a comment has its answer.
+#[must_use]
+pub fn still_to_fill(line: &LineView) -> bool {
+    line.problems.iter().any(|p| {
+        matches!(
+            p,
+            LineProblem::Unanswered | LineProblem::AwaitingConfirmation
+        )
+    })
+}
+
+/// The lines the filter keeps. A line belongs to the profiles the server split its contact cell into
+/// (`profiles`) — never to a split made here, which would disagree with the reminders on `PO / BA`, on `Arch`
+/// against `ARCH` and on `AUTO`. A line naming no profile is kept only while no profile is chosen.
+#[must_use]
+pub fn filter_lines(lines: &[LineView], filter: &LineFilter) -> Vec<LineView> {
+    lines
+        .iter()
+        .filter(|line| {
+            (filter.profiles.is_empty()
+                || line.profiles.iter().any(|p| filter.profiles.contains(p)))
+                && (!filter.to_fill || still_to_fill(line))
+        })
+        .cloned()
+        .collect()
+}
+
+/// The profiles the lines name, in the order they first name them, each `(key, label)` in the column's
+/// spelling the contacts give it — the key itself while they are not read, or for one they no longer name.
+#[must_use]
+pub fn profile_options(
+    lines: &[LineView],
+    contacts: Option<&ContactsView>,
+) -> Vec<(String, String)> {
+    let mut options: Vec<(String, String)> = Vec::new();
+    for key in lines.iter().flat_map(|line| &line.profiles) {
+        if options.iter().any(|(known, _)| known == key) {
+            continue;
+        }
+        let label = contacts
+            .and_then(|c| c.profiles.iter().find(|p| &p.profile == key))
+            .map_or_else(|| key.clone(), |p| p.label.clone());
+        options.push((key.clone(), label));
+    }
+    options
+}
+
+/// The profiles linked to the reader that the lines name — "my lines", the ones the weekly reminder names to
+/// them; empty when none is.
+#[must_use]
+pub fn my_profiles(lines: &[LineView], contacts: Option<&ContactsView>) -> Vec<String> {
+    let named = profile_options(lines, None);
+    contacts
+        .map(|c| {
+            c.profiles
+                .iter()
+                .filter(|p| p.mine && named.iter().any(|(key, _)| *key == p.profile))
+                .map(|p| p.profile.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// A day as the date field gives it, `yyyy-MM-dd`.
 #[must_use]
 pub fn performed_day(value: &str) -> bool {
@@ -904,6 +984,78 @@ pub fn ContactsPanel(
     }
 }
 
+/// Above the lines: "Asked of" narrows them to profiles, "My lines" to the reader's, "Still to fill in only" to
+/// the unanswered and the awaiting; the bar says how many it shows of how many, so a filtered page cannot pass
+/// for a finished one — a pure component.
+#[component]
+pub fn LineFilterBar(
+    lang: Lang,
+    lines: Vec<LineView>,
+    contacts: Option<ContactsView>,
+    filter: LineFilter,
+    on_change: EventHandler<LineFilter>,
+) -> Element {
+    let l = lang;
+    if lines.is_empty() {
+        return rsx! {};
+    }
+    let options = profile_options(&lines, contacts.as_ref());
+    let mine = my_profiles(&lines, contacts.as_ref());
+    let shown = filter_lines(&lines, &filter).len();
+    let total = lines.len();
+    rsx! {
+        div { class: "line-filter",
+            if !options.is_empty() {
+                fieldset { class: "filter-profiles",
+                    legend { {Words::PFilterProfiles.get(l)} }
+                    for (key, label) in options {
+                        label { key: "{key}",
+                            input { r#type: "checkbox", checked: filter.profiles.contains(&key),
+                                onchange: {
+                                    let (key, filter) = (key.clone(), filter.clone());
+                                    move |e: FormEvent| {
+                                        let mut next = filter.clone();
+                                        next.profiles.retain(|p| *p != key);
+                                        if e.checked() { next.profiles.push(key.clone()); }
+                                        on_change.call(next);
+                                    }
+                                } }
+                            " {label}"
+                        }
+                    }
+                    if filter.profiles.is_empty() { p { class: "muted", {Words::PFilterProfilesAll.get(l)} } }
+                }
+            }
+            if !mine.is_empty() {
+                button { r#type: "button", class: "filter-mine",
+                    onclick: {
+                        let filter = filter.clone();
+                        move |_| on_change.call(LineFilter { profiles: mine.clone(), ..filter.clone() })
+                    },
+                    {Words::PFilterMine.get(l)} }
+            }
+            label { class: "filter-to-fill",
+                input { r#type: "checkbox", checked: filter.to_fill,
+                    onchange: {
+                        let filter = filter.clone();
+                        move |e: FormEvent| on_change.call(LineFilter { to_fill: e.checked(), ..filter.clone() })
+                    } }
+                " " {Words::PFilterToFill.get(l)}
+            }
+            if filter.active() {
+                span { class: "muted filter-count", role: "status",
+                    {fill(Words::PFilterCount.get(l), &[("shown", &shown.to_string()), ("total", &total.to_string())])} }
+                " "
+                button { r#type: "button", class: "filter-clear", onclick: move |_| on_change.call(LineFilter::default()),
+                    {Words::PFilterClear.get(l)} }
+            }
+        }
+        if filter.active() && shown == 0 {
+            p { class: "muted filter-none", {Words::PFilterNone.get(l)} }
+        }
+    }
+}
+
 /// The revisions, newest first, each read or its document downloaded — a pure component.
 #[component]
 pub fn RevisionsTable(
@@ -1153,6 +1305,8 @@ struct Desk {
     measurements: Asked<MeasurementsView, Box<Refused>>,
     revisions: Load<Vec<RevisionSummary>, Box<Refused>>,
     contacts: Load<ContactsView, Box<Refused>>,
+    /// Which lines are shown — a view: the header and the acts still weigh every line.
+    filter: Signal<LineFilter>,
 }
 
 impl Desk {
@@ -1309,6 +1463,7 @@ pub fn ProjectChecklist(id: i64) -> Element {
     let refusal = use_signal(|| None::<(Refused, Option<i64>)>);
     let busy = use_signal(|| false);
     let open = use_signal(|| None::<Open>);
+    let filter = use_signal(LineFilter::default);
     let mut saved = use_signal(|| None::<(String, String)>);
     let context = use_api(move |api, token| async move { api.checklist_context(&token, id).await });
     // The revision chosen, or the latest: the same rule `Desk::revision` holds, before the desk exists.
@@ -1342,6 +1497,7 @@ pub fn ProjectChecklist(id: i64) -> Element {
         measurements,
         revisions,
         contacts,
+        filter,
     });
 
     let current = view.loaded();
@@ -1898,8 +2054,10 @@ fn ChecklistLines(checklist: ChecklistView, is_latest: bool) -> Element {
         }
     };
 
-    // Grouped as the template groups them: by domain, then by objective, in the lines' order.
-    let groups = by_domain(&checklist.lines);
+    // Grouped as the template groups them: by domain, then by objective, in the lines' order — those the
+    // filter keeps; the header above still counts every line.
+    let mut filter = desk.filter;
+    let groups = by_domain(&filter_lines(&checklist.lines, &filter()));
     let words = checklist.answer_words.clone();
     rsx! {
         section { class: "lines",
@@ -1914,6 +2072,8 @@ fn ChecklistLines(checklist: ChecklistView, is_latest: bool) -> Element {
             if let Some(done) = as_measured() {
                 AsMeasuredSummary { lang: l, done, on_dismiss: move |()| as_measured.set(None) }
             }
+            LineFilterBar { lang: l, lines: checklist.lines.clone(), contacts: desk.contacts.loaded(), filter: filter(),
+                on_change: move |next| filter.set(next) }
             for (domain, objectives) in groups {
                 section { key: "{domain}",
                     h4 { {if domain.is_empty() { Words::PNoDomain.get(l).to_owned() } else { domain.clone() }} }

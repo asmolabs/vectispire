@@ -69,9 +69,10 @@ placer : le lot I (adoption par les auditeurs) et le lot qualité.
 
 ## Lot D — checklists
 
-- [ ] Filtrer les lignes d'une checklist par profil interrogé (`cb3bfdea6`) : `profiles` sur chaque ligne (le
-      découpage des rappels, `ContactProfiles`), `mine` sur chaque contact, et à l'écran « Demandé à », « Mes
-      lignes », « Seulement à remplir ».
+- [x] Filtrer les lignes d'une checklist par profil interrogé (`cb3bfdea6`) : `profiles` sur chaque ligne (le
+      découpage des rappels, `contacts::keys_of`), `mine` sur chaque contact, et à l'écran « Demandé à », « Mes
+      lignes », « À remplir seulement ». Sans migration ; à l'écran, des cases à cocher plutôt qu'une liste à
+      choix multiples.
 - [ ] OWASP ASVS 5.0.0 en trois classeurs de checklist générés (`3f2fe4639`, `db3f47341`, ADR 0051 §1) :
       vérifier que l'import Rust des classeurs les accepte tels quels, et les joindre à la release Rust.
 - [ ] Le reste de l'ADR 0051 (suggestions d'un modèle qu'une personne accepte, progression et paquet de

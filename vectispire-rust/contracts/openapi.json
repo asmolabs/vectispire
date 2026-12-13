@@ -20911,6 +20911,10 @@
               "string",
               "null"
             ]
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "Whether the account linked is the caller's — an API key's owner as a session's: the lines a screen\noffers as \"mine\" are this profile's, those the weekly reminder names to the caller."
           }
         },
         "required": [
@@ -20919,7 +20923,8 @@
           "openLines",
           "accountId",
           "accountName",
-          "warning"
+          "warning",
+          "mine"
         ]
       },
       "ContactsView": {
@@ -27382,6 +27387,13 @@
             "items": {
               "$ref": "#/components/schemas/LineProblem"
             }
+          },
+          "profiles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The profiles its contact cell names, by the keys the contacts route gives them (`PO`, `ARCH`; none\nfor `AUTO`): what a screen filters the lines by, split as the reminders split it (decision 0044)."
           }
         },
         "required": [
@@ -27399,7 +27411,8 @@
           "answer",
           "evidence",
           "edition",
-          "problems"
+          "problems",
+          "profiles"
         ]
       },
       "ListResponse_Group": {

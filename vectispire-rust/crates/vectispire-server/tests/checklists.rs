@@ -1688,6 +1688,18 @@ async fn a_profile_is_linked_to_an_account_that_may_fill_the_checklist_in() {
     assert_eq!(linked.status, StatusCode::OK, "{}", linked.body);
     assert_eq!(linked.body["profiles"][0]["accountId"], app.lead_id);
     assert_eq!(linked.body["profiles"][0]["warning"], "no_email");
+    // Whether the account linked is the caller's: the link's own answer, and a read — by its account alone,
+    // a profile linked to nobody is nobody's.
+    assert_eq!(linked.body["profiles"][0]["mine"], true, "{}", linked.body);
+    assert_eq!(linked.body["profiles"][1]["mine"], false, "{}", linked.body);
+    assert_eq!(
+        app.call(Method::GET, &base, &app.lead, None).await.body["profiles"][0]["mine"],
+        true
+    );
+    assert_eq!(
+        app.call(Method::GET, &base, &app.auditor, None).await.body["profiles"][0]["mine"],
+        false
+    );
     let again = app
         .call(
             Method::PUT,
@@ -1712,6 +1724,67 @@ async fn a_profile_is_linked_to_an_account_that_may_fill_the_checklist_in() {
     assert_eq!(unlinked.status, StatusCode::OK);
     assert_eq!(unlinked.body["profiles"][0]["accountId"], Value::Null);
     assert_eq!(app.audited("CHECKLIST_CONTACT_CHANGED").await, 2);
+}
+
+/// Each line names its profiles by the contacts' keys — the reminders' split, so a screen filtering on them
+/// agrees with the reminders on a shared cell, on two spellings of one profile and on `AUTO`, which names
+/// nobody.
+#[tokio::test]
+async fn each_line_names_its_profiles_by_the_contacts_keys() {
+    let app = App::new("line_profiles").await;
+    app.published("release").await;
+    let project = fixtures::project(&app.db, "Ledger", now())
+        .await
+        .expect("project");
+    let opened = app
+        .call(
+            Method::POST,
+            &format!("/api/v1/projects/{project}/checklists"),
+            &app.lead,
+            Some(json!({"template": "release", "version": 1})),
+        )
+        .await;
+    assert_eq!(opened.status, StatusCode::CREATED, "{}", opened.body);
+    for (position, contact) in [
+        (2, "Security officer / development lead"),
+        (3, "DEVELOPMENT lead"),
+        (4, " auto "),
+    ] {
+        app_sql(
+            &app,
+            &format!(
+                "update t_checklist_item set contact = '{contact}' where item_position = {position}"
+            ),
+        )
+        .await;
+    }
+    let read = app
+        .call(
+            Method::GET,
+            &format!("/api/v1/projects/{project}/checklists/1"),
+            &app.auditor,
+            None,
+        )
+        .await;
+    assert_eq!(read.status, StatusCode::OK, "{}", read.body);
+    let per_line: Vec<Value> = read.body["lines"]
+        .as_array()
+        .expect("lines")
+        .iter()
+        .map(|line| line["profiles"].clone())
+        .collect();
+    assert_eq!(
+        per_line,
+        vec![
+            json!(["SECURITY OFFICER"]),
+            json!(["SECURITY OFFICER", "DEVELOPMENT LEAD"]),
+            json!(["DEVELOPMENT LEAD"]),
+            json!([]),
+            json!(["DEVELOPMENT LEAD"]),
+        ],
+        "{}",
+        read.body
+    );
 }
 
 /// A repository's new evidence queues `checklist_answer`; the relay delivers it as Java's consumer does —

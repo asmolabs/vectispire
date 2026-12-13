@@ -728,6 +728,9 @@ pub struct LineView {
     /// The edition at which the line last changed — what a write on it names.
     pub edition: i64,
     pub problems: Vec<super::answers::LineProblem>,
+    /// The profiles its contact cell names, by the keys the contacts route gives them (`PO`, `ARCH`; none
+    /// for `AUTO`): what a screen filters the lines by, split as the reminders split it (decision 0044).
+    pub profiles: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
