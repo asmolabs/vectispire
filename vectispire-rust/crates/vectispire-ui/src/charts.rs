@@ -161,6 +161,54 @@ pub fn duration(seconds: f64) -> String {
     }
 }
 
+/// One week's bars around the zero line: what grows the backlog upwards — the opened, then the reopened stacked on
+/// them — and what shrinks it downwards, the resolved. Each as `(y, height)` in the box.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FlowBar {
+    pub x: f64,
+    pub width: f64,
+    pub up: (f64, f64),
+    pub stacked: (f64, f64),
+    pub down: (f64, f64),
+}
+
+/// The bars of `weeks` given as `(opened, reopened, resolved)` in a `width` × `height` box, the zero line where the
+/// two rounded tops put it, and those tops: a resolution drawn below zero, because two bars side by side upwards
+/// read as two kinds of growth. A week with nothing has no bar, and the box is never divided by zero.
+#[must_use]
+pub fn flows(weeks: &[(u64, u64, u64)], width: f64, height: f64) -> (Vec<FlowBar>, f64, u64, u64) {
+    let top = nice_top(weeks.iter().map(|(o, r, _)| o + r).max().unwrap_or(0));
+    let bottom = nice_top(weeks.iter().map(|(_, _, d)| *d).max().unwrap_or(0));
+    #[allow(clippy::cast_precision_loss)]
+    let unit = height / (top + bottom) as f64;
+    #[allow(clippy::cast_precision_loss)]
+    let zero = top as f64 * unit;
+    #[allow(clippy::cast_precision_loss)]
+    let slot = width / weeks.len().max(1) as f64;
+    let bars = weeks
+        .iter()
+        .enumerate()
+        .map(|(i, (opened, reopened, resolved))| {
+            #[allow(clippy::cast_precision_loss)]
+            let (o, r, d) = (
+                *opened as f64 * unit,
+                *reopened as f64 * unit,
+                *resolved as f64 * unit,
+            );
+            #[allow(clippy::cast_precision_loss)]
+            let x = (i as f64).mul_add(slot, slot * 0.15);
+            FlowBar {
+                x,
+                width: slot * 0.7,
+                up: (zero - o, o),
+                stacked: (zero - o - r, r),
+                down: (zero, d),
+            }
+        })
+        .collect();
+    (bars, zero, top, bottom)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -203,6 +251,22 @@ mod tests {
         // An instant run is still seen, and never past the box.
         assert_eq!(bars[2], (400.0, 0.0));
         assert_eq!(timeline(&[(0.0, 0.0)], 100.0), [(0.0, 2.0)]);
+    }
+
+    #[test]
+    fn flows_grow_up_and_shrink_down_from_one_zero_line() {
+        let (bars, zero, top, bottom) = flows(&[(3, 2, 4), (0, 0, 0)], 100.0, 100.0);
+        assert_eq!((top, bottom), (5, 5));
+        assert!((zero - 50.0).abs() < 1e-9);
+        let first = bars[0];
+        assert!((first.up.0 - 20.0).abs() < 1e-9 && (first.up.1 - 30.0).abs() < 1e-9);
+        // The reopened sit on the opened.
+        assert!((first.stacked.0 - 0.0).abs() < 1e-9 && (first.stacked.1 - 20.0).abs() < 1e-9);
+        assert!((first.down.0 - 50.0).abs() < 1e-9 && (first.down.1 - 40.0).abs() < 1e-9);
+        assert!((bars[1].x - 57.5).abs() < 1e-9 && bars[1].up.1.abs() < 1e-9);
+        // Nothing at all still draws a box.
+        let (none, zero, ..) = flows(&[], 10.0, 10.0);
+        assert!(none.is_empty() && (zero - 5.0).abs() < 1e-9);
     }
 
     #[test]

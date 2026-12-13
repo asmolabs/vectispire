@@ -19,7 +19,7 @@ pub enum OwaspScope {
 
 impl OwaspScope {
     /// The query string's scope, with `?` or `&` before it as `first` says.
-    fn query(self, first: bool) -> String {
+    pub(super) fn query(self, first: bool) -> String {
         let lead = if first { "?" } else { "&" };
         match self {
             Self::Estate => String::new(),

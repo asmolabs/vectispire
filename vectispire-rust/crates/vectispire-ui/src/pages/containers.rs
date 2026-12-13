@@ -109,8 +109,13 @@ pub fn Containers() -> Element {
                 TargetAction::File(id) => filing.set(Some(id)),
                 TargetAction::Export(id) => exporting.set(Some(id)),
                 TargetAction::Sbom(id) => sbom.set(Some(id)),
-                // An image has no API surface and no OWASP review: the images' table never asks for either.
-                TargetAction::Apis(_) | TargetAction::Owasp(_) => {}
+                // An image has no API surface and no OWASP review, nor a repository's CI imports, pipeline
+                // snippets or badge: the images' table never asks for any of them.
+                TargetAction::Apis(_)
+                | TargetAction::Owasp(_)
+                | TargetAction::Imports(_)
+                | TargetAction::Cicd(_)
+                | TargetAction::Badge(_) => {}
                 TargetAction::Scan(id) => {
                     let reference = rows
                         .iter()

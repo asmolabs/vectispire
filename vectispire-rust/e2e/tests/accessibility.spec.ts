@@ -12,6 +12,7 @@ import { navigate, settled } from '../support/session';
  * and what neither sees is in docs/{en,fr}/ACCESSIBILITY*.
  */
 const ISSUE = process.env['VECTISPIRE_E2E_ISSUE'] ?? '';
+const PROJECT = process.env['VECTISPIRE_E2E_PROJECT'] ?? '';
 const SCAN = process.env['VECTISPIRE_E2E_SCAN'] ?? '';
 
 const SCREENS = [
@@ -22,6 +23,11 @@ const SCREENS = [
     '/repositories',
     '/containers',
     '/solutions',
+    `/projects/${PROJECT}`,
+    '/remediation',
+    '/owasp',
+    '/attack-surface',
+    '/attack-paths',
     '/scans',
     '/users',
     '/teams',
@@ -52,6 +58,7 @@ async function examine(page: Page, screen: string, found: Found[]): Promise<void
 test.describe('accessibility', () => {
     test('the main screens meet WCAG 2.1 AA in the light and the dark theme', async ({ page }) => {
         expect(ISSUE, 'VECTISPIRE_E2E_ISSUE names the seeded issue').toMatch(/^\d+$/);
+        expect(PROJECT, 'VECTISPIRE_E2E_PROJECT names the seeded project').toMatch(/^\d+$/);
         const found: Found[] = [];
         for (const scheme of ['light', 'dark'] as const) {
             await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
@@ -60,7 +67,7 @@ test.describe('accessibility', () => {
                 await page.goto('/');
                 await settled(page);
                 await examine(page, `[${scheme}] /login`, found);
-                const { admin, code } = administratorWithCode();
+                const { admin, code } = await administratorWithCode();
                 await page.getByLabel('Username').fill(admin.username);
                 await page.getByLabel('Password').fill(admin.password);
                 await page.getByRole('button', { name: 'Sign in' }).click();
@@ -76,8 +83,24 @@ test.describe('accessibility', () => {
             }
             for (const path of SCREENS) {
                 await navigate(page, path);
-                const shown = path === `/issues/${ISSUE}` ? '/issues/{id}' : path === `/scans/${SCAN}` ? '/scans/{id}' : path;
+                const shown = path
+                    .replace(`/issues/${ISSUE}`, '/issues/{id}')
+                    .replace(`/scans/${SCAN}`, '/scans/{id}')
+                    .replace(`/projects/${PROJECT}`, '/projects/{id}');
                 await examine(page, `[${scheme}] ${shown}`, found);
+            }
+            // A repository's tools, each opened in its panel above the table: the pipeline snippets, the imports
+            // and the badge.
+            await navigate(page, '/repositories');
+            for (const [tool, panel] of [
+                ['CI/CD integration of checkout', 'CI/CD integration and pipeline gate — checkout'],
+                ['Imports of checkout', 'Imports — checkout'],
+                ['Security badge of checkout', 'README.md security badge — checkout'],
+            ]) {
+                await page.getByRole('button', { name: tool }).click();
+                await expect(page.getByRole('region', { name: panel })).toBeVisible();
+                await settled(page);
+                await examine(page, `[${scheme}] /repositories (${tool.split(' of ')[0]})`, found);
             }
             // The gate's policy form, a dialog of switches with their hints, cancelled.
             await navigate(page, '/gate-policies');

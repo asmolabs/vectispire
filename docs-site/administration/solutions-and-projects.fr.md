@@ -218,6 +218,20 @@ La page d'un projet — son nom dans l'arbre, ou `/projects/{id}` — réunit ce
   date de l'analyse lue. Tant qu'une cible est *Pas de SBOM* ou *Jamais analysée*, un bandeau **Liste
   incomplète** dit pour combien de cibles la liste ne peut pas parler. **Télécharger le CycloneDX**
   enregistre le document CycloneDX 1.5 avec son VEX.
+- **Plugins d'analyse** : chaque plugin d'analyse installé avec les langages qu'il lit, et si les dépôts
+  du projet en portent un — *il lit Java, présent ici*, *aucun de ses langages ici*, ou *aucun pour
+  l'instant* tant que les langages d'un dépôt ne sont pas connus. Un responsable sécurité active ou
+  désactive un plugin pour le projet par sa case ; les autres lisent la liste.
+- **Rapports** : **Télécharger l'export** enregistre l'export signé du projet (`export.json` et son
+  `.sig`), **Télécharger le CycloneDX-VEX** le CycloneDX fusionné de ses cibles. Sous **Plugins de
+  rapport activés**, **Demander un rapport** en demande un à un plugin — un responsable sécurité y active
+  et désactive les plugins — et **Exécutions** liste les demandes, la plus récente d'abord, avec leur
+  état, la raison d'un refus ou d'un échec, la provenance (empreintes du manifeste, de l'image, du
+  signataire, de l'export et du document) et **Télécharger** pour un document produit ; un document dont
+  le manifeste a été retiré le dit à côté de son bouton. Chacun est proposé aux comptes qui peuvent le
+  prendre : un compte d'écriture ou un auditeur qui voit le projet entier, jamais le gouverneur de la
+  plateforme (voir [Plugins de rapport](report-plugins.md#demander-un-rapport)). Dans l'interface Rust,
+  les exécutions sont relues après chaque demande et sur **Relire les exécutions**, plutôt que sondées.
 
 Un projet qui n'existe pas et un projet dont vous ne voyez rien affichent le même *Ce projet n'existe
 pas, ou vous ne voyez aucun de ses dépôts ni de ses images.* La page **Conformité et score** d'une

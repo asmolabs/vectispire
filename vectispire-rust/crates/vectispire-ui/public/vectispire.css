@@ -2226,6 +2226,108 @@ figure.trend figcaption {
   font-size: var(--text-sm);
 }
 
+/* The OWASP weekly curves: up to four categories beside the total, each with a severity mark already measured
+   against the surface in both themes, so a line is told apart without a colour the contrast test never saw. */
+figure.trend .series-0,
+figure.trend .series-1,
+figure.trend .series-2,
+figure.trend .series-3 {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+figure.trend .series-0 { stroke: var(--mark-low); }
+figure.trend .series-1 { stroke: var(--mark-medium); }
+figure.trend .series-2 { stroke: var(--mark-critical); }
+figure.trend .series-3 { stroke: var(--mark-ok); }
+figure.trend .key.series-0::before { border-top-color: var(--mark-low); }
+figure.trend .key.series-1::before { border-top-color: var(--mark-medium); }
+figure.trend .key.series-2::before { border-top-color: var(--mark-critical); }
+figure.trend .key.series-3::before { border-top-color: var(--mark-ok); }
+
+/* Flows per week: opened and reopened stacked up, resolved down, from one zero line — reopened in blue, since the
+   high and medium marks are two yellows in the dark theme. */
+figure.trend .bar.opened { fill: var(--mark-high); }
+figure.trend .bar.reopened { fill: var(--mark-low); }
+figure.trend .bar.resolved-bar { fill: var(--mark-ok); }
+figure.trend .key.opened::before,
+figure.trend .key.reopened::before,
+figure.trend .key.resolved-bar::before {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-top: 0;
+}
+figure.trend .key.opened::before { background: var(--mark-high); }
+figure.trend .key.reopened::before { background: var(--mark-low); }
+figure.trend .key.resolved-bar::before { background: var(--mark-ok); }
+
+table.week-grid tr.total th,
+table.week-grid tr.total td {
+  font-weight: 600;
+  border-top: 2px solid var(--border);
+}
+
+/* A report run's provenance and an attack node's detail: label beside value, compact. */
+dl.provenance {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-4);
+  margin: var(--space-2) 0;
+}
+
+dl.provenance dt {
+  color: var(--text-muted);
+}
+
+dl.provenance dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* The weekly curves' categories, side by side: the base fieldset stacks its fields. */
+fieldset.chips {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+fieldset.chips > label.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+pre.snippet {
+  max-height: 24rem;
+  overflow: auto;
+}
+
+img.badge-preview {
+  display: block;
+  height: 1.5rem;
+  margin: var(--space-2) 0;
+}
+
+/* The nodes a focused attack path crosses: marked by a bar and weight, never by colour alone. */
+ul.path-nodes > li.on-path {
+  font-weight: 600;
+  border-left: 3px solid var(--accent);
+  padding-left: var(--space-2);
+}
+
+.node-detail {
+  margin: var(--space-2) 0 var(--space-3) var(--space-4);
+}
+
 table.failing th[scope="row"] {
   font-weight: 600;
   white-space: nowrap;

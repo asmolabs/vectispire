@@ -10,13 +10,21 @@ import { fileURLToPath } from 'node:url';
  *
  * The cases sign in with **backup codes**, one each: a TOTP code is refused a second time inside its thirty
  * seconds (the replay), so two cases signing in within one window would fail on timing. Eight codes, spent in
- * order; a suite that needs more signs in less often.
+ * order; past the eighth sign-in — the suites of several screens put together outgrew them — a TOTP code of a
+ * window no sign-in has used yet, waited for when the last one is still current. The cases run one at a time
+ * (`workers: 1`), so the file is the only bookkeeping needed.
  */
 export interface Administrator {
     username: string;
     password: string;
     backupCodes: string[];
+    /** The enrolled secret, for the sign-ins past the backup codes. */
+    secret: string;
+    /** The last thirty-second step a TOTP code was presented for: the server refuses it, or an earlier one, again. */
+    lastStep: number;
 }
+
+const STEP_MS = 30_000;
 
 const here = dirname(fileURLToPath(import.meta.url));
 const stateFile = join(here, '..', 'test-results', '.administrator.json');
@@ -26,12 +34,25 @@ export function saveAdministrator(admin: Administrator): void {
     writeFileSync(stateFile, JSON.stringify(admin), { mode: 0o600 });
 }
 
-/** The next unspent backup code, struck from the file so the next case gets the one after. */
-export function administratorWithCode(): { admin: Administrator; code: string } {
+/** The step a TOTP code of `at` belongs to. */
+export function stepOf(at: number = Date.now()): number {
+    return Math.floor(at / STEP_MS);
+}
+
+/**
+ * The next unspent backup code, struck from the file so the next case gets the one after — or, once they are
+ * spent, a TOTP code of a step after the last one presented.
+ */
+export async function administratorWithCode(): Promise<{ admin: Administrator; code: string }> {
     const admin = JSON.parse(readFileSync(stateFile, 'utf8')) as Administrator;
-    const code = admin.backupCodes.shift();
+    let code = admin.backupCodes.shift();
     if (!code) {
-        throw new Error('every backup code is spent: the suite signs in more than eight times');
+        // A margin past the boundary: the server reads the step on its own clock, a second later.
+        while (stepOf() <= admin.lastStep) {
+            await new Promise((resolve) => setTimeout(resolve, (admin.lastStep + 1) * STEP_MS - Date.now() + 500));
+        }
+        admin.lastStep = stepOf();
+        code = totp(admin.secret);
     }
     writeFileSync(stateFile, JSON.stringify(admin), { mode: 0o600 });
     return { admin, code };

@@ -9,12 +9,13 @@ use crate::app::{Route, use_lang};
 use crate::i18n::evidence::Words as EvidenceWords;
 use crate::i18n::exploration::{self as words, Words};
 use crate::i18n::issue_filters::FilterWords;
+use crate::i18n::projects::ProjectWords;
 use crate::i18n::{KnownProblem, Lang, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_domain::api_inventory::{EndpointView, GlobalAttackSurface};
-use vectispire_domain::attack_paths::AttackPathGraph;
+use vectispire_domain::attack_paths::{AttackPath, AttackPathGraph, Node, NodeType};
 use vectispire_domain::blast_radius::{BlastRadiusReport, TopImpactPackage};
 use vectispire_domain::component_search::{ListedBy, Occurrence, SearchResults};
 use vectispire_domain::role::Role;
@@ -398,6 +399,8 @@ fn endpoint_rows(l: Lang, rows: &[EndpointView]) -> Element {
 #[component]
 pub fn SurfaceView(lang: Lang, surface: GlobalAttackSurface) -> Element {
     let l = lang;
+    let mut filter = use_signal(super::EndpointFilter::default);
+    let shown = super::filter_endpoints(&surface.all_endpoints, &filter.read());
     let s = surface.summary;
     rsx! {
         p { {fill(Words::SurfaceFigures.get(l), &[
@@ -410,6 +413,12 @@ pub fn SurfaceView(lang: Lang, surface: GlobalAttackSurface) -> Element {
         }
         h2 { {Words::SurfaceHighRisk.get(l)} }
         if surface.high_risk_endpoints.is_empty() { p { {Words::Nothing.get(l)} } } else { {endpoint_rows(l, &surface.high_risk_endpoints)} }
+        // Every route, narrowed by the reader: the high-risk table above answers "what first", this one "where is
+        // that route" — a search and three filters over what the server already sent, never a second request.
+        h2 { {ProjectWords::SurfaceAllTitle.get(l)} }
+        super::EndpointFilterBar { lang: l, filter: filter(), shown: shown.len(), total: surface.all_endpoints.len(),
+            on_change: move |f| filter.set(f) }
+        if !shown.is_empty() { {endpoint_rows(l, &shown)} }
     }
 }
 
@@ -460,10 +469,72 @@ pub fn AttackSurface() -> Element {
 
 // --------------------------------------------------------------------------------------- attack paths
 
+/// The nodes a reader keeps when asking for the critical paths only: an endpoint or a component that cannot be
+/// exploited is hidden, the ingress, the secrets and the data stores stay — they are what a path leads to — as in
+/// Angular. The paths not directly exploitable go too, so that what remains reads as one answer.
+#[must_use]
+pub fn critical_nodes(
+    graph: &AttackPathGraph,
+    critical_only: bool,
+) -> (Vec<Node>, Vec<AttackPath>) {
+    if !critical_only {
+        return (graph.nodes.clone(), graph.attack_paths.clone());
+    }
+    let nodes = graph
+        .nodes
+        .iter()
+        .filter(|n| {
+            n.exploitable
+                || !matches!(
+                    n.kind,
+                    NodeType::ApiEndpoint | NodeType::VulnerableComponent
+                )
+        })
+        .cloned()
+        .collect();
+    let paths = graph
+        .attack_paths
+        .iter()
+        .filter(|p| p.directly_exploitable)
+        .cloned()
+        .collect();
+    (nodes, paths)
+}
+
+fn kind_words(kind: NodeType) -> ProjectWords {
+    match kind {
+        NodeType::InternetIngress => ProjectWords::KindIngress,
+        NodeType::ApiEndpoint => ProjectWords::KindEndpoint,
+        NodeType::VulnerableComponent => ProjectWords::KindComponent,
+        NodeType::Secret => ProjectWords::KindSecret,
+        NodeType::Database => ProjectWords::KindDatabase,
+    }
+}
+
 /// One repository's attack paths — a pure component. Every word of a node is the screen's, from its note.
+///
+/// Angular drew the graph; here **a path is focused rather than drawn**: its button marks the nodes it crosses
+/// (`aria-current`, so a screen reader hears it as well as one sees it), and a node opens its detail in place —
+/// the classification, the severity and the metadata the scan recorded.
 #[component]
-pub fn AttackPathCard(lang: Lang, graph: AttackPathGraph) -> Element {
+pub fn AttackPathCard(
+    lang: Lang,
+    graph: AttackPathGraph,
+    #[props(default)] critical_only: bool,
+) -> Element {
     let l = lang;
+    let mut focused = use_signal(|| None::<String>);
+    let mut inspected = use_signal(|| None::<String>);
+    let (nodes, paths) = critical_nodes(&graph, critical_only);
+    let on_path: Vec<String> = focused()
+        .and_then(|id| {
+            graph
+                .attack_paths
+                .iter()
+                .find(|p| p.id == id)
+                .map(|p| p.node_ids.clone())
+        })
+        .unwrap_or_default();
     rsx! {
         article { class: "card",
             h2 { "{graph.target_name}" }
@@ -473,19 +544,67 @@ pub fn AttackPathCard(lang: Lang, graph: AttackPathGraph) -> Element {
                 ("total", &graph.total_paths.to_string()),
             ])} }
             ul {
-                for path in graph.attack_paths.iter() {
+                for path in paths.iter() {
                     li { key: "{path.id}", class: if path.directly_exploitable { "danger" } else { "" },
                         {
                             let pairs: Vec<(&str, &str)> = path.params.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
                             fill(words::scenario(path.scenario).get(l), &pairs)
                         }
+                        if !path.node_ids.is_empty() {
+                            " "
+                            button { r#type: "button", class: "link",
+                                aria_pressed: if focused() == Some(path.id.clone()) { "true" } else { "false" },
+                                title: ProjectWords::AriaFocus.get(l),
+                                onclick: {
+                                    let id = path.id.clone();
+                                    move |_| focused.set(if focused() == Some(id.clone()) { None } else { Some(id.clone()) })
+                                },
+                                {if focused() == Some(path.id.clone()) { ProjectWords::Unfocus } else { ProjectWords::Focus }.get(l)}
+                            }
+                        }
                     }
                 }
             }
-            p { class: "hint", {fill(Words::PathsNodes.get(l), &[("count", &graph.nodes.len().to_string())])} }
-            ul {
-                for node in graph.nodes.iter() {
-                    li { key: "{node.id}", "{node.label} — {node.severity} — " {words::note(node.note).get(l)} }
+            p { class: "hint", {fill(Words::PathsNodes.get(l), &[("count", &nodes.len().to_string())])} }
+            ul { class: "path-nodes",
+                for node in nodes.iter() {
+                    li { key: "{node.id}",
+                        class: if on_path.contains(&node.id) { "on-path" } else { "" },
+                        aria_current: if on_path.contains(&node.id) { "true" } else { "false" },
+                        "{node.label} — {node.severity} — " {words::note(node.note).get(l)}
+                        if on_path.contains(&node.id) { " " span { class: "tag", {ProjectWords::OnPath.get(l)} } }
+                        " "
+                        button { r#type: "button", class: "link",
+                            aria_expanded: if inspected() == Some(node.id.clone()) { "true" } else { "false" },
+                            aria_label: fill(ProjectWords::AriaInspect.get(l), &[("label", &node.label)]),
+                            onclick: {
+                                let id = node.id.clone();
+                                move |_| inspected.set(if inspected() == Some(id.clone()) { None } else { Some(id.clone()) })
+                            },
+                            {ProjectWords::Inspect.get(l)}
+                        }
+                        if inspected() == Some(node.id.clone()) {
+                            div { class: "node-detail", role: "group", aria_label: ProjectWords::NodeDetails.get(l),
+                                dl { class: "provenance",
+                                    dt { {ProjectWords::NodeKind.get(l)} } dd { {kind_words(node.kind).get(l)} }
+                                    dt { {ProjectWords::NodeSeverity.get(l)} } dd { "{node.severity}" }
+                                    dt { {ProjectWords::Classification.get(l)} } dd { {words::note(node.note).get(l)} }
+                                    dt { {ProjectWords::DirectlyExploitable.get(l)} }
+                                    dd { {if node.exploitable { Words::Yes.get(l) } else { Words::No.get(l) }} }
+                                }
+                                p { {ProjectWords::Metadata.get(l)} }
+                                if node.metadata.is_empty() {
+                                    p { class: "muted", {ProjectWords::NoMetadata.get(l)} }
+                                } else {
+                                    dl { class: "provenance",
+                                        for (key, value) in node.metadata.iter() {
+                                            dt { key: "{key}", "{key}" } dd { "{value}" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -496,6 +615,7 @@ pub fn AttackPathCard(lang: Lang, graph: AttackPathGraph) -> Element {
 pub fn AttackPaths() -> Element {
     let l = use_lang()();
     let mut page = use_signal(|| 0_u32);
+    let mut critical_only = use_signal(|| false);
     let graphs = use_api(move |api, token| {
         let offset = page() * PAGE;
         async move { api.attack_paths(&token, PAGE, offset).await }
@@ -509,9 +629,13 @@ pub fn AttackPaths() -> Element {
         section {
             h1 { {Words::PathsTitle.get(l)} }
             p { class: "subtitle", {Words::PathsSubtitle.get(l)} }
+            label {
+                input { r#type: "checkbox", checked: critical_only(), onchange: move |e| critical_only.set(e.checked()) }
+                " " {ProjectWords::CriticalOnly.get(l)}
+            }
             {Loaded::of(l, graphs).show(|found| rsx! {
                 if found.is_empty() { p { {Words::Nothing.get(l)} } }
-                for graph in found.iter() { AttackPathCard { key: "{graph.target_id}", lang: l, graph: graph.clone() } }
+                for graph in found.iter() { AttackPathCard { key: "{graph.target_id}", lang: l, graph: graph.clone(), critical_only: critical_only() } }
             })}
             nav {
                 button { r#type: "button", disabled: page() == 0, onclick: move |_| page -= 1, {Words::Previous.get(l)} }

@@ -210,6 +210,24 @@ posture grade — the letter alone, never the score's risk points: the badge is 
 points would tell anyone reading it how much is open and when that moves. It puts the grade in front
 of the people who commit, which is where it changes behaviour.
 
+**Badge**, on the repository's row, shows it with its address and **Copy Markdown snippet**. Publishing
+or revoking it is for whoever triages; anybody who sees the repository reads its state.
+
+## Its other tools, from its row {#row-tools}
+
+- **Imports** lists what CI deposited for the repository with a declared source's key: the latest
+  coverage report (lines, branches when counted, format, commit and branch as the pipeline stated them —
+  nothing verifies them — and whether packages were kept), the latest test report (tests, failures,
+  errors, skipped), and every SARIF import with its tools, its results, the issues it opened, resolved
+  and reopened, and the document's SHA-256. Nothing is uploaded from there.
+- **CI/CD** gives ready-made snippets for GitLab CI, GitHub Actions, Bitbucket, a Jenkinsfile and a plain
+  shell: each downloads the CLI of this release, **checks its SHA-256 before running it**, and asks the
+  [gate](../integrations/ci-gate.md) about this repository. The key goes in a masked pipeline variable
+  named `VECTISPIRE_API_KEY`.
+- **Scan every repository**, above the table, is an administrator's: one scan is queued per repository
+  shown, one after the other, and the screen says how many were queued and names each refused one with
+  its reason (a scan already queued, no agent for its tier…), rather than stopping at the first refusal.
+
 ## How the scorecard grade is computed
 
 The grade on a repository's **scorecard** and on its badge is the same number. It is computed

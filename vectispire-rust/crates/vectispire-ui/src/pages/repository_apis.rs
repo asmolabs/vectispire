@@ -59,6 +59,18 @@ pub fn EndpointTable(lang: Lang, rows: Vec<EndpointView>) -> Element {
     }
 }
 
+/// One repository's endpoints behind the attack surface's filters: a route is looked for by its path more often
+/// than read down a table of hundreds.
+#[component]
+pub fn FilteredEndpoints(lang: Lang, rows: Vec<EndpointView>) -> Element {
+    let mut filter = use_signal(super::EndpointFilter::default);
+    let shown = super::filter_endpoints(&rows, &filter.read());
+    rsx! {
+        super::EndpointFilterBar { lang, filter: filter(), shown: shown.len(), total: rows.len(), on_change: move |f| filter.set(f) }
+        if !shown.is_empty() || rows.is_empty() { EndpointTable { lang, rows: shown } }
+    }
+}
+
 #[component]
 pub fn RepositoryApisPage(id: i64) -> Element {
     let l = use_lang()();
@@ -119,7 +131,7 @@ pub fn RepositoryApisPage(id: i64) -> Element {
                         ("unauthenticated", &overview.summary.unauthenticated_endpoints.to_string()),
                         ("sensitive", &overview.summary.sensitive_unprotected_endpoints.to_string()),
                     ])} }
-                    EndpointTable { lang: l, rows: overview.endpoints.clone() }
+                    FilteredEndpoints { lang: l, rows: overview.endpoints.clone() }
                     h2 { {Words::ApisContracts.get(l)} }
                     if overview.contracts.is_empty() {
                         p { small { {Words::ApisNoContracts.get(l)} } }

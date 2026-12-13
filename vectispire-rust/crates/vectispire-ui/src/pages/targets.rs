@@ -6,6 +6,7 @@
 //! the host of the URL typed, so the server's refusal of a token sent elsewhere is never the first word.
 
 use crate::i18n::issue_filters::FilterWords;
+use crate::i18n::projects::ProjectWords;
 use crate::i18n::{Lang, Text, fill};
 use dioxus::prelude::*;
 use vectispire_domain::api::RepositorySummary;
@@ -125,6 +126,12 @@ pub enum TargetAction {
     Export(i64),
     /// The repository's latest SBOM — a reader's.
     Sbom(i64),
+    /// The coverage, test and SARIF reports CI deposited — a reader's.
+    Imports(i64),
+    /// The ready-made pipeline snippets — a reader's: they hold no secret, only where the key goes.
+    Cicd(i64),
+    /// The public scorecard badge, shown to a reader, published or revoked by whoever triages.
+    Badge(i64),
 }
 
 /// Filing a target into a project — an access change, said as one: whoever holds a project's grant sees
@@ -246,7 +253,16 @@ pub fn RepositoryTable(
                                         onclick: move |_| on_action.call(TargetAction::Export(id)), {Text::ExportsOpen.get(l)} }
                                         " " button { r#type: "button", class: "link",
                                         aria_label: fill(Text::SbomAria.get(l), &[("name", &row.display_name)]),
-                                        onclick: move |_| on_action.call(TargetAction::Sbom(id)), {Text::SbomOpen.get(l)} } }
+                                        onclick: move |_| on_action.call(TargetAction::Sbom(id)), {Text::SbomOpen.get(l)} }
+                                        " " button { r#type: "button", class: "link",
+                                        aria_label: fill(ProjectWords::AriaImports.get(l), &[("name", &row.display_name)]),
+                                        onclick: move |_| on_action.call(TargetAction::Imports(id)), {ProjectWords::ImportsBtn.get(l)} }
+                                        " " button { r#type: "button", class: "link",
+                                        aria_label: fill(ProjectWords::AriaCicd.get(l), &[("name", &row.display_name)]),
+                                        onclick: move |_| on_action.call(TargetAction::Cicd(id)), "CI/CD" }
+                                        " " button { r#type: "button", class: "link",
+                                        aria_label: fill(ProjectWords::AriaBadge.get(l), &[("name", &row.display_name)]),
+                                        onclick: move |_| on_action.call(TargetAction::Badge(id)), {ProjectWords::BadgeBtn.get(l)} } }
                                 }
                                 if let Some(sub) = &row.sub_path { br {} small { "{sub}" } }
                                 if let Some(project) = &row.project_name { br {} small { {Text::RepositoriesProject.get(l)} " {project}" } }

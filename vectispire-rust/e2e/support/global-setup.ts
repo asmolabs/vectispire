@@ -1,5 +1,5 @@
 import type { FullConfig } from '@playwright/test';
-import { saveAdministrator, totp } from './account';
+import { saveAdministrator, stepOf, totp } from './account';
 
 /**
  * The bootstrap administrator made usable, through the API: the forced password change, then the second
@@ -38,15 +38,22 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
     );
     const restricted = await call('/api/v1/auth/login', { username, password });
     const setup = await call('/api/v1/auth/mfa/setup', {}, restricted.token);
+    const enrolledAt = Date.now();
     const enabled = await call(
         '/api/v1/auth/mfa/enable',
-        { password, secret: setup.secret, code: totp(setup.secret) },
+        { password, secret: setup.secret, code: totp(setup.secret, enrolledAt) },
         restricted.token,
     );
     if (!Array.isArray(enabled.backupCodes) || enabled.backupCodes.length === 0) {
         throw new Error('the enrolment answered no backup code');
     }
-    saveAdministrator({ username, password, backupCodes: enabled.backupCodes });
+    saveAdministrator({
+        username,
+        password,
+        backupCodes: enabled.backupCodes,
+        secret: setup.secret,
+        lastStep: stepOf(enrolledAt),
+    });
 }
 
 function required(name: string): string {

@@ -61,6 +61,14 @@ Servez-vous-en pour voir quels dépôts portent à la fois une porte ouverte et 
 confirmez un chemin à la main. Un constat trié **non affecté**, **ne sera pas corrigé** ou **corrigé** est écarté. Le détail est
 dans la [référence des chemins d'attaque](https://github.com/asmolabs/vectispire/blob/main/docs/fr/ATTACK_PATH_VISUALIZER.fr.md).
 
+L'interface Rust liste les chemins et les nœuds de chaque dépôt plutôt que de dessiner le graphe.
+**Afficher uniquement les chemins critiques exploitables** garde les chemins directement exploitables et
+masque les routes et composants qui ne peuvent pas l'être — l'entrée Internet, les secrets et les bases
+restent, puisque c'est là qu'un chemin mène. **Focaliser sur le graphe**, sur un chemin, marque les nœuds
+qu'il traverse (une barre et du gras, annoncés aussi à un lecteur d'écran), et **Inspecter**, sur un
+nœud, ouvre sa nature, sa sévérité, sa classification, s'il est directement exploitable et les
+métadonnées techniques que l'analyse a relevées.
+
 ## Rayon d'impact
 
 Le rayon d'impact travaille depuis un composant vers l'extérieur : si ce paquet est compromis,
@@ -74,7 +82,11 @@ lundi qu'un rayon qui touche un chemin de paiement de niveau 1.
 ## Surface d'attaque et OWASP
 
 La **surface d'attaque** rassemble ce qui est joignable depuis l'extérieur — les points
-d'entrée qu'un constat doit franchir pour compter.
+d'entrée qu'un constat doit franchir pour compter. Sous les routes à haut risque, **Toutes les routes**
+les liste toutes, filtrées par un mot du chemin, de la description ou du fichier, par méthode, par
+visibilité et selon que l'authentification est requise ; la page **API** d'un dépôt offre les mêmes
+filtres. Le filtrage lit ce que le serveur a envoyé : il ne redemande rien, et un filtre qui ne garde
+rien le dit.
 
 **OWASP** regroupe le backlog par catégories de l'**OWASP Top 10:2021** — l'édition pour laquelle la
 correspondance est écrite ; aucune autre édition n'est prise en charge — qui sont le vocabulaire que la
@@ -145,9 +157,15 @@ s'affichent sous la carte de chaleur.
 
 *Exporter en CSV* donne une ligne par semaine et catégorie, avec l'indication « reconstituée » ;
 *Imprimer / PDF* imprime la vue sans les menus, par le « enregistrer en PDF » du navigateur. L'adresse
-porte la fenêtre, le périmètre et la semaine sélectionnée : un lien reproduit la vue.
+porte la fenêtre, le périmètre et la semaine sélectionnée : un lien reproduit la vue. Dans l'interface
+Rust, la fenêtre se choisit au-dessus de la vue — les 12, 26 ou 52 dernières semaines, comptées depuis la
+semaine courante du serveur plutôt que l'horloge du navigateur, ou une plage — et les courbes et les flux
+sont dessinés pour les catégories cochées, avec les chiffres en tableau dessous.
 
 ### Le rapport OWASP rédigé par un modèle
+
+**Exporter en PDF**, à côté du rapport, enregistre la dernière revue du dépôt en PDF dans la langue de
+l'interface (`GET /api/v1/repositories/{id}/owasp-review/export.pdf`).
 
 *Sécurité* → *OWASP Top 10:2021*, un dépôt choisi, **Lancer l'analyse IA** demande au modèle configuré ([Réglages](../administration/settings.md#revue-par-ia))
 le rapport de posture d'un dépôt au regard du Top 10:2021, à partir de son dernier scan. **Le modèle reçoit

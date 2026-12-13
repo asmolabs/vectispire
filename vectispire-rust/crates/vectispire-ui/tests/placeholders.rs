@@ -83,6 +83,11 @@ fn every_template() -> Vec<(&'static str, String, &'static str, &'static str)> {
         i18n::shell::Words::ALL,
         i18n::shell::Words::get,
     ));
+    all.extend(words(
+        "ProjectWords",
+        i18n::projects::ProjectWords::ALL,
+        i18n::projects::ProjectWords::get,
+    ));
     all.extend(words("label", Setting::ALL, |s, l| {
         setting_words::label(l, s)
     }));

@@ -1,16 +1,18 @@
 //! The repositories the caller sees — the server narrows the list. An administrator files one, changes
-//! it, has it scanned and deletes it, after a confirmation saying what goes with it: what the Angular
-//! screen let one do, minus its CI/CD snippets, imports and scorecard dialogs, which come with their
-//! routes. A reader opens a repository's latest SBOM from its row.
+//! it, has it scanned (or every one at once) and deletes it, after a confirmation saying what goes with it.
+//! A reader opens from its row a repository's latest SBOM, the reports its CI deposited (coverage, tests,
+//! SARIF), the pipeline snippets that gate on it, and its public badge — published or revoked by whoever
+//! triages. Each tool opens in a panel above the table, one at a time, rather than a dialog over it.
 
 use super::Confirm;
 use super::failure_text;
 use super::targets::{
     ProjectFiling, RepositoryDraft, RepositoryForm, RepositoryTable, TargetAction, deletion_body,
 };
-use super::{Loaded, LoadedValue, use_api};
+use super::{Loaded, LoadedValue, ScanAll, use_api};
 use crate::api::Api;
 use crate::app::{Route, use_lang};
+use crate::i18n::projects::ProjectWords;
 use crate::i18n::{Text, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
@@ -56,6 +58,10 @@ pub fn Repositories() -> Element {
     let mut filing = use_signal(|| None::<i64>);
     let mut exporting = use_signal(|| None::<i64>);
     let mut sbom = use_signal(|| None::<i64>);
+    // One tool panel at a time, under the table's title: imports, CI/CD or badge.
+    let mut tool = use_signal(|| None::<TargetAction>);
+    let mut scan_all = use_signal(|| None::<ScanAll>);
+    let mut scanning_all = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let mut notice = use_signal(|| None::<String>);
     let rows = list
@@ -123,6 +129,9 @@ pub fn Repositories() -> Element {
                 TargetAction::File(id) => filing.set(Some(id)),
                 TargetAction::Export(id) => exporting.set(Some(id)),
                 TargetAction::Sbom(id) => sbom.set(Some(id)),
+                TargetAction::Imports(_) | TargetAction::Cicd(_) | TargetAction::Badge(_) => {
+                    tool.set(Some(action));
+                }
                 TargetAction::Apis(id) => {
                     navigator().push(Route::RepositoryApisPage { id });
                 }
@@ -219,9 +228,74 @@ pub fn Repositories() -> Element {
         }
     };
 
+    // Every repository the reader sees, one request each and one after the other, as Angular did: the server has
+    // no "scan everything" route, and a refusal of one (already queued, no agent for its tier) is said by name
+    // rather than stopping the rest.
+    let scan_everything = {
+        let api = api.clone();
+        let rows = rows.clone();
+        move |_| {
+            let api = api.clone();
+            let rows = rows.clone();
+            scanning_all.set(true);
+            scan_all.set(None);
+            notice.set(None);
+            spawn(async move {
+                let mut outcome = ScanAll::default();
+                for row in &rows {
+                    match api.scan_repository(&token(), row.id).await {
+                        Ok(_) => outcome.queued.push(row.display_name.clone()),
+                        Err(failure) => outcome
+                            .refused
+                            .push((row.display_name.clone(), failure_text(l, &failure))),
+                    }
+                }
+                if outcome.queued.is_empty() && !outcome.refused.is_empty() {
+                    error.set(Some(ProjectWords::ScanAllError.get(l).to_owned()));
+                } else {
+                    error.set(None);
+                }
+                scan_all.set(Some(outcome));
+                scanning_all.set(false);
+                list.restart();
+            });
+        }
+    };
+    let tool_row = tool().and_then(|action| {
+        let id = match action {
+            TargetAction::Imports(id) | TargetAction::Cicd(id) | TargetAction::Badge(id) => id,
+            _ => return None,
+        };
+        rows.iter()
+            .find(|r| r.id == id)
+            .map(|r| (action, id, r.display_name.clone()))
+    });
+
     rsx! {
         section {
             h1 { {Text::RepositoriesTitle.get(l)} }
+            if administers && !rows.is_empty() {
+                button { r#type: "button", disabled: scanning_all(), onclick: scan_everything,
+                    {if scanning_all() { ProjectWords::ScanAllRunning } else { ProjectWords::ScanAllBtn }.get(l)}
+                }
+            }
+            if let Some(outcome) = scan_all() {
+                if !outcome.queued.is_empty() || !outcome.refused.is_empty() {
+                    div { role: "status",
+                        p { class: if outcome.refused.is_empty() { "notice" } else { "warning" }, {outcome.summary(l)} }
+                        if !outcome.refused.is_empty() {
+                            ul { for (name, why) in outcome.refused.iter() { li { key: "{name}", strong { "{name}" } " — {why}" } } }
+                        }
+                    }
+                }
+            }
+            if let Some((action, id, name)) = tool_row {
+                match action {
+                    TargetAction::Imports(_) => rsx! { super::ImportsPanel { key: "i{id}", lang: l, repository: id, name, on_close: move |()| tool.set(None) } },
+                    TargetAction::Cicd(_) => rsx! { super::CicdPanel { key: "c{id}", lang: l, repository: id, name, on_close: move |()| tool.set(None) } },
+                    _ => rsx! { super::BadgePanel { key: "b{id}", lang: l, repository: id, name, on_close: move |()| tool.set(None) } },
+                }
+            }
             if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
             if let Some(message) = notice() { p { class: "notice", role: "status", "{message}" } }
             if administers && editing().is_none() {
