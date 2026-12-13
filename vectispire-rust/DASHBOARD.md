@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 13/12/2026, `44f7c79eb` sur `rust-2` + 1 fichier(s) non commités.
+État au 13/12/2026, `afd072920` sur `rust-2` + 1 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -20,8 +20,8 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | Contrats externes (agent, CI/CD, entrants) | 70 / 70 | ████████████████████ 100 % |
 | Exigences ASVS niveau 2 implémentées | 178 / 201 applicables | ██████████████████░░ 89 % |
 | Exigences ASVS partielles / à faire | 16 / 0 | |
-| Tests (déclarés) | 2303 | |
-| Lignes de Rust (`src/`) | 239366 | |
+| Tests (déclarés) | 2311 | |
+| Lignes de Rust (`src/`) | 239566 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -263,12 +263,12 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 |---|---|---|
 | `agent` | 48 | 2675 |
 | `crypto` | 58 | 3519 |
-| `domain` | 1037 | 102372 |
+| `domain` | 1040 | 102389 |
 | `kernel` | 16 | 1392 |
 | `scanning` | 121 | 13540 |
-| `server` | 740 | 52006 |
+| `server` | 742 | 52014 |
 | `storage` | 132 | 36778 |
-| `ui` | 151 | 27084 |
+| `ui` | 154 | 27259 |
 
 _Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
 <!-- /generated:tests -->
@@ -329,6 +329,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-12 | `40b7cff1f` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2277 (+7) | 237268 (+342) |
 | 2026-12-12 | `e3c3b35f3` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2285 (+8) | 237455 (+187) |
 | 2026-12-13 | `44f7c79eb` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2303 (+18) | 239366 (+1911) |
+| 2026-12-13 | `afd072920` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2311 (+8) | 239566 (+200) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -336,6 +337,10 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-13 | `afd072920` | Merge claude/d-asvs-04df0e: lot D |
+| 2026-12-13 | `877a14257` | feat(rust): filter a checklist's lines by whom they are asked of |
+| 2026-12-13 | `9635f3ff2` | feat(rust): import the OWASP ASVS 5.0.0 workbooks as they are; attach them to the release |
+| 2026-12-13 | `a264e3d7e` | docs(rust): dashboard — lot C merged: tracked branches, one target per branch, an import's schedule |
 | 2026-12-13 | `44f7c79eb` | Merge claude/c-rythme-216da7: lot C |
 | 2026-12-12 | `b7f6594a7` | feat(rust): forge discovery reads tracked branches; import makes one target per branch |
 | 2026-12-12 | `5d78321d1` | feat(rust): a forge import gives its new targets a daily, weekly or monthly schedule |
@@ -362,8 +367,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-12 | `06397ae29` | Merge claude/r-rgpd-e827d9: feat(rust): erase a deleted account's personal data, keep the audit chain verifiable |
 | 2026-12-12 | `2cc1ab9b8` | Merge claude/r-rotation-e78635: feat(rust): key rotation ends with `vectispire reseal-secrets`; the Vault token is tended after start |
 | 2026-12-12 | `bf4b48062` | Merge claude/r-agent-plage-0bbb5b: feat(rust): the agent's contract is a range, checked at the hello and the claim; a previous-agent job |
-| 2026-12-12 | `adc4d205b` | Merge claude/r-openapi-bc1077: feat(rust): an OpenAPI 3.1 contract generated from the handlers, served at /v3/api-docs, and an api-compat job against the last v2.* tag |
-| 2026-12-12 | `767ebe4d9` | Merge claude/r-config-817181: fix(rust): a start needs its database URL and a key that seals; the pool is VECTISPIRE_DB_POOL_SIZE |
-| 2026-12-12 | `f49f63033` | feat(rust): erase a deleted account's personal data, keep the audit chain verifiable |
-| 2026-12-12 | `79c5951bf` | feat(rust): key rotation ends with `vectispire reseal-secrets`; the Vault token is tended after start |
 <!-- /generated:commits -->
