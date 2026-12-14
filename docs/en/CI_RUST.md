@@ -37,9 +37,31 @@ what they executed:
 - a table per crate (lines, covered lines, lines and functions as a percentage) in the job's summary,
   written by [`scripts/coverage-summary.py`](../../vectispire-rust/scripts/coverage-summary.py).
 
-Test sources (`tests/`, `tests.rs`) are left out of the figures. **No percentage fails the job.** A threshold
-set before anything was measured would be a guess. A threshold per crate, which may only rise, will come after
-2.0.0, from the first figures. A failing test still fails the job.
+Test sources (`tests/`, `tests.rs`) are left out of the figures. A failing test fails the job.
+
+### Floors that only rise
+
+[`coverage-floors.txt`](../../vectispire-rust/coverage-floors.txt) holds one floor per crate, the line
+coverage that crate may not fall below — `vectispire-ui 42.0`, one line each. The job fails when:
+
+- a crate's measured line coverage is below its floor;
+- a measured crate has no floor (a new crate brings its floor in the commit that adds it);
+- a floor names a crate that was not measured (a crate renamed or removed takes its floor with it).
+
+Code outside the crates (`other`) carries no floor. The floors were set on 14/12/2026 from a full local
+measurement, each about a point below the measured figure, so that the noise of one run does not fail a
+pull request.
+
+**A floor only rises.** Raising one is a one-line commit: the new figure, nothing else. Before the
+measurement, the job compares the file with the base of the pull request (or the commit before the push)
+with `coverage-summary.py --previous`, and fails when:
+
+- a floor went down without a comment `# lowered: <why>` on its line — and a reason copied from the
+  previous version does not count, so each lowering states its own;
+- a crate's floor disappeared without a line `# retired: <crate> <why>`.
+
+The same step runs the script's own tests (`scripts/test_coverage_floors.py`). A base commit the checkout
+cannot find fails the step rather than skipping the comparison.
 
 The same measurement on a machine, from `vectispire-rust/`:
 
@@ -51,7 +73,10 @@ cargo llvm-cov clean --workspace
 cargo test --workspace
 scripts/test-databases.sh mysql
 cargo llvm-cov report --ignore-filename-regex '/(tests|benches|examples)/|/tests\.rs$' --json --summary-only --output-path coverage/summary.json
-python3 scripts/coverage-summary.py coverage/summary.json
+python3 scripts/coverage-summary.py coverage/summary.json --floors coverage-floors.txt
+# whether coverage-floors.txt only rose since rust-2
+git show rust-2:vectispire-rust/coverage-floors.txt > /tmp/floors-before.txt
+python3 scripts/coverage-summary.py --floors coverage-floors.txt --previous /tmp/floors-before.txt
 ```
 
 The instrumented build is a target directory of its own, in addition to the usual one. Check the free disk
