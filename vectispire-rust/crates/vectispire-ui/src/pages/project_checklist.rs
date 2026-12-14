@@ -14,6 +14,9 @@
 //! **Files never open in the page**: a proof's file and the document are fetched, then offered to save as an
 //! attachment (`application/octet-stream`); a link proof is shown as a link only when it is http or https.
 
+use super::checklist_suggestions::{
+    ProgressPanel, SuggestionAct, SuggestionCard, SuggestionsPanel,
+};
 use super::checklist_templates::{plural, rule_kind_words};
 use super::failure_text;
 use super::words::{day, minute, safe_href};
@@ -39,6 +42,7 @@ use vectispire_domain::checklists::requests::{
     OpenRequest, ReturnRequest, ShownMeasurement,
 };
 use vectispire_domain::checklists::rule::Rule;
+use vectispire_domain::checklists::suggestions::{LineSuggestion, SuggestionsView};
 use vectispire_domain::checklists::views::{
     AnswerWordsView, ChecklistView, EvidenceView, LineHistory, LineView, MeasuredLineView,
     MeasurementsView, OfferedVersion, ProjectContext, RevisionSummary,
@@ -436,6 +440,11 @@ pub fn checklist_refusal(
             false,
         ),
         Cause::NothingToConfirm => (said(Words::PConflictNothingToConfirm), true),
+        Cause::SuggestionsOff => (said(Words::SConflictOff), true),
+        Cause::SuggestionsRunning => (said(Words::SConflictRunning), true),
+        Cause::SuggestionDismissed => (said(Words::SConflictDismissed), true),
+        Cause::SuggestionUnsupported => (said(Words::SConflictUnsupported), false),
+        Cause::BundleTooLarge => (said(Words::BConflictTooLarge), false),
         Cause::EvidenceWithdrawn => (said(Words::PConflictEvidenceWithdrawn), true),
         Cause::MeasurementContradicted => {
             let (lines, count) = positions(refused.measured.iter().map(|l| l.position));
@@ -1200,6 +1209,8 @@ pub struct AnswerDraft {
     pub value: Option<ChecklistAnswer>,
     pub comment: String,
     pub resting: Option<Resting>,
+    /// The model's suggestion it is written from (decision 0051): the answer is still the person's.
+    pub suggestion: Option<i64>,
 }
 
 impl AnswerDraft {
@@ -1228,6 +1239,7 @@ impl AnswerDraft {
                 .filter(|resting| Some(resting.offered) == self.value)
                 .map(|resting| resting.digest.clone()),
             edition: Some(edition),
+            suggestion_id: self.suggestion,
         }
     }
 }
@@ -1305,6 +1317,8 @@ struct Desk {
     measurements: Asked<MeasurementsView, Box<Refused>>,
     revisions: Load<Vec<RevisionSummary>, Box<Refused>>,
     contacts: Load<ContactsView, Box<Refused>>,
+    /// The revision's suggestions (decision 0051): a model's, never answers.
+    suggestions: Asked<SuggestionsView, Box<Refused>>,
     /// Which lines are shown — a view: the header and the acts still weigh every line.
     filter: Signal<LineFilter>,
 }
@@ -1324,6 +1338,8 @@ impl Desk {
         let (mut context, mut view, mut measurements) =
             (self.context, self.view, self.measurements);
         let (mut revisions, mut contacts, mut open) = (self.revisions, self.contacts, self.open);
+        let mut suggestions = self.suggestions;
+        suggestions.restart();
         context.restart();
         view.restart();
         measurements.restart();
@@ -1394,6 +1410,7 @@ impl Desk {
         lang: Lang,
         edition: Option<i64>,
         (template, version): (String, i64),
+        carry_from: Option<String>,
     ) {
         let api = api.clone();
         let token = self.token();
@@ -1402,6 +1419,7 @@ impl Desk {
             template: Some(template),
             version: Some(version),
             edition,
+            carry_from,
         };
         self.send(
             async move {
@@ -1483,6 +1501,10 @@ pub fn ProjectChecklist(id: i64) -> Element {
         let _ = view.read();
         async move { api.checklist_contacts(&token, id).await }
     });
+    let suggestions = use_api_when(move |api, token| {
+        revision()
+            .map(|revision| async move { api.checklist_suggestions(&token, id, revision).await })
+    });
     let desk = use_context_provider(|| Desk {
         id,
         session,
@@ -1497,6 +1519,7 @@ pub fn ProjectChecklist(id: i64) -> Element {
         measurements,
         revisions,
         contacts,
+        suggestions,
         filter,
     });
 
@@ -1568,35 +1591,152 @@ fn ChecklistOpening() -> Element {
             p { class: "muted", {Words::POpenExplain.get(l)} }
             VersionChoice { lang: l, offered: offered.clone(), label: Words::POpenField.get(l).to_owned(),
                 action: Words::POpenBtn.get(l).to_owned(), busy: (desk.busy)(),
-                on_choose: move |chosen| desk.open_on(&api, l, None, chosen) }
+                on_choose: move |chosen| desk.open_on(&api, l, None, chosen, None) }
         }
     })
 }
 
-/// The revision shown: its header and document, the acts on it, its contacts, its lines, the revisions.
+/// The revision shown: its header and document, the acts on it, its contacts, a model's suggestions, its
+/// lines, the progress across revisions, the revisions.
 #[component]
 fn ChecklistRevision(checklist: ChecklistView) -> Element {
     let l = use_lang()();
     let desk = use_context::<Desk>();
     let api = use_context::<Api>();
     let writes = use_session()().is_some_and(|s| s.can_triage());
-    let latest = desk.context.loaded().and_then(|c| c.latest_revision);
-    let is_latest = Some(checklist.checklist.revision) == latest;
+    let context = desk.context.loaded();
     let (id, revision) = (desk.id, checklist.checklist.revision);
+    // Decision 0051 §2: one open revision per template — the newest of its own template is the one acted on,
+    // whatever another template opened since.
+    let is_latest = context.as_ref().is_some_and(|c| {
+        c.templates.iter().any(|t| t.revision == revision) || c.latest_revision == Some(revision)
+    });
     let signed = checklist.checklist.status.is(ChecklistStatus::SignedOff);
+    let draft = checklist.checklist.status.is(ChecklistStatus::Draft);
     let (mut chosen, mut open) = (desk.chosen, desk.open);
+    let mut progress_shown = use_signal(|| false);
+    let slug = checklist.checklist.template_slug.clone();
+    let progress = use_api_when(move |api, token| {
+        let slug = slug.clone();
+        progress_shown().then_some(async move { api.checklist_progress(&token, id, &slug).await })
+    });
+    let ask = {
+        let api = api.clone();
+        move |chapters: Vec<String>| {
+            let api = api.clone();
+            let token = desk.token();
+            let (mut suggestions, mut refusal, mut notice) =
+                (desk.suggestions, desk.refusal, desk.notice);
+            spawn(async move {
+                match api
+                    .request_suggestions(&token, id, revision, chapters)
+                    .await
+                {
+                    Ok(_) => {
+                        refusal.set(None);
+                        notice.set(Some(Words::SAsked.get(l).to_owned()));
+                        suggestions.restart();
+                    }
+                    Err(refused) => refusal.set(Some((*refused, None))),
+                }
+            });
+        }
+    };
+    let excerpts = {
+        let api = api.clone();
+        move |enabled: bool| {
+            let api = api.clone();
+            let token = desk.token();
+            let (mut suggestions, mut refusal) = (desk.suggestions, desk.refusal);
+            spawn(async move {
+                match api.set_checklist_excerpts(&token, id, enabled).await {
+                    Ok(_) => suggestions.restart(),
+                    Err(refused) => refusal.set(Some((*refused, None))),
+                }
+            });
+        }
+    };
+    let exchange = {
+        let api = api.clone();
+        move |request: i64| {
+            let api = api.clone();
+            let token = desk.token();
+            let (mut saved, mut refusal) = (desk.saved, desk.refusal);
+            spawn(async move {
+                match api.suggestion_exchange(&token, id, revision, request).await {
+                    Ok(bytes) => saved.set(Some((
+                        format!("checklist-{id}-{revision}-suggestions-{request}.zip"),
+                        save_href(&bytes),
+                    ))),
+                    Err(refused) => refusal.set(Some((*refused, None))),
+                }
+            });
+        }
+    };
+    let bundle = {
+        let api = api.clone();
+        move |exchanges: bool| {
+            let api = api.clone();
+            let token = desk.token();
+            let (mut saved, mut refusal) = (desk.saved, desk.refusal);
+            spawn(async move {
+                match api.checklist_bundle(&token, id, revision, exchanges).await {
+                    Ok(bytes) => saved.set(Some((
+                        format!("checklist-{id}-{revision}-bundle.zip"),
+                        save_href(&bytes),
+                    ))),
+                    Err(refused) => refusal.set(Some((*refused, None))),
+                }
+            });
+        }
+    };
+    let templates = context
+        .as_ref()
+        .map(|c| c.templates.clone())
+        .unwrap_or_default();
     rsx! {
+        if templates.len() > 1 {
+            section { class: "templates",
+                h3 { {Words::OTemplates.get(l)} }
+                ul {
+                    for t in templates.clone() {
+                        li { key: "{t.template_slug}",
+                            {fill(Words::OTemplate.get(l), &[("name", &t.template_name), ("revision", &t.revision.to_string()), ("status", &t.status)])}
+                            if t.revision != revision {
+                                " " button { r#type: "button", class: "secondary", onclick: move |_| { chosen.set(Some(t.revision)); open.set(None); },
+                                    {Words::OShowBtn.get(l)} }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         RevisionHeader { lang: l, view: checklist.clone(), latest: is_latest, writes }
-        button { r#type: "button", onclick: {
-                let api = api.clone();
-                let name = format!("checklist-{id}-revision-{revision}.zip");
-                move |_| desk.download(&api, None, revision, name.clone())
-            },
-            {if signed { Words::PDocumentSignedBtn } else { Words::PDocumentUnsignedBtn }.get(l)} }
+        div { class: "actions",
+            button { r#type: "button", onclick: {
+                    let api = api.clone();
+                    let name = format!("checklist-{id}-revision-{revision}.zip");
+                    move |_| desk.download(&api, None, revision, name.clone())
+                },
+                {if signed { Words::PDocumentSignedBtn } else { Words::PDocumentUnsignedBtn }.get(l)} }
+            button { r#type: "button", class: "secondary", onclick: { let bundle = bundle.clone(); move |_| bundle(false) }, {Words::BBundleBtn.get(l)} }
+            button { r#type: "button", class: "secondary", onclick: move |_| bundle(true), {Words::BBundleExchangesBtn.get(l)} }
+            button { r#type: "button", class: "secondary", onclick: move |_| progress_shown.toggle(), {Words::GShowBtn.get(l)} }
+        }
+        if progress_shown() {
+            {Loaded::asked(l, progress).show(|found| rsx! { ProgressPanel { lang: l, progress: found.clone() } })}
+        }
         if writes && is_latest {
             ChecklistActs { checklist: checklist.clone() }
         }
+        if writes {
+            AnotherTemplate { open_templates: templates.iter().map(|t| t.template_slug.clone()).collect::<Vec<_>>() }
+        }
         ChecklistContacts { writes: writes && is_latest }
+        {Loaded::asked(l, desk.suggestions).pending(rsx! {}).show(|view| rsx! {
+            SuggestionsPanel { lang: l, view: view.clone(), asks: writes && is_latest && draft, busy: (desk.busy)(),
+                on_ask: ask.clone(), on_excerpts: excerpts.clone(), on_exchange: exchange.clone() }
+        })}
         ChecklistLines { checklist: checklist.clone(), is_latest }
         {Loaded::of(l, desk.revisions).show(|revisions| rsx! {
             RevisionsTable { lang: l, revisions: revisions.clone(), shown: revision,
@@ -1607,6 +1747,46 @@ fn ChecklistRevision(checklist: ChecklistView) -> Element {
                 } }
         })}
     }
+}
+
+/// Another template opened beside the ones the project holds (decision 0051 §2), from scratch or carrying
+/// the answers of one of them.
+#[component]
+fn AnotherTemplate(open_templates: Vec<String>) -> Element {
+    let l = use_lang()();
+    let desk = use_context::<Desk>();
+    let api = use_context::<Api>();
+    let mut carry = use_signal(|| None::<String>);
+    let offered =
+        use_api(move |api, token| async move { api.offered_versions(&token, desk.id).await });
+    Loaded::of(l, offered).pending(rsx! {}).show(|offered| {
+        let others: Vec<OfferedVersion> = offered
+            .iter()
+            .filter(|v| !open_templates.contains(&v.template_slug))
+            .cloned()
+            .collect();
+        if others.is_empty() {
+            return rsx! {};
+        }
+        let api = api.clone();
+        rsx! {
+            section { class: "another-template",
+                h3 { {Words::OAnotherTitle.get(l)} }
+                p { class: "muted", {Words::OAnotherExplain.get(l)} }
+                label { {Words::OCarryFrom.get(l)}
+                    select { onchange: move |e: FormEvent| carry.set(Some(e.value()).filter(|v| !v.is_empty())),
+                        option { value: "", selected: carry().is_none(), {Words::OCarryNone.get(l)} }
+                        for slug in open_templates.clone() {
+                            option { key: "{slug}", value: "{slug}", selected: carry().as_deref() == Some(slug.as_str()), "{slug}" }
+                        }
+                    }
+                }
+                VersionChoice { lang: l, offered: others, label: Words::POpenField.get(l).to_owned(),
+                    action: Words::POpenBtn.get(l).to_owned(), busy: (desk.busy)(),
+                    on_choose: move |chosen| desk.open_on(&api, l, None, chosen, carry()) }
+            }
+        }
+    })
 }
 
 /// What a writer may do with the latest revision: submit, sign off or return, reopen, move to another version.
@@ -1766,7 +1946,7 @@ fn ChecklistActs(checklist: ChecklistView) -> Element {
                 rsx! {
                     VersionChoice { lang: l, offered: move_to, label: Words::PMoveField.get(l).to_owned(),
                         action: Words::PMoveBtn.get(l).to_owned(), busy,
-                        on_choose: move |chosen| desk.open_on(&api, l, Some(edition), chosen) }
+                        on_choose: move |chosen| desk.open_on(&api, l, Some(edition), chosen, None) }
                 }
             })}
         }
@@ -1865,6 +2045,11 @@ fn ChecklistLines(checklist: ChecklistView, is_latest: bool) -> Element {
             .any(|line| line.answer.is_none() && line.measurement.is_some())
     });
     let explained = explain(l, (desk.refusal)(), &checklist.authors);
+    let suggested: BTreeMap<i64, LineSuggestion> = desk
+        .suggestions
+        .loaded()
+        .map(|v| v.lines.into_iter().map(|s| (s.item_id, s)).collect())
+        .unwrap_or_default();
     let refused_lines: BTreeMap<i64, Vec<LineProblem>> = explained
         .as_ref()
         .map(|e| {
@@ -1907,6 +2092,7 @@ fn ChecklistLines(checklist: ChecklistView, is_latest: bool) -> Element {
                             .and_then(|a| a.comment.clone())
                             .unwrap_or_default(),
                         resting: None,
+                        suggestion: None,
                     })));
                 }
                 LineAct::AddEvidence => open.set(Some(Open::Proof(item))),
@@ -1958,6 +2144,41 @@ fn ChecklistLines(checklist: ChecklistView, is_latest: bool) -> Element {
         }
     };
 
+    // A model's suggestion: answered as suggested in one act, written from in the answer form, or dismissed.
+    let on_suggestion = {
+        let answer = answer.clone();
+        let api = api.clone();
+        move |suggestion: LineSuggestion, act: SuggestionAct| {
+            let mut open = open;
+            let value = suggestion.value.known().and_then(|v| v.answer());
+            let draft = AnswerDraft {
+                item: suggestion.item_id,
+                value,
+                comment: suggestion.rationale.clone(),
+                resting: None,
+                suggestion: Some(suggestion.id),
+            };
+            match act {
+                SuggestionAct::Accept => answer(draft),
+                SuggestionAct::Edit => open.set(Some(Open::Answer(draft))),
+                SuggestionAct::Dismiss => {
+                    let api = api.clone();
+                    let token = desk.token();
+                    let (mut suggestions, mut refusal) = (desk.suggestions, desk.refusal);
+                    spawn(async move {
+                        match api
+                            .dismiss_suggestion(&token, id, revision, suggestion.id)
+                            .await
+                        {
+                            Ok(_) => suggestions.restart(),
+                            Err(refused) => refusal.set(Some((*refused, Some(suggestion.item_id)))),
+                        }
+                    });
+                }
+            }
+        }
+    };
+
     // The one click a measured line offers: met, a yes resting on the evidence read, sent at once; not met,
     // a "no" with its comment to write, resting on it too.
     let on_measured = {
@@ -1970,6 +2191,7 @@ fn ChecklistLines(checklist: ChecklistView, is_latest: bool) -> Element {
                 value: Some(value),
                 comment: String::new(),
                 resting: Some(resting),
+                suggestion: None,
             };
             if value == ChecklistAnswer::Yes {
                 answer(draft);
@@ -2103,6 +2325,8 @@ fn ChecklistLines(checklist: ChecklistView, is_latest: bool) -> Element {
                                 };
                                 let line_act = line_act.clone();
                                 let on_measured = on_measured.clone();
+                                let suggestion = suggested.get(&item).cloned();
+                                let on_suggestion = on_suggestion.clone();
                                 rsx! {
                                     div { key: "{item}",
                                         LineCard { lang: l, line: line.clone(), words: words.clone(), measured: measured_lines.get(&item).cloned(), live, editable, busy,
@@ -2111,6 +2335,10 @@ fn ChecklistLines(checklist: ChecklistView, is_latest: bool) -> Element {
                                             if let Some((text, reload)) = line_refusal {
                                                 div { class: "error", role: "alert", p { "{text}" }
                                                     if reload { button { r#type: "button", onclick: move |_| desk.reread(), {Words::PReloadBtn.get(l)} } } }
+                                            }
+                                            if let Some(suggestion) = suggestion {
+                                                SuggestionCard { lang: l, suggestion: suggestion.clone(), editable, busy,
+                                                    on_act: move |act| on_suggestion(suggestion.clone(), act) }
                                             }
                                             {form}
                                         }
@@ -2289,6 +2517,7 @@ pub fn AnswerForm(
                 }
             }
             if automatic { p { class: "muted", {Words::PTakeoverHint.get(l)} } }
+            if current.suggestion.is_some() { p { class: "muted", {Words::SFromSuggestion.get(l)} } }
             if let Some(resting) = &current.resting {
                 p { class: "muted", {if Some(resting.offered) == current.value {
                     fill(Words::PAnswerResting.get(l), &[("at", &resting.read_at.map(minute).unwrap_or_default())])

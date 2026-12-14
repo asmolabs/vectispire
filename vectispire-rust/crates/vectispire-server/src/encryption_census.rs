@@ -47,6 +47,8 @@ pub enum Place {
     Setting(Setting),
     /// One of the document signing key's rows.
     Signing(Row),
+    /// A scan's ASVS excerpts or a model exchange (decision 0051).
+    Suggestion(vectispire_storage::checklist_suggestions::SealedPlace),
 }
 
 /// One stored value of a sealed store: where it is, what the column holds as read, and the context it is sealed for.
@@ -159,6 +161,29 @@ pub async fn values(db: &Database) -> Result<Vec<SealedValue>> {
             store,
             place: Place::Signing(row),
             stored: signing_rows::read(db, row).await?,
+            context,
+        });
+    }
+
+    use vectispire_storage::checklist_suggestions::{self as suggestions, SealedPlace};
+    for (place, sealed) in suggestions::sealed_values(db).await? {
+        let (store, context) = match &place {
+            SealedPlace::Excerpts { scan_id } => {
+                (Store::AsvsExcerpts, Context::scan_excerpts(*scan_id))
+            }
+            SealedPlace::Exchange {
+                request_id,
+                chapter,
+                ..
+            } => (
+                Store::SuggestionExchanges,
+                Context::suggestion_exchange(*request_id, chapter),
+            ),
+        };
+        values.push(SealedValue {
+            store,
+            place: Place::Suggestion(place),
+            stored: Some(sealed),
             context,
         });
     }

@@ -36,6 +36,7 @@ fn jvm() -> BTreeMap<String, String> {
 
 fn empty() -> ScanArtifacts {
     ScanArtifacts {
+        asvs_excerpts: None,
         sbom: None,
         project: None,
         languages: None,
@@ -80,6 +81,7 @@ fn rust_outcome(name: &str, content: &str) -> Vec<(String, String)> {
             )
             .map(|sbom| {
                 sbom.map(|sbom| ScanArtifacts {
+                    asvs_excerpts: None,
                     sbom: Some(sbom),
                     ..empty()
                 })
@@ -92,6 +94,7 @@ fn rust_outcome(name: &str, content: &str) -> Vec<(String, String)> {
                 .transpose()
                 .map(|found| {
                     found.map(|found| ScanArtifacts {
+                        asvs_excerpts: None,
                         dependencies: Some(found),
                         ..empty()
                     })
@@ -100,6 +103,7 @@ fn rust_outcome(name: &str, content: &str) -> Vec<(String, String)> {
         }
         "gitleaks" => {
             let read = secrets::read(content).map(|found| ScanArtifacts {
+                asvs_excerpts: None,
                 secrets: Some(found),
                 ..empty()
             });
@@ -110,6 +114,7 @@ fn rust_outcome(name: &str, content: &str) -> Vec<(String, String)> {
                 let read = tree(content)
                     .and_then(|payload| iac::findings(&payload, sub_path))
                     .map(|found| ScanArtifacts {
+                        asvs_excerpts: None,
                         iac: Some(found),
                         ..empty()
                     });
@@ -122,6 +127,7 @@ fn rust_outcome(name: &str, content: &str) -> Vec<(String, String)> {
                     Some(payload) if !sast::mostly_failed(&payload) => {
                         sast::findings(&payload, sub_path).map(|found| {
                             Some(ScanArtifacts {
+                                asvs_excerpts: None,
                                 sast: Some(found),
                                 ..empty()
                             })
@@ -186,6 +192,7 @@ fn the_api_inventory_is_discovered_as_the_jvm_discovers_it() {
         .contracts
         .sort_by(|a, b| a.contract_path.cmp(&b.contract_path));
     let body = ScanArtifacts {
+        asvs_excerpts: None,
         api_endpoints: Some(discovery.endpoints),
         api_contracts: Some(discovery.contracts),
         ..empty()
@@ -210,6 +217,7 @@ fn manifests_and_the_census_read_as_the_jvm_reads_them() {
             directory.file_name().expect("name").to_string_lossy()
         );
         let read = manifest::read(&directory).map(|project| ScanArtifacts {
+            asvs_excerpts: None,
             project: Some(project),
             ..empty()
         });

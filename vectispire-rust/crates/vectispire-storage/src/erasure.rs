@@ -41,6 +41,8 @@ pub const ATTRIBUTIONS: &[(&str, &str)] = &[
     ("t_checklist_evidence", "added_by"),
     ("t_checklist_evidence", "withdrawn_by"),
     ("t_checklist_measurement", "computed_by"),
+    ("t_checklist_suggestion", "dismissed_by"),
+    ("t_checklist_suggestion_request", "requested_by"),
     ("t_checklist_template", "created_by"),
     ("t_checklist_template_version", "imported_by"),
     ("t_checklist_template_version", "published_by"),
@@ -247,17 +249,28 @@ mod tests {
     /// on the database, not here; this catches the typo before.
     #[test]
     fn every_column_named_is_a_text_column_of_the_schema() {
-        let baseline = include_str!("../schema/mysql/V1__baseline.sql");
+        // The baseline is written as MySQL dumps it, later versions by hand: both spellings are read.
+        let versions = [
+            (include_str!("../schema/mysql/V1__baseline.sql"), "`"),
+            (
+                include_str!("../schema/mysql/V13__checklist_suggestions_and_progress.sql"),
+                "",
+            ),
+        ];
         let text_column = |table: &str, column: &str| {
-            let start = baseline
-                .find(&format!("CREATE TABLE `{table}` ("))
-                .unwrap_or_else(|| panic!("{table} is no table"));
-            let body = &baseline[start..];
-            let body = &body[..body.find("\n)").unwrap_or(body.len())];
-            body.lines().any(|line| {
-                let line = line.trim();
-                line.starts_with(&format!("`{column}` "))
-                    && (line.contains("varchar") || line.contains("text"))
+            versions.iter().any(|(schema, quote)| {
+                let lower = schema.to_lowercase();
+                let Some(start) = lower.find(&format!("create table {quote}{table}{quote} ("))
+                else {
+                    return false;
+                };
+                let body = &lower[start..];
+                let body = &body[..body.find("\n)").unwrap_or(body.len())];
+                body.lines().any(|line| {
+                    let line = line.trim();
+                    line.starts_with(&format!("{quote}{column}{quote} "))
+                        && (line.contains("varchar") || line.contains("text"))
+                })
             })
         };
         for (table, column) in ATTRIBUTIONS {

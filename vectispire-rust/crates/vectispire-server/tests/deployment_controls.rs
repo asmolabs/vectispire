@@ -653,6 +653,8 @@ async fn the_census_lists_every_store_and_a_rotation_in_progress() {
     assert_eq!(
         stores,
         [
+            "ASVS excerpts of scans",
+            "Checklist suggestion exchanges",
             "Document signing key",
             "Forge connection tokens",
             "HTTPS clone tokens",

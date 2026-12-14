@@ -79,6 +79,20 @@ impl Context {
         Self("ai_review_openai_key".to_owned())
     }
 
+    /// A scan's source excerpts for a model (decision 0051 §4), bound to the scan.
+    #[must_use]
+    pub fn scan_excerpts(scan_id: i64) -> Self {
+        Self(format!("scan:{scan_id}:asvs_excerpts"))
+    }
+
+    /// One chapter's exchange with a model (decision 0051 §6), bound to its request and chapter.
+    #[must_use]
+    pub fn suggestion_exchange(request_id: i64, chapter: &str) -> Self {
+        Self(format!(
+            "checklist_suggestion_request:{request_id}:{chapter}:exchange"
+        ))
+    }
+
     #[must_use]
     pub fn document_signing_key() -> Self {
         Self("internal:document_signing_key".to_owned())

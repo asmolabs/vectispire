@@ -276,7 +276,7 @@ mod settings_routes {
 
         let read = app.get("/api/v1/settings", &user).await;
         assert_eq!(read.status, StatusCode::OK, "{}", read.text);
-        assert_eq!(read.body["settings"].as_array().map(Vec::len), Some(54));
+        assert_eq!(read.body["settings"].as_array().map(Vec::len), Some(56));
         let url = entry(&read.body, "notification_webhook_url");
         assert_eq!(url["value"], Value::Null);
         assert_eq!(url["configured"], true);

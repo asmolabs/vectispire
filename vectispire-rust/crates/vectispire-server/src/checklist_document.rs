@@ -24,7 +24,7 @@ use vectispire_domain::checklists::answers::{ChecklistStatus, MeasurementPurpose
 use vectispire_domain::checklists::document::{self, Rows};
 use vectispire_domain::checklists::document_zip::{self, Entry};
 use vectispire_domain::checklists::render::{self, RenderError};
-use vectispire_domain::checklists::statement::{Measured, Statement};
+use vectispire_domain::checklists::statement::{Measured, Statement, Suggested};
 use vectispire_domain::checklists::views::{ChecklistRow, ItemRow, MeasurementRow};
 use vectispire_domain::checklists::{Cause, Conflict, Members};
 use vectispire_kernel::digest::sha256_hex;
@@ -149,6 +149,7 @@ pub async fn render(
     let items = store::items(ctx.db, version.id).await?;
     let answers = store::answers(ctx.db, checklist.id).await?;
     let evidence = store::evidence(ctx.db, checklist.id).await?;
+    let suggested = suggested(ctx, &answers).await?;
     let parsed = document::statement(&Rows {
         project_id: project.id,
         project_name: project.name,
@@ -160,6 +161,7 @@ pub async fn render(
         answers: &answers,
         evidence: &evidence,
         measured,
+        suggested: &suggested,
         signed,
         product_version: Some(PRODUCT_VERSION),
         now,
@@ -172,6 +174,55 @@ pub async fn render(
         statement,
         parsed,
     })
+}
+
+/// By answer id, where each answer written from a model's suggestion came from (decision 0051 §3).
+async fn suggested(
+    ctx: &Context<'_>,
+    answers: &[vectispire_domain::checklists::views::AnswerRow],
+) -> Outcome<BTreeMap<i64, Suggested>> {
+    let ids: Vec<i64> = answers.iter().filter_map(|a| a.suggestion_id).collect();
+    if ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let found = crate::checklists::suggestions::provenance(ctx.db, &ids).await?;
+    let mut exchanges: BTreeMap<
+        i64,
+        Vec<vectispire_storage::checklist_suggestions::StoredExchange>,
+    > = BTreeMap::new();
+    let mut suggested = BTreeMap::new();
+    for answer in answers {
+        let Some((suggestion, request)) = answer.suggestion_id.and_then(|id| found.get(&id)) else {
+            continue;
+        };
+        let kept = match exchanges.entry(request.id) {
+            std::collections::btree_map::Entry::Occupied(kept) => kept.into_mut(),
+            std::collections::btree_map::Entry::Vacant(slot) => slot.insert(
+                vectispire_storage::checklist_suggestions::exchanges(ctx.db, request.id).await?,
+            ),
+        };
+        let exchange_sha256 = kept
+            .iter()
+            .find(|e| e.chapter == suggestion.chapter)
+            .map(|e| e.sha256.clone());
+        suggested.insert(
+            answer.id,
+            Suggested {
+                suggestion_id: suggestion.id,
+                provider: request.provider.clone(),
+                model: request.model.clone(),
+                model_identity: request.model_identity.clone(),
+                prompt_version: request.prompt_version.clone(),
+                exchange_sha256,
+                as_suggested: crate::checklists::suggestions::as_suggested(
+                    suggestion,
+                    answer.value.known(),
+                    answer.comment.as_deref(),
+                ),
+            },
+        );
+    }
+    Ok(suggested)
 }
 
 /// The package: the workbook and the statement, then — for a signed one — their detached signatures as

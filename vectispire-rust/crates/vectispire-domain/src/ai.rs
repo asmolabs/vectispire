@@ -209,6 +209,60 @@ pub fn chat_body(provider: AiProvider, model: &str, messages: &[Message]) -> Val
     }
 }
 
+/// A checklist suggestion's call (decision 0051 §6): the same body, with temperature 0, a fixed seed and JSON
+/// asked for — what neither the report nor the advisor sends. Even so, the same input is not guaranteed to give
+/// the same output.
+#[must_use]
+pub fn chat_body_fixed(
+    provider: AiProvider,
+    model: &str,
+    messages: &[Message],
+    temperature: f64,
+    seed: i64,
+) -> Value {
+    match provider {
+        AiProvider::Openai => {
+            json!({"model": model, "messages": messages, "temperature": temperature,
+            "seed": seed, "response_format": {"type": "json_object"}})
+        }
+        AiProvider::Ollama => {
+            json!({"model": model, "messages": messages, "stream": false, "format": "json",
+            "options": {"temperature": temperature, "seed": seed}})
+        }
+    }
+}
+
+/// The model's identity as an answer states it: the dated identifier an OpenAI-compatible API returns
+/// (`model`); Ollama's answer names only the tag, so its digest is read from the catalogue
+/// ([`model_digest`]).
+#[must_use]
+pub fn answered_model(provider: AiProvider, body: &str) -> Option<String> {
+    match provider {
+        AiProvider::Openai => serde_json::from_str::<Value>(body)
+            .ok()?
+            .get("model")?
+            .as_str()
+            .filter(|m| !m.is_empty())
+            .map(str::to_owned),
+        AiProvider::Ollama => None,
+    }
+}
+
+/// The digest Ollama's catalogue lists for `model` — the weights a tag points at today, which an operator may
+/// move: a tag is a name, the digest an identity.
+#[must_use]
+pub fn model_digest(payload: &Value, model: &str) -> Option<String> {
+    payload
+        .get("models")?
+        .as_array()?
+        .iter()
+        .find(|m| m.get("name").and_then(Value::as_str) == Some(model))?
+        .get("digest")?
+        .as_str()
+        .filter(|d| !d.is_empty())
+        .map(|d| format!("{model}@sha256:{}", d.trim_start_matches("sha256:")))
+}
+
 /// `JsonNode.asText(default)`: text as itself, a number or a boolean as its text, anything else the default.
 fn as_text(value: Option<&Value>, default: &str) -> String {
     match value {

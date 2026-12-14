@@ -160,6 +160,7 @@ mod tests {
             scan_id: 7,
             attempt: 2,
             task: ScanTask {
+                asvs_excerpts: false,
                 target: Target::Repository(RepositoryTarget {
                     url: "git@git.example:team/api.git".into(),
                     branch: "main".into(),

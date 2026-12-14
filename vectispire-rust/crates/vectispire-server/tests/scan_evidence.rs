@@ -95,6 +95,7 @@ fn evidence() -> ScanEvidence {
 
 fn result(evidence: Option<ScanEvidence>) -> Value {
     let artifacts = ScanArtifacts {
+        asvs_excerpts: None,
         sbom: Sbom::catalogue(sbom()),
         project: None,
         languages: None,

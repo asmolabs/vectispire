@@ -90,6 +90,7 @@ fn a_result_is_written_byte_for_byte_as_the_java_agent_writes_it() {
     }
     // Built here, not read: absent and empty apart, as the executor hands them over.
     let found_nothing = ScanArtifacts {
+        asvs_excerpts: None,
         sbom: None,
         project: None,
         languages: None,

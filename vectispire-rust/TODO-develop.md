@@ -84,8 +84,16 @@ placer : le lot I (adoption par les auditeurs) et le lot qualité.
       personne, qui rend le classeur ; MySQL 9.4), mutations vérifiées. `release-rust.yml` les joint signés
       avec leur bundle, chacun comparé au blob que le commit suit ; `rust.yml` se déclenche aussi sur
       `docs-site/assets/asvs/**`. Guide fr/en (`security-checklists*.md#owasp-asvs`), `NOTICE`.
-- [ ] Le reste de l'ADR 0051 (suggestions d'un modèle qu'une personne accepte, progression et paquet de
-      preuves par révision) est **accepté mais pas encore codé en Java** : à suivre, rien à porter aujourd'hui.
+- [x] Le reste de l'ADR 0051 (14/12/2026, schéma V13), **codé en Rust seul** — accepté mais pas codé en Java :
+      une révision ouverte par projet **et par modèle** (`carryFrom` pour la première révision d'un modèle) ;
+      extraits ASVS lus par l'agent sur demande du projet (champ de tâche optionnel, scellés, jamais un échec
+      de scan) ; suggestions d'un modèle par chapitre, seulement par la porte épinglée, à part des réponses,
+      citations vérifiées, échange scellé et exportable signé ; une réponse écrite depuis une suggestion la
+      nomme, la personne en est l'autrice, le document signé nomme modèle, consigne et empreinte ; modèle en
+      échec ou illisible = chapitre en échec, aucune suggestion (0007) ; écartement, progression par chapitre,
+      paquet de preuves signé en flux. Écran (fr/en), guide fr/en, ARCHITECTURE.md (« Differences with Java »,
+      choix laissés ouverts par l'ADR). Tests : `vectispire-server/tests/checklist_suggestions.rs` (faux Ollama
+      local), `vectispire-ui/tests/render_suggestions.rs`. Reste : contacts et rappels par modèle.
 
 ## Lot E — le SBOM le plus récent depuis la carte d'un dépôt
 

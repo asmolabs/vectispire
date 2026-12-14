@@ -68,6 +68,7 @@ fn result(waived: bool) -> Value {
         suppressed_in_source: waived.then(|| "gitleaks:allow".to_owned()),
     };
     let artifacts = ScanArtifacts {
+        asvs_excerpts: None,
         sbom: None,
         project: None,
         languages: None,

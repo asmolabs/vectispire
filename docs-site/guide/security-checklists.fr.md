@@ -46,9 +46,10 @@ demandez à qui gère les modèles une
 [version corrigée](../administration/checklist-templates.fr.md#une-formule-dans-une-cellule-que-vectispire-ecrit).
 La liste **Passer à une autre version** la signale de la même façon.
 
-Un projet a **une seule révision ouverte à la fois**. Si quelqu'un en a ouvert une après que vous avez
+Un projet a **une révision ouverte par modèle**. Si quelqu'un en a ouvert une après que vous avez
 chargé la page, votre ouverture est refusée et l'écran propose de recharger — vous voyez la sienne
-plutôt que d'en ouvrir une seconde.
+plutôt que d'en ouvrir une seconde. Un autre modèle s'ouvre à côté : voir
+[Plusieurs modèles sur un projet](#plusieurs-modeles).
 
 ## 2. Répondre aux lignes
 
@@ -629,6 +630,83 @@ tout modèle. Le tableau liste des candidates à examiner, pas des liaisons à r
 Une mesure qui passe est une preuve pour une ligne, pas sa réponse. Une personne répond toujours
 *oui*, et là où la règle ne couvre pas toute l'exigence, le commentaire dit ce qui a été vérifié en
 plus.
+
+## Plusieurs modèles sur un projet {#plusieurs-modeles}
+
+Un projet peut répondre à plusieurs modèles côte à côte — un niveau ASVS et votre propre checklist de
+livraison, par exemple. Chaque modèle a **sa propre révision ouverte** ; les révisions restent
+numérotées par projet. Quand plusieurs sont ouvertes, la page les liste sous **Checklists ouvertes**,
+chacune avec **Afficher**. **Ouvrir un autre modèle** propose les versions publiées des modèles que le
+projet ne tient pas encore.
+
+Ouvrir un modèle pour la première fois peut **reprendre les réponses** d'un autre que le projet tient
+(**Reprendre les réponses de**) : en passant du niveau ASVS 1 au niveau 2, les lignes que les deux
+partagent par leur identifiant ASVS arrivent — telles quelles si le texte de l'exigence est le même,
+**à confirmer** s'il a changé — les autres sans réponse.
+La révision de l'autre modèle reste telle qu'elle est, ouverte ou approuvée. Seule la première
+révision d'un modèle s'ouvre ainsi ; les suivantes partent comme avant de la révision précédente de
+leur propre modèle.
+
+## Les suggestions d'un modèle {#les-suggestions-dun-modele}
+
+L'essentiel d'ASVS se lit dans le code, il ne se mesure pas. Un modèle peut lire des extraits du code
+du projet et **suggérer** une réponse, avec les lignes sur lesquelles elle repose. **Une suggestion
+n'est jamais une réponse** : elle est montrée à part, sous sa ligne, marquée *Suggestion d'un modèle —
+pas une réponse* ; elle ne compte pour rien dans la progression, la soumission ou l'approbation tant
+qu'une personne n'en a pas écrit une réponse — et cette réponse est celle de la personne, comme si
+elle l'avait tapée.
+
+C'est **désactivé par défaut**. Un gouverneur de plateforme l'active
+([`checklist_ai_suggestions`](../administration/settings.fr.md#checklists-de-securite)) avec un
+fournisseur de modèle et son intégration. Du code source est envoyé à ce fournisseur.
+
+1. **Lire des extraits du code.** Dans le panneau **Suggestions d'un modèle**, **Lire des extraits du
+   code aux prochains scans** demande aux scans du projet de recueillir, pour chaque chapitre ASVS,
+   de courts extraits des fichiers qui le concernent (bornés : 64 Kio par chapitre, 512 Kio par
+   scan). Ils sont scellés avec le scan ; seuls les plus récents de chaque dépôt sont gardés. Un scan
+   n'échoue jamais à cause d'eux.
+2. **Interroger le modèle** sur les chapitres choisis. Chaque chapitre est une demande au modèle, à
+   température et graine fixes, avec une consigne dont la version (son SHA-256) est consignée. Un
+   chapitre sans extrait n'est pas envoyé. L'exécution continue en arrière-plan ; une seule à la fois
+   par projet.
+3. **Lire chaque suggestion.** Elle dit *oui*, *non*, *non applicable* ou *ne peut pas trancher*,
+   pourquoi, et cite le code : une citation n'est gardée que si elle figure, telle quelle, dans les
+   lignes qu'elle nomme de l'extrait envoyé. Un *oui* ou un *non* dont toutes les citations ont été
+   écartées est **non étayé**, comme tout *non applicable* — une absence ne se cite pas.
+4. **Décider.** **Répondre comme suggéré** écrit la valeur et le motif du modèle comme votre réponse,
+   en un clic — seulement pour un *oui* ou un *non* étayé. **En écrire une réponse** ouvre le
+   formulaire de réponse prérempli ; changez ce que vous voulez. Une suggestion non étayée n'est
+   jamais prise telle quelle : écrivez votre propre motif. **Écarter** la met de côté, à votre nom.
+
+Un modèle qui échoue, ne répond pas à temps ou répond quelque chose d'illisible ne donne **aucune
+suggestion** pour ce chapitre, et la demande dit qu'il a échoué — jamais un chapitre vide.
+**Télécharger ce qui a été envoyé et répondu** donne l'échange, signé, à qui lit le projet entier.
+
+Le document approuvé dit, pour chaque réponse écrite depuis une suggestion, de quel modèle et de
+quelle consigne elle vient, si vous l'avez gardée telle quelle ou modifiée, et l'empreinte de
+l'échange — sur cette ligne seulement. Les échanges derrière une réponse d'une révision approuvée
+sont gardés avec elle ; les autres partent après
+[`checklist_suggestion_retention_days`](../administration/settings.fr.md#checklists-de-securite).
+
+## La progression d'une révision à l'autre {#progression}
+
+**Afficher la progression** liste les révisions du modèle, de la plus ancienne à la plus récente,
+chapitre par chapitre : les lignes, combien sont *oui*, *non* et *non applicable* — chacune répartie
+entre les réponses d'une personne, celles mesurées par Vectispire et celles écrites depuis une
+suggestion —, les lignes sans réponse, et comment les personnes ont reçu les suggestions (gardées,
+reformulées, autrement répondues). Entre deux révisions, elle liste ce qui a changé : une
+**régression** (*oui* devenu *non*), une amélioration, une ligne désormais *non applicable*, et une
+ligne dont le texte a changé d'une version à l'autre — jamais comptée comme régression.
+
+## Le paquet de preuves {#paquet-de-preuves}
+
+**Télécharger le paquet de preuves** donne une archive pour la révision affichée : le document tel
+qu'il a été approuvé (celui du brouillon, non signé, avant), le fichier de chaque preuve sous son
+SHA-256, les liens et les preuves retirées, les mesures de la soumission et de l'approbation, et un
+`manifest.json` qui nomme chaque fichier par taille et SHA-256, signé par la clé de la plateforme
+(`manifest.json.sig`, vérifié comme celui du document). **…avec les échanges avec le modèle** ajoute
+les échanges derrière les suggestions de la révision — du code source : seulement pour qui lit le
+projet entier.
 
 ## À lire aussi
 

@@ -1205,6 +1205,25 @@ fn answered_by(answer: &Answer) -> String {
     if let Some(carrier) = &answer.carried_by {
         by.push_str(&format!(" (carried by {carrier})"));
     }
+    if let Some(s) = &answer.suggested {
+        by.push_str(&format!(
+            " — from a model's suggestion, {} ({} {}{}, prompt {}{})",
+            if s.as_suggested {
+                "kept as suggested"
+            } else {
+                "edited"
+            },
+            s.provider,
+            s.model,
+            s.model_identity
+                .as_deref()
+                .map_or_else(String::new, |identity| format!(", {identity}")),
+            s.prompt_version,
+            s.exchange_sha256
+                .as_deref()
+                .map_or_else(String::new, |sha| format!(", exchange {sha}")),
+        ));
+    }
     if answer.needs_confirmation {
         by.push_str(" — awaiting confirmation");
     }

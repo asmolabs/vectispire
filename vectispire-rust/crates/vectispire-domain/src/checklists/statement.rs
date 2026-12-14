@@ -103,6 +103,30 @@ pub struct Answer {
     pub carried_at: Option<Instant>,
     pub needs_confirmation: bool,
     pub withdrawn: bool,
+    /// Written by the person from a model's suggestion (decision 0051 §3): which model, under which
+    /// prompt, and the digest of the exchange kept. Absent on every other answer — the statement of a
+    /// revision no model touched reads as it always did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggested: Option<Suggested>,
+}
+
+/// Where an answer written from a model's suggestion came from. **The answer is still the person's**:
+/// `answeredBy` names them; this names only what they read before writing it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct Suggested {
+    pub suggestion_id: i64,
+    pub provider: String,
+    pub model: String,
+    /// What the provider said it ran — OpenAI's answered model, Ollama's digest — when it said.
+    pub model_identity: Option<String>,
+    /// SHA-256 of the instructions the model was given.
+    pub prompt_version: String,
+    /// SHA-256 of the exchange as kept, sealed; absent once its retention removed it.
+    pub exchange_sha256: Option<String>,
+    /// Whether the person kept the model's value and rationale as they were, or edited them.
+    pub as_suggested: bool,
 }
 
 impl Answer {

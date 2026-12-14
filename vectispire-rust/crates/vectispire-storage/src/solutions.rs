@@ -648,6 +648,10 @@ const PURGE: &[&str] = &[
     "delete from t_checklist_answer where checklist_id in (select c.id from t_checklist c where c.project_id = ?)",
     "delete from t_checklist_evidence where checklist_id in (select c.id from t_checklist c where c.project_id = ?)",
     "delete from t_checklist_measurement where checklist_id in (select c.id from t_checklist c where c.project_id = ?)",
+    // a model's suggestions and their sealed exchanges go with the project (decision 0051 §6)
+    "delete from t_checklist_suggestion_exchange where request_id in (select r.id from t_checklist_suggestion_request r where r.project_id = ?)",
+    "delete from t_checklist_suggestion where request_id in (select r.id from t_checklist_suggestion_request r where r.project_id = ?)",
+    "delete from t_checklist_suggestion_request where project_id = ?",
     "delete from t_checklist_file where project_id = ?",
     "delete from t_checklist_document where project_id = ?",
     "delete from t_checklist_contact where project_id = ?",

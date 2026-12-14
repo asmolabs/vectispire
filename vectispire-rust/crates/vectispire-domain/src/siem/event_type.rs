@@ -475,6 +475,14 @@ pub const fn signalled_by(operation: AuditOperation) -> Option<SecurityEventType
         | Op::ReportDownloaded
         | Op::ChecklistContactChanged
         | Op::ChecklistReminderSent
+        // Suggestions are work, and code leaving for a public model is already governed by the audited
+        // acknowledgement (decision 0051 §8): no SIEM event.
+        | Op::ChecklistSuggestionsRequested
+        | Op::ChecklistSuggestionsCompleted
+        | Op::ChecklistSuggestionDismissed
+        | Op::ChecklistSuggestionExchangeExported
+        | Op::ChecklistBundleExported
+        | Op::ChecklistExcerptsChanged
         // A proposal settles nothing until it is active; its writer names VECTI-SEC-042 when one person may
         // activate it alone and it did. A refusal or a lapse decides nothing.
         | Op::TriageRuleProposed

@@ -116,6 +116,9 @@ pub struct ScanArtifacts {
     /// than the record among them, which the scan then states as "not reported", never as an evidence with
     /// no scanner run (`crate::scan_evidence`).
     pub evidence: Option<crate::scan_evidence::ScanEvidence>,
+    /// The source excerpts the project asked for a model (decision 0051 §4): `None` when not asked, when the
+    /// step failed, or from an agent older than it — absent, never "the tree has nothing to show".
+    pub asvs_excerpts: Option<crate::asvs_excerpts::AsvsExcerpts>,
 }
 
 /// The cataloguer's document, whatever its shape — present means it printed something other than
@@ -477,6 +480,7 @@ impl ScanArtifacts {
             duration: duration::read(named("duration")).map_err(within("duration"))?,
             evidence: crate::scan_evidence::read(named("evidence"))
                 .map_err(|unreadable| Unreadable::new(unreadable.0).at("evidence"))?,
+            asvs_excerpts: crate::asvs_excerpts::AsvsExcerpts::from_value(named("asvsExcerpts")),
         })
     }
 

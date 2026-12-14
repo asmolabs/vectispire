@@ -2494,9 +2494,9 @@ async fn the_revisions_and_the_candidates_page_as_their_whole_lists() {
         app_sql(
             &app,
             &format!(
-                "insert into t_checklist (project_id, template_version_id, revision, status, edition, author_id, author,
-                                          opened_at, opened_by, superseded_at, superseded_by)
-                 select project_id, template_version_id, {revision}, 'superseded', 1, author_id, author, opened_at,
+                "insert into t_checklist (project_id, template_id, template_version_id, revision, status, edition,
+                                          author_id, author, opened_at, opened_by, superseded_at, superseded_by)
+                 select project_id, template_id, template_version_id, {revision}, 'superseded', 1, author_id, author, opened_at,
                         opened_by, opened_at, 'lead'
                    from t_checklist where project_id = {project} and revision = 8"
             ),
@@ -2947,7 +2947,8 @@ async fn the_context_the_offer_and_a_reopening_behind_the_project_guard() {
     assert_eq!(context.status, StatusCode::OK, "{}", context.body);
     assert_eq!(
         context.body,
-        json!({"projectId": project, "projectName": "Ledger", "latestRevision": null, "latestEdition": null})
+        json!({"projectId": project, "projectName": "Ledger", "latestRevision": null, "latestEdition": null,
+               "templates": []})
     );
     let offered = app
         .call(Method::GET, &format!("{base}/offered"), &app.auditor, None)

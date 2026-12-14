@@ -149,6 +149,16 @@ pub const fn label(lang: Lang, setting: Setting) -> &'static str {
         (Setting::ChecklistAutoAnswer, Lang::Fr) => {
             "Répondre automatiquement aux lignes mesurées des checklists"
         }
+        (Setting::ChecklistAiSuggestions, Lang::En) => "Let a model suggest checklist answers",
+        (Setting::ChecklistAiSuggestions, Lang::Fr) => {
+            "Laisser un modèle suggérer des réponses aux checklists"
+        }
+        (Setting::ChecklistSuggestionRetentionDays, Lang::En) => {
+            "Keep a model exchange no answer rests on (days)"
+        }
+        (Setting::ChecklistSuggestionRetentionDays, Lang::Fr) => {
+            "Garder un échange avec le modèle sur lequel aucune réponse ne repose (jours)"
+        }
     }
 }
 
@@ -479,6 +489,18 @@ pub const fn help(lang: Lang, setting: Setting) -> &'static str {
         }
         (Setting::ChecklistAutoAnswer, Lang::Fr) => {
             "Quand une analyse ou un import se termine, et quand une checklist est ouverte ou passée à une autre version, Vectispire répond aux lignes liées à une règle d'une checklist en brouillon : oui si elle est atteinte, non avec la mesure pour commentaire sinon, rien sans données. Ses réponses sont marquées comme les siennes, ne remplacent jamais celle d'une personne, et la soumission comme l'approbation restent des actes de personnes. Désactivé, les réponses existantes restent et plus rien n'est écrit automatiquement ; la réponse comme mesuré en un clic demeure."
+        }
+        (Setting::ChecklistAiSuggestions, Lang::En) => {
+            "A person may ask the configured model to suggest answers to an ASVS checklist, chapter by chapter, from the source excerpts the project's scans read. A suggestion is never an answer: it is shown apart, marked as a model's, and becomes an answer only when a person accepts or edits it, that person then its author. The exchange with the model is kept sealed. Switched off, no request is sent; existing suggestions stay readable."
+        }
+        (Setting::ChecklistAiSuggestions, Lang::Fr) => {
+            "Une personne peut demander au modèle configuré de suggérer des réponses à une checklist ASVS, chapitre par chapitre, à partir des extraits de code lus par les analyses du projet. Une suggestion n'est jamais une réponse : elle est montrée à part, marquée comme celle d'un modèle, et ne devient une réponse que lorsqu'une personne l'accepte ou la modifie, cette personne en étant alors l'autrice. L'échange avec le modèle est conservé scellé. Désactivé, aucune demande n'est envoyée ; les suggestions existantes restent lisibles."
+        }
+        (Setting::ChecklistSuggestionRetentionDays, Lang::En) => {
+            "An exchange with the model — the excerpts of source code sent, and the raw answer — behind an answer of a signed-off revision is kept as long as that revision. One behind nothing is deleted after this many days."
+        }
+        (Setting::ChecklistSuggestionRetentionDays, Lang::Fr) => {
+            "Un échange avec le modèle — les extraits de code envoyés et la réponse brute — derrière une réponse d'une révision approuvée est conservé aussi longtemps qu'elle. Celui sur lequel rien ne repose est supprimé après ce nombre de jours."
         }
     }
 }

@@ -99,6 +99,10 @@ async fn write(
             settings::replace(db, setting.key(), expected, replacement).await
         }
         Place::Signing(row) => signing::replace(db, *row, expected, replacement).await,
+        Place::Suggestion(place) => {
+            vectispire_storage::checklist_suggestions::reseal(db, place, expected, replacement)
+                .await
+        }
     }
 }
 

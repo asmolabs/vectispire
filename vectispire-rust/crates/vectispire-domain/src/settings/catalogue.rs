@@ -156,6 +156,8 @@ catalogue! {
     TriageFourEyesRequired => "triage_four_eyes_required", Boolean, Triage, "Require double validation (Four-Eyes approval) for VEX triage", "true", Plain, security: true;
     FourEyesIndependenceDays => "four_eyes_independence_days", Integer, Triage, "Approver independence window (days)", "30", Plain, security: true;
     ChecklistAutoAnswer => "checklist_auto_answer", Boolean, Checklists, "Answer measured checklist lines automatically", "true", Plain, security: true;
+    ChecklistAiSuggestions => "checklist_ai_suggestions", Boolean, Checklists, "Let a model suggest checklist answers", "false", Plain, security: true;
+    ChecklistSuggestionRetentionDays => "checklist_suggestion_retention_days", Integer, Checklists, "Keep a model exchange no answer rests on (days)", "90", Plain, security: true;
 }
 
 impl Setting {

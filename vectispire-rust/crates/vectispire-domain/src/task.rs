@@ -27,6 +27,11 @@ pub struct ScanTask {
     /// In declaration order, as Java's `EnumSet` writes them — whatever order they were added in.
     pub steps: BTreeSet<Step>,
     pub plugins: Vec<PluginRef>,
+    /// The project asks its scans for the source excerpts a model is shown (decision 0051 §4). **Not a
+    /// [`Step`]**: an agent of the previous release would refuse a task naming a step it does not know, and
+    /// ignores this field — it reports no excerpts, read as absent. Written only when set.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asvs_excerpts: bool,
 }
 
 /// Declaration order is the wire order (`Ord` is derived from it).
@@ -127,6 +132,7 @@ impl ScanTask {
             rules_hash: None,
             steps: BTreeSet::from([Step::Dependencies]),
             plugins: Vec::new(),
+            asvs_excerpts: false,
         }
     }
 }
@@ -168,6 +174,7 @@ mod tests {
             https: None,
         };
         let task = ScanTask {
+            asvs_excerpts: false,
             target: Target::Repository(target.clone()),
             rules_hash: Some("abc".into()),
             steps: [Step::Sast, Step::Iac, Step::Dependencies, Step::Secrets]

@@ -27,6 +27,7 @@ pub mod audit;
 pub mod backlog;
 pub mod blast_radius;
 pub mod checklist_facts;
+pub mod checklist_suggestions;
 pub mod checklists;
 pub mod compliance;
 pub mod compliance_history;

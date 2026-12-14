@@ -1070,6 +1070,34 @@ fn api() -> Routes {
             get(project_checklists::offered),
         )
         .route(
+            "/api/v1/projects/{id}/checklists/progress",
+            get(project_checklists::progress),
+        )
+        .route(
+            "/api/v1/projects/{id}/checklists/excerpts",
+            get(project_checklists::excerpts).put(project_checklists::set_excerpts),
+        )
+        .route(
+            "/api/v1/projects/{id}/checklists/{revision}/suggestions",
+            get(project_checklists::suggestions_of),
+        )
+        .route(
+            "/api/v1/projects/{id}/checklists/{revision}/suggestion-requests",
+            post(project_checklists::request_suggestions),
+        )
+        .route(
+            "/api/v1/projects/{id}/checklists/{revision}/suggestions/{suggestion_id}/dismissal",
+            post(project_checklists::dismiss_suggestion),
+        )
+        .route(
+            "/api/v1/projects/{id}/checklists/{revision}/suggestion-requests/{request_id}/exchange",
+            get(project_checklists::suggestion_exchange),
+        )
+        .route(
+            "/api/v1/projects/{id}/checklists/{revision}/bundle",
+            get(project_checklists::bundle),
+        )
+        .route(
             "/api/v1/projects/{id}/checklists/{revision}",
             get(project_checklists::read),
         )

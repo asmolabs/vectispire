@@ -13,7 +13,10 @@
 //! [`service`] is the application layer the checklist routes call: the reads and writes around the domain's
 //! decisions, behind a context and an actor, with no request in sight.
 
+pub mod bundle;
+pub mod progress;
 pub mod service;
+pub mod suggestions;
 
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::checklists::answers::{
@@ -282,8 +285,8 @@ pub async fn answer_automatically(
 }
 
 /// `answerFromEvidence`: the draft checklist of the project a repository is filed in, answered from the new
-/// evidence — nothing when the setting is off, the repository is in no project, or the project's newest
-/// revision is not a draft. Vectispire's own allowance is everything: the rules measure the whole project.
+/// evidence — nothing when the setting is off, the repository is in no project, or no template's newest
+/// revision is a draft. Vectispire's own allowance is everything: the rules measure the whole project.
 pub async fn answer_from_evidence(ctx: &service::Context<'_>, repository: i64) -> Result<usize> {
     if !auto_answer_on(ctx.db).await? {
         return Ok(0);
@@ -302,11 +305,17 @@ pub async fn answer_from_evidence(ctx: &service::Context<'_>, repository: i64) -
             vectispire_domain::target::ScanTarget::Container(_) => None,
         })
         .collect();
-    let Some(latest) = store::latest(ctx.db, project).await? else {
-        return Ok(0);
-    };
-    if !latest.status.is(ChecklistStatus::Draft) {
-        return Ok(0);
+    // One draft per template (decision 0051 §2): each template's newest revision, answered if a draft.
+    let mut answered = 0;
+    for template in store::templates_of_project(ctx.db, project).await? {
+        let Some(latest) = store::latest_of_template(ctx.db, project, template).await? else {
+            continue;
+        };
+        if latest.status.is(ChecklistStatus::Draft) {
+            answered +=
+                answer_automatically(ctx, (project, &members.row.name), &repositories, &latest)
+                    .await?;
+        }
     }
-    answer_automatically(ctx, (project, &members.row.name), &repositories, &latest).await
+    Ok(answered)
 }

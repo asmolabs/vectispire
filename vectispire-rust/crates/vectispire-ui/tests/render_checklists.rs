@@ -169,6 +169,7 @@ fn line(problems: Vec<LineProblem>, evidence: Vec<EvidenceView>) -> LineView {
             needs_confirmation: false,
             withdrawn: false,
             edition: 2,
+            suggestion_id: None,
         }),
         evidence,
         edition: 2,
@@ -902,6 +903,7 @@ fn an_answer_rests_on_its_measurement_only_while_it_is_the_measured_one() {
             offered: ChecklistAnswer::No,
             read_at: Some(at()),
         }),
+        suggestion: None,
     };
     assert!(draft.problem().is_some(), "a no needs its reason");
     draft.comment = "two secrets left in the chart".into();

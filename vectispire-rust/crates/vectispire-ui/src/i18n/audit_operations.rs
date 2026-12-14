@@ -293,6 +293,30 @@ pub const fn words(operation: AuditOperation) -> (&'static str, &'static str) {
             "Weekly checklist reminder sent",
             "Rappel hebdomadaire de checklist envoyé",
         ),
+        AuditOperation::ChecklistSuggestionsRequested => (
+            "Model suggestions requested for a checklist",
+            "Suggestions d’un modèle demandées pour une checklist",
+        ),
+        AuditOperation::ChecklistSuggestionsCompleted => (
+            "Model suggestions completed",
+            "Suggestions d’un modèle terminées",
+        ),
+        AuditOperation::ChecklistSuggestionDismissed => (
+            "Model suggestion dismissed",
+            "Suggestion d’un modèle écartée",
+        ),
+        AuditOperation::ChecklistSuggestionExchangeExported => (
+            "Model exchange downloaded",
+            "Échange avec le modèle téléchargé",
+        ),
+        AuditOperation::ChecklistBundleExported => (
+            "Checklist revision bundle downloaded",
+            "Paquet d’une révision de checklist téléchargé",
+        ),
+        AuditOperation::ChecklistExcerptsChanged => (
+            "Source excerpts for a model switched on or off",
+            "Extraits de code pour un modèle activés ou désactivés",
+        ),
         AuditOperation::IntegrationEnabledChanged => (
             "Integration enabled or disabled",
             "Intégration activée ou désactivée",

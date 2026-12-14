@@ -43,6 +43,8 @@ wire_enum! {
         NotificationSigningSecret => "Notification webhook signing secret",
         OpenaiKey => "OpenAI API key",
         SiemAuthorization => "SIEM authorization header",
+        AsvsExcerpts => "ASVS excerpts of scans",
+        SuggestionExchanges => "Checklist suggestion exchanges",
     }
 }
 
@@ -70,6 +72,9 @@ impl Store {
             }
             Self::OpenaiKey => "set the key again on the model review settings",
             Self::SiemAuthorization => "set the header again on the SIEM settings",
+            Self::AsvsExcerpts | Self::SuggestionExchanges => {
+                "re-sealed by vectispire reseal-secrets"
+            }
         }
     }
 }

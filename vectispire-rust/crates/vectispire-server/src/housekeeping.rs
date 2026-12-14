@@ -189,6 +189,64 @@ pub async fn purge_account_requests(state: &AppState) -> u64 {
     }
 }
 
+/// The exchanges with a model past `checklist_suggestion_retention_days` — what was sent and what came
+/// back, sealed (decision 0051 §3). An exchange behind an answer of a signed-off revision is kept: it is
+/// the evidence of where that answer came from. How many went; zero or less on the dial keeps them all.
+pub async fn purge_suggestion_exchanges(state: &AppState) -> u64 {
+    let outcome = async {
+        let snapshot = settings(state).await?;
+        let Some(cutoff) = evidence_cutoff(
+            as_int(&snapshot, Setting::ChecklistSuggestionRetentionDays),
+            state.clock.now(),
+        ) else {
+            return Ok(0);
+        };
+        vectispire_storage::checklist_suggestions::purge_exchanges(&state.db, cutoff).await
+    };
+    match outcome.await {
+        Ok(purged) => {
+            if purged > 0 {
+                tracing::info!(
+                    purged,
+                    "maintenance: model exchange(s) past their retention removed"
+                );
+            }
+            purged
+        }
+        Err(error) => {
+            tracing::warn!(%error, "model exchange purge skipped");
+            0
+        }
+    }
+}
+
+/// The suggestion requests still running long after any model would have answered — their instance
+/// stopped mid-run. Marked interrupted, so the project can ask again; how many.
+pub async fn interrupt_abandoned_suggestions(state: &AppState) -> u64 {
+    let now = state.clock.now();
+    match vectispire_storage::checklist_suggestions::interrupt_abandoned(
+        &state.db,
+        now - crate::checklists::suggestions::ABANDONED_AFTER,
+        now,
+    )
+    .await
+    {
+        Ok(interrupted) => {
+            if interrupted > 0 {
+                tracing::warn!(
+                    interrupted,
+                    "maintenance: abandoned suggestion request(s) marked interrupted"
+                );
+            }
+            interrupted
+        }
+        Err(error) => {
+            tracing::warn!(%error, "abandoned suggestion requests left as they were");
+            0
+        }
+    }
+}
+
 /// The rows of deleted targets.
 pub async fn sweep_orphans(state: &AppState) -> Swept {
     match orphans::sweep(&state.db).await {
@@ -253,6 +311,8 @@ pub async fn turn(state: &AppState) {
     purge_verdicts(state).await;
     purge_build_sboms(state).await;
     purge_account_requests(state).await;
+    purge_suggestion_exchanges(state).await;
+    interrupt_abandoned_suggestions(state).await;
     sweep_orphans(state).await;
 }
 

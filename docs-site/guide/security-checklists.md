@@ -45,8 +45,9 @@ on it sees where it went and what to report; ask whoever manages the templates f
 [corrected version](../administration/checklist-templates.md#a-formula-in-a-cell-vectispire-writes).
 The **Move to another version** list marks it the same way.
 
-A project has **one open revision at a time**. If somebody opened one after you loaded the page, your
-opening is refused and the screen offers to reload — you see theirs rather than opening a second.
+A project has **one open revision per template**. If somebody opened one after you loaded the page,
+your opening is refused and the screen offers to reload — you see theirs rather than opening a second.
+Another template opens beside it: see [Several templates on one project](#several-templates).
 
 ## 2. Answer the lines
 
@@ -594,6 +595,75 @@ bindings to copy.
 
 A measurement that passes is evidence for a line, not its answer. A person still answers *yes*, and
 where the rule does not cover the whole requirement, the comment says what else was checked.
+
+## Several templates on one project {#several-templates}
+
+A project may answer several templates side by side — an ASVS level and your own release checklist,
+say. Each template has **its own open revision**; revisions are still numbered per project. When more
+than one is open, the page lists them under **Open checklists**, each with **Show**. **Open another
+template** offers the published versions of the templates the project does not hold yet.
+
+Opening a template for the first time may **carry the answers** of another one the project holds
+(**Carry the answers of**): moving from ASVS level 1 to level 2, the lines the two share by their ASVS
+identifier come across — as they were where the requirement's text is the same, **to confirm** where it
+changed — the others unanswered. The other template's revision
+stays as it is, open or signed off. Only a template's first revision opens this way; later ones move
+from their own template's previous revision as before.
+
+## A model's suggestions {#a-models-suggestions}
+
+Most of ASVS is read in the code, not measured. A model can read excerpts of the project's code and
+**suggest** an answer, with the lines it rests on. **A suggestion is never an answer**: it is shown
+apart, under its line, marked *Model's suggestion — not an answer*; it counts for nothing in the
+progress, the submission or the sign-off until a person writes an answer from it — and that answer is
+the person's, as if typed.
+
+It is **off by default**. A platform governor switches it on
+([`checklist_ai_suggestions`](../administration/settings.md#security-checklists)) with a model
+provider and its integration. It sends source code to that provider.
+
+1. **Read source excerpts.** In the **A model's suggestions** panel, **Read source excerpts at the
+   next scans** asks the project's scans to collect, for each ASVS chapter, short excerpts of the
+   files that bear on it (bounded: 64 KiB a chapter, 512 KiB a scan). They are sealed with the scan;
+   only each repository's newest are kept. A scan never fails for them.
+2. **Ask the model** about the chapters you choose. Each chapter is one request to the model, at a
+   fixed temperature and seed, with a prompt whose version (its SHA-256) is recorded. A chapter
+   with no excerpt is not sent. The run goes on in the background; one runs per project at a time.
+3. **Read each suggestion.** It says *yes*, *no*, *not applicable* or *cannot tell*, why, and quotes
+   the code: a quote is kept only if it appears, as quoted, in the lines it names of the excerpt sent.
+   A *yes* or *no* whose quotes were all dropped is **unsupported**, and so is every *not
+   applicable* — an absence cannot be quoted.
+4. **Decide.** **Answer as suggested** writes the model's value and reason as your answer, in one
+   click — only for a supported *yes* or *no*. **Write an answer from it** opens the answer form
+   filled in; change anything. An unsupported suggestion is never taken as it is: write your own
+   reason. **Dismiss** sets it aside, attributed to you.
+
+A model that fails, times out or answers something that cannot be read gives that chapter **no
+suggestion**, and the request says it failed — never an empty chapter. **Download what was sent and
+answered** gives the exchange, signed, to whoever reads the whole project.
+
+The signed document says, for each answer written from a suggestion, which model and prompt it came
+from, whether you kept it as suggested or edited it, and the digest of the exchange — on that line only.
+Exchanges behind an answer of a signed-off revision are kept with it; the others go after
+[`checklist_suggestion_retention_days`](../administration/settings.md#security-checklists).
+
+## Progress across revisions {#progress}
+
+**Show the progress** lists the template's revisions, oldest first, chapter by chapter: the lines,
+how many are *yes*, *no* and *not applicable* — each split into a person's answers, Vectispire's
+measured ones and those written from a model's suggestion —, the lines unanswered, and how people
+stood to the suggestions (kept, reworded, answered otherwise). Between two revisions it lists what
+changed: a **regression** (*yes* became *no*), an improvement, a line newly *not applicable*, and a
+line whose text changed between versions — never counted as a regression.
+
+## The evidence bundle {#evidence-bundle}
+
+**Download the evidence bundle** gives one archive for the revision shown: the document as it was
+signed (the draft's, unsigned, before), every proof's file under its SHA-256, the links and the
+withdrawn proofs, the measurements of the submission and the sign-off, and a `manifest.json` naming
+each file by size and SHA-256, signed by the platform's key (`manifest.json.sig`, checked like the
+document's). **…with the model exchanges** adds the exchanges behind the revision's suggestions — source
+code: only for a reader of the whole project.
 
 ## Related
 
