@@ -160,8 +160,10 @@ holder of `VECTISPIRE_METRICS_SCRAPE_TOKEN[_FILE]`, sent as a bearer token, can 
 variable nobody can: the answer is the 401 of any route without a credential. It is never shed. Labels are route templates, never raw paths. Gauges worth
 looking at in an incident: `vectispire_scans_queued` and `vectispire_scans_running` (the queue), `vectispire_agents_known`, `…_enabled` and `…_online`
 (the agents), `vectispire_db_pool_open_connections`, `…_idle_connections` and `…_max_connections` (the pool), `vectispire_http_requests_in_flight` against
-`vectispire_http_max_in_flight` (the shedding bound), `vectispire_http_requests_total` by status and `vectispire_http_request_duration_seconds`
-(latencies). A scan queue that grows while `agents_online` is 0 is [sheet 4.6](#46-an-agent-that-claims-nothing).
+`vectispire_http_max_in_flight` (the shedding bound), `vectispire_http_requests_shed_total` by `class` (`general`, `sign_in`,
+`agent_poll`: the refusals of [section 3](#3-a-503-and-load-shedding)), `vectispire_agent_polls_waiting` and
+`vectispire_agent_poll_checks_skipped_total` (the agents' long polls, which hold no permit while they wait),
+`vectispire_http_requests_total` by status and `vectispire_http_request_duration_seconds` (latencies). A scan queue that grows while `agents_online` is 0 is [sheet 4.6](#46-an-agent-that-claims-nothing).
 
 ```bash
 curl -s -H "Authorization: Bearer $(cat /path/to/scrape-token)" http://localhost:3180/actuator/prometheus | grep -E '^vectispire_(scans|agents|db_pool)'
@@ -174,7 +176,7 @@ A `503` from the control plane is one of five things. The body is `application/p
 
 | `detail` | Cause | `Retry-After` | Source |
 |---|---|---|---|
-| `The service is at capacity. Try again in a moment.` | **Load shedding**: `VECTISPIRE_MAX_CONCURRENT_REQUESTS` requests (default **1024**) are already in flight | 1 s | `pipeline.rs` (`shed`) |
+| `The service is at capacity. Try again in a moment.` | **Load shedding**: `VECTISPIRE_MAX_CONCURRENT_REQUESTS` requests (default **four per pool connection**, 64 for the default pool of 16) are already in flight — or, on a sign-in route, the sign-in's own bound (an eighth of that, at least 4) is full | 1 s | `pipeline.rs` (`shed`) |
 | `The service is busy. Try again in a few seconds.` | the database pool (`VECTISPIRE_DB_POOL_SIZE`, 16 by default) had no free connection | 5 s | `error.rs` (`Busy::PoolExhausted`) |
 | `The request needed longer than the database allows one statement, and was stopped.` | a statement ran past `VECTISPIRE_DB_STATEMENT_TIMEOUT` (default: the request deadline; `0` none) | none | `error.rs`, `config.rs` |
 | `The request took longer than 60 seconds and was stopped.` (or `… its answer was abandoned; the change it asked for may still complete. Check before repeating it.`) | the **deadline**: `VECTISPIRE_REQUEST_TIMEOUT` (default 60 s), or `VECTISPIRE_LONG_REQUEST_TIMEOUT` (default 600 s) on the long routes — documents, exports, uploads | none | `pipeline.rs` (`deadline`, `LONG_ROUTES`) |
@@ -185,11 +187,31 @@ Also a 503, from other causes: `antivirus-unavailable` ([ClamAV](#42-clamav-abse
 
 **How shedding works** (`pipeline.rs`). Every request takes a permit before its route. When none is left, the answer is the
 503 above *at once* — there is no queue, because a queue that grows ends with every request timing out.
-The three probes are never shed: an overloaded instance still says it is alive. A request that
+**The bound follows the pool**: unset, `VECTISPIRE_MAX_CONCURRENT_REQUESTS` is four times `VECTISPIRE_DB_POOL_SIZE`. A request holds
+its connection for part of its life only, so a few per connection keep the pool busy; more only queue for a connection, and pay
+the pool's ten-second acquire wait before their 503. Until 2.0.0 the bound was a constant 1,024 over a pool of 16: under
+saturation the load test held 356 requests in flight, every list took 10 to 17 s, and not one request was shed
+([`LOAD_TEST_RUST.md`](LOAD_TEST_RUST.md) §3.4). Four classes (`pipeline::admission_of`):
+
+- the three probes and the metrics are never shed: an overloaded instance still says it is alive;
+- **the sign-in** (`/api/v1/auth/login`, `…/methods`, `…/mfa/verify`, `…/session/exchange`, single sign-on's start and
+  callback) has a bound of its own, an eighth of the general one and at least 4: a saturated instance still lets people
+  sign in, and a flood of sign-ins — each a password derivation — cannot take it;
+- **the agent's long poll** (`GET /api/v1/agent/jobs`) is admitted to *wait*, not to work: it holds a permit of the
+  agents' own bound (an eighth of the general one, at least 4) only while it looks at the queue, a second apart, and none
+  while it waits. A look that bound refuses — the first included — is skipped and counted
+  (`vectispire_agent_poll_checks_skipped_total`), not answered 503: the poll waits on and ends 204 as an empty queue's
+  would. A poll is refused on arrival only past 16 waiting polls per general permit (1,024 by default,
+  `vectispire_agent_polls_max_waiting`). Fifty idle agents used to hold fifty general permits for thirty seconds each, and
+  people saturating the interface kept the agents from the queue;
+- everything else shares the general bound.
+
+A request that
 may change something (any method but `GET`, `HEAD`, `OPTIONS`, `TRACE`) runs in a task of its own and **keeps its
 permit until the work ends**, not until its answer is sent — so a client that posts and disconnects over and over
 fills the bound with abandoned changes and is shed like any other. A shed request writes
-`a request was shed: the instance is at its limit` (warn, with `limit`).
+`a request was shed: the instance is at its limit` (warn, with `limit` and `class`) and counts in
+`vectispire_http_requests_shed_total{class=…}`.
 
 **Confirm** which one it is:
 
@@ -205,9 +227,18 @@ Every answered request logs `answered` with `status` and `latency_ms` on its spa
 **Remedy.**
 
 - *At capacity, persistently*: something holds the permits. Look at `latency_ms` of the slow routes: a client
-  that exports in a loop, an agent fleet polling (a claim holds a connection-less wait of up to 30 s and a permit),
-  or a slow database. Raise `VECTISPIRE_MAX_CONCURRENT_REQUESTS` only after finding the cause — shedding is what keeps
-  the instance answering. A burst that clears is shedding working as designed; clients retry after `Retry-After`.
+  that exports in a loop, or a slow database. Waiting agents are not it — they hold no permit while they wait
+  (`vectispire_agent_polls_waiting` counts them apart). Raise the pool with the database's headroom, and the bound follows
+  it; set `VECTISPIRE_MAX_CONCURRENT_REQUESTS` yourself only after finding the cause, and keep it within a few times the
+  pool — a bound far above it queues requests for a connection instead of refusing them, which is the latency this
+  shedding exists to prevent. A burst that clears is shedding working as designed; clients retry after `Retry-After`.
+- *Skipped looks climbing* (`vectispire_agent_poll_checks_skipped_total`): the agents look faster than the instance
+  serves their claims — the database pool is saturated (`…_idle_connections` at 0). Work is handed out late, not lost; the
+  fix is the pool's or the database's, as for *pool exhausted* below. `class="agent_poll"` refusals mean more than the
+  cap of polls at once: a client opening polls in a loop with an agent's key — revoke the key.
+- *`class="sign_in"` refusals*: more people (or a script) signing in at once than an eighth of the bound. A burst at
+  nine o'clock clears in seconds; a steady count is a client looping on the sign-in — the sign-in throttle
+  (`VECTISPIRE_SECURITY_LOGIN_ATTEMPTS_PER_WINDOW`) answers 429 per account and address, this bound the rest.
 - *Pool exhausted*: the pool is `VECTISPIRE_DB_POOL_SIZE` (16 by default, 1 to 1000; `config.rs`). A database that is slow holds connections,
   so fix the database first ([sheet 4.3](#43-database-unreachable-or-migrations-failing)); raise the size only if the database has headroom for more
   connections. `vectispire_db_pool_open_connections`, `…_idle_connections` and `…_max_connections` show it ([metrics](#metrics)).

@@ -196,11 +196,12 @@ impl Config {
             _ => None,
         };
 
-        let pipeline = pipeline_settings(env)?;
+        let database_connections = pool_size(env)?;
+        let pipeline = pipeline_settings(env, database_connections)?;
         Ok(Self {
             listen: SocketAddr::from(([0, 0, 0, 0], port)),
             database_url,
-            database_connections: pool_size(env)?,
+            database_connections,
             database_statement_timeout: statement_timeout(env, pipeline.deadline)?,
             pipeline,
             keys,
@@ -409,14 +410,18 @@ fn positive(
 }
 
 /// The request pipeline's bounds: the deadline must exceed the agent's long poll, or every idle agent's claim
-/// would be answered 503; the long deadline is at least the standard one.
+/// would be answered 503; the long deadline is at least the standard one. The load bound follows the serving
+/// pool of `connections` unless `VECTISPIRE_MAX_CONCURRENT_REQUESTS` sets it
+/// ([`crate::pipeline::REQUESTS_PER_CONNECTION`]): a pool raised without the bound would otherwise be held to
+/// the old one, and a bound left far above the pool queues requests for a connection instead of refusing them.
 fn pipeline_settings(
     env: &dyn Fn(&str) -> Option<String>,
+    connections: u32,
 ) -> Result<crate::pipeline::PipelineSettings, ConfigError> {
     const DEADLINE: &str = "VECTISPIRE_REQUEST_TIMEOUT";
     const LONG: &str = "VECTISPIRE_LONG_REQUEST_TIMEOUT";
     const IN_FLIGHT: &str = "VECTISPIRE_MAX_CONCURRENT_REQUESTS";
-    let defaults = crate::pipeline::PipelineSettings::default();
+    let defaults = crate::pipeline::PipelineSettings::for_pool(connections);
     let deadline = spring_duration(env, DEADLINE)?
         .map(|d| positive(DEADLINE, d))
         .transpose()?
@@ -1247,7 +1252,7 @@ mod tests {
                     .map(|(_, v)| (*v).to_owned())
             }
         };
-        let defaults = super::pipeline_settings(&read(&[])).ok();
+        let defaults = super::pipeline_settings(&read(&[]), super::DEFAULT_POOL_SIZE).ok();
         assert_eq!(defaults, Some(crate::pipeline::PipelineSettings::default()));
         // Unset, the request deadline: a statement does not outlive the answer it was for.
         let minute = Duration::from_secs(60);
@@ -1270,24 +1275,60 @@ mod tests {
             Some(Some(Duration::from_secs(90)))
         );
         // A deadline the agents' long poll would exceed stops the start.
-        assert!(super::pipeline_settings(&read(&[("VECTISPIRE_REQUEST_TIMEOUT", "30s")])).is_err());
-        assert!(super::pipeline_settings(&read(&[("VECTISPIRE_REQUEST_TIMEOUT", "31s")])).is_ok());
         assert!(
-            super::pipeline_settings(&read(&[
-                ("VECTISPIRE_REQUEST_TIMEOUT", "2m"),
-                ("VECTISPIRE_LONG_REQUEST_TIMEOUT", "1m")
-            ]))
+            super::pipeline_settings(
+                &read(&[("VECTISPIRE_REQUEST_TIMEOUT", "30s")]),
+                super::DEFAULT_POOL_SIZE
+            )
             .is_err()
         );
         assert!(
-            super::pipeline_settings(&read(&[("VECTISPIRE_MAX_CONCURRENT_REQUESTS", "0")]))
-                .is_err()
+            super::pipeline_settings(
+                &read(&[("VECTISPIRE_REQUEST_TIMEOUT", "31s")]),
+                super::DEFAULT_POOL_SIZE
+            )
+            .is_ok()
+        );
+        assert!(
+            super::pipeline_settings(
+                &read(&[
+                    ("VECTISPIRE_REQUEST_TIMEOUT", "2m"),
+                    ("VECTISPIRE_LONG_REQUEST_TIMEOUT", "1m")
+                ]),
+                super::DEFAULT_POOL_SIZE
+            )
+            .is_err()
+        );
+        assert!(
+            super::pipeline_settings(
+                &read(&[("VECTISPIRE_MAX_CONCURRENT_REQUESTS", "0")]),
+                super::DEFAULT_POOL_SIZE
+            )
+            .is_err()
         );
         assert_eq!(
-            super::pipeline_settings(&read(&[("VECTISPIRE_MAX_CONCURRENT_REQUESTS", "64")]))
-                .map(|s| s.max_in_flight)
-                .ok(),
+            super::pipeline_settings(
+                &read(&[("VECTISPIRE_MAX_CONCURRENT_REQUESTS", "64")]),
+                super::DEFAULT_POOL_SIZE
+            )
+            .map(|s| s.max_in_flight)
+            .ok(),
             Some(64)
+        );
+        // Unset, the bound follows the pool: four requests a connection, so that a pool raised is used and a
+        // bound far above the pool cannot queue requests for a connection instead of refusing them.
+        let bound = |vars: &'static [(&'static str, &'static str)], pool| {
+            super::pipeline_settings(&read(vars), pool)
+                .map(|s| s.max_in_flight)
+                .ok()
+        };
+        assert_eq!(bound(&[], super::DEFAULT_POOL_SIZE), Some(64));
+        assert_eq!(bound(&[], 40), Some(160));
+        assert_eq!(bound(&[], 1), Some(4));
+        // Set, it is the operator's, whatever the pool.
+        assert_eq!(
+            bound(&[("VECTISPIRE_MAX_CONCURRENT_REQUESTS", "300")], 16),
+            Some(300)
         );
     }
 
@@ -1750,7 +1791,7 @@ mod tests {
             "mysql://v:p%40ss%3Aw%2Frd@db:3306/vectispire?ssl-mode=DISABLED"
         );
         assert_eq!(c.listen.port(), 3180);
-        assert_eq!(c.database_connections, DEFAULT_POOL_SIZE);
+        assert_eq!(c.database_connections, super::DEFAULT_POOL_SIZE);
     }
 
     /// `VECTISPIRE_DB_URL` is required: no `localhost:3306` the container never has.

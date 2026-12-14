@@ -343,7 +343,15 @@ exacts de PwC**, qui disent par où commencer.
       attente longue, temps de réponse cibles écrits. — harnais `vectispire-rust/load/` (SQL + k6, rejouable,
       hors CI) ; cibles et mesures `docs/{en,fr}/LOAD_TEST_RUST*` ; corrigés : tri du backlog indexé (V7
       `severity_rank`), rescorage EPSS par page, violations du tableau de bord bornées ; restent : total des
-      listes filtrées, postures recalculées à chaque accueil, délestage trop tardif et attente d'agent comptée.
+      listes filtrées, postures recalculées à chaque accueil.
+- [x] Délestage trop tardif et attente d'agent comptée (13/12/2026) : la borne suit le pool (4 requêtes par
+      connexion, 64 par défaut au lieu de 1 024), la connexion a sa borne propre (un huitième, au moins 4), l'attente
+      longue de l'agent aussi, tenue seulement pendant qu'elle regarde la file : aucun jeton pendant l'attente, un
+      regard refusé est sauté (pas de 503), 1 024 attentes au plus ;
+      `vectispire_http_requests_shed_total{class}`, `vectispire_agent_polls_waiting`,
+      `vectispire_agent_poll_checks_skipped_total`. — `pipeline::admission_of`, `pipeline::Hold` ; tests unitaires,
+      `tests/http.rs` (saturation : 503 `Retry-After`, connexion et sonde servies, agents en attente non comptés,
+      retour à la normale) ; mesures avant/après `docs/{en,fr}/LOAD_TEST_RUST*` §3.4.
 - [x] Accessibilité au-delà des contrastes : navigation au clavier et lecteur d'écran vérifiés (axe-core
       dans le job navigateur), objectif WCAG 2.1 AA. — `scripts/test-browser.sh` dans le job `browser` : axe-core
       (WCAG 2.0/2.1 A et AA) sur quinze écrans, la seconde étape de connexion et un dialogue, clair et sombre,

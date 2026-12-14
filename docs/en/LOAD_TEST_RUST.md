@@ -2,7 +2,7 @@
 
 What the Rust control plane promises under load — **response-time targets per route** — what it was
 measured to do on MySQL 9.4 on 12/12/2026, and what the measurement found: a missing index, a write done
-row by row, an unbounded page, and a load shedding that comes too late. The harness that replays it is
+row by row, an unbounded page, and a load shedding that came too late (fixed 13/12/2026, §3.4). The harness that replays it is
 [`vectispire-rust/load/`](../../vectispire-rust/load/README.md).
 
 > **The figures come from a shared machine.** An Apple M4 (10 cores) running OrbStack, with other work —
@@ -49,6 +49,7 @@ three fixes of §3. A target is met when both its p50 and its p95 are.
 | `issues-complete.csv` at 50,000 | 1,000 / 2,000 | 821 / 1,195 | **647 / 935** | met |
 | `GET /agent/jobs?wait=30`, 50 at once | answered by 31.5 s, no error | 30,833 / 31,371 | **30,534 / 31,065**, 0 error | met |
 | any route at nominal load | no 503 | none | none | met |
+| saturation (300 users, no think time) | past the bound, 503 at once; the agents and the sign-in still served | no 503, lists 10–17 s | **503 for 95 %, lists served at 2–3 s, 0 agent poll refused** (§3.4) | met |
 
 The targets are written for this estate and this load — a large installation's backlog, a team at work —
 on hardware given to the instance. The exports carry a long deadline (`VECTISPIRE_LONG_REQUEST_TIMEOUT`,
@@ -105,6 +106,57 @@ what is left is 299 failing targets of ten violations each (§4.2). The contract
 `violationCount` (an added member, not a break for a client). Held by `posture::dashboard::tests` and
 `tests/render_posture.rs`.
 
+### 3.4 The load shedding came too late — and counted an idle agent as load
+
+**What was measured on 2.0.0.** The bound was 1,024 requests in flight; the pool has 16 connections. Under
+saturation (300 users with no think time, 50 agents, 6 exporters, 60 s): **356 requests in flight, no idle
+connection, every list 10 to 17 s, complete CSV 55 s, and not one 503**. The bound was never reached; the
+requests waited for a connection instead of being refused at once, which is what the shedding is for. Lowered to
+64 by hand, the saturation was shed — **but 49 % of the agents' polls were refused too**: a long poll held its
+permit for the 30 seconds it waited, so 50 idle agents occupied 50 permits of 64 and were shed with the people.
+
+**Fix** (`pipeline::admission_of`, `pipeline::Hold`):
+
+- the general bound follows the pool: unset, `VECTISPIRE_MAX_CONCURRENT_REQUESTS` is **four requests per pool
+  connection** (64 for the default pool of 16);
+- the sign-in has a bound of its own (an eighth of the general one, at least 4), so a saturated instance still lets
+  people sign in, and a flood of sign-ins cannot take it;
+- the agent's long poll holds **no permit while it waits**, and one of the agents' own bound (an eighth, at least 4)
+  only while it looks at the queue. A look waits its turn for a permit for up to its one-second interval and is
+  then skipped, never answered 503; a poll is refused on arrival only past 16 waiting polls per general permit
+  (1,024). Two intermediate versions were measured and corrected on the way: holding the general bound for the
+  looks still refused **83 %** of the polls arriving during the saturation (their looks queued behind the people's
+  in the pool); and trying a look once against the agents' bound skipped **4,384** looks in three minutes at a
+  *nominal* load, the fifty agents looking at the same instant every second;
+- every refusal counts in `vectispire_http_requests_shed_total{class="general"|"sign_in"|"agent_poll"}`;
+  `vectispire_agent_polls_waiting` and `vectispire_agent_poll_checks_skipped_total` say what the agents do.
+
+**After**, 14/12/2026, same estate, same machine. The harness now separates the requests **served** (2xx) from
+the ones **refused** (503) — under saturation the per-route figures mix the two.
+
+| Saturation, 60 s | 2.0.0 (bound 1,024) | After, default bound 64 | Bound set to 32 |
+|---|---|---|---|
+| Lists served, p50 / p95 | 10–17 s (none refused) | **2.0–2.9 s / 2.7–4.8 s** | 1.2–1.8 s / 1.8–2.6 s |
+| Issue detail served, p50 / p95 | — | 1.6 / 2.0 s | 0.8 / 1.4 s |
+| Complete CSV served | 55 s | 13–15 s (9 served) | 8.6–9.4 s (8 served) |
+| Answered 503 | 0 | 35,271 (95 % of the people's requests) | 66,912 (98 %) |
+| A 503, measured by the client | — | p50 398 ms, p95 748 ms | p50 216 ms, p95 499 ms |
+| Agents' polls refused | 49 % (at a bound of 64) | **0** of 100 | 0 of 100 |
+| Agents' looks skipped | — | 517 | 2,089 (before the wait for a turn) |
+| Sign-ins refused | — | 0 | 0 |
+
+At the **nominal** load of §1 (three minutes), the fix changes nothing a person sees: **no 503, no look skipped**,
+every route as in §2 — the first page 34 / 291 ms, a filter 121–237 / 337–459 ms, the dashboard 210 / 858 ms
+(§4.2), the complete CSV 626 / 958 ms.
+
+What the figures say, and what they do not. The served requests still take seconds under saturation: the pool's
+sixteen connections are all busy, and a request admitted waits for one behind at most three others — the bound
+shortens the queue, it cannot make the database faster. The 503s take 200 to 750 ms **at the client**: the server
+answers them without touching the database, but k6's 300 users and OrbStack's port forwarding share the machine
+(the health probe took 130–290 ms from the host during the same run). Two per connection (32) serves faster and
+refuses more; four was kept as the default so that a burst of a few people opening screens of several requests each
+is not refused at a nominal load — an operator who prefers latency to admission sets the variable.
+
 ## 4. What remains — listed, not fixed
 
 ### 4.1 The count of a filtered list reads the whole open backlog
@@ -126,22 +178,7 @@ scan or a triage does. A verdict kept per target and recomputed when its backlog
 handful of indexed reads. The failing targets are not bounded either: 299 here, 490 KB with ten violations
 each — the home page could carry the worst few and count the rest, as it now does for the violations.
 
-### 4.3 The load shedding comes too late — and counts an idle agent as load
-
-The bound is 1,024 requests in flight; the pool has 16 connections. Under saturation (300 users with no
-think time, 50 agents, 6 exporters, 60 s): **356 requests in flight, no idle connection, every list 10 to
-17 s, complete CSV 55 s, and not one 503**. The bound is never reached; the requests wait for a connection
-instead of being refused at once, which is what the shedding is for.
-
-Lowered to 64 (`VECTISPIRE_MAX_CONCURRENT_REQUESTS=64`), the same saturation is shed as intended — 124,019
-answers 503 in about 100 ms, the requests served stay fast — **but 49 % of the agents' polls are refused
-too**: a long poll holds its permit for the 30 seconds it waits, so 50 idle agents occupy 50 of 64 permits
-and are shed with the people. Two changes, to decide together: the long poll's wait should not hold a load
-permit (only its checks of the queue should), and the default bound should follow the pool (a few times
-`VECTISPIRE_DB_POOL_SIZE`) rather than be a constant sixty times larger. Until then, an operator sizing an
-instance for many agents should raise the pool before lowering the bound.
-
-### 4.4 Smaller things
+### 4.3 Smaller things
 
 - **A rare filter walks a long stretch of the index.** KEV (1.5 % of vulnerabilities) reads 43,749 index
   entries to find 50 (38 ms alone); a deep page at offset 45,000 reads 45,050 (36 ms). Acceptable here;

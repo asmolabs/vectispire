@@ -13,10 +13,12 @@
 //   as CSV, the complete CSV and SARIF, one after the other.
 //
 // Each request is tagged with its route; the summary prints p50, p95, p99, the count and the failure rate per
-// route, and the 503s the shedding answered.
+// route, and the 503s the shedding answered. Under saturation those figures mix the requests served with the ones
+// refused, so it prints besides the latency of the served alone (`served_ms`, 2xx) per route, and of the refusals
+// (`shed_ms`, 503): what the shedding is judged on is that the first stay fast and the second come at once.
 import http from 'k6/http';
 import { check, sleep } from 'k6';
-import { Counter } from 'k6/metrics';
+import { Counter, Trend } from 'k6/metrics';
 
 const P = JSON.parse(open(__ENV.PREPARED || '/load/.state/prepared.json'));
 const BASE = __ENV.BASE || 'http://host.docker.internal:3291';
@@ -29,6 +31,16 @@ const THINK = parseFloat(__ENV.THINK || '1');
 
 const shed = new Counter('shed_503');
 const failures = new Counter('route_errors');
+const served = new Trend('served_ms', true);
+const refused = new Trend('shed_ms', true);
+
+function timed(r, route) {
+  if (r.status >= 200 && r.status < 300) served.add(r.timings.duration, { route });
+  if (r.status === 503) {
+    shed.add(1, { route });
+    refused.add(r.timings.duration);
+  }
+}
 
 export const ROUTES = [
   'issues_first_page', 'issues_severity', 'issues_open_critical', 'issues_type_triage', 'issues_kev',
@@ -59,7 +71,9 @@ for (const route of ROUTES) {
   // the targets are judged in the report, against the figures, not by a run that fails.
   thresholds[`http_req_duration{route:${route}}`] = ['max>=0'];
   thresholds[`http_req_failed{route:${route}}`] = ['rate>=0'];
+  thresholds[`served_ms{route:${route}}`] = ['max>=0'];
 }
+thresholds.shed_ms = ['max>=0'];
 export const options = {
   scenarios,
   thresholds,
@@ -77,7 +91,7 @@ export function setup() {
 function get(token, path, route, extra) {
   const params = Object.assign({ headers: { Authorization: `Bearer ${token}` }, tags: { route }, timeout: '120s' }, extra || {});
   const r = http.get(`${BASE}${path}`, params);
-  if (r.status === 503) shed.add(1, { route });
+  timed(r, route);
   if (!check(r, { [`${route} 2xx`]: (x) => x.status >= 200 && x.status < 300 })) failures.add(1, { route });
   return r;
 }
@@ -92,7 +106,7 @@ export function agent() {
   const r = http.get(`${BASE}/api/v1/agent/jobs?wait=30`, {
     headers: { Authorization: `Bearer ${key}` }, tags: { route: 'agent_poll' }, timeout: '60s',
   });
-  if (r.status === 503) shed.add(1, { route: 'agent_poll' });
+  timed(r, 'agent_poll');
   if (!check(r, { 'agent_poll 204/200': (x) => x.status === 204 || x.status === 200 })) {
     failures.add(1, { route: 'agent_poll' });
     sleep(5); // as the agent backs off
@@ -148,15 +162,18 @@ export function handleSummary(data) {
   const rows = [];
   const pad = (s, n) => (s + ' '.repeat(n)).slice(0, n);
   const num = (v) => (v === undefined ? '-' : v.toFixed(0));
-  rows.push(`${pad('route', 28)} ${pad('p50 ms', 9)} ${pad('p95 ms', 9)} ${pad('p99 ms', 9)} ${pad('max ms', 9)} ${pad('count', 7)} failed`);
+  rows.push(`${pad('route', 28)} ${pad('p50 ms', 9)} ${pad('p95 ms', 9)} ${pad('p99 ms', 9)} ${pad('max ms', 9)} ${pad('count', 7)} ${pad('failed', 8)} | served: ${pad('p50', 7)} ${pad('p95', 7)} count`);
   for (const route of ROUTES) {
     const d = data.metrics[`http_req_duration{route:${route}}`];
     const f = data.metrics[`http_req_failed{route:${route}}`];
+    const v = data.metrics[`served_ms{route:${route}}`];
     if (!d || !d.values.count) continue;
-    rows.push(`${pad(route, 28)} ${pad(num(d.values['p(50)']), 9)} ${pad(num(d.values['p(95)']), 9)} ${pad(num(d.values['p(99)']), 9)} ${pad(num(d.values.max), 9)} ${pad(String(d.values.count), 7)} ${f ? (100 * f.values.rate).toFixed(1) + ' %' : '-'}`);
+    const ok = v && v.values.count ? `${pad(num(v.values['p(50)']), 7)} ${pad(num(v.values['p(95)']), 7)} ${v.values.count}` : '-';
+    rows.push(`${pad(route, 28)} ${pad(num(d.values['p(50)']), 9)} ${pad(num(d.values['p(95)']), 9)} ${pad(num(d.values['p(99)']), 9)} ${pad(num(d.values.max), 9)} ${pad(String(d.values.count), 7)} ${pad(f ? (100 * f.values.rate).toFixed(1) + ' %' : '-', 8)} | served: ${ok}`);
   }
   const s = data.metrics.shed_503;
-  rows.push(`503 shed: ${s ? s.values.count : 0}`);
+  const t = data.metrics.shed_ms;
+  rows.push(`503 shed: ${s ? s.values.count : 0}` + (t && t.values.count ? `, answered in p50 ${num(t.values['p(50)'])} ms, p95 ${num(t.values['p(95)'])} ms` : ''));
   const text = rows.join('\n') + '\n';
   const out = { stdout: text };
   if (__ENV.SUMMARY_FILE) out[__ENV.SUMMARY_FILE] = JSON.stringify(data, null, 1);
