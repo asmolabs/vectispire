@@ -303,11 +303,29 @@ exacts de PwC**, qui disent par où commencer.
       de chaque cible en attendant le rapport du §2 (point d'accroche `COVERAGE_LAST_SCAN`).
 
 **5. La confiance dans l'outil lui-même**
-- [ ] Un test d'intrusion indépendant de Vectispire.
-- [ ] Le registre ASVS niveau 2 publié (déjà tenu : mécanisme et test pour chaque exigence).
-- [ ] Le SBOM de Vectispire et ses images signées (cosign), vérifiables par l'auditeur.
-- [ ] Une fiche « description du contrôle » (fr, en) : ce que l'outil garantit, ses limites connues, sa
-      correspondance avec ISO 27001 (A.8.8, A.8.28), NIS2 et DORA.
+- [ ] Un test d'intrusion indépendant de Vectispire. **Reste ouvert** : il demande un cabinet extérieur ; la fiche
+      de contrôle et le guide de l'auditeur disent qu'il n'a pas encore été réalisé.
+- [x] Le registre ASVS niveau 2 publié (déjà tenu : mécanisme et test pour chaque exigence). — Fait le 14/12/2026 :
+      `docs-site/reference/asvs-register{,.fr}.md` (nav *Référence*), le registre généré tel quel sous un en-tête
+      (version de l'ASVS et du produit, date du registre publié, lecture d'une ligne) ;
+      `scripts/check-asvs-published.py` échoue quand la copie et la source diffèrent (prouvé sur une différence
+      voulue de chaque côté), lancé par `docs-consistency` (`ci.yml`) et `checks` (`rust.yml`) ; `--write` republie.
+- [x] Le SBOM de Vectispire et ses images signées (cosign), vérifiables par l'auditeur. — Fait le 14/12/2026 :
+      section « Vérifier Vectispire lui-même » du guide de l'auditeur (fr, en) — identité et émetteur, digest pris
+      de ce qui tourne, `cosign verify`, `cosign verify-attestation --type cyclonedx` et lecture du SBOM,
+      `gh attestation verify` de la provenance SLSA, `cosign verify-blob` des binaires et des SBOM. Trois écarts de
+      `release-rust.yml` corrigés : le SBOM syft d'une image ne liste pas les crates Rust (pas de cargo-auditable),
+      donc les SBOM cargo-cyclonedx des quatre binaires sont maintenant joints et signés ; l'attestation SBOM est
+      relue par `cosign verify-attestation` avant publication ; la provenance de `vectispire-verify` est vérifiée
+      comme les deux autres binaires. Le guide nommait le binaire `linux-amd64` : c'est `linux-x86_64`
+      (`uname -m`). **Jamais exécuté** (rien n'est poussé).
+- [x] Une fiche « description du contrôle » (fr, en) : ce que l'outil garantit, ses limites connues, sa
+      correspondance avec ISO 27001 (A.8.8, A.8.28), NIS2 et DORA. — Fait le 14/12/2026 :
+      `docs-site/guide/control-description{,.fr}.md` (nav *Guide*) — périmètre, barrière verte, absent / vide,
+      quatre yeux et règles permanentes, chaîne d'audit et ancrage, preuves et vérificateur hors ligne, limites
+      connues (angles morts des scanners, précision non mesurée, pas de révocation, ce qui dépend de la
+      configuration, compteurs par processus), correspondance ISO 27001 (A.8.8, A.8.28, A.8.29, A.8.25, A.8.9,
+      A.5.21, A.5.17, A.8.15), NIS2 art. 21 §2 d, e, f, DORA art. 8, 9, 24–25, 28 et RTS 2024/1774 art. 10.
 
 **Ordre recommandé** : 1 et 2 d'abord (ils répondent directement à la défiance), puis H, F et G qui portent
 3 et 4, enfin le vérificateur hors ligne et la fiche de contrôle.

@@ -131,6 +131,7 @@ plugins:
             Attestation: Attestation
             Security checklists: Checklists de sécurité
             Exports: Exports
+            Control description: Description du contrôle
             "Auditor's guide": "Guide de l'auditeur"
             Integrations: Intégrations
             CI policy gate: Barrière CI
@@ -161,6 +162,7 @@ plugins:
             Reference: Référence
             Configuration: Configuration
             API errors: Erreurs de l'API
+            ASVS level 2 register: Registre ASVS niveau 2
             FAQ: FAQ
             Release notes: Notes de version
 
@@ -218,6 +220,7 @@ nav:
       - Attestation: guide/attestation.md
       - Security checklists: guide/security-checklists.md
       - Exports: guide/exports.md
+      - Control description: guide/control-description.md
       - "Auditor's guide": guide/auditors.md
   - Integrations:
       - CI policy gate: integrations/ci-gate.md
@@ -249,5 +252,6 @@ nav:
   - Reference:
       - Configuration: reference/configuration.md
       - API errors: reference/errors.md
+      - ASVS level 2 register: reference/asvs-register.md
       - FAQ: reference/faq.md
       - Release notes: reference/release-notes.md

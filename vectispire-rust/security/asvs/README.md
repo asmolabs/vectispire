@@ -14,7 +14,13 @@ The register itself is generated, in two languages:
 ```bash
 python3 vectispire-rust/security/asvs/register.py          # after changing an input
 python3 vectispire-rust/security/asvs/register.py --check  # in the quality gate
+python3 scripts/check-asvs-published.py --write            # then republish the auditors' copy
 ```
+
+**The user-guide site publishes the register for auditors**, as `docs-site/reference/asvs-register{,.fr}.md`:
+the generated register unchanged under a header giving the ASVS version, the product version and the day
+the published register last changed. `scripts/check-asvs-published.py` (no argument) fails when the copy
+and the register differ; `docs-consistency` in `ci.yml` and `checks` in `rust.yml` run it.
 
 **A change that adds, removes or moves a control updates `assessment.py` in the same commit**, and a
 new test that proves a requirement is named as its proof. A new ASVS release is a new pair of JSON

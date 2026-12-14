@@ -169,6 +169,11 @@ jobs:
       # campaign no longer checks. The rule, and what it deliberately does not compare, is in the
       # script.
       - run: python3 scripts/check-db-pins.py
+      # **The ASVS register an auditor reads is the one the build checks.** The user-guide site carries a
+      # copy of `docs/architecture/security/*/ASVS_RUST.*.md`, where `register.py --check` holds every
+      # proof to a test that exists; a register re-assessed without republishing would leave the site
+      # telling an auditor last month's statuses. The copy is the source plus a dated header, byte for byte.
+      - run: python3 scripts/check-asvs-published.py
       # **The scripts we ship run in other people's pipelines**, where a defect is found by a
       # stranger's red build rather than by ours. The GitLab template runs the release's gate script
       # only at the digest it pins — edited apart, the next release ships a template that refuses to
