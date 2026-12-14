@@ -330,7 +330,7 @@ jobs:
       # fails here and is decided on — raise the number in the same change, with the reason in its message.
       - name: the module within its size budget
         env:
-          WASM_BUDGET_BYTES: '6940000' # 6,034,453 bytes on 10/12/2026 (dx 0.7.10, rustc 1.99.1), plus 15 %
+          WASM_BUDGET_BYTES: '8780000' # 7,634,920 bytes on 14/12/2026 (UI 2.0 and the screen parity), plus 15 %
         run: |
           out=target/dx/vectispire-ui/release/web/public
           modules=$(ls "$out"/assets/*.wasm | wc -l)
