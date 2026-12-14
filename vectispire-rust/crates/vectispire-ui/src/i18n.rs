@@ -40,6 +40,7 @@ macro_rules! words {
 }
 
 pub mod access;
+pub mod audit_operations;
 pub mod checklists;
 pub mod configuration;
 pub mod evidence;
@@ -710,6 +711,9 @@ words! {
         IssuesRemediationLoading => "Reading the remediation…", "Lecture de la remédiation…";
         IssuesRemediationFailed => "The remediation could not be read:", "La remédiation n'a pas pu être lue :";
         IssuesAllData => "All the data (JSON)", "Toutes les données (JSON)";
+        IssuesCopyJson => "Copy the JSON", "Copier le JSON";
+        IssuesJsonCopied => "The JSON is in the clipboard.", "Le JSON est dans le presse-papiers.";
+        IssuesJsonCopyRefused => "The browser refused the copy: select the block and copy it.", "Le navigateur a refusé la copie : sélectionnez le bloc et copiez-le.";
         ExportsOpen => "Export", "Exporter";
         ExportsAria => "Export the issues of {{name}}", "Exporter les issues de {{name}}";
         ExportsTitle => "Export the issues of {{name}}", "Exporter les issues de {{name}}";

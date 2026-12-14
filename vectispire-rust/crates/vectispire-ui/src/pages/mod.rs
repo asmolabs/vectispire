@@ -120,8 +120,8 @@ pub use gate_verdicts::{GateVerdicts, VerdictFigures, VerdictTable, refusal_rate
 pub use integrations::{IntegrationTable, Integrations};
 pub use issue_tickets::{IssueTickets, TicketLinkTable, TicketReference};
 pub use issues::{
-    IssueAction, IssueDetail, IssuePreview, IssueSheet, IssueTable, Issues, TriageDraft,
-    TriageForm, View, deadline_share,
+    IssueAction, IssueDetail, IssuePreview, IssueSheet, IssueTable, Issues, JsonCopied,
+    JsonCopyBar, TriageDraft, TriageForm, View, deadline_share,
 };
 pub use latest_sbom::{
     ImageSbomPanel, LatestSbomDialog, LatestSbomPanel, SbomLooking, SbomSave, SbomSource,

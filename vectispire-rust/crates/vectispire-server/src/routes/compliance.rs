@@ -285,10 +285,13 @@ async fn scope_view(state: &AppState, visible: &Visibility) -> ApiResult<ScopeVi
 }
 
 /// `GET /api/v1/compliance/scope`: the scope's statement, its coverage and its targets — those the
-/// caller sees.
+/// caller sees. **Governance readers only**, where Java serves any account and leaves the refusal to
+/// its interface's route guard: the scope says which of the estate's assets an ISMS certification
+/// covers and how many are left out, and an ordinary account had that answer by calling the route the
+/// menu hid from it. A permission withheld by the client alone is not withheld.
 pub async fn certified_scope(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount>,
+    caller: Caller<GovernanceReader>,
 ) -> ApiResult<Json<ScopeView>> {
     let visible = caller.allowance(&state).await?.visibility;
     Ok(Json(scope_view(&state, &visible).await?))

@@ -157,9 +157,10 @@ Demande du 11/12/2026, pas dans `develop`. Campagne verte sur les quatre serveur
 - [x] Tests (HTTP sur les quatre serveurs, rendu, domaine), mutations vérifiées, docs fr et en,
       `ARCHITECTURE.md`.
 - [ ] **Reste** : la sortie brute du scanner pour une issue — viendra avec le lot F (sortie brute par
-      exécution de scanner), l'extraction de l'enregistrement d'une issue étant à concevoir ensuite. Bouton
-      « copier » du JSON non fait (le bloc se sélectionne). Build navigateur complet et essai à la main de
-      l'écran non faits.
+      exécution de scanner), l'extraction de l'enregistrement d'une issue étant à concevoir ensuite. Build
+      navigateur complet et essai à la main de l'écran non faits.
+- [x] **Bouton « Copier le JSON »** sur la page d'une issue (13/12/2026) : le presse-papiers du navigateur, comme
+      les URL de webhook ; l'issue (copié ou refus) annoncée dans une région `aria-live` présente avant la copie.
 
 ## À décider
 

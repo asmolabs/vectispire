@@ -1,8 +1,15 @@
 //! `GET /api/v1/gate/verdicts` — the gate's register, newest first, within what the caller may see.
 //! **A CI/CD contract** (`@AcceptsApiKey(READ)`): Java's parameters (`limit`, 100 by default, brought
 //! within 1–500; `cursor`, an unreadable one read as the first page), names, `null`s and cursor format.
+//!
+//! **Governance readers only — and a read key acts with its owner's role.** Java serves the register to
+//! any account and hides it behind its interface's `governance-read` guard alone; the register is an
+//! assessment's evidence (every refusal, the policy that made it), so the server is where it is
+//! withheld. A pipeline's key reads it when its owner reads governance — a key held by an ordinary
+//! account is refused 403 like that account. The verdict a pipeline acts on is the answer to its own
+//! `POST /api/v1/gate`, which this does not touch.
 
-use crate::auth::{AnyAccount, Caller, ReadScope};
+use crate::auth::{Caller, GovernanceReader, ReadScope};
 use crate::error::ApiResult;
 use crate::extract::Params;
 use crate::state::AppState;
@@ -24,7 +31,7 @@ pub struct RegisterQuery {
 /// `GET /api/v1/gate/verdicts`.
 pub async fn register(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ReadScope>,
+    caller: Caller<GovernanceReader, ReadScope>,
     Params(query): Params<RegisterQuery>,
 ) -> ApiResult<Json<VerdictRegister>> {
     let limit =

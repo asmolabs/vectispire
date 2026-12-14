@@ -1,5 +1,6 @@
 //! The certified scope (Angular's `certified-scope`): what the management system's certification covers, and how
-//! much of it carries current evidence — read by every account, drawn by a security lead.
+//! much of it carries current evidence — read by the governance readers, drawn by a security lead. The menu offers it
+//! to those roles alone; anyone else reaching the address reads the server's 403 in the page's error line.
 //!
 //! **A tool measuring its own coverage always announces one hundred per cent.** Every other screen answers a
 //! question about the targets somebody registered; a scope is declared in a document, and the two are not the

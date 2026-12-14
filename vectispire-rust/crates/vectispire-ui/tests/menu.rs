@@ -152,18 +152,22 @@ fn the_search_offers_nothing_the_role_was_not_offered() {
     }
 }
 
-/// The certified scope and the gate's register are every account's on the server (`Caller<AnyAccount>`): offered
-/// to every role but the audit reader, whose whole menu is the trail.
+/// The certified scope and the gate's register are the governance readers' on the server
+/// (`Caller<GovernanceReader>`), as Angular's `governance-read` guard has them: offered to those roles alone —
+/// not to an ordinary account, a security champion or the audit reader.
 #[test]
-fn the_scope_and_the_register_are_offered_to_every_reading_account() {
+fn the_scope_and_the_register_are_offered_to_the_governance_readers() {
     for role in ROLES {
         let offered = routes(Some(role));
         for screen in [Route::CertifiedScope {}, Route::GateVerdicts {}] {
             assert_eq!(
                 offered.contains(&screen),
-                role != Role::AuditReader,
+                role.can_read_governance(),
                 "{screen} for {role:?}"
             );
         }
     }
+    let ordinary = routes(Some(Role::User));
+    assert!(!ordinary.contains(&Route::CertifiedScope {}));
+    assert!(!ordinary.contains(&Route::GateVerdicts {}));
 }

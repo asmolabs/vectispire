@@ -781,7 +781,7 @@ async fn the_statement_of_applicability_is_read_by_governance_and_written_by_a_s
     );
 }
 
-/// The certified scope: read by every account over what it sees, changed by a security lead — audited
+/// The certified scope: read by the governance readers, changed by a security lead — audited
 /// once per change — and dated against each target's newest scan. (The visibility check before a change
 /// is defence in depth: every role that may change the scope sees the whole estate, so only an absent
 /// target reaches its 404 through HTTP.)
@@ -860,13 +860,26 @@ async fn the_certified_scope_is_marked_by_a_security_lead_and_its_coverage_count
     );
     assert!(audited.contains(&format!("Repository {scanned} put in the certified scope")));
 
-    // A restricted reader counts what they see.
-    let (_, mine) = app.get("/api/v1/compliance/scope", &user).await;
-    assert_eq!(
-        mine["targets"],
-        json!([{"kind": "REPOSITORY", "id": never}])
+    // Governance readers only: an ordinary account is refused even over a target it was granted, a
+    // security champion too — the role decides before the estate does. Java served both.
+    for (name, role, expected) in [
+        ("admin", Role::Admin, StatusCode::OK),
+        ("root", Role::Superuser, StatusCode::OK),
+        ("champion", Role::SecurityChampion, StatusCode::FORBIDDEN),
+    ] {
+        let (_, token) = app.account(name, role).await;
+        assert_eq!(
+            app.get("/api/v1/compliance/scope", &token).await.0,
+            expected,
+            "{role}"
+        );
+    }
+    let (status, refused) = app.get("/api/v1/compliance/scope", &user).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+    assert!(
+        refused.get("targets").is_none(),
+        "a refusal carries nothing of the scope: {refused}"
     );
-    assert_eq!(mine["coverage"]["inScope"], 1);
 
     // Out again, an absent target, a body that is no membership.
     let (_, out) = app

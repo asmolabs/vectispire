@@ -3398,7 +3398,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "AnyAccount"
+        "x-vectispire-requirement": "GovernanceReader"
       }
     },
     "/api/v1/compliance/scope/containers/{id}": {
@@ -6009,7 +6009,7 @@
             "apiKey": []
           }
         ],
-        "x-vectispire-requirement": "AnyAccount",
+        "x-vectispire-requirement": "GovernanceReader",
         "x-vectispire-api-key-scope": "read"
       }
     },

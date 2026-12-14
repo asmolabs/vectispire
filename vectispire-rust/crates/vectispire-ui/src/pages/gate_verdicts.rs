@@ -9,7 +9,11 @@
 //!
 //! **A cursor can come with an empty page, and the next page is still offered.** Visibility is applied after the
 //! read: a whole window can belong to other people's targets, and stopping there would leave a restricted reader
-//! just short of their own rows.
+//! just short of their own rows. The route still narrows by the credential (a pipeline's key given one
+//! target), so the screen keeps following the cursor rather than trusting the page.
+//!
+//! **The governance readers' screen**, as the route is: the menu offers it to those roles alone, and anyone else
+//! reaching the address reads the server's 403 in the page's error line.
 
 use super::words::{minute, severity};
 use super::{Loaded, failure_text, use_api};

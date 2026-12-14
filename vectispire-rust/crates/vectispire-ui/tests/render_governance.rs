@@ -300,6 +300,25 @@ fn the_audit_filters_offer_the_operations_and_say_when_their_list_is_missing() {
             && listed.contains("Toutes les opérations"),
         "{listed}"
     );
+    // Read in words and ordered as they read, filtered by the code: « Connexion réussie » before « Politique… »,
+    // where the codes put GATE_ before LOGIN_. A code this build does not know is offered as it came.
+    let connexion = listed
+        .find(">Connexion réussie<")
+        .expect("LOGIN_SUCCESS in words");
+    let politique = listed
+        .find(">Politique de barrière modifiée<")
+        .expect("GATE_POLICY_UPDATED in words");
+    assert!(connexion < politique, "{listed}");
+    assert!(!listed.contains(">GATE_POLICY_UPDATED<"), "{listed}");
+    let unknown = render(
+        Some(vec!["SOMETHING_NEW_LATER".into()]),
+        AuditFilter::default(),
+    );
+    assert!(
+        unknown.contains(r#"value="SOMETHING_NEW_LATER""#)
+            && unknown.contains(">SOMETHING_NEW_LATER<"),
+        "{unknown}"
+    );
     assert!(listed.contains(r#"role="search""#), "{listed}");
     assert!(
         !listed.contains("Effacer les filtres"),
@@ -542,5 +561,42 @@ fn the_schema_is_saved_under_angulars_name_and_a_failure_is_said() {
     assert!(
         failed.contains("could not be downloaded") && failed.contains(r#"role="alert""#),
         "{failed}"
+    );
+}
+
+// ---------------------------------------------------------------------------------- an issue's JSON copied
+
+/// The copy button says its outcome in a live region that is there before any copy — empty, then the sentence —
+/// so a screen reader hears it; refused, it says what to do instead.
+#[test]
+fn the_json_copy_says_its_outcome_in_a_live_region() {
+    use vectispire_ui::pages::{JsonCopied, JsonCopyBar};
+    let render = |lang: Lang, copied: Option<JsonCopied>| {
+        html(move || {
+            rsx! {
+                JsonCopyBar { lang, copied, on_copy: move |()| {} }
+            }
+        })
+    };
+    let before = render(Lang::Fr, None);
+    assert!(
+        before.contains(r#"<button type="button">Copier le JSON</button>"#),
+        "{before}"
+    );
+    assert!(
+        before.contains(r#"role="status""#) && before.contains(r#"aria-live="polite""#),
+        "the region is there before a copy: {before}"
+    );
+    assert!(!before.contains("presse-papiers"), "{before}");
+    let done = render(Lang::Fr, Some(JsonCopied::Done));
+    assert!(
+        done.contains(r#"class="ok""#) && done.contains("Le JSON est dans le presse-papiers."),
+        "{done}"
+    );
+    let refused = render(Lang::En, Some(JsonCopied::Refused));
+    assert!(
+        refused.contains(r#"class="warning""#)
+            && refused.contains("The browser refused the copy: select the block and copy it."),
+        "{refused}"
     );
 }
