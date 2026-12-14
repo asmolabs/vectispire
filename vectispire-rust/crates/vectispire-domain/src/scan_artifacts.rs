@@ -310,14 +310,7 @@ pub struct Failure {
     pub reason: Option<String>,
 }
 
-wire_enum! {
-    /// `ApiVisibility`, by its Java constant's name.
-    pub enum ApiVisibility {
-        Public => "PUBLIC",
-        Internal => "INTERNAL",
-        Unknown => "UNKNOWN",
-    }
-}
+pub use vectispire_contracts::scan_artifacts::ApiVisibility;
 
 /// `ApiEndpoint`, normalised as its constructor does: the method upper-cased, the path never blank
 /// and always rooted, the visibility `UNKNOWN` when absent.

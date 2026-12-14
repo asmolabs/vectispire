@@ -10,6 +10,8 @@
 //! **Never over a disabled transport** (decision 0040): an event whose transport is off is
 //! [`Undelivered::Held`] — pending, its attempts untouched — never sent and never lost.
 
+use vectispire_domain::siem::SiemConfigRequestExt;
+use vectispire_domain::siem::SiemTestRequestExt;
 mod syslog;
 
 pub use syslog::{MAX_DATAGRAM, SyslogSender, TIMEOUT};

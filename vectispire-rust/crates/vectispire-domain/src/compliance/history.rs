@@ -14,40 +14,18 @@
 //! or a detector switched on — the estate watched more widely — and a chart that reports that as a
 //! regression teaches a team to watch less.
 
-use super::engine::Status;
 use super::framework::Framework;
 use super::soa::SoaStatement;
 use super::summary::ComplianceSummary;
 use crate::rules::Language;
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use vectispire_kernel::instant::Instant;
-use vectispire_kernel::wire_enum;
 
 /// Below this, a score change is noise: one issue opening or closing moves a percentage about this much.
 const NOISE: i32 = 2;
 
-/// One framework's capture for one month — a row of `t_compliance_snapshot`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct ComplianceSnapshot {
-    /// `YearMonth.toString()`: `2026-08`.
-    pub period: String,
-    pub framework: Framework,
-    pub score: i32,
-    pub status: Status,
-    pub targets: i32,
-    pub observed: i32,
-    pub fresh: i32,
-    pub freshness_days: i32,
-    pub end_of_life_enabled: bool,
-    pub code_analysis_reaches: bool,
-    pub controls_total: i32,
-    pub controls_declared: i32,
-    pub soa_findings: i32,
-    pub captured_at: Instant,
-}
+pub use vectispire_contracts::compliance::history::Movement;
+pub use vectispire_contracts::compliance::history::{ComplianceSnapshot, Series, Step};
 
 /// The shape of the estate a score has to be read against: two months of one shape are comparable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,55 +34,6 @@ struct Shape {
     freshness_days: i32,
     end_of_life_enabled: bool,
     code_analysis_reaches: bool,
-}
-
-impl ComplianceSnapshot {
-    const fn shape(&self) -> Shape {
-        Shape {
-            targets: self.targets,
-            freshness_days: self.freshness_days,
-            end_of_life_enabled: self.end_of_life_enabled,
-            code_analysis_reaches: self.code_analysis_reaches,
-        }
-    }
-}
-
-wire_enum! {
-    /// Why the verdict is where it is, relative to the month before — by its constant's name.
-    pub enum Movement {
-        First => "FIRST",
-        EstateGrew => "ESTATE_GREW",
-        EstateShrank => "ESTATE_SHRANK",
-        RulesChanged => "RULES_CHANGED",
-        Improved => "IMPROVED",
-        Declined => "DECLINED",
-        Steady => "STEADY",
-    }
-}
-
-/// One month, attributed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct Step {
-    pub snapshot: ComplianceSnapshot,
-    /// The score change since the month before; zero on the first capture.
-    pub delta: i32,
-    pub movement: Movement,
-    /// One sentence, meant to sit under the point on a chart.
-    pub because: String,
-}
-
-/// One framework's progression, oldest first.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct Series {
-    pub framework: Framework,
-    pub steps: Vec<Step>,
-    /// Every step shares the shape of the last one. **Read this before the trend**: a series whose
-    /// estate kept changing has a shape, not a trend.
-    pub comparable: bool,
 }
 
 /// The order of the tests is the model: a change of shape is named first, even when the score also
@@ -335,6 +264,23 @@ pub fn code_analysis_reaches(repositories: &[RepositoryEvidence]) -> bool {
         })
         .collect();
     !read.is_empty() && read.iter().all(|analysed| !analysed.is_empty())
+}
+
+/// What [`ComplianceSnapshot`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+trait ComplianceSnapshotExt: Sized {
+    fn shape(&self) -> Shape;
+}
+
+impl ComplianceSnapshotExt for ComplianceSnapshot {
+    fn shape(&self) -> Shape {
+        Shape {
+            targets: self.targets,
+            freshness_days: self.freshness_days,
+            end_of_life_enabled: self.end_of_life_enabled,
+            code_analysis_reaches: self.code_analysis_reaches,
+        }
+    }
 }
 
 #[cfg(test)]

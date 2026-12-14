@@ -14,6 +14,7 @@
 
 mod cef;
 mod config;
+pub use config::{SiemConfigRequestExt, SiemTestRequestExt};
 mod endpoint;
 mod event_type;
 mod queued;

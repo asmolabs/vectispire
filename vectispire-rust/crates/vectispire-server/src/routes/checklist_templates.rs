@@ -31,6 +31,11 @@ use vectispire_domain::checklists::template::{
     self as rules, DeriveRequest, Editor, EvidenceRequest, PairsRequest, PublishRequest,
     RulesRequest, Slug,
 };
+use vectispire_domain::checklists::template::{
+    TryFromEvidenceRequest, TryFromLayoutForm, TryFromPairsRequest, TryFromRulesRequest,
+};
+use vectispire_domain::checklists::views::TemplateViewExt;
+use vectispire_domain::checklists::views::VersionSummaryExt;
 use vectispire_domain::checklists::views::{
     HeaderCellForm, ItemPair, ItemRow, ItemView, LayoutForm, PairingChange, Preview, PreviewCell,
     ProposedLayout, TemplateRow, TemplateView, VersionRow, VersionSummary, VersionView,
@@ -586,7 +591,7 @@ pub async fn confirm_layout(
     Params(query): Params<RevisionQuery>,
     Body(form): Body<LayoutForm>,
 ) -> ApiResult<Json<VersionView>> {
-    let layout = Layout::try_from(&form)?;
+    let layout = Layout::try_from_form(&form)?;
     let template = require_template(&state, &slug).await?;
     let version = require_version(&state, &template, &ordinal).await?;
     rules::require_draft(&version, "have its layout confirmed")?;
@@ -647,7 +652,7 @@ pub async fn pair_items(
     Params(query): Params<RevisionQuery>,
     Body(request): Body<PairsRequest>,
 ) -> ApiResult<Json<VersionView>> {
-    let pairs = Vec::<ManualPair>::try_from(&request)?;
+    let pairs = Vec::<ManualPair>::try_from_request(&request)?;
     let template = require_template(&state, &slug).await?;
     let version = require_version(&state, &template, &ordinal).await?;
     rules::require_draft(&version, "have its items paired")?;
@@ -731,7 +736,7 @@ pub async fn set_evidence(
     let wanted = Vec::<(
         String,
         vectispire_domain::checklists::items::EvidenceRequirement,
-    )>::try_from(&request)?;
+    )>::try_from_request(&request)?;
     let template = require_template(&state, &slug).await?;
     let version = require_version(&state, &template, &ordinal).await?;
     rules::require_draft(&version, "have its evidence requirements set")?;
@@ -808,7 +813,7 @@ pub async fn bind_rules(
     Params(query): Params<RevisionQuery>,
     Body(request): Body<RulesRequest>,
 ) -> ApiResult<Json<VersionView>> {
-    let wanted = Vec::<(String, Option<Rule>)>::try_from(&request)?;
+    let wanted = Vec::<(String, Option<Rule>)>::try_from_request(&request)?;
     let template = require_template(&state, &slug).await?;
     let version = require_version(&state, &template, &ordinal).await?;
     rules::require_draft(&version, "have its rules bound")?;

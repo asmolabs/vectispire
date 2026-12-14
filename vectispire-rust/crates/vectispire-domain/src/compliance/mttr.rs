@@ -4,35 +4,10 @@
 //! rounded to a tenth by `Math.round(x * 10.0) / 10.0`. Proven by the JVM (`parity/Compliance.java`).
 
 use crate::issue::Severity;
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use vectispire_kernel::instant::Instant;
-use vectispire_kernel::wire_enum;
 
-wire_enum! {
-    /// A severity as a key of `mttrBySeverityDays`: Jackson writes an enum key by its constant's name.
-    pub enum SeverityKey {
-        Critical => "CRITICAL",
-        High => "HIGH",
-        Medium => "MEDIUM",
-        Low => "LOW",
-        Negligible => "NEGLIGIBLE",
-        Unknown => "UNKNOWN",
-    }
-}
-
-impl From<Severity> for SeverityKey {
-    fn from(severity: Severity) -> Self {
-        match severity {
-            Severity::Critical => Self::Critical,
-            Severity::High => Self::High,
-            Severity::Medium => Self::Medium,
-            Severity::Low => Self::Low,
-            Severity::Negligible => Self::Negligible,
-            Severity::Unknown => Self::Unknown,
-        }
-    }
-}
+pub use vectispire_contracts::compliance::mttr::SeverityKey;
 
 /// A resolved issue as the average reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,16 +17,7 @@ pub struct ResolvedIssue {
     pub resolved_at: Option<Instant>,
 }
 
-/// The averages. Java's map is a `Map.copyOf`, whose order changes at each JVM start; here it is the
-/// severities' declaration order.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct MttrResult {
-    pub mttr_by_severity_days: BTreeMap<SeverityKey, f64>,
-    pub overall_mttr_days: Option<f64>,
-    pub resolved_count: i32,
-}
+pub use vectispire_contracts::compliance::mttr::MttrResult;
 
 /// `Math.round(double)`: the nearest integer, a half rounded up.
 #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]

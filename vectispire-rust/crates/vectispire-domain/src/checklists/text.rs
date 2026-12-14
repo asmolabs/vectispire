@@ -38,11 +38,7 @@ pub fn same_word(left: &str, right: &str) -> bool {
     normalize(left).to_lowercase() == normalize(right).to_lowercase()
 }
 
-/// `BoundedText.clip` for a sentence: at most `max` characters of a value quoted back to its writer.
-#[must_use]
-pub fn clip(value: &str, max: usize) -> String {
-    value.chars().take(max).collect()
-}
+pub use vectispire_contracts::checklists::text::clip;
 
 #[cfg(test)]
 mod tests {

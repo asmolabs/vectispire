@@ -1,6 +1,6 @@
 //! The integrations' registry (`/integrations`): read by every account — the screens offering a forge, a tracker
 //! or a channel are filtered with it — and switched by the platform governor alone, by
-//! [`vectispire_domain::role::Role::governs_platform`]. A switch refused because a configuration uses the
+//! [`vectispire_contracts::role::Role::governs_platform`]. A switch refused because a configuration uses the
 //! integration is shown with the server's sentence, in French by its code.
 
 use super::failure_text;
@@ -13,7 +13,7 @@ use crate::i18n::integrations::Words;
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
-use vectispire_domain::integrations::{Family, IntegrationView};
+use vectispire_contracts::integrations::{Family, IntegrationView};
 
 fn family(lang: Lang, family: Family) -> &'static str {
     match family {

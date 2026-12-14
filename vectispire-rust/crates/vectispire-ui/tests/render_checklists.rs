@@ -518,7 +518,7 @@ fn the_layout_is_checked_before_it_is_sent_and_sent_as_the_route_reads_it() {
     );
     // What the form sends, the domain reads: the same parse the route makes.
     assert!(
-        vectispire_domain::checklists::layout::Layout::try_from(&draft.form()).is_ok(),
+        <vectispire_domain::checklists::layout::Layout as vectispire_domain::checklists::template::TryFromLayoutForm>::try_from_form(&draft.form()).is_ok(),
         "{:?}",
         draft.form()
     );

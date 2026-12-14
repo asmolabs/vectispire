@@ -19,10 +19,7 @@ const IDENTIFIER_MAX: usize = 255;
 /// The longest `tool`: the widest of the columns it is compared with (`tool`).
 const TOOL_MAX: usize = 200;
 
-/// The OWASP Top 10 categories the grid holds, in the standard's order.
-pub const OWASP_CATEGORIES: [&str; 10] = [
-    "A01", "A02", "A03", "A04", "A05", "A06", "A07", "A08", "A09", "A10",
-];
+pub use vectispire_contracts::backlog_query::OWASP_CATEGORIES;
 
 /// The query string as it arrives: every parameter a text, read by [`BacklogQuery::parse`].
 #[derive(Debug, Clone, Default, serde::Deserialize)]

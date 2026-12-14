@@ -355,10 +355,15 @@ impl AdviceFacts {
     }
 }
 
-impl AdviceLanguage {
+/// What this module adds to [`AdviceLanguage`], which `vectispire_contracts` defines: methods that read the domain.
+pub trait AdviceLanguageAiExt: Sized {
     /// The language's name as the (English) prompt spells it.
     #[must_use]
-    pub const fn english_name(self) -> &'static str {
+    fn english_name(self) -> &'static str;
+}
+
+impl AdviceLanguageAiExt for AdviceLanguage {
+    fn english_name(self) -> &'static str {
         match self {
             Self::English => "English",
             Self::French => "French",
@@ -474,25 +479,7 @@ pub fn model_advice(facts: &AdviceFacts, identifier: Option<&str>, answer: &str)
 
 // ------------------------------------------------------------------------- the connection test
 
-/// `POST /api/v1/settings/ollama-test`: what the configured endpoint answers. **The URL is an
-/// administrator's to read**: a security lead gets `null` and sentences naming no host.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct EndpointCheck {
-    /// The host answered at all.
-    pub reachable: bool,
-    /// The configured model is among those it holds — apart from `reachable`: a reachable Ollama
-    /// without the model is the commonest misconfiguration.
-    pub model_installed: bool,
-    pub model: String,
-    pub url: Option<String>,
-    pub models: Vec<String>,
-    pub detail: String,
-    pub provider: AiProvider,
-    /// A destination outside is permitted — not "the code left".
-    pub remote_allowed: bool,
-}
+pub use vectispire_contracts::ai::EndpointCheck;
 
 /// The reader's view of the endpoint: named to an administrator, described otherwise.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -501,7 +488,27 @@ pub enum Reader {
     SecurityLead,
 }
 
-impl EndpointCheck {
+fn model_suggestions_of(provider: AiProvider) -> Vec<String> {
+    crate::advisor::model_suggestions(provider == AiProvider::Openai)
+}
+
+/// What [`EndpointCheck`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait EndpointCheckExt: Sized {
+    fn answer(settings: &ModelSettings, reader: Reader, url: &str) -> Self;
+    /// The guard refused the endpoint: the reason quotes the address, so only an administrator reads it.
+    #[must_use]
+    fn refused(settings: &ModelSettings, reader: Reader, reason: &str) -> Self;
+    fn place(reader: Reader, url: &str) -> String;
+    /// OpenAI with no key: checked before the call, whose 401 would read as "unreachable".
+    #[must_use]
+    fn no_key(settings: &ModelSettings, reader: Reader, url: &str) -> Self;
+    /// What the catalogue answered: the suggestions back mean the host did not.
+    #[must_use]
+    fn listed(settings: &ModelSettings, reader: Reader, url: &str, models: Vec<String>) -> Self;
+}
+
+impl EndpointCheckExt for EndpointCheck {
     fn answer(settings: &ModelSettings, reader: Reader, url: &str) -> Self {
         Self {
             reachable: false,
@@ -514,10 +521,7 @@ impl EndpointCheck {
             remote_allowed: settings.allow_remote,
         }
     }
-
-    /// The guard refused the endpoint: the reason quotes the address, so only an administrator reads it.
-    #[must_use]
-    pub fn refused(settings: &ModelSettings, reader: Reader, reason: &str) -> Self {
+    fn refused(settings: &ModelSettings, reader: Reader, reason: &str) -> Self {
         Self {
             detail: match reader {
                 Reader::Administrator => reason.to_owned(),
@@ -526,17 +530,13 @@ impl EndpointCheck {
             ..Self::answer(settings, reader, &settings.url)
         }
     }
-
     fn place(reader: Reader, url: &str) -> String {
         match reader {
             Reader::Administrator => url.to_owned(),
             Reader::SecurityLead => "the configured endpoint".to_owned(),
         }
     }
-
-    /// OpenAI with no key: checked before the call, whose 401 would read as "unreachable".
-    #[must_use]
-    pub fn no_key(settings: &ModelSettings, reader: Reader, url: &str) -> Self {
+    fn no_key(settings: &ModelSettings, reader: Reader, url: &str) -> Self {
         Self {
             detail: format!(
                 "No API key is stored for {}. Set one, or point this at a local endpoint that authenticates nobody.",
@@ -545,15 +545,7 @@ impl EndpointCheck {
             ..Self::answer(settings, reader, url)
         }
     }
-
-    /// What the catalogue answered: the suggestions back mean the host did not.
-    #[must_use]
-    pub fn listed(
-        settings: &ModelSettings,
-        reader: Reader,
-        url: &str,
-        models: Vec<String>,
-    ) -> Self {
+    fn listed(settings: &ModelSettings, reader: Reader, url: &str, models: Vec<String>) -> Self {
         let name = match settings.provider {
             AiProvider::Ollama => "Ollama",
             AiProvider::Openai => "OpenAI",
@@ -586,10 +578,6 @@ impl EndpointCheck {
             ..Self::answer(settings, reader, url)
         }
     }
-}
-
-fn model_suggestions_of(provider: AiProvider) -> Vec<String> {
-    crate::advisor::model_suggestions(provider == AiProvider::Openai)
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 use super::gzip::{self, NotGzip};
 use super::*;
+use crate::scan_evidence_bundle::ToolProvenanceExt;
 use crate::scan_evidence_bundle::{
     self as bundle, ScanFacts, ScanProvenance, StoredRecord, ToolProvenance,
 };

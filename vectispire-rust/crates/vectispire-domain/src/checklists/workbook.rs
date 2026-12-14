@@ -20,6 +20,7 @@
 
 use super::Invalid;
 use super::cells::{CellRange, CellRef, CellValue, ListValidation, MAX_COLUMN, MAX_ROW, Sheet};
+use crate::checklists::cells::CellRefExt;
 use crate::imports::InvalidReport;
 use crate::imports::safe_xml::{self, Budget, Doctype, Element, Handler};
 use crate::imports::zip::{Archive, Counter, Header, Unreadable};

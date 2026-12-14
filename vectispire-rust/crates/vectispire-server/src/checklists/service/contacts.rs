@@ -5,6 +5,7 @@ use crate::auth::Actor;
 use std::collections::{BTreeMap, BTreeSet};
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::checklists::answers::ChecklistStatus;
+use vectispire_domain::checklists::contacts::GapExt;
 use vectispire_domain::checklists::contacts::{
     self as profiles, Candidate, ContactView, ContactsView, Gap, Linked,
 };

@@ -10,11 +10,12 @@ use super::cells::{CellRef, Sheet};
 use super::layout::{Column, Layout};
 use super::text::{clip, normalize};
 use super::workbook::Workbook;
+use crate::checklists::cells::CellRefExt;
+use crate::checklists::layout::LayoutExt;
 use std::collections::HashMap;
 use std::fmt;
 use vectispire_kernel::digest::{sha256_fields, sha256_hex};
 use vectispire_kernel::text::java_strip;
-use vectispire_kernel::wire_enum;
 
 /// The most characters of an id from an id column.
 pub const MAX_ID: usize = 200;
@@ -71,14 +72,7 @@ impl fmt::Display for ItemKey {
     }
 }
 
-wire_enum! {
-    /// What proof a "yes" on a line needs before its checklist can be submitted.
-    pub enum EvidenceKind {
-        None => "none",
-        LinkOrFile => "link_or_file",
-        File => "file",
-    }
-}
+pub use vectispire_contracts::checklists::items::EvidenceKind;
 
 /// Ten years: a proof said to hold longer is one nobody means to renew.
 pub const MAX_VALIDITY_MONTHS: i64 = 120;

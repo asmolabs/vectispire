@@ -20,7 +20,6 @@ pub mod rules;
 
 use crate::rule_set::{InvalidRuleSet, UploadedFile};
 use regex::Regex;
-use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
@@ -468,36 +467,35 @@ fn top_level_of(path: &str) -> Option<String> {
     (!NOT_A_LANGUAGE.contains(&first.as_str())).then_some(first)
 }
 
-/// The preview's answer — `GET /api/v1/rule-sets/catalogue`, Java's `CataloguePreview` with the counts of
-/// `e1df7550e`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct CataloguePreview {
-    pub upstream: String,
-    /// The commit the archive was cut from: the import is refused unless it is still the upstream's head.
-    pub commit: String,
-    pub licence_name: String,
-    /// The licence at this commit, in full: a summary of a licence is an opinion about a licence.
-    pub licence: String,
-    /// Echoed back on acceptance, which is what binds the two together. Java's spelling.
-    #[serde(rename = "licence_sha256")]
-    pub licence_sha256: String,
-    /// Rule files by language.
-    pub languages: BTreeMap<String, i32>,
-    /// Rule files by OWASP category.
-    pub categories: BTreeMap<String, i32>,
-    /// Rule files that duplicate the secrets step, left out unless `includeGitleaksDuplicates`.
-    pub gitleaks_duplicates: i32,
-    /// By language, the rules declaring `subcategory: audit`, left out unless `includeAuditRules`.
-    pub audit_rules: BTreeMap<String, i32>,
-    /// By language, the rules declaring `confidence: LOW`, left out unless `includeLowConfidenceRules`.
-    pub low_confidence_rules: BTreeMap<String, i32>,
+pub use vectispire_contracts::rule_catalogue::{CataloguePreview, CatalogueRequest};
+
+/// What [`CatalogueRequest`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait CatalogueRequestExt: Sized {
+    /// Absent is `false`: the defaults leave all three out.
+    #[must_use]
+    fn filters(&self) -> Filters;
 }
 
-impl CataloguePreview {
+impl CatalogueRequestExt for CatalogueRequest {
+    fn filters(&self) -> Filters {
+        Filters {
+            include_gitleaks_duplicates: self.include_gitleaks_duplicates == Some(true),
+            include_audit_rules: self.include_audit_rules == Some(true),
+            include_low_confidence_rules: self.include_low_confidence_rules == Some(true),
+        }
+    }
+}
+
+/// What [`CataloguePreview`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait CataloguePreviewExt: Sized {
     #[must_use]
-    pub fn of(commit: &str, contents: &Contents) -> Self {
+    fn of(commit: &str, contents: &Contents) -> Self;
+}
+
+impl CataloguePreviewExt for CataloguePreview {
+    fn of(commit: &str, contents: &Contents) -> Self {
         Self {
             upstream: UPSTREAM.to_owned(),
             commit: commit.to_owned(),
@@ -509,39 +507,6 @@ impl CataloguePreview {
             gitleaks_duplicates: contents.gitleaks_duplicates,
             audit_rules: contents.audit_rules.clone(),
             low_confidence_rules: contents.low_confidence_rules.clone(),
-        }
-    }
-}
-
-/// The import's request — `POST /api/v1/rule-sets/catalogue`, Java's `CatalogueRequest`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct CatalogueRequest {
-    /// The commit the preview showed.
-    #[serde(default)]
-    pub commit: Option<String>,
-    #[serde(default)]
-    pub languages: Option<Vec<String>>,
-    /// The preview's `licence_sha256`: the acceptance of exactly that text.
-    #[serde(default, rename = "licence_sha256")]
-    pub licence_sha256: Option<String>,
-    #[serde(default)]
-    pub include_gitleaks_duplicates: Option<bool>,
-    #[serde(default)]
-    pub include_audit_rules: Option<bool>,
-    #[serde(default)]
-    pub include_low_confidence_rules: Option<bool>,
-}
-
-impl CatalogueRequest {
-    /// Absent is `false`: the defaults leave all three out.
-    #[must_use]
-    pub fn filters(&self) -> Filters {
-        Filters {
-            include_gitleaks_duplicates: self.include_gitleaks_duplicates == Some(true),
-            include_audit_rules: self.include_audit_rules == Some(true),
-            include_low_confidence_rules: self.include_low_confidence_rules == Some(true),
         }
     }
 }

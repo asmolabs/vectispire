@@ -19,9 +19,13 @@ use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::project_export::may_export;
 use vectispire_domain::query_param;
+use vectispire_domain::scan_evidence_bundle::ToolProvenanceExt;
 use vectispire_domain::scan_evidence_bundle::{
     self as bundle, ScanFacts, ScanProvenance, ToolProvenance,
 };
+use vectispire_domain::scan_view::LatestSbomExt;
+use vectispire_domain::scan_view::ScanDetailExt;
+use vectispire_domain::scan_view::ScanSummaryExt;
 use vectispire_domain::scan_view::{
     LATEST_SBOM_WINDOW, LatestSbom, ScanDetail, ScanRecord, ScanSummary,
 };

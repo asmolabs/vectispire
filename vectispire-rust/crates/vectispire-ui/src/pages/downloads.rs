@@ -17,7 +17,7 @@ use crate::i18n::evidence::Words;
 use crate::i18n::{Lang, Text, fill};
 use crate::session::{Bearer, use_session};
 use dioxus::prelude::*;
-use vectispire_domain::role::Role;
+use vectispire_contracts::role::Role;
 
 /// Whether the reading documents are offered — a scan's, a target's, the history's, the estate's advisories and
 /// report, the signature check: every route of them takes any account but the audit reader's. Signed out, none.
@@ -138,7 +138,7 @@ pub fn DownloadsView(
 #[cfg(test)]
 mod tests {
     use super::{draws_scope, reads_documents, takes_bundle};
-    use vectispire_domain::role::Role;
+    use vectispire_contracts::role::Role;
 
     const EVERY: [Role; 7] = [
         Role::Superuser,

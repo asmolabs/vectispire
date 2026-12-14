@@ -4,15 +4,15 @@
 use super::{Api, ApiResult};
 use crate::session::Bearer;
 use serde::Serialize;
-use vectispire_domain::license_inventory::{
+use vectispire_contracts::license_inventory::{
     CompatibilityCell, LicenseEntry, LicensePolicyRequest, LicensePolicyView, LicenseSummary,
 };
-use vectispire_domain::plugins::{PluginActivationView, PluginView};
-use vectispire_domain::report_plugins::ReportPluginView;
-use vectispire_domain::rule_set::{
+use vectispire_contracts::plugins::{PluginActivationView, PluginView};
+use vectispire_contracts::report_plugins::ReportPluginView;
+use vectispire_contracts::rule_set::{
     Activated, Coverage, RuleSetSummary, TriageImpact, UploadRequest, Uploaded,
 };
-use vectispire_domain::settings::{
+use vectispire_contracts::settings::{
     Catalogue, Credential, CredentialState, TicketTokenState, Updated,
 };
 use vectispire_kernel::secret::Secret;
@@ -111,7 +111,7 @@ impl Api {
     pub async fn test_model_endpoint(
         &self,
         token: &Bearer,
-    ) -> ApiResult<vectispire_domain::ai::EndpointCheck> {
+    ) -> ApiResult<vectispire_contracts::ai::EndpointCheck> {
         self.post("/api/v1/settings/ollama-test", &Nothing {}, Some(token))
             .await
     }
@@ -136,7 +136,7 @@ impl Api {
     pub async fn rule_catalogue(
         &self,
         token: &Bearer,
-    ) -> ApiResult<vectispire_domain::rule_catalogue::CataloguePreview> {
+    ) -> ApiResult<vectispire_contracts::rule_catalogue::CataloguePreview> {
         self.get("/api/v1/rule-sets/catalogue", token).await
     }
 
@@ -144,7 +144,7 @@ impl Api {
     pub async fn import_rule_catalogue(
         &self,
         token: &Bearer,
-        request: &vectispire_domain::rule_catalogue::CatalogueRequest,
+        request: &vectispire_contracts::rule_catalogue::CatalogueRequest,
     ) -> ApiResult<Uploaded> {
         self.post("/api/v1/rule-sets/catalogue", request, Some(token))
             .await

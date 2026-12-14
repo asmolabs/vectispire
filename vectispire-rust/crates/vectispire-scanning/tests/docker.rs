@@ -16,6 +16,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use vectispire_domain::issue::Severity;
 use vectispire_domain::plugins::PluginManifest;
+use vectispire_domain::plugins::PluginManifestExt;
+use vectispire_domain::report_plugins::ReportPluginManifestExt;
 use vectispire_domain::rules::StoredFile;
 use vectispire_domain::task::PluginRef;
 use vectispire_domain::task::{RepositoryTarget, ScanTask, Step, Target};

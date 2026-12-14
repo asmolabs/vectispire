@@ -7,15 +7,20 @@
 #![allow(clippy::expect_used, clippy::too_many_lines)]
 
 use dioxus::prelude::*;
+use vectispire_domain::advisor::AdviceExt;
 use vectispire_domain::advisor::{Advice, Subject};
 use vectispire_domain::agent_activity::{
     Activity, PendingScan, QueueStats, UnroutableLabel, UnservedCredentialedScans,
 };
+use vectispire_domain::attack_paths::AttackPathGraphExt;
 use vectispire_domain::attack_paths::{AttackPathGraph, OpenIssue};
+use vectispire_domain::component_search::SearchResultsExt;
 use vectispire_domain::component_search::{ComponentRow, SearchResults};
+use vectispire_domain::exceptions::ExceptionEntryExt;
 use vectispire_domain::exceptions::{ExceptedIssue, ExceptionEntry, Register, RegisterCounts};
 use vectispire_domain::sbom_diff::{ScanSide, compare};
 use vectispire_domain::target::TargetKind;
+use vectispire_domain::threat_intel::FleetSummaryExt;
 use vectispire_domain::threat_intel::{
     EpssFeedStatus, Exploitation, FeedState, FleetSummary, KevListing, RankedRow, ThreatIntelStatus,
 };

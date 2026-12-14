@@ -13,116 +13,16 @@
 
 use crate::api_inventory::EndpointView;
 use crate::scan_artifacts::ApiVisibility;
-use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
-use vectispire_kernel::wire_enum;
 
 /// How many vulnerability nodes, and how many secret nodes, one repository contributes.
 pub const NODES_PER_TARGET: usize = 10;
 
-wire_enum! {
-    #[cfg_attr(feature = "schema", schemars(rename = "AttackPathNodeType"))]
-    pub enum NodeType {
-        InternetIngress => "INTERNET_INGRESS",
-        ApiEndpoint => "API_ENDPOINT",
-        VulnerableComponent => "VULNERABLE_COMPONENT",
-        Secret => "SECRET",
-        Database => "DATABASE",
-    }
-}
+pub use vectispire_contracts::attack_paths::{AttackPath, AttackPathGraph, Node, OpenIssue};
+pub use vectispire_contracts::attack_paths::{NodeNote, NodeType, Scenario};
 
-wire_enum! {
-    /// What a node is, said as a token the screen words in its language.
-    pub enum NodeNote {
-        PublicIngress => "PUBLIC_INGRESS",
-        UnauthenticatedRoute => "UNAUTHENTICATED_ROUTE",
-        AuthenticatedPublicRoute => "AUTHENTICATED_PUBLIC_ROUTE",
-        RceActivelyExploited => "RCE_ACTIVELY_EXPLOITED",
-        RceExecutable => "RCE_EXECUTABLE",
-        ActivelyExploited => "ACTIVELY_EXPLOITED",
-        Executable => "EXECUTABLE",
-        SensitiveDataStore => "SENSITIVE_DATA_STORE",
-        HardcodedCredential => "HARDCODED_CREDENTIAL",
-    }
-}
-
-wire_enum! {
-    pub enum Scenario {
-        /// An unauthenticated endpoint reaching a vulnerable component, reaching the data store.
-        UnauthRceChain => "UNAUTH_RCE_CHAIN",
-        PlaintextSecret => "PLAINTEXT_SECRET",
-        /// Nothing chains together — stated rather than left as an empty list.
-        NoCriticalPath => "NO_CRITICAL_PATH",
-    }
-}
-
-/// An open, unsettled issue of the repository, as the graph reads it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct OpenIssue {
-    pub id: i64,
-    pub kind: String,
-    pub severity: Option<String>,
-    pub identifier: Option<String>,
-    pub description: Option<String>,
-    pub package_name: Option<String>,
-    pub package_version: Option<String>,
-    pub file_path: Option<String>,
-    pub cvss: Option<f64>,
-    pub epss: Option<f64>,
-    pub kev: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct Node {
-    pub id: String,
-    pub label: String,
-    #[serde(rename = "type")]
-    pub kind: NodeType,
-    pub severity: String,
-    pub exploitable: bool,
-    pub note: NodeNote,
-    pub metadata: BTreeMap<String, String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct Edge {
-    pub id: String,
-    pub source: String,
-    pub target: String,
-    pub label: String,
-    pub critical_path: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct AttackPath {
-    pub id: String,
-    pub scenario: Scenario,
-    pub params: BTreeMap<String, String>,
-    pub risk_level: String,
-    pub directly_exploitable: bool,
-    pub node_ids: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct AttackPathGraph {
-    pub target_id: i64,
-    pub target_name: String,
-    pub total_paths: usize,
-    pub critical_exploitable_paths: usize,
-    pub risk_score: i32,
-    pub nodes: Vec<Node>,
-    pub edges: Vec<Edge>,
-    pub attack_paths: Vec<AttackPath>,
-}
+pub use vectispire_contracts::attack_paths::Edge;
 
 const INGRESS: &str = "ingress-ext";
 const SINK: &str = "sink-db";
@@ -192,12 +92,23 @@ fn risk_score(
     i32::try_from(base.clamp(15, 100)).unwrap_or(100)
 }
 
-impl AttackPathGraph {
+/// What [`AttackPathGraph`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait AttackPathGraphExt: Sized {
     /// The graph of one repository, from its endpoints (deduplicated as the API inventory shows them) and
     /// its open, unsettled issues.
     #[must_use]
+    fn of(
+        repository_id: i64,
+        name: String,
+        endpoints: &[EndpointView],
+        issues: Vec<OpenIssue>,
+    ) -> Self;
+}
+
+impl AttackPathGraphExt for AttackPathGraph {
     #[allow(clippy::too_many_lines)]
-    pub fn of(
+    fn of(
         repository_id: i64,
         name: String,
         endpoints: &[EndpointView],

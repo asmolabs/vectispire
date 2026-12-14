@@ -9,7 +9,7 @@ publish.workspace = true
 
 [features]
 # Each wire type's JSON Schema, for the control plane's published API contract (`vectispire_server::openapi`).
-schema = ["dep:schemars", "vectispire-kernel/schema"]
+schema = ["dep:schemars", "vectispire-kernel/schema", "vectispire-contracts/schema"]
 
 [dependencies]
 schemars = { workspace = true, optional = true }
@@ -27,6 +27,7 @@ thiserror.workspace = true
 # A checklist template's words are NFKC-normalised before they identify an item (`checklists::text`).
 unicode-normalization.workspace = true
 uuid = { workspace = true, features = ["serde"] }
+vectispire-contracts.workspace = true
 vectispire-kernel.workspace = true
 x509-cert.workspace = true
 

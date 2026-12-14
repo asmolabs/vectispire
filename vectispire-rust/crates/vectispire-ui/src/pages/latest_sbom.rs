@@ -14,8 +14,8 @@ use crate::i18n::evidence::Words as EvidenceWords;
 use crate::i18n::{Lang, Text, fill};
 use crate::session::{Bearer, use_session};
 use dioxus::prelude::*;
-use vectispire_domain::scan_view::LatestSbom;
-use vectispire_domain::target::ScanTarget;
+use vectispire_contracts::scan_view::LatestSbom;
+use vectispire_contracts::target::ScanTarget;
 use vectispire_kernel::ids::{ContainerId, RepositoryId};
 
 /// What the dialog is doing with a document: nothing yet, reading one, ready to save, or refused.

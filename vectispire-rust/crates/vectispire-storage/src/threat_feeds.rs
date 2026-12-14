@@ -13,6 +13,7 @@
 use crate::{Database, InTransaction, Result, on, within};
 use std::collections::{HashMap, HashSet};
 use vectispire_domain::siem::{CefEvent, SecurityEventType};
+use vectispire_domain::threat_intel::ExploitationExt;
 use vectispire_domain::threat_intel::{
     EpssFeedStatus, EpssScore, FeedState, Freshness, KevCatalog, KevRow, KnownScore, RankedRow,
     ThreatIntelStatus, UnreadableFeed, truncated,

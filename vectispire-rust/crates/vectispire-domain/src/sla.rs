@@ -6,18 +6,10 @@
 //! deadline*, never "due immediately"; and "due soon" is a fixed week, not a fraction of the window.
 
 use crate::issue::Severity;
-use std::collections::BTreeMap;
 use vectispire_kernel::instant::{Duration, Instant};
-use vectispire_kernel::wire_enum;
 
-wire_enum! {
-    /// Where an issue stands against its window, as the backlog sends it (`slaState`).
-    pub enum SlaState {
-        OnTime => "on_time",
-        DueSoon => "due_soon",
-        Overdue => "overdue",
-    }
-}
+pub use vectispire_contracts::sla::RemediationSla;
+pub use vectispire_contracts::sla::SlaState;
 
 /// The setting holding each severity's window, in days, with the catalogue's default. Negligible and
 /// unknown carry none.
@@ -31,12 +23,6 @@ pub const WINDOWS: [(Severity, &str, i64); 4] = [
 /// Past this, "due soon".
 const DUE_SOON: Duration = Duration::days(7);
 
-/// The windows in force. Only positive ones are kept.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct RemediationSla {
-    windows: BTreeMap<Severity, Duration>,
-}
-
 /// Where one issue stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Assessment {
@@ -46,23 +32,40 @@ pub struct Assessment {
     pub days: i64,
 }
 
-impl RemediationSla {
-    /// From each severity's window in days; zero and negative are dropped (no deadline).
-    #[must_use]
-    pub fn of_days(days: impl IntoIterator<Item = (Severity, i64)>) -> Self {
-        Self {
-            windows: days
-                .into_iter()
-                .filter(|&(_, days)| days > 0)
-                .map(|(severity, days)| (severity, Duration::days(days)))
-                .collect(),
-        }
+/// `Integer.parseInt(value.trim())`: an optional sign and ASCII digits within an `int`. Java also reads
+/// non-ASCII digits; a setting written so falls back to its default here (`ARCHITECTURE.md`).
+#[must_use]
+pub fn java_parse_int(value: &str) -> Option<i64> {
+    let text = vectispire_kernel::text::java_trim(value);
+    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
     }
+    text.parse::<i32>().ok().map(i64::from)
+}
 
+/// What [`RemediationSla`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait RemediationSlaExt: Sized {
     /// The policy from the four settings as stored — `None` for a key with no row. `SettingsService.asInt`:
     /// a value that is not an integer reads as the catalogue's default.
     #[must_use]
-    pub fn from_settings(stored: impl Fn(&str) -> Option<String>) -> Self {
+    fn from_settings(stored: impl Fn(&str) -> Option<String>) -> Self;
+    /// Where one issue stands, or `None` when no deadline applies: resolved, settled, or a severity
+    /// with no window.
+    #[must_use]
+    fn assess(
+        &self,
+        severity: Severity,
+        first_seen_at: Instant,
+        open: bool,
+        settled: bool,
+        now: Instant,
+    ) -> Option<Assessment>;
+}
+
+impl RemediationSlaExt for RemediationSla {
+    fn from_settings(stored: impl Fn(&str) -> Option<String>) -> Self {
         Self::of_days(WINDOWS.iter().map(|&(severity, key, default)| {
             let days = stored(key)
                 .and_then(|value| java_parse_int(&value))
@@ -70,11 +73,7 @@ impl RemediationSla {
             (severity, days)
         }))
     }
-
-    /// Where one issue stands, or `None` when no deadline applies: resolved, settled, or a severity
-    /// with no window.
-    #[must_use]
-    pub fn assess(
+    fn assess(
         &self,
         severity: Severity,
         first_seen_at: Instant,
@@ -101,33 +100,6 @@ impl RemediationSla {
             days: (due_at - now).whole_days(),
         })
     }
-
-    /// The window a severity is given, or `None` when it has none — `RemediationSla.windowFor`.
-    #[must_use]
-    pub fn window_for(&self, severity: Severity) -> Option<Duration> {
-        self.windows.get(&severity).copied()
-    }
-
-    /// The instant before which an issue of each severity with a window is late.
-    #[must_use]
-    pub fn overdue_thresholds(&self, now: Instant) -> BTreeMap<Severity, Instant> {
-        self.windows
-            .iter()
-            .map(|(&severity, &window)| (severity, now - window))
-            .collect()
-    }
-}
-
-/// `Integer.parseInt(value.trim())`: an optional sign and ASCII digits within an `int`. Java also reads
-/// non-ASCII digits; a setting written so falls back to its default here (`ARCHITECTURE.md`).
-#[must_use]
-pub fn java_parse_int(value: &str) -> Option<i64> {
-    let text = vectispire_kernel::text::java_trim(value);
-    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    text.parse::<i32>().ok().map(i64::from)
 }
 
 #[cfg(test)]

@@ -11,10 +11,6 @@
 //! the refusals' sentences and the audit's.
 
 use crate::repository_url::{HostError, HostName};
-use serde::{Deserialize, Serialize};
-use uuid::Uuid;
-use vectispire_kernel::encryption::EncryptionState;
-use vectispire_kernel::instant::Instant;
 use vectispire_kernel::secret::Secret;
 use vectispire_kernel::text::{is_java_whitespace, java_trim};
 
@@ -29,27 +25,9 @@ pub const KEY_LENGTH: usize = 16_000;
 /// No forge issues a token within two orders of magnitude of this; sealed, it fits MySQL's `text`.
 pub const TOKEN_LENGTH: usize = 8_192;
 
-/// `POST /api/v1/ssh-keys`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct SshKeyRequest {
-    pub name: Option<String>,
-    pub private_key: Option<Secret>,
-    pub public_key: Option<String>,
-}
-
-/// `POST /api/v1/git-tokens`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct GitTokenRequest {
-    pub name: Option<String>,
-    /// The only host the token will ever be presented to.
-    pub host: Option<String>,
-    pub username: Option<String>,
-    pub token: Option<Secret>,
-}
+pub use vectispire_contracts::credentials::{
+    GitTokenRequest, GitTokenSummary, SshKeyRequest, SshKeySummary,
+};
 
 /// A field bounded by its column, as the refusal names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -201,33 +179,6 @@ impl TryFrom<&GitTokenRequest> for NewGitToken {
             token: Secret::new(token),
         })
     }
-}
-
-/// A deployment key as the screen lists it — never the private half.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct SshKeySummary {
-    pub id: Uuid,
-    pub name: String,
-    pub public_key: Option<String>,
-    pub created_at: Instant,
-    pub encryption_state: EncryptionState,
-    pub used_by_repositories: i64,
-}
-
-/// An HTTPS token as the screen lists it — never the token.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct GitTokenSummary {
-    pub id: Uuid,
-    pub name: String,
-    pub host: String,
-    pub username: Option<String>,
-    pub created_at: Instant,
-    pub encryption_state: EncryptionState,
-    pub used_by_repositories: i64,
 }
 
 /// Which credential a sentence names.

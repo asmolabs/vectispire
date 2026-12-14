@@ -48,38 +48,7 @@ pub enum AccountInputError {
     DisplayNameTooLong,
 }
 
-/// A rule an account change breaks: 400, its sentence the detail.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum AccountRefusal {
-    #[error("You cannot deactivate your own account.")]
-    OwnDeactivation,
-    #[error("You cannot remove your own administrator role.")]
-    OwnDemotion,
-    #[error(
-        "This is the last active administrator: removing them would leave Vectispire with nobody able to administer it."
-    )]
-    LastAdministrator,
-    #[error(
-        "Only a platform governor can grant, remove or administer the platform governor role: it is the role that lifts the rules the others act under."
-    )]
-    GovernorOnly,
-    #[error("You cannot change your own role: another administrator has to.")]
-    OwnRole,
-    #[error("You cannot delete your own account.")]
-    OwnDeletion,
-    #[error(
-        "This is the last active administrator: deleting them would leave Vectispire with nobody able to administer it."
-    )]
-    LastAdministratorDeleted,
-    #[error("You cannot lift your own password-change requirement: change your password.")]
-    OwnPasswordRequirement,
-    #[error(
-        "This account signs in with its password, which somebody else chose: it lifts the requirement itself by changing it. Only an account that signs in through the identity provider can have it lifted."
-    )]
-    SignsInWithItsPassword,
-    #[error("You cannot reset your own second factor: disable it with a current code.")]
-    OwnSecondFactor,
-}
+pub use vectispire_contracts::account_admin::AccountRefusal;
 
 /// An e-mail address: trimmed, at most 255 units, shaped like one.
 ///
@@ -187,23 +156,9 @@ fn role(typed: &str) -> Result<Role, AccountInputError> {
         .ok_or_else(|| AccountInputError::UnknownRole(truncate_utf16(&upper, 64).to_owned()))
 }
 
-/// `POST /api/v1/users`.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct CreateAccountRequest {
-    #[serde(default)]
-    pub username: Option<String>,
-    #[serde(default)]
-    pub password: Option<Secret>,
-    /// Absent or blank: `USER`.
-    #[serde(default)]
-    pub role: Option<String>,
-    #[serde(default)]
-    pub email: Option<String>,
-    #[serde(default)]
-    pub display_name: Option<String>,
-}
+pub use vectispire_contracts::account_admin::{
+    AccountListing, AccountSummary, CreateAccountRequest, UpdateAccountRequest,
+};
 
 /// An account to create, every field read. Its password is a pass the administrator typed: the account
 /// must change it at its first sign-in.
@@ -239,23 +194,6 @@ impl NewAccount {
             display_name: display_name(request.display_name.as_deref())?,
         })
     }
-}
-
-/// `PATCH /api/v1/users/{id}`: every member optional, absent leaving it as it is.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct UpdateAccountRequest {
-    #[serde(default)]
-    pub role: Option<String>,
-    #[serde(default)]
-    pub active: Option<bool>,
-    /// A reset: the account must change it at its next sign-in.
-    #[serde(default)]
-    pub password: Option<Secret>,
-    /// Blank clears it; the address the account holds changes nothing.
-    #[serde(default)]
-    pub email: Option<String>,
 }
 
 /// What a change asks of the address.
@@ -338,60 +276,6 @@ impl AdministeredAccount {
     }
 }
 
-/// An account on the administration screen. **No password hash, ever**: a hash that leaves the server
-/// is a hash to crack offline.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct AccountSummary {
-    pub id: i64,
-    pub username: String,
-    pub email: Option<String>,
-    pub display_name: Option<String>,
-    pub role: Role,
-    pub active: bool,
-    pub must_change_password: bool,
-    pub federated: bool,
-    pub created_at: Instant,
-    pub active_sessions: i64,
-    /// A local second factor is enrolled: the screen offers to reset it only then.
-    pub mfa_enabled: bool,
-    /// The screen says before it is tried that the address is the directory's.
-    pub scim_managed: bool,
-}
-
-impl AccountSummary {
-    #[must_use]
-    pub fn of(account: &AdministeredAccount, active_sessions: i64) -> Self {
-        Self {
-            id: account.id,
-            username: account.username.clone(),
-            email: account.email.clone(),
-            display_name: account.display_name.clone(),
-            role: account.role,
-            active: account.active,
-            must_change_password: account.must_change_password,
-            federated: account.federated,
-            created_at: account.created_at,
-            active_sessions,
-            mfa_enabled: account.mfa_enabled,
-            scim_managed: account.scim_managed,
-        }
-    }
-}
-
-/// `GET /api/v1/users`: a page, and which account is the caller's own — so the screen does not offer
-/// what the server will refuse.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct AccountListing {
-    pub accounts: Vec<AccountSummary>,
-    pub current_account_id: i64,
-    /// Every account, whether or not the page shows them all.
-    pub total: u64,
-}
-
 /// The situation a change is judged in (`AccountRules.Change`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Lockout {
@@ -419,26 +303,7 @@ pub fn refuse_lockout(change: Lockout) -> Result<(), AccountRefusal> {
     Ok(())
 }
 
-/// `AccountRules.refuseGovernorAdministration`: only a platform governor grants, removes or administers
-/// the governor role — **the separation of duties rests on it**. An administrator could otherwise make
-/// itself governor, lift four-eyes, turn back and settle alone.
-///
-/// `current`: the account's role before, `None` for a creation; `next`: after, `None` when untouched.
-pub fn refuse_governor_administration(
-    acting: Role,
-    current: Option<Role>,
-    next: Option<Role>,
-) -> Result<(), AccountRefusal> {
-    let touches = [current, next]
-        .into_iter()
-        .flatten()
-        .any(Role::governs_platform);
-    if touches && !acting.governs_platform() {
-        Err(AccountRefusal::GovernorOnly)
-    } else {
-        Ok(())
-    }
-}
+pub use vectispire_contracts::account_admin::refuse_governor_administration;
 
 /// `AccountRules.refuseOwnRoleChange`: the way up is the escalation's, the way down another's to take.
 pub fn refuse_own_role_change(
@@ -656,6 +521,32 @@ pub fn lowering_window_days(stored: Option<&str>) -> i64 {
 pub fn makes_an_approver(before: Role, after: Role, password_reset: bool) -> bool {
     (after != before && after.approves())
         || (password_reset && (before.approves() || after.approves()))
+}
+
+/// What [`AccountSummary`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait AccountSummaryExt: Sized {
+    #[must_use]
+    fn of(account: &AdministeredAccount, active_sessions: i64) -> Self;
+}
+
+impl AccountSummaryExt for AccountSummary {
+    fn of(account: &AdministeredAccount, active_sessions: i64) -> Self {
+        Self {
+            id: account.id,
+            username: account.username.clone(),
+            email: account.email.clone(),
+            display_name: account.display_name.clone(),
+            role: account.role,
+            active: account.active,
+            must_change_password: account.must_change_password,
+            federated: account.federated,
+            created_at: account.created_at,
+            active_sessions,
+            mfa_enabled: account.mfa_enabled,
+            scim_managed: account.scim_managed,
+        }
+    }
 }
 
 #[cfg(test)]

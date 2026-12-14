@@ -3,10 +3,10 @@
 
 use super::{Api, ApiResult};
 use crate::session::Bearer;
-use vectispire_domain::compliance::soa::{Declaration, DeclarationRequest};
-use vectispire_domain::owasp::coverage::DeclaredGrid;
-use vectispire_domain::owasp::review::Report;
-use vectispire_domain::owasp::weekly::WeeklyCoverage;
+use vectispire_contracts::compliance::soa::{Declaration, DeclarationRequest};
+use vectispire_contracts::owasp::coverage::DeclaredGrid;
+use vectispire_contracts::owasp::review::Report;
+use vectispire_contracts::owasp::weekly::WeeklyCoverage;
 
 /// What a grid is computed over: the reader's estate, or one project or solution of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -24,6 +24,7 @@ use super::workspace::Workspace;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use vectispire_domain::plugins::PluginSignature;
+use vectispire_domain::report_plugins::ReportPluginManifestExt;
 use vectispire_domain::report_plugins::{INPUT, OUTPUT, ReportPluginManifest};
 use vectispire_domain::report_runs::{Outcome, RunReason};
 use vectispire_domain::scan_artifacts::Refusal;

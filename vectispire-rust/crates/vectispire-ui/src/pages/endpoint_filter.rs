@@ -6,7 +6,7 @@
 use crate::i18n::projects::ProjectWords;
 use crate::i18n::{Lang, fill};
 use dioxus::prelude::*;
-use vectispire_domain::api_inventory::EndpointView;
+use vectispire_contracts::api_inventory::EndpointView;
 
 /// The methods offered, as Angular offered them.
 pub const METHODS: [&str; 5] = ["GET", "POST", "PUT", "DELETE", "PATCH"];
@@ -110,7 +110,7 @@ pub fn EndpointFilterBar(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vectispire_domain::api_inventory::ShadowStatus;
+    use vectispire_contracts::api_inventory::ShadowStatus;
     use vectispire_kernel::instant::Instant;
     use vectispire_kernel::lenient::Lenient;
 

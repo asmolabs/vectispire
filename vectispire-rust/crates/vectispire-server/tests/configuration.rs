@@ -1812,6 +1812,7 @@ mod rule_catalogue_routes {
 mod plugin_routes {
     use super::*;
     use vectispire_domain::plugins::PluginManifest;
+    use vectispire_domain::plugins::PluginManifestExt;
 
     const IMAGE: &str = "registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
@@ -2137,6 +2138,7 @@ mod plugin_routes {
 mod report_plugin_routes {
     use super::*;
     use vectispire_domain::report_plugins::ReportPluginManifest;
+    use vectispire_domain::report_plugins::ReportPluginManifestExt;
 
     const IMAGE: &str = "registry.acme.internal/reports/xlsx@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
 

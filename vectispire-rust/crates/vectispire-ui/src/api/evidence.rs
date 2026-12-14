@@ -10,10 +10,10 @@
 use super::{Api, ApiResult, Checked, encoded};
 use crate::session::Bearer;
 use serde::{Deserialize, Serialize};
-use vectispire_domain::compliance::scope::{ScopeMembership, ScopeView};
-use vectispire_domain::scan_view::LatestSbom;
-use vectispire_domain::signing::{CosignCliHelper, VerifyResponse};
-use vectispire_domain::target::ScanTarget;
+use vectispire_contracts::compliance::scope::{ScopeMembership, ScopeView};
+use vectispire_contracts::scan_view::LatestSbom;
+use vectispire_contracts::signing::{CosignCliHelper, VerifyResponse};
+use vectispire_contracts::target::ScanTarget;
 use vectispire_kernel::instant::Instant;
 
 /// A document a screen offers to save: what its button says is the screen's, where it is read and the name it
@@ -324,7 +324,7 @@ mod tests {
         Document, EstateExport, ScanExport, TargetDocument, VerifyBody, history_pdf, verdicts_path,
     };
     use serde_json::json;
-    use vectispire_domain::target::ScanTarget;
+    use vectispire_contracts::target::ScanTarget;
     use vectispire_kernel::ids::{ContainerId, RepositoryId};
 
     fn doc(path: &str, file: &str) -> Document {

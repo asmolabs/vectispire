@@ -10,6 +10,7 @@
 
 #![allow(clippy::expect_used, clippy::float_cmp)]
 
+use vectispire_domain::compliance::framework::FrameworkExt;
 mod golden;
 
 use serde::Deserialize;

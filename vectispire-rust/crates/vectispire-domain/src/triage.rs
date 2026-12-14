@@ -14,14 +14,13 @@ pub use crate::account_admin::AccountGesture;
 use crate::exports::disposition::VexJustification;
 use crate::issue::TriageStatus;
 use crate::siem::SecurityEventType;
-use serde::{Deserialize, Serialize};
 use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_kernel::lenient::Lenient;
 use vectispire_kernel::text::{java_trim, non_blank};
 use vectispire_kernel::wire_enum;
 
-/// The longest review delay, in days: ten years, as for an API key's lifetime.
-pub const MAX_REVIEW_DAYS: i64 = 3650;
+pub use vectispire_contracts::triage::Approval;
+pub use vectispire_contracts::triage::{BulkTriageRequest, MAX_REVIEW_DAYS, TriageRequest};
 /// A comment lands in two `text` columns: 16,000 characters always fit MySQL's 65,535 bytes.
 pub const MAX_COMMENT_LENGTH: usize = 16_000;
 /// The backlog page's ceiling: a screen that can show 500 rows can decide on 500 rows.
@@ -63,33 +62,6 @@ fn done(gesture: AccountGesture, account: &str) -> String {
         AccountGesture::PasswordReset => format!("reset the password of {account}"),
         AccountGesture::RoleChanged => format!("changed the role of {account}"),
     }
-}
-
-/// `POST /api/v1/issues/{id}/triage`, as the screen sends it.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct TriageRequest {
-    #[serde(default)]
-    pub status: Option<String>,
-    #[serde(default)]
-    pub justification: Option<String>,
-    #[serde(default)]
-    pub comment: Option<String>,
-    /// The review delay; absent is "no review date".
-    #[serde(default)]
-    pub expires_in_days: Option<i64>,
-}
-
-/// `POST /api/v1/issues/triage`: the same decision on several issues.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct BulkTriageRequest {
-    #[serde(default)]
-    pub ids: Vec<i64>,
-    #[serde(flatten)]
-    pub decision: TriageRequest,
 }
 
 /// A triage request that cannot be recorded, in the words the person deciding reads.
@@ -290,19 +262,6 @@ pub fn selection(ids: &[i64]) -> Result<Vec<i64>, InvalidTriage> {
 pub struct Queued {
     pub decision: Decision,
     pub requested: Option<TriageStatus>,
-}
-
-wire_enum! {
-    /// How the exception an issue or a standing rule carries was approved — `t_issue.triage_approval`,
-    /// `t_triage_rule.approval` (V12). Absent while nothing is approved.
-    pub enum Approval {
-        /// A second person approved what somebody else asked for, under the rules of 2.1 and later: the
-        /// author and the approver are both recorded, and differ.
-        FourEyes => "four_eyes",
-        /// Approved before 2.1 recorded the approval: one person may have both asked and settled, and no
-        /// second person can be named. Kept as it was, never read as four-eyes.
-        Legacy => "legacy",
-    }
 }
 
 /// What the person deciding may do alone: settle a `fixed` (four-eyes off, or a role that approves), and

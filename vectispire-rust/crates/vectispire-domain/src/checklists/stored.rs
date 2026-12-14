@@ -11,6 +11,9 @@ use super::cells::CellRef;
 use super::items::ItemKey;
 use super::layout::{AnswerWords, Column, HeaderCell, HeaderField, Layout};
 use super::pairing::ManualPair;
+use crate::checklists::cells::CellRefExt;
+use crate::checklists::layout::AnswerWordsExt;
+use crate::checklists::layout::LayoutExt;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 

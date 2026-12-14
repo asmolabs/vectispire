@@ -9,10 +9,8 @@
 
 use super::trends::WindowDays;
 use crate::day::Day;
-use crate::scorecard::SecurityGrade;
 use crate::scorecard::card::{Names, TargetGrade};
-use crate::target::{ScanTarget, TargetKind};
-use serde::{Deserialize, Serialize};
+use crate::target::ScanTarget;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use vectispire_kernel::instant::{Duration, Instant};
 
@@ -34,54 +32,9 @@ pub struct TargetResolutions {
     pub average_seconds: Option<f64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct DailyPosturePoint {
-    pub date: Day,
-    pub open_backlog: u64,
-    pub newly_discovered: u64,
-    pub newly_resolved: u64,
-    pub rolling_mttr_days: Option<f64>,
-}
+pub use vectispire_contracts::posture::analytics::DailyPosturePoint;
 
-/// One target of the maturity ranking: its card's score and grade, and the counts beside them.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct TargetMaturityScore {
-    pub target_id: i64,
-    pub target_kind: TargetKind,
-    pub target_name: String,
-    pub open_critical: u64,
-    pub open_high: u64,
-    pub open_medium: u64,
-    pub open_low: u64,
-    /// All time, like `target_mttr_days`; neither enters the score.
-    pub total_resolved: u64,
-    pub target_mttr_days: Option<f64>,
-    /// `null` exactly when the grade is `NO_DATA`; such a target ranks after every graded one.
-    pub security_score: Option<i64>,
-    pub maturity_grade: SecurityGrade,
-    pub risk_points: Option<f64>,
-}
-
-/// `GET /api/v1/dashboard/posture-analytics`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct PostureTrendAnalytics {
-    pub window_days: u32,
-    pub overall_mttr_days: Option<f64>,
-    /// By upper-cased severity, `UNKNOWN` for an issue with none.
-    pub mttr_by_severity: BTreeMap<String, Option<f64>>,
-    pub total_opened_in_window: u64,
-    pub total_resolved_in_window: u64,
-    /// Resolved over opened, in per cent, one decimal.
-    pub net_resolution_rate_percentage: f64,
-    pub daily_series: Vec<DailyPosturePoint>,
-    pub target_scoreboard: Vec<TargetMaturityScore>,
-}
+pub use vectispire_contracts::posture::analytics::{PostureTrendAnalytics, TargetMaturityScore};
 
 /// `Math.round(x * 10.0) / 10.0`: one decimal, a half rounded up.
 #[must_use]
@@ -265,6 +218,8 @@ pub fn scoreboard(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scorecard::SecurityGrade;
+    use crate::target::TargetKind;
     use vectispire_kernel::ids::{ContainerId, RepositoryId};
 
     fn graded(score: Option<i64>, points: Option<f64>) -> TargetGrade {

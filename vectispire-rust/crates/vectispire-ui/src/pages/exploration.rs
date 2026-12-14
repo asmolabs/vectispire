@@ -14,13 +14,13 @@ use crate::i18n::{KnownProblem, Lang, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
-use vectispire_domain::api_inventory::{EndpointView, GlobalAttackSurface};
-use vectispire_domain::attack_paths::{AttackPath, AttackPathGraph, Node, NodeType};
-use vectispire_domain::blast_radius::{BlastRadiusReport, TopImpactPackage};
-use vectispire_domain::component_search::{ListedBy, Occurrence, SearchResults};
-use vectispire_domain::role::Role;
-use vectispire_domain::sbom_diff::SbomDiff;
-use vectispire_domain::triage_history::{Dossier, RepositoryHistory};
+use vectispire_contracts::api_inventory::{EndpointView, GlobalAttackSurface};
+use vectispire_contracts::attack_paths::{AttackPath, AttackPathGraph, Node, NodeType};
+use vectispire_contracts::blast_radius::{BlastRadiusReport, TopImpactPackage};
+use vectispire_contracts::component_search::{ListedBy, Occurrence, SearchResults};
+use vectispire_contracts::role::Role;
+use vectispire_contracts::sbom_diff::SbomDiff;
+use vectispire_contracts::triage_history::{Dossier, RepositoryHistory};
 
 /// Rows per page of a paged list.
 const PAGE: u32 = 50;
@@ -251,10 +251,10 @@ pub fn ComponentInventory() -> Element {
 
 /// One identifier's issues on one target of a blast radius.
 fn blast_filter(
-    target: &vectispire_domain::blast_radius::TargetImpact,
+    target: &vectispire_contracts::blast_radius::TargetImpact,
     cve: &str,
 ) -> BacklogFilter {
-    use vectispire_domain::blast_radius::TargetType;
+    use vectispire_contracts::blast_radius::TargetType;
     let id = Some(target.target_id);
     BacklogFilter {
         identifier: Some(cve.to_owned()),
@@ -277,7 +277,7 @@ pub fn BlastReportView(lang: Lang, report: BlastRadiusReport) -> Element {
             ("cves", &report.total_associated_cves.to_string()),
         ])} }
         if report.truncated {
-            p { class: "hint", role: "status", {fill(Words::BlastTruncated.get(l), &[("count", &vectispire_domain::blast_radius::MAX_FINDINGS.to_string())])} }
+            p { class: "hint", role: "status", {fill(Words::BlastTruncated.get(l), &[("count", &vectispire_contracts::blast_radius::MAX_FINDINGS.to_string())])} }
         }
         table {
             thead { tr {

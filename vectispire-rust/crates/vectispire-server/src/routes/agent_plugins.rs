@@ -11,6 +11,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
+use vectispire_domain::plugins::PluginManifestExt;
 use vectispire_domain::plugins::{PluginManifest, UnreadableManifest};
 use vectispire_storage::plugins;
 

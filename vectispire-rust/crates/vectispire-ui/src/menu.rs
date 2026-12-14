@@ -18,7 +18,7 @@ use crate::i18n::shell::Words;
 use crate::i18n::triage_rules::Words as RuleWords;
 use crate::i18n::{Lang, Text};
 use crate::icons::Glyph;
-use vectispire_domain::role::Role;
+use vectispire_contracts::role::Role;
 
 /// A heading of the menu and the screens under it, each with its name in the reader's language.
 #[derive(Debug, Clone, PartialEq)]

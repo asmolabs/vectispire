@@ -7,6 +7,7 @@
 #![recursion_limit = "256"]
 
 use dioxus::prelude::*;
+use vectispire_domain::exceptions::ExceptionEntryExt;
 use vectispire_domain::exceptions::{ExceptedIssue, ExceptionEntry, PendingApprovals};
 use vectispire_domain::role::Role;
 use vectispire_kernel::instant::Instant;

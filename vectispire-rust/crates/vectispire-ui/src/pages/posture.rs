@@ -15,15 +15,15 @@ use crate::i18n::{Lang, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
-use vectispire_domain::api::ViolationView;
-use vectispire_domain::posture::analytics::TargetMaturityScore;
-use vectispire_domain::posture::quality::{Bucket, QualityOverview};
-use vectispire_domain::posture::security::{ObservationView, PolicyView, TargetView};
-use vectispire_domain::scope::ScopeKind;
-use vectispire_domain::scope_compliance::ScopeCompliance;
-use vectispire_domain::scorecard::SecurityScorecard;
-use vectispire_domain::scorecard::simulation::{ScoreSimulation, SimulationQuery};
-use vectispire_domain::target::ScanTarget;
+use vectispire_contracts::api::ViolationView;
+use vectispire_contracts::posture::analytics::TargetMaturityScore;
+use vectispire_contracts::posture::quality::{Bucket, QualityOverview};
+use vectispire_contracts::posture::security::{ObservationView, PolicyView, TargetView};
+use vectispire_contracts::scope::ScopeKind;
+use vectispire_contracts::scope_compliance::ScopeCompliance;
+use vectispire_contracts::scorecard::SecurityScorecard;
+use vectispire_contracts::scorecard::simulation::{ScoreSimulation, SimulationQuery};
+use vectispire_contracts::target::ScanTarget;
 
 const fn observation_word(lang: Lang, observation: ObservationView) -> &'static str {
     match observation {
@@ -252,7 +252,7 @@ pub fn Security() -> Element {
             h1 { {Words::SecurityTitle.get(l)} }
             p { class: "subtitle", {Words::SecuritySubtitle.get(l)} }
             {Loaded::of(l, overview).lead(Words::LoadFailed.get(l)).show(|overview| rsx! {
-                    super::dashboard::PostureBanner { lang: l, posture: vectispire_domain::posture::dashboard::Posture { counts: overview.counts, overdue_count: 0 } }
+                    super::dashboard::PostureBanner { lang: l, posture: vectispire_contracts::posture::dashboard::Posture { counts: overview.counts, overdue_count: 0 } }
                     SecurityTable { lang: l, targets: overview.targets.clone(), on_card: move |target| chosen.set(Some(target)) }
                 })}
             {Loaded::asked(l, card).show(|card| rsx! { ScorecardPanel { lang: l, card: card.clone() } })}
@@ -310,8 +310,8 @@ pub fn Scoreboard(lang: Lang, rows: Vec<TargetMaturityScore>) -> Element {
                 th { {Words::ColGrade.get(l)} }
                 th { {Words::ColScore.get(l)} }
                 th { {Words::ColRiskPoints.get(l)} }
-                th { {words::severity(l, vectispire_domain::issue::Severity::Critical)} }
-                th { {words::severity(l, vectispire_domain::issue::Severity::High)} }
+                th { {words::severity(l, vectispire_contracts::issue::Severity::Critical)} }
+                th { {words::severity(l, vectispire_contracts::issue::Severity::High)} }
                 th { {Words::ColResolved.get(l)} }
                 th { {Words::ColMttr.get(l)} }
             } }

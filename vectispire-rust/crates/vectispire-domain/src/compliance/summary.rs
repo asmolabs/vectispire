@@ -9,7 +9,7 @@
 
 use super::engine::{self, ComplianceEvaluation, Platform, PostureInput, Status};
 use super::framework::Framework;
-use super::mttr::{self, MttrResult, ResolvedIssue};
+use super::mttr::{self, ResolvedIssue};
 use crate::gate::{
     self, GateIssue, Observation, PolicyScope, PolicyVersion, RequestedPolicy, ResolveFor,
 };
@@ -17,7 +17,6 @@ use crate::issue::{FindingType, Severity};
 use crate::rule_set::{ActiveSet, InvalidRuleSet, installed, uncovered_by_target};
 use crate::scan::ScanStatus;
 use crate::target::ScanTarget;
-use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_kernel::instant::{Duration, Instant};
@@ -242,41 +241,9 @@ pub struct Estate {
     pub now: Instant,
 }
 
-/// One target's row of the matrix.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct TargetCompliance {
-    pub target_id: String,
-    pub name: String,
-    #[serde(rename = "type")]
-    pub kind: String,
-    pub gate_status: String,
-    pub open_issues_count: i64,
-    pub overdue_count: i64,
-    pub overall_score: i32,
-    /// Computed, never read back from a column: the enum outright.
-    pub overall_status: Status,
-    /// The measured frameworks only: one with no data is left out (the screen shows a dash).
-    pub framework_scores: BTreeMap<Framework, i32>,
-}
+pub use vectispire_contracts::compliance::summary::TargetCompliance;
 
-/// Java's `ComplianceSummary`, field for field.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct ComplianceSummary {
-    pub evaluations: Vec<ComplianceEvaluation>,
-    pub mttr: MttrResult,
-    pub overdue_count: i64,
-    /// Always zero: Java computes nothing for it.
-    pub due_soon_count: i64,
-    pub total_monitored_targets: i32,
-    pub passing_gate_targets: i32,
-    pub observed_targets: i32,
-    pub fresh_targets: i32,
-    pub targets: Vec<TargetCompliance>,
-}
+pub use vectispire_contracts::compliance::summary::ComplianceSummary;
 
 /// The open counts the engine reads, for one target or the fleet.
 #[derive(Debug, Clone, Copy, Default)]

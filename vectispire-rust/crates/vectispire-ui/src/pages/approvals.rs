@@ -16,10 +16,10 @@ use crate::i18n::approvals::Words;
 use crate::i18n::{Lang, Text, fill};
 use crate::session::{Bearer, use_session};
 use dioxus::prelude::*;
-use vectispire_domain::audit_dossier::{Period, file_name};
-use vectispire_domain::exceptions::{ExceptionEntry, PendingApprovals};
-use vectispire_domain::role::Role;
-use vectispire_domain::triage::Approval;
+use vectispire_contracts::audit_dossier::{Period, file_name};
+use vectispire_contracts::exceptions::{ExceptionEntry, PendingApprovals};
+use vectispire_contracts::role::Role;
+use vectispire_contracts::triage::Approval;
 use vectispire_kernel::instant::Instant;
 
 fn when(at: Option<Instant>) -> String {

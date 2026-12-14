@@ -8,7 +8,6 @@
 //! The screen's routes: camelCase, the state of the scope answered after a change.
 
 use crate::target::ScanTarget;
-use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use vectispire_kernel::instant::{Duration, Instant};
 
@@ -20,61 +19,9 @@ pub const ASSETS: &str = "isms_scope_assets";
 /// zero disables the cap, a scope's evidence is always dated.
 const DEFAULT_FRESHNESS_DAYS: i64 = 30;
 
-/// How many in-scope targets carry current evidence.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct ScopeCoverage {
-    /// The operator's count of assets in scope; zero when not declared.
-    pub declared_assets: i64,
-    pub in_scope: usize,
-    pub scanned_recently: usize,
-    pub stale: usize,
-    pub never_scanned: usize,
-    /// Declared assets no in-scope target accounts for.
-    pub unaccounted_for: i64,
-}
+pub use vectispire_contracts::compliance::scope::{ScopeCoverage, ScopeTarget};
 
-/// A target of the scope, as the screen names it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct ScopeTarget {
-    /// `REPOSITORY` or `CONTAINER`.
-    pub kind: String,
-    pub id: i64,
-}
-
-impl From<ScanTarget> for ScopeTarget {
-    fn from(target: ScanTarget) -> Self {
-        let kind = match target {
-            ScanTarget::Repository(_) => "REPOSITORY",
-            ScanTarget::Container(_) => "CONTAINER",
-        };
-        Self {
-            kind: kind.to_owned(),
-            id: target.id(),
-        }
-    }
-}
-
-/// The scope and its coverage.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct ScopeView {
-    pub statement: String,
-    pub coverage: ScopeCoverage,
-    pub targets: Vec<ScopeTarget>,
-}
-
-/// A membership to set — the screen's body.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ScopeMembership {
-    pub in_scope: bool,
-}
+pub use vectispire_contracts::compliance::scope::{ScopeMembership, ScopeView};
 
 /// The outcome of a membership change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,11 +31,38 @@ pub enum ScopeChange {
     Absent,
 }
 
-impl ScopeView {
+/// The audit sentence of a change that changed something.
+#[must_use]
+pub fn describe(target: ScanTarget, in_scope: bool) -> String {
+    let what = match target {
+        ScanTarget::Repository(id) => format!("Repository {}", id.0),
+        ScanTarget::Container(id) => format!("Image {}", id.0),
+    };
+    if in_scope {
+        format!("{what} put in the certified scope")
+    } else {
+        format!("{what} taken out of the certified scope")
+    }
+}
+
+/// What [`ScopeView`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait ScopeViewExt: Sized {
     /// The view of `in_scope` targets (already narrowed to the caller), dated against each target's
     /// newest scan, whatever its status.
     #[must_use]
-    pub fn of(
+    fn of(
+        statement: String,
+        declared_assets: i64,
+        in_scope: &[ScanTarget],
+        last_scans: &HashMap<ScanTarget, Instant>,
+        freshness_days: i64,
+        now: Instant,
+    ) -> Self;
+}
+
+impl ScopeViewExt for ScopeView {
+    fn of(
         statement: String,
         declared_assets: i64,
         in_scope: &[ScanTarget],
@@ -125,20 +99,6 @@ impl ScopeView {
             coverage,
             targets: in_scope.iter().copied().map(ScopeTarget::from).collect(),
         }
-    }
-}
-
-/// The audit sentence of a change that changed something.
-#[must_use]
-pub fn describe(target: ScanTarget, in_scope: bool) -> String {
-    let what = match target {
-        ScanTarget::Repository(id) => format!("Repository {}", id.0),
-        ScanTarget::Container(id) => format!("Image {}", id.0),
-    };
-    if in_scope {
-        format!("{what} put in the certified scope")
-    } else {
-        format!("{what} taken out of the certified scope")
     }
 }
 

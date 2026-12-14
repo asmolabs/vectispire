@@ -9,154 +9,25 @@
 //! upgrade command only for the ecosystem the purl names, and only when its parts are safe to paste into a
 //! shell.
 
+use crate::threat_intel::ExploitationExt;
 use crate::threat_intel::{Exploitation, KevListing};
-use serde::{Deserialize, Serialize};
-use vectispire_kernel::wire_enum;
 
-wire_enum! {
-    /// The reader's language, as the screen names it.
-    pub enum AdviceLanguage {
-        English => "en",
-        French => "fr",
-    }
-}
+pub use vectispire_contracts::advisor::AdviceLanguage;
+pub use vectispire_contracts::advisor::{
+    Advice, AdvisorStatus, RemediationAdvice, Subject, VexSuggestion, percent,
+};
 
 /// A language the interface is not read in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("language must be one of en, fr.")]
 pub struct UnknownLanguage;
 
-impl AdviceLanguage {
-    /// English when none is given.
-    ///
-    /// # Errors
-    /// [`UnknownLanguage`].
-    pub fn parse(code: Option<&str>) -> Result<Self, UnknownLanguage> {
-        match code
-            .map(vectispire_kernel::text::java_trim)
-            .filter(|c| !c.is_empty())
-        {
-            None => Ok(Self::English),
-            Some(asked) => Self::from_wire(&asked.to_lowercase()).ok_or(UnknownLanguage),
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct RemediationAdvice {
-    pub fix_action: String,
-    pub suggested_version: Option<String>,
-    pub code_snippet_or_diff: String,
-    pub cli_command: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct VexSuggestion {
-    /// `affected` or `under_investigation` — never `not_affected`.
-    pub status: String,
-    pub justification: Option<String>,
-    pub impact_statement: String,
-    pub action_statement: String,
-}
-
-/// The values the sentences were built from, so a screen rebuilds them in the reader's language.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct Deterministic {
-    pub package_name: Option<String>,
-    pub current_version: Option<String>,
-    pub target_version: Option<String>,
-    pub kev: KevListing,
-    pub exploit_probability: Option<f64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct Advice {
-    pub identifier: String,
-    pub title: String,
-    pub summary_explanation: String,
-    pub exploit_mechanics: String,
-    pub exposure_assessment: String,
-    pub remediation: RemediationAdvice,
-    pub vex_suggestion: VexSuggestion,
-    pub references: Vec<String>,
-    /// The values this product's own explanation was built from, for a screen to rebuild it in its reader's
-    /// language; `null` on a model's advice — a model wrote the prose, and nothing should be rendered over it.
-    pub deterministic: Option<Deterministic>,
-}
-
-/// What the advice is about: an issue the caller sees, or an identifier alone.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Subject {
-    pub identifier: Option<String>,
-    pub package_name: Option<String>,
-    pub package_version: Option<String>,
-    pub fix_version: Option<String>,
-    pub purl: Option<String>,
-    /// Whether a visible issue carries it — only then may a listed CVE be called `affected`.
-    pub carried_by_an_issue: bool,
-}
+pub use vectispire_contracts::advisor::Deterministic;
 
 fn present(value: Option<&str>) -> Option<String> {
     value
         .filter(|v| !vectispire_kernel::text::java_strip(v).is_empty())
         .map(|v| vectispire_kernel::text::java_trim(v).to_owned())
-}
-
-/// `AiVulnerabilityAdvice.percent`: a probability as a percentage to three decimals at most, half up,
-/// trailing zeros stripped — `BigDecimal.valueOf(p × 100).setScale(3, HALF_UP)`.
-#[must_use]
-pub fn percent(probability: f64) -> String {
-    let value = probability * 100.0;
-    // The shortest decimal that reads back as the double, as `Double.toString` writes it.
-    let text = format!("{value}");
-    let (negative, digits) = text
-        .strip_prefix('-')
-        .map_or((false, text.as_str()), |d| (true, d));
-    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
-    let mut kept: Vec<u8> = format!("{whole}{:0<3}", &fraction[..fraction.len().min(3)])
-        .bytes()
-        .map(|b| b - b'0')
-        .collect();
-    if fraction.as_bytes().get(3).is_some_and(|d| *d >= b'5') {
-        let mut i = kept.len();
-        loop {
-            if i == 0 {
-                kept.insert(0, 1);
-                break;
-            }
-            i -= 1;
-            if kept[i] == 9 {
-                kept[i] = 0;
-            } else {
-                kept[i] += 1;
-                break;
-            }
-        }
-    }
-    let split = kept.len() - 3;
-    let whole: String = kept[..split].iter().map(|d| char::from(b'0' + d)).collect();
-    let fraction: String = kept[split..].iter().map(|d| char::from(b'0' + d)).collect();
-    let whole = whole.trim_start_matches('0');
-    let whole = if whole.is_empty() { "0" } else { whole };
-    let fraction = fraction.trim_end_matches('0');
-    let body = if fraction.is_empty() {
-        whole.to_owned()
-    } else {
-        format!("{whole}.{fraction}")
-    };
-    if negative && body != "0" {
-        format!("-{body}")
-    } else {
-        body
-    }
 }
 
 /// NVD's and FIRST's pages, for a CVE only.
@@ -296,10 +167,27 @@ fn coordinates(purl: &str) -> Option<(String, Option<String>, String)> {
     Some((kind, namespace, name))
 }
 
-impl Advice {
+/// `AiReview.FALLBACK_MODEL_SUGGESTIONS` and `OPENAI_MODEL_SUGGESTIONS`: never presented as installed.
+#[must_use]
+pub fn model_suggestions(openai: bool) -> Vec<String> {
+    let names: &[&str] = if openai {
+        &["gpt-4o-mini", "gpt-4o"]
+    } else {
+        &["gemma4:12b-it-qat", "gemma4:e4b-it-qat"]
+    };
+    names.iter().map(|n| (*n).to_owned()).collect()
+}
+
+/// What [`Advice`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait AdviceExt: Sized {
     /// The explanation this product writes itself.
     #[must_use]
-    pub fn deterministic(subject: &Subject, exploitation: Exploitation) -> Self {
+    fn deterministic(subject: &Subject, exploitation: Exploitation) -> Self;
+}
+
+impl AdviceExt for Advice {
+    fn deterministic(subject: &Subject, exploitation: Exploitation) -> Self {
         let id = present(subject.identifier.as_deref()).map_or_else(
             || "an unidentified vulnerability".to_owned(),
             |_| subject.identifier.clone().unwrap_or_default(),
@@ -378,27 +266,26 @@ impl Advice {
     }
 }
 
-/// The advisor's status, as the screen reads it. **No address**: where the model lives is not the
-/// screen's business, nor any signed-in account's.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct AdvisorStatus {
-    pub enabled: bool,
-    pub provider_enabled: bool,
-    pub selected_model: String,
-    pub available_models: Vec<String>,
+/// What [`AdviceLanguage`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait AdviceLanguageExt: Sized {
+    /// English when none is given.
+    ///
+    /// # Errors
+    /// [`UnknownLanguage`].
+    fn parse(code: Option<&str>) -> Result<Self, UnknownLanguage>;
 }
 
-/// `AiReview.FALLBACK_MODEL_SUGGESTIONS` and `OPENAI_MODEL_SUGGESTIONS`: never presented as installed.
-#[must_use]
-pub fn model_suggestions(openai: bool) -> Vec<String> {
-    let names: &[&str] = if openai {
-        &["gpt-4o-mini", "gpt-4o"]
-    } else {
-        &["gemma4:12b-it-qat", "gemma4:e4b-it-qat"]
-    };
-    names.iter().map(|n| (*n).to_owned()).collect()
+impl AdviceLanguageExt for AdviceLanguage {
+    fn parse(code: Option<&str>) -> Result<Self, UnknownLanguage> {
+        match code
+            .map(vectispire_kernel::text::java_trim)
+            .filter(|c| !c.is_empty())
+        {
+            None => Ok(Self::English),
+            Some(asked) => Self::from_wire(&asked.to_lowercase()).ok_or(UnknownLanguage),
+        }
+    }
 }
 
 #[cfg(test)]

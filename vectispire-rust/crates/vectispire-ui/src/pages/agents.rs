@@ -13,8 +13,8 @@ use crate::i18n::{Lang, Text, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
-use vectispire_domain::agent::{CredentialsMode, concurrency};
-use vectispire_domain::agent_admin::{AgentSummary, ChangeRequest, DeclareRequest};
+use vectispire_contracts::agent::{CredentialsMode, concurrency};
+use vectispire_contracts::agent_admin::{AgentSummary, ChangeRequest, DeclareRequest};
 use vectispire_kernel::ids::AgentId;
 use vectispire_kernel::secret::Secret;
 

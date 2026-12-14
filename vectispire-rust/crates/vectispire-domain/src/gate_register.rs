@@ -125,38 +125,7 @@ pub fn java_uuid(text: &str) -> Option<uuid::Uuid> {
     Some(uuid::Uuid::from_u128(bits))
 }
 
-/// The severity counts, in this order. `Map.of(…)` in Java, whose iteration order is drawn at each JVM
-/// start: Java writes these four keys in an order that changes from one run to the next.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct CountsBySeverity {
-    pub critical: i64,
-    pub high: i64,
-    pub medium: i64,
-    pub low: i64,
-}
-
-/// One verdict as the register lists it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct RegisteredVerdict {
-    pub id: String,
-    /// `REPOSITORY` or `CONTAINER`, none for a verdict naming no target.
-    pub target_kind: Option<&'static str>,
-    pub target_id: Option<i64>,
-    /// The target's name, for a target the reader may see; none for a verdict naming no target.
-    pub target_name: Option<String>,
-    pub passed: bool,
-    pub evaluated: i32,
-    pub violations: i32,
-    pub counts_by_severity: CountsBySeverity,
-    pub fail_on_severity: Option<String>,
-    pub policy_source: String,
-    pub policy_version: Option<i64>,
-    pub relaxations_ignored: bool,
-    pub decided_at: Instant,
-    pub decided_by: Option<String>,
-}
+pub use vectispire_contracts::gate_register::{CountsBySeverity, RegisteredVerdict};
 
 /// One page: the rows the reader may see, how many of **this page** passed and were refused (not of
 /// the register, which would mean reading all of it), and where the next page starts.
@@ -167,41 +136,6 @@ pub struct VerdictRegister {
     pub passed: i64,
     pub refused: i64,
     pub next_cursor: Option<String>,
-}
-
-impl RegisteredVerdict {
-    fn of(row: &VerdictRow, names: &TargetNames, visible: &Visibility) -> Self {
-        let target = row.target();
-        let (target_kind, target_id) = match target {
-            Some(ScanTarget::Repository(id)) => (Some("REPOSITORY"), Some(id.0)),
-            Some(ScanTarget::Container(id)) => (Some("CONTAINER"), Some(id.0)),
-            None => (None, None),
-        };
-        Self {
-            id: row.id.clone(),
-            target_kind,
-            target_id,
-            // Named only for a target the reader may see: the name is the second thing a row gives away.
-            target_name: target
-                .filter(|t| visible.permits(*t))
-                .map(|_| names.of(row.repo_id, row.container_id)),
-            passed: row.passed,
-            evaluated: row.evaluated,
-            violations: row.violations,
-            counts_by_severity: CountsBySeverity {
-                critical: row.counts[0],
-                high: row.counts[1],
-                medium: row.counts[2],
-                low: row.counts[3],
-            },
-            fail_on_severity: row.fail_on_severity.clone(),
-            policy_source: row.policy_source.clone(),
-            policy_version: row.policy_version,
-            relaxations_ignored: row.relaxations_ignored,
-            decided_at: row.decided_at,
-            decided_by: row.decided_by.clone(),
-        }
-    }
 }
 
 impl VerdictRegister {
@@ -240,6 +174,47 @@ impl VerdictRegister {
             refused: i64::try_from(verdicts.len() - passed).unwrap_or(i64::MAX),
             verdicts,
             next_cursor,
+        }
+    }
+}
+
+/// What [`RegisteredVerdict`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+trait RegisteredVerdictExt: Sized {
+    fn of(row: &VerdictRow, names: &TargetNames, visible: &Visibility) -> Self;
+}
+
+impl RegisteredVerdictExt for RegisteredVerdict {
+    fn of(row: &VerdictRow, names: &TargetNames, visible: &Visibility) -> Self {
+        let target = row.target();
+        let (target_kind, target_id) = match target {
+            Some(ScanTarget::Repository(id)) => (Some("REPOSITORY"), Some(id.0)),
+            Some(ScanTarget::Container(id)) => (Some("CONTAINER"), Some(id.0)),
+            None => (None, None),
+        };
+        Self {
+            id: row.id.clone(),
+            target_kind,
+            target_id,
+            // Named only for a target the reader may see: the name is the second thing a row gives away.
+            target_name: target
+                .filter(|t| visible.permits(*t))
+                .map(|_| names.of(row.repo_id, row.container_id)),
+            passed: row.passed,
+            evaluated: row.evaluated,
+            violations: row.violations,
+            counts_by_severity: CountsBySeverity {
+                critical: row.counts[0],
+                high: row.counts[1],
+                medium: row.counts[2],
+                low: row.counts[3],
+            },
+            fail_on_severity: row.fail_on_severity.clone(),
+            policy_source: row.policy_source.clone(),
+            policy_version: row.policy_version,
+            relaxations_ignored: row.relaxations_ignored,
+            decided_at: row.decided_at,
+            decided_by: row.decided_by.clone(),
         }
     }
 }

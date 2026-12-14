@@ -17,8 +17,8 @@ use crate::i18n::{Text, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
-use vectispire_domain::target::ScanTarget;
-use vectispire_domain::target_admin::CredentialChoices;
+use vectispire_contracts::target::ScanTarget;
+use vectispire_contracts::target_admin::CredentialChoices;
 use vectispire_kernel::ids::RepositoryId;
 
 /// The form open on the page: a new repository, or one being changed.

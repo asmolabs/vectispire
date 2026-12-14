@@ -17,15 +17,15 @@ use crate::i18n::posture::{self as words, Words};
 use crate::i18n::{Lang, fill};
 use dioxus::prelude::*;
 use std::collections::BTreeMap;
-use vectispire_domain::api::ViolationView;
-use vectispire_domain::issue::Severity;
-use vectispire_domain::posture::dashboard::{
+use vectispire_contracts::api::ViolationView;
+use vectispire_contracts::issue::Severity;
+use vectispire_contracts::posture::dashboard::{
     DashboardOverview, FailingTarget, Posture, RecentScan,
 };
-use vectispire_domain::posture::trends::Trends;
-use vectispire_domain::scan::ScanStatus;
-use vectispire_domain::scorecard::PortfolioScorecard;
-use vectispire_domain::target::TargetKind;
+use vectispire_contracts::posture::trends::Trends;
+use vectispire_contracts::scan::ScanStatus;
+use vectispire_contracts::scorecard::PortfolioScorecard;
+use vectispire_contracts::target::TargetKind;
 
 /// A target's kind in words.
 pub(crate) const fn kind_word(lang: Lang, kind: TargetKind) -> &'static str {

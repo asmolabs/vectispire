@@ -14,6 +14,7 @@ use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
 use vectispire_domain::audit::AuditOperation;
+use vectispire_domain::integrations::IntegrationEnabledExt;
 use vectispire_domain::integrations::{
     Integration, IntegrationEnabled, IntegrationView, switched_sentence,
 };

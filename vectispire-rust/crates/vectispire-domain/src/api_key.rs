@@ -10,21 +10,8 @@ use crate::target::{ScanTarget, TargetKind};
 use crate::visibility::Visibility;
 use std::collections::BTreeSet;
 use vectispire_kernel::text::java_trim;
-use vectispire_kernel::wire_enum;
 
-wire_enum! {
-    /// What a key is allowed to do. **Stored** (`t_api_key.scopes`, comma-separated), and named in a
-    /// refusal ("This API key lacks the scan scope.").
-    pub enum ApiKeyScope {
-        Read => "read",
-        Scan => "scan",
-        Export => "export",
-        SarifImport => "sarif_import",
-        ReportImport => "report_import",
-        /// Running scans as an agent: such a key is its agent's, never an account's.
-        Agent => "agent",
-    }
-}
+pub use vectispire_contracts::api_key::ApiKeyScope;
 
 /// The scopes a stored key carries, read as `hasScope` reads the column: split on commas, each part
 /// trimmed (`String.trim`), compared exactly — `READ` is no scope at all.

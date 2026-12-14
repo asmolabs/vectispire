@@ -20,6 +20,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use serde::Deserialize;
 use vectispire_domain::audit::AuditOperation;
+use vectispire_domain::exceptions::ExceptionEntryExt;
 use vectispire_domain::exceptions::{
     ExceptionEntry, InvalidReview, PendingApprovals, RefuseRequest, Register, ReviewDecision,
     ReviewRequest, ReviewerRefused, RuleException, require_reviewer,

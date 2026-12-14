@@ -12,75 +12,17 @@ use super::answers::ChecklistAnswer;
 use super::cells::{self, CellRange, CellRef, CellValue, ListValidation, MAX_ROW, Sheet};
 use super::text::{normalize, same_word};
 use super::workbook::Workbook;
+use crate::checklists::cells::CellRefExt;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use vectispire_kernel::wire_enum;
 
-wire_enum! {
-    /// The columns of a checklist sheet a layout can name, in the order a layout lists them.
-    pub enum Column {
-        /// The organisation's own identifier of a line, when the template has one: it becomes the key.
-        Id => "id",
-        Domain => "domain",
-        Objective => "objective",
-        Control => "control",
-        Contact => "contact",
-        Kpi => "kpi",
-        Answer => "answer",
-        /// Required: a negative answer needs its comment, and the renderer a cell to write it in.
-        Comment => "comment",
-    }
-}
+pub use vectispire_contracts::checklists::layout::Column;
+pub use vectispire_contracts::checklists::layout::HeaderField;
+pub use vectispire_contracts::checklists::layout::Layout;
 
-impl Column {
-    /// Without it no item can be read or no answer written.
-    #[must_use]
-    pub const fn required(self) -> bool {
-        matches!(self, Self::Control | Self::Answer | Self::Comment)
-    }
-}
-
-wire_enum! {
-    /// The entries a checklist's header carries (decision 0032 §2).
-    pub enum HeaderField {
-        /// In a document, the sign-off instant written as a value — never "now", never a formula.
-        Date => "date",
-        /// The project's name.
-        Product => "product",
-        /// The account responsible for the checklist, chosen when it is opened.
-        Author => "author",
-    }
-}
-
-/// A header entry: its label cell, which the renderer leaves alone, and the value cell it writes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HeaderCell {
-    pub label: CellRef,
-    pub value: CellRef,
-}
-
-impl HeaderCell {
-    /// # Errors
-    /// [`Invalid`] when the value cell is the label cell.
-    pub fn new(label: CellRef, value: CellRef) -> Result<Self, Invalid> {
-        if label == value {
-            return Err(Invalid(format!(
-                "A header's value cell cannot be its label cell, {label}."
-            )));
-        }
-        Ok(Self { label, value })
-    }
-}
+pub use vectispire_contracts::checklists::layout::{AnswerWords, HeaderCell};
 
 /// The most characters of an answer word.
 pub const MAX_WORD: usize = 255;
-
-/// The template's own words for each answer, trimmed and never re-cased: the renderer writes them back.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AnswerWords {
-    yes: String,
-    no: String,
-    not_applicable: Option<String>,
-}
 
 fn word(value: Option<&str>, what: &str) -> Result<String, Invalid> {
     let kept = vectispire_kernel::text::java_trim(value.unwrap_or(""));
@@ -95,234 +37,10 @@ fn word(value: Option<&str>, what: &str) -> Result<String, Invalid> {
     Ok(kept.to_owned())
 }
 
-impl AnswerWords {
-    /// # Errors
-    /// [`Invalid`]: a word missing or too long, two answers mapped to one word (case and spacing aside,
-    /// as a spreadsheet's list compares them).
-    pub fn new(
-        yes: Option<&str>,
-        no: Option<&str>,
-        not_applicable: Option<&str>,
-    ) -> Result<Self, Invalid> {
-        let yes = word(yes, "The word for yes")?;
-        let no = word(no, "The word for no")?;
-        let not_applicable = not_applicable
-            .map(|w| word(Some(w), "The word for not applicable"))
-            .transpose()?;
-        if same_word(&yes, &no) {
-            return Err(Invalid(format!(
-                "Yes and no are mapped to the same word, \"{yes}\": an answer written in the workbook could not be read back."
-            )));
-        }
-        if let Some(na) = &not_applicable
-            && (same_word(na, &yes) || same_word(na, &no))
-        {
-            return Err(Invalid(format!(
-                "Not applicable is mapped to \"{na}\", a word already mapped to yes or no."
-            )));
-        }
-        Ok(Self {
-            yes,
-            no,
-            not_applicable,
-        })
-    }
-
-    #[must_use]
-    pub fn yes(&self) -> &str {
-        &self.yes
-    }
-
-    #[must_use]
-    pub fn no(&self) -> &str {
-        &self.no
-    }
-
-    #[must_use]
-    pub fn not_applicable(&self) -> Option<&str> {
-        self.not_applicable.as_deref()
-    }
-
-    #[must_use]
-    pub const fn offers_not_applicable(&self) -> bool {
-        self.not_applicable.is_some()
-    }
-
-    /// The word a document writes for an answer — in words, "Not applicable", for one this version does
-    /// not offer (only a draft holds one: a carried line awaiting confirmation).
-    #[must_use]
-    pub fn written(&self, answer: ChecklistAnswer) -> &str {
-        match answer {
-            ChecklistAnswer::Yes => &self.yes,
-            ChecklistAnswer::No => &self.no,
-            ChecklistAnswer::NotApplicable => {
-                self.not_applicable.as_deref().unwrap_or("Not applicable")
-            }
-        }
-    }
-
-    /// The answer a cell's word stands for, compared as the words are distinguished.
-    #[must_use]
-    pub fn answer_of(&self, word: &str) -> Option<ChecklistAnswer> {
-        if same_word(word, &self.yes) {
-            Some(ChecklistAnswer::Yes)
-        } else if same_word(word, &self.no) {
-            Some(ChecklistAnswer::No)
-        } else {
-            self.not_applicable
-                .as_deref()
-                .filter(|na| same_word(word, na))
-                .map(|_| ChecklistAnswer::NotApplicable)
-        }
-    }
-}
-
 /// Excel's own limit on a sheet's name.
 pub const MAX_SHEET_NAME: usize = 31;
 /// A checklist longer than this is a catalogue; nobody answers it line by line.
 pub const MAX_ITEM_ROWS: u32 = 5_000;
-
-/// Where the checklist lives, as the importer confirmed it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Layout {
-    sheet: String,
-    /// Each named column's letters, upper case.
-    columns: BTreeMap<Column, String>,
-    first_item_row: u32,
-    last_item_row: u32,
-    header: BTreeMap<HeaderField, HeaderCell>,
-    answers: AnswerWords,
-}
-
-impl Layout {
-    /// # Errors
-    /// [`Invalid`]: no sheet, a required column missing or a column named twice, item rows that are no
-    /// range or span more than [`MAX_ITEM_ROWS`], a header cell among the item rows, two header entries
-    /// written into one cell.
-    pub fn new(
-        sheet: &str,
-        columns: &[(Column, String)],
-        first_item_row: i64,
-        last_item_row: i64,
-        header: &[(HeaderField, HeaderCell)],
-        answers: AnswerWords,
-    ) -> Result<Self, Invalid> {
-        if sheet.trim().is_empty() || sheet.chars().count() > MAX_SHEET_NAME {
-            return Err(Invalid::new(
-                "The layout names no sheet, or one longer than a sheet name can be.",
-            ));
-        }
-        let mut named = BTreeMap::new();
-        let mut taken: HashMap<u32, Column> = HashMap::new();
-        for (column, letters) in columns {
-            let index = cells::column(letters).ok_or_else(|| {
-                Invalid(format!(
-                    "The {column} column is \"{letters}\", which is no column's letters."
-                ))
-            })?;
-            if let Some(other) = taken.insert(index, *column)
-                && other != *column
-            {
-                return Err(Invalid(format!(
-                    "The {other} and the {column} are both column {}.",
-                    cells::letters(index)
-                )));
-            }
-            named.insert(*column, cells::letters(index));
-        }
-        if let Some(missing) = Column::ALL
-            .iter()
-            .find(|c| c.required() && !named.contains_key(c))
-        {
-            return Err(Invalid(format!("The layout names no {missing} column.")));
-        }
-        if first_item_row < 1
-            || last_item_row > i64::from(MAX_ROW)
-            || first_item_row > last_item_row
-        {
-            return Err(Invalid(format!(
-                "The item rows run from {first_item_row} to {last_item_row}, which is no range of a sheet."
-            )));
-        }
-        if last_item_row - first_item_row + 1 > i64::from(MAX_ITEM_ROWS) {
-            return Err(Invalid(format!(
-                "The item rows span more than {MAX_ITEM_ROWS} rows."
-            )));
-        }
-        let (first, last) = (
-            u32::try_from(first_item_row).unwrap_or(1),
-            u32::try_from(last_item_row).unwrap_or(1),
-        );
-        let fields: BTreeMap<HeaderField, HeaderCell> = header.iter().copied().collect();
-        let mut written: HashMap<CellRef, HeaderField> = HashMap::new();
-        for (field, cell) in &fields {
-            for at in [cell.label, cell.value] {
-                if (first..=last).contains(&at.row()) {
-                    return Err(Invalid(format!(
-                        "The {field} header cell {at} lies among the item rows."
-                    )));
-                }
-            }
-            if let Some(other) = written.insert(cell.value, *field) {
-                return Err(Invalid(format!(
-                    "The {other} and the {field} are both written into {}.",
-                    cell.value
-                )));
-            }
-        }
-        Ok(Self {
-            sheet: sheet.to_owned(),
-            columns: named,
-            first_item_row: first,
-            last_item_row: last,
-            header: fields,
-            answers,
-        })
-    }
-
-    #[must_use]
-    pub fn sheet(&self) -> &str {
-        &self.sheet
-    }
-
-    #[must_use]
-    pub const fn columns(&self) -> &BTreeMap<Column, String> {
-        &self.columns
-    }
-
-    /// The index of a named column, from 1.
-    #[must_use]
-    pub fn column(&self, column: Column) -> Option<u32> {
-        self.columns
-            .get(&column)
-            .and_then(|letters| cells::column(letters))
-    }
-
-    #[must_use]
-    pub const fn first_item_row(&self) -> u32 {
-        self.first_item_row
-    }
-
-    #[must_use]
-    pub const fn last_item_row(&self) -> u32 {
-        self.last_item_row
-    }
-
-    #[must_use]
-    pub const fn header(&self) -> &BTreeMap<HeaderField, HeaderCell> {
-        &self.header
-    }
-
-    #[must_use]
-    pub const fn answers(&self) -> &AnswerWords {
-        &self.answers
-    }
-
-    #[must_use]
-    pub const fn offers_not_applicable(&self) -> bool {
-        self.answers.offers_not_applicable()
-    }
-}
 
 /// A header row is at least this many labelled columns; fewer is a label and its value.
 const MIN_HEADER_COLUMNS: usize = 3;
@@ -704,4 +422,171 @@ pub fn written_formulas_sentence(cells: &[super::UnrenderableCell]) -> String {
             "each holds a formula"
         }
     )
+}
+
+/// What [`AnswerWords`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait AnswerWordsExt: Sized {
+    /// # Errors
+    /// [`Invalid`]: a word missing or too long, two answers mapped to one word (case and spacing aside,
+    /// as a spreadsheet's list compares them).
+    fn new(
+        yes: Option<&str>,
+        no: Option<&str>,
+        not_applicable: Option<&str>,
+    ) -> Result<Self, Invalid>;
+    /// The answer a cell's word stands for, compared as the words are distinguished.
+    #[must_use]
+    fn answer_of(&self, word: &str) -> Option<ChecklistAnswer>;
+}
+
+impl AnswerWordsExt for AnswerWords {
+    fn new(
+        yes: Option<&str>,
+        no: Option<&str>,
+        not_applicable: Option<&str>,
+    ) -> Result<Self, Invalid> {
+        let yes = word(yes, "The word for yes")?;
+        let no = word(no, "The word for no")?;
+        let not_applicable = not_applicable
+            .map(|w| word(Some(w), "The word for not applicable"))
+            .transpose()?;
+        if same_word(&yes, &no) {
+            return Err(Invalid(format!(
+                "Yes and no are mapped to the same word, \"{yes}\": an answer written in the workbook could not be read back."
+            )));
+        }
+        if let Some(na) = &not_applicable
+            && (same_word(na, &yes) || same_word(na, &no))
+        {
+            return Err(Invalid(format!(
+                "Not applicable is mapped to \"{na}\", a word already mapped to yes or no."
+            )));
+        }
+        Ok(Self {
+            yes,
+            no,
+            not_applicable,
+        })
+    }
+    fn answer_of(&self, word: &str) -> Option<ChecklistAnswer> {
+        if same_word(word, &self.yes) {
+            Some(ChecklistAnswer::Yes)
+        } else if same_word(word, &self.no) {
+            Some(ChecklistAnswer::No)
+        } else {
+            self.not_applicable
+                .as_deref()
+                .filter(|na| same_word(word, na))
+                .map(|_| ChecklistAnswer::NotApplicable)
+        }
+    }
+}
+
+/// What [`Layout`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait LayoutExt: Sized {
+    /// # Errors
+    /// [`Invalid`]: no sheet, a required column missing or a column named twice, item rows that are no
+    /// range or span more than [`MAX_ITEM_ROWS`], a header cell among the item rows, two header entries
+    /// written into one cell.
+    fn new(
+        sheet: &str,
+        columns: &[(Column, String)],
+        first_item_row: i64,
+        last_item_row: i64,
+        header: &[(HeaderField, HeaderCell)],
+        answers: AnswerWords,
+    ) -> Result<Self, Invalid>;
+    /// The index of a named column, from 1.
+    #[must_use]
+    fn column(&self, column: Column) -> Option<u32>;
+}
+
+impl LayoutExt for Layout {
+    fn new(
+        sheet: &str,
+        columns: &[(Column, String)],
+        first_item_row: i64,
+        last_item_row: i64,
+        header: &[(HeaderField, HeaderCell)],
+        answers: AnswerWords,
+    ) -> Result<Self, Invalid> {
+        if sheet.trim().is_empty() || sheet.chars().count() > MAX_SHEET_NAME {
+            return Err(Invalid::new(
+                "The layout names no sheet, or one longer than a sheet name can be.",
+            ));
+        }
+        let mut named = BTreeMap::new();
+        let mut taken: HashMap<u32, Column> = HashMap::new();
+        for (column, letters) in columns {
+            let index = cells::column(letters).ok_or_else(|| {
+                Invalid(format!(
+                    "The {column} column is \"{letters}\", which is no column's letters."
+                ))
+            })?;
+            if let Some(other) = taken.insert(index, *column)
+                && other != *column
+            {
+                return Err(Invalid(format!(
+                    "The {other} and the {column} are both column {}.",
+                    cells::letters(index)
+                )));
+            }
+            named.insert(*column, cells::letters(index));
+        }
+        if let Some(missing) = Column::ALL
+            .iter()
+            .find(|c| c.required() && !named.contains_key(c))
+        {
+            return Err(Invalid(format!("The layout names no {missing} column.")));
+        }
+        if first_item_row < 1
+            || last_item_row > i64::from(MAX_ROW)
+            || first_item_row > last_item_row
+        {
+            return Err(Invalid(format!(
+                "The item rows run from {first_item_row} to {last_item_row}, which is no range of a sheet."
+            )));
+        }
+        if last_item_row - first_item_row + 1 > i64::from(MAX_ITEM_ROWS) {
+            return Err(Invalid(format!(
+                "The item rows span more than {MAX_ITEM_ROWS} rows."
+            )));
+        }
+        let (first, last) = (
+            u32::try_from(first_item_row).unwrap_or(1),
+            u32::try_from(last_item_row).unwrap_or(1),
+        );
+        let fields: BTreeMap<HeaderField, HeaderCell> = header.iter().copied().collect();
+        let mut written: HashMap<CellRef, HeaderField> = HashMap::new();
+        for (field, cell) in &fields {
+            for at in [cell.label, cell.value] {
+                if (first..=last).contains(&at.row()) {
+                    return Err(Invalid(format!(
+                        "The {field} header cell {at} lies among the item rows."
+                    )));
+                }
+            }
+            if let Some(other) = written.insert(cell.value, *field) {
+                return Err(Invalid(format!(
+                    "The {other} and the {field} are both written into {}.",
+                    cell.value
+                )));
+            }
+        }
+        Ok(Self {
+            sheet: sheet.to_owned(),
+            columns: named,
+            first_item_row: first,
+            last_item_row: last,
+            header: fields,
+            answers,
+        })
+    }
+    fn column(&self, column: Column) -> Option<u32> {
+        self.columns
+            .get(&column)
+            .and_then(|letters| cells::column(letters))
+    }
 }

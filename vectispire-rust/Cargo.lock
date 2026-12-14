@@ -4521,6 +4521,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "vectispire-contracts"
+version = "2.0.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "time",
+ "uuid",
+ "vectispire-kernel",
+]
+
+[[package]]
 name = "vectispire-crypto"
 version = "2.0.0"
 dependencies = [
@@ -4566,6 +4579,7 @@ dependencies = [
  "time",
  "unicode-normalization",
  "uuid",
+ "vectispire-contracts",
  "vectispire-kernel",
  "x509-cert",
 ]
@@ -4689,6 +4703,7 @@ dependencies = [
  "time",
  "tokio",
  "uuid",
+ "vectispire-contracts",
  "vectispire-domain",
  "vectispire-kernel",
  "wasm-bindgen-futures",

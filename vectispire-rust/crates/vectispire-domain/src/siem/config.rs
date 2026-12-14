@@ -10,11 +10,9 @@ use super::endpoint::{InvalidEndpoint, SiemEndpoint, SiemProtocol};
 use super::event_type::SecurityEventType;
 use crate::audit::AuditOperation;
 use crate::pinned_ca::{PinnedCa, Refused, Subject};
-use serde::{Deserialize, Serialize};
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::secret::Secret;
 use vectispire_kernel::text::{java_strip, java_trim};
-use vectispire_kernel::wire_enum;
 
 /// The row's id: the configuration is a singleton.
 pub const SINGLETON_ID: i64 = 1;
@@ -185,33 +183,9 @@ fn floor_of(stored: Option<&str>) -> Option<u8> {
     }
 }
 
-wire_enum! {
-    /// The four minimums the screen offers, stored by their Java constant's name.
-    pub enum MinimumSeverity {
-        Critical => "CRITICAL",
-        High => "HIGH",
-        Medium => "MEDIUM",
-        Low => "LOW",
-    }
-}
+pub use vectispire_contracts::siem::config::MinimumSeverity;
 
-/// `PUT /api/v1/siem/config`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct SiemConfigRequest {
-    #[serde(default)]
-    pub enabled: bool,
-    /// Blank is the webhook.
-    pub protocol: Option<String>,
-    pub endpoint: Option<String>,
-    /// Blank keeps the stored header (unless the endpoint moves).
-    pub auth_header: Option<Secret>,
-    /// Blank is `HIGH`.
-    pub min_severity: Option<String>,
-    /// Absent keeps the stored CA, blank removes it.
-    pub tls_ca_pem: Option<String>,
-}
+pub use vectispire_contracts::siem::config::SiemConfigRequest;
 
 /// What happens to the stored collector CA.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -271,93 +245,6 @@ pub enum InvalidConfig {
     /// The bundle pasted is not one: `CollectorCa`'s sentence.
     #[error(transparent)]
     Ca(#[from] Refused),
-}
-
-impl SiemConfigRequest {
-    /// The protocol asked for, blank being the webhook — read first, since the transport's switch is
-    /// asked before the form's other words (a refusal for the endpoint would not help).
-    ///
-    /// # Errors
-    /// A value that names no protocol.
-    pub fn protocol(&self) -> Result<SiemProtocol, InvalidConfig> {
-        protocol_of(self.protocol.as_deref())
-    }
-
-    /// Every other field, checked for `protocol` — a pasted CA read and checked current at `now`.
-    ///
-    /// # Errors
-    /// The first field refused, in Java's order: the minimum, the endpoint's length and form, the
-    /// header, the collector CA.
-    pub fn check(
-        &self,
-        protocol: SiemProtocol,
-        now: Instant,
-    ) -> Result<CheckedConfig, InvalidConfig> {
-        let minimum = match self.min_severity.as_deref() {
-            None => MinimumSeverity::High,
-            Some(text) if java_strip(text).is_empty() => MinimumSeverity::High,
-            // Java's `equalsIgnoreCase` on the trimmed value; ASCII here — no stored value depends on it,
-            // since the canonical name is what is written.
-            Some(text) => MinimumSeverity::ALL
-                .iter()
-                .copied()
-                .find(|m| m.wire_name().eq_ignore_ascii_case(java_trim(text)))
-                .ok_or_else(|| InvalidConfig::UnknownSeverity(java_trim(text).to_owned()))?,
-        };
-        let endpoint = self.endpoint.as_deref().map(java_trim);
-        if endpoint.is_some_and(|e| e.encode_utf16().count() > MAX_ENDPOINT_LENGTH) {
-            return Err(InvalidConfig::EndpointTooLong);
-        }
-        // **Read for its protocol at the save, not discovered at the first event**: a URL under a syslog
-        // protocol was stored, then failed every delivery for four hours.
-        match self.endpoint.as_deref() {
-            Some(written) if non_blank(Some(written)) => {
-                SiemEndpoint::parse(protocol, written)?;
-            }
-            _ if self.enabled => return Err(InvalidConfig::EndpointRequired),
-            _ => {}
-        }
-        let header = match self.auth_header.as_ref().map(Secret::expose) {
-            Some(header) if non_blank(Some(header)) => {
-                if !protocol.carries_headers() {
-                    return Err(InvalidConfig::HeaderForSyslog);
-                }
-                let header = java_trim(header);
-                if header.encode_utf16().count() > MAX_AUTH_HEADER_LENGTH {
-                    return Err(InvalidConfig::HeaderTooLong);
-                }
-                if !header.bytes().all(|b| (0x20..0x7f).contains(&b)) {
-                    return Err(InvalidConfig::HeaderNotPrintable);
-                }
-                Some(Secret::new(header))
-            }
-            _ => None,
-        };
-        let ca_given = non_blank(self.tls_ca_pem.as_deref());
-        if ca_given && protocol != SiemProtocol::SyslogTls {
-            return Err(InvalidConfig::CaForOtherProtocol);
-        }
-        let ca = if ca_given {
-            let pem = self.tls_ca_pem.as_deref().unwrap_or_default();
-            CaChange::Pin(
-                PinnedCa::parse_pasted(pem, now, Subject::COLLECTOR)?
-                    .pem()
-                    .to_owned(),
-            )
-        } else if protocol != SiemProtocol::SyslogTls || self.tls_ca_pem.is_some() {
-            CaChange::Remove
-        } else {
-            CaChange::Keep
-        };
-        Ok(CheckedConfig {
-            enabled: self.enabled,
-            protocol,
-            endpoint: endpoint.map(str::to_owned),
-            header,
-            minimum,
-            ca,
-        })
-    }
 }
 
 fn protocol_of(value: Option<&str>) -> Result<SiemProtocol, InvalidConfig> {
@@ -467,38 +354,103 @@ pub fn audit_description(saved: &StoredConfig, notice: &str) -> String {
     )
 }
 
-/// What the screen reads. **The header is not here, only whether one is set**; the pinned CA is, being
-/// public, with its first subject and earliest expiry — read without the dates, so a lapsed one is shown to
-/// be replaced, and `null` for a stored text that no longer reads.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct SiemConfigView {
-    pub enabled: bool,
-    pub protocol: String,
-    pub endpoint: Option<String>,
-    pub has_auth_header: bool,
-    pub min_severity: String,
-    pub tls_ca_pem: Option<String>,
-    pub tls_ca_subject: Option<String>,
-    pub tls_ca_not_after: Option<Instant>,
-    pub updated_at: Option<Instant>,
+pub use vectispire_contracts::siem::config::SiemConfigView;
+
+pub use vectispire_contracts::siem::config::SiemTestRequest;
+
+pub use vectispire_contracts::siem::config::TestResult;
+
+/// Java's `isBlank`, negated.
+fn non_blank(value: Option<&str>) -> bool {
+    value.is_some_and(|v| !java_strip(v).is_empty())
 }
 
-impl Default for SiemConfigView {
-    /// No row yet: off, the webhook, `HIGH`.
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            protocol: SiemProtocol::Webhook.wire_name().to_owned(),
-            endpoint: None,
-            has_auth_header: false,
-            min_severity: MinimumSeverity::High.wire_name().to_owned(),
-            tls_ca_pem: None,
-            tls_ca_subject: None,
-            tls_ca_not_after: None,
-            updated_at: None,
+/// What [`SiemConfigRequest`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait SiemConfigRequestExt: Sized {
+    /// The protocol asked for, blank being the webhook — read first, since the transport's switch is
+    /// asked before the form's other words (a refusal for the endpoint would not help).
+    ///
+    /// # Errors
+    /// A value that names no protocol.
+    fn protocol(&self) -> Result<SiemProtocol, InvalidConfig>;
+    /// Every other field, checked for `protocol` — a pasted CA read and checked current at `now`.
+    ///
+    /// # Errors
+    /// The first field refused, in Java's order: the minimum, the endpoint's length and form, the
+    /// header, the collector CA.
+    fn check(&self, protocol: SiemProtocol, now: Instant) -> Result<CheckedConfig, InvalidConfig>;
+}
+
+impl SiemConfigRequestExt for SiemConfigRequest {
+    fn protocol(&self) -> Result<SiemProtocol, InvalidConfig> {
+        protocol_of(self.protocol.as_deref())
+    }
+    fn check(&self, protocol: SiemProtocol, now: Instant) -> Result<CheckedConfig, InvalidConfig> {
+        let minimum = match self.min_severity.as_deref() {
+            None => MinimumSeverity::High,
+            Some(text) if java_strip(text).is_empty() => MinimumSeverity::High,
+            // Java's `equalsIgnoreCase` on the trimmed value; ASCII here — no stored value depends on it,
+            // since the canonical name is what is written.
+            Some(text) => MinimumSeverity::ALL
+                .iter()
+                .copied()
+                .find(|m| m.wire_name().eq_ignore_ascii_case(java_trim(text)))
+                .ok_or_else(|| InvalidConfig::UnknownSeverity(java_trim(text).to_owned()))?,
+        };
+        let endpoint = self.endpoint.as_deref().map(java_trim);
+        if endpoint.is_some_and(|e| e.encode_utf16().count() > MAX_ENDPOINT_LENGTH) {
+            return Err(InvalidConfig::EndpointTooLong);
         }
+        // **Read for its protocol at the save, not discovered at the first event**: a URL under a syslog
+        // protocol was stored, then failed every delivery for four hours.
+        match self.endpoint.as_deref() {
+            Some(written) if non_blank(Some(written)) => {
+                SiemEndpoint::parse(protocol, written)?;
+            }
+            _ if self.enabled => return Err(InvalidConfig::EndpointRequired),
+            _ => {}
+        }
+        let header = match self.auth_header.as_ref().map(Secret::expose) {
+            Some(header) if non_blank(Some(header)) => {
+                if !protocol.carries_headers() {
+                    return Err(InvalidConfig::HeaderForSyslog);
+                }
+                let header = java_trim(header);
+                if header.encode_utf16().count() > MAX_AUTH_HEADER_LENGTH {
+                    return Err(InvalidConfig::HeaderTooLong);
+                }
+                if !header.bytes().all(|b| (0x20..0x7f).contains(&b)) {
+                    return Err(InvalidConfig::HeaderNotPrintable);
+                }
+                Some(Secret::new(header))
+            }
+            _ => None,
+        };
+        let ca_given = non_blank(self.tls_ca_pem.as_deref());
+        if ca_given && protocol != SiemProtocol::SyslogTls {
+            return Err(InvalidConfig::CaForOtherProtocol);
+        }
+        let ca = if ca_given {
+            let pem = self.tls_ca_pem.as_deref().unwrap_or_default();
+            CaChange::Pin(
+                PinnedCa::parse_pasted(pem, now, Subject::COLLECTOR)?
+                    .pem()
+                    .to_owned(),
+            )
+        } else if protocol != SiemProtocol::SyslogTls || self.tls_ca_pem.is_some() {
+            CaChange::Remove
+        } else {
+            CaChange::Keep
+        };
+        Ok(CheckedConfig {
+            enabled: self.enabled,
+            protocol,
+            endpoint: endpoint.map(str::to_owned),
+            header,
+            minimum,
+            ca,
+        })
     }
 }
 
@@ -523,25 +475,30 @@ impl From<&StoredConfig> for SiemConfigView {
     }
 }
 
-/// `POST /api/v1/siem/test`. `protocol` absent tests the stored one — so the button tests what the export
-/// will use, a protocol changed on screen and not saved included.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct SiemTestRequest {
-    pub protocol: Option<String>,
-    pub endpoint: Option<String>,
-    pub auth_header: Option<Secret>,
-    /// Absent tests the stored CA, blank the default trust store.
-    pub tls_ca_pem: Option<String>,
-}
-
-impl SiemTestRequest {
+/// What [`SiemTestRequest`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait SiemTestRequestExt: Sized {
     /// The protocol to test: the one given, else the stored one, else the webhook.
     ///
     /// # Errors
     /// A protocol given that names none.
-    pub fn protocol(&self, stored: Option<&StoredConfig>) -> Result<SiemProtocol, InvalidConfig> {
+    fn protocol(&self, stored: Option<&StoredConfig>) -> Result<SiemProtocol, InvalidConfig>;
+    /// The CA the test verifies against: the one on the form — a paste — else the stored one, read as it was
+    /// accepted; `None` for another protocol, or when none is given or stored (blank on the form: the
+    /// default store).
+    ///
+    /// # Errors
+    /// The bundle does not read, or is not valid at `now`.
+    fn trust(
+        &self,
+        protocol: SiemProtocol,
+        stored: Option<&StoredConfig>,
+        now: Instant,
+    ) -> Result<Option<PinnedCa>, Refused>;
+}
+
+impl SiemTestRequestExt for SiemTestRequest {
+    fn protocol(&self, stored: Option<&StoredConfig>) -> Result<SiemProtocol, InvalidConfig> {
         match self.protocol.as_deref() {
             Some(text) if non_blank(Some(text)) => protocol_of(Some(text)),
             _ => Ok(stored
@@ -549,14 +506,7 @@ impl SiemTestRequest {
                 .unwrap_or(SiemProtocol::Webhook)),
         }
     }
-
-    /// The CA the test verifies against: the one on the form — a paste — else the stored one, read as it was
-    /// accepted; `None` for another protocol, or when none is given or stored (blank on the form: the
-    /// default store).
-    ///
-    /// # Errors
-    /// The bundle does not read, or is not valid at `now`.
-    pub fn trust(
+    fn trust(
         &self,
         protocol: SiemProtocol,
         stored: Option<&StoredConfig>,
@@ -573,41 +523,4 @@ impl SiemTestRequest {
             None => stored.map_or(Ok(None), |row| row.trust(protocol, now)),
         }
     }
-}
-
-/// The connection test's outcome: delivered, refused by the policy, not delivered. `statusCode` is 200
-/// for a webhook that took the event, 0 otherwise.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema", schemars(rename = "SiemTestResult"))]
-pub struct TestResult {
-    pub success: bool,
-    pub message: String,
-    pub status_code: u16,
-}
-
-impl TestResult {
-    #[must_use]
-    pub fn failed(message: impl Into<String>) -> Self {
-        Self {
-            success: false,
-            message: message.into(),
-            status_code: 0,
-        }
-    }
-
-    #[must_use]
-    pub fn delivered(protocol: SiemProtocol) -> Self {
-        Self {
-            success: true,
-            message: format!("Event delivered over {}.", protocol.wire_name()),
-            status_code: if protocol.carries_headers() { 200 } else { 0 },
-        }
-    }
-}
-
-/// Java's `isBlank`, negated.
-fn non_blank(value: Option<&str>) -> bool {
-    value.is_some_and(|v| !java_strip(v).is_empty())
 }

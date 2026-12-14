@@ -7,72 +7,7 @@ use std::fmt;
 
 /// The grid of the file format itself: column `XFD`, row 1,048,576.
 pub const MAX_COLUMN: u32 = 16_384;
-pub const MAX_ROW: u32 = 1_048_576;
-
-/// A cell, by row then column, both from 1 — `B12` is row 12, column 2. Ordered row by row, then left
-/// to right: the order a sheet is read in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct CellRef {
-    row: u32,
-    column: u32,
-}
-
-impl CellRef {
-    /// # Errors
-    /// [`Invalid`] outside the grid.
-    pub fn new(column: u32, row: u32) -> Result<Self, Invalid> {
-        if !(1..=MAX_COLUMN).contains(&column) || !(1..=MAX_ROW).contains(&row) {
-            return Err(Invalid(format!(
-                "Column {column}, row {row} is outside a sheet."
-            )));
-        }
-        Ok(Self { row, column })
-    }
-
-    #[must_use]
-    pub const fn row(self) -> u32 {
-        self.row
-    }
-
-    #[must_use]
-    pub const fn column(self) -> u32 {
-        self.column
-    }
-
-    /// `B12`, `$B$12`; `None` for anything else, a whole column or row included.
-    #[must_use]
-    pub fn parse(reference: &str) -> Option<Self> {
-        let text: String = vectispire_kernel::text::java_strip(reference)
-            .chars()
-            .filter(|c| *c != '$')
-            .collect();
-        let split = text.bytes().take_while(u8::is_ascii_alphabetic).count();
-        if split == 0 || split > 3 || split == text.len() || text.len() - split > 7 {
-            return None;
-        }
-        let digits = &text[split..];
-        if !digits.bytes().all(|b| b.is_ascii_digit()) {
-            return None;
-        }
-        let row: u32 = digits.parse().ok()?;
-        let column = column_index(&text[..split]);
-        if !(1..=MAX_ROW).contains(&row) || column > MAX_COLUMN {
-            return None;
-        }
-        Some(Self { row, column })
-    }
-
-    #[must_use]
-    pub fn column_letters(self) -> String {
-        letters(self.column)
-    }
-}
-
-impl fmt::Display for CellRef {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}{}", letters(self.column), self.row)
-    }
-}
+pub use vectispire_contracts::checklists::cells::{CellRef, MAX_ROW};
 
 /// A column's letters as a person types them (`"f"` or `"F"`); `None` for anything else.
 #[must_use]
@@ -84,18 +19,7 @@ pub fn column(letters: &str) -> Option<u32> {
     Some(column_index(text)).filter(|c| *c <= MAX_COLUMN)
 }
 
-/// Column 28 is `AB`.
-#[must_use]
-pub fn letters(column: u32) -> String {
-    let mut out = Vec::new();
-    let mut n = column;
-    while n > 0 {
-        let digit = u8::try_from((n - 1) % 26).unwrap_or(0);
-        out.push(char::from(b'A' + digit));
-        n = (n - 1) / 26;
-    }
-    out.iter().rev().collect()
-}
+pub use vectispire_contracts::checklists::cells::letters;
 
 fn column_index(letters: &str) -> u32 {
     letters.bytes().fold(0, |column, b| {
@@ -300,6 +224,48 @@ impl Sheet {
         self.cells
             .range(area.first..=area.last)
             .filter(move |(cell, _)| area.contains(**cell))
+    }
+}
+
+/// What [`CellRef`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait CellRefExt: Sized {
+    /// # Errors
+    /// [`Invalid`] outside the grid.
+    fn new(column: u32, row: u32) -> Result<Self, Invalid>;
+    /// `B12`, `$B$12`; `None` for anything else, a whole column or row included.
+    #[must_use]
+    fn parse(reference: &str) -> Option<Self>;
+}
+
+impl CellRefExt for CellRef {
+    fn new(column: u32, row: u32) -> Result<Self, Invalid> {
+        if !(1..=MAX_COLUMN).contains(&column) || !(1..=MAX_ROW).contains(&row) {
+            return Err(Invalid(format!(
+                "Column {column}, row {row} is outside a sheet."
+            )));
+        }
+        Ok(Self { row, column })
+    }
+    fn parse(reference: &str) -> Option<Self> {
+        let text: String = vectispire_kernel::text::java_strip(reference)
+            .chars()
+            .filter(|c| *c != '$')
+            .collect();
+        let split = text.bytes().take_while(u8::is_ascii_alphabetic).count();
+        if split == 0 || split > 3 || split == text.len() || text.len() - split > 7 {
+            return None;
+        }
+        let digits = &text[split..];
+        if !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let row: u32 = digits.parse().ok()?;
+        let column = column_index(&text[..split]);
+        if !(1..=MAX_ROW).contains(&row) || column > MAX_COLUMN {
+            return None;
+        }
+        Some(Self { row, column })
     }
 }
 

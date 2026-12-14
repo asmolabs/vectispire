@@ -17,23 +17,7 @@ use crate::repository_url::java_uri;
 use serde_json::Value;
 use vectispire_kernel::instant::{Duration, Instant};
 
-/// `ForgePath.segment`: everything but RFC 3986's unreserved characters percent-encoded, the slash included;
-/// `None` for a value no segment can carry — empty, or only dots, which a server would resolve as a step.
-#[must_use]
-pub fn path_segment(value: &str) -> Option<String> {
-    if value.is_empty() || value.chars().all(|c| c == '.') {
-        return None;
-    }
-    let mut encoded = String::with_capacity(value.len() + 8);
-    for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
-            encoded.push(char::from(byte));
-        } else {
-            encoded.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    Some(encoded)
-}
+pub use vectispire_contracts::forges::listing::path_segment;
 
 /// `LinkHeader.target(header, "next")`: the target of the first link whose `rel` names `next`, as written.
 /// Read character by character: a GitLab keyset cursor is a query string carrying commas and semicolons.

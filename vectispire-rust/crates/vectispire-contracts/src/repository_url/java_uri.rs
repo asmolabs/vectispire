@@ -17,29 +17,29 @@
 
 /// What `java.net.URI` exposes and the repository rules read.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct JavaUri {
-    pub(crate) scheme: Option<String>,
-    pub(crate) host: Option<String>,
+pub struct JavaUri {
+    pub scheme: Option<String>,
+    pub host: Option<String>,
     /// `getPort()`, `None` for -1. `Integer.parseInt` of the digits: up to `i32::MAX`, unchecked
     /// against 65535, as the JDK leaves it.
-    pub(crate) port: Option<u32>,
+    pub port: Option<u32>,
     /// `getRawPath()`: `None` for an opaque URI such as `mailto:x`.
-    pub(crate) raw_path: Option<String>,
+    pub raw_path: Option<String>,
     /// The authority as written, server-based or registry-based; `None` without one. `getAuthority()`
     /// is [`decode`] of it.
-    pub(crate) raw_authority: Option<String>,
+    pub raw_authority: Option<String>,
 }
 
 impl JavaUri {
     /// `getAuthority()`: the authority with its escapes decoded.
-    pub(crate) fn authority(&self) -> Option<String> {
+    pub fn authority(&self) -> Option<String> {
         self.raw_authority.as_deref().map(decode)
     }
 }
 
 /// `URI.decode(s)`: each run of `%XX` escapes decoded as UTF-8, a malformed sequence replaced by
 /// U+FFFD, and a `%` between square brackets — an IPv6 zone — left as written.
-pub(crate) fn decode(s: &str) -> String {
+pub fn decode(s: &str) -> String {
     if !s.contains('%') {
         return s.to_owned();
     }
@@ -84,12 +84,12 @@ fn escaped_byte(chars: &[char], at: usize) -> Option<u8> {
 
 /// `URISyntaxException`; its reason is not part of any answer the rules give.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Malformed;
+pub struct Malformed;
 
 type Parsed<T> = Result<T, Malformed>;
 
 /// `new URI(input)`.
-pub(crate) fn parse(input: &str) -> Parsed<JavaUri> {
+pub fn parse(input: &str) -> Parsed<JavaUri> {
     let mut parser = Parser {
         input: input.chars().collect(),
         uri: JavaUri::default(),

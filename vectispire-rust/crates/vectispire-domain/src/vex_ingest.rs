@@ -18,7 +18,6 @@ use crate::exports::disposition::VexJustification;
 use crate::issue::TriageStatus;
 use crate::json_tree::JsonNode;
 use crate::triage::{Current, MAX_COMMENT_LENGTH, require_as_requested};
-use serde::{Deserialize, Serialize};
 use vectispire_kernel::text::java_strip;
 
 /// The import's ceiling: a VEX document is a list of statements, not an archive.
@@ -59,20 +58,7 @@ pub struct VexDocument {
     pub clearances: Vec<Clearance>,
 }
 
-/// What an import did.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct IngestionResult {
-    pub statements_processed: usize,
-    /// The visible issues carrying a cleared identifier.
-    pub matched_issues: usize,
-    /// Those decided — settled, or queued for approval.
-    pub triaged_issues: usize,
-    pub applied_cves: Vec<String>,
-    /// Whether the decisions wait for a second person.
-    pub pending_approval: bool,
-}
+pub use vectispire_contracts::vex_ingest::IngestionResult;
 
 /// `BoundedText.clip` in UTF-16 units, a surrogate pair never cut.
 fn clip(value: String) -> String {

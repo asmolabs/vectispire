@@ -9,13 +9,13 @@ use crate::i18n::issue_filters::FilterWords;
 use crate::i18n::projects::ProjectWords;
 use crate::i18n::{Lang, Text, fill};
 use dioxus::prelude::*;
-use vectispire_domain::api::RepositorySummary;
-use vectispire_domain::repository_url;
-use vectispire_domain::schedule::ScheduleMode;
-use vectispire_domain::target_admin::{
+use vectispire_contracts::api::RepositorySummary;
+use vectispire_contracts::repository_url;
+use vectispire_contracts::schedule::ScheduleMode;
+use vectispire_contracts::target_admin::{
     ContainerRequest, CredentialChoices, ProjectChoice, RepositoryRequest,
 };
-use vectispire_domain::target_view::{ContainerSummary, LastScan, ScheduleInForce};
+use vectispire_contracts::target_view::{ContainerSummary, LastScan, ScheduleInForce};
 
 /// An interval in the largest unit that divides it whole: `every week`, `every 3 days`, `every hour`, `every 90
 /// min`. A reader asked to read "every 10080 min" does the division the screen should have done.

@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::BTreeSet;
 
 /// The test authority of the server's real-socket tests: a P-256 CA valid until 2126.
 const CA: &str = "-----BEGIN CERTIFICATE-----

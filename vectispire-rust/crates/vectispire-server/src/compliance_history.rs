@@ -14,6 +14,7 @@ use std::time::Duration;
 use vectispire_domain::compliance::SummaryScope;
 use vectispire_domain::compliance::history::{self, Rules};
 use vectispire_domain::compliance::soa;
+use vectispire_domain::rule_set::CoverageExt;
 use vectispire_domain::rule_set::{Coverage, CoverageState};
 use vectispire_domain::rules::read_files;
 use vectispire_domain::sla::java_parse_int;

@@ -3,10 +3,7 @@
 //! are this interface's (camelCase), the rules and the sentences Java's.
 
 use crate::agent::{CredentialsMode, concurrency, labels};
-use serde::{Deserialize, Serialize};
 use vectispire_kernel::instant::{Duration, Instant};
-use vectispire_kernel::lenient::Lenient;
-use vectispire_kernel::secret::Secret;
 
 /// What the agent's key is called, in front of the agent's name, in a column of 255 — the narrower of
 /// the two the name lands in.
@@ -68,24 +65,9 @@ fn bounded(requested: i32) -> Result<i32, AgentInputError> {
     }
 }
 
-/// `POST /api/v1/admin/agents`. **An unknown member is refused**, as on every request of this screen: every
-/// member is optional, so Java's `credentials_mode` read as absent declared a `local` agent where a `delegated`
-/// one was asked for — and the managed key it was declared for was then never handed to it.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct DeclareRequest {
-    #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default)]
-    pub description: Option<String>,
-    #[serde(default)]
-    pub credentials_mode: Option<String>,
-    #[serde(default)]
-    pub labels: Option<String>,
-    #[serde(default)]
-    pub max_concurrent: Option<i32>,
-}
+pub use vectispire_contracts::agent_admin::{
+    AgentSummary, ChangeRequest, DeclareRequest, DeclaredAgent, PinnedSigningKey, SigningKeyRequest,
+};
 
 /// A declaration, read.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,21 +110,6 @@ impl TryFrom<&DeclareRequest> for Declaration {
                 .map_or(Ok(concurrency::DEFAULT), bounded)?,
         })
     }
-}
-
-/// `PATCH /api/v1/admin/agents/{id}`: each field absent when the caller leaves it as it was — the
-/// enable toggle sends only `enabled`. An unknown member is refused: read as absent, `max_concurrent` would
-/// leave the limit as it was and answer 200.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ChangeRequest {
-    #[serde(default)]
-    pub enabled: Option<bool>,
-    #[serde(default)]
-    pub labels: Option<String>,
-    #[serde(default)]
-    pub max_concurrent: Option<i32>,
 }
 
 /// What an agent is, and what a change makes of it.
@@ -210,67 +177,6 @@ impl Settings {
 #[must_use]
 pub fn is_online(last_seen_at: Option<Instant>, as_of: Instant) -> bool {
     last_seen_at.is_some_and(|seen| as_of - seen < ONLINE_TTL)
-}
-
-/// One agent as the administration screen lists it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct AgentSummary {
-    pub id: uuid::Uuid,
-    pub name: String,
-    pub description: Option<String>,
-    pub kind: String,
-    pub enabled: bool,
-    /// As stored; only an exact `delegated` is handed credentials (`CredentialsMode::read`).
-    pub credentials_mode: Lenient<CredentialsMode>,
-    pub labels: Option<String>,
-    /// A sealing key its pinned key vouched for is held: it can be handed a credential.
-    pub seals_credentials: bool,
-    /// A signing key is pinned: its reports must be signed.
-    pub signs_results: bool,
-    pub max_concurrent: i32,
-    pub hostname: Option<String>,
-    pub platform: Option<String>,
-    pub version: Option<String>,
-    pub contract_version: Option<String>,
-    pub last_seen_at: Option<Instant>,
-    pub online: bool,
-    pub running_scans: i64,
-    /// What it last said it can run; `None` when it never said.
-    pub executors: Option<Vec<crate::agent::Executor>>,
-    pub executors_reported_at: Option<Instant>,
-}
-
-/// A declared agent, with **the only occurrence of its key in the clear**.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct DeclaredAgent {
-    pub id: uuid::Uuid,
-    pub name: String,
-    pub secret: Secret,
-}
-
-/// `PUT /api/v1/admin/agents/{id}/signing-key`: a base64 Ed25519 public key, `"generate"`, or blank
-/// to remove the one pinned. **An unknown member is refused**: absent means "remove", so Java's
-/// `{"public_key": "generate"}` read leniently took the agent's key away and answered 200.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct SigningKeyRequest {
-    #[serde(default)]
-    pub public_key: Option<String>,
-}
-
-/// What pinning did; `private_key` only when the pair was generated here — shown once.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct PinnedSigningKey {
-    pub id: uuid::Uuid,
-    pub signs_results: bool,
-    pub private_key: Option<Secret>,
 }
 
 #[cfg(test)]

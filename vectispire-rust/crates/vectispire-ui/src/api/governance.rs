@@ -4,10 +4,10 @@
 
 use super::{Api, ApiResult, Checked};
 use crate::session::Bearer;
-use vectispire_domain::api::{AuditEntryView, GatePolicyView, Page, PolicyRequest};
-use vectispire_domain::license_inventory::LicenseConflict;
-use vectispire_domain::settings::TicketCaState;
-use vectispire_domain::siem::{SiemConfigRequest, SiemConfigView, SiemTestRequest, TestResult};
+use vectispire_contracts::api::{AuditEntryView, GatePolicyView, Page, PolicyRequest};
+use vectispire_contracts::license_inventory::LicenseConflict;
+use vectispire_contracts::settings::TicketCaState;
+use vectispire_contracts::siem::{SiemConfigRequest, SiemConfigView, SiemTestRequest, TestResult};
 
 /// What a gate policy is stored for: the global one, or a target's override.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

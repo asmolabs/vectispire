@@ -14,7 +14,6 @@
 //! nothing would say so until a scan waited for an agent nobody requires any more.
 
 use crate::repository_url::{self, UrlRefusal};
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use vectispire_kernel::wire_enum;
 
@@ -166,62 +165,9 @@ fn optional(value: &str, field: Bounded) -> Result<Option<String>, TargetInputEr
     Ok((!trimmed.is_empty()).then(|| trimmed.to_owned()))
 }
 
-/// `POST` and `PATCH /api/v1/repositories…`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct RepositoryRequest {
-    #[serde(default)]
-    pub url: Option<String>,
-    #[serde(default)]
-    pub branch: Option<String>,
-    #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default)]
-    pub sub_path: Option<String>,
-    /// Minutes; `0` clears the interval, back to the installation's default.
-    #[serde(default)]
-    pub scan_interval_minutes: Option<i32>,
-    /// Empty clears it.
-    #[serde(default)]
-    pub scan_cron: Option<String>,
-    #[serde(default)]
-    pub scan_manual_only: Option<bool>,
-    #[serde(default)]
-    pub required_agent_label: Option<String>,
-    /// Empty detaches the key.
-    #[serde(default)]
-    pub ssh_key_id: Option<String>,
-    /// Empty detaches the token.
-    #[serde(default)]
-    pub https_token_id: Option<String>,
-    #[serde(default)]
-    pub tier: Option<String>,
-}
-
-/// `POST` and `PATCH /api/v1/containers…`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ContainerRequest {
-    #[serde(default)]
-    pub registry: Option<String>,
-    #[serde(default)]
-    pub image_name: Option<String>,
-    /// Empty is `latest`.
-    #[serde(default)]
-    pub tag: Option<String>,
-    #[serde(default)]
-    pub scan_interval_minutes: Option<i32>,
-    #[serde(default)]
-    pub scan_cron: Option<String>,
-    #[serde(default)]
-    pub scan_manual_only: Option<bool>,
-    #[serde(default)]
-    pub required_agent_label: Option<String>,
-    #[serde(default)]
-    pub tier: Option<String>,
-}
+pub use vectispire_contracts::target_admin::{
+    ContainerRequest, CredentialChoices, ProjectChoice, RepositoryRequest,
+};
 
 /// A target's schedule as its row holds it. **Manual only and a schedule exclude each other**, and a
 /// row never holds both once written here: a cron expression the scheduler ignores is a row telling its
@@ -363,72 +309,7 @@ fn credential_id(
         .ok_or_else(|| malformed(clip(trimmed)))
 }
 
-/// The SSH keys and HTTPS tokens a repository may be attached to — **never their secrets**: a name to
-/// choose by, and a token's host, which decides where it may be sent. The form's choices, and what a
-/// submitted identifier is checked against.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct CredentialChoices {
-    pub ssh_keys: Vec<SshKeyChoice>,
-    pub https_tokens: Vec<HttpsTokenChoice>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct SshKeyChoice {
-    pub id: Uuid,
-    pub name: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct HttpsTokenChoice {
-    pub id: Uuid,
-    pub name: String,
-    /// The one host the token is sent to.
-    pub host: String,
-}
-
-impl CredentialChoices {
-    fn ssh_key(&self, id: Uuid) -> Result<Uuid, TargetInputError> {
-        self.ssh_keys
-            .iter()
-            .any(|key| key.id == id)
-            .then_some(id)
-            .ok_or(TargetInputError::NoSshKey(id))
-    }
-
-    fn token_host(&self, id: Uuid) -> Result<&str, TargetInputError> {
-        self.https_tokens
-            .iter()
-            .find(|token| token.id == id)
-            .map(|token| token.host.as_str())
-            .ok_or(TargetInputError::NoToken(id))
-    }
-
-    /// The tokens a URL may carry: those bound to its host. The form offers no other, so the server's
-    /// refusal never has to name a mismatch the screen could have prevented.
-    #[must_use]
-    pub fn tokens_for(&self, url: &str) -> Vec<&HttpsTokenChoice> {
-        self.https_tokens
-            .iter()
-            .filter(|token| repository_url::has_host(url, &token.host))
-            .collect()
-    }
-}
-
-/// A project a target may be filed into, as the targets screen offers it: its id and `Solution / Project`
-/// — a project's name is unique only within its solution.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectChoice {
-    pub id: i64,
-    pub name: String,
-}
+pub use vectispire_contracts::target_admin::{HttpsTokenChoice, SshKeyChoice};
 
 /// A repository URL a form may file: within its column, readable by the clone's rules, and carrying no
 /// credential. Whether the operator's host list allows it is asked by the server, which resolves names.
@@ -820,6 +701,30 @@ fn is_digest(value: &str) -> bool {
                 .bytes()
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
     })
+}
+
+/// What [`CredentialChoices`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+trait CredentialChoicesExt: Sized {
+    fn ssh_key(&self, id: Uuid) -> Result<Uuid, TargetInputError>;
+    fn token_host(&self, id: Uuid) -> Result<&str, TargetInputError>;
+}
+
+impl CredentialChoicesExt for CredentialChoices {
+    fn ssh_key(&self, id: Uuid) -> Result<Uuid, TargetInputError> {
+        self.ssh_keys
+            .iter()
+            .any(|key| key.id == id)
+            .then_some(id)
+            .ok_or(TargetInputError::NoSshKey(id))
+    }
+    fn token_host(&self, id: Uuid) -> Result<&str, TargetInputError> {
+        self.https_tokens
+            .iter()
+            .find(|token| token.id == id)
+            .map(|token| token.host.as_str())
+            .ok_or(TargetInputError::NoToken(id))
+    }
 }
 
 #[cfg(test)]

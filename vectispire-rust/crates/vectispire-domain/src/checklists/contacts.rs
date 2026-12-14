@@ -3,8 +3,6 @@
 //! (`PO/Arch`), each a profile a project links to one account, reminded of the lines still to fill in.
 
 use super::text::normalize;
-use serde::{Deserialize, Serialize};
-use vectispire_kernel::wire_enum;
 
 /// The profile no person holds: the lines Vectispire measures itself.
 pub const AUTOMATIC: &str = "AUTO";
@@ -65,15 +63,10 @@ pub fn of_all<'a>(contacts: impl IntoIterator<Item = &'a str>) -> Vec<Profile> {
     named
 }
 
-wire_enum! {
-    /// Why the account linked to a profile would not be reminded.
-    pub enum Gap {
-        AccountGone => "account_gone",
-        AccountInactive => "account_inactive",
-        CannotFill => "cannot_fill",
-        NoEmail => "no_email",
-    }
-}
+pub use vectispire_contracts::checklists::contacts::Gap;
+pub use vectispire_contracts::checklists::contacts::{
+    Candidate, ContactView, ContactsView, NOT_REMINDED,
+};
 
 /// The account a profile is linked to, as far as a reminder is concerned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,24 +76,6 @@ pub struct Linked<'a> {
     pub fills: bool,
     pub email: Option<&'a str>,
 }
-
-impl Gap {
-    /// What would keep the linked account from being reminded, in that order: gone, deactivated, unable to
-    /// fill the checklist in, no address.
-    #[must_use]
-    pub fn of(account: Option<Linked<'_>>) -> Option<Self> {
-        match account {
-            None => Some(Self::AccountGone),
-            Some(a) if !a.active => Some(Self::AccountInactive),
-            Some(a) if !a.fills => Some(Self::CannotFill),
-            Some(a) if a.email.is_none_or(|e| e.trim().is_empty()) => Some(Self::NoEmail),
-            Some(_) => None,
-        }
-    }
-}
-
-/// What a caller who may not relink the account is told of any gap.
-pub const NOT_REMINDED: &str = "not_reminded";
 
 /// `AccountNames.displayNameOf`: the display name, unless blank or an address.
 #[must_use]
@@ -130,38 +105,25 @@ pub fn display_name(display_name: Option<&str>, email: Option<&str>) -> Option<S
     (!looks_like_address && !is_email).then(|| name.to_owned())
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct ContactView {
-    pub profile: String,
-    pub label: String,
-    pub open_lines: usize,
-    pub account_id: Option<i64>,
-    pub account_name: Option<String>,
-    pub warning: Option<String>,
-    /// Whether the account linked is the caller's — an API key's owner as a session's: the lines a screen
-    /// offers as "mine" are this profile's, those the weekly reminder names to the caller.
-    pub mine: bool,
+/// What [`Gap`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait GapExt: Sized {
+    /// What would keep the linked account from being reminded, in that order: gone, deactivated, unable to
+    /// fill the checklist in, no address.
+    #[must_use]
+    fn of(account: Option<Linked<'_>>) -> Option<Self>;
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct ContactsView {
-    pub project_id: i64,
-    /// The newest revision, whose version named the profiles; `None` while the project has none.
-    pub revision: Option<i64>,
-    pub draft: bool,
-    pub profiles: Vec<ContactView>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct Candidate {
-    pub account_id: i64,
-    pub name: Option<String>,
+impl GapExt for Gap {
+    fn of(account: Option<Linked<'_>>) -> Option<Self> {
+        match account {
+            None => Some(Self::AccountGone),
+            Some(a) if !a.active => Some(Self::AccountInactive),
+            Some(a) if !a.fills => Some(Self::CannotFill),
+            Some(a) if a.email.is_none_or(|e| e.trim().is_empty()) => Some(Self::NoEmail),
+            Some(_) => None,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -197,6 +159,7 @@ mod tests {
 #[cfg(test)]
 mod gap_tests {
     use super::{Gap, Linked};
+    use crate::checklists::contacts::GapExt;
 
     #[test]
     fn a_gap_is_named_in_the_order_a_reminder_meets_it() {

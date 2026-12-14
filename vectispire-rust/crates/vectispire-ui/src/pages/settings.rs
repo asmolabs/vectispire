@@ -13,8 +13,8 @@ use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use std::collections::BTreeMap;
-use vectispire_domain::role::Role;
-use vectispire_domain::settings::{
+use vectispire_contracts::role::Role;
+use vectispire_contracts::settings::{
     Credential, Section, Setting, SettingType, SettingView, TicketTokenState,
 };
 
@@ -155,7 +155,7 @@ pub fn token_health(lang: Lang, state: &TicketTokenState) -> Vec<String> {
             )
         },
     ));
-    if state.state == Some(vectispire_domain::settings::TrackerState::Suspended) {
+    if state.state == Some(vectispire_contracts::settings::TrackerState::Suspended) {
         lines.push(fill(
             Words::SettingsTrackerSuspended.get(lang),
             &[(
@@ -170,7 +170,7 @@ pub fn token_health(lang: Lang, state: &TicketTokenState) -> Vec<String> {
 /// What the endpoint's test answered, in the reader's language; the server's own sentence where it is the
 /// guard's reason, which quotes what was refused.
 #[must_use]
-pub fn endpoint_words(l: Lang, check: &vectispire_domain::ai::EndpointCheck) -> String {
+pub fn endpoint_words(l: Lang, check: &vectispire_contracts::ai::EndpointCheck) -> String {
     use crate::i18n::owasp::Words as Owasp;
     match (check.reachable, check.model_installed) {
         (true, true) => fill(Owasp::TestReachable.get(l), &[("model", &check.model)]),

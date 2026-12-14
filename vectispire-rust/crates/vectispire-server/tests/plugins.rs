@@ -16,6 +16,7 @@ use serde_json::Value;
 use std::net::SocketAddr;
 use tower::ServiceExt as _;
 use vectispire_domain::plugins::PluginManifest;
+use vectispire_domain::plugins::PluginManifestExt;
 use vectispire_kernel::instant::Instant;
 use vectispire_server::clock::Clock;
 use vectispire_server::{AppState, router};

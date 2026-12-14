@@ -36,6 +36,9 @@ use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::query_param;
 use vectispire_domain::target::ScanTarget;
+use vectispire_domain::triage_rules::ProposeTriageRuleRequestExt;
+use vectispire_domain::triage_rules::TriageRuleStateExt;
+use vectispire_domain::triage_rules::TriageRuleViewExt;
 use vectispire_domain::triage_rules::{
     self as rules, EndTriageRuleRequest, InvalidRule, MAX_MATCHES, ProposeTriageRuleRequest,
     RuleRefusal, RuleScope, TriageRuleMatches, TriageRuleState, TriageRuleView, reason_suffix,

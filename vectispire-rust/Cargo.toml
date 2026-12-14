@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/vectispire-kernel",
+    "crates/vectispire-contracts",
     "crates/vectispire-domain",
     "crates/vectispire-crypto",
     "crates/vectispire-storage",
@@ -36,6 +37,7 @@ mem_forget = "deny"
 
 [workspace.dependencies]
 vectispire-kernel = { path = "crates/vectispire-kernel" }
+vectispire-contracts = { path = "crates/vectispire-contracts" }
 vectispire-domain = { path = "crates/vectispire-domain" }
 vectispire-crypto = { path = "crates/vectispire-crypto" }
 vectispire-storage = { path = "crates/vectispire-storage" }

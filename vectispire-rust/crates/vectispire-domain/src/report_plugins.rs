@@ -13,15 +13,13 @@
 //! **One approved digest serves, one pending waits** — a manifest registered under four-eyes is approved
 //! by somebody else, whatever four-eyes says at the approval.
 
+use crate::plugins::PluginSignatureRegistryExt;
 use crate::plugins::{
-    InvalidPlugin, MAX_NAME, PluginSignature, SignatureFields, require_arguments, require_id,
-    require_image, require_output_name, require_text,
+    InvalidPlugin, MAX_NAME, require_arguments, require_id, require_image, require_output_name,
+    require_text,
 };
 use serde::{Deserialize, Serialize};
 use vectispire_kernel::digest::{sha256_fields, sha256_hex};
-use vectispire_kernel::instant::Instant;
-use vectispire_kernel::text::java_strip;
-use vectispire_kernel::wire_enum;
 
 /// Where the plugin reads the export, alone and read-only.
 pub const INPUT: &str = "/report/input";
@@ -30,425 +28,28 @@ pub const OUTPUT: &str = "/report/output";
 /// What an argument names the export's path and the output's by.
 pub const INPUT_PLACEHOLDER: &str = "{input}";
 pub const OUTPUT_PLACEHOLDER: &str = "{output}";
-pub const DEFAULT_OUTPUT_BYTES: i64 = 20 * 1024 * 1024;
+pub use vectispire_contracts::report_plugins::{DEFAULT_OUTPUT_BYTES, DEFAULT_TIMEOUT_SECONDS};
 pub const MAX_OUTPUT_BYTES: i64 = 50 * 1024 * 1024;
-pub const DEFAULT_TIMEOUT_SECONDS: i32 = 120;
 pub const MIN_TIMEOUT_SECONDS: i32 = 10;
 pub const MAX_TIMEOUT_SECONDS: i32 = 300;
 /// `ProjectExportSchema`: the export this installation produces.
 pub const EXPORT_NAME: &str = "vectispire-project-export";
-pub const EXPORT_MAJOR: i32 = 1;
+pub use vectispire_contracts::report_plugins::ManifestStatus;
+pub use vectispire_contracts::report_plugins::{
+    EXPORT_MAJOR, ReportPluginActivationView, ReportPluginView,
+};
 const DIGEST_TAG: &str = "vectispire-report-plugin-manifest/1";
 
-wire_enum! {
-    /// What a report plugin may produce — the closed list of decision 0035 §3, each checked on the
-    /// bytes before the platform signs it.
-    pub enum ReportMediaType {
-        Xlsx => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        Docx => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        Pptx => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        Ods => "application/vnd.oasis.opendocument.spreadsheet",
-        Odt => "application/vnd.oasis.opendocument.text",
-        Pdf => "application/pdf",
-        Csv => "text/csv",
-        Text => "text/plain",
-    }
-}
+pub use vectispire_contracts::report_plugins::ManifestFields;
+pub use vectispire_contracts::report_plugins::ReportMediaType;
 
-impl ReportMediaType {
-    /// What the output's file name ends with — what a recipient double-clicks.
-    #[must_use]
-    pub const fn extension(self) -> &'static str {
-        match self {
-            Self::Xlsx => ".xlsx",
-            Self::Docx => ".docx",
-            Self::Pptx => ".pptx",
-            Self::Ods => ".ods",
-            Self::Odt => ".odt",
-            Self::Pdf => ".pdf",
-            Self::Csv => ".csv",
-            Self::Text => ".txt",
-        }
-    }
-
-    /// `fromWireName`: stripped and lowercased.
-    #[must_use]
-    pub fn lenient(value: &str) -> Option<Self> {
-        Self::from_wire(&java_strip(value).to_lowercase())
-    }
-
-    fn list() -> String {
-        format!(
-            "[{}]",
-            Self::ALL
-                .iter()
-                .map(|t| t.wire_name())
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
-    }
-}
-
-wire_enum! {
-    /// Where one manifest digest stands.
-    pub enum ManifestStatus {
-        PendingApproval => "pending_approval",
-        Approved => "approved",
-        /// Pending, and replaced before anybody approved it: it never ran.
-        Superseded => "superseded",
-        /// Withdrawn in writing: it never runs again, nor can it be registered again. Final.
-        Withdrawn => "withdrawn",
-    }
-}
-
-/// A report plugin's manifest, normalized as Java's compact constructor normalizes it, serialized as
-/// Jackson writes the record.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(from = "ManifestFields")]
-pub struct ReportPluginManifest {
-    id: Option<String>,
-    name: Option<String>,
-    image: Option<String>,
-    export_schema: Option<i32>,
-    arguments: Vec<String>,
-    output: Option<String>,
-    media_type: Option<ReportMediaType>,
-    max_output_bytes: i64,
-    timeout_seconds: i32,
-    signature: Option<PluginSignature>,
-    /// A media type off the list, kept to be refused by [`Self::validated`] in its words.
-    #[serde(skip)]
-    unknown_media_type: Option<String>,
-}
-
-/// The components as written, before normalization; an unknown member ignored, as Jackson does.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct ManifestFields {
-    #[serde(default)]
-    pub id: Option<String>,
-    #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default)]
-    pub image: Option<String>,
-    #[serde(default)]
-    pub export_schema: Option<i32>,
-    #[serde(default)]
-    pub arguments: Option<Vec<String>>,
-    #[serde(default)]
-    pub output: Option<String>,
-    #[serde(default)]
-    pub media_type: Option<String>,
-    #[serde(default)]
-    pub max_output_bytes: Option<i64>,
-    #[serde(default)]
-    pub timeout_seconds: Option<i32>,
-    #[serde(default)]
-    pub signature: Option<SignatureFields>,
-}
-
-impl From<ManifestFields> for ReportPluginManifest {
-    fn from(fields: ManifestFields) -> Self {
-        let strip = |v: Option<String>| v.map(|v| java_strip(&v).to_owned());
-        let media = fields
-            .media_type
-            .as_deref()
-            .map(|m| (ReportMediaType::lenient(m), m));
-        Self {
-            id: strip(fields.id),
-            name: strip(fields.name),
-            image: strip(fields.image),
-            export_schema: fields.export_schema,
-            arguments: fields.arguments.unwrap_or_default(),
-            output: fields
-                .output
-                .map(|o| java_strip(&o).to_owned())
-                .filter(|o| !o.is_empty()),
-            media_type: media.and_then(|(known, _)| known),
-            max_output_bytes: fields.max_output_bytes.unwrap_or(DEFAULT_OUTPUT_BYTES),
-            timeout_seconds: fields.timeout_seconds.unwrap_or(DEFAULT_TIMEOUT_SECONDS),
-            signature: fields.signature.map(PluginSignature::from),
-            unknown_media_type: media
-                .filter(|(known, _)| known.is_none())
-                .map(|(_, raw)| raw.to_owned()),
-        }
-    }
-}
+pub use vectispire_contracts::report_plugins::ReportPluginManifest;
 
 fn refuse<T>(message: impl Into<String>) -> Result<T, InvalidPlugin> {
     Err(InvalidPlugin(message.into()))
 }
 
-impl ReportPluginManifest {
-    /// A stored manifest read back.
-    ///
-    /// # Errors
-    /// The JSON is not a manifest's.
-    pub fn read(stored: &str) -> Result<Self, serde_json::Error> {
-        serde_json::from_str(stored)
-    }
-
-    #[must_use]
-    pub fn id(&self) -> &str {
-        self.id.as_deref().unwrap_or_default()
-    }
-
-    #[must_use]
-    pub fn name(&self) -> &str {
-        self.name.as_deref().unwrap_or_default()
-    }
-
-    /// The image, `repository@sha256:…`; empty only on a manifest [`Self::validated`] refuses.
-    #[must_use]
-    pub fn image(&self) -> &str {
-        self.image.as_deref().unwrap_or_default()
-    }
-
-    /// `ImageDigest.parse(image).digest()`: what follows the `@`, `sha256:<hex>`.
-    #[must_use]
-    pub fn image_digest(&self) -> &str {
-        self.image()
-            .split_once('@')
-            .map_or("", |(_, digest)| digest)
-    }
-
-    /// The export major it reads.
-    #[must_use]
-    pub const fn export_schema(&self) -> Option<i32> {
-        self.export_schema
-    }
-
-    /// The one file it writes in [`OUTPUT`].
-    #[must_use]
-    pub fn output(&self) -> &str {
-        self.output.as_deref().unwrap_or_default()
-    }
-
-    #[must_use]
-    pub const fn media_type(&self) -> Option<ReportMediaType> {
-        self.media_type
-    }
-
-    #[must_use]
-    pub const fn max_output_bytes(&self) -> i64 {
-        self.max_output_bytes
-    }
-
-    #[must_use]
-    pub const fn timeout_seconds(&self) -> i32 {
-        self.timeout_seconds
-    }
-
-    #[must_use]
-    pub const fn signature(&self) -> Option<&PluginSignature> {
-        self.signature.as_ref()
-    }
-
-    /// `command`: the arguments, each placeholder replaced by its path.
-    #[must_use]
-    pub fn command(&self, input: &str, output: &str) -> Vec<String> {
-        self.arguments
-            .iter()
-            .map(|argument| {
-                argument
-                    .replace(INPUT_PLACEHOLDER, input)
-                    .replace(OUTPUT_PLACEHOLDER, output)
-            })
-            .collect()
-    }
-
-    /// `withMaxOutputBytes`: this manifest with a lower ceiling — the run's, where the database could not
-    /// keep the manifest's. Never stored: the digest is the registered manifest's.
-    #[must_use]
-    pub fn with_max_output_bytes(&self, ceiling: i64) -> Self {
-        Self {
-            max_output_bytes: ceiling,
-            ..self.clone()
-        }
-    }
-
-    /// `ReportPluginService.requireManifest`: [`Self::validated`], and an export major this installation
-    /// produces — a plugin is never handed a document of another.
-    ///
-    /// # Errors
-    /// [`InvalidPlugin`], the first thing wrong.
-    pub fn validated_for_registration(&self) -> Result<(), InvalidPlugin> {
-        self.validated()?;
-        let major = self.export_schema.unwrap_or_default();
-        if major != EXPORT_MAJOR {
-            return refuse(format!(
-                "This installation produces {EXPORT_NAME} major {EXPORT_MAJOR}, not {major}: a plugin is never handed a document of another major."
-            ));
-        }
-        Ok(())
-    }
-
-    /// `ReportPluginManifest.validated`, in Java's order.
-    ///
-    /// # Errors
-    /// [`InvalidPlugin`], the first thing wrong.
-    pub fn validated(&self) -> Result<(), InvalidPlugin> {
-        if let Some(unknown) = &self.unknown_media_type {
-            return refuse(format!(
-                "A report plugin produces one of {}; \"{unknown}\" is not offered: the platform signs what it produces, and checks each of these types before it does.",
-                ReportMediaType::list()
-            ));
-        }
-        require_id(
-            self.id.as_deref(),
-            "documents in the world name it, so it is never renamed nor reused.",
-        )?;
-        require_text(self.name.as_deref(), MAX_NAME, "The plugin's name")?;
-        require_image(self.image.as_deref())?;
-        if self.export_schema.is_none_or(|s| s < 1) {
-            return refuse(format!(
-                "A report plugin declares the major of {EXPORT_NAME} it reads (export_schema): it is never handed a document of another."
-            ));
-        }
-        require_arguments(&self.arguments)?;
-        let Some(media_type) = self.media_type else {
-            return refuse(format!(
-                "A report plugin declares the type of the file it writes (media_type), one of {}.",
-                ReportMediaType::list()
-            ));
-        };
-        let Some(output) = &self.output else {
-            return refuse(format!(
-                "A report plugin names the one file it writes in {OUTPUT} (output)."
-            ));
-        };
-        require_output_name(output, OUTPUT)?;
-        if !output.to_lowercase().ends_with(media_type.extension()) {
-            return refuse(format!(
-                "The output of a plugin producing {} is a file name ending with {}: the name is what a recipient opens.",
-                media_type.wire_name(),
-                media_type.extension()
-            ));
-        }
-        if !(1..=MAX_OUTPUT_BYTES).contains(&self.max_output_bytes) {
-            return refuse(format!(
-                "The output's ceiling (max_output_bytes) is 1 to {MAX_OUTPUT_BYTES} bytes."
-            ));
-        }
-        if !(MIN_TIMEOUT_SECONDS..=MAX_TIMEOUT_SECONDS).contains(&self.timeout_seconds) {
-            return refuse(format!(
-                "The timeout is between {MIN_TIMEOUT_SECONDS} and {MAX_TIMEOUT_SECONDS} seconds."
-            ));
-        }
-        let Some(signature) = &self.signature else {
-            return refuse(
-                "A report plugin declares who signed its image — keyless (identity and issuer) or a public key — and there is no waiver: the platform signs what it produces.",
-            );
-        };
-        signature.validated()
-    }
-
-    /// The manifest's identity — Java's `digest()`, byte for byte, on a validated manifest: every field
-    /// in a fixed order under a prefix of its own, so a report plugin's and a scanner plugin's never hash
-    /// alike.
-    #[must_use]
-    pub fn digest(&self) -> String {
-        let export = self
-            .export_schema
-            .map_or_else(|| "null".to_owned(), |s| s.to_string());
-        let arguments = self.arguments.join("\u{1f}");
-        let max = self.max_output_bytes.to_string();
-        let timeout = self.timeout_seconds.to_string();
-        let mut fields: Vec<Option<&str>> = vec![
-            Some(DIGEST_TAG),
-            self.id.as_deref(),
-            self.name.as_deref(),
-            self.image.as_deref(),
-            Some(&export),
-            Some(&arguments),
-            self.output.as_deref(),
-            self.media_type.map(ReportMediaType::wire_name),
-            Some(&max),
-            Some(&timeout),
-        ];
-        if let Some(signature) = &self.signature {
-            fields.extend(signature.digest_fields());
-        }
-        sha256_fields(fields)
-    }
-
-    /// What the audit entry says of a manifest: the image, the major, the type and who must have signed
-    /// it — a key by its fingerprint, not its PEM.
-    #[must_use]
-    pub fn audit_summary(&self) -> String {
-        let signer = self.signature.as_ref().map_or_else(String::new, |s| {
-            if s.public_key().is_some() {
-                let fingerprint = sha256_hex(s.public_key().unwrap_or_default());
-                format!("signed by key sha256:{}", &fingerprint[..12])
-            } else {
-                s.audit_words()
-            }
-        });
-        format!(
-            "image {}, export major {}, {} as {} up to {} bytes in {} s, {signer}.",
-            self.image.as_deref().unwrap_or("null"),
-            self.export_schema
-                .map_or_else(|| "null".to_owned(), |s| s.to_string()),
-            self.media_type.map_or("null", ReportMediaType::wire_name),
-            self.output.as_deref().unwrap_or("null"),
-            self.max_output_bytes,
-            self.timeout_seconds
-        )
-    }
-}
-
-/// One manifest of a report plugin, by digest: what it declares, where it stands, who registered,
-/// approved and withdrew it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct ReportPluginManifestView {
-    pub digest: String,
-    pub status: ManifestStatus,
-    pub manifest: ReportPluginManifest,
-    pub registered_at: Instant,
-    pub registered_by: String,
-    pub approved_at: Option<Instant>,
-    pub approved_by: Option<String>,
-    /// Whether four-eyes applied to its approval; `None` until approved.
-    pub approval_four_eyes: Option<bool>,
-    pub withdrawn_at: Option<Instant>,
-    pub withdrawn_by: Option<String>,
-    pub withdrawal_justification: Option<String>,
-}
-
-/// A registered report plugin with every manifest it ever had, newest first.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct ReportPluginView {
-    pub id: String,
-    pub name: String,
-    /// What a run uses; `None` until one is approved, and after it is withdrawn.
-    pub approved_digest: Option<String>,
-    pub pending_digest: Option<String>,
-    pub enabled: bool,
-    pub created_at: Instant,
-    pub created_by: String,
-    pub updated_at: Instant,
-    pub updated_by: String,
-    pub manifests: Vec<ReportPluginManifestView>,
-}
-
-/// A report plugin switched on for a project.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct ReportPluginActivationView {
-    pub id: i64,
-    pub plugin_id: String,
-    /// `None` only when the plugin row could not be read; plugins are never deleted.
-    pub plugin_name: Option<String>,
-    pub project_id: i64,
-    pub activated_at: Instant,
-    pub activated_by: String,
-}
+pub use vectispire_contracts::report_plugins::ReportPluginManifestView;
 
 /// `PUT /api/v1/report-plugins/{id}/enabled`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -594,6 +195,156 @@ pub fn not_independent(
         format!(
             "{author} {} within the last {window_days} days, so you cannot approve what {author} wrote: four-eyes needs an approver {author} did not administer. Somebody else has to approve it.",
             done("your account")
+        )
+    }
+}
+
+/// What [`ReportPluginManifest`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait ReportPluginManifestExt: Sized {
+    /// `command`: the arguments, each placeholder replaced by its path.
+    #[must_use]
+    fn command(&self, input: &str, output: &str) -> Vec<String>;
+    /// `ReportPluginService.requireManifest`: [`Self::validated`], and an export major this installation
+    /// produces — a plugin is never handed a document of another.
+    ///
+    /// # Errors
+    /// [`InvalidPlugin`], the first thing wrong.
+    fn validated_for_registration(&self) -> Result<(), InvalidPlugin>;
+    /// `ReportPluginManifest.validated`, in Java's order.
+    ///
+    /// # Errors
+    /// [`InvalidPlugin`], the first thing wrong.
+    fn validated(&self) -> Result<(), InvalidPlugin>;
+    /// The manifest's identity — Java's `digest()`, byte for byte, on a validated manifest: every field
+    /// in a fixed order under a prefix of its own, so a report plugin's and a scanner plugin's never hash
+    /// alike.
+    #[must_use]
+    fn digest(&self) -> String;
+    /// What the audit entry says of a manifest: the image, the major, the type and who must have signed
+    /// it — a key by its fingerprint, not its PEM.
+    #[must_use]
+    fn audit_summary(&self) -> String;
+}
+
+impl ReportPluginManifestExt for ReportPluginManifest {
+    fn command(&self, input: &str, output: &str) -> Vec<String> {
+        self.arguments
+            .iter()
+            .map(|argument| {
+                argument
+                    .replace(INPUT_PLACEHOLDER, input)
+                    .replace(OUTPUT_PLACEHOLDER, output)
+            })
+            .collect()
+    }
+    fn validated_for_registration(&self) -> Result<(), InvalidPlugin> {
+        self.validated()?;
+        let major = self.export_schema.unwrap_or_default();
+        if major != EXPORT_MAJOR {
+            return refuse(format!(
+                "This installation produces {EXPORT_NAME} major {EXPORT_MAJOR}, not {major}: a plugin is never handed a document of another major."
+            ));
+        }
+        Ok(())
+    }
+    fn validated(&self) -> Result<(), InvalidPlugin> {
+        if let Some(unknown) = &self.unknown_media_type {
+            return refuse(format!(
+                "A report plugin produces one of {}; \"{unknown}\" is not offered: the platform signs what it produces, and checks each of these types before it does.",
+                ReportMediaType::list()
+            ));
+        }
+        require_id(
+            self.id.as_deref(),
+            "documents in the world name it, so it is never renamed nor reused.",
+        )?;
+        require_text(self.name.as_deref(), MAX_NAME, "The plugin's name")?;
+        require_image(self.image.as_deref())?;
+        if self.export_schema.is_none_or(|s| s < 1) {
+            return refuse(format!(
+                "A report plugin declares the major of {EXPORT_NAME} it reads (export_schema): it is never handed a document of another."
+            ));
+        }
+        require_arguments(&self.arguments)?;
+        let Some(media_type) = self.media_type else {
+            return refuse(format!(
+                "A report plugin declares the type of the file it writes (media_type), one of {}.",
+                ReportMediaType::list()
+            ));
+        };
+        let Some(output) = &self.output else {
+            return refuse(format!(
+                "A report plugin names the one file it writes in {OUTPUT} (output)."
+            ));
+        };
+        require_output_name(output, OUTPUT)?;
+        if !output.to_lowercase().ends_with(media_type.extension()) {
+            return refuse(format!(
+                "The output of a plugin producing {} is a file name ending with {}: the name is what a recipient opens.",
+                media_type.wire_name(),
+                media_type.extension()
+            ));
+        }
+        if !(1..=MAX_OUTPUT_BYTES).contains(&self.max_output_bytes) {
+            return refuse(format!(
+                "The output's ceiling (max_output_bytes) is 1 to {MAX_OUTPUT_BYTES} bytes."
+            ));
+        }
+        if !(MIN_TIMEOUT_SECONDS..=MAX_TIMEOUT_SECONDS).contains(&self.timeout_seconds) {
+            return refuse(format!(
+                "The timeout is between {MIN_TIMEOUT_SECONDS} and {MAX_TIMEOUT_SECONDS} seconds."
+            ));
+        }
+        let Some(signature) = &self.signature else {
+            return refuse(
+                "A report plugin declares who signed its image — keyless (identity and issuer) or a public key — and there is no waiver: the platform signs what it produces.",
+            );
+        };
+        signature.validated()
+    }
+    fn digest(&self) -> String {
+        let export = self
+            .export_schema
+            .map_or_else(|| "null".to_owned(), |s| s.to_string());
+        let arguments = self.arguments.join("\u{1f}");
+        let max = self.max_output_bytes.to_string();
+        let timeout = self.timeout_seconds.to_string();
+        let mut fields: Vec<Option<&str>> = vec![
+            Some(DIGEST_TAG),
+            self.id.as_deref(),
+            self.name.as_deref(),
+            self.image.as_deref(),
+            Some(&export),
+            Some(&arguments),
+            self.output.as_deref(),
+            self.media_type.map(ReportMediaType::wire_name),
+            Some(&max),
+            Some(&timeout),
+        ];
+        if let Some(signature) = &self.signature {
+            fields.extend(signature.digest_fields());
+        }
+        sha256_fields(fields)
+    }
+    fn audit_summary(&self) -> String {
+        let signer = self.signature.as_ref().map_or_else(String::new, |s| {
+            if s.public_key().is_some() {
+                let fingerprint = sha256_hex(s.public_key().unwrap_or_default());
+                format!("signed by key sha256:{}", &fingerprint[..12])
+            } else {
+                s.audit_words()
+            }
+        });
+        format!(
+            "image {}, export major {}, {} as {} up to {} bytes in {} s, {signer}.",
+            self.image.as_deref().unwrap_or("null"),
+            self.export_schema
+                .map_or_else(|| "null".to_owned(), |s| s.to_string()),
+            self.media_type.map_or("null", ReportMediaType::wire_name),
+            self.output.as_deref().unwrap_or("null"),
+            self.max_output_bytes,
+            self.timeout_seconds
         )
     }
 }

@@ -16,9 +16,9 @@ use crate::i18n::{Lang, Text, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
-use vectispire_domain::plugins::{PluginView, SignatureForm};
-use vectispire_domain::report_plugins::{EXPORT_MAJOR, ManifestStatus, ReportPluginView};
-use vectispire_domain::role::Role;
+use vectispire_contracts::plugins::{PluginView, SignatureForm};
+use vectispire_contracts::report_plugins::{EXPORT_MAJOR, ManifestStatus, ReportPluginView};
+use vectispire_contracts::role::Role;
 
 /// Who must have signed a plugin's image, in the reader's language.
 #[must_use]

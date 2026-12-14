@@ -3,8 +3,6 @@
 //! nothing deletes a row, since either may hold the triage.
 
 use crate::target_admin::RepositoryIdentity;
-use crate::target_view::RepositorySummary;
-use serde::{Deserialize, Serialize};
 
 /// One filing as the grouping reads it: its URL as stored, not redacted — the identity is the URL's.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,19 +13,7 @@ pub struct Filing {
     pub sub_path: Option<String>,
 }
 
-/// One target filed more than once, and each of its filings.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct DuplicateTarget {
-    /// `host/path`, the identity the URLs share — no scheme, no user part, no port.
-    pub repository: String,
-    pub branch: String,
-    /// Empty for the root.
-    pub sub_path: String,
-    /// Its filings, oldest first: the oldest is the one new filings are compared with.
-    pub targets: Vec<RepositorySummary>,
-}
+pub use vectispire_contracts::duplicates::DuplicateTarget;
 
 /// The ids filing each identity twice or more: groups ordered by their oldest member, each oldest first.
 /// Computed from the URLs as they are rather than from the stored identity, so a row the keying has not

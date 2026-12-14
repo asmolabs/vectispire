@@ -13,6 +13,7 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use base64::Engine as _;
+use vectispire_domain::checklists::layout::AnswerWordsExt;
 use vectispire_domain::checklists::layout::{AnswerWords, Proposal};
 use vectispire_domain::checklists::render::render;
 use vectispire_domain::checklists::statement::Statement;

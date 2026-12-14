@@ -15,6 +15,7 @@ use vectispire_domain::compliance::soa::{
 };
 use vectispire_domain::gate::Observation;
 use vectispire_domain::issue::FindingType;
+use vectispire_domain::owasp::coverage::DeclaredGridExt;
 use vectispire_domain::owasp::coverage::{
     self, DeclaredGrid, Evidence, Measurement, OwaspScope, Split, State, across_targets,
 };

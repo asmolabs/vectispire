@@ -17,8 +17,8 @@ use crate::i18n::triage_rules::Words;
 use crate::i18n::{Lang, Text, fill};
 use crate::session::{Bearer, use_session};
 use dioxus::prelude::*;
-use vectispire_domain::exports::disposition::VexJustification;
-use vectispire_domain::triage_rules::{
+use vectispire_contracts::exports::disposition::VexJustification;
+use vectispire_contracts::triage_rules::{
     ProposeTriageRuleRequest, TriageRuleMatches, TriageRuleState, TriageRuleView,
 };
 use vectispire_kernel::instant::Instant;

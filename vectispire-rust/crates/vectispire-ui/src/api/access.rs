@@ -5,15 +5,15 @@ use super::signed_in;
 use super::{Api, ApiResult};
 use crate::session::{Bearer, Credential};
 use serde::{Deserialize, Serialize};
-use vectispire_domain::account_admin::AccountSummary;
-use vectispire_domain::account_requests::{AccountRequestListing, AccountRequestView};
-use vectispire_domain::api::LoginResponse;
-use vectispire_domain::mfa::{
+use vectispire_contracts::account_admin::AccountSummary;
+use vectispire_contracts::account_requests::{AccountRequestListing, AccountRequestView};
+use vectispire_contracts::api::LoginResponse;
+use vectispire_contracts::mfa::{
     MfaDisableRequest, MfaDisabled, MfaEnableRequest, MfaEnabled, MfaReplaceRequest, MfaReplaced,
     MfaSetup, MfaVerifyRequest,
 };
-use vectispire_domain::session::{SessionView, SessionsEnded};
-use vectispire_domain::team::{TeamSummary, WebhookRequest};
+use vectispire_contracts::session::{SessionView, SessionsEnded};
+use vectispire_contracts::team::{TeamSummary, WebhookRequest};
 use vectispire_kernel::ids::SessionId;
 use vectispire_kernel::secret::Secret;
 

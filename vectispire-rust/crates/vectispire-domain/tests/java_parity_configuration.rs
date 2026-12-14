@@ -1,6 +1,7 @@
 //! Golden values the JVM computed for the configuration modules — pasted from `java vectispire-rust/parity/…`
 //! (OpenJDK 25.0.4), never derived from the Rust formulas they check.
 
+use vectispire_domain::report_plugins::ReportPluginManifestExt;
 use vectispire_domain::rule_set::{AcceptedSet, UploadRequest, UploadedFile};
 
 type Upload = &'static [(&'static str, &'static str)];

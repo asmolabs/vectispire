@@ -17,6 +17,8 @@ use axum::Json;
 use axum::extract::{Path, State};
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::component_search::SearchTerm;
+use vectispire_domain::threat_intel::FleetSummaryExt;
+use vectispire_domain::threat_intel::ThreatIntelRecordExt;
 use vectispire_domain::threat_intel::{FleetSummary, Origin, ThreatIntelRecord, ThreatIntelStatus};
 use vectispire_storage::threat_feeds as store;
 

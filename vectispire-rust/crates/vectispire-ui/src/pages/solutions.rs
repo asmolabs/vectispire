@@ -14,11 +14,11 @@ use crate::i18n::{Lang, Text, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
-use vectispire_domain::solution_tree::{
+use vectispire_contracts::solution_tree::{
     OpenIssues, ProjectNode, SolutionNode, SolutionTree, TargetRef,
 };
-use vectispire_domain::solutions::{NodeRequest, ProjectChangeRequest};
-use vectispire_domain::target::ScanTarget;
+use vectispire_contracts::solutions::{NodeRequest, ProjectChangeRequest};
+use vectispire_contracts::target::ScanTarget;
 use vectispire_kernel::ids::{ContainerId, RepositoryId};
 
 /// A repository or an image the tree lists, with its kind: the two are numbered apart, and filing one

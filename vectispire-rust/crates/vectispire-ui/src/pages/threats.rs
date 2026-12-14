@@ -15,12 +15,12 @@ use crate::i18n::{Lang, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
-use vectispire_domain::advisor::{Advice, percent};
-use vectispire_domain::agent_activity::{Activity, UnroutableLabel, UnservedCredentialedScans};
-use vectispire_domain::exceptions::{ExceptionEntry, Register, ReviewRequest};
-use vectispire_domain::notification_center::{ChannelStatus, NOT_DELIVERED};
-use vectispire_domain::role::Role;
-use vectispire_domain::threat_intel::{FleetSummary, ThreatIntelRecord, ThreatIntelStatus};
+use vectispire_contracts::advisor::{Advice, percent};
+use vectispire_contracts::agent_activity::{Activity, UnroutableLabel, UnservedCredentialedScans};
+use vectispire_contracts::exceptions::{ExceptionEntry, Register, ReviewRequest};
+use vectispire_contracts::notification_center::{ChannelStatus, NOT_DELIVERED};
+use vectispire_contracts::role::Role;
+use vectispire_contracts::threat_intel::{FleetSummary, ThreatIntelRecord, ThreatIntelStatus};
 use vectispire_kernel::instant::Instant;
 
 fn when(at: Option<Instant>) -> String {

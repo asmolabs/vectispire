@@ -2,7 +2,7 @@
 //! **Each word is written with both languages or not at all**: the macro takes the pair, and the one
 //! `match` it writes holds both arms, as [`super::Text`] does.
 
-use vectispire_domain::settings::Section;
+use vectispire_contracts::settings::Section;
 
 words! {
     /// A word of the configuration screens.

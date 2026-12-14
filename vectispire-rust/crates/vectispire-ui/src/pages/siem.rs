@@ -19,7 +19,7 @@ use crate::i18n::governance::Words as Gov;
 use crate::i18n::{Lang, fill};
 use crate::session::{Bearer, use_session};
 use dioxus::prelude::*;
-use vectispire_domain::siem::{SiemConfigRequest, SiemConfigView, SiemTestRequest, TestResult};
+use vectispire_contracts::siem::{SiemConfigRequest, SiemConfigView, SiemTestRequest, TestResult};
 use vectispire_kernel::secret::Secret;
 
 /// `SiemConfig.ENDPOINT_MAX`: the server refuses a longer endpoint, in words.

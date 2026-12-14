@@ -5,20 +5,20 @@ use super::{Api, ApiResult};
 use crate::session::Bearer;
 use serde::Serialize;
 use uuid::Uuid;
-use vectispire_domain::api_inventory::RepositoryApis;
-use vectispire_domain::duplicates::DuplicateTarget;
-use vectispire_domain::forges::discovery::{ForgeDiscoveryView, RepositoryPage};
-use vectispire_domain::forges::listing::path_segment;
-use vectispire_domain::forges::selection::{
+use vectispire_contracts::api_inventory::RepositoryApis;
+use vectispire_contracts::duplicates::DuplicateTarget;
+use vectispire_contracts::forges::discovery::{ForgeDiscoveryView, RepositoryPage};
+use vectispire_contracts::forges::listing::path_segment;
+use vectispire_contracts::forges::selection::{
     ForgeCandidatePage, ForgeImportPreview, ForgeImportResult, ForgeSelection, ImportRequest,
     SelectionChange,
 };
-use vectispire_domain::forges::{
+use vectispire_contracts::forges::{
     ForgeConnectionChange, ForgeConnectionRequest, ForgeConnectionView, ForgeTokenReplacement,
 };
-use vectispire_domain::integrations::{IntegrationEnabled, IntegrationView};
-use vectispire_domain::issue_view::IssueView;
-use vectispire_domain::tickets::links::{AttachTicketRequest, IssueTicketView, LinkRequest};
+use vectispire_contracts::integrations::{IntegrationEnabled, IntegrationView};
+use vectispire_contracts::issue_view::IssueView;
+use vectispire_contracts::tickets::links::{AttachTicketRequest, IssueTicketView, LinkRequest};
 use vectispire_kernel::secret::Secret;
 
 #[derive(Serialize)]

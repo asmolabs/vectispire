@@ -11,15 +11,12 @@
 //! (`evidence_identifiers`), which are the only ones a screen may link — never what the prose names.
 
 use super::coverage::{CATEGORIES, State, placement_of};
-use super::markdown::Block;
 use crate::issue::{FindingType, Severity};
 use crate::issue_view::IssueView;
-use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_kernel::lenient::Lenient;
-use vectispire_kernel::wire_enum;
 
 /// The instruction. Everything after the DATA marker is untrusted data — a finding's description, a
 /// secret's path and a rule's message are written by somebody else.
@@ -272,62 +269,11 @@ pub fn failure_text(message: &str) -> String {
     }
 }
 
-wire_enum! {
-    /// Where a review is — stored lower-case.
-    pub enum ReviewStatus {
-        Running => "running",
-        Completed => "completed",
-        Failed => "failed",
-    }
-}
+pub use vectispire_contracts::owasp::review::ReviewStatus;
+pub use vectispire_contracts::owasp::review::{IssueLink, Report, StoredReview};
 
 /// What a review left running past its deadline says.
 pub const ABANDONED: &str = "The control plane stopped before the model answered, and nothing is waiting for this report any more. Ask for it again.";
-
-/// A stored review, as `t_ai_review_result` holds it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StoredReview {
-    pub id: i64,
-    pub scan_id: i64,
-    pub repo_id: Option<i64>,
-    pub model: String,
-    pub inputs: Option<String>,
-    pub evidence_identifiers: Option<String>,
-    pub response: Option<String>,
-    /// A status this version does not know is kept as stored, and is neither running nor completed.
-    pub status: Lenient<ReviewStatus>,
-    pub error: Option<String>,
-    pub created_at: Instant,
-    pub deadline_at: Option<Instant>,
-}
-
-impl StoredReview {
-    /// Running, and past the deadline by which whoever asked would have settled it.
-    #[must_use]
-    pub fn abandoned(&self, now: Instant) -> bool {
-        self.status.is(ReviewStatus::Running)
-            && self.deadline_at.is_some_and(|deadline| deadline < now)
-    }
-
-    /// Under way: running and not yet past its deadline.
-    #[must_use]
-    pub fn running(&self, now: Instant) -> bool {
-        self.status.is(ReviewStatus::Running) && !self.abandoned(now)
-    }
-
-    /// The status the row is in now: past its deadline a running review reads failed, with the reason.
-    #[must_use]
-    pub fn effective(&self, now: Instant) -> (String, Option<String>) {
-        if self.abandoned(now) {
-            (
-                ReviewStatus::Failed.wire_name().to_owned(),
-                Some(ABANDONED.to_owned()),
-            )
-        } else {
-            (self.status.to_string(), self.error.clone())
-        }
-    }
-}
 
 /// Why the newest review has no document (409): **a failed run has no PDF** — "the model could not be
 /// reached" under an OWASP title is an artefact that looks like a report and says nothing, and a file is
@@ -343,64 +289,34 @@ pub enum NoDocument {
     FailedUnexplained,
 }
 
-impl StoredReview {
-    /// The model's text, when the review is a report as of `now` — completed; running and failed are
-    /// refused, a running one past its deadline read as failed.
-    ///
-    /// # Errors
-    /// The review is still under way, or did not complete.
-    pub fn document(&self, now: Instant) -> Result<&str, NoDocument> {
-        if self.abandoned(now) {
-            return Err(NoDocument::Failed(ABANDONED.to_owned()));
-        }
-        match self.status.known() {
-            Some(ReviewStatus::Running) => Err(NoDocument::StillWriting),
-            Some(ReviewStatus::Completed) => Ok(self.response.as_deref().unwrap_or_default()),
-            Some(ReviewStatus::Failed) | None => Err(self
-                .error
-                .clone()
-                .map_or(NoDocument::FailedUnexplained, NoDocument::Failed)),
-        }
-    }
+/// Why a report is not asked for — refused before anything is stored (409).
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ReviewRefused {
+    #[error("Model review is switched off. Turn it on under Settings → Model review.")]
+    SwitchedOff,
+    #[error("This repository has never been scanned. There is nothing to report on yet.")]
+    NeverScanned,
+    #[error("Scan {0} of this repository no longer exists. There is nothing to report on.")]
+    ScanGone(i64),
 }
 
-/// Where a cited identifier leads: the issue when exactly one carries it, and how many do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueLink {
-    pub issue_id: Option<i64>,
-    pub count: i64,
-}
+/// "No OWASP report has been produced for this target." — absent and hidden alike (404).
+pub const NO_REPORT: &str = "No OWASP report has been produced for this target.";
 
-/// `GET`/`POST /api/v1/repositories/{id}/owasp-review` — the report, its parsed blocks, and what it links
-/// to as the caller sees the backlog now.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct Report {
-    pub id: i64,
-    /// `running`, `completed` or `failed` — a failed run is returned, not hidden.
-    pub status: String,
-    pub model: String,
-    /// The model's answer as it came.
-    pub content: Option<String>,
-    /// The same, parsed once into blocks a screen places as text — never markup.
-    pub blocks: Vec<Block>,
-    pub error: Option<String>,
-    pub scan_id: i64,
-    /// What the model was shown.
-    pub inputs: Option<String>,
-    pub created_at: Instant,
-    /// `A01`…`A10`, all ten: the repository's open, unsettled issues the backlog lists for each.
-    pub category_findings: BTreeMap<String, i64>,
-    /// The identifiers shown that open issues still carry; `null` for a review that recorded none.
-    pub issue_links: Option<BTreeMap<String, IssueLink>>,
-}
-
-impl Report {
+/// What [`Report`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait ReportExt: Sized {
     #[must_use]
-    pub fn of(
+    fn of(
+        review: &StoredReview,
+        now: Instant,
+        category_findings: BTreeMap<String, i64>,
+        issue_links: Option<BTreeMap<String, IssueLink>>,
+    ) -> Self;
+}
+
+impl ReportExt for Report {
+    fn of(
         review: &StoredReview,
         now: Instant,
         category_findings: BTreeMap<String, i64>,
@@ -423,19 +339,45 @@ impl Report {
     }
 }
 
-/// Why a report is not asked for — refused before anything is stored (409).
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum ReviewRefused {
-    #[error("Model review is switched off. Turn it on under Settings → Model review.")]
-    SwitchedOff,
-    #[error("This repository has never been scanned. There is nothing to report on yet.")]
-    NeverScanned,
-    #[error("Scan {0} of this repository no longer exists. There is nothing to report on.")]
-    ScanGone(i64),
+/// What [`StoredReview`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait StoredReviewExt: Sized {
+    /// The model's text, when the review is a report as of `now` — completed; running and failed are
+    /// refused, a running one past its deadline read as failed.
+    ///
+    /// # Errors
+    /// The review is still under way, or did not complete.
+    fn document(&self, now: Instant) -> Result<&str, NoDocument>;
+    /// The status the row is in now: past its deadline a running review reads failed, with the reason.
+    #[must_use]
+    fn effective(&self, now: Instant) -> (String, Option<String>);
 }
 
-/// "No OWASP report has been produced for this target." — absent and hidden alike (404).
-pub const NO_REPORT: &str = "No OWASP report has been produced for this target.";
+impl StoredReviewExt for StoredReview {
+    fn document(&self, now: Instant) -> Result<&str, NoDocument> {
+        if self.abandoned(now) {
+            return Err(NoDocument::Failed(ABANDONED.to_owned()));
+        }
+        match self.status.known() {
+            Some(ReviewStatus::Running) => Err(NoDocument::StillWriting),
+            Some(ReviewStatus::Completed) => Ok(self.response.as_deref().unwrap_or_default()),
+            Some(ReviewStatus::Failed) | None => Err(self
+                .error
+                .clone()
+                .map_or(NoDocument::FailedUnexplained, NoDocument::Failed)),
+        }
+    }
+    fn effective(&self, now: Instant) -> (String, Option<String>) {
+        if self.abandoned(now) {
+            (
+                ReviewStatus::Failed.wire_name().to_owned(),
+                Some(ABANDONED.to_owned()),
+            )
+        } else {
+            (self.status.to_string(), self.error.clone())
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {

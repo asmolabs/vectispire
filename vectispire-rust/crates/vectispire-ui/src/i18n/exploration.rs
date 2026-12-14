@@ -5,8 +5,8 @@
 //! `history.*`, `exceptions.*`, `threat_intel.*`, `epss.*`, `notifications.*`, `agents.activity.*` and
 //! `ai_advisor.*`). **Each word is written with both languages or not at all.**
 
-use vectispire_domain::attack_paths::{NodeNote, Scenario};
-use vectispire_domain::threat_intel::{FeedState, KevListing, PriorityTier, RecommendedAction};
+use vectispire_contracts::attack_paths::{NodeNote, Scenario};
+use vectispire_contracts::threat_intel::{FeedState, KevListing, PriorityTier, RecommendedAction};
 
 words! {
     /// A word of the exploration and threat screens.

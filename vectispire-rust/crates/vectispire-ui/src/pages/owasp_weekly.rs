@@ -17,7 +17,7 @@ use crate::i18n::{Lang, fill};
 use dioxus::prelude::*;
 use time::Duration;
 use time::macros::format_description;
-use vectispire_domain::owasp::weekly::{Week, WeeklyCoverage};
+use vectispire_contracts::owasp::weekly::{Week, WeeklyCoverage};
 
 /// The windows Angular offered, in weeks.
 pub const WINDOW_SIZES: [u32; 3] = [12, 26, 52];

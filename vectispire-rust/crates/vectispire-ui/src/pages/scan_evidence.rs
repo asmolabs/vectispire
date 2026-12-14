@@ -20,9 +20,9 @@ use crate::icons::{Glyph, Icon};
 use crate::session::{Bearer, use_session};
 use dioxus::prelude::*;
 use serde_json::Value;
-use vectispire_domain::project_export::may_export;
-use vectispire_domain::role::Role;
-use vectispire_domain::scan_evidence_bundle::{ScanProvenance, ToolProvenance, file_name};
+use vectispire_contracts::project_export::may_export;
+use vectispire_contracts::role::Role;
+use vectispire_contracts::scan_evidence_bundle::{ScanProvenance, ToolProvenance, file_name};
 
 /// Whether the page offers the evidence bundle: the server's own rule for a project's export, asked of the
 /// signed-in role, so the button is offered exactly where the route answers. A button the governor would be
@@ -275,7 +275,7 @@ fn depends_on(details: &serde_json::Map<String, Value>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::offers_evidence;
-    use vectispire_domain::role::Role;
+    use vectispire_contracts::role::Role;
 
     /// The button follows the route: every role that acts, and the auditor, take the zip; the platform governor,
     /// refused 403, and the audit reader, confined to the trail, are not offered it — nor is nobody.

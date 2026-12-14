@@ -13,10 +13,8 @@
 use crate::exports::java::compare_utf16;
 use crate::json_tree::JsonNode;
 use crate::license_policy::{UNDECLARED, declared_or_unknown};
-use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 use vectispire_kernel::text::java_strip;
-use vectispire_kernel::wire_enum;
 
 /// A scan's SBOM did not parse: the two scans are not compared.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -26,105 +24,11 @@ use vectispire_kernel::wire_enum;
 )]
 pub struct UnreadableSbom(pub i64);
 
-/// A `t_component` row of a scan, as the diff reads it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ComponentRow {
-    pub name: String,
-    pub version: Option<String>,
-    pub purl: Option<String>,
-    pub kind: Option<String>,
-    pub direct: Option<bool>,
-    /// The version the scanner listed it under, where a build SBOM changed it (decision 0039).
-    pub scanned_version: Option<String>,
-    pub declared_license: Option<String>,
-}
+pub use vectispire_contracts::sbom_diff::{ComponentDelta, ComponentRow, CveDelta, FindingRow};
 
-/// A finding of a scan, as the diff reads it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FindingRow {
-    pub kind: String,
-    pub identifier: Option<String>,
-    pub severity: Option<String>,
-    pub package_name: Option<String>,
-    pub package_version: Option<String>,
-    pub file_path: Option<String>,
-}
+pub use vectispire_contracts::sbom_diff::{SbomDiff, ScanSide};
 
-/// One side of the comparison.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ScanSide {
-    pub id: i64,
-    /// The project version the scan read; `scan-<id>` stands for it when it read none.
-    pub version: Option<String>,
-    pub sbom: Option<String>,
-    /// In id order: a name listed twice keeps the later row, as Java's map did.
-    pub components: Vec<ComponentRow>,
-    /// In id order: a vulnerability listed twice keeps the first.
-    pub findings: Vec<FindingRow>,
-}
-
-wire_enum! {
-    pub enum ChangeType {
-        Added => "ADDED",
-        Removed => "REMOVED",
-        VersionChanged => "VERSION_CHANGED",
-        LicenseChanged => "LICENSE_CHANGED",
-    }
-}
-
-wire_enum! {
-    pub enum CveStatus {
-        Introduced => "INTRODUCED",
-        Resolved => "RESOLVED",
-        Persistent => "PERSISTENT",
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct ComponentDelta {
-    pub name: String,
-    pub purl: Option<String>,
-    #[serde(rename = "type")]
-    pub kind: Option<String>,
-    pub direct: Option<bool>,
-    pub old_version: Option<String>,
-    pub new_version: Option<String>,
-    pub old_license: Option<String>,
-    pub new_license: Option<String>,
-    pub change_type: ChangeType,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct CveDelta {
-    pub cve_id: String,
-    pub severity: Option<String>,
-    /// The package, or the file for a finding that names none.
-    pub package_name: Option<String>,
-    pub version: Option<String>,
-    pub status: CveStatus,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct SbomDiff {
-    pub from_scan_id: i64,
-    pub to_scan_id: i64,
-    pub from_version: String,
-    pub to_version: String,
-    pub added_count: usize,
-    pub removed_count: usize,
-    pub version_changed_count: usize,
-    pub license_changed_count: usize,
-    pub introduced_cve_count: usize,
-    pub resolved_cve_count: usize,
-    pub component_deltas: Vec<ComponentDelta>,
-    pub cve_deltas: Vec<CveDelta>,
-}
+pub use vectispire_contracts::sbom_diff::{ChangeType, CveStatus};
 
 #[derive(Debug, Clone)]
 struct Component {

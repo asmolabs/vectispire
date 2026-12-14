@@ -1,0 +1,24 @@
+[package]
+name = "vectispire-contracts"
+description = "What the interface and the control plane exchange: the views, requests and wire vocabularies of the HTTP contract. Pure: no I/O; builds for wasm32."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Each wire type's JSON Schema, for the control plane's published API contract (`vectispire_server::openapi`).
+schema = ["dep:schemars", "vectispire-kernel/schema"]
+
+[dependencies]
+schemars = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+time.workspace = true
+uuid = { workspace = true, features = ["serde"] }
+vectispire-kernel.workspace = true
+
+[lints]
+workspace = true

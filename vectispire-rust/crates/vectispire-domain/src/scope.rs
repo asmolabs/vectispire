@@ -11,15 +11,8 @@ use crate::solution_tree::Estate;
 use crate::target::ScanTarget;
 use crate::visibility::Visibility;
 use std::collections::{BTreeMap, BTreeSet};
-use vectispire_kernel::wire_enum;
 
-wire_enum! {
-    /// What a scope is; its wire name is what a response carries in `kind` (and a scorecard in `targetKind`).
-    pub enum ScopeKind {
-        Project => "project",
-        Solution => "solution",
-    }
-}
+pub use vectispire_contracts::scope::ScopeKind;
 
 /// A project or a solution as far as the caller sees it. Minted only by the guards below, which refuse
 /// an absent scope and a wholly hidden one in one sentence.

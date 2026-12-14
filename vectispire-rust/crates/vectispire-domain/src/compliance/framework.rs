@@ -3,46 +3,13 @@
 //! and `GET /api/v1/compliance/frameworks/{framework}`, CI/CD contracts: they are Java's, character for
 //! character (proven by the JVM, `parity/Compliance.java`).
 
-use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use vectispire_kernel::text::java_trim;
-use vectispire_kernel::wire_enum;
 
-wire_enum! {
-    /// A framework, by its constant's name as Jackson writes it. Declaration order is the order the
-    /// summary lists them in.
-    pub enum Framework {
-        Nis2 => "NIS_2",
-        Iso27001 => "ISO_27001",
-        EuCra => "EU_CRA",
-        Dora => "DORA",
-        PciDss => "PCI_DSS",
-        Soc2 => "SOC_2",
-    }
-}
+pub use vectispire_contracts::compliance::framework::ComplianceControl;
+pub use vectispire_contracts::compliance::framework::Framework;
 
-wire_enum! {
-    /// What a control measures, which decides how it is scored.
-    pub enum Category {
-        VulnerabilityManagement => "VULNERABILITY_MANAGEMENT",
-        SupplyChain => "SUPPLY_CHAIN",
-        SecretsManagement => "SECRETS_MANAGEMENT",
-        SecureCoding => "SECURE_CODING",
-        InfrastructureAsCode => "INFRASTRUCTURE_AS_CODE",
-        Governance => "GOVERNANCE",
-        AuditAndLogging => "AUDIT_AND_LOGGING",
-    }
-}
-
-/// A requirement of a framework, as the summary sends it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct ComplianceControl {
-    pub id: Cow<'static, str>,
-    pub name: Cow<'static, str>,
-    pub requirement: Cow<'static, str>,
-    pub category: Category,
-}
+pub use vectispire_contracts::compliance::framework::Category;
 
 const fn control(
     id: &'static str,
@@ -232,40 +199,21 @@ static SOC_2: [ComplianceControl; 4] = [
 )]
 pub struct UnknownFramework(pub String);
 
-impl Framework {
+/// What [`Framework`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait FrameworkExt: Sized {
     #[must_use]
-    pub const fn title(self) -> &'static str {
-        match self {
-            Self::Nis2 => "NIS 2 Directive",
-            Self::Iso27001 => "ISO/IEC 27001:2022",
-            Self::EuCra => "Cyber Resilience Act (EU CRA)",
-            Self::Dora => "DORA",
-            Self::PciDss => "PCI-DSS v4.0",
-            Self::Soc2 => "SOC 2",
-        }
-    }
+    fn controls(self) -> &'static [ComplianceControl];
+    /// `ComplianceFramework.fromIdentifier`: `ISO-27001`, `iso_27001` and `NIS2` all name one —
+    /// `String.trim`, upper-cased by the root locale (`ı` reads `I`), hyphens and underscores dropped.
+    ///
+    /// # Errors
+    /// The value names no framework.
+    fn from_identifier(value: &str) -> Result<Self, UnknownFramework>;
+}
 
-    /// `getDescription()` — what the executive report prints under the title.
-    #[must_use]
-    pub const fn description(self) -> &'static str {
-        match self {
-            Self::Nis2 => "EU 2022/2555 — Cybersecurity Risk-Management & Supply Chain Security",
-            Self::Iso27001 => "Information Security Management Systems — Annex A Controls",
-            Self::EuCra => {
-                "EU Cyber Resilience Act — Mandatory Cybersecurity Requirements for Digital Products"
-            }
-            Self::Dora => {
-                "EU 2022/2554 — Digital Operational Resilience Act for Financial Entities"
-            }
-            Self::PciDss => "Payment Card Industry Data Security Standard",
-            Self::Soc2 => {
-                "AICPA Trust Services Criteria — Security, Availability & Confidentiality"
-            }
-        }
-    }
-
-    #[must_use]
-    pub fn controls(self) -> &'static [ComplianceControl] {
+impl FrameworkExt for Framework {
+    fn controls(self) -> &'static [ComplianceControl] {
         match self {
             Self::Nis2 => &NIS_2,
             Self::Iso27001 => &ISO_27001,
@@ -275,13 +223,7 @@ impl Framework {
             Self::Soc2 => &SOC_2,
         }
     }
-
-    /// `ComplianceFramework.fromIdentifier`: `ISO-27001`, `iso_27001` and `NIS2` all name one —
-    /// `String.trim`, upper-cased by the root locale (`ı` reads `I`), hyphens and underscores dropped.
-    ///
-    /// # Errors
-    /// The value names no framework.
-    pub fn from_identifier(value: &str) -> Result<Self, UnknownFramework> {
+    fn from_identifier(value: &str) -> Result<Self, UnknownFramework> {
         let squeeze = |text: &str| -> String {
             java_trim(text)
                 .to_uppercase()

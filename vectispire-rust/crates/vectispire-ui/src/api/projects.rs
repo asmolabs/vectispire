@@ -9,17 +9,17 @@ use super::checklists::Checked;
 use super::signed_in;
 use super::{Api, ApiFailure, ApiResult, OwaspScope, Refused, encoded};
 use crate::session::{Bearer, Credential};
-use vectispire_domain::imports::views::{
+use vectispire_contracts::imports::views::{
     CoverageImportView, SarifImportView, TestReportImportView,
 };
-use vectispire_domain::owasp::weekly::WeeklyCoverage;
-use vectispire_domain::plugins::PluginActivationView;
-use vectispire_domain::posture::remediation::{
+use vectispire_contracts::owasp::weekly::WeeklyCoverage;
+use vectispire_contracts::plugins::PluginActivationView;
+use vectispire_contracts::posture::remediation::{
     HighImpactFix, RemediationCoverage, SecurityDebtReport,
 };
-use vectispire_domain::report_plugins::ReportPluginActivationView;
-use vectispire_domain::report_runs::RunView;
-use vectispire_domain::scorecard::BadgeState;
+use vectispire_contracts::report_plugins::ReportPluginActivationView;
+use vectispire_contracts::report_runs::RunView;
+use vectispire_contracts::scorecard::BadgeState;
 
 /// The header a report's package carries: whether the installation still stands by it (decision 0035 §4).
 pub const DOCUMENT_STATUS_HEADER: &str = "vectispire-document-status";

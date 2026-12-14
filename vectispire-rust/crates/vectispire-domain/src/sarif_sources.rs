@@ -13,7 +13,6 @@
 use crate::imports::sarif::MAX_TOOL_NAME;
 use crate::imports::source::{SourceKind, SourceScope};
 use crate::imports::{has_iso_control, utf16_len};
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use vectispire_kernel::ids::RepositoryId;
 use vectispire_kernel::instant::Instant;
@@ -78,55 +77,9 @@ pub enum KeyRefusal {
     Expired(String),
 }
 
-impl SourceKind {
-    /// The scope a key must hold for a source to be declared with this kind: `sarif_import` for SARIF,
-    /// which opens and resolves issues, `report_import` for what records a figure or a component.
-    #[must_use]
-    pub const fn scope(self) -> crate::api_key::ApiKeyScope {
-        match self {
-            Self::Sarif => crate::api_key::ApiKeyScope::SarifImport,
-            Self::Coverage | Self::TestReport | Self::Sbom => {
-                crate::api_key::ApiKeyScope::ReportImport
-            }
-        }
-    }
-
-    const fn scope_name(self) -> &'static str {
-        self.scope().wire_name()
-    }
-}
-
-/// `POST /api/v1/sarif-sources`.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema", schemars(rename = "SarifSourceDeclarationRequest"))]
-pub struct DeclarationRequest {
-    #[serde(default)]
-    pub slug: Option<String>,
-    #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default)]
-    pub api_key_id: Option<uuid::Uuid>,
-    #[serde(default)]
-    pub project_id: Option<i64>,
-    #[serde(default)]
-    pub repository_id: Option<i64>,
-    #[serde(default)]
-    pub tools: Option<Vec<Option<String>>>,
-    /// Absent: `sarif` alone, what every source was before kinds existed.
-    #[serde(default)]
-    pub kinds: Option<Vec<Option<String>>>,
-}
-
-/// `PUT /api/v1/sarif-sources/{id}/enabled`.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "schema", schemars(rename = "SarifSourceEnabledRequest"))]
-pub struct EnabledRequest {
-    #[serde(default)]
-    pub enabled: Option<bool>,
-}
+pub use vectispire_contracts::sarif_sources::{
+    DeclarationRequest, EnabledRequest, SarifSourceView,
+};
 
 /// A declaration, every member read; the key, the project and the repository are still to be found.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -291,28 +244,6 @@ impl SourceKey {
         }
         Ok(())
     }
-}
-
-/// A declared source on the screen.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct SarifSourceView {
-    pub id: i64,
-    pub slug: String,
-    pub name: String,
-    pub api_key_id: uuid::Uuid,
-    /// The bound key's name — what lets a governance reader who may not open the key list tell which
-    /// pipeline delivers; `None` once the key is revoked, which leaves the source importing nothing.
-    pub api_key_name: Option<String>,
-    pub project_id: Option<i64>,
-    pub repository_id: Option<i64>,
-    /// Lowercased; empty for a source that delivers no SARIF.
-    pub tools: Vec<String>,
-    pub kinds: Vec<SourceKind>,
-    pub enabled: bool,
-    pub created_at: Instant,
-    pub created_by: String,
 }
 
 #[cfg(test)]

@@ -6,8 +6,6 @@
 //! malformed body on an issue the caller may not see would tell the two apart. The routes parse after it.
 
 use crate::integrations::Integration;
-use serde::{Deserialize, Serialize};
-use vectispire_kernel::instant::Instant;
 use vectispire_kernel::text::{java_strip, java_trim};
 use vectispire_kernel::wire_enum;
 
@@ -61,19 +59,7 @@ impl LinkProvider {
     }
 }
 
-/// `POST /api/v1/issues/{id}/tickets`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[cfg_attr(feature = "schema", schemars(rename = "TicketLinkRequest"))]
-pub struct LinkRequest {
-    #[serde(default)]
-    pub provider: Option<String>,
-    #[serde(default)]
-    pub ticket_key: Option<String>,
-    #[serde(default)]
-    pub ticket_url: Option<String>,
-}
+pub use vectispire_contracts::tickets::links::{AttachTicketRequest, IssueTicketView, LinkRequest};
 
 /// A link, checked.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,44 +113,6 @@ fn required(value: &str, max: usize, what: &'static str) -> Result<String, LinkR
     Ok(trimmed.to_owned())
 }
 
-impl LinkRequest {
-    /// The provider, which is all the integration's switch needs to be asked before the key and the URL
-    /// are judged — a forge's refusal comes before a form's other words.
-    ///
-    /// # Errors
-    /// [`LinkRefusal`] for a field missing or an unknown provider.
-    pub fn provider(&self) -> Result<LinkProvider, LinkRefusal> {
-        match (&self.provider, &self.ticket_key, &self.ticket_url) {
-            (Some(provider), Some(_), Some(_)) => {
-                LinkProvider::parse(&required(provider, MAX_PROVIDER_LENGTH, "The provider")?)
-            }
-            _ => Err(LinkRefusal::Missing),
-        }
-    }
-
-    /// The link, every field checked.
-    ///
-    /// # Errors
-    /// [`LinkRefusal`] for a field missing, blank or longer than its column.
-    pub fn checked(&self) -> Result<NewLink, LinkRefusal> {
-        let provider = self.provider()?;
-        let key = required(
-            self.ticket_key.as_deref().unwrap_or_default(),
-            MAX_KEY_LENGTH,
-            "The ticket key",
-        )?;
-        let url = required(
-            self.ticket_url.as_deref().unwrap_or_default(),
-            MAX_URL_LENGTH,
-            "The ticket URL",
-        )?;
-        if !web_address(&url) {
-            return Err(LinkRefusal::NotWeb);
-        }
-        Ok(NewLink { provider, key, url })
-    }
-}
-
 impl NewLink {
     /// `TICKET_LINKED`'s sentence.
     #[must_use]
@@ -175,33 +123,6 @@ impl NewLink {
             self.key
         )
     }
-}
-
-/// A link as the issue's screen lists it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct IssueTicketView {
-    pub id: i64,
-    pub issue_id: i64,
-    pub provider: String,
-    pub ticket_key: String,
-    pub ticket_url: String,
-    pub status: String,
-    pub created_at: Instant,
-    pub updated_at: Instant,
-}
-
-/// `PUT /api/v1/issues/{id}/ticket`: the reference the issue carries, which the sweep leaves alone and the
-/// webhook finds the issue by.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct AttachTicketRequest {
-    #[serde(default)]
-    pub reference: Option<String>,
-    #[serde(default)]
-    pub url: Option<String>,
 }
 
 /// A reference and its URL, checked; whether the tracker issues it is [`super::tracker::reference_refusal`]'s.
@@ -228,12 +149,39 @@ pub enum AttachmentRefusal {
     NotTheTrackers(String),
 }
 
-impl AttachTicketRequest {
+impl Attachment {
+    /// `ISSUE_TRIAGED`'s sentence: a reference attached is a decision — the tracker's webhook can now close
+    /// the finding, and replacing it changes who holds that power.
+    #[must_use]
+    pub fn audit_description(&self, previous: Option<&str>) -> String {
+        match previous {
+            None => format!("Ticket {} attached", self.reference),
+            Some(previous) => format!(
+                "Ticket reference changed from {previous} to {}",
+                self.reference
+            ),
+        }
+    }
+}
+
+/// What [`AttachTicketRequest`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait AttachTicketRequestExt: Sized {
     /// The reference, `String.trim`med and within its column — judged first.
     ///
     /// # Errors
     /// [`AttachmentRefusal::Missing`], [`AttachmentRefusal::ReferenceTooLong`].
-    pub fn reference(&self) -> Result<String, AttachmentRefusal> {
+    fn reference(&self) -> Result<String, AttachmentRefusal>;
+    /// The URL, blank as absent and within its column — judged after the tracker has said whether it issues
+    /// the reference.
+    ///
+    /// # Errors
+    /// [`AttachmentRefusal::UrlTooLong`], [`AttachmentRefusal::UrlNotWeb`].
+    fn url(&self) -> Result<Option<String>, AttachmentRefusal>;
+}
+
+impl AttachTicketRequestExt for AttachTicketRequest {
+    fn reference(&self) -> Result<String, AttachmentRefusal> {
         let reference = java_trim(self.reference.as_deref().unwrap_or_default());
         if reference.is_empty() {
             return Err(AttachmentRefusal::Missing);
@@ -243,13 +191,7 @@ impl AttachTicketRequest {
         }
         Ok(reference.to_owned())
     }
-
-    /// The URL, blank as absent and within its column — judged after the tracker has said whether it issues
-    /// the reference.
-    ///
-    /// # Errors
-    /// [`AttachmentRefusal::UrlTooLong`], [`AttachmentRefusal::UrlNotWeb`].
-    pub fn url(&self) -> Result<Option<String>, AttachmentRefusal> {
+    fn url(&self) -> Result<Option<String>, AttachmentRefusal> {
         let url = self
             .url
             .as_deref()
@@ -268,18 +210,47 @@ impl AttachTicketRequest {
     }
 }
 
-impl Attachment {
-    /// `ISSUE_TRIAGED`'s sentence: a reference attached is a decision — the tracker's webhook can now close
-    /// the finding, and replacing it changes who holds that power.
-    #[must_use]
-    pub fn audit_description(&self, previous: Option<&str>) -> String {
-        match previous {
-            None => format!("Ticket {} attached", self.reference),
-            Some(previous) => format!(
-                "Ticket reference changed from {previous} to {}",
-                self.reference
-            ),
+/// What [`LinkRequest`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait LinkRequestExt: Sized {
+    /// The provider, which is all the integration's switch needs to be asked before the key and the URL
+    /// are judged — a forge's refusal comes before a form's other words.
+    ///
+    /// # Errors
+    /// [`LinkRefusal`] for a field missing or an unknown provider.
+    fn provider(&self) -> Result<LinkProvider, LinkRefusal>;
+    /// The link, every field checked.
+    ///
+    /// # Errors
+    /// [`LinkRefusal`] for a field missing, blank or longer than its column.
+    fn checked(&self) -> Result<NewLink, LinkRefusal>;
+}
+
+impl LinkRequestExt for LinkRequest {
+    fn provider(&self) -> Result<LinkProvider, LinkRefusal> {
+        match (&self.provider, &self.ticket_key, &self.ticket_url) {
+            (Some(provider), Some(_), Some(_)) => {
+                LinkProvider::parse(&required(provider, MAX_PROVIDER_LENGTH, "The provider")?)
+            }
+            _ => Err(LinkRefusal::Missing),
         }
+    }
+    fn checked(&self) -> Result<NewLink, LinkRefusal> {
+        let provider = self.provider()?;
+        let key = required(
+            self.ticket_key.as_deref().unwrap_or_default(),
+            MAX_KEY_LENGTH,
+            "The ticket key",
+        )?;
+        let url = required(
+            self.ticket_url.as_deref().unwrap_or_default(),
+            MAX_URL_LENGTH,
+            "The ticket URL",
+        )?;
+        if !web_address(&url) {
+            return Err(LinkRefusal::NotWeb);
+        }
+        Ok(NewLink { provider, key, url })
     }
 }
 

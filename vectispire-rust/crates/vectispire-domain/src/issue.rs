@@ -3,46 +3,11 @@
 use crate::target::ScanTarget;
 use serde::{Deserialize, Serialize};
 use vectispire_kernel::digest::sha256_fields;
-use vectispire_kernel::text::{java_strip, java_trim};
-use vectispire_kernel::wire_enum;
+use vectispire_kernel::text::java_strip;
 
-wire_enum! {
-    /// Declared worst first, so the derived order reads "more severe is smaller".
-    pub enum Severity {
-        Critical => "critical",
-        High => "high",
-        Medium => "medium",
-        Low => "low",
-        Negligible => "negligible",
-        Unknown => "unknown",
-    }
-}
-
-impl Severity {
-    /// Java's `Severity.of`: trimmed, case-folded, and `Unknown` for anything unreadable —
-    /// including an absent value. Only for values *read*; a severity a caller *sends* as a
-    /// threshold must be refused when unreadable, see [`crate::gate::SeverityRequest::parse`].
-    #[must_use]
-    pub fn lenient(value: Option<&str>) -> Self {
-        value
-            .and_then(|v| Self::from_wire(&java_trim(v).to_lowercase()))
-            .unwrap_or(Self::Unknown)
-    }
-
-    /// At least as severe as `threshold`.
-    #[must_use]
-    pub fn is_at_least(self, threshold: Self) -> bool {
-        self <= threshold
-    }
-
-    /// As a threshold, fails on more issues than `other`. A *lower* severity is the stricter
-    /// threshold; getting this backwards lets a pipeline raise its own bar to `critical` and turn
-    /// everything green.
-    #[must_use]
-    pub fn is_stricter_threshold_than(self, other: Self) -> bool {
-        self > other
-    }
-}
+pub use vectispire_contracts::issue::FindingType;
+pub use vectispire_contracts::issue::Severity;
+pub use vectispire_contracts::issue::TriageStatus;
 
 /// Whether a finding type takes part in the gate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,88 +17,7 @@ pub enum GateParticipation {
     Never,
 }
 
-wire_enum! {
-    pub enum FindingType {
-        Vulnerability => "vulnerability",
-        Secret => "secret",
-        Iac => "iac",
-        License => "license",
-        Eol => "eol",
-        Sast => "sast",
-        AiReview => "ai_review",
-        Plugin => "plugin",
-        Imported => "imported",
-        Quality => "quality",
-    }
-}
-
-impl FindingType {
-    #[must_use]
-    pub const fn gate_participation(self) -> GateParticipation {
-        match self {
-            Self::Vulnerability
-            | Self::Secret
-            | Self::Iac
-            | Self::License
-            | Self::Eol
-            | Self::Sast => GateParticipation::Always,
-            Self::AiReview | Self::Plugin | Self::Imported => GateParticipation::OnRequest,
-            Self::Quality => GateParticipation::Never,
-        }
-    }
-
-    /// Fingerprinted by the tool that made it rather than by a package.
-    #[must_use]
-    pub const fn tool_scoped(self) -> bool {
-        matches!(self, Self::Plugin | Self::Imported)
-    }
-
-    #[must_use]
-    pub const fn is_security(self) -> bool {
-        matches!(self.gate_participation(), GateParticipation::Always)
-    }
-}
-
-wire_enum! {
-    pub enum TriageStatus {
-        UnderReview => "under_review",
-        Affected => "affected",
-        PendingApproval => "pending_approval",
-        NotAffected => "not_affected",
-        WillNotFix => "will_not_fix",
-        Fixed => "fixed",
-    }
-}
-
-impl TriageStatus {
-    /// A settled decision takes the issue out of the open backlog's count.
-    #[must_use]
-    pub const fn is_settled(self) -> bool {
-        matches!(self, Self::NotAffected | Self::WillNotFix | Self::Fixed)
-    }
-
-    /// An exception: a settled status that is not a fix — the product said not to be affected, or the risk
-    /// accepted. **Always two people** (lot I §4): its author never approves it, whatever the four-eyes setting
-    /// and whatever the author's role, and until a second person does it is `pending_approval` and hides
-    /// nothing. A `fixed` is the next scan's to contradict, and stays under the setting.
-    #[must_use]
-    pub const fn is_exception(self) -> bool {
-        matches!(self, Self::NotAffected | Self::WillNotFix)
-    }
-
-    /// Java's `fromWireName`: trimmed and case-folded.
-    #[must_use]
-    pub fn lenient(value: &str) -> Option<Self> {
-        Self::from_wire(&java_trim(value).to_lowercase())
-    }
-}
-
-wire_enum! {
-    pub enum IssueState {
-        Open => "open",
-        Resolved => "resolved",
-    }
-}
+pub use vectispire_contracts::issue::IssueState;
 
 /// The tool a plugin's or an imported finding came from — `plugin:<id>` or
 /// `import:<source>/<tool, lowercased>`. Never blank: a finding without one would share its
@@ -254,6 +138,35 @@ pub fn tool_fingerprint(
         file_path,
     }
     .fingerprint())
+}
+
+/// What [`FindingType`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+// `Copy`: clippy reads `is_security(self)` on a trait as a move; `FindingType` is a copied enum, as it was when
+// these were its inherent methods.
+pub trait FindingTypeExt: Sized + Copy {
+    #[must_use]
+    fn gate_participation(self) -> GateParticipation;
+    #[must_use]
+    fn is_security(self) -> bool;
+}
+
+impl FindingTypeExt for FindingType {
+    fn gate_participation(self) -> GateParticipation {
+        match self {
+            Self::Vulnerability
+            | Self::Secret
+            | Self::Iac
+            | Self::License
+            | Self::Eol
+            | Self::Sast => GateParticipation::Always,
+            Self::AiReview | Self::Plugin | Self::Imported => GateParticipation::OnRequest,
+            Self::Quality => GateParticipation::Never,
+        }
+    }
+    fn is_security(self) -> bool {
+        matches!(self.gate_participation(), GateParticipation::Always)
+    }
 }
 
 #[cfg(test)]

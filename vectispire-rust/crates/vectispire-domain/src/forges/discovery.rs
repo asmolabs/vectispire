@@ -6,7 +6,6 @@
 //! **Unknown is not zero** (decision 0007's rule on metadata): a value the forge did not give is stored
 //! `null` and shown unknown, never read as small, language-less, not a fork or inactive.
 
-use serde::{Deserialize, Serialize};
 use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_kernel::text::truncate_utf16;
 use vectispire_kernel::wire_enum;
@@ -28,69 +27,12 @@ pub const MAX_REPOSITORIES: usize = 20_000;
 /// A rate-limit wait up to a minute is slept inside the run.
 pub const MAX_RATE_LIMIT_WAIT: Duration = Duration::seconds(60);
 
-wire_enum! {
-    /// Where a discovery stands; exactly one at a time.
-    pub enum DiscoveryState {
-        Pending => "pending",
-        Running => "running",
-        Completed => "completed",
-        Partial => "partial",
-        Failed => "failed",
-    }
-}
+pub use vectispire_contracts::forges::discovery::DiscoveryState;
+pub use vectispire_contracts::forges::discovery::{
+    ForgeDiscoveryView, ForgeRepositoryView, RepositoryPage, UnreadableNamespace,
+};
 
-impl DiscoveryState {
-    /// Repositories are selected from a run that ended with something to choose from.
-    #[must_use]
-    pub const fn selectable(self) -> bool {
-        matches!(self, Self::Completed | Self::Partial)
-    }
-}
-
-wire_enum! {
-    /// Why a run ended short of `completed`: a closed word a screen reads without parsing a sentence.
-    pub enum DiscoveryReason {
-        TimeBound => "time_bound",
-        RepositoryBound => "repository_bound",
-        RateLimited => "rate_limited",
-        TokenRejected => "token_rejected",
-        DestinationBlocked => "destination_blocked",
-        CrossOriginPage => "cross_origin_page",
-        ForgeUnavailable => "forge_unavailable",
-        ForgeRefused => "forge_refused",
-        ConnectionUnusable => "connection_unusable",
-        Unsupported => "unsupported",
-        ExecutorLost => "executor_lost",
-        InternalError => "internal_error",
-    }
-}
-
-impl DiscoveryReason {
-    /// The partial ones are bounds; the failed ones say what to fix.
-    #[must_use]
-    pub const fn state(self) -> DiscoveryState {
-        match self {
-            Self::TimeBound | Self::RepositoryBound | Self::RateLimited => DiscoveryState::Partial,
-            _ => DiscoveryState::Failed,
-        }
-    }
-
-    /// A next page elsewhere, an address the guard refuses: how a forge pointing the token elsewhere, or a
-    /// name rebound to the internal network, shows itself — recorded `FORGE_CONNECTION_REFUSED`.
-    #[must_use]
-    pub const fn security_event(self) -> bool {
-        matches!(self, Self::CrossOriginPage | Self::DestinationBlocked)
-    }
-}
-
-/// A namespace the token could not read, and why; `path` `None` for namespaces a forge withheld unnamed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct UnreadableNamespace {
-    pub path: Option<String>,
-    pub reason: String,
-}
+pub use vectispire_contracts::forges::discovery::DiscoveryReason;
 
 /// How many a run records; past it the rest are counted in the last one's place.
 const MAX_RECORDED: usize = 100;
@@ -98,136 +40,6 @@ const REASON_LENGTH: usize = 500;
 
 fn flat(value: &str) -> String {
     value.replace(['\t', '\r', '\n'], " ").trim().to_owned()
-}
-
-impl UnreadableNamespace {
-    #[must_use]
-    pub fn new(path: Option<&str>, reason: &str) -> Self {
-        Self {
-            path: path.filter(|p| !p.trim().is_empty()).map(flat),
-            reason: truncate_utf16(&flat(reason), REASON_LENGTH).to_owned(),
-        }
-    }
-
-    /// The column's form: one per line, the path and the reason separated by a tab.
-    #[must_use]
-    pub fn encode(namespaces: &[Self]) -> Option<String> {
-        if namespaces.is_empty() {
-            return None;
-        }
-        let mut kept: Vec<Self> = namespaces.to_vec();
-        if kept.len() > MAX_RECORDED {
-            let dropped = kept.len() - MAX_RECORDED + 1;
-            kept.truncate(MAX_RECORDED - 1);
-            kept.push(Self::new(
-                None,
-                &format!("{dropped} more namespaces could not be read; their repositories are not marked gone either."),
-            ));
-        }
-        Some(
-            kept.iter()
-                .map(|n| format!("{}\t{}", n.path.as_deref().unwrap_or_default(), n.reason))
-                .collect::<Vec<_>>()
-                .join("\n"),
-        )
-    }
-
-    /// The column read back.
-    #[must_use]
-    pub fn decode(stored: Option<&str>) -> Vec<Self> {
-        let Some(stored) = stored.filter(|s| !s.trim().is_empty()) else {
-            return Vec::new();
-        };
-        stored
-            .split('\n')
-            .map(|line| match line.split_once('\t') {
-                Some((path, reason)) => Self::new(Some(path), reason),
-                None => Self::new(None, line),
-            })
-            .collect()
-    }
-}
-
-/// One discovery as a route shows it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct ForgeDiscoveryView {
-    pub id: i64,
-    pub connection_id: uuid::Uuid,
-    pub state: DiscoveryState,
-    pub reason: Option<DiscoveryReason>,
-    pub detail: Option<String>,
-    pub requested_at: Instant,
-    pub requested_by: String,
-    pub attempts: i32,
-    pub started_at: Option<Instant>,
-    pub finished_at: Option<Instant>,
-    pub namespaces_seen: i32,
-    pub repositories_seen: i32,
-    pub repositories_skipped: i32,
-    pub requests_made: i32,
-    pub rate_limit_wait_seconds: i64,
-    pub rate_limit_reset_at: Option<Instant>,
-    pub new_count: Option<i32>,
-    pub changed_count: Option<i32>,
-    /// Written by a completed run only.
-    pub gone_count: Option<i32>,
-    pub unreadable_namespaces: Vec<UnreadableNamespace>,
-}
-
-/// One repository of a connection's snapshot.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct ForgeRepositoryView {
-    pub id: i64,
-    pub connection_id: uuid::Uuid,
-    pub forge_id: String,
-    pub full_path: String,
-    pub namespace_path: String,
-    pub personal: bool,
-    pub name: String,
-    pub default_branch: Option<String>,
-    pub archived: Option<bool>,
-    pub fork: Option<bool>,
-    pub visibility: Option<String>,
-    pub last_activity_at: Option<Instant>,
-    pub language: Option<String>,
-    /// Which of the tracked branches the last reading found, sorted; empty when it found none of them, `None`
-    /// when the forge did not answer for every one or they were never read — unknown, never none. The default
-    /// branch is present whatever this says.
-    pub tracked_branches: Option<Vec<String>>,
-    /// The tracked names that reading asked about, as the column holds them: the discovery's bookkeeping, which
-    /// qualifies `trackedBranches` and is not published.
-    #[serde(skip)]
-    pub branches_asked: Option<String>,
-    /// The repository's last activity when its branches were read: a later one asks them again. Not published.
-    #[serde(skip)]
-    pub branches_read_activity_at: Option<Instant>,
-    pub size_bytes: Option<i64>,
-    pub http_url: Option<String>,
-    pub ssh_url: Option<String>,
-    pub web_url: Option<String>,
-    pub first_seen_by: i64,
-    pub first_seen_at: Instant,
-    pub last_seen_by: i64,
-    pub last_seen_at: Instant,
-    pub changed_by: Option<i64>,
-    pub change_summary: Option<String>,
-    pub gone_by: Option<i64>,
-    pub gone_at: Option<Instant>,
-}
-
-/// One page of a run's repositories.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct RepositoryPage {
-    pub items: Vec<ForgeRepositoryView>,
-    pub total: i64,
-    pub limit: u32,
-    pub offset: u32,
 }
 
 wire_enum! {
@@ -421,4 +233,58 @@ pub fn requested_description(
         "Forge discovery {discovery} requested of connection {name} ({connection}, {} at {base_url}): queued for the control plane.",
         kind.wire_name()
     )
+}
+
+/// What [`UnreadableNamespace`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait UnreadableNamespaceExt: Sized {
+    #[must_use]
+    fn new(path: Option<&str>, reason: &str) -> Self;
+    /// The column's form: one per line, the path and the reason separated by a tab.
+    #[must_use]
+    fn encode(namespaces: &[Self]) -> Option<String>;
+    /// The column read back.
+    #[must_use]
+    fn decode(stored: Option<&str>) -> Vec<Self>;
+}
+
+impl UnreadableNamespaceExt for UnreadableNamespace {
+    fn new(path: Option<&str>, reason: &str) -> Self {
+        Self {
+            path: path.filter(|p| !p.trim().is_empty()).map(flat),
+            reason: truncate_utf16(&flat(reason), REASON_LENGTH).to_owned(),
+        }
+    }
+    fn encode(namespaces: &[Self]) -> Option<String> {
+        if namespaces.is_empty() {
+            return None;
+        }
+        let mut kept: Vec<Self> = namespaces.to_vec();
+        if kept.len() > MAX_RECORDED {
+            let dropped = kept.len() - MAX_RECORDED + 1;
+            kept.truncate(MAX_RECORDED - 1);
+            kept.push(Self::new(
+                None,
+                &format!("{dropped} more namespaces could not be read; their repositories are not marked gone either."),
+            ));
+        }
+        Some(
+            kept.iter()
+                .map(|n| format!("{}\t{}", n.path.as_deref().unwrap_or_default(), n.reason))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+    }
+    fn decode(stored: Option<&str>) -> Vec<Self> {
+        let Some(stored) = stored.filter(|s| !s.trim().is_empty()) else {
+            return Vec::new();
+        };
+        stored
+            .split('\n')
+            .map(|line| match line.split_once('\t') {
+                Some((path, reason)) => Self::new(Some(path), reason),
+                None => Self::new(None, line),
+            })
+            .collect()
+    }
 }

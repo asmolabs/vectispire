@@ -23,6 +23,8 @@ use vectispire_domain::paging::ListWindow;
 use vectispire_domain::query_param;
 use vectispire_domain::settings::Setting;
 use vectispire_domain::ticket_provider::TicketProvider;
+use vectispire_domain::tickets::links::AttachTicketRequestExt;
+use vectispire_domain::tickets::links::LinkRequestExt;
 use vectispire_domain::tickets::links::{
     AttachTicketRequest, Attachment, AttachmentRefusal, IssueTicketView, LinkRefusal, LinkRequest,
 };

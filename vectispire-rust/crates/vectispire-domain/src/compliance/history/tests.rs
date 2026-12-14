@@ -1,6 +1,7 @@
 //! `ComplianceHistoryTest`, carried, and the capture's decision.
 
 use super::*;
+use crate::compliance::Status;
 
 const ISO: Framework = Framework::Iso27001;
 

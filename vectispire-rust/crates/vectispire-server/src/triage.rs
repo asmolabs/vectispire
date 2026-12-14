@@ -9,6 +9,7 @@
 use crate::state::AppState;
 use std::time::Duration;
 use vectispire_domain::audit::AuditOperation;
+use vectispire_domain::triage_rules::TriageRuleViewExt;
 use vectispire_storage::audit::Record;
 use vectispire_storage::{triage, triage_rules};
 

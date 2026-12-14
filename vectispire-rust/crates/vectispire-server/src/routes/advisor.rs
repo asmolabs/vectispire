@@ -20,6 +20,8 @@ use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
 use serde::Deserialize;
+use vectispire_domain::advisor::AdviceExt;
+use vectispire_domain::advisor::AdviceLanguageExt;
 use vectispire_domain::advisor::{Advice, AdviceLanguage, AdvisorStatus, Subject, UnknownLanguage};
 use vectispire_domain::ai::{AdviceFacts, advice_messages, model_advice};
 use vectispire_domain::component_search::SearchTerm;

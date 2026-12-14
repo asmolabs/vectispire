@@ -17,7 +17,7 @@
 use crate::api::BacklogFilter;
 use crate::api::encoded;
 use dioxus::prelude::*;
-use vectispire_domain::issue::{FindingType, Severity, TriageStatus};
+use vectispire_contracts::issue::{FindingType, Severity, TriageStatus};
 
 /// The states the list knows; any other is the default's.
 const STATES: [&str; 3] = ["open", "resolved", "all"];
@@ -299,7 +299,7 @@ pub fn owasp_category(text: &str) -> Option<String> {
     if upper == "ANY" {
         return Some("any".to_owned());
     }
-    vectispire_domain::backlog_query::OWASP_CATEGORIES
+    vectispire_contracts::backlog_query::OWASP_CATEGORIES
         .contains(&upper.as_str())
         .then_some(upper)
 }
@@ -378,8 +378,8 @@ pub fn severity_filter(severity: &str) -> BacklogFilter {
 
 /// One target's backlog, open — every issue of it, as "issues of this target" means.
 #[must_use]
-pub fn target_filter(target: vectispire_domain::target::ScanTarget) -> BacklogFilter {
-    use vectispire_domain::target::ScanTarget;
+pub fn target_filter(target: vectispire_contracts::target::ScanTarget) -> BacklogFilter {
+    use vectispire_contracts::target::ScanTarget;
     match target {
         ScanTarget::Repository(id) => BacklogFilter {
             repository_id: Some(id.0),

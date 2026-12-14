@@ -12,7 +12,6 @@
 
 use crate::notification_channel::ChannelKind;
 use crate::notifications::{Detail, NotificationSettings, Payload};
-use serde::{Deserialize, Serialize};
 use vectispire_kernel::instant::Instant;
 
 /// The events a channel announces, as the screen lists them.
@@ -23,32 +22,7 @@ pub const SUPPORTED_EVENTS: [&str; 4] = [
     "WEEKLY_POSTURE_REPORT",
 ];
 
-/// The sentence a failed test answers.
-pub const NOT_DELIVERED: &str = "The test message was not delivered: the destination is refused by the outbound \
-                                 policy, could not be reached, or did not accept it. The cause is in the server log.";
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct ChannelStatus {
-    pub kind: ChannelKind,
-    pub name: String,
-    /// Masked: the start and the end of a URL, never the token in between.
-    pub destination: String,
-    pub configured: bool,
-    pub supported_events: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema", schemars(rename = "NotificationTestResult"))]
-pub struct TestResult {
-    pub kind: ChannelKind,
-    pub success: bool,
-    pub message: String,
-    pub tested_at: Instant,
-}
+pub use vectispire_contracts::notification_center::{ChannelStatus, NOT_DELIVERED, TestResult};
 
 /// The channel a test names: its kind or its outbox type, case aside.
 #[must_use]

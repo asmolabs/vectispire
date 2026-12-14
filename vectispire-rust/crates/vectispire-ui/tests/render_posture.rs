@@ -14,6 +14,7 @@ use vectispire_domain::compliance::history::{self, ComplianceSnapshot};
 use vectispire_domain::day::Day;
 use vectispire_domain::issue::Severity;
 use vectispire_domain::posture::dashboard::{DashboardOverview, FailingTarget, Posture};
+use vectispire_domain::posture::remediation::RemediationCoverageExt;
 use vectispire_domain::posture::remediation::{self, Open, OpenFamily, RemediationCoverage};
 use vectispire_domain::posture::security::OverviewCounts;
 use vectispire_domain::posture::trends::{TrendPoint, Trends, WindowDays};

@@ -450,12 +450,7 @@ impl Bounds {
     }
 }
 
-/// Write accounts and auditors (decision 0035, answer 4); the platform governor, who acts on nothing, is
-/// the one role left out.
-#[must_use]
-pub fn may_export(role: crate::role::Role) -> bool {
-    role.can_cause_effects() || role == crate::role::Role::Auditor
-}
+pub use vectispire_contracts::project_export::may_export;
 
 pub const GOVERNOR_REFUSED: &str = "A project export is taken by a write account or an auditor; the platform governor's role acts on nothing a project holds.";
 

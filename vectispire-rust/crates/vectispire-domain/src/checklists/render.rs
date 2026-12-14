@@ -23,6 +23,8 @@ use super::layout::{Column, HeaderField, Layout};
 use super::statement::{Act, Answer, Line, Measured, Proof, Statement};
 use super::workbook::{self, MAX_CELL_TEXT, PackageEntry, Workbook};
 use super::{UnrenderableCell, answers::SYSTEM_NAME};
+use crate::checklists::cells::CellRefExt;
+use crate::checklists::layout::LayoutExt;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use vectispire_kernel::digest::sha256_hex;
 use vectispire_kernel::instant::Instant;

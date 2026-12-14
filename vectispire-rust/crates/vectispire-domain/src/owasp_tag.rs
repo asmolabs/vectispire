@@ -12,10 +12,8 @@
 //! line anchors stopping at `\r` as well as `\n`.
 
 use regex::Regex;
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
-use vectispire_kernel::wire_enum;
 
 // The patterns are constants; a failure to compile is a defect of this file, caught by its tests — read
 // as a pattern that matches nothing rather than a panic in a request.
@@ -82,17 +80,7 @@ pub fn placed_in(yaml: &str) -> Vec<String> {
     }
 }
 
-wire_enum! {
-    /// Why a rule file declares no 2021 category.
-    pub enum Untagged {
-        /// Its `metadata.owasp` names the 2025 edition and not 2021 (decision 0046).
-        Only2025Edition => "ONLY_2025_EDITION",
-        /// Its `metadata.owasp` names the 2017 edition and not 2021.
-        Only2017Edition => "ONLY_2017_EDITION",
-        /// No `metadata.owasp` this reading recognises.
-        NotDeclared => "NOT_DECLARED",
-    }
-}
+pub use vectispire_contracts::owasp_tag::Untagged;
 
 /// Why a rule file places nothing — `None` for one declaring a 2021 category. The 2025 edition is named
 /// before the 2017 one: a file carrying both was written against the newer.
@@ -110,28 +98,9 @@ pub fn untagged_reason_of(yaml: &str) -> Option<Untagged> {
     }
 }
 
-/// How many rule files are untagged for one reason.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct UntaggedCount {
-    pub reason: Untagged,
-    pub rule_files: i64,
-}
+pub use vectispire_contracts::owasp_tag::UntaggedCount;
 
-/// How the installed rule files declare their OWASP category — the rule coverage's `owasp`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct OwaspTagging {
-    pub rule_files: i64,
-    /// Declaring at least one 2021 category.
-    pub tagged: i64,
-    /// Declaring none, placed by a CWE they declare.
-    pub by_cwe: i64,
-    /// The rest, one count per reason in [`Untagged`]'s order, a reason with no file left out.
-    pub untagged: Vec<UntaggedCount>,
-}
+pub use vectispire_contracts::owasp_tag::OwaspTagging;
 
 /// [`OwaspTagging`] over the contents of the rule files.
 #[must_use]
@@ -225,12 +194,6 @@ pub struct Installed {
     /// reaches none.
     pub by_language: BTreeMap<crate::rules::Language, std::collections::BTreeSet<String>>,
     pub tagging: OwaspTagging,
-}
-
-impl Default for OwaspTagging {
-    fn default() -> Self {
-        tally(std::iter::empty())
-    }
 }
 
 /// [`Installed`] over the bundled rule and the active set's files.
@@ -356,6 +319,13 @@ fn categories_in(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The contracts write the empty tally out by hand, since they cannot call this crate: it must stay what
+    /// `tally` answers over no rule file.
+    #[test]
+    fn the_default_tagging_is_the_tally_of_no_rule_file() {
+        assert_eq!(OwaspTagging::default(), tally(std::iter::empty()));
+    }
 
     #[test]
     fn every_pattern_compiles() {

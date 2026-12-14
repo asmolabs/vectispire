@@ -21,6 +21,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
+use vectispire_domain::account_admin::AccountSummaryExt;
 use vectispire_domain::account_admin::{
     self, APPLIED_ALONE, AccountChange, AccountInputError, AccountListing, AccountRefusal,
     AccountSummary, Acting, AdministeredAccount, Asked, CreateAccountRequest, Email, EmailOutcome,

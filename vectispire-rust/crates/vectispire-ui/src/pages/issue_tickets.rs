@@ -1,7 +1,7 @@
 //! An issue's tickets, on its detail: the reference the issue carries — the one the sweep leaves alone, the
 //! tracker's webhook finds the issue by, and Vectispire never closes when a person attached it — and the links a
 //! person recorded. Attaching and linking are offered to whom may cause effects
-//! ([`vectispire_domain::role::Role::can_cause_effects`]); the server refuses anyone else anyway.
+//! ([`vectispire_contracts::role::Role::can_cause_effects`]); the server refuses anyone else anyway.
 
 use super::failure_text;
 use super::words::{day, safe_href};
@@ -13,7 +13,7 @@ use crate::i18n::integrations::Words;
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
-use vectispire_domain::tickets::links::{AttachTicketRequest, IssueTicketView, LinkRequest};
+use vectispire_contracts::tickets::links::{AttachTicketRequest, IssueTicketView, LinkRequest};
 
 /// The links, newest first.
 #[component]

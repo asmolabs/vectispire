@@ -146,34 +146,7 @@ pub struct LiveSession {
     pub user_agent: Option<String>,
 }
 
-/// `GET /api/v1/me/sessions`: a live session, and whether it is the one asking.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionView {
-    pub id: SessionId,
-    pub created_at: Instant,
-    pub last_seen_at: Instant,
-    pub expires_at: Instant,
-    pub client_address: Option<String>,
-    pub user_agent: Option<String>,
-    pub current: bool,
-}
-
-impl SessionView {
-    #[must_use]
-    pub fn of(session: LiveSession, current: &SessionId) -> Self {
-        Self {
-            current: session.id == *current,
-            id: session.id,
-            created_at: session.created_at,
-            last_seen_at: session.last_seen_at,
-            expires_at: session.expires_at,
-            client_address: session.client_address,
-            user_agent: session.user_agent,
-        }
-    }
-}
+pub use vectispire_contracts::session::{SessionView, SessionsEnded};
 
 /// `DELETE /api/v1/me/sessions?others=true`: which sessions — `others` must be said, so that a bare
 /// `DELETE` of the collection is not read as "every one, this one too".
@@ -200,14 +173,6 @@ impl EndSessionsQuery {
     }
 }
 
-/// `DELETE /api/v1/me/sessions?others=true`'s answer: how many were ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct SessionsEnded {
-    pub ended: u64,
-}
-
 /// How long the one-time code handing a session from the sign-in redirect to the page lives.
 pub const HANDOFF_LIFETIME: Duration = Duration::seconds(60);
 
@@ -229,6 +194,27 @@ pub fn bearer_token(header: &str) -> Option<&str> {
     let token = rest.trim_start_matches(is_regex_space);
     (token.len() < rest.len() && !token.is_empty() && !token.contains(is_regex_space))
         .then_some(token)
+}
+
+/// What [`SessionView`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait SessionViewExt: Sized {
+    #[must_use]
+    fn of(session: LiveSession, current: &SessionId) -> Self;
+}
+
+impl SessionViewExt for SessionView {
+    fn of(session: LiveSession, current: &SessionId) -> Self {
+        Self {
+            current: session.id == *current,
+            id: session.id,
+            created_at: session.created_at,
+            last_seen_at: session.last_seen_at,
+            expires_at: session.expires_at,
+            client_address: session.client_address,
+            user_agent: session.user_agent,
+        }
+    }
 }
 
 #[cfg(test)]

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::forges::ForgeEdition;
+use crate::forges::ForgeKind;
 use crate::forges::discovery::{DiscoveryReason, UnreadableNamespace};
 use vectispire_kernel::ids::{ContainerId, RepositoryId};
 

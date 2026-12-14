@@ -12,10 +12,8 @@
 
 use crate::inventory::completion::Origin;
 use crate::target::TargetKind;
-use serde::{Deserialize, Serialize};
-use vectispire_kernel::instant::Instant;
+use serde::Deserialize;
 use vectispire_kernel::text::java_trim;
-use vectispire_kernel::wire_enum;
 
 /// The answer's cap — a component in a monorepo appears in thousands of scans. The cap is on the answer, not
 /// on the search, and it is said: a capped list read as complete is a wrong answer.
@@ -106,95 +104,22 @@ impl TryFrom<&SearchParams> for ComponentQuery {
     }
 }
 
-/// A component row as the store reads it, with its scan's labels.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ComponentRow {
-    pub name: String,
-    pub version: Option<String>,
-    pub purl: Option<String>,
-    pub kind: Option<String>,
-    pub direct: Option<bool>,
-    pub repository_id: Option<i64>,
-    pub container_id: Option<i64>,
-    pub scan_id: i64,
-    pub scanned_at: Option<Instant>,
-    pub origin: Option<String>,
-    pub scanned_version: Option<String>,
-    pub branch: Option<String>,
-    pub project_version: Option<String>,
-}
+pub use vectispire_contracts::component_search::ListedBy;
+pub use vectispire_contracts::component_search::{ComponentRow, Occurrence, SearchResults};
 
-wire_enum! {
-    /// Who listed a component on a scan (decision 0039).
-    pub enum ListedBy {
-        Scanner => "scanner",
-        Build => "build",
-        Both => "both",
-    }
-}
+pub use vectispire_contracts::component_search::NamedTarget;
 
-impl From<Origin> for ListedBy {
-    fn from(origin: Origin) -> Self {
-        match origin {
-            Origin::Scanner => Self::Scanner,
-            Origin::Build => Self::Build,
-            Origin::Both => Self::Both,
-        }
-    }
-}
-
-/// The target a row belongs to, named.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct NamedTarget {
-    pub kind: TargetKind,
-    pub id: i64,
-    pub name: String,
-}
-
-/// One place a component was found.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct Occurrence {
-    pub component: String,
-    /// The library's version.
-    pub component_version: Option<String>,
-    pub purl: Option<String>,
-    #[serde(rename = "type")]
-    pub kind: Option<String>,
-    pub direct: Option<bool>,
-    pub target: NamedTarget,
-    pub branch: Option<String>,
-    /// The **project's** version, from its manifest — `None` for a scan that read none.
-    pub project_version: Option<String>,
-    pub scan_id: i64,
-    pub scanned_at: Option<Instant>,
-    pub source: ListedBy,
-    /// For a row both listed, what the scanner wrote — `UNKNOWN` where a parent BOM managed it; `None`
-    /// otherwise.
-    pub scanner_version: Option<String>,
-}
-
-/// The answer: at most [`MAX_ROWS`] occurrences, and whether there were more.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct SearchResults {
-    pub occurrences: Vec<Occurrence>,
-    pub total: usize,
-    pub truncated: bool,
-}
-
-impl SearchResults {
+/// What [`SearchResults`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait SearchResultsExt: Sized {
     /// The rows read — at most one past the cap, so "there are more" is known rather than guessed — named
     /// by `name_of`. A row naming no target is the estate's and is left out: nothing shows it.
     #[must_use]
-    pub fn of(
-        rows: Vec<ComponentRow>,
-        name_of: impl Fn(Option<i64>, Option<i64>) -> String,
-    ) -> Self {
+    fn of(rows: Vec<ComponentRow>, name_of: impl Fn(Option<i64>, Option<i64>) -> String) -> Self;
+}
+
+impl SearchResultsExt for SearchResults {
+    fn of(rows: Vec<ComponentRow>, name_of: impl Fn(Option<i64>, Option<i64>) -> String) -> Self {
         let mut occurrences: Vec<Occurrence> = rows
             .into_iter()
             .filter_map(|row| {
@@ -232,6 +157,16 @@ impl SearchResults {
             total: occurrences.len(),
             occurrences,
             truncated,
+        }
+    }
+}
+
+impl From<Origin> for ListedBy {
+    fn from(origin: Origin) -> Self {
+        match origin {
+            Origin::Scanner => Self::Scanner,
+            Origin::Build => Self::Build,
+            Origin::Both => Self::Both,
         }
     }
 }

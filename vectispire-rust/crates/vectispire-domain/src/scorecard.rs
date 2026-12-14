@@ -7,9 +7,6 @@
 //! carries, so the formula, the bands and the counting are Java's too — two control planes reading
 //! one database must publish the same letter.
 
-use serde::{Deserialize, Serialize};
-use vectispire_kernel::wire_enum;
-
 pub mod card;
 pub mod simulation;
 
@@ -19,64 +16,8 @@ pub use card::{
     target_card,
 };
 
-wire_enum! {
-    /// A letter grade, or no data, which is not a grade — Java's `SecurityGrade`, by its constants'
-    /// names as Jackson writes them.
-    pub enum SecurityGrade {
-        APlus => "A_PLUS",
-        A => "A",
-        B => "B",
-        C => "C",
-        D => "D",
-        F => "F",
-        /// Nothing in scope was ever scanned to completion (decision 0007): a target nobody examined
-        /// used to read A+, on its public badge included.
-        NoData => "NO_DATA",
-    }
-}
-
-impl SecurityGrade {
-    /// What the badge prints.
-    #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::APlus => "A+",
-            Self::A => "A",
-            Self::B => "B",
-            Self::C => "C",
-            Self::D => "D",
-            Self::F => "F",
-            Self::NoData => "no data",
-        }
-    }
-
-    /// The badge's colour.
-    #[must_use]
-    pub const fn colour(self) -> &'static str {
-        match self {
-            Self::APlus => "#4c1",
-            Self::A => "#97ca00",
-            Self::B => "#dfb317",
-            Self::C => "#fe7d37",
-            Self::D => "#e05d44",
-            Self::F => "#d9534f",
-            Self::NoData => "#9f9f9f",
-        }
-    }
-
-    /// The bands, unchanged by decision 0036.
-    #[must_use]
-    pub const fn from_score(score: i64) -> Self {
-        match score {
-            95.. => Self::APlus,
-            85..=94 => Self::A,
-            70..=84 => Self::B,
-            55..=69 => Self::C,
-            40..=54 => Self::D,
-            _ => Self::F,
-        }
-    }
-}
+pub use vectispire_contracts::scorecard::BadgeState;
+pub use vectispire_contracts::scorecard::SecurityGrade;
 
 /// The highest score of grade D: an actively exploited issue caps the score here.
 pub const EXPLOITED_CAP: i64 = 54;
@@ -239,20 +180,15 @@ pub fn badge_path(token: &str) -> String {
     format!("/api/v1/scorecards/badges/{token}.svg")
 }
 
-/// Whether a repository's badge is published, and what to paste into a README — the screen's.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct BadgeState {
-    pub published: bool,
-    pub token: Option<String>,
-    /// Absent while nothing is published.
-    pub url: Option<String>,
+/// What [`BadgeState`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait BadgeStateExt: Sized {
+    #[must_use]
+    fn of(token: Option<String>) -> Self;
 }
 
-impl BadgeState {
-    #[must_use]
-    pub fn of(token: Option<String>) -> Self {
+impl BadgeStateExt for BadgeState {
+    fn of(token: Option<String>) -> Self {
         Self {
             published: token.is_some(),
             url: token.as_deref().map(badge_path),

@@ -24,16 +24,16 @@ use crate::i18n::{Lang, Text, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
-use vectispire_domain::advisor::Advice;
-use vectispire_domain::exports::disposition::VexJustification;
-use vectispire_domain::issue::{FindingType, Severity, TriageStatus};
-use vectispire_domain::issue_view::{
+use vectispire_contracts::advisor::Advice;
+use vectispire_contracts::exports::disposition::VexJustification;
+use vectispire_contracts::issue::{FindingType, Severity, TriageStatus};
+use vectispire_contracts::issue_view::{
     BacklogEntry, IssueDetail as IssueDetailView, IssueView, TriageDecision,
 };
-use vectispire_domain::owasp::coverage::CATEGORIES;
-use vectispire_domain::sla::SlaState;
-use vectispire_domain::target::TargetKind;
-use vectispire_domain::triage::{Approval, BulkTriageRequest, MAX_REVIEW_DAYS, TriageRequest};
+use vectispire_contracts::owasp::coverage::CATEGORIES;
+use vectispire_contracts::sla::SlaState;
+use vectispire_contracts::target::TargetKind;
+use vectispire_contracts::triage::{Approval, BulkTriageRequest, MAX_REVIEW_DAYS, TriageRequest};
 use vectispire_kernel::lenient::Lenient;
 
 /// A page of the backlog: the server's default, well inside its ceiling.
@@ -920,8 +920,8 @@ fn refused(l: Lang, failure: &ApiFailure, batch: Option<usize>) -> String {
 /// of itself — the backlog is what somebody came for, not being able to narrow it is a degradation, not an error.
 fn target_choices(
     l: Lang,
-    repositories: Option<Vec<vectispire_domain::target_view::RepositorySummary>>,
-    containers: Option<Vec<vectispire_domain::target_view::ContainerSummary>>,
+    repositories: Option<Vec<vectispire_contracts::target_view::RepositorySummary>>,
+    containers: Option<Vec<vectispire_contracts::target_view::ContainerSummary>>,
 ) -> Vec<(String, String)> {
     let repositories = repositories.unwrap_or_default().into_iter().map(|r| {
         (
@@ -944,7 +944,7 @@ fn target_choices(
 /// The solutions and their projects the reader sees, as the scope control offers them.
 fn scope_choices(
     l: Lang,
-    tree: Option<vectispire_domain::solution_tree::SolutionTree>,
+    tree: Option<vectispire_contracts::solution_tree::SolutionTree>,
 ) -> Vec<(String, String)> {
     let mut choices = Vec::new();
     for solution in tree.map(|t| t.solutions).unwrap_or_default() {

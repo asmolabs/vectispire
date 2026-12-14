@@ -8,7 +8,9 @@
 use dioxus::prelude::*;
 use std::collections::BTreeMap;
 use vectispire_domain::advisor::{Advice, RemediationAdvice, VexSuggestion};
+use vectispire_domain::owasp::coverage::DeclaredGridExt;
 use vectispire_domain::owasp::coverage::{self, DeclaredGrid, Evidence, Measurement, OwaspScope};
+use vectispire_domain::owasp::review::ReportExt;
 use vectispire_domain::owasp::review::{Report, ReviewStatus, StoredReview};
 use vectispire_domain::owasp::weekly::{self, Flow};
 use vectispire_domain::target::ScanTarget;

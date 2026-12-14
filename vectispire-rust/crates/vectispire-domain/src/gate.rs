@@ -5,8 +5,8 @@
 //! threshold than the stored one is answered with the stored one and told which relaxations were
 //! ignored; otherwise every pipeline would be one query parameter away from green.
 
+use crate::issue::FindingTypeExt;
 use crate::issue::{FindingType, GateParticipation, Severity, TriageStatus};
-use crate::scan::ScanStatus;
 use std::collections::BTreeMap;
 use vectispire_kernel::text::java_trim;
 use vectispire_kernel::wire_enum;
@@ -244,46 +244,7 @@ pub fn resolve(
     }
 }
 
-/// Whether the target's backlog is an observation of its code at all.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Observation {
-    Ok,
-    NeverScanned,
-    LastScanFailed,
-    InProgress,
-}
-
-impl Observation {
-    #[must_use]
-    pub fn of(latest: Option<ScanStatus>) -> Self {
-        match latest {
-            None => Self::NeverScanned,
-            Some(status) if status.is_in_flight() => Self::InProgress,
-            Some(ScanStatus::Failed) => Self::LastScanFailed,
-            Some(_) => Self::Ok,
-        }
-    }
-
-    #[must_use]
-    pub const fn examined(self) -> bool {
-        matches!(self, Self::Ok)
-    }
-
-    /// An empty backlog is not a clean one when nothing looked.
-    #[must_use]
-    pub const fn refusal(self) -> Option<&'static str> {
-        match self {
-            Self::Ok => None,
-            Self::NeverScanned => Some(
-                "no scan of this target has completed — it was never examined, and an empty backlog is not a clean one",
-            ),
-            Self::LastScanFailed => Some(
-                "the last scan of this target failed — its backlog is not an observation of the code as it is",
-            ),
-            Self::InProgress => Some("no scan of this target has finished yet"),
-        }
-    }
-}
+pub use vectispire_contracts::gate::Observation;
 
 /// An issue as the gate reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -552,10 +513,15 @@ impl GatePolicy {
     }
 }
 
-impl GatePolicyView {
+/// What this module adds to [`GatePolicyView`], which `vectispire_contracts` defines: methods that read the domain.
+pub trait GatePolicyViewGateExt: Sized {
     /// The application's own policy, shown beside the stored ones.
     #[must_use]
-    pub fn built_in() -> Self {
+    fn built_in() -> Self;
+}
+
+impl GatePolicyViewGateExt for GatePolicyView {
+    fn built_in() -> Self {
         GatePolicy::BUILT_IN.view(PolicyKind::BuiltIn, 0)
     }
 }
@@ -739,6 +705,7 @@ impl GateResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scan::ScanStatus;
 
     fn issue(id: i64, severity: Severity) -> GateIssue {
         GateIssue {

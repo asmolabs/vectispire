@@ -8,6 +8,7 @@ use super::cef::{escape_extension_value, escape_header};
 use super::*;
 use crate::audit::AuditOperation;
 use crate::issue::Severity;
+use crate::siem::SiemConfigRequestExt;
 use std::collections::HashSet;
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::secret::Secret;

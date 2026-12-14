@@ -18,13 +18,13 @@ use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use uuid::Uuid;
-use vectispire_domain::forges::branches::DEFAULT_WORD;
-use vectispire_domain::forges::discovery::{DiscoveryState, ForgeDiscoveryView};
-use vectispire_domain::forges::selection::{
+use vectispire_contracts::forges::branches::DEFAULT_WORD;
+use vectispire_contracts::forges::discovery::{DiscoveryState, ForgeDiscoveryView};
+use vectispire_contracts::forges::selection::{
     ForgeCandidate, ForgeCandidatePage, ForgeImportPreview, ImportRequest, ImportSchedule,
     ImportSkip, Judged, SelectionChange, SelectionFilters,
 };
-use vectispire_domain::forges::{
+use vectispire_contracts::forges::{
     ConnectionState, ForgeConnectionChange, ForgeConnectionRequest, ForgeConnectionView,
 };
 use vectispire_kernel::encryption::EncryptionState;

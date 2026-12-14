@@ -11,18 +11,8 @@ use crate::inventory::completion::Origin;
 use crate::json_tree::JsonNode;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use vectispire_kernel::text::{java_equals_ignore_case, java_strip, java_trim};
-use vectispire_kernel::wire_enum;
 
-wire_enum! {
-    /// Java's `LicenseRiskCategory`, stored by its constants' names.
-    pub enum LicenseRiskCategory {
-        Permissive => "PERMISSIVE",
-        WeakCopyleft => "WEAK_COPYLEFT",
-        StrongCopyleft => "STRONG_COPYLEFT",
-        Forbidden => "FORBIDDEN",
-        Unknown => "UNKNOWN",
-    }
-}
+pub use vectispire_contracts::license_policy::LicenseRiskCategory;
 
 const PERMISSIVE: &[&str] = &[
     "MIT",
@@ -117,33 +107,6 @@ const FORBIDDEN: &[&str] = &[
     "SEE-LICENSE-IN-LICENSE",
     "UNLICENSED",
 ];
-
-impl LicenseRiskCategory {
-    /// `classify`: trimmed, upper-cased, parentheses removed, trimmed again; then the lists and the
-    /// prefixes and fragments, in Java's order.
-    #[must_use]
-    pub fn classify(expression: &str) -> Self {
-        if java_strip(expression).is_empty() {
-            return Self::Unknown;
-        }
-        let upper = java_trim(expression).to_uppercase().replace(['(', ')'], "");
-        let normalized = java_trim(&upper);
-        let listed = |list: &[&str]| list.contains(&normalized);
-        let has = |fragments: &[&str]| fragments.iter().any(|f| normalized.contains(f));
-        let starts = |prefixes: &[&str]| prefixes.iter().any(|p| normalized.starts_with(p));
-        if listed(FORBIDDEN) || has(&["PROPRIETARY", "NON-COMMERCIAL", "COMMONS-CLAUSE"]) {
-            Self::Forbidden
-        } else if listed(STRONG_COPYLEFT) || starts(&["GPL", "AGPL", "SSPL", "EUPL"]) {
-            Self::StrongCopyleft
-        } else if listed(WEAK_COPYLEFT) || starts(&["LGPL", "MPL", "EPL", "CDDL"]) {
-            Self::WeakCopyleft
-        } else if listed(PERMISSIVE) || has(&["MIT", "APACHE", "BSD", "ISC", "BOOST", "ZLIB"]) {
-            Self::Permissive
-        } else {
-            Self::Unknown
-        }
-    }
-}
 
 /// The policy in force: the categories refused, and the licences allowed or refused by name.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -511,6 +474,39 @@ pub fn declared_or_unknown(artifact: &JsonNode) -> String {
         UNDECLARED.to_owned()
     } else {
         joined
+    }
+}
+
+/// What [`LicenseRiskCategory`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait LicenseRiskCategoryExt: Sized {
+    /// `classify`: trimmed, upper-cased, parentheses removed, trimmed again; then the lists and the
+    /// prefixes and fragments, in Java's order.
+    #[must_use]
+    fn classify(expression: &str) -> Self;
+}
+
+impl LicenseRiskCategoryExt for LicenseRiskCategory {
+    fn classify(expression: &str) -> Self {
+        if java_strip(expression).is_empty() {
+            return Self::Unknown;
+        }
+        let upper = java_trim(expression).to_uppercase().replace(['(', ')'], "");
+        let normalized = java_trim(&upper);
+        let listed = |list: &[&str]| list.contains(&normalized);
+        let has = |fragments: &[&str]| fragments.iter().any(|f| normalized.contains(f));
+        let starts = |prefixes: &[&str]| prefixes.iter().any(|p| normalized.starts_with(p));
+        if listed(FORBIDDEN) || has(&["PROPRIETARY", "NON-COMMERCIAL", "COMMONS-CLAUSE"]) {
+            Self::Forbidden
+        } else if listed(STRONG_COPYLEFT) || starts(&["GPL", "AGPL", "SSPL", "EUPL"]) {
+            Self::StrongCopyleft
+        } else if listed(WEAK_COPYLEFT) || starts(&["LGPL", "MPL", "EPL", "CDDL"]) {
+            Self::WeakCopyleft
+        } else if listed(PERMISSIVE) || has(&["MIT", "APACHE", "BSD", "ISC", "BOOST", "ZLIB"]) {
+            Self::Permissive
+        } else {
+            Self::Unknown
+        }
     }
 }
 

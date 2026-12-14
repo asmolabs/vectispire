@@ -18,10 +18,9 @@
 //! would read as complete to whoever tests the control. Decided with lot I §4, recorded in ARCHITECTURE.md.
 
 use crate::checklists::document_zip::{Entry, write};
-use crate::day::Day;
 use serde::Serialize;
 use serde_json::{Value, json};
-use vectispire_kernel::instant::{Duration, Instant};
+use vectispire_kernel::instant::Instant;
 
 pub const MANIFEST: &str = "dossier.json";
 pub const SIGNATURE: &str = "dossier.json.sig";
@@ -29,8 +28,7 @@ pub const VERIFY: &str = "VERIFY.txt";
 pub const SCHEMA: &str = "vectispire-audit-dossier";
 pub const SCHEMA_VERSION: &str = "1.0";
 
-/// The longest period one dossier covers: five years, past any audit cycle (ISO 27001's is three).
-pub const MAX_DAYS: i64 = 1830;
+pub use vectispire_contracts::audit_dossier::{InvalidPeriod, MAX_DAYS};
 
 /// Where the coverage section comes from while the coverage report (lot I §2) is not in this build: each
 /// target's last scan and last completed scan. **The hook**: once the report exists, its rows replace these and
@@ -38,76 +36,7 @@ pub const MAX_DAYS: i64 = 1830;
 pub const COVERAGE_LAST_SCAN: &str = "last-scan-per-target";
 pub const COVERAGE_NOTE: &str = "Each target's last scan and last completed scan, whatever ran in it. Which scanners ran in a scan, and with which versions, is in scanner_versions.json and in each scan's evidence bundle (GET /api/v1/scans/{id}/evidence). A target with no completed scan was never examined: nothing it holds was looked at, which an empty list of findings would not say.";
 
-/// The dossier's file name: one period, one name, whichever way it was taken.
-#[must_use]
-pub fn file_name(period: &Period) -> String {
-    format!("vectispire-audit-dossier-{}-{}.zip", period.from, period.to)
-}
-
-/// The dates asked for, both included, in UTC.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Period {
-    pub from: Day,
-    pub to: Day,
-}
-
-/// A period refused, in the words the 400 carries.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum InvalidPeriod {
-    #[error("An audit dossier covers a period: give \"from\" and \"to\" as YYYY-MM-DD.")]
-    Missing,
-    #[error("\"{0}\" is not a date: write it YYYY-MM-DD.")]
-    NotADate(String),
-    #[error("The period ends before it starts: \"to\" is before \"from\".")]
-    Reversed,
-    #[error("A dossier covers at most {MAX_DAYS} days; take one per period.")]
-    TooLong,
-}
-
-impl Period {
-    /// # Errors
-    /// [`InvalidPeriod`].
-    pub fn parse(from: Option<&str>, to: Option<&str>) -> Result<Self, InvalidPeriod> {
-        let day = |text: Option<&str>| -> Result<Day, InvalidPeriod> {
-            let text = text
-                .map(str::trim)
-                .filter(|t| !t.is_empty())
-                .ok_or(InvalidPeriod::Missing)?;
-            // Exactly ten characters: `2026-1-1` or a time appended is a different question than asked.
-            if text.len() != 10 {
-                return Err(InvalidPeriod::NotADate(text.chars().take(32).collect()));
-            }
-            Instant::parse(&format!("{text}T00:00:00Z"))
-                .map(Day::of)
-                .map_err(|_| InvalidPeriod::NotADate(text.chars().take(32).collect()))
-        };
-        let (from, to) = (day(from)?, day(to)?);
-        if to < from {
-            return Err(InvalidPeriod::Reversed);
-        }
-        if to.start() - from.start() >= Duration::days(MAX_DAYS) {
-            return Err(InvalidPeriod::TooLong);
-        }
-        Ok(Self { from, to })
-    }
-
-    /// The first instant of the period.
-    #[must_use]
-    pub fn start(&self) -> Instant {
-        self.from.start()
-    }
-
-    /// The first instant **after** the period: `to` is included whole.
-    #[must_use]
-    pub fn until(&self) -> Instant {
-        self.to.next().start()
-    }
-
-    #[must_use]
-    pub fn contains(&self, at: Instant) -> bool {
-        at >= self.start() && at < self.until()
-    }
-}
+pub use vectispire_contracts::audit_dossier::{Period, file_name};
 
 /// One triage decision of the period, as the issue's history recorded it — a person's, an approval, an
 /// expiry, a review, a reopening, a standing rule's.

@@ -68,63 +68,11 @@ pub struct ActiveScan {
     pub created_at: Instant,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct RunningScan {
-    pub scan_id: i64,
-    pub target_kind: TargetKind,
-    pub target_id: i64,
-    pub target_name: String,
-    pub branch: Option<String>,
-    pub agent_id: Option<String>,
-    pub agent_name: String,
-    pub claimed_at: Instant,
-    pub duration_seconds: i64,
-    pub required_label: Option<String>,
-}
+pub use vectispire_contracts::agent_activity::RunningScan;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct PendingScan {
-    pub scan_id: i64,
-    pub target_kind: TargetKind,
-    pub target_id: i64,
-    pub target_name: String,
-    pub branch: Option<String>,
-    pub required_label: Option<String>,
-    pub queued_at: Instant,
-    pub wait_seconds: i64,
-    /// Some enabled, online agent carries its label (or it requires none).
-    pub routable: bool,
-    pub position_in_queue: usize,
-    /// Some online, enabled worker serving its label can run its kind of target now.
-    pub executor_available: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct QueueStats {
-    pub total_agents: usize,
-    pub online_agents: usize,
-    pub busy_agents: usize,
-    pub idle_agents: usize,
-    pub running_scans: usize,
-    pub pending_scans: usize,
-    pub completed_last_24h: i64,
-    pub average_duration_seconds: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct Activity {
-    pub running: Vec<RunningScan>,
-    pub pending: Vec<PendingScan>,
-    pub stats: QueueStats,
-}
+pub use vectispire_contracts::agent_activity::{
+    Activity, PendingScan, QueueStats, UnroutableLabel, UnservedCredentialedScans,
+};
 
 /// The last day's completed scans, as the store counts them.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -146,142 +94,10 @@ fn required(label: Option<&String>) -> Option<&str> {
         .filter(|l| !vectispire_kernel::text::java_strip(l).is_empty())
 }
 
-impl Activity {
-    /// The queue as it stands at `now`: running scans and pending ones oldest first, each pending scan with
-    /// whether anybody could take it.
-    #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
-    pub fn of(
-        agents: &[AgentRow],
-        worker: Option<&BuiltInTaker>,
-        scans: Vec<ActiveScan>,
-        last_day: LastDay,
-        now: Instant,
-    ) -> Self {
-        let mut online = 0;
-        let mut served: HashSet<String> = HashSet::new();
-        let mut takers: Vec<(HashSet<String>, BTreeSet<TargetKind>)> = Vec::new();
-        let names: HashMap<&str, &str> = agents
-            .iter()
-            .map(|a| (a.id.as_str(), a.name.as_str()))
-            .collect();
-        for agent in agents.iter().filter(|a| is_online(a.last_seen_at, now)) {
-            online += 1;
-            if agent.enabled {
-                let carried: HashSet<String> =
-                    labels(agent.labels.as_deref()).into_iter().collect();
-                served.extend(carried.iter().cloned());
-                let runs =
-                    Executors::claimable(Executors::read(agent.executors.as_deref()).as_ref())
-                        .into_iter()
-                        .map(kind_of)
-                        .collect();
-                takers.push((carried, runs));
-            }
-        }
-        if let Some(worker) = worker {
-            served.extend(worker.labels.iter().cloned());
-            takers.push((
-                worker.labels.iter().cloned().collect(),
-                worker.targets.iter().copied().map(kind_of).collect(),
-            ));
-        }
-        let mut running = Vec::new();
-        let mut pending = Vec::new();
-        let mut busy: HashSet<String> = HashSet::new();
-        for scan in scans {
-            let (target_kind, target_id) = match (scan.repository_id, scan.container_id) {
-                (Some(id), _) => (TargetKind::Repository, id),
-                (None, Some(id)) => (TargetKind::Container, id),
-                (None, None) => continue,
-            };
-            let target_name = scan
-                .target_name
-                .clone()
-                .unwrap_or_else(|| match target_kind {
-                    TargetKind::Repository => format!("Repository #{target_id}"),
-                    TargetKind::Container => format!("Container #{target_id}"),
-                });
-            if scan.scanning {
-                let agent_name = scan.claimed_by.as_deref().map_or_else(
-                    || "Unknown Worker".to_owned(),
-                    |id| {
-                        names
-                            .get(id)
-                            .map_or_else(|| claimant_name(id), |name| (*name).to_owned())
-                    },
-                );
-                if let Some(id) = &scan.claimed_by {
-                    busy.insert(id.clone());
-                }
-                running.push(RunningScan {
-                    scan_id: scan.id,
-                    target_kind,
-                    target_id,
-                    target_name,
-                    branch: scan.branch,
-                    agent_id: scan.claimed_by,
-                    agent_name,
-                    claimed_at: scan.claimed_at.unwrap_or(scan.created_at),
-                    duration_seconds: scan
-                        .claimed_at
-                        .map_or(0, |at| (now - at).whole_seconds().max(0)),
-                    required_label: scan.required_label,
-                });
-            } else {
-                let label = required(scan.required_label.as_ref());
-                pending.push(PendingScan {
-                    scan_id: scan.id,
-                    target_kind,
-                    target_id,
-                    target_name,
-                    branch: scan.branch.clone(),
-                    queued_at: scan.created_at,
-                    wait_seconds: (now - scan.created_at).whole_seconds().max(0),
-                    routable: label.is_none_or(|l| served.contains(l)),
-                    position_in_queue: pending.len() + 1,
-                    executor_available: takers.iter().any(|(carried, runs)| {
-                        label.is_none_or(|l| carried.contains(l)) && runs.contains(&target_kind)
-                    }),
-                    required_label: scan.required_label,
-                });
-            }
-        }
-        let busy_agents = agents
-            .iter()
-            .filter(|a| busy.contains(&a.id) && is_online(a.last_seen_at, now))
-            .count();
-        Self {
-            stats: QueueStats {
-                total_agents: agents.len(),
-                online_agents: online,
-                busy_agents,
-                idle_agents: online.saturating_sub(busy_agents),
-                running_scans: running.len(),
-                pending_scans: pending.len(),
-                completed_last_24h: last_day.completed,
-                average_duration_seconds: last_day
-                    .average_duration_ms
-                    .map_or(0, |ms| (ms / 1000.0).round() as i64),
-            },
-            running,
-            pending,
-        }
-    }
-}
-
 /// The day the activity's figures cover.
 #[must_use]
 pub fn last_day_since(now: Instant) -> Instant {
     now - Duration::hours(24)
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct UnroutableLabel {
-    pub label: String,
-    pub queued: i64,
 }
 
 /// The pending scans nobody can take, by the label they require: no enabled agent carries it, nor the
@@ -316,17 +132,6 @@ pub struct WaitingScans {
     pub scans: i64,
     /// The repository has a deploy key or a token.
     pub carries_credentials: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct UnservedCredentialedScans {
-    pub scans: i64,
-    /// Sorted, the empty string standing for "no label".
-    pub labels: Vec<String>,
-    /// The enabled agents that would take them but hold no sealing key signed by their pinned key.
-    pub kept_agents: Vec<String>,
 }
 
 /// `CredentialedBacklog.unserved`: the waiting repository scans carrying a credential that no executor able to
@@ -460,30 +265,139 @@ impl BacklogWarning {
     }
 }
 
-impl UnservedCredentialedScans {
-    /// The warning's sentence, Java's words.
+/// What [`Activity`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait ActivityExt: Sized {
+    /// The queue as it stands at `now`: running scans and pending ones oldest first, each pending scan with
+    /// whether anybody could take it.
     #[must_use]
-    pub fn warning(&self) -> String {
-        let labels: Vec<&str> = self
-            .labels
+    fn of(
+        agents: &[AgentRow],
+        worker: Option<&BuiltInTaker>,
+        scans: Vec<ActiveScan>,
+        last_day: LastDay,
+        now: Instant,
+    ) -> Self;
+}
+
+impl ActivityExt for Activity {
+    #[allow(clippy::cast_possible_truncation)]
+    fn of(
+        agents: &[AgentRow],
+        worker: Option<&BuiltInTaker>,
+        scans: Vec<ActiveScan>,
+        last_day: LastDay,
+        now: Instant,
+    ) -> Self {
+        let mut online = 0;
+        let mut served: HashSet<String> = HashSet::new();
+        let mut takers: Vec<(HashSet<String>, BTreeSet<TargetKind>)> = Vec::new();
+        let names: HashMap<&str, &str> = agents
             .iter()
-            .map(|label| if label.is_empty() { "none" } else { label })
+            .map(|a| (a.id.as_str(), a.name.as_str()))
             .collect();
-        let kept = if self.kept_agents.is_empty() {
-            "No enabled agent serves them.".to_owned()
-        } else {
-            format!(
-                "Enabled agents that would take them but hold no verified sealing key: {}.",
-                self.kept_agents.join(", ")
-            )
-        };
-        format!(
-            "{} scan(s) of repositories carrying a credential are waiting, and no executor able to be handed it \
-             serves them (required label: {}). {kept} Pin a signing key and update a delegated agent, or run a local \
-             agent or the built-in worker; the gauge vectispire.scans.credential.unserved counts them.",
-            self.scans,
-            labels.join(", ")
-        )
+        for agent in agents.iter().filter(|a| is_online(a.last_seen_at, now)) {
+            online += 1;
+            if agent.enabled {
+                let carried: HashSet<String> =
+                    labels(agent.labels.as_deref()).into_iter().collect();
+                served.extend(carried.iter().cloned());
+                let runs =
+                    Executors::claimable(Executors::read(agent.executors.as_deref()).as_ref())
+                        .into_iter()
+                        .map(kind_of)
+                        .collect();
+                takers.push((carried, runs));
+            }
+        }
+        if let Some(worker) = worker {
+            served.extend(worker.labels.iter().cloned());
+            takers.push((
+                worker.labels.iter().cloned().collect(),
+                worker.targets.iter().copied().map(kind_of).collect(),
+            ));
+        }
+        let mut running = Vec::new();
+        let mut pending = Vec::new();
+        let mut busy: HashSet<String> = HashSet::new();
+        for scan in scans {
+            let (target_kind, target_id) = match (scan.repository_id, scan.container_id) {
+                (Some(id), _) => (TargetKind::Repository, id),
+                (None, Some(id)) => (TargetKind::Container, id),
+                (None, None) => continue,
+            };
+            let target_name = scan
+                .target_name
+                .clone()
+                .unwrap_or_else(|| match target_kind {
+                    TargetKind::Repository => format!("Repository #{target_id}"),
+                    TargetKind::Container => format!("Container #{target_id}"),
+                });
+            if scan.scanning {
+                let agent_name = scan.claimed_by.as_deref().map_or_else(
+                    || "Unknown Worker".to_owned(),
+                    |id| {
+                        names
+                            .get(id)
+                            .map_or_else(|| claimant_name(id), |name| (*name).to_owned())
+                    },
+                );
+                if let Some(id) = &scan.claimed_by {
+                    busy.insert(id.clone());
+                }
+                running.push(RunningScan {
+                    scan_id: scan.id,
+                    target_kind,
+                    target_id,
+                    target_name,
+                    branch: scan.branch,
+                    agent_id: scan.claimed_by,
+                    agent_name,
+                    claimed_at: scan.claimed_at.unwrap_or(scan.created_at),
+                    duration_seconds: scan
+                        .claimed_at
+                        .map_or(0, |at| (now - at).whole_seconds().max(0)),
+                    required_label: scan.required_label,
+                });
+            } else {
+                let label = required(scan.required_label.as_ref());
+                pending.push(PendingScan {
+                    scan_id: scan.id,
+                    target_kind,
+                    target_id,
+                    target_name,
+                    branch: scan.branch.clone(),
+                    queued_at: scan.created_at,
+                    wait_seconds: (now - scan.created_at).whole_seconds().max(0),
+                    routable: label.is_none_or(|l| served.contains(l)),
+                    position_in_queue: pending.len() + 1,
+                    executor_available: takers.iter().any(|(carried, runs)| {
+                        label.is_none_or(|l| carried.contains(l)) && runs.contains(&target_kind)
+                    }),
+                    required_label: scan.required_label,
+                });
+            }
+        }
+        let busy_agents = agents
+            .iter()
+            .filter(|a| busy.contains(&a.id) && is_online(a.last_seen_at, now))
+            .count();
+        Self {
+            stats: QueueStats {
+                total_agents: agents.len(),
+                online_agents: online,
+                busy_agents,
+                idle_agents: online.saturating_sub(busy_agents),
+                running_scans: running.len(),
+                pending_scans: pending.len(),
+                completed_last_24h: last_day.completed,
+                average_duration_seconds: last_day
+                    .average_duration_ms
+                    .map_or(0, |ms| (ms / 1000.0).round() as i64),
+            },
+            running,
+            pending,
+        }
     }
 }
 

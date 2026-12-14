@@ -20,8 +20,6 @@ use crate::target::ScanTarget;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use vectispire_kernel::digest::sha256_hex;
-use vectispire_kernel::instant::Instant;
-use vectispire_kernel::wire_enum;
 
 /// `RuleSet.MAX_FILES`: above the upstream catalogue's few thousand files.
 pub const MAX_FILES: usize = 8_000;
@@ -39,34 +37,10 @@ const MAX_NOTE_LENGTH: usize = 16_000;
 /// How many rule ids a refusal's sentence names before saying how many more.
 const NAMED_IN_DETAIL: usize = 10;
 
-/// An upload as the screen sends it: JSON, never an archive — nothing to extract server-side.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct UploadRequest {
-    #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default)]
-    pub files: Option<Vec<UploadedFile>>,
-    /// `true` keeps the rules whose `metadata.subcategory` names `audit`. Absent or `false` leaves them out,
-    /// rule by rule, as the catalogue's import does (Rust's: Java keeps an upload whole).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub include_audit_rules: Option<bool>,
-    /// `true` keeps the rules whose `metadata.confidence` is `LOW`. Absent or `false` leaves them out; a rule
-    /// that declares no confidence is kept.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub include_low_confidence_rules: Option<bool>,
-}
-
-/// One uploaded file: the operator's name — recorded, displayed, never a path — and its content.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct UploadedFile {
-    #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default)]
-    pub content: Option<String>,
-}
+pub use vectispire_contracts::rule_set::CoverageState;
+pub use vectispire_contracts::rule_set::{
+    Activated, Coverage, RuleSetSummary, TriageImpact, UploadRequest, Uploaded, UploadedFile,
+};
 
 /// An upload refused, in the words the operator reads (`InvalidRuleSetException`): 400.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -287,19 +261,6 @@ pub fn bundled_rule_ids() -> Vec<String> {
     rule_ids_in(crate::rules::BUNDLED_SEMGREP)
 }
 
-/// What a change of the active set would do to the backlog.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct TriageImpact {
-    /// Rule ids holding open issues and absent from the new set, sorted.
-    pub losing_issues: Vec<String>,
-    /// The open issues that resolve at the next scan, with their triage.
-    pub affected_issues: i64,
-    pub added_rules: i32,
-    pub removed_rules: i32,
-}
-
 /// `RuleSet.impact`, counted from the issues open now: a resolved issue has nothing left to lose.
 #[must_use]
 pub fn impact(
@@ -472,52 +433,6 @@ pub fn activation_note(note: Option<&str>) -> Result<Option<String>, InvalidRule
     Ok(Some(note.to_owned()))
 }
 
-/// A stored set as the screen lists it — everything but the rules themselves.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct RuleSetSummary {
-    pub id: i64,
-    pub name: String,
-    pub content_hash: String,
-    pub rule_count: i32,
-    pub file_count: i32,
-    pub size_bytes: i64,
-    /// The one set the scans run beside the bundled rules.
-    pub active: bool,
-    pub uploaded_by: Option<String>,
-    pub uploaded_at: Instant,
-    pub activation_note: Option<String>,
-}
-
-/// `POST /api/v1/rule-sets`'s answer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct Uploaded {
-    pub id: i64,
-    pub content_hash: String,
-    pub rule_count: i32,
-    pub file_count: i32,
-    /// The rules declaring `subcategory: audit` the default filter left out — 0 when kept on request or when
-    /// there were none. Rust's: said in the answer so a smaller set than uploaded is never a surprise.
-    #[serde(default)]
-    pub audit_rules_left_out: i32,
-    /// The rules declaring `confidence: LOW` the default filter left out. A rule both audit and low counts in
-    /// both.
-    #[serde(default)]
-    pub low_confidence_rules_left_out: i32,
-}
-
-/// `POST /api/v1/rule-sets/{id}/activate`'s answer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct Activated {
-    pub id: i64,
-    pub content_hash: String,
-}
-
 /// The stored rules of a set that no longer read back — distinct from "no set is active", which would
 /// silently narrow every scan to the bundled rule.
 #[must_use]
@@ -526,34 +441,6 @@ pub fn unreadable(id: i64) -> InvalidRuleSet {
 }
 
 // ------------------------------------------------------------------ coverage
-
-wire_enum! {
-    /// Whether the installed rules reach the code in the estate.
-    pub enum CoverageState {
-        /// Only what Vectispire ships: one pattern, one language.
-        Unconfigured => "unconfigured",
-        /// Rules are present, and an ecosystem of the estate has none.
-        Partial => "partial",
-        Covered => "covered",
-    }
-}
-
-/// `GET /api/v1/rule-sets/coverage`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct Coverage {
-    pub state: CoverageState,
-    pub languages_with_rules: Vec<String>,
-    pub ecosystems_in_estate: Vec<String>,
-    /// Ecosystems present with no rule; empty unless partial.
-    pub uncovered: Vec<String>,
-    pub rule_files: i64,
-    /// How the installed code-analysis rules declare their OWASP category — the rules tagged with another
-    /// edition counted with their reason rather than left to be discovered category by category.
-    #[serde(default)]
-    pub owasp: crate::owasp_tag::OwaspTagging,
-}
 
 /// The ecosystem mapped to the rule directory that would cover it; one absent here is never reported.
 fn covering_language(ecosystem: &str) -> Option<&'static str> {
@@ -633,23 +520,6 @@ fn assessed(active: &[StoredFile], purl_types: &[String]) -> Assessed {
     }
 }
 
-impl Coverage {
-    /// `RuleCoverage.assess`: the bundled files and the active set's (by their uploaded paths), against
-    /// the package ecosystems the inventory holds.
-    #[must_use]
-    pub fn assess(active: &[StoredFile], purl_types: &[String]) -> Self {
-        let assessed = assessed(active, purl_types);
-        Self {
-            state: assessed.state,
-            languages_with_rules: assessed.languages.into_iter().collect(),
-            ecosystems_in_estate: assessed.ecosystems.into_iter().collect(),
-            uncovered: assessed.uncovered,
-            rule_files: i64::try_from(assessed.rule_files).unwrap_or(i64::MAX),
-            owasp: crate::owasp_tag::installed(active).tagging,
-        }
-    }
-}
-
 /// The ecosystems of one target's inventory that no installed rule covers — `RuleCoverageService
 /// .uncoveredEcosystemsOf`, what the gate's coverage rule fails on. Empty when the target has no
 /// inventory, and while only the shipped rule is installed: an instance nobody configured is
@@ -717,6 +587,29 @@ impl ActiveSet {
 /// The active set's stored rules do not parse.
 pub fn installed(active: Option<&ActiveSet>) -> Result<Vec<StoredFile>, InvalidRuleSet> {
     active.map_or_else(|| Ok(Vec::new()), ActiveSet::files)
+}
+
+/// What [`Coverage`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait CoverageExt: Sized {
+    /// `RuleCoverage.assess`: the bundled files and the active set's (by their uploaded paths), against
+    /// the package ecosystems the inventory holds.
+    #[must_use]
+    fn assess(active: &[StoredFile], purl_types: &[String]) -> Self;
+}
+
+impl CoverageExt for Coverage {
+    fn assess(active: &[StoredFile], purl_types: &[String]) -> Self {
+        let assessed = assessed(active, purl_types);
+        Self {
+            state: assessed.state,
+            languages_with_rules: assessed.languages.into_iter().collect(),
+            ecosystems_in_estate: assessed.ecosystems.into_iter().collect(),
+            uncovered: assessed.uncovered,
+            rule_files: i64::try_from(assessed.rule_files).unwrap_or(i64::MAX),
+            owasp: crate::owasp_tag::installed(active).tagging,
+        }
+    }
 }
 
 #[cfg(test)]

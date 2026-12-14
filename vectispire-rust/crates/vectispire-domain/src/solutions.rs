@@ -7,8 +7,6 @@
 //! moves with everything that names it, since nothing names a solution but `t_project.solution_id`.
 
 use crate::visibility::Visibility;
-use serde::{Deserialize, Serialize};
-use vectispire_kernel::instant::Instant;
 use vectispire_kernel::text::java_trim;
 
 /// The width of `t_solution.name` and `t_project.name`.
@@ -85,29 +83,9 @@ fn description(raw: &str) -> Result<Option<String>, NodeInputError> {
     Ok(Some(trimmed.to_owned()))
 }
 
-/// A solution or a project, created or changed: a name and a description, either absent.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct NodeRequest {
-    #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default)]
-    pub description: Option<String>,
-}
-
-/// A project changed: renamed, described, moved to another solution — any of the three absent.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectChangeRequest {
-    #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default)]
-    pub description: Option<String>,
-    #[serde(default)]
-    pub solution_id: Option<i64>,
-}
+pub use vectispire_contracts::solutions::{
+    NodeRequest, ProjectChangeRequest, ProjectView, SolutionView,
+};
 
 /// A node to create.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -190,29 +168,6 @@ impl TryFrom<&ProjectChangeRequest> for ProjectChange {
             solution: request.solution_id,
         })
     }
-}
-
-/// A solution as the writes answer it: its own columns, nothing else.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct SolutionView {
-    pub id: i64,
-    pub name: String,
-    pub description: Option<String>,
-    pub created_at: Instant,
-}
-
-/// A project as the writes answer it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectView {
-    pub id: i64,
-    pub solution_id: i64,
-    pub name: String,
-    pub description: Option<String>,
-    pub created_at: Instant,
 }
 
 /// A write the tree's state refuses — absent (404), a name held (409), a solution not empty (409).
@@ -329,6 +284,7 @@ mod tests {
     use super::*;
     use crate::target::ScanTarget;
     use vectispire_kernel::ids::RepositoryId;
+    use vectispire_kernel::instant::Instant;
 
     #[test]
     fn a_name_is_trimmed_as_java_trims_and_bounded_in_utf16_units() {

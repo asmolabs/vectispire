@@ -9,12 +9,12 @@
 //! estate), and the top-impact list ordered by score then name, the limit 1 to 500.
 
 use crate::component_search::SearchTerm;
-use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap, HashSet};
-use vectispire_kernel::wire_enum;
 
-/// The findings one exploration reads, at most — a whole-estate graph is not a picture anybody reads.
-pub const MAX_FINDINGS: usize = 5_000;
+pub use vectispire_contracts::blast_radius::TargetType;
+pub use vectispire_contracts::blast_radius::{
+    BlastRadiusReport, MAX_FINDINGS, TargetImpact, TopImpactPackage,
+};
 
 /// The query, parsed: a CVE identifier matched exactly, or a substring of a package name or purl.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,36 +50,10 @@ impl GraphQuery {
     }
 }
 
-wire_enum! {
-    pub enum QueryType {
-        Package => "PACKAGE",
-        Cve => "CVE",
-    }
-}
+pub use vectispire_contracts::blast_radius::DependencyGraph;
+pub use vectispire_contracts::blast_radius::QueryType;
 
-wire_enum! {
-    pub enum TargetType {
-        Repository => "REPOSITORY",
-        Container => "CONTAINER",
-    }
-}
-
-wire_enum! {
-    #[cfg_attr(feature = "schema", schemars(rename = "BlastRadiusNodeType"))]
-    pub enum NodeType {
-        Target => "TARGET",
-        Package => "PACKAGE",
-        Cve => "CVE",
-    }
-}
-
-wire_enum! {
-    pub enum Relationship {
-        DirectDependency => "DIRECT_DEPENDENCY",
-        TransitiveDependency => "TRANSITIVE_DEPENDENCY",
-        AffectedBy => "AFFECTED_BY",
-    }
-}
+pub use vectispire_contracts::blast_radius::{NodeType, Relationship};
 
 /// A finding with a package, and the scan it belongs to, as the store reads them.
 #[derive(Debug, Clone, PartialEq)]
@@ -100,74 +74,7 @@ pub struct GraphRow {
     pub cvss: Option<f64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct TargetImpact {
-    pub target_id: i64,
-    pub target_kind: TargetType,
-    pub target_name: String,
-    /// The branch, or the image's tag.
-    pub target_context: String,
-    /// The manifest or binary path; the ecosystem when the finding names no file.
-    pub source_file: String,
-    pub purl: Option<String>,
-    pub package_name: String,
-    pub package_version: String,
-    pub direct: bool,
-    pub cves: Vec<String>,
-    pub scan_id: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct GraphNode {
-    pub id: String,
-    pub label: String,
-    #[serde(rename = "type")]
-    pub kind: NodeType,
-    pub version: Option<String>,
-    pub ecosystem: Option<String>,
-    pub risk_score: i32,
-    pub direct: bool,
-    pub cves: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct GraphEdge {
-    pub source: String,
-    pub target: String,
-    pub relationship: Relationship,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct DependencyGraph {
-    pub nodes: Vec<GraphNode>,
-    pub edges: Vec<GraphEdge>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct BlastRadiusReport {
-    pub query: String,
-    pub query_type: QueryType,
-    pub total_targets_affected: usize,
-    pub direct_usages: usize,
-    pub transitive_usages: usize,
-    pub total_associated_cves: usize,
-    /// 0 to 100.
-    pub blast_radius_score: i32,
-    pub targets: Vec<TargetImpact>,
-    pub graph: DependencyGraph,
-    /// More findings matched than [`MAX_FINDINGS`]: the figures cover those read.
-    pub truncated: bool,
-}
+pub use vectispire_contracts::blast_radius::{GraphEdge, GraphNode};
 
 /// `BlastRadiusReport.calculateScore`: reach up to 40, direct exposure up to 20, severity up to 40.
 #[must_use]
@@ -213,10 +120,68 @@ fn tenfold(cvss: Option<f64>, absent: i32) -> i32 {
     cvss.map_or(absent, |score| (score * 10.0) as i32)
 }
 
-impl BlastRadiusReport {
+/// A package's reach, aggregated by the store over the findings the caller may see.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PackageImpact {
+    pub package_name: String,
+    /// The smallest purl, read for its `pkg:` prefix only.
+    pub any_purl: Option<String>,
+    /// Repositories, plus images scanned with no repository.
+    pub distinct_targets: usize,
+    pub direct: usize,
+    pub transitive: usize,
+    pub distinct_cves: usize,
+    pub max_cvss: Option<f64>,
+}
+
+/// The packages that reach the most, by score then name, at most `limit`.
+#[must_use]
+pub fn top_impact(impacts: Vec<PackageImpact>, limit: usize) -> Vec<TopImpactPackage> {
+    let mut ranked: Vec<TopImpactPackage> =
+        impacts.into_iter().map(TopImpactPackage::from).collect();
+    ranked.sort_by(|a, b| {
+        b.blast_radius_score
+            .cmp(&a.blast_radius_score)
+            .then_with(|| a.package_name.cmp(&b.package_name))
+    });
+    ranked.truncate(limit);
+    ranked
+}
+
+impl From<PackageImpact> for TopImpactPackage {
+    fn from(impact: PackageImpact) -> Self {
+        // Absent is not zero in the aggregate, but it is in the score: a package nobody scored carries no
+        // severity, as Java's `orElse(0.0)` read it.
+        let max_cvss = impact.max_cvss.unwrap_or(0.0);
+        Self {
+            ecosystem: ecosystem(impact.any_purl.as_deref()).to_owned(),
+            blast_radius_score: score(
+                impact.distinct_targets,
+                impact.direct,
+                impact.transitive,
+                impact.distinct_cves,
+                max_cvss,
+            ),
+            package_name: impact.package_name,
+            affected_targets_count: impact.distinct_targets,
+            direct_usages: impact.direct,
+            transitive_usages: impact.transitive,
+            total_cves: impact.distinct_cves,
+            max_cvss,
+        }
+    }
+}
+
+/// What [`BlastRadiusReport`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait BlastRadiusReportExt: Sized {
     /// The report over the rows read — at most one past [`MAX_FINDINGS`], so a cut is known.
     #[must_use]
-    pub fn of(query: &GraphQuery, mut rows: Vec<GraphRow>) -> Self {
+    fn of(query: &GraphQuery, rows: Vec<GraphRow>) -> Self;
+}
+
+impl BlastRadiusReportExt for BlastRadiusReport {
+    fn of(query: &GraphQuery, mut rows: Vec<GraphRow>) -> Self {
         let truncated = rows.len() > MAX_FINDINGS;
         rows.truncate(MAX_FINDINGS);
         let mut targets = Vec::with_capacity(rows.len());
@@ -356,72 +321,6 @@ impl BlastRadiusReport {
             truncated,
         }
     }
-}
-
-/// A package's reach, aggregated by the store over the findings the caller may see.
-#[derive(Debug, Clone, PartialEq)]
-pub struct PackageImpact {
-    pub package_name: String,
-    /// The smallest purl, read for its `pkg:` prefix only.
-    pub any_purl: Option<String>,
-    /// Repositories, plus images scanned with no repository.
-    pub distinct_targets: usize,
-    pub direct: usize,
-    pub transitive: usize,
-    pub distinct_cves: usize,
-    pub max_cvss: Option<f64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct TopImpactPackage {
-    pub package_name: String,
-    pub ecosystem: String,
-    pub affected_targets_count: usize,
-    pub direct_usages: usize,
-    pub transitive_usages: usize,
-    pub total_cves: usize,
-    pub max_cvss: f64,
-    pub blast_radius_score: i32,
-}
-
-impl From<PackageImpact> for TopImpactPackage {
-    fn from(impact: PackageImpact) -> Self {
-        // Absent is not zero in the aggregate, but it is in the score: a package nobody scored carries no
-        // severity, as Java's `orElse(0.0)` read it.
-        let max_cvss = impact.max_cvss.unwrap_or(0.0);
-        Self {
-            ecosystem: ecosystem(impact.any_purl.as_deref()).to_owned(),
-            blast_radius_score: score(
-                impact.distinct_targets,
-                impact.direct,
-                impact.transitive,
-                impact.distinct_cves,
-                max_cvss,
-            ),
-            package_name: impact.package_name,
-            affected_targets_count: impact.distinct_targets,
-            direct_usages: impact.direct,
-            transitive_usages: impact.transitive,
-            total_cves: impact.distinct_cves,
-            max_cvss,
-        }
-    }
-}
-
-/// The packages that reach the most, by score then name, at most `limit`.
-#[must_use]
-pub fn top_impact(impacts: Vec<PackageImpact>, limit: usize) -> Vec<TopImpactPackage> {
-    let mut ranked: Vec<TopImpactPackage> =
-        impacts.into_iter().map(TopImpactPackage::from).collect();
-    ranked.sort_by(|a, b| {
-        b.blast_radius_score
-            .cmp(&a.blast_radius_score)
-            .then_with(|| a.package_name.cmp(&b.package_name))
-    });
-    ranked.truncate(limit);
-    ranked
 }
 
 #[cfg(test)]

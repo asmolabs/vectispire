@@ -7,6 +7,7 @@
 #![recursion_limit = "256"]
 
 use dioxus::prelude::*;
+use vectispire_domain::exceptions::ExceptionEntryExt;
 use vectispire_domain::exceptions::{
     ExceptedIssue, ExceptionEntry, Register, RegisterCounts, RuleException,
 };

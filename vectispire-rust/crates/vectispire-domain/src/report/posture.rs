@@ -9,6 +9,7 @@ use super::{BOLD_9, BOLD_10, BOLD_12, BOLD_16, Brand, Document, REGULAR_9, REGUL
 use crate::exports::exportable::ExportableIssue;
 use crate::gate::Observation;
 use crate::issue::Severity;
+use crate::sla::RemediationSlaExt;
 use crate::sla::{RemediationSla, SlaState};
 use crate::target::TargetKind;
 use vectispire_kernel::instant::Instant;

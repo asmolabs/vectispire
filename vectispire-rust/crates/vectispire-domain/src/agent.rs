@@ -155,6 +155,30 @@ fn range_text(range: &RangeInclusive<u32>) -> String {
     }
 }
 
+/// What [`Executor`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait ExecutorExt: Sized {
+    /// The targets this build knows, in order, once each.
+    #[must_use]
+    fn known_targets(&self) -> Vec<ExecutorTarget>;
+}
+
+impl ExecutorExt for Executor {
+    fn known_targets(&self) -> Vec<ExecutorTarget> {
+        let mut known = Vec::new();
+        for target in self
+            .targets
+            .iter()
+            .filter_map(|t| ExecutorTarget::from_wire(t))
+        {
+            if !known.contains(&target) {
+                known.push(target);
+            }
+        }
+        known
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -288,60 +312,9 @@ mod tests {
 
 // ---- the agent, as the protocol knows it ---------------------------------------------------
 
-use serde::{Deserialize, Serialize};
+pub use vectispire_contracts::agent::concurrency;
 
-/// How many scans an agent runs at once — Java's `AgentConcurrency`.
-pub mod concurrency {
-    pub const MIN: i32 = 1;
-    pub const MAX: i32 = 16;
-    pub const DEFAULT: i32 = 1;
-
-    /// The header every answer to a poll carries the agent's limit in.
-    pub const HEADER: &str = "X-Vectispire-Max-Concurrent";
-
-    /// What a stored value means: absent or below the floor is the default, above the ceiling the
-    /// ceiling.
-    #[must_use]
-    pub fn effective(stored: Option<i32>) -> i32 {
-        match stored {
-            Some(n) if n >= MIN => n.min(MAX),
-            _ => DEFAULT,
-        }
-    }
-
-    /// The header as the agent reads it — Java's `AgentConcurrency.parse`: trimmed, `Integer.parseInt`
-    /// (a sign accepted), then clamped as a stored value is. `None` when absent or unreadable: an older
-    /// control plane sent none and applied no limit, and the agent keeps what its hello said.
-    #[must_use]
-    pub fn parse_header(header: Option<&str>) -> Option<i32> {
-        let text = vectispire_kernel::text::java_trim(header?);
-        let n: i32 = text.parse().ok()?;
-        Some(effective(Some(n)))
-    }
-}
-
-wire_enum! {
-    /// Whether an agent is handed a repository's own credential (`delegated`) or clones with its
-    /// machine's (`local`).
-    pub enum CredentialsMode {
-        Local => "local",
-        Delegated => "delegated",
-    }
-}
-
-impl CredentialsMode {
-    /// An unreadable mode reads as `local` — never `delegated`: the safe reading of "I do not know
-    /// what this agent is allowed" is "not the deployment key".
-    #[must_use]
-    pub fn read(stored: &str) -> Self {
-        Self::from_wire(stored).unwrap_or(Self::Local)
-    }
-
-    #[must_use]
-    pub const fn delivers_credentials(self) -> bool {
-        matches!(self, Self::Delegated)
-    }
-}
+pub use vectispire_contracts::agent::CredentialsMode;
 
 wire_enum! {
     /// What an executor can scan.
@@ -351,29 +324,7 @@ wire_enum! {
     }
 }
 
-/// One way an agent can run scanners, as it reports it. **Stored as Java's Jackson writes it** —
-/// `t_agent.executors`, which the Java control plane reads to decide what the agent may claim — so
-/// the fields keep that order and an absent `detail` is written `null`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct Executor {
-    #[serde(default)]
-    pub kind: Option<String>,
-    #[serde(default)]
-    pub available: bool,
-    /// As sent: unknown names are dropped when bounded, never refused.
-    #[serde(default, deserialize_with = "nulls_dropped")]
-    pub targets: Vec<String>,
-    #[serde(default)]
-    pub detail: Option<String>,
-}
-
-fn nulls_dropped<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Vec<String>, D::Error> {
-    let values: Option<Vec<Option<String>>> = Option::deserialize(deserializer)?;
-    Ok(values.unwrap_or_default().into_iter().flatten().collect())
-}
+pub use vectispire_contracts::agent::{Executor, labels};
 
 /// What an agent reports it can run — Java's `WorkerExecutors`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -450,38 +401,6 @@ impl Executors {
                 .flat_map(Executor::known_targets)
                 .collect(),
         }
-    }
-}
-
-/// An agent's labels, as Java's `AgentLabels.parse` reads them: split on commas, trimmed, lower
-/// case, blanks dropped — "Production" typed on one screen and "production" on another must meet,
-/// or a scan waits for ever for an agent that is right there.
-#[must_use]
-pub fn labels(raw: Option<&str>) -> Vec<String> {
-    raw.map(|raw| {
-        raw.split(',')
-            .map(|label| vectispire_kernel::text::java_trim(label).to_lowercase())
-            .filter(|label| !label.is_empty())
-            .collect()
-    })
-    .unwrap_or_default()
-}
-
-impl Executor {
-    /// The targets this build knows, in order, once each.
-    #[must_use]
-    pub fn known_targets(&self) -> Vec<ExecutorTarget> {
-        let mut known = Vec::new();
-        for target in self
-            .targets
-            .iter()
-            .filter_map(|t| ExecutorTarget::from_wire(t))
-        {
-            if !known.contains(&target) {
-                known.push(target);
-            }
-        }
-        known
     }
 }
 

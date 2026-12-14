@@ -9,18 +9,8 @@
 use crate::cron::CronSchedule;
 use crate::target::ScanTarget;
 use vectispire_kernel::instant::{Duration, Instant};
-use vectispire_kernel::wire_enum;
 
-wire_enum! {
-    pub enum ScheduleMode {
-        /// "Never rescan this", set by an operator.
-        Manual => "manual",
-        Cron => "cron",
-        Interval => "interval",
-        /// Neither of its own: the installation's default interval, which may be none.
-        Default => "default",
-    }
-}
+pub use vectispire_contracts::schedule::ScheduleMode;
 
 /// The setting holding the installation's default interval, in days; `0` is none.
 pub const DEFAULT_INTERVAL_SETTING: &str = "scan_default_interval_days";

@@ -16,7 +16,6 @@
 
 use crate::json_tree::JsonNode;
 use crate::target::TargetKind;
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Read as _;
 use vectispire_kernel::instant::Instant;
@@ -25,24 +24,11 @@ use vectispire_kernel::wire_enum;
 /// `last_error` and `epss_error` are 500 wide.
 pub const ERROR_MAX: usize = 500;
 
-wire_enum! {
-    /// Where a feed stands.
-    pub enum FeedState {
-        NeverSynced => "NEVER_SYNCED",
-        Synced => "SYNCED",
-        Failed => "FAILED",
-    }
-}
-
-impl FeedState {
-    /// `State.of`: no row is never synchronised, a value this version does not know is a failure.
-    #[must_use]
-    pub fn of_stored(stored: Option<&str>) -> Self {
-        stored.map_or(Self::NeverSynced, |s| {
-            Self::from_wire(s).unwrap_or(Self::Failed)
-        })
-    }
-}
+pub use vectispire_contracts::threat_intel::KevListing;
+pub use vectispire_contracts::threat_intel::{
+    EpssFeedStatus, Exploitation, FleetSummary, RankedRow, ThreatIntelRecord, ThreatIntelStatus,
+};
+pub use vectispire_contracts::threat_intel::{FeedState, PriorityTier, RecommendedAction};
 
 /// A reason as the column holds it: at most [`ERROR_MAX`] characters, the last an ellipsis.
 #[must_use]
@@ -547,74 +533,6 @@ mod flate {
 
 // ---------------------------------------------------------------------------------------- the statuses
 
-/// The EPSS file's state.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct EpssFeedStatus {
-    pub status: FeedState,
-    pub last_synced_at: Option<Instant>,
-    pub model_version: Option<String>,
-    pub score_date: Option<Instant>,
-    pub total_scored: i64,
-    pub last_attempt_at: Option<Instant>,
-    pub last_error: Option<String>,
-    pub backlog_updated_count: i64,
-    pub in_progress: bool,
-}
-
-impl EpssFeedStatus {
-    #[must_use]
-    pub const fn never() -> Self {
-        Self {
-            status: FeedState::NeverSynced,
-            last_synced_at: None,
-            model_version: None,
-            score_date: None,
-            total_scored: 0,
-            last_attempt_at: None,
-            last_error: None,
-            backlog_updated_count: 0,
-            in_progress: false,
-        }
-    }
-}
-
-/// The catalogue's state, with the file's.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct ThreatIntelStatus {
-    pub last_synced_at: Option<Instant>,
-    pub total_cves: i64,
-    pub total_kev: i64,
-    pub status: FeedState,
-    pub backlog_updated_count: i64,
-    pub kev_catalog_version: Option<String>,
-    pub kev_released_at: Option<Instant>,
-    pub last_attempt_at: Option<Instant>,
-    pub last_error: Option<String>,
-    pub epss: EpssFeedStatus,
-}
-
-impl ThreatIntelStatus {
-    #[must_use]
-    pub const fn never() -> Self {
-        Self {
-            last_synced_at: None,
-            total_cves: 0,
-            total_kev: 0,
-            status: FeedState::NeverSynced,
-            backlog_updated_count: 0,
-            kev_catalog_version: None,
-            kev_released_at: None,
-            last_attempt_at: None,
-            last_error: None,
-            epss: EpssFeedStatus::never(),
-        }
-    }
-}
-
 /// The schedule's rule for one feed: how old what it holds may get before a turn reads it again, and how
 /// long after an attempt a failed one is retried — Java's `REFRESH_AFTER` and `RETRY_AFTER`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -731,19 +649,6 @@ pub fn describe_epss(outcome: &EpssOutcome, feed: &EpssFeedStatus, origin: Origi
 
 // -------------------------------------------------------------------------------------------- a lookup
 
-/// What the two feeds recorded about one CVE.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct ThreatIntelRecord {
-    pub cve_id: String,
-    pub kev: bool,
-    pub epss_score: Option<f64>,
-    pub epss_percentile: Option<f64>,
-    pub date_added: Option<Instant>,
-    pub notes: String,
-}
-
 /// A catalogue row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KevRow {
@@ -760,56 +665,7 @@ pub struct KnownScore {
     pub percentile: f64,
 }
 
-impl ThreatIntelRecord {
-    /// The record, or `None` when neither feed recorded anything — which is not "not exploited" before a
-    /// synchronisation, nor a probability of zero.
-    #[must_use]
-    pub fn of(
-        kev: Option<KevRow>,
-        score: Option<KnownScore>,
-        catalogue_read: bool,
-    ) -> Option<Self> {
-        let notes = match &kev {
-            Some(row) if row.kev => "Listed in the CISA KEV catalogue",
-            Some(_) => "No longer listed in the CISA KEV catalogue",
-            None if catalogue_read => "Not listed in the CISA KEV catalogue",
-            None => "CISA KEV catalogue never synchronised",
-        };
-        let cve_id = kev
-            .as_ref()
-            .map(|k| k.cve_id.clone())
-            .or_else(|| score.as_ref().map(|s| s.cve_id.clone()))?;
-        Some(Self {
-            cve_id,
-            kev: kev.as_ref().is_some_and(|k| k.kev),
-            epss_score: score.as_ref().map(|s| s.score),
-            epss_percentile: score.as_ref().map(|s| s.percentile),
-            date_added: kev.and_then(|k| k.date_added),
-            notes: notes.to_owned(),
-        })
-    }
-}
-
 // ------------------------------------------------------------------------------------------ the ranking
-
-wire_enum! {
-    pub enum PriorityTier {
-        CriticalArmed => "CRITICAL_ARMED",
-        HighProbable => "HIGH_PROBABLE",
-        MediumTheoretical => "MEDIUM_THEORETICAL",
-        LowProbability => "LOW_PROBABILITY",
-    }
-}
-
-wire_enum! {
-    pub enum RecommendedAction {
-        P0Kev24h => "P0_KEV_24H",
-        P048h => "P0_48H",
-        P17d => "P1_7D",
-        P230d => "P2_30D",
-        P3Routine => "P3_ROUTINE",
-    }
-}
 
 /// `EpssRiskMatrix.calculatePriorityScore`: CVSS up to 30, EPSS up to 40 (reached at 0.50), KEV 30.
 #[must_use]
@@ -849,66 +705,42 @@ pub const fn action(tier: PriorityTier, kev: bool) -> RecommendedAction {
     }
 }
 
-/// An open, unsettled issue as the ranking reads it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct RankedRow {
-    pub id: i64,
-    pub kind: String,
-    pub identifier: Option<String>,
-    pub description: Option<String>,
-    pub package_name: Option<String>,
-    pub severity: Option<String>,
-    pub cvss: Option<f64>,
-    pub epss: Option<f64>,
-    pub kev: bool,
-    pub repository_id: Option<i64>,
-    pub container_id: Option<i64>,
-    pub target_name: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct PrioritizedIssue {
-    pub issue_id: i64,
-    pub identifier: String,
-    pub title: String,
-    pub severity: Option<String>,
-    /// `None` when no advisory gave one.
-    pub cvss_score: Option<f64>,
-    /// `None` when neither the scan nor the feed scores the CVE.
-    pub epss_score: Option<f64>,
-    pub epss_percentile: Option<f64>,
-    pub kev: bool,
-    pub target_name: String,
-    pub target_kind: Option<TargetKind>,
-    pub priority_score: i32,
-    pub priority_tier: PriorityTier,
-    pub recommended_action: RecommendedAction,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct FleetSummary {
-    pub total_vulnerabilities: usize,
-    pub active_kev_count: usize,
-    pub high_epss_count: usize,
-    /// Over the scores measured, to three decimals; zero when none is.
-    pub average_fleet_epss: f64,
-    pub top_priorities: Vec<PrioritizedIssue>,
-    pub breakdown_by_tier: BTreeMap<PriorityTier, usize>,
-}
+pub use vectispire_contracts::threat_intel::PrioritizedIssue;
 
 /// The ranking's length.
 pub const RANKED: usize = 50;
 
-impl FleetSummary {
+// ------------------------------------------------------------------------------------- the exploitation
+
+/// What [`Exploitation`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait ExploitationExt: Sized {
+    /// Whether `identifier` is a CVE the catalogue could list.
+    #[must_use]
+    fn names_a_cve(identifier: Option<&str>) -> bool;
+}
+
+impl ExploitationExt for Exploitation {
+    fn names_a_cve(identifier: Option<&str>) -> bool {
+        identifier.is_some_and(|id| is_cve(&vectispire_kernel::text::java_trim(id).to_uppercase()))
+    }
+}
+
+/// What [`FleetSummary`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait FleetSummaryExt: Sized {
     /// Ranked over everything, returned as the top of the ranking: cutting before the sort would return
     /// fifty arbitrary issues and call them the worst. `intel` is keyed by the identifier lower-cased.
     #[must_use]
+    fn of(
+        rows: Vec<RankedRow>,
+        intel: &std::collections::HashMap<String, ThreatIntelRecord>,
+    ) -> Self;
+}
+
+impl FleetSummaryExt for FleetSummary {
     #[allow(clippy::cast_precision_loss)]
-    pub fn of(
+    fn of(
         rows: Vec<RankedRow>,
         intel: &std::collections::HashMap<String, ThreatIntelRecord>,
     ) -> Self {
@@ -986,34 +818,35 @@ impl FleetSummary {
     }
 }
 
-// ------------------------------------------------------------------------------------- the exploitation
-
-wire_enum! {
-    /// What the stored catalogue says of one identifier, unknown included.
-    pub enum KevListing {
-        Listed => "LISTED",
-        NotListed => "NOT_LISTED",
-        Unknown => "UNKNOWN",
-    }
-}
-
-/// What the stored feeds say about one identifier's exploitation.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Exploitation {
-    pub kev: KevListing,
-    pub epss: Option<f64>,
-}
-
-impl Exploitation {
-    pub const UNKNOWN: Self = Self {
-        kev: KevListing::Unknown,
-        epss: None,
-    };
-
-    /// Whether `identifier` is a CVE the catalogue could list.
+/// What [`ThreatIntelRecord`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait ThreatIntelRecordExt: Sized {
+    /// The record, or `None` when neither feed recorded anything — which is not "not exploited" before a
+    /// synchronisation, nor a probability of zero.
     #[must_use]
-    pub fn names_a_cve(identifier: Option<&str>) -> bool {
-        identifier.is_some_and(|id| is_cve(&vectispire_kernel::text::java_trim(id).to_uppercase()))
+    fn of(kev: Option<KevRow>, score: Option<KnownScore>, catalogue_read: bool) -> Option<Self>;
+}
+
+impl ThreatIntelRecordExt for ThreatIntelRecord {
+    fn of(kev: Option<KevRow>, score: Option<KnownScore>, catalogue_read: bool) -> Option<Self> {
+        let notes = match &kev {
+            Some(row) if row.kev => "Listed in the CISA KEV catalogue",
+            Some(_) => "No longer listed in the CISA KEV catalogue",
+            None if catalogue_read => "Not listed in the CISA KEV catalogue",
+            None => "CISA KEV catalogue never synchronised",
+        };
+        let cve_id = kev
+            .as_ref()
+            .map(|k| k.cve_id.clone())
+            .or_else(|| score.as_ref().map(|s| s.cve_id.clone()))?;
+        Some(Self {
+            cve_id,
+            kev: kev.as_ref().is_some_and(|k| k.kev),
+            epss_score: score.as_ref().map(|s| s.score),
+            epss_percentile: score.as_ref().map(|s| s.percentile),
+            date_added: kev.and_then(|k| k.date_added),
+            notes: notes.to_owned(),
+        })
     }
 }
 

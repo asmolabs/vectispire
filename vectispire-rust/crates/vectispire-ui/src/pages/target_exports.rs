@@ -12,7 +12,7 @@ use crate::i18n::evidence::Words as EvidenceWords;
 use crate::i18n::{Lang, Text, fill};
 use crate::session::{Bearer, use_session};
 use dioxus::prelude::*;
-use vectispire_domain::target::ScanTarget;
+use vectispire_contracts::target::ScanTarget;
 
 /// What the panel is doing: waiting for a choice, reading, ready to save, or refused.
 #[derive(Debug, Clone, PartialEq)]

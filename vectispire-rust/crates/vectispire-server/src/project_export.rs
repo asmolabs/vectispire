@@ -29,6 +29,7 @@ use vectispire_domain::project_export::{
     Repository, Scan, Solution, Target, TargetScan, TargetVerdict, Triage, Verdict,
 };
 use vectispire_domain::scan_view::{PluginOutcome, examined_types};
+use vectispire_domain::sla::RemediationSlaExt;
 use vectispire_domain::solution_tree::Reader;
 use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::Visibility;

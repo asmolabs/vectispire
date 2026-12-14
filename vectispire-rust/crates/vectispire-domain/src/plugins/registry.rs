@@ -7,13 +7,14 @@
 //! in UTF-16 units; a control character is `Character.isISOControl`'s.
 
 use super::{PluginManifest, PluginSignature, SignatureForm, signer_key};
+use crate::plugins::PluginManifestExt;
 use crate::rules::Language;
 use serde::{Deserialize, Serialize};
 use vectispire_kernel::digest::sha256_hex;
-use vectispire_kernel::instant::Instant;
 use vectispire_kernel::text::{is_java_whitespace, java_strip};
 
-pub const MAX_ID: usize = 40;
+pub use vectispire_contracts::plugins::registry::{InvalidPlugin, MAX_ID, UnsignedWaiver};
+use vectispire_contracts::plugins::registry::{is_iso_control, refuse, units};
 pub const MAX_NAME: usize = 100;
 pub const MAX_ARGUMENTS: usize = 32;
 pub const MAX_ARGUMENT: usize = 4_096;
@@ -30,50 +31,7 @@ pub const SCHEMA_VERSION: &str = "1.0";
 /// Where a scanner plugin writes its output.
 pub const OUTPUT: &str = "/repo/output";
 
-/// A manifest refused, meant to be shown to the governor as it is: 400.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("{0}")]
-pub struct InvalidPlugin(pub String);
-
-fn refuse<T>(message: impl Into<String>) -> Result<T, InvalidPlugin> {
-    Err(InvalidPlugin(message.into()))
-}
-
-/// `String.length()`.
-fn units(value: &str) -> usize {
-    value.encode_utf16().count()
-}
-
-/// `Character.isISOControl`.
-const fn is_iso_control(c: char) -> bool {
-    matches!(c, '\u{0}'..='\u{1F}' | '\u{7F}'..='\u{9F}')
-}
-
-#[must_use]
-pub fn has_control(value: &str) -> bool {
-    value.chars().any(is_iso_control)
-}
-
-/// `ManifestRules.requireId`: lowercase letters, digits and inner hyphens, 2 to 40 characters.
-///
-/// # Errors
-/// [`InvalidPlugin`], the sentence ending with `why`.
-pub fn require_id(id: Option<&str>, why: &str) -> Result<(), InvalidPlugin> {
-    let Some(id) = id.filter(|id| (2..=MAX_ID).contains(&units(id))) else {
-        return refuse(format!("A plugin id is 2 to {MAX_ID} characters."));
-    };
-    let last = id.len() - 1;
-    let well_formed = id.bytes().enumerate().all(|(i, b)| {
-        b.is_ascii_lowercase() || b.is_ascii_digit() || (b == b'-' && i != 0 && i != last)
-    });
-    if well_formed {
-        Ok(())
-    } else {
-        refuse(format!(
-            "A plugin id is lowercase letters, digits and inner hyphens: {why}"
-        ))
-    }
-}
+pub use vectispire_contracts::plugins::registry::{has_control, require_id};
 
 /// `ManifestRules.requireArguments`: argv entries, no shell; a newline or a tab is ordinary, every other
 /// control character refused — the digest's list separator among them.
@@ -179,13 +137,21 @@ pub fn require_image(reference: Option<&str>) -> Result<(), InvalidPlugin> {
     Ok(())
 }
 
-impl PluginSignature {
+/// What this module adds to [`PluginSignature`], which `vectispire_contracts` defines: methods that read the domain.
+pub trait PluginSignatureRegistryExt: Sized {
     /// `PluginSignature.validated`: keyless — an identity and its OIDC issuer — or a public key, not
     /// both and not neither.
     ///
     /// # Errors
     /// [`InvalidPlugin`], the first thing wrong.
-    pub fn validated(&self) -> Result<(), InvalidPlugin> {
+    fn validated(&self) -> Result<(), InvalidPlugin>;
+    /// Who the image must be signed by, as the audit reads it — a key by its fingerprint, not its PEM.
+    #[must_use]
+    fn audit_words(&self) -> String;
+}
+
+impl PluginSignatureRegistryExt for PluginSignature {
+    fn validated(&self) -> Result<(), InvalidPlugin> {
         let keyless = self.identity.is_some() || self.issuer.is_some();
         if keyless == self.public_key.is_some() {
             return refuse(
@@ -209,10 +175,7 @@ impl PluginSignature {
         }
         Ok(())
     }
-
-    /// Who the image must be signed by, as the audit reads it — a key by its fingerprint, not its PEM.
-    #[must_use]
-    pub fn audit_words(&self) -> String {
+    fn audit_words(&self) -> String {
         match self.form() {
             SignatureForm::Keyless => format!(
                 "signed keyless by {} via {}",
@@ -292,13 +255,32 @@ fn language_list() -> String {
     )
 }
 
-impl PluginManifest {
+/// What this module adds to [`PluginManifest`], which `vectispire_contracts` defines: methods that read the domain.
+pub trait PluginManifestRegistryExt: Sized {
     /// `validated()` then the version's minor: what a governor may register. A field of a newer minor
     /// would be dropped unread here, and the manifest stored without it.
     ///
     /// # Errors
     /// [`InvalidPlugin`], the first thing wrong, in Java's order.
-    pub fn validated_for_registration(&self) -> Result<(), InvalidPlugin> {
+    fn validated_for_registration(&self) -> Result<(), InvalidPlugin>;
+    /// Java's `validated()`: every field's rule, in Java's order — what an executor checks of a manifest
+    /// it fetched before running it. A field of a newer minor is not refused here: once set, it is in
+    /// the digest the executor verified.
+    ///
+    /// # Errors
+    /// [`InvalidPlugin`], the first thing wrong.
+    fn validated(&self) -> Result<(), InvalidPlugin>;
+    fn validated_version(&self) -> Result<(u32, u32), InvalidPlugin>;
+    #[must_use]
+    fn name(&self) -> Option<&str>;
+    /// What the audit entry says of a manifest — the digest first: the column holds 255 characters, and
+    /// whatever a long justification pushes past them, the digest finds the whole manifest again.
+    #[must_use]
+    fn audit_summary(&self) -> String;
+}
+
+impl PluginManifestRegistryExt for PluginManifest {
+    fn validated_for_registration(&self) -> Result<(), InvalidPlugin> {
         let (_, minor) = self.validated_version()?;
         let (_, known_minor) = version(SCHEMA_VERSION)?;
         if minor > known_minor {
@@ -309,17 +291,9 @@ impl PluginManifest {
         }
         Ok(())
     }
-
-    /// Java's `validated()`: every field's rule, in Java's order — what an executor checks of a manifest
-    /// it fetched before running it. A field of a newer minor is not refused here: once set, it is in
-    /// the digest the executor verified.
-    ///
-    /// # Errors
-    /// [`InvalidPlugin`], the first thing wrong.
-    pub fn validated(&self) -> Result<(), InvalidPlugin> {
+    fn validated(&self) -> Result<(), InvalidPlugin> {
         self.validated_version().map(|_| ())
     }
-
     fn validated_version(&self) -> Result<(u32, u32), InvalidPlugin> {
         let (major, minor) = version(&self.schema_version)?;
         if major != super::SCHEMA_MAJOR {
@@ -381,16 +355,10 @@ impl PluginManifest {
         }
         Ok((major, minor))
     }
-
-    #[must_use]
-    pub fn name(&self) -> Option<&str> {
+    fn name(&self) -> Option<&str> {
         self.name.as_deref()
     }
-
-    /// What the audit entry says of a manifest — the digest first: the column holds 255 characters, and
-    /// whatever a long justification pushes past them, the digest finds the whole manifest again.
-    #[must_use]
-    pub fn audit_summary(&self) -> String {
+    fn audit_summary(&self) -> String {
         let languages: Vec<&str> = self.languages.iter().map(|l| l.wire_name()).collect();
         let network = if self.network {
             format!(
@@ -420,50 +388,7 @@ pub fn short_digest(digest: Option<&str>) -> String {
     digest.map_or_else(|| "none".to_owned(), |d| d.chars().take(12).collect())
 }
 
-/// The governor's waiver of the signature requirement, in writing.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct UnsignedWaiver {
-    pub justification: String,
-    pub waived_by: Option<String>,
-    pub waived_at: Option<Instant>,
-}
-
-/// A registered plugin as the screen reads it: the manifest it runs — the very document a governor
-/// registers and an agent receives, in that document's own spelling — and the registry's facts.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct PluginView {
-    pub id: String,
-    pub name: String,
-    /// `None` only for a row whose manifest is gone — never written so.
-    pub manifest: Option<PluginManifest>,
-    pub manifest_digest: String,
-    pub enabled: bool,
-    pub created_at: Instant,
-    pub created_by: String,
-    pub updated_at: Instant,
-    pub updated_by: String,
-    pub unsigned_waiver: Option<UnsignedWaiver>,
-}
-
-/// A plugin switched on for a project, and the project as a screen names it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct PluginActivationView {
-    pub id: i64,
-    pub plugin_id: String,
-    pub project_id: i64,
-    /// `None` only when the project row could not be read — its deletion racing this read.
-    pub project_name: Option<String>,
-    pub solution_id: Option<i64>,
-    pub solution_name: Option<String>,
-    pub activated_at: Instant,
-    pub activated_by: String,
-}
+pub use vectispire_contracts::plugins::registry::{PluginActivationView, PluginView};
 
 /// `PUT /api/v1/plugins/{id}/enabled`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

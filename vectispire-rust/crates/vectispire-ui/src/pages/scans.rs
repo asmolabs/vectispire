@@ -10,8 +10,8 @@ use crate::i18n::evidence::Words;
 use crate::i18n::{Lang, Text, fill};
 use crate::session::use_session;
 use dioxus::prelude::*;
-use vectispire_domain::scan::ScanStatus;
-use vectispire_domain::scan_view::{
+use vectispire_contracts::scan::ScanStatus;
+use vectispire_contracts::scan_view::{
     FindingView, PluginOutcome, ScanDetail as ScanDetailView, ScanSummary,
 };
 use vectispire_kernel::lenient::Lenient;

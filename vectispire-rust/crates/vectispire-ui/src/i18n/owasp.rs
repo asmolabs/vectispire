@@ -1,11 +1,11 @@
 //! The OWASP screens' words — the grid, its weekly record, a category's declaration, a repository's
 //! model-written report, and the model endpoint's test — in English and in French (the French from
 //! Angular's `owasp_grid.*` and `owasp.*`). **Each word is written with both languages or not at all.** A
-//! line's reason is the domain's, in either language ([`vectispire_domain::owasp::reason`]): the CSV and the
+//! line's reason is the domain's, in either language ([`vectispire_contracts::owasp::reason`]): the CSV and the
 //! screen say the same thing.
 
 use super::Lang;
-use vectispire_domain::owasp::State;
+use vectispire_contracts::owasp::State;
 
 words! {
     /// A word of the OWASP screens.

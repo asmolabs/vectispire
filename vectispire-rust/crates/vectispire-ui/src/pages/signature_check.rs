@@ -13,7 +13,7 @@ use crate::i18n::evidence::Words;
 use crate::i18n::fill;
 use crate::session::{Bearer, use_session};
 use dioxus::prelude::*;
-use vectispire_domain::signing::VerifyResponse;
+use vectispire_contracts::signing::VerifyResponse;
 
 /// What a verification answered, in the three cases a reader must tell apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -180,7 +180,7 @@ pub fn VerificationAnswer(lang: Lang, answer: VerifyResponse) -> Element {
 #[cfg(test)]
 mod tests {
     use super::Verdict;
-    use vectispire_domain::signing::VerifyResponse;
+    use vectispire_contracts::signing::VerifyResponse;
 
     fn answer(valid: bool, vectispire_key: bool) -> VerifyResponse {
         VerifyResponse {

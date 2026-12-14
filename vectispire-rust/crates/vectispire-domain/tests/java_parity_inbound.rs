@@ -6,6 +6,7 @@
 #![allow(clippy::expect_used)]
 
 use sha2::{Digest, Sha256};
+use vectispire_domain::license_policy::LicenseRiskCategoryExt;
 use vectispire_domain::license_policy::{LicensePolicy, LicenseRiskCategory};
 use vectispire_domain::scorecard::{Counts, SecurityGrade, WEIGHTS, badge};
 use vectispire_domain::ticket_provider::TicketProvider;

@@ -7,30 +7,19 @@
 use super::security::OverviewCounts;
 use crate::api::ViolationView;
 use crate::compliance::summary::TargetPosture;
-use crate::scan::ScanStatus;
+use crate::posture::security::OverviewCountsExt;
 use crate::scan_view::ScanRecord;
 use crate::scorecard::card::Names;
 use crate::target::{ScanTarget, TargetKind};
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use vectispire_kernel::instant::Instant;
-use vectispire_kernel::lenient::Lenient;
 use vectispire_kernel::text::java_strip;
 
 /// How many recent scans the page lists.
 pub const RECENT_SCANS: u32 = 8;
 
-/// The banner: the gate's counts, and the one figure about time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct Posture {
-    #[serde(flatten)]
-    pub counts: OverviewCounts,
-    /// Open issues past their remediation window. Zero when every window is disabled, which reads the
-    /// same here as "nothing is late": the settings screen is where the difference lives.
-    pub overdue_count: i64,
-}
+pub use vectispire_contracts::posture::dashboard::{
+    DashboardOverview, FailingTarget, Posture, RecentScan,
+};
 
 /// How many of a failing target's violations the home page carries — the first ones, in the gate's order.
 /// The rest are counted (`violationCount`) and listed on the target's own security card.
@@ -40,104 +29,6 @@ pub struct Posture {
 /// and drew a list item per violation. The page is there to say *what to act on first*, not to be the
 /// backlog; the security screen and the issues list are, and are paged.
 pub const DASHBOARD_VIOLATIONS: usize = 10;
-
-/// A target that fails its policy, with the first violations the gate names — so there is something to act
-/// on from the home page — and how many it names in all.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct FailingTarget {
-    pub kind: TargetKind,
-    pub target_id: i64,
-    pub name: String,
-    pub observed: bool,
-    /// The first [`DASHBOARD_VIOLATIONS`], in the gate's order.
-    pub violations: Vec<ViolationView>,
-    /// Every violation the gate names for the target, those not carried included.
-    pub violation_count: usize,
-}
-
-impl From<&TargetPosture> for FailingTarget {
-    fn from(p: &TargetPosture) -> Self {
-        Self {
-            kind: p.target.kind(),
-            target_id: p.target.id(),
-            name: p.name.clone(),
-            observed: p.observed(),
-            violations: p
-                .verdict
-                .violations
-                .iter()
-                .take(DASHBOARD_VIOLATIONS)
-                .map(ViolationView::from)
-                .collect(),
-            violation_count: p.verdict.violations.len(),
-        }
-    }
-}
-
-/// One of the caller's latest scans, named as the operator knows the target.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct RecentScan {
-    pub id: i64,
-    pub repo_id: Option<i64>,
-    pub container_id: Option<i64>,
-    pub target_kind: TargetKind,
-    /// A repository's with the scan's branch — **the scan's, not the repository's**: a branch changed
-    /// since must not relabel a finished scan. An image's alone.
-    pub target_name: String,
-    pub status: Lenient<ScanStatus>,
-    pub findings_count: i32,
-    pub error: Option<String>,
-    pub created_at: Instant,
-}
-
-impl RecentScan {
-    #[must_use]
-    pub fn of(scan: &ScanRecord, names: &Names) -> Self {
-        let target = ScanTarget::of_columns(scan.repo_id, scan.container_id);
-        let name = target.map_or_else(
-            || crate::scorecard::card::DELETED.to_owned(),
-            |t| names.of(t),
-        );
-        let target_name = if scan.container_id.is_none() && !java_strip(&scan.branch).is_empty() {
-            format!("{name} — {}", scan.branch)
-        } else {
-            name
-        };
-        Self {
-            id: scan.id,
-            repo_id: scan.repo_id,
-            container_id: scan.container_id,
-            target_kind: if scan.container_id.is_some() {
-                TargetKind::Container
-            } else {
-                TargetKind::Repository
-            },
-            target_name,
-            status: scan.status.clone(),
-            findings_count: scan.findings_count,
-            error: scan.error.clone(),
-            created_at: scan.created_at,
-        }
-    }
-}
-
-/// `GET /api/v1/dashboard`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct DashboardOverview {
-    pub posture: Posture,
-    /// The open, unsettled backlog per severity; a severity nobody has is absent rather than zero.
-    pub backlog_by_severity: BTreeMap<String, i64>,
-    /// Apart, and never mixed into the security backlog: it blocks nothing.
-    pub quality_total: i64,
-    pub failing: Vec<FailingTarget>,
-    pub recent_scans: Vec<RecentScan>,
-}
 
 /// What the page is made of, already read and narrowed to the caller.
 #[derive(Debug, Clone)]
@@ -174,6 +65,62 @@ impl From<DashboardReads<'_>> for DashboardOverview {
                 .iter()
                 .map(|scan| RecentScan::of(scan, reads.names))
                 .collect(),
+        }
+    }
+}
+
+/// What [`RecentScan`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait RecentScanExt: Sized {
+    #[must_use]
+    fn of(scan: &ScanRecord, names: &Names) -> Self;
+}
+
+impl RecentScanExt for RecentScan {
+    fn of(scan: &ScanRecord, names: &Names) -> Self {
+        let target = ScanTarget::of_columns(scan.repo_id, scan.container_id);
+        let name = target.map_or_else(
+            || crate::scorecard::card::DELETED.to_owned(),
+            |t| names.of(t),
+        );
+        let target_name = if scan.container_id.is_none() && !java_strip(&scan.branch).is_empty() {
+            format!("{name} — {}", scan.branch)
+        } else {
+            name
+        };
+        Self {
+            id: scan.id,
+            repo_id: scan.repo_id,
+            container_id: scan.container_id,
+            target_kind: if scan.container_id.is_some() {
+                TargetKind::Container
+            } else {
+                TargetKind::Repository
+            },
+            target_name,
+            status: scan.status.clone(),
+            findings_count: scan.findings_count,
+            error: scan.error.clone(),
+            created_at: scan.created_at,
+        }
+    }
+}
+
+impl From<&TargetPosture> for FailingTarget {
+    fn from(p: &TargetPosture) -> Self {
+        Self {
+            kind: p.target.kind(),
+            target_id: p.target.id(),
+            name: p.name.clone(),
+            observed: p.observed(),
+            violations: p
+                .verdict
+                .violations
+                .iter()
+                .take(DASHBOARD_VIOLATIONS)
+                .map(ViolationView::from)
+                .collect(),
+            violation_count: p.verdict.violations.len(),
         }
     }
 }

@@ -20,6 +20,7 @@ use vectispire_domain::notification_channel::ChannelKind;
 use vectispire_domain::notifications::mail::MailContent;
 use vectispire_domain::notifications::posture_digest::{Counts, PostureDigest};
 use vectispire_domain::posture::security::OverviewCounts;
+use vectispire_domain::posture::security::OverviewCountsExt;
 use vectispire_domain::posture::trends::{self, WindowDays};
 use vectispire_domain::rule_set::InvalidRuleSet;
 use vectispire_domain::settings::Setting;

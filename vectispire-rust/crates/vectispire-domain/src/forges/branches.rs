@@ -16,8 +16,7 @@ use vectispire_kernel::instant::Instant;
 pub const MAX_TRACKED: usize = 10;
 /// A branch name's width, as `t_repository.branch` holds it.
 pub const NAME_LENGTH: usize = 255;
-/// How an import names the default branch whatever it is called; never a tracked name.
-pub const DEFAULT_WORD: &str = "default";
+pub use vectispire_contracts::forges::branches::DEFAULT_WORD;
 /// What an installation tracks when it names nothing.
 pub const DEFAULT_TRACKED: [&str; 3] = ["main", "master", "develop"];
 

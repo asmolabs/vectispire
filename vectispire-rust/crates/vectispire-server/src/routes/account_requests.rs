@@ -16,6 +16,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use vectispire_domain::account_admin::AccountSummary;
+use vectispire_domain::account_admin::AccountSummaryExt;
 use vectispire_domain::account_requests::{
     AccountRequestListing, DecisionRefusal, FilingRefusal, sentences,
 };

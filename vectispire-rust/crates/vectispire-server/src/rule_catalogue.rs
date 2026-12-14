@@ -23,6 +23,7 @@ use crate::pinned::OutboundDownload;
 use crate::state::AppState;
 use std::time::Duration;
 use vectispire_domain::outbound::Policy;
+use vectispire_domain::rule_catalogue::CataloguePreviewExt;
 use vectispire_domain::rule_catalogue::{
     self as catalogue, CataloguePreview, Contents, FetchFailure, UPSTREAM,
 };

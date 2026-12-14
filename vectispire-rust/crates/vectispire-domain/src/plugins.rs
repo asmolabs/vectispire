@@ -17,24 +17,15 @@
 //! registry's ([`registry`]); the executor's own check is the digest.
 
 mod registry;
+pub use registry::{PluginManifestRegistryExt, PluginSignatureRegistryExt};
 mod signer_key;
 
 pub use registry::*;
 
-use crate::rules::Language;
-use serde::{Deserialize, Deserializer, Serialize};
-use std::collections::BTreeSet;
 use std::fmt;
 use vectispire_kernel::digest::sha256_fields;
-use vectispire_kernel::text::{java_strip, java_trim};
-use vectispire_kernel::wire_enum;
 
-/// The output a manifest naming none writes, in `/repo/output`.
-pub const DEFAULT_OUTPUT: &str = "results.sarif";
-
-/// What a manifest stating no version is read as. **Pinned, not the newest format**: a manifest
-/// without the field was written for 1.0, whatever a later build reads.
-pub const UNVERSIONED: &str = "1.0";
+pub use vectispire_contracts::plugins::{DEFAULT_OUTPUT, ManifestFields, UNVERSIONED};
 
 /// The one major this build reads; a manifest of another hashes its version, so an agent that
 /// cannot read the field refuses it rather than run it misread.
@@ -64,100 +55,7 @@ impl fmt::Display for ManifestDigest {
     }
 }
 
-/// A plugin's manifest, normalized as Java's compact constructor normalizes it.
-///
-/// Serialized as Jackson writes the record: its components in order, snake_case where Java says
-/// so, every `null` written, languages in declaration order (an `EnumSet`), exit codes ascending (a
-/// `TreeSet`). The digest is not a field.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(from = "ManifestFields")]
-pub struct PluginManifest {
-    id: Option<String>,
-    name: Option<String>,
-    image: Option<String>,
-    languages: BTreeSet<Language>,
-    arguments: Vec<String>,
-    output: String,
-    exit_codes: BTreeSet<i32>,
-    network: bool,
-    network_justification: Option<String>,
-    timeout_seconds: Option<i32>,
-    signature: Option<PluginSignature>,
-    schema_version: String,
-}
-
-/// The manifest's components as written — by a governor, or in a stored row — before normalization.
-///
-/// Read as Jackson 2 reads the record: an absent field and a `null` alike, an unknown field ignored,
-/// a language by its wire name trimmed and in any case (`Language.fromJson`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct ManifestFields {
-    #[serde(default)]
-    pub id: Option<String>,
-    #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default)]
-    pub image: Option<String>,
-    #[serde(default, deserialize_with = "languages_as_java_reads_them")]
-    pub languages: Option<Vec<Language>>,
-    #[serde(default)]
-    pub arguments: Option<Vec<String>>,
-    #[serde(default)]
-    pub output: Option<String>,
-    #[serde(default)]
-    pub exit_codes: Option<Vec<i32>>,
-    /// A primitive `boolean` in Java: `null` and absent are `false`.
-    #[serde(default)]
-    pub network: Option<bool>,
-    #[serde(default)]
-    pub network_justification: Option<String>,
-    #[serde(default)]
-    pub timeout_seconds: Option<i32>,
-    #[serde(default)]
-    pub signature: Option<SignatureFields>,
-    #[serde(default)]
-    pub schema_version: Option<String>,
-}
-
-/// `null` for an absent or blank value, `String.strip`ped otherwise — Java's `Texts.strippedOrNull`.
-fn stripped_or_none(value: Option<String>) -> Option<String> {
-    value
-        .map(|v| java_strip(&v).to_owned())
-        .filter(|v| !v.is_empty())
-}
-
-/// `null` stays `null`; anything else is `String.strip`ped, blank included.
-fn stripped(value: Option<String>) -> Option<String> {
-    value.map(|v| java_strip(&v).to_owned())
-}
-
-impl From<ManifestFields> for PluginManifest {
-    /// Java's compact constructor.
-    fn from(fields: ManifestFields) -> Self {
-        let exit_codes: BTreeSet<i32> = fields.exit_codes.unwrap_or_default().into_iter().collect();
-        Self {
-            id: stripped(fields.id),
-            name: stripped(fields.name),
-            image: stripped(fields.image),
-            languages: fields.languages.unwrap_or_default().into_iter().collect(),
-            arguments: fields.arguments.unwrap_or_default(),
-            output: stripped_or_none(fields.output).unwrap_or_else(|| DEFAULT_OUTPUT.to_owned()),
-            exit_codes: if exit_codes.is_empty() {
-                BTreeSet::from([0])
-            } else {
-                exit_codes
-            },
-            network: fields.network.unwrap_or(false),
-            network_justification: stripped_or_none(fields.network_justification),
-            timeout_seconds: fields.timeout_seconds,
-            signature: fields.signature.map(PluginSignature::from),
-            schema_version: stripped_or_none(fields.schema_version)
-                .unwrap_or_else(|| UNVERSIONED.to_owned()),
-        }
-    }
-}
+pub use vectispire_contracts::plugins::PluginManifest;
 
 /// A stored manifest that does not read back as one — a row edited by hand, never one Vectispire
 /// wrote.
@@ -165,82 +63,45 @@ impl From<ManifestFields> for PluginManifest {
 #[error("the stored manifest is unreadable: {0}")]
 pub struct UnreadableManifest(#[from] serde_json::Error);
 
-impl PluginManifest {
+/// The major of a `MAJOR.MINOR` version — Java's `(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})`, ASCII
+/// digits only — or `None` for anything else.
+fn major(version: &str) -> Option<u32> {
+    let number = |part: &str| {
+        let well_formed = part == "0"
+            || (part.len() <= 4
+                && part.bytes().all(|b| b.is_ascii_digit())
+                && part
+                    .bytes()
+                    .next()
+                    .is_some_and(|b| (b'1'..=b'9').contains(&b)));
+        well_formed.then(|| part.parse::<u32>().ok()).flatten()
+    };
+    let (major, minor) = version.split_once('.')?;
+    number(minor)?;
+    number(major)
+}
+
+pub use vectispire_contracts::plugins::PluginSignature;
+
+pub use vectispire_contracts::plugins::SignatureFields;
+
+pub use vectispire_contracts::plugins::SignatureForm;
+
+/// What [`PluginManifest`] is built from or answers with this crate's own types: its methods that read the
+/// domain, kept here when the view moved to `vectispire_contracts`.
+pub trait PluginManifestExt: Sized {
     /// A manifest as `t_plugin_manifest.manifest` holds it.
     ///
     /// # Errors
     /// [`UnreadableManifest`] when the text is not a manifest's JSON.
-    pub fn read(stored: &str) -> Result<Self, UnreadableManifest> {
-        Ok(serde_json::from_str(stored)?)
-    }
-
+    fn read(stored: &str) -> Result<Self, UnreadableManifest>;
     /// The stored manifest a task's reference names, **only if it still hashes to that digest** —
     /// Java's `PluginService.manifest`. A row edited in place keeps its key and changes its content;
     /// it answers nothing, and the executor reports the plugin absent rather than run it.
     ///
     /// # Errors
     /// [`UnreadableManifest`] when the row is not a manifest at all.
-    pub fn named_by(stored: &str, digest: &str) -> Result<Option<Self>, UnreadableManifest> {
-        let manifest = Self::read(stored)?;
-        Ok((manifest.digest().as_str() == digest).then_some(manifest))
-    }
-
-    /// The plugin's id, in every one of its issues' fingerprints.
-    #[must_use]
-    pub fn id(&self) -> Option<&str> {
-        self.id.as_deref()
-    }
-
-    #[must_use]
-    pub fn image(&self) -> Option<&str> {
-        self.image.as_deref()
-    }
-
-    #[must_use]
-    pub fn languages(&self) -> &BTreeSet<Language> {
-        &self.languages
-    }
-
-    #[must_use]
-    pub fn arguments(&self) -> &[String] {
-        &self.arguments
-    }
-
-    #[must_use]
-    pub fn output(&self) -> &str {
-        &self.output
-    }
-
-    #[must_use]
-    pub fn exit_codes(&self) -> &BTreeSet<i32> {
-        &self.exit_codes
-    }
-
-    #[must_use]
-    pub fn network(&self) -> bool {
-        self.network
-    }
-
-    #[must_use]
-    pub fn network_justification(&self) -> Option<&str> {
-        self.network_justification.as_deref()
-    }
-
-    #[must_use]
-    pub fn timeout_seconds(&self) -> Option<i32> {
-        self.timeout_seconds
-    }
-
-    #[must_use]
-    pub fn signature(&self) -> Option<&PluginSignature> {
-        self.signature.as_ref()
-    }
-
-    #[must_use]
-    pub fn schema_version(&self) -> &str {
-        &self.schema_version
-    }
-
+    fn named_by(stored: &str, digest: &str) -> Result<Option<Self>, UnreadableManifest>;
     /// The manifest's identity — Java's `PluginManifest.digest()`, byte for byte.
     ///
     /// Every field in a fixed order, NUL-separated; languages by wire name sorted as text, exit codes
@@ -248,7 +109,18 @@ impl PluginManifest {
     /// both fields came after manifests were stored and agents shipped, and a formula that hashed them
     /// always would have left every stored row hashing to nothing its task names.
     #[must_use]
-    pub fn digest(&self) -> ManifestDigest {
+    fn digest(&self) -> ManifestDigest;
+}
+
+impl PluginManifestExt for PluginManifest {
+    fn read(stored: &str) -> Result<Self, UnreadableManifest> {
+        Ok(serde_json::from_str(stored)?)
+    }
+    fn named_by(stored: &str, digest: &str) -> Result<Option<Self>, UnreadableManifest> {
+        let manifest = Self::read(stored)?;
+        Ok((manifest.digest().as_str() == digest).then_some(manifest))
+    }
+    fn digest(&self) -> ManifestDigest {
         let mut languages: Vec<&str> = self.languages.iter().map(|l| l.wire_name()).collect();
         languages.sort_unstable();
         let languages = languages.join(",");
@@ -289,140 +161,12 @@ impl PluginManifest {
     }
 }
 
-/// The major of a `MAJOR.MINOR` version — Java's `(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})`, ASCII
-/// digits only — or `None` for anything else.
-fn major(version: &str) -> Option<u32> {
-    let number = |part: &str| {
-        let well_formed = part == "0"
-            || (part.len() <= 4
-                && part.bytes().all(|b| b.is_ascii_digit())
-                && part
-                    .bytes()
-                    .next()
-                    .is_some_and(|b| (b'1'..=b'9').contains(&b)));
-        well_formed.then(|| part.parse::<u32>().ok()).flatten()
-    };
-    let (major, minor) = version.split_once('.')?;
-    number(minor)?;
-    number(major)
-}
-
-/// `Language.fromJson`: the wire name `String.trim`med and lowercased; an unknown one refuses the
-/// whole manifest, as Jackson does.
-fn languages_as_java_reads_them<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<Vec<Language>>, D::Error> {
-    let Some(names) = Option::<Vec<String>>::deserialize(deserializer)? else {
-        return Ok(None);
-    };
-    names
-        .iter()
-        .map(|name| {
-            Language::from_wire(&java_trim(name).to_lowercase()).ok_or_else(|| {
-                serde::de::Error::custom(format!(
-                    "unknown language \"{}\"",
-                    name.chars().take(64).collect::<String>()
-                ))
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()
-        .map(Some)
-}
-
-/// Who a plugin's image must be signed by — Java's `PluginSignature`: keyless (an identity and its
-/// OIDC issuer) or a PEM public key. Part of the manifest, hence of its digest.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(from = "SignatureFields")]
-pub struct PluginSignature {
-    identity: Option<String>,
-    issuer: Option<String>,
-    public_key: Option<String>,
-}
-
-/// A signature's components as written, before normalization.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct SignatureFields {
-    #[serde(default)]
-    pub identity: Option<String>,
-    #[serde(default)]
-    pub issuer: Option<String>,
-    #[serde(default)]
-    pub public_key: Option<String>,
-}
-
-impl From<SignatureFields> for PluginSignature {
-    /// Java's compact constructor: blank fields absent; a key's line endings `\n`, stripped, and
-    /// ended by one newline — so a paste hashes as it was typed.
-    fn from(fields: SignatureFields) -> Self {
-        Self {
-            identity: stripped_or_none(fields.identity),
-            issuer: stripped_or_none(fields.issuer),
-            public_key: stripped_or_none(
-                fields
-                    .public_key
-                    .map(|key| key.replace("\r\n", "\n").replace('\r', "\n")),
-            )
-            .map(|key| key + "\n"),
-        }
-    }
-}
-
-wire_enum! {
-    /// The form a signature is declared in, which decides what `cosign verify` is asked.
-    pub enum SignatureForm {
-        Keyless => "keyless",
-        Key => "key",
-    }
-}
-
-impl PluginSignature {
-    /// A key when one is declared, keyless otherwise — even with nothing declared at all, which
-    /// registration refuses and the digest still covers.
-    #[must_use]
-    pub fn form(&self) -> SignatureForm {
-        if self.public_key.is_some() {
-            SignatureForm::Key
-        } else {
-            SignatureForm::Keyless
-        }
-    }
-
-    #[must_use]
-    pub fn identity(&self) -> Option<&str> {
-        self.identity.as_deref()
-    }
-
-    #[must_use]
-    pub fn issuer(&self) -> Option<&str> {
-        self.issuer.as_deref()
-    }
-
-    #[must_use]
-    pub fn public_key(&self) -> Option<&str> {
-        self.public_key.as_deref()
-    }
-
-    /// What a manifest's digest covers of the signer, in a fixed order.
-    pub(crate) fn digest_fields(&self) -> [Option<&str>; 4] {
-        let form = match self.form() {
-            SignatureForm::Key => "signature/key",
-            SignatureForm::Keyless => "signature/keyless",
-        };
-        [
-            Some(form),
-            self.identity.as_deref(),
-            self.issuer.as_deref(),
-            self.public_key.as_deref(),
-        ]
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rules::Language;
     use serde_json::json;
+    use std::collections::BTreeSet;
 
     const IMAGE: &str = "registry.acme.internal/sec/acme-lint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 

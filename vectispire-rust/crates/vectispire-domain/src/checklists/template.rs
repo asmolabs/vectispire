@@ -10,9 +10,11 @@ use super::pairing::ManualPair;
 use super::rule::Rule;
 use super::stored::DraftAuthor;
 use super::text::clip;
-use super::views::{ItemPair, LayoutForm, VersionRow};
+use super::views::{LayoutForm, VersionRow};
 use super::{Cause, Conflict, Invalid};
-use serde::{Deserialize, Serialize};
+use crate::checklists::cells::CellRefExt;
+use crate::checklists::layout::AnswerWordsExt;
+use crate::checklists::layout::LayoutExt;
 use serde_json::Value;
 use vectispire_kernel::text::java_strip;
 
@@ -24,44 +26,10 @@ pub const MAX_LABEL: usize = 200;
 pub const MAX_KEY: usize = 255;
 /// The lines an evidence or rules entry of the audit log names one by one.
 pub const AUDITED_LINES: usize = 20;
-/// The ceiling on a workbook's body: `vectispire.http.max-body.checklist-template-import`, 10 MB.
-pub const WORKBOOK_LIMIT: usize = 10 * 1024 * 1024;
-
-/// A template's slug: 1 to 64 lowercase letters, digits and inner hyphens — what a URL segment reads
-/// without escaping.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Slug(String);
-
-impl Slug {
-    /// # Errors
-    /// [`Invalid`] for anything else.
-    pub fn parse(value: &str) -> Result<Self, Invalid> {
-        let value = java_strip(value);
-        let bytes = value.as_bytes();
-        let edge = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
-        let well_formed = (1..=64).contains(&bytes.len())
-            && edge(bytes[0])
-            && edge(bytes[bytes.len() - 1])
-            && bytes.iter().all(|b| edge(*b) || *b == b'-');
-        if well_formed {
-            Ok(Self(value.to_owned()))
-        } else {
-            Err(Invalid(format!(
-                "A template's slug is 1 to 64 lowercase letters, digits and inner hyphens{}",
-                if value.is_empty() {
-                    ".".to_owned()
-                } else {
-                    format!("; \"{}\" is not one.", clip(value, 70))
-                }
-            )))
-        }
-    }
-
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
+pub use vectispire_contracts::checklists::template::{
+    DeriveRequest, EvidenceLine, EvidenceRequest, PairsRequest, PublishRequest, RuleLine,
+    RulesRequest, Slug, WORKBOOK_LIMIT,
+};
 
 /// `"No checklist template \"x\"."`, for a slug no template has.
 #[must_use]
@@ -107,11 +75,14 @@ fn cell_of(reference: Option<&str>, field: HeaderField, which: &str) -> Result<C
     })
 }
 
-impl TryFrom<&LayoutForm> for Layout {
-    type Error = Invalid;
+/// `TryFrom<&LayoutForm>`, which the orphan rule refuses here since `LayoutForm` moved to `vectispire_contracts`.
+pub trait TryFromLayoutForm: Sized {
+    fn try_from_form(form: &LayoutForm) -> Result<Self, Invalid>;
+}
 
+impl TryFromLayoutForm for Layout {
     /// A layout as the importer stated it, refused in words where it cannot be one.
-    fn try_from(form: &LayoutForm) -> Result<Self, Invalid> {
+    fn try_from_form(form: &LayoutForm) -> Result<Self, Invalid> {
         let (Some(first), Some(last)) = (form.first_item_row, form.last_item_row) else {
             return Err(Invalid::new("Name the first and the last item rows."));
         };
@@ -169,18 +140,13 @@ fn key_of(value: Option<&str>, side: &str) -> Result<ItemKey, Invalid> {
         })
 }
 
-/// `PUT …/pairs`: every pair the draft is to have; an empty list clears them.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct PairsRequest {
-    pub pairs: Option<Vec<Option<ItemPair>>>,
+/// `TryFrom<&PairsRequest>`, which the orphan rule refuses here since `PairsRequest` moved to `vectispire_contracts`.
+pub trait TryFromPairsRequest: Sized {
+    fn try_from_request(request: &PairsRequest) -> Result<Self, Invalid>;
 }
 
-impl TryFrom<&PairsRequest> for Vec<ManualPair> {
-    type Error = Invalid;
-
-    fn try_from(request: &PairsRequest) -> Result<Self, Invalid> {
+impl TryFromPairsRequest for Vec<ManualPair> {
+    fn try_from_request(request: &PairsRequest) -> Result<Self, Invalid> {
         let Some(pairs) = &request.pairs else {
             return Err(Invalid::new("State the pairs — an empty list clears them."));
         };
@@ -199,42 +165,6 @@ impl TryFrom<&PairsRequest> for Vec<ManualPair> {
             })
             .collect()
     }
-}
-
-/// One line's requirement as a request states it.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct EvidenceLine {
-    pub item_key: Option<String>,
-    pub evidence_kind: Option<String>,
-    pub evidence_validity_months: Option<i64>,
-}
-
-/// `PUT …/evidence`: the lines whose requirement changes.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct EvidenceRequest {
-    pub items: Option<Vec<Option<EvidenceLine>>>,
-}
-
-/// One line's rule as a request states it: `null` unbinds it.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct RuleLine {
-    pub item_key: Option<String>,
-    #[serde(default)]
-    pub rule: Option<Value>,
-}
-
-/// `PUT …/rules`: the lines whose rule changes.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct RulesRequest {
-    pub items: Option<Vec<Option<RuleLine>>>,
 }
 
 fn line_key(key: Option<&str>) -> Result<String, Invalid> {
@@ -266,10 +196,13 @@ fn named_once<T>(wanted: &mut Vec<(String, T)>, key: String, value: T) -> Result
     Ok(())
 }
 
-impl TryFrom<&EvidenceRequest> for Vec<(String, EvidenceRequirement)> {
-    type Error = Invalid;
+/// `TryFrom<&EvidenceRequest>`, which the orphan rule refuses here since `EvidenceRequest` moved to `vectispire_contracts`.
+pub trait TryFromEvidenceRequest: Sized {
+    fn try_from_request(request: &EvidenceRequest) -> Result<Self, Invalid>;
+}
 
-    fn try_from(request: &EvidenceRequest) -> Result<Self, Invalid> {
+impl TryFromEvidenceRequest for Vec<(String, EvidenceRequirement)> {
+    fn try_from_request(request: &EvidenceRequest) -> Result<Self, Invalid> {
         let items = request.items.as_ref().filter(|i| !i.is_empty()).ok_or_else(|| {
             Invalid::new(
                 "Name the lines whose evidence requirement to set — \"items\", each with its \"itemKey\" and its \"evidenceKind\".",
@@ -293,10 +226,13 @@ impl TryFrom<&EvidenceRequest> for Vec<(String, EvidenceRequirement)> {
     }
 }
 
-impl TryFrom<&RulesRequest> for Vec<(String, Option<Rule>)> {
-    type Error = Invalid;
+/// `TryFrom<&RulesRequest>`, which the orphan rule refuses here since `RulesRequest` moved to `vectispire_contracts`.
+pub trait TryFromRulesRequest: Sized {
+    fn try_from_request(request: &RulesRequest) -> Result<Self, Invalid>;
+}
 
-    fn try_from(request: &RulesRequest) -> Result<Self, Invalid> {
+impl TryFromRulesRequest for Vec<(String, Option<Rule>)> {
+    fn try_from_request(request: &RulesRequest) -> Result<Self, Invalid> {
         let items = request.items.as_ref().filter(|i| !i.is_empty()).ok_or_else(|| {
             Invalid::new(
                 "Name the lines whose rule to bind — \"items\", each with its \"itemKey\" and its \"rule\", or a null rule to unbind the line.",
@@ -313,22 +249,6 @@ impl TryFrom<&RulesRequest> for Vec<(String, Option<Rule>)> {
         }
         Ok(wanted)
     }
-}
-
-/// `POST …/derive`: how the new version is known, beside its number; optional.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct DeriveRequest {
-    pub label: Option<String>,
-}
-
-/// `POST …/publish`: the draft's revision the publisher reviewed.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct PublishRequest {
-    pub revision: Option<i64>,
 }
 
 /// A version's status read back; an unknown one is a defect.
