@@ -1,0 +1,19 @@
+# Line coverage per crate below which rust.yml's `coverage` job fails: `cargo test --workspace` and the MySQL
+# campaign (scripts/test-databases.sh mysql), test sources left out. Read by scripts/coverage-summary.py.
+#
+# A floor only rises. Raise one in a commit of its own line. Lowering one needs `# lowered: <why>` on its line, a
+# reason new to that line; a crate leaving the workspace needs `# retired: <crate> <why>`. A new crate brings its
+# floor in the commit that adds it. The job checks all of this against the base of the change.
+#
+# Set on 14/12/2026 from a full local measurement, about a point below each figure (the noise of one run):
+# agent 88.4, crypto 97.0, domain 93.9, kernel 96.9, scanning 48.8 (the Docker and k8s suites are not run by the
+# job), server 88.6, storage 91.2, ui 43.0, verify 86.5.
+vectispire-agent     87.4
+vectispire-crypto    96.0
+vectispire-domain    92.9
+vectispire-kernel    95.9
+vectispire-scanning  47.8
+vectispire-server    87.6
+vectispire-storage   90.2
+vectispire-ui        42.0
+vectispire-verify    85.5

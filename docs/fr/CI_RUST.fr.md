@@ -44,9 +44,32 @@ rapporte ce qu'ils ont exécuté :
 - un tableau par crate (lignes, lignes couvertes, pourcentage de lignes et de fonctions) dans le résumé du
   job, écrit par [`scripts/coverage-summary.py`](../../vectispire-rust/scripts/coverage-summary.py).
 
-Les sources de test (`tests/`, `tests.rs`) sont exclues des chiffres. **Aucun pourcentage ne fait échouer le
-job.** Un seuil fixé avant toute mesure serait une supposition. Un seuil par crate, qui ne peut que monter,
-viendra après la 2.0.0, à partir des premiers chiffres. Un test qui échoue fait toujours échouer le job.
+Les sources de test (`tests/`, `tests.rs`) sont exclues des chiffres. Un test qui échoue fait échouer le job.
+
+### Des planchers qui ne font que monter
+
+[`coverage-floors.txt`](../../vectispire-rust/coverage-floors.txt) porte un plancher par crate, la
+couverture de lignes sous laquelle ce crate ne peut pas descendre — `vectispire-ui 42.0`, une ligne
+chacun. Le job échoue quand :
+
+- la couverture de lignes mesurée d'un crate est sous son plancher ;
+- un crate mesuré n'a pas de plancher (un nouveau crate apporte le sien dans le commit qui l'ajoute) ;
+- un plancher nomme un crate qui n'a pas été mesuré (un crate renommé ou supprimé emporte son plancher).
+
+Le code hors des crates (`other`) n'a pas de plancher. Les planchers ont été fixés le 14/12/2026 à partir
+d'une mesure locale complète, chacun environ un point sous le chiffre mesuré, pour que le bruit d'une
+exécution ne fasse pas échouer une pull request.
+
+**Un plancher ne fait que monter.** En relever un est un commit d'une ligne : le nouveau chiffre, rien
+d'autre. Avant la mesure, le job compare le fichier à la base de la pull request (ou au commit d'avant le
+push) avec `coverage-summary.py --previous`, et échoue quand :
+
+- un plancher a baissé sans commentaire `# lowered: <pourquoi>` sur sa ligne — une raison recopiée de la
+  version précédente ne compte pas, chaque baisse dit la sienne ;
+- le plancher d'un crate a disparu sans ligne `# retired: <crate> <pourquoi>`.
+
+La même étape lance les tests du script lui-même (`scripts/test_coverage_floors.py`). Un commit de base
+que le checkout ne trouve pas fait échouer l'étape plutôt que de sauter la comparaison.
 
 La même mesure sur une machine, depuis `vectispire-rust/` :
 
@@ -58,7 +81,10 @@ cargo llvm-cov clean --workspace
 cargo test --workspace
 scripts/test-databases.sh mysql
 cargo llvm-cov report --ignore-filename-regex '/(tests|benches|examples)/|/tests\.rs$' --json --summary-only --output-path coverage/summary.json
-python3 scripts/coverage-summary.py coverage/summary.json
+python3 scripts/coverage-summary.py coverage/summary.json --floors coverage-floors.txt
+# coverage-floors.txt n'a-t-il fait que monter depuis rust-2 ?
+git show rust-2:vectispire-rust/coverage-floors.txt > /tmp/floors-before.txt
+python3 scripts/coverage-summary.py --floors coverage-floors.txt --previous /tmp/floors-before.txt
 ```
 
 La compilation instrumentée occupe son propre répertoire de cibles, en plus de l'habituel. Vérifiez l'espace

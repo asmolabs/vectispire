@@ -227,14 +227,28 @@ Décision : « semgrep doit toujours être actif, pas de bouton pour l'empêcher
         ne l'étaient jamais.
   - [x] Couverture mesurée en CI : job `coverage` de `rust.yml` (`cargo-llvm-cov` épinglé dans
         `security/tools.txt`), tests sans base et suites sur MySQL 9.4, rapport en artefact, tableau par crate
-        dans le résumé du job (`scripts/coverage-summary.py`), **sans seuil**. Le seuil par crate, qui ne peut
-        que monter, viendra **après la 2.0.0**, à partir de la première mesure.
-        Mesure locale du 14/12/2026 (cargo test + campagne MySQL 9) : lignes 83,2 % au total — crypto 97,6,
-        kernel 96,9, domain 93,9, storage 92,2, server 88,5, agent 88,4, scanning 48,8 (suites Docker et k8s non
-        comptées), ui 35,0. `docs/{en,fr}/CI_RUST*`.
-  - [ ] Tests de rendu des écrans principaux ; une image Rust (Dockerfile) démarrée contre une vraie MySQL en
-        CI ; `vectispire-domain` découpé et `vectispire-server` rangé en `http/`, `services/`, `infra/` (le
-        découpage est reporté après la 2.0.0).
+        dans le résumé du job (`scripts/coverage-summary.py`). `docs/{en,fr}/CI_RUST*`.
+  - [x] **Un plancher de couverture par crate, qui ne fait que monter** (14/12/2026) :
+        `vectispire-rust/coverage-floors.txt`, le job `coverage` échoue sous un plancher, pour un crate mesuré sans
+        plancher ou un plancher sans crate ; avant la mesure, le fichier est comparé à la base du changement — un
+        plancher baissé sans `# lowered: <pourquoi>` nouveau sur sa ligne, ou disparu sans `# retired:`, fait
+        échouer le job (`scripts/coverage_floors.py`, 24 tests, 16 mutants tués). Planchers fixés environ un point
+        sous la mesure locale complète du 14/12/2026 (cargo test + campagne MySQL 9, lignes 83,5 % au total) :
+        crypto 97,0, kernel 96,9, domain 93,9, storage 91,2, server 88,6, agent 88,4, verify 86,5, scanning 48,8
+        (suites Docker et k8s non comptées), ui 43,0.
+  - [x] **Tests de rendu des écrans principaux** (14/12/2026, `vectispire-ui/tests/screens/`, 45 tests) : chaque
+        écran rendu entier (routeur, requêtes, état final) contre un faux serveur HTTP local — tableau de bord,
+        backlog et page d'issue, dépôts, images, projet, historique et détail d'analyse, journal d'audit,
+        politiques de gate, couverture des analyses, comptes et rôles, réglages ; données réalistes, états vides,
+        refus 403 et 404, les deux langues, ce que chaque rôle voit et peut faire ; 12 mutants tués. Couverture de
+        lignes de l'UI 36,6 % → 43,0 %. Défauts trouvés et corrigés : la courbe de tendance vide (axe sans point)
+        et ses graduations répétées, le sous-titre d'une analyse sans durée ni branche, l'état d'une analyse en
+        attente de nouvel essai, la colonne « corrigeable seulement » des surcharges de gate, le bouton
+        Enregistrer du catalogue offert à qui ne peut pas écrire, les boutons Enregistrer des identifiants sans nom
+        accessible distinct, la dernière analyse d'une cible sans lien vers elle, le bouton OWASP sans nom
+        accessible, l'UUID d'un identifiant inconnu affiché à la place de son type.
+  - [ ] Une image Rust (Dockerfile) démarrée contre une vraie MySQL en CI ; `vectispire-domain` découpé et
+        `vectispire-server` rangé en `http/`, `services/`, `infra/` (le découpage est reporté après la 2.0.0).
 
 ## Lot I — faciliter l'adoption par les auditeurs (suite de l'audit PwC du 11/12/2026, proposé)
 

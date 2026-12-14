@@ -1,0 +1,166 @@
+//! The repositories and the images: each target's address, branch, schedule, credential, tier, project, last scan
+//! and open issues; the actions an administrator is offered and a reader is not; a repository's API surface.
+
+use crate::fixtures;
+use crate::stand::{Server, render, text};
+use serde_json::json;
+use vectispire_domain::role::Role;
+use vectispire_ui::i18n::Lang;
+
+fn estate() -> Server {
+    Server::new()
+        .ok("/api/v1/repositories", fixtures::repositories())
+        .ok(
+            "/api/v1/repositories/credentials",
+            fixtures::credential_choices(),
+        )
+        .ok("/api/v1/containers", fixtures::containers())
+        .ok("/api/v1/projects", fixtures::projects())
+        .ok("/api/v1/repositories/duplicates", json!([]))
+}
+
+#[test]
+fn the_repositories_say_each_target_and_offer_an_administrator_every_action() {
+    let screen = render("/repositories", Role::Admin, Lang::En, estate());
+    let main = text(screen.main());
+    for expected in [
+        "Name Repository URL Branch Business Criticality Tier Cron expression Clone credential Status Actions",
+        // Its name, project, address, branch, tier, schedule, credential by name, last scan and backlog.
+        "payments-api API OWASP Export SBOM Imports CI/CD Badge Project: Checkout \
+         https://github.com/example/payments-api.git main Tier 1 · Mission Critical every day HTTPS token: forge \
+         Completed 23 outstanding",
+        "team/ledger API OWASP Export SBOM Imports CI/CD Badge git@example.com:team/ledger.git develop \
+         Tier 3 · Internal manual only SSH key: deploy nothing outstanding",
+    ] {
+        assert!(main.contains(expected), "{expected}: {main}");
+    }
+    assert!(!main.contains("Not found."), "{main}");
+    // The last scan leads to it; the figure to the target's backlog.
+    assert_eq!(
+        screen.links(),
+        [
+            "/scans/812",
+            "/issues?repository_id=7",
+            "/issues?repository_id=8"
+        ]
+    );
+    let buttons = screen.buttons();
+    for name in ["payments-api", "team/ledger"] {
+        for action in [
+            "API surface of",
+            "OWASP of",
+            "Export the issues of",
+            "Latest SBOM of",
+            "Imports of",
+            "CI/CD integration of",
+            "Security badge of",
+            "Run a scan of",
+            "Edit",
+            "File",
+            "Delete",
+        ] {
+            assert!(
+                buttons
+                    .iter()
+                    .any(|b| b.starts_with(action) && b.contains(name)),
+                "{action} {name}: {buttons:?}"
+            );
+        }
+    }
+    assert_eq!(&buttons[..2], ["Scan every repository", "Add Repository"]);
+}
+
+#[test]
+fn a_reader_sees_the_repositories_and_changes_none() {
+    let screen = render("/repositories", Role::SecurityChampion, Lang::En, estate());
+    let buttons = screen.buttons();
+    for refused in [
+        "Scan every repository",
+        "Add Repository",
+        "Run a scan of",
+        "Edit",
+        "File",
+        "Delete",
+    ] {
+        assert!(
+            !buttons.iter().any(|b| b.starts_with(refused)),
+            "{refused}: {buttons:?}"
+        );
+    }
+    // The reading actions stay.
+    assert!(
+        buttons.iter().any(|b| b == "Latest SBOM of payments-api"),
+        "{buttons:?}"
+    );
+    let main = text(screen.main());
+    // Not handed the credentials' names, it reads their kind — never an identifier.
+    assert!(
+        main.contains("HTTPS token Completed") && main.contains("SSH key nothing outstanding"),
+        "{main}"
+    );
+    assert!(
+        !main.contains("22222222-") && !main.contains("11111111-"),
+        "{main}"
+    );
+    assert!(!main.contains("Actions"), "{main}");
+}
+
+#[test]
+fn the_images_say_each_target_and_its_failed_scan() {
+    let screen = render("/containers", Role::Admin, Lang::En, estate());
+    let main = text(screen.main());
+    assert!(
+        main.contains(
+            "registry.example/web:1.4 Export SBOM registry.example Tier 2 · Operational every hour — Failed 4 outstanding"
+        ),
+        "{main}"
+    );
+    // The failure's reason a hover away on the tag that leads to the scan.
+    let html = screen.main();
+    assert!(
+        html.contains(
+            r#"<a href="/scans/813"><span class="tag scan-failed" title="image pull refused">"#
+        ),
+        "{html}"
+    );
+    let buttons = screen.buttons();
+    assert_eq!(buttons[0], "Add Container Image");
+    for action in ["Run a scan of", "Edit", "File", "Delete"] {
+        assert!(
+            buttons
+                .iter()
+                .any(|b| b.starts_with(action) && b.contains("registry.example/web:1.4")),
+            "{action}: {buttons:?}"
+        );
+    }
+    let reader = render("/containers", Role::Auditor, Lang::Fr, estate());
+    assert_eq!(reader.buttons().len(), 2, "{:?}", reader.buttons());
+    let main = text(reader.main());
+    assert!(
+        main.contains("Palier 2 · Opérationnel chaque heure") && main.contains("Échoué 4 en cours"),
+        "{main}"
+    );
+}
+
+#[test]
+fn no_target_yet_and_a_refused_list() {
+    let none = estate()
+        .ok("/api/v1/repositories", json!([]))
+        .ok("/api/v1/containers", json!([]));
+    let screen = render("/repositories", Role::Admin, Lang::En, none.clone());
+    let main = text(screen.main());
+    assert!(
+        main.contains("No monitored repository.") && main.contains("No repository is filed twice."),
+        "{main}"
+    );
+    // Nothing to scan: the first repository is still to add.
+    assert_eq!(screen.buttons(), ["Add Repository"]);
+    let main = text(render("/containers", Role::Admin, Lang::En, none).main());
+    assert!(main.contains("No monitored image."), "{main}");
+    let refused = estate().refuses("/api/v1/repositories", 403);
+    let main = text(render("/repositories", Role::Admin, Lang::En, refused).main());
+    assert!(
+        main.contains("Access denied.") && !main.contains("payments-api"),
+        "{main}"
+    );
+}

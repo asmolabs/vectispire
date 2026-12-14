@@ -15,7 +15,7 @@ use vectispire_domain::schedule::ScheduleMode;
 use vectispire_domain::target_admin::{
     ContainerRequest, CredentialChoices, ProjectChoice, RepositoryRequest,
 };
-use vectispire_domain::target_view::{ContainerSummary, ScheduleInForce};
+use vectispire_domain::target_view::{ContainerSummary, LastScan, ScheduleInForce};
 
 /// An interval in the largest unit that divides it whole: `every week`, `every 3 days`, `every hour`, `every 90
 /// min`. A reader asked to read "every 10080 min" does the division the screen should have done.
@@ -74,12 +74,15 @@ pub fn tier_label(lang: Lang, tier: &str) -> String {
     }
 }
 
-/// The last scan's state as its tag, in the reader's words — never the wire's `pending` — or nothing for a target
-/// never scanned.
-fn last_scan(lang: Lang, status: Option<&str>) -> Element {
+/// The last scan's state as its tag, in the reader's words — never the wire's `pending` —, leading to that scan as
+/// Angular's did, its failure a hover away; nothing for a target never scanned.
+fn last_scan(lang: Lang, scan: Option<&LastScan>) -> Element {
     rsx! {
-        if let Some(status) = status {
-            span { class: "tag scan-{status}", {super::words::scan_status(lang, status)} }
+        if let Some(scan) = scan {
+            super::RouteLink { to: crate::app::Route::ScanDetail { id: scan.id },
+                span { class: "tag scan-{scan.status}", title: scan.error.clone(),
+                    {super::words::scan_status(lang, &scan.status)} }
+            }
         }
     }
 }
@@ -196,13 +199,18 @@ pub fn RepositoryTable(
 ) -> Element {
     let l = lang;
     let credential = move |row: &RepositorySummary| -> String {
+        // The credential's name where the choices are known; its kind alone otherwise — a reader is not handed
+        // the choices, and an identifier in their place told it nothing.
         let by_id = |id: &Option<String>, names: Vec<(String, String)>| {
             id.as_ref().map(|id| {
                 names
                     .into_iter()
                     .find(|(known, _)| known == id)
-                    .map_or_else(|| id.clone(), |(_, name)| name)
+                    .map(|(_, name)| name)
             })
+        };
+        let said = |kind: &str, name: Option<String>| {
+            name.map_or_else(|| kind.to_owned(), |name| format!("{kind}: {name}"))
         };
         let keys = choices
             .ssh_keys
@@ -215,10 +223,10 @@ pub fn RepositoryTable(
             .map(|t| (t.id.to_string(), t.name.clone()))
             .collect();
         by_id(&row.ssh_key_id, keys)
-            .map(|name| format!("{}: {name}", Text::RepositoriesCredentialSsh.get(l)))
+            .map(|name| said(Text::RepositoriesCredentialSsh.get(l), name))
             .or_else(|| {
                 by_id(&row.https_token_id, tokens)
-                    .map(|name| format!("{}: {name}", Text::RepositoriesCredentialHttps.get(l)))
+                    .map(|name| said(Text::RepositoriesCredentialHttps.get(l), name))
             })
             .unwrap_or_else(|| "—".to_owned())
     };
@@ -247,6 +255,7 @@ pub fn RepositoryTable(
                                     rsx! { " " button { r#type: "button", class: "link", aria_label: fill(crate::i18n::integrations::Words::ApisAria.get(l), &[("name", &row.display_name)]),
                                         onclick: move |_| on_action.call(TargetAction::Apis(id)), "API" }
                                         " " button { r#type: "button", class: "link",
+                                        aria_label: fill(crate::i18n::owasp::Words::ReportAria.get(l), &[("name", &row.display_name)]),
                                         onclick: move |_| on_action.call(TargetAction::Owasp(id)), "OWASP" }
                                         " " button { r#type: "button", class: "link",
                                         aria_label: fill(Text::ExportsAria.get(l), &[("name", &row.display_name)]),
@@ -273,7 +282,7 @@ pub fn RepositoryTable(
                             td { {schedule_label(l, &row.schedule, row.scan_cron.as_deref())} }
                             td { {credential(row)} }
                             td { class: "last-scan",
-                                {last_scan(l, row.last_scan.as_ref().map(|s| s.status.as_str()))}
+                                {last_scan(l, row.last_scan.as_ref())}
                                 // The target's own backlog: what "n outstanding" counts.
                                 small { super::BacklogLink { filter: crate::api::BacklogFilter { repository_id: Some(row.id), ..Default::default() },
                                     label: fill(FilterWords::IssuesOfNamed.get(l), &[("name", &row.display_name)]),
@@ -356,7 +365,7 @@ pub fn ContainerTable(
                             td { {schedule_label(l, &row.schedule, row.scan_cron.as_deref())} }
                             td { {row.required_agent_label.clone().unwrap_or_else(|| "—".to_owned())} }
                             td { class: "last-scan",
-                                {last_scan(l, row.last_scan.as_ref().map(|s| s.status.as_str()))}
+                                {last_scan(l, row.last_scan.as_ref())}
                                 small { super::BacklogLink { filter: crate::api::BacklogFilter { container_id: Some(row.id), ..Default::default() },
                                     label: fill(FilterWords::IssuesOfNamed.get(l), &[("name", &row.reference)]),
                                     {outstanding(l, row.open_issues)} } }

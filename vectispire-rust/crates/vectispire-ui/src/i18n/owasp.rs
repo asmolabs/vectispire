@@ -11,6 +11,8 @@ words! {
     /// A word of the OWASP screens.
     pub enum Words {
         Menu => "OWASP Top 10", "OWASP Top 10";
+        // The repositories' row link, its visible word first (WCAG 2.5.3): two rows' "OWASP" told apart.
+        ReportAria => "OWASP of {{name}}", "OWASP de {{name}}";
         Loading => "Loading…", "Chargement…";
         Title => "OWASP Top 10:2021 coverage", "Couverture de l'OWASP Top 10:2021";
         Subtitle => "Each category by rule, with why it reads what it reads — and what nothing here can see.",
