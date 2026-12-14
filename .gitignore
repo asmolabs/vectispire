@@ -69,3 +69,5 @@ vectispire-angular/.playwright/
 
 # npm's own state when HOME points here (the update notifier's timestamp was committed once).
 /.npm/
+# The precision report a local run writes (vectispire-precision --out precision/out).
+vectispire-rust/precision/out/

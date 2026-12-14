@@ -1,0 +1,90 @@
+# **Precision measured, not claimed** (lot I §1, vectispire-rust/precision/README.md): Vectispire's own scan — the
+# Docker executor an agent runs, the pinned scanner images — on OWASP Benchmark, Juice Shop and WebGoat, each fetched
+# at the commit `vectispire-rust/precision/benchmarks.json` pins and checked to be it, scored against their ground
+# truth. The report (JSON and Markdown) is the job's summary and its artifact; `release-rust.yml` runs the same
+# command and attaches the report to every 2.x release.
+#
+# **Its own workflow** rather than a job of `rust.yml`: it needs a schedule, and a schedule in `rust.yml` would run
+# every job of it. **The schedule fires from the default branch only** (GitHub's rule): until this file is on `main`,
+# the weekly run does not happen, and the push, pull-request and manual triggers are the ones that do. Weekly, because
+# what moves between two commits of Vectispire is mostly the matcher's database, and a week is how long the `docker`
+# job of `rust.yml` keeps one.
+#
+# **Never a silent skip**: a benchmark that cannot be fetched, a commit that is not the pinned one, a truth whose
+# digest moved or a scanner step that came back absent fails the job, by name. Every `uses:` is pinned to a commit SHA,
+# as in rust.yml.
+name: precision
+
+on:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+  push:
+    branches: [rust-2]
+    paths:
+      - 'vectispire-rust/precision/**'
+      - 'vectispire-rust/crates/vectispire-scanning/**'
+      - 'vectispire-rust/crates/vectispire-domain/src/rule_catalogue.rs'
+      - 'vectispire-rust/crates/vectispire-domain/src/rule_catalogue/**'
+      - 'vectispire-rust/rules/**'
+      - '.github/workflows/precision.yml'
+  pull_request:
+    paths:
+      - 'vectispire-rust/precision/**'
+      - 'vectispire-rust/crates/vectispire-scanning/**'
+      - 'vectispire-rust/crates/vectispire-domain/src/rule_catalogue.rs'
+      - 'vectispire-rust/crates/vectispire-domain/src/rule_catalogue/**'
+      - 'vectispire-rust/rules/**'
+      - '.github/workflows/precision.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: precision-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    defaults:
+      run:
+        working-directory: vectispire-rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The matcher's database, as the `docker` job of rust.yml keeps it: at most once a week.
+      - name: this week
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/vectispire-vulnerability-db
+          key: precision-grype-db-${{ steps.week.outputs.week }}
+          restore-keys: precision-grype-db-
+      - name: the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: vectispire-rust -> target
+          save-if: ${{ github.event_name == 'push' }}
+      - name: the scoring's own tests
+        run: cargo test --locked -p vectispire-scanning --bin vectispire-precision
+      - name: the scanners on the benchmarks
+        env:
+          TMPDIR: /tmp
+        run: cargo run --release --locked -p vectispire-scanning --bin vectispire-precision -- --out precision-out
+      - name: the report, as the job's summary
+        run: cat precision-out/precision-report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: precision-report
+          path: vectispire-rust/precision-out/
+          retention-days: 90
+          if-no-files-found: error

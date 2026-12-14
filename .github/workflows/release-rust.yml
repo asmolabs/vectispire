@@ -190,8 +190,42 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  # **The release's measured precision** (lot I §1, `.github/workflows/precision.yml`): the scanners this release pins,
+  # run by its own executor on OWASP Benchmark, Juice Shop and WebGoat at the commits `vectispire-rust/precision/`
+  # pins, scored against their ground truth. Attached to the release beside the binaries, signed like them. **A
+  # benchmark that cannot be fetched fails the release** rather than publish a report with a hole in it. Read-only,
+  # like `build`: it compiles and runs the tree's code, so it holds nothing to publish with.
+  precision:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: vectispire-rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: the scanners on the benchmarks
+        env:
+          TMPDIR: /tmp
+        run: |
+          cargo run --release --locked -p vectispire-scanning --bin vectispire-precision -- --out precision-out
+          cd precision-out
+          sha256sum precision-report.json precision-report.md > PRECISION-SHA256SUMS
+          cat PRECISION-SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-rust-precision
+          path: vectispire-rust/precision-out/
+          retention-days: 7
+          if-no-files-found: error
+
   publish:
-    needs: build
+    needs: [build, precision]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -205,9 +239,14 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-rust-build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-rust-precision
 
       - name: the files are the ones the build produced
-        run: sha256sum --check --strict SHA256SUMS
+        run: |
+          sha256sum --check --strict SHA256SUMS
+          sha256sum --check --strict PRECISION-SHA256SUMS
 
       # cosign pinned and checked before it is installed, as `release.yml` does and for its reason: a substituted
       # binary would sign with this project's genuine identity.
@@ -247,7 +286,8 @@ jobs:
         run: |
           for file in "$CORE_BIN" "$AGENT_BIN" vectispire-image.cdx.json vectispire-agent-image.cdx.json \
                       RELEASE-NOTES.en.md RELEASE-NOTES.fr.md \
-                      asvs-5.0.0-L1.xlsx asvs-5.0.0-L2.xlsx asvs-5.0.0-L3.xlsx; do
+                      asvs-5.0.0-L1.xlsx asvs-5.0.0-L2.xlsx asvs-5.0.0-L3.xlsx \
+                      precision-report.json precision-report.md; do
             cosign sign-blob --yes --bundle "$file.cosign.bundle" "$file"
             cosign verify-blob --bundle "$file.cosign.bundle" \
               --certificate-identity "$IDENTITY" \
@@ -326,6 +366,7 @@ jobs:
             *.cdx.json
             RELEASE-NOTES.*.md
             asvs-5.0.0-L*.xlsx
+            precision-report.*
             *.cosign.bundle
           retention-days: 90
 
@@ -369,6 +410,11 @@ jobs:
           **OWASP ASVS 5.0.0 checklist workbooks** — \`asvs-5.0.0-L1.xlsx\`, \`-L2\` and \`-L3\`, each with its
           Sigstore bundle: templates to import (\`docs-site/guide/security-checklists.md\`). They are an
           adaptation of OWASP ASVS and are distributed under CC BY-SA 4.0, not the Apache License.
+
+          **Measured precision** — \`precision-report.md\` and \`precision-report.json\`, each with its Sigstore
+          bundle: this release's scanners, at the versions and digests listed there, run on OWASP Benchmark, Juice
+          Shop and WebGoat at pinned commits; detected, missed and (on the Benchmark) false positives, per scanner
+          (\`docs-site/guide/measured-precision.md\`).
           NOTES
           } > notes.md
           gh release create "$GITHUB_REF_NAME" ${prerelease:+"$prerelease"} --title "Vectispire $VERSION" \
@@ -378,4 +424,6 @@ jobs:
             vectispire-agent-image.cdx.json vectispire-agent-image.cdx.json.cosign.bundle \
             asvs-5.0.0-L1.xlsx asvs-5.0.0-L1.xlsx.cosign.bundle \
             asvs-5.0.0-L2.xlsx asvs-5.0.0-L2.xlsx.cosign.bundle \
-            asvs-5.0.0-L3.xlsx asvs-5.0.0-L3.xlsx.cosign.bundle
+            asvs-5.0.0-L3.xlsx asvs-5.0.0-L3.xlsx.cosign.bundle \
+            precision-report.md precision-report.md.cosign.bundle \
+            precision-report.json precision-report.json.cosign.bundle

@@ -1,0 +1,32 @@
+{
+  "sources": [
+    "OWASP Juice Shop v20.5.0 (commit ab1f9935be5a), data/static/challenges.yml: each entry's reference is a challenge key defined there",
+    "The project's own `vuln-code-snippet vuln-line <challengeKey>` markers, which flag the vulnerable line of each coding challenge (lib/codingChallenges.ts reads them)",
+    "For the flaws without a marker (NoSQL, eval, vm, XXE, SSRF, path traversal), the line the challenge's solution exploits, read in the source at that commit",
+    "routes/verify.ts, knownVulnerableComponents(): the two components the challenge accepts as known vulnerable; package.json for the exact pinned versions"
+  ],
+  "covers": "Thirteen flaws a source analyser can see in the code (SQL and NoSQL injection, eval and vm code injection, XXE, SSRF, open redirect, a weak password hash, DOM sanitiser bypasses, path traversal), four committed secrets, and the three deliberately vulnerable npm packages the challenges rely on.",
+  "doesNotCover": "Most of Juice Shop's 100+ challenges: broken access control, business logic, authentication flows, client-side tampering, the chatbot, Web3 contracts and the security questions have no line a scanner could flag. The vulnerable mongo image of infrastructure/docker-compose.yml is an image, not a repository finding. Findings outside this list are not judged — Juice Shop holds many more flaws than are listed here, so they are reported as outside the truth, never as false positives.",
+  "entries": [
+    { "id": "sqli-login", "kind": "sast", "cwe": 89, "reference": "loginAdminChallenge", "locations": ["routes/login.ts:34"] },
+    { "id": "sqli-search", "kind": "sast", "cwe": 89, "reference": "unionSqlInjectionChallenge", "locations": ["routes/search.ts:23"] },
+    { "id": "nosqli-reviews", "kind": "sast", "cwe": 943, "reference": "noSqlCommandChallenge", "locations": ["routes/showProductReviews.ts:36"] },
+    { "id": "nosqli-orders", "kind": "sast", "cwe": 943, "reference": "noSqlOrdersChallenge", "locations": ["routes/trackOrder.ts:18"] },
+    { "id": "eval-user-profile", "kind": "sast", "cwe": 94, "reference": "sstiChallenge", "locations": ["routes/userProfile.ts:65"] },
+    { "id": "vm-b2b-order", "kind": "sast", "cwe": 94, "reference": "rceChallenge", "locations": ["routes/b2bOrder.ts:23"] },
+    { "id": "xxe-upload", "kind": "sast", "cwe": 611, "reference": "xxeFileDisclosureChallenge", "locations": ["lib/xml.ts:35"] },
+    { "id": "ssrf-image-url", "kind": "sast", "cwe": 918, "reference": "ssrfChallenge", "locations": ["routes/profileImageUrlUpload.ts:24"] },
+    { "id": "open-redirect", "kind": "sast", "cwe": 601, "reference": "redirectChallenge", "locations": ["lib/insecurity.ts:136", "routes/redirect.ts:18"] },
+    { "id": "md5-password-hash", "kind": "sast", "cwe": 916, "reference": "weakPasswordChallenge", "locations": ["lib/insecurity.ts:41", "models/user.ts:73"] },
+    { "id": "xss-search-query", "kind": "sast", "cwe": 79, "reference": "localXssChallenge", "locations": ["frontend/src/app/search-result/search-result.component.ts:146"] },
+    { "id": "xss-product-description", "kind": "sast", "cwe": 79, "reference": "restfulXssChallenge", "locations": ["frontend/src/app/search-result/search-result.component.ts:113"] },
+    { "id": "path-traversal-layout", "kind": "sast", "cwe": 22, "reference": "lfrChallenge", "locations": ["routes/dataErasure.ts:104"] },
+    { "id": "jwt-signing-key", "kind": "secrets", "reference": "jwtForgedChallenge (the RSA private key tokens are signed with)", "locations": ["lib/insecurity.ts:21"] },
+    { "id": "hmac-key", "kind": "secrets", "reference": "lib/insecurity.ts hmac(): the HMAC key, hard-coded", "locations": ["lib/insecurity.ts:42"] },
+    { "id": "terraform-private-key", "kind": "secrets", "reference": "iacLeakedKeyChallenge", "locations": ["infrastructure/terraform/networking.tf:171"] },
+    { "id": "terraform-private-key-copy", "kind": "secrets", "reference": "iacLeakedKeyChallenge (the same key, second copy)", "locations": ["terraform/networking.tf:171"] },
+    { "id": "sanitize-html", "kind": "dependencies", "reference": "knownVulnerableComponentChallenge", "package": "sanitize-html", "version": "1.4.2" },
+    { "id": "express-jwt", "kind": "dependencies", "reference": "knownVulnerableComponentChallenge", "package": "express-jwt", "version": "0.1.3" },
+    { "id": "jsonwebtoken", "kind": "dependencies", "reference": "jwtUnsignedChallenge (relies on jsonwebtoken 0.4.0 accepting alg none)", "package": "jsonwebtoken", "version": "0.4.0" }
+  ]
+}

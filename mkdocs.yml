@@ -129,6 +129,7 @@ plugins:
             History and evidence: Historique et preuves
             Attestation: Attestation
             Security checklists: Checklists de sécurité
+            Measured precision: Précision mesurée
             Exports: Exports
             Integrations: Intégrations
             CI policy gate: Barrière CI
@@ -214,6 +215,7 @@ nav:
       - History and evidence: guide/history.md
       - Attestation: guide/attestation.md
       - Security checklists: guide/security-checklists.md
+      - Measured precision: guide/measured-precision.md
       - Exports: guide/exports.md
   - Integrations:
       - CI policy gate: integrations/ci-gate.md

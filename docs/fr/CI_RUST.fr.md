@@ -26,6 +26,13 @@ commentaire qui le précède, dans le workflow.
 | `restore`, `upgrade-drill` | une sauvegarde restaurée avec ses clés ; les données de la version précédente relues par ce commit |
 | `previous-agent` | l'agent de la version précédente contre le plan de contrôle de ce commit |
 
+**La précision mesurée** a son propre workflow, [`.github/workflows/precision.yml`](../../.github/workflows/precision.yml) :
+les scanners, lancés par l'exécuteur livré, sur OWASP Benchmark, Juice Shop et WebGoat à des commits épinglés, notés
+contre leur vérité terrain ([`vectispire-rust/precision/`](../../vectispire-rust/precision/README.md)). Chaque semaine
+depuis la branche par défaut, sur les push et pull requests qui touchent le crate de scan, les règles ou la vérité
+terrain, et à la main ; `release-rust.yml` le lance aussi et joint le rapport signé à la release. Un benchmark
+impossible à récupérer le fait échouer.
+
 ## Couverture
 
 Le job `coverage` instrumente une seule compilation avec

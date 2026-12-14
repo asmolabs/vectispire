@@ -37,6 +37,12 @@ docker-tests = []
 # scripts/test-kubernetes.sh) — fails without the cluster, never skips.
 k8s-tests = []
 
+# Precision measured, not claimed (lot I §1, vectispire-rust/precision/): the shipped executor on benchmarks whose flaws
+# are known, scored against their ground truth. Outside `src/`: no part of the library the agent and the server link.
+[[bin]]
+name = "vectispire-precision"
+path = "precision/main.rs"
+
 [[test]]
 name = "docker"
 required-features = ["docker-tests"]
