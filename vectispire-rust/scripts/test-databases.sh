@@ -95,6 +95,8 @@ server_args=""; tune=""
 # Pinned by digest, as every image the pipelines run.
 flyway="flyway/flyway:12.4.0@sha256:5be18367a9b3979a9f37234c371b80da457a448fb9577bd94d4bf24d923fafac"
 password="rust-test"
+# Several campaigns share one server (see `postgres17` below): room for all of them.
+max_connections=500
 case "$engine" in
   mysql|mysql84)
     # 9.4 and the 8.4 LTS, the two the Java campaign runs (Engine.java, decision 0043 §3): an
@@ -113,9 +115,11 @@ case "$engine" in
     # migrations, DDL that MySQL otherwise flushes to disk statement by statement — the campaign took
     # over an hour. Semantics are untouched; the table-definition cache is left at its default, since
     # its evictions are what showed the purge's error 1615 (storage::target_admin).
-    server_args="--skip-log-bin --innodb-flush-log-at-trx-commit=2 --innodb-doublewrite=DETECT_ONLY"
+    # The connection ceiling is raised for the reason PostgreSQL's is, below.
+    server_args="--skip-log-bin --innodb-flush-log-at-trx-commit=2 --innodb-doublewrite=DETECT_ONLY --max-connections=$max_connections"
     # Applied to a server started before these arguments existed, without restarting it under a run.
-    tune="mysql -uroot -p$password -e \"set persist innodb_flush_log_at_trx_commit=2; set persist sync_binlog=0; set global innodb_doublewrite='DETECT_ONLY'\""
+    tune="mysql -uroot -p$password -e \"set persist innodb_flush_log_at_trx_commit=2; set persist sync_binlog=0; set global innodb_doublewrite='DETECT_ONLY'; set persist max_connections=$max_connections\""
+    ceiling="mysql -uroot -p$password -N -B -e 'select @@max_connections' 2>/dev/null"
     ready="mysqladmin ping -h 127.0.0.1 -uroot -p$password --silent"
     url="mysql://root:$password@127.0.0.1:$port/vectispire_test"
     jdbc="jdbc:mysql://127.0.0.1:$inner/flyway_oracle?allowPublicKeyRetrieval=true&useSSL=false"
@@ -132,6 +136,17 @@ case "$engine" in
     fi
     inner=5432; vendor=postgresql
     run_env="-e POSTGRES_PASSWORD=$password -e POSTGRES_DB=vectispire_test"
+    # **The server's connection ceiling, not a pool, is what a loaded campaign runs out of.** PostgreSQL's
+    # default is 100, and one test binary runs its cases in parallel, each with a pool of four, an admin
+    # connection and the template's; several campaigns on one server — sessions side by side, as on a
+    # developer's machine — passed it. PostgreSQL then refuses the connection (`too many clients`, 53300),
+    # which sqlx retries in silence until the pool's acquire timeout and reports as `PoolTimedOut`: the
+    # concurrent audit writers' test, the hungriest, failed "out of pool connections" with its chain intact.
+    server_args="-c max_connections=$max_connections"
+    # A server started before the argument keeps its ceiling until it restarts, which a script sharing it
+    # with other runs must not do: the setting is persisted for that restart, and the shortfall said.
+    tune="psql -U postgres -qc 'alter system set max_connections = $max_connections'"
+    ceiling="psql -U postgres -Atc 'show max_connections'"
     ready="pg_isready -U postgres -q"
     url="postgres://postgres:$password@127.0.0.1:$port/vectispire_test"
     jdbc="jdbc:postgresql://127.0.0.1:$inner/flyway_oracle"
@@ -154,6 +169,10 @@ done
 sleep 2
 docker exec "$name" sh -c "$create"
 [ -z "${tune:-}" ] || docker exec "$name" sh -c "$tune" >/dev/null 2>&1
+allowed="$(docker exec "$name" sh -c "$ceiling" | tr -d '[:space:]')"
+if [ "${allowed:-0}" -lt "$max_connections" ]; then
+  echo "test-databases.sh: $name allows $allowed connections, not $max_connections, until it restarts; a loaded campaign may be refused connections ('too many clients')" >&2
+fi
 prepared="$prepared $name:$vendor"
 sweep_stale "$name" "$vendor"
 

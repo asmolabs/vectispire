@@ -287,7 +287,7 @@ in a user's own namespace is listed and flagged `personal`: the selection will o
 
 **Tracked branches.** Besides the default branch, a discovery asks the forge whether each repository holds the
 branches the installation tracks — `main`, `master` and `develop` unless
-`VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES` names others (comma-separated, at most ten; blank tracks none) — one
+`VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES` names others (comma-separated, at most ten) — one
 request per repository and branch (GitLab `GET /projects/:id/repository/branches/:branch`, GitHub
 `GET /repos/:owner/:repo/branches/:branch`). A 200 is *present*, a 404 *absent*; any other answer leaves the
 branch **unknown**, never absent. A repository is asked again only when it is new, when its last activity or its
@@ -295,6 +295,12 @@ default branch moved, or when the tracked list changed since it was read; the ot
 limit, the run's deadline or a forge that stops answering ends **the reading of branches, not the run**: the run
 completes, its detail says how many repositories were not read, and the next discovery asks them. The table shows
 the branches present, the default one starred (`main ★, develop`), and `+ unknown` when one was not answered.
+
+**A blank setting tracks no branch.** `VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES` set to an empty value (or to
+spaces only) is not the default list — only an unset variable is: the discovery asks the forge about **no** branch,
+only the default branch it names is known, and the `branches` filter and an import's `branches` refuse every name but
+`default`. This is how to switch the reading of branches off and import each repository on its default branch
+alone. 1.x behaved the same way with an empty `vectispire.forges.discovery.tracked-branches`.
 
 **Its states.**
 

@@ -145,8 +145,11 @@ impl Default for TrackedBranches {
 }
 
 impl TrackedBranches {
-    /// The names a setting lists, comma-separated; unset is the default list, and so is a setting that is
-    /// blank — Spring's empty property binds an empty list, which tracks nothing: `""` here does too.
+    /// The names a setting lists, comma-separated. **Unset is the default list; set and blank — empty or
+    /// spaces only — is no name at all**, which tracks no branch: a discovery asks the forge about none, only the
+    /// default branch it names is known, and a filter or an import naming any branch but `default` is refused.
+    /// Java's did the same: Spring binds an empty or blank property to an empty list (`@Value`'s default applies
+    /// only to a property that is missing), and its reading returned before the first request.
     ///
     /// # Errors
     /// The sentence naming what the setting cannot hold.
@@ -183,6 +186,16 @@ impl TrackedBranches {
     #[must_use]
     pub fn contains(&self, name: &str) -> bool {
         self.0.iter().any(|n| n == name)
+    }
+
+    /// The names for a sentence: comma-separated, or the words that say there are none.
+    #[must_use]
+    pub fn listed(&self) -> String {
+        if self.0.is_empty() {
+            "none, the installation tracking no branch".to_owned()
+        } else {
+            self.0.join(", ")
+        }
     }
 
     /// The names as a snapshot row records what its reading asked ([`encode`]).
@@ -305,12 +318,14 @@ mod tests {
                 .names(),
             ["trunk", "release"]
         );
-        assert!(
-            TrackedBranches::parse(Some(""))
-                .expect("none")
-                .names()
-                .is_empty()
-        );
+        // Set and blank tracks nothing — not the default list, which only an unset setting gives.
+        for blank in ["", "   "] {
+            let none = TrackedBranches::parse(Some(blank)).expect("none");
+            assert!(none.names().is_empty(), "{blank:?}");
+            assert_eq!(none.asked(), "");
+            assert_eq!(none.listed(), "none, the installation tracking no branch");
+        }
+        assert_eq!(TrackedBranches::default().listed(), "main, master, develop");
         assert!(
             TrackedBranches::parse(Some("main,,develop")).is_err(),
             "an empty name"
